@@ -94,7 +94,7 @@ VERB_ENDINGS = (".py", ".mjs", ".sh")
 
 
 def _commands(a: dict) -> list:
-    """[(verb, its one-line help)] — the app's verbs as bbox's own `app_verbs` lists them (every entry of hooks/ but
+    """[(verb, its one-line help)] — the app's verbs as dgo's own `app_verbs` lists them (every entry of hooks/ but
     __pycache__, its .py/.mjs/.sh ending dropped, once each), so a verb printed here is one `./dgo <app> <verb>` runs;
     the help is the `#:` line of the file the verb resolves to."""
     hooks = a["_dir"] / "hooks"
@@ -109,8 +109,9 @@ def _commands(a: dict) -> list:
             if not f.is_file():
                 continue
             try:
-                help_ = next((l[2:].strip() for l in f.read_text(encoding="utf-8", errors="replace").splitlines()[:8]
-                              if l.startswith("#:")), "")
+                # `//:` in a .mjs hook, where `#` is not JavaScript — as dgo's described() reads it
+                help_ = next((l.split(":", 1)[1].strip() for l in f.read_text(encoding="utf-8", errors="replace")
+                              .splitlines()[:8] if l.startswith(("#:", "//:"))), "")
             except OSError:
                 pass
             break

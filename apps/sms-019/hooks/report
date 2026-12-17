@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#: report dlr|incoming — 019's delivery reports and incoming SMS of at most a week:  ./dgo 019sms report dlr [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--json]
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+sms_cli report "$@"

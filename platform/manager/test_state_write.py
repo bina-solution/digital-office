@@ -69,6 +69,19 @@ def test_a_write_replaces_the_file_and_keeps_its_mode():
     assert _left(d) == []
 
 
+def test_a_new_app_with_a_long_id_is_a_row_a_yaml_reader_parses():
+    # an id of 17 characters filled the 20-column key and was written `bina-claude-willi:{ …` — the Dell's state
+    # stopped parsing at the first instance of a Claude Desktop for a client (2026-12-05, DGO-2868)
+    import yaml
+    d, state = _repo()
+    assert rc.set_disposition("bina-claude-willi", "disabled", by="cli", create=True) is True
+    text = state.read_text(encoding="utf-8")
+    assert "  bina-claude-willi: { state: disabled, by: cli }   # added by cli\n" in text
+    assert yaml.safe_load(text)["apps"]["bina-claude-willi"] == {"state": "disabled", "by": "cli"}
+    assert rc.set_disposition("meet", "disabled", by="cli", create=True) is True       # a short id: its column, as ever
+    assert "  meet:             { state: disabled, by: cli }   # added by cli\n" in state.read_text(encoding="utf-8")
+
+
 def test_a_write_that_fails_half_way_leaves_the_old_file():
     d, state = _repo()
     try:

@@ -163,6 +163,9 @@ def setUpModule():
     tgt["targets"]["herd-wrongkey"] = dict(tgt["targets"]["herd-exampleu"], folder="/גיבויים/wrongkey")
     tgt["targets"]["herd-swapped"] = dict(tgt["targets"]["herd-exampleu"], folder="/גיבויים/swapped")
     tgt["targets"]["herd-unlock"] = dict(tgt["targets"]["herd-exampleu"], folder="/גיבויים/unlock")
+    # a repository on THIS machine (the drive-local files app), as the HP's office-daily (DGO-2922)
+    tgt["targets"]["here-run"] = dict(tgt["targets"]["herd-exampleu"], folder="/גיבויים/here",
+                                      connection_id="drive_local-test")
     (T.WORK / "targets.json").write_text(json.dumps(tgt, ensure_ascii=False))
 
 
@@ -255,6 +258,12 @@ class Decisions(unittest.TestCase):
         # its one environment variable is GOMAXPROCS (CPU_SHARE), never a secret: no other -e, --env or --env-file
         self.assertEqual([a for a in argv if a.startswith(("-e", "--env"))], ["-e"])
         self.assertRegex(argv[argv.index("-e") + 1], r"^GOMAXPROCS=[0-9]+$")
+        # restic's cache is kept across nights (2026-12-10: without it a backup re-fetched each parent tree over HTTP
+        # for 5 h and uploaded nothing): one named volume, never a host path
+        self.assertIn(f"{BR.cache_volume()}:/cache", argv)
+        # this app's declared volume (compose's <project>_restic-cache, data.volumes + data.cache), never a host path
+        self.assertTrue(BR.cache_volume().endswith("_restic-cache"), BR.cache_volume())
+        self.assertNotIn("/", BR.cache_volume())
 
     def test_the_helper_argv_carries_the_upload_cap_as_its_sixth_argument(self):
         # 2026-11-28: vps1's first copy, uncapped, took its public door down for six minutes (LIMIT_UPLOAD_KIB)
@@ -371,7 +380,7 @@ class Decisions(unittest.TestCase):
                 return subprocess.CompletedProcess(argv, 0, stdout=summary + "\n", stderr="")
             return real_run(argv, *a, **kw)
 
-        named = {"undeclared_volumes": [{"name": "guest-release", "project": None, "ours": False, "size": "33MB"},
+        named = {"undeclared_volumes": [{"name": "exf-release", "project": None, "ours": False, "size": "33MB"},
                                         {"name": "exampleu_old", "project": "exampleu", "ours": True, "size": None}],
                  "anonymous_volumes": 2}
         failed = {"undeclared_volumes_error": "TimeoutExpired: docker volume ls"}
@@ -379,11 +388,11 @@ class Decisions(unittest.TestCase):
         try:
             lines: list[str] = []
             r = BR.run("herd-run", OFFICE, SHARED, SHARED / "state-left-out", export_naming(named), lines.append)
-            self.assertEqual(r["not_carried"], {"volumes": [{"name": "guest-release", "project": None, "size": "33MB"},
+            self.assertEqual(r["not_carried"], {"volumes": [{"name": "exf-release", "project": None, "size": "33MB"},
                                                             {"name": "exampleu_old", "project": "exampleu", "size": None}],
                                                 "anonymous": 2})
             self.assertEqual(BR.last(SHARED / "state-left-out", "herd-run")["not_carried"], r["not_carried"])
-            self.assertTrue(any("guest-release (33MB)" in s and "exampleu_old (size unknown)" in s and "2 anonymous" in s
+            self.assertTrue(any("exf-release (33MB)" in s and "exampleu_old (size unknown)" in s and "2 anonymous" in s
                                 for s in lines), lines)
             BR.MIN_INTERVAL, saved = 0, BR.MIN_INTERVAL
             try:
@@ -442,6 +451,41 @@ class Decisions(unittest.TestCase):
         with self.assertRaises(BR.Refused) as c:
             BR.run("herd-run", OFFICE, SHARED, state, fake_export({}), lambda s: None)
         self.assertIn("the last export", str(c.exception))
+
+    def test_a_full_windows_drive_under_the_guest_refuses_the_run(self):
+        # DGO-2922: the HP's night run added 14.1 GB to its repository and C: went to 0, while the guest showed 865 GB
+        state = SHARED / "state-host"
+        BR._keep(state, "herd-run", {"snapshot": "x", "staged": 1000, "added": 14_000_000_000})
+        saved = BR.host_drive_free
+        try:
+            BR.host_drive_free = lambda fetch=None: 0
+            with self.assertRaises(BR.Refused) as c:
+                BR.run("herd-run", OFFICE, SHARED, state, fake_export({}), lambda s: None)
+            self.assertIn("Windows drive", str(c.exception))
+            BR.host_drive_free = lambda fetch=None: None      # off WSL, or the machine app silent: as before
+            try:
+                BR.run("herd-run", OFFICE, SHARED, state, fake_export({}), lambda s: None)
+            except BR.Refused as e:
+                self.assertNotIn("Windows drive", str(e))
+            except Exception:                                 # noqa: BLE001 — what follows admission is not asked here
+                pass
+            # room for the export but not for 14 GB more: refused only where the repository grows on this machine
+            BR.host_drive_free = lambda fetch=None: BR.MIN_FREE + 10_000
+            here = SHARED / "state-here"
+            BR._keep(here, "here-run", {"snapshot": "x", "staged": 1000, "added": 14_000_000_000})
+            with self.assertRaises(BR.Refused) as c:
+                BR.run("here-run", OFFICE, SHARED, here, fake_export({}), lambda s: None)
+            self.assertIn("added to its repository here", str(c.exception))
+            try:
+                BR.run("herd-run", OFFICE, SHARED, state, fake_export({}), lambda s: None)
+            except BR.Refused as e:
+                self.assertNotIn("Windows drive", str(e))     # a herd store grows elsewhere (the reader)
+            except Exception:                                 # noqa: BLE001
+                pass
+        finally:
+            BR.host_drive_free = saved
+        self.assertEqual(BR.host_drive_free(lambda: {"windows": {"free": 5}}), 5)
+        self.assertIsNone(BR.host_drive_free(lambda: {"root": {"free": 9}}))
 
     def test_an_export_that_hangs_is_stopped_at_its_deadline(self):
         probe = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
@@ -933,7 +977,7 @@ class InPlace(unittest.TestCase):
             backup = [x for x in log.read_text().splitlines() if " backup " in f" {x} "]
             # the cap ($6) on restic's backup line: 2026-11-28, vps1's first copy, uncapped, took its public door down;
             # and one file read at a time, so the read of the stores in place is one stream on the host's disk
-            self.assertEqual(backup, [f"--no-cache -q backup --limit-upload 4096 --read-concurrency 1 "
+            self.assertEqual(backup, [f"-q --cache-dir=/cache backup --limit-upload 4096 --read-concurrency 1 "
                                       f"{t}/backup/office {t}/backup/files "
                                       f"--host {OFFICE} --tag office={OFFICE} --tag run=r1 --json"
                                       + (f" {excludes}" if excludes else "")])
@@ -986,7 +1030,8 @@ class InPlaceRoundTrip(unittest.TestCase):
         env = {"PATH": f"{pathlib.Path(RESTIC).parent}:{os.environ.get('PATH', '')}", "RESTIC_PASSWORD_FILE": str(pw)}
         subprocess.run([RESTIC, "--no-cache", "-r", str(t / "repo"), "init"], env=env, capture_output=True, check=True,
                        timeout=120)
-        script = BR.HELPER.replace("/backup/", f"{t}/backup/").replace("/run/k/", f"{t}/run/k/")
+        script = BR.HELPER.replace("/backup/", f"{t}/backup/").replace("/run/k/", f"{t}/run/k/") \
+                          .replace("--cache-dir=/cache", f"--cache-dir={t}/cache")
         (t / "run" / "k").mkdir(parents=True)
         p = subprocess.run(["sh", "-c", script, "restic-run", OFFICE, "r1", "1/7", "none", BR.keep_flags(),
                             str(BR.LIMIT_UPLOAD_KIB)],
@@ -1026,7 +1071,8 @@ class RealResticReadsOneFileAtATime(unittest.TestCase):
         for i in range(3):
             (t / "backup" / "office" / f"f{i}").write_bytes(os.urandom(4096))
         (t / "run" / "k").mkdir(parents=True)
-        script = BR.HELPER.replace("/backup/", f"{t}/backup/").replace("/run/k/", f"{t}/run/k/")
+        script = BR.HELPER.replace("/backup/", f"{t}/backup/").replace("/run/k/", f"{t}/run/k/") \
+                          .replace("--cache-dir=/cache", f"--cache-dir={t}/cache")
         p = subprocess.run(["sh", "-c", script, "restic-run", OFFICE, "r1", "1/7", "none", BR.keep_flags(),
                             str(BR.LIMIT_UPLOAD_KIB)], input=f"{t / 'repo'}\nk\n\n", capture_output=True, text=True,
                            timeout=600, env={"PATH": f"{t / 'bin'}:{os.environ.get('PATH', '')}"})

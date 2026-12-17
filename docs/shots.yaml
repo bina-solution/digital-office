@@ -5,7 +5,7 @@
 # `<name>.light.he.png` and replaces the placeholder (alt text kept). Retaken every release.
 #
 # Why not one of our working offices (measured on the night of 2026-11-10, vps1's console at 1440x900): its home opens an app
-# that says the sign-in was not recognised, and its side menu and «ניהול אפליקציות» show the herd — apps of the HP,
+# that says the sign-in was not recognised, and its side menu and «ניהול יישומים» show the herd — apps of the HP,
 # the MacBook and claude-cloud, «18 remote in 3 offices» — which a reader's new office does not have. A real screen
 # that is not the reader's screen teaches the wrong thing; so a demo office it is.
 #
@@ -49,5 +49,5 @@ shots:
   - {name: macos-engine-status, page: he/start/install/macos.md, where: "Terminal on a Mac", size: desktop,
      state: "after ./dgo engine status, the engine running (its whole output is the word «Running»)", data: none,
      note: "a terminal, not the console: the real output, set in a terminal window"}
-  - {name: windows-bbox-run, page: he/start/install/windows.md, where: "CMD on Windows", size: desktop, fresh: true,
+  - {name: windows-dgo-run, page: he/start/install/windows.md, where: "CMD on Windows", size: desktop, fresh: true,
      state: "dgo.cmd run in the middle of its run", data: none, note: "a real run on a Windows machine of ours"}

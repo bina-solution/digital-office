@@ -4,10 +4,14 @@
 #   ./dgo computers herd           # the page
 #   ./dgo computers herd --json    # the same, as data
 #
-# It only reads. This office is read through its own engine (docker inspect, docker system df -v).
+# It only reads. This office is read through its own engine (docker inspect) and its machine app's cached storage
+# (docker_df; `docker system df -v` only when machine cannot say).
 # Each linked office is read through its door by the computers app, which holds the registry and
 # sits on the office network. The reads are that office's `machine` service, `/api/overview` and
 # `/api/storage` — the reads the Computers screen is allowed. The comparison is tools/herd_map.py.
+#
+# Each office with a group also shows the group's own grade (azaria-group's api/status, DGO-2514): shown, not
+# counted against the target.
 #
 # Exit codes: 0 when the herd matches the target, 1 when anything differs, 2 when it cannot read.
 set -uo pipefail
@@ -29,7 +33,21 @@ if [ -n "${IDS// /}" ]; then
 else
   echo '[]' >"${TMP}/inspect.json"
 fi
-docker system df -v --format '{{json .}}' >"${TMP}/df.json" 2>/dev/null || echo '{}' >"${TMP}/df.json"
+# This office's volumes as the other offices' are read (:65 below): its own machine app's cached storage, docker_df —
+# 0.3 s. `docker system df -v` walks every volume itself, 100 s on the HP's mount (2026-12-15), and held the whole round
+# past its callers (DGO-2514's group rows never printed); it stays the way when machine does not run or cannot say.
+M="$(docker ps --filter 'name=^machine-' --format '{{.Names}}' 2>/dev/null | head -1)"
+if [ -z "${M}" ] || ! docker exec "${M}" python3 -c 'import json, urllib.request
+d = json.load(urllib.request.urlopen("http://127.0.0.1:8080/api/storage", timeout=30)).get("docker_df") or {}
+assert d.get("Volumes") is not None
+print(json.dumps(d))' >"${TMP}/df.json" 2>/dev/null; then
+  docker system df -v --format '{{json .}}' >"${TMP}/df.json" 2>/dev/null || echo '{}' >"${TMP}/df.json"
+fi
+# This office's group, by its own grade (DGO-2514): only when azaria-group runs here. A Mac has no `timeout`.
+if docker ps --filter 'name=^azaria-group-' --format '{{.Names}}' 2>/dev/null | grep -qvE '^azaria-group-(relay|line)-'; then
+  TO="$(timeout_bin)"
+  ${TO:+${TO} 60} "${REPO_ROOT}/dgo" azaria-group status --json >"${TMP}/group.json" 2>/dev/null || true
+fi
 
 # The linked offices, through the computers app. The container is discovered by name, because
 # DEPLOYMENT_NAME is not exported everywhere dgo runs (hooks/state in dgo-extend says why).
@@ -38,11 +56,19 @@ if [ -n "${C}" ]; then
   docker exec "${C}" python3 -c '
 import json, os, sys
 sys.path.insert(0, "/app")
+import herd
 from herd import Herd
+# the group'"'"'s own grade (DGO-2514), allowed in THIS process only: the screen'"'"'s API (herd.py'"'"'s ALLOW) would pass the
+# whole status on, settings and people with it, while only grade, title and problems leave here
+herd.ALLOW.setdefault("azaria-group", ("api/status",))
 h = Herd(os.environ.get("COMPUTERS_REGISTRY", "/registry"), {}, "")
 out = {}
 for office, o in h.offices().items():
     row = {"label": o.get("label") or office}
+    if "azaria-group" in o["apps"]:
+        st, g, why = h.get(office, "azaria-group", "api/status", timeout=30)
+        row["azaria_group"] = ({k: g.get(k) for k in ("grade", "title", "problems")}
+                               if st == 200 and isinstance(g, dict) else {"error": why or "HTTP %s" % st})
     st, ov, why = h.get(office, "machine", "api/overview", timeout=60)
     if st == 200 and isinstance(ov, dict):
         row["overview"] = ov
@@ -88,6 +114,9 @@ except OSError:
     follow_state = None
 offices = dict(load("remote.json", {}))
 offices[me] = {"local": True, "inspect": load("inspect.json", []), "df": load("df.json", {}), "follow_state": follow_state}
+group = load("group.json", {})
+if group.get("grade"):
+    offices[me]["azaria_group"] = {k: group.get(k) for k in ("grade", "title", "problems")}
 bundle = {"self": me, "read_at": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()), "offices": offices,
           "links": load("links.json", {})}
 with open(f"{tmp}/bundle.json", "w", encoding="utf-8") as fh:

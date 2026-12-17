@@ -44,6 +44,7 @@ from fastapi.staticfiles import StaticFiles
 from flow_source import PREFIX as FLOW_PREFIX, SRC as FLOW_SRC, span_of as _flow_span
 from app_names import app_names
 from redact import redact_query, redact_query_string
+import versions
 
 # ── Sentry/GlitchTip error reporting (platform standard) ──────────────────────────
 # Wired declaratively: glitchtip-push mints this service's project + deterministic DSN into
@@ -321,6 +322,15 @@ _SPAN_SOURCE_ENV_RE = re.compile(r"^SPAN_SOURCE_[A-Z0-9_]+$")
 SPAN_SOURCES_RAW = os.getenv("SPAN_SOURCES", "")
 ENABLE_SPAN_SOURCES = os.getenv("ENABLE_SPAN_SOURCES", "1") not in _OFF
 SPAN_SOURCE_POLL_S = max(2.0, float(os.getenv("SPAN_SOURCE_POLL_S", "5") or 5))
+# With nobody looking, a span door is asked every SPAN_SOURCE_IDLE_S, not at the IDLE_POLL_S every other poller keeps
+# (DGO-3095). Nothing is lost: /api/spans reads this office's doors for their whole window when the screen asks, and a
+# look wakes this poller at once (a linked office's lane, drawn from the ring, catches up with that first ask's window).
+# And a door can be dear: Plane's builds its spans from every project's work items, so its ask a minute kept it
+# rebuilding every six minutes for nobody: project-pln + plane-db at 26% + 17% of a core with the office at rest (the
+# HP, 2026-12-09 17:19–17:49, 21 item lists a build). A door that FAILED is asked again at IDLE_POLL_S with nobody
+# looking (15 s while watched), not every 15 s, and not half an hour later either: its `ok: false` is what raphael's
+# collector raises an error on (/api/sources, every 15 min), so a door back up must say so within a minute.
+SPAN_SOURCE_IDLE_S = max(SPAN_SOURCE_POLL_S, float(os.getenv("SPAN_SOURCE_IDLE_S", "1800") or 1800))
 SPAN_SOURCE_TIMEOUT_S = max(2.0, float(os.getenv("SPAN_SOURCE_TIMEOUT_S", "25") or 25))
 # Seed window on attach, and the overlap re-asked for on every delta poll. The overlap is what
 # absorbs clock skew and an endpoint that stamps `since` off its own DB rather than ours; upserts
@@ -696,7 +706,14 @@ def _parse_traefik_line(line: str) -> dict[str, Any] | None:
     end_ms = int(ts.timestamp() * 1000) + dur_ms  # log written at request end
     start_ms = end_ms - dur_ms
     status_code = int(m.group("status"))
-    if 200 <= status_code < 400:
+    if status_code == 0:
+        # The edge writes 0 for a connection it handed over: an upgrade (a websocket, websockify, a DGO link's /carry
+        # and /relay) is hijacked past its access log, so it never sees an answer, only how long the connection was
+        # held. A held connection is a wait, not a failure: on vps1 it was 162 of 177 «errors» in two hours, nearly
+        # all of them links waiting at the hub for an office that was away (DGO-2247). A refused upgrade is a real
+        # status (403, 503) and is read as one.
+        st = "waiting"
+    elif 200 <= status_code < 400:
         st = "success"
     elif 400 <= status_code < 500:
         st = "canceled"  # client error -> grey-ish
@@ -1867,15 +1884,15 @@ async def span_pull_loop(store: RingStore, broadcast, health: dict[str, Any],
                 _mark_source(health, True, event=bool(new))
                 if new:
                     await broadcast({"type": "delta", "rows": new})
-                await _pace(SPAN_SOURCE_POLL_S)
+                await _pace(SPAN_SOURCE_POLL_S, SPAN_SOURCE_IDLE_S)
             except asyncio.CancelledError:
                 raise
             except aiohttp.ClientResponseError as exc:
                 if not (source.office and exc.status in (401, 403)):
                     _mark_source(health, False, repr(exc))
                     print(f"[{source.src}] span pull failed ({source.url}): "
-                          f"{type(exc).__name__}: {exc!r}; retry in 15s")
-                    await asyncio.sleep(15)
+                          f"{type(exc).__name__}: {exc!r}; retry in 15s (nobody looking: {IDLE_POLL_S:g}s)")
+                    await _pace(15)
                     continue
                 # a link whose door does not let this office in is a fact, not a fault to retry every 15 s
                 _mark_source(health, False, f"the door of {source.office} refuses this office ({exc.status})")
@@ -1885,8 +1902,8 @@ async def span_pull_loop(store: RingStore, broadcast, health: dict[str, Any],
             except Exception as exc:
                 _mark_source(health, False, repr(exc))
                 print(f"[{source.src}] span pull failed ({source.url}): "
-                      f"{type(exc).__name__}: {exc!r}; retry in 15s")
-                await asyncio.sleep(15)
+                      f"{type(exc).__name__}: {exc!r}; retry in 15s (nobody looking: {IDLE_POLL_S:g}s)")
+                await _pace(15)
 
 
 async def flow_loop(r, store: RingStore, broadcast, health: dict[str, Any]) -> None:
@@ -2508,7 +2525,7 @@ async def lifespan(app: FastAPI):
     if SPAN_SOURCE_LIST:
         print("[span] sources: " + ", ".join(
             f"{s.src}<-{s.url}(buf={s.buffer})" for s in SPAN_SOURCE_LIST)
-            + f" every {SPAN_SOURCE_POLL_S:g}s")
+            + f" every {SPAN_SOURCE_POLL_S:g}s, {SPAN_SOURCE_IDLE_S:g}s with nobody looking")
 
     # Every app's event stream rides the office redis the queue reader already opened; with no redis the
     # lane says why instead of reading empty (an empty lane would read as "no app did anything").
@@ -3065,6 +3082,13 @@ async def get_names() -> dict[str, str]:
     return app_names()
 
 
+@app.get("/api/versions")
+async def get_versions() -> dict[str, Any]:
+    """«גרסאות» (DGO-2612, msg 1949): which batch of the line each office holds, what the line published, what this
+    office still lacks per app, and the follow's last cycle — read from the checkout's git, read-only (versions.py)."""
+    return await asyncio.to_thread(versions.snapshot)
+
+
 @app.get("/api/sources")
 async def get_sources() -> dict[str, Any]:
     """Return config and health state for every source.
@@ -3162,5 +3186,6 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
 @app.get("/")
+@app.get("/versions")      # «גרסאות», the screen's second address (DGO-2612): the console opens it at #/m/<module>/versions
 async def index() -> FileResponse:
     return FileResponse(str(STATIC_DIR / "index.html"))

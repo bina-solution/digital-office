@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#: list [account] — the same as ls: the domains of one account, or every domain the office knows:  ./dgo domains list
+# `list` is the verb computers, documents, esign, newsflow, operatives and drive use for this.
+exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ls" "$@"

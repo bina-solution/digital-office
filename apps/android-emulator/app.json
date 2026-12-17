@@ -7,7 +7,7 @@
   "layer": 3,
   "kind": "service",
   "page": "base",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "summary": {
     "he": "טלפון אנדרואיד מדומה בלשכה: רואים אותו ומפעילים אותו מהמסך, מתקינים עליו APK, והחום של המחשב שומר עליו",
     "en": "An Android phone emulated in the office: seen and used from its screen, APKs installed on it, kept cool by the machine's heat"

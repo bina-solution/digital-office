@@ -1,0 +1,98 @@
+#!/bin/sh
+# 40-root-traverse — run as root by the image at every start, before the app (/custom-cont-init.d; DGO-2608).
+# The office's checkout may be mounted under /root (Exampleu: /root/digital-office, its host path, and /workspace/office
+# links to it). /root is 700 in the image, so the app's user (abc, PUID — an ordinary user, because Claude refuses the
+# owner's Bypass to root) could not reach the office at all. Passing through /root is opened (711: no listing, only
+# entering what is named), and git is told the checkout, owned by root, is the app user's to work in.
+chmod 711 /root
+office="${BBOX_REPO_HOST:-/workspace/office}"
+for dir in "${office}" /workspace/office; do
+  s6-setuidgid abc env HOME=/config git config --global --get-all safe.directory 2>/dev/null | grep -qxF "${dir}" \
+    || s6-setuidgid abc env HOME=/config git config --global --add safe.directory "${dir}"
+done
+
+# A checkout that is root's is the app user's to WRITE as well (DGO-2844, msg 3085: «זה באג במוצר, זה היה אמור פשוט
+# לעבוד»). Reading was not enough: without its .env (root's, 600) `./dgo` as that user said Plane «does not run on this
+# office» and refused compose, and it writes its state in .state/ (Examplen's office, measured 2026-12-05). So the user is
+# given by ACL what the checkout's owner has, on every folder and file everyone may already read and on .env, and a
+# default ACL on those folders makes what is created in them later the user's too. Never touched: data/ (apps' keys
+# and databases) and anything private (no read for others: traefik's acme.json, a key). An ACL there widens what
+# `stat` reports (600 → 660), and ssh, postgres and traefik refuse that (DGO-2844's second reader; EXU-159). A default
+# ACL keeps the mode a file is created with, so a file created 600 in such a folder is still 600 — but it sets umask
+# aside, so a writer that relies on `umask 077` instead of an explicit mode makes a file others may read (none in this
+# repo does, the second reader found). No owner is changed; only a missing permission is written; a checkout that is
+# already the user's (the HP) is left alone. The user is in the docker group, so this gives it nothing it could not
+# already reach.
+uid="${PUID:-1000}"
+owner="$(stat -c %u "${office}" 2>/dev/null)"
+if [ "${uid}" != 0 ] && [ -n "${owner}" ] && [ "${owner}" != "${uid}" ]; then
+  py=python3
+  command -v "${py}" >/dev/null 2>&1 || py=/lsiopy/bin/python3
+  "${py}" - "${office}" "${uid}" <<'PY' || echo "[root-traverse] ${office}: no ACL for the app's user — it reads the office and writes nothing in it"
+import os, stat, struct, sys
+
+root, uid = os.path.realpath(sys.argv[1]), int(sys.argv[2])
+ACCESS, DEFAULT = "system.posix_acl_access", "system.posix_acl_default"
+USER_OBJ, USER, GROUP_OBJ, GROUP, MASK, OTHER = 0x01, 0x02, 0x04, 0x08, 0x10, 0x20
+ANY = 0xFFFFFFFF   # the id of the entries that name no one
+
+
+def give(path, name, mode, perm):
+    """`perm` added to the user's entry on `path`'s ACL `name`, every other entry kept, the mask covering what the
+    group class is given (as setfacl -m); a path without that ACL starts from its mode's three. Nothing is written
+    when the user already has `perm` through the mask. → True when it was written."""
+    try:
+        raw = os.getxattr(path, name, follow_symlinks=False)
+    except OSError:
+        raw = b""
+    if len(raw) > 4:
+        acl = {(t, i): p for t, p, i in struct.iter_unpack("<HHI", raw[4:])}
+    else:
+        acl = {(USER_OBJ, ANY): mode >> 6 & 7, (GROUP_OBJ, ANY): mode >> 3 & 7, (OTHER, ANY): mode & 7}
+    if acl.get((USER, uid), 0) & acl.get((MASK, ANY), 7) & perm == perm:
+        return False
+    acl[(USER, uid)] = acl.get((USER, uid), 0) | perm
+    acl[(MASK, ANY)] = 0
+    for (t, _), p in acl.items():
+        if t in (USER, GROUP_OBJ, GROUP):
+            acl[(MASK, ANY)] |= p
+    # never through a link: one swapped in after the walk's lstat would hand its target the ACL
+    os.setxattr(path, name, struct.pack("<I", 2) + b"".join(struct.pack("<HHI", t, p, i) for (t, i), p in sorted(acl.items())),
+                follow_symlinks=False)
+    return True
+
+
+written = refused = 0
+try:
+    written += give(root, ACCESS, os.lstat(root).st_mode, os.lstat(root).st_mode >> 6 & 7)
+except OSError as e:                 # no ACLs on this filesystem, or a read-only mount: said once, not per file
+    sys.exit(f"[root-traverse] {root}: {e}")
+for top, dirs, files in os.walk(root):
+    st = os.lstat(top)
+    # The checkout's own folder gets no default ACL: what is created there is .env's copies and backups, and the next
+    # start gives the user whatever new in it everyone may read.
+    if top != root:
+        try:
+            written += give(top, ACCESS, st.st_mode, st.st_mode >> 6 & 7) + give(top, DEFAULT, st.st_mode, 7)
+        except OSError:
+            refused += 1
+    kept = []
+    for d in dirs:
+        try:
+            mode = os.lstat(os.path.join(top, d)).st_mode
+        except OSError:
+            continue
+        if not (top == root and d == "data") and stat.S_ISDIR(mode) and mode & 0o005 == 0o005:
+            kept.append(d)           # data/, a link and a private folder are never entered
+    dirs[:] = kept
+    for f in files:
+        path = os.path.join(top, f)
+        try:
+            mode = os.lstat(path).st_mode
+            if stat.S_ISREG(mode) and (mode & 0o004 or (top == root and f == ".env")):
+                written += give(path, ACCESS, mode, mode >> 6 & 7)
+        except OSError:
+            refused += 1
+print(f"[root-traverse] {root}: the app's user {uid} has what the checkout's owner has — {written} ACLs written, {refused} refused")
+PY
+fi

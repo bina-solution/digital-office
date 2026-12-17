@@ -100,10 +100,10 @@ func TestAbsentAsksForTheMachineAndShowsItsProgress(t *testing.T) {
 		// DGO-1723: «מכולות» is the owner's to install — the page says so in Hebrew and points to the one place that
 		// installs them; no raw English, no bar, and it asks nothing (a page that reloads never starts a 2 GB fetch)
 		{"refused: «מכולות» not installed", page, absentMachine{refused: "containers are not installed: the owner installs them from the status screen"}, 0,
-			[]string{"<h1>האפליקציה הזו רצה על «מכולות»</h1>", "עוד לא מותקנות בטלפון הזה", `<a class="door" href="dgo://status" target="_top">התקנת מכולות</a>`},
+			[]string{"<h1>היישום הזה רץ על «מכולות»</h1>", "עוד לא מותקנות בטלפון הזה", `<a class="door" href="dgo://status" target="_top">התקנת מכולות</a>`},
 			[]string{`class="raw"`, "containers are not installed", "<progress"}},
 		{"refused, in words the page does not know", page, absentMachine{refused: "something new <b>"}, 0,
-			[]string{"האפליקציה אומרת למה, במילים שלה", `<p class="raw" dir="ltr">something new &lt;b&gt;</p>`}, []string{"<b>"}},
+			[]string{"היישום אומר למה, במילים שלו", `<p class="raw" dir="ltr">something new &lt;b&gt;</p>`}, []string{"<b>"}},
 		{"a script's call", script, absentMachine{step: "the office's machine is being fetched: 34%"}, 0,
 			[]string{`"detail":"the office's machine is being fetched: 34%"`}, nil},
 	} {
@@ -185,7 +185,7 @@ func TestAbsentOpensTheDoorOnAPhoneWithNoMachine(t *testing.T) {
 	}
 	link := `<a class="door" href="https://console.staging.digital-office.co.il/" target="_top">`
 	if p := page("https://console.staging.digital-office.co.il/", noMachine); !strings.Contains(p, link) ||
-		!strings.Contains(p, "<h1>האפליקציה הזו רצה בלשכות של העסק</h1>") || strings.Contains(p, "צריך להתקין גרסה חדשה") ||
+		!strings.Contains(p, "<h1>היישום הזה רץ בלשכות של העסק</h1>") || strings.Contains(p, "צריך להתקין גרסה חדשה") ||
 		strings.Contains(p, absentReload) || strings.Contains(p, absentAgain) {
 		t.Errorf("a door and no machine: the page does not open the door:\n%s", p)
 	}

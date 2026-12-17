@@ -37,7 +37,9 @@
 param([string]$Distro = 'Ubuntu', [switch]$Survey)
 
 $ErrorActionPreference = 'Stop'
-$Repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+# the office's folder, which after `dgo home move` is NOT the folder these scripts stay in (office-repo.ps1, DGO-2019)
+. (Join-Path $PSScriptRoot 'office-repo.ps1')
+$Repo = Get-OfficeRepoFrom -ScriptPath $PSCommandPath
 $Power = Join-Path $Repo 'data\power'
 
 function Get-TreeBytes {

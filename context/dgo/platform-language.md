@@ -102,6 +102,10 @@ It publishes `window.L(he, en)` (and `BinaLang.pick`, the same function) and set
 <button data-lang-he="רענון" data-lang-en="Refresh">רענון</button>
 <!-- for an attribute rather than the element's text -->
 <input data-lang-attr="placeholder" data-lang-he="חיפוש" data-lang-en="Search" placeholder="חיפוש">
+<!-- several attributes that say the same words: space-separated (DGO-3313) -->
+<button data-lang-attr="title aria-label" data-lang-he="רענון" data-lang-en="Refresh" title="רענון" aria-label="רענון"></button>
+<!-- an attribute AND the text: the text goes on an inner element -->
+<button data-lang-attr="title" data-lang-he="רענון עכשיו" data-lang-en="Refresh now" title="רענון עכשיו"><span data-lang-he="רענון" data-lang-en="Refresh">רענון</span></button>
 ```
 
 ```js

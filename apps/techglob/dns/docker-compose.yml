@@ -1,0 +1,26 @@
+# techglob.co.il's name server on the public door (vps1): pushed to /opt/dgo-dns by hooks/dns, its own compose project.
+# Host network, bound to vps1's public IPv4 only (DNS_BIND, in the stack's .env written by the hook): systemd-resolved
+# holds 127.0.0.53:53 and 127.0.0.54:53 there, so 0.0.0.0 would collide. The host's ufw admits 53 (udp, tcp).
+name: dgo-dns
+services:
+  dns:
+    image: coredns/coredns:1.11.3@sha256:9caabbf6238b189a65d0d6e6ac138de60d6a1c419e5a341fbbb7c78382559c6e
+    container_name: dgo-dns
+    command: ["-conf", "/etc/coredns/Corefile"]
+    network_mode: host
+    user: "0:0"
+    environment:
+      - DNS_BIND=${DNS_BIND:?the public address to answer on}
+    volumes:
+      - ./Corefile:/etc/coredns/Corefile:ro
+      - ./techglob.co.il.zone:/etc/coredns/techglob.co.il.zone:ro
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    cpus: 0.25
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "2"}

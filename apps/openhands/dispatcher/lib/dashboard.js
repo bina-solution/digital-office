@@ -53,6 +53,8 @@ export const THEME = `/* @bina-theme-tokens:start */
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,

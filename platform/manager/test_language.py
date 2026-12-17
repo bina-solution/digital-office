@@ -145,6 +145,64 @@ def test_who_wrote_it_is_one_harmless_comment():
     assert "language: en   # by x__evil__y\n" in after and "#evil" not in after, after
 
 
+# ── a LINKED office's own language (DGO-3003) ────────────────────────────────────────────────────────
+# The office's `language:` above is THIS office's. A `remote:` entry describes ANOTHER office, and that
+# office may read another language: EXF's office reads English while this one reads Hebrew. The
+# declaration sits beside the office it describes (platform.state.yaml's `remote:` block), and what it
+# buys is the tile: the console frames that office's apps in ITS language, not in the viewer's.
+
+
+def _serve():
+    mod = sys.modules.get("reconcile_language")
+    spec = importlib.util.spec_from_file_location("serve_language", HERE / "serve.py")
+    serve = importlib.util.module_from_spec(spec)
+    sys.modules["serve_language"] = serve
+    sys.modules.setdefault("reconcile", mod)
+    spec.loader.exec_module(serve)
+    return serve
+
+
+def _remote(language=...):
+    entry = {"office": "examplef", "address": "10.79.8.1", "label": {"he": "EXF", "en": "EXF"},
+             "link": "examplef",
+             "apps": [{"app": "examplech-services", "alias": "services", "port": 8987,
+                       "name": "שירותי צ׳ימני", "name_en": "Examplech services", "desc": "הצעות"}]}
+    if language is not ...:
+        entry["language"] = language
+    return {"remote": [entry]}
+
+
+def test_a_linked_offices_language_is_declared_beside_it_and_reaches_its_tile():
+    serve = _serve()
+    entries, errs = serve.plan(_remote("en"), {"apps": {}})
+    assert errs == [] and entries[0]["language"] == "en", (errs, entries[0].get("language"))
+    tile = serve.module_entries(entries, {"apps": {}})[0]
+    assert tile["remote"]["language"] == "en", tile["remote"]      # the console reads it off the tile
+    assert tile["name_en"] == "Examplech services", tile             # and the tile has an English pair
+
+
+def test_unsaid_the_app_is_shown_in_this_offices_language():
+    """The fallback is THIS office's language — Hebrew here — never a guess and never an empty frame."""
+    serve = _serve()
+    entries, errs = serve.plan(_remote(), {"apps": {}})
+    assert errs == [] and entries[0]["language"] == "", (errs, entries)
+    assert serve.module_entries(entries, {"apps": {}})[0]["remote"]["language"] == ""
+
+
+def test_a_language_no_dictionary_has_is_refused_by_name():
+    """A typo must not render a frame nobody can translate, and the refusal names the vocabulary."""
+    serve = _serve()
+    entries, errs = serve.plan(_remote("eng"), {"apps": {}})
+    assert entries == [], entries
+    assert len(errs) == 1 and "eng" in errs[0] and "en, he" in errs[0], errs
+
+
+def test_the_vocabulary_is_reconciles_own_list():
+    """`serve.language_codes()` is a LOOKUP of reconcile.LANGUAGES, never a second list."""
+    serve = _serve()
+    assert serve.language_codes() == sorted(rc.LANGUAGES), (serve.language_codes(), sorted(rc.LANGUAGES))
+
+
 def main():
     fails = 0
     for name, fn in sorted((n, f) for n, f in globals().items() if n.startswith("test_") and callable(f)):

@@ -40,8 +40,146 @@ func inviteOffice(t *testing.T) (*server, *invites, string) {
 func mint(t *testing.T, iv *invites, line string, now time.Time) (string, int) {
 	t.Helper()
 	var out bytes.Buffer
-	rc := mintInvite(iv, strings.NewReader(line+"\n"), &out, now)
+	rc := mintInvite(iv, strings.NewReader(line+"\n"), &out, now, false)
 	return strings.TrimSpace(out.String()), rc
+}
+
+// acceptInvite presses the invitation's form with a good password and answers the response's code.
+func acceptInvite(t *testing.T, s *server, code, pw string) int {
+	t.Helper()
+	v := url.Values{"code": {code}, "password": {pw}, "again": {pw}}
+	r := httptest.NewRequest("POST", "/invite", strings.NewReader(v.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	s.routes().ServeHTTP(w, r)
+	return w.Code
+}
+
+// An invitation minted with -invite-admin makes the person an admin (msg 1980, DGO-2632). On an office whose file
+// names no admin — vps1's: the owner's line is `-` and the agent's own line does not count — the owner is an admin
+// only by users.go's fallback, which the first `admins` line ends: the same write names him, and nobody loses it.
+func TestAnAdminInvitationKeepsTheOwnerAnAdminWhereHeWasOneByTheFallback(t *testing.T) {
+	s, iv, usersFile := inviteOffice(t)
+	hash, _ := hashPassword(testPassword)
+	fallback := "# the owner's own note\nowner owner@localhost הבעלים 1 - " + hash + "\n" +
+		"agent agent@localhost agent 2 admins !" + strings.Repeat("x", 40) + "\n" +
+		"svc svc@localhost svc 3 - !" + strings.Repeat("y", 40) + "\n"
+	if err := os.WriteFile(usersFile, []byte(fallback), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := loadUsers(usersFile)
+	if before.namesAdmin() || !before.effective(before.byName["owner"]).admin() {
+		t.Fatal("the fixture must be an office whose owner is an admin only by the fallback")
+	}
+	var out bytes.Buffer
+	if rc := mintInvite(iv, strings.NewReader("examplen examplen@example.com דוגמה\n"), &out, time.Now(), true); rc != 0 {
+		t.Fatalf("-invite -invite-admin = %d", rc)
+	}
+	const pw = "a passphrase long enough"
+	if code := acceptInvite(t, s, strings.TrimSpace(out.String()), pw); code != http.StatusSeeOther {
+		t.Fatalf("accepting the admin invitation = %d, want 303", code)
+	}
+	st, err := loadUsers(usersFile)
+	if err != nil {
+		t.Fatalf("the users file does not load: %v", err)
+	}
+	if !st.effective(st.byName["examplen"]).admin() || strings.Join(st.byName["examplen"].Groups, ",") != adminGroup {
+		t.Fatalf("the invited person: %+v, want the group admins", st.byName["examplen"])
+	}
+	if !st.effective(st.byName["owner"]).admin() || strings.Join(st.byName["owner"].Groups, ",") != adminGroup {
+		t.Fatal("the owner stopped being an admin: the fallback ended and his line was not named")
+	}
+	if _, ok := st.verify("owner", testPassword); !ok {
+		t.Fatal("the owner can no longer sign in")
+	}
+	if g := strings.Join(st.byName["svc"].Groups, ","); g != adminGroup {
+		t.Fatalf("a group-less line is named by /members' own rule (account.go: named), got %q", g)
+	}
+	raw, _ := os.ReadFile(usersFile)
+	want := "# the owner's own note\nowner owner@localhost הבעלים 1 admins " + hash + "\n" +
+		"agent agent@localhost agent 2 admins !" + strings.Repeat("x", 40) + "\n"
+	if !strings.HasPrefix(string(raw), want) {
+		t.Fatalf("only the owner's group may change, every other byte stays:\n%s", raw)
+	}
+}
+
+// The person's group is the invitation's, read under the lock: a member's invitation pressed with a line that says
+// `admins` still makes a member (the second reader of DGO-2632). An admin invitation on a users file that does not
+// load is refused and stays unspent; `-invites` tells an admin's invitation from a member's.
+func TestTheGroupIsTheInvitationsAndAnAdminInvitationNeedsAFileThatLoads(t *testing.T) {
+	_, iv, usersFile := inviteOffice(t)
+	now := time.Now()
+	code, rc := mint(t, iv, "galit galit@example.com רות", now)
+	if rc != 0 {
+		t.Fatalf("-invite = %d", rc)
+	}
+	hash, _ := hashPassword("a passphrase long enough")
+	if _, err := iv.accept(code, "galit galit@example.com רות 9 admins "+hash, now); err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	st, _ := loadUsers(usersFile)
+	if g := strings.Join(st.byName["galit"].Groups, ","); g != peopleGroup {
+		t.Fatalf("a member's invitation made %q, want people", g)
+	}
+
+	var out bytes.Buffer
+	if rc := mintInvite(iv, strings.NewReader("examplen examplen@example.com דוגמה\n"), &out, now, true); rc != 0 {
+		t.Fatalf("-invite -invite-admin = %d", rc)
+	}
+	var list bytes.Buffer
+	if listInvites(iv, &list, now); !strings.HasSuffix(strings.TrimSpace(list.String()), " admin") {
+		t.Fatalf("-invites must mark an admin's invitation: %q", list.String())
+	}
+	if err := os.WriteFile(usersFile, []byte("owner owner@localhost five fields\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := iv.accept(strings.TrimSpace(out.String()), "examplen examplen@example.com דוגמה 9 - "+hash, now); err == nil {
+		t.Fatal("an admin invitation was accepted on a users file that does not load")
+	}
+	if left, _ := iv.read(); len(liveInvites(left, now)) != 1 {
+		t.Fatalf("a refused acceptance must leave the invitation unspent: %+v", left)
+	}
+}
+
+// Where the file already names an admin, an admin invitation adds the person's line and changes no other byte; a
+// plain invitation on a fallback office still adds `people` and leaves the owner's `-` (and his fallback) alone.
+func TestAnAdminInvitationChangesNoOtherLineWhereTheFileNamesAnAdmin(t *testing.T) {
+	s, iv, usersFile := inviteOffice(t)
+	before, _ := os.ReadFile(usersFile)
+	var out bytes.Buffer
+	if rc := mintInvite(iv, strings.NewReader("adel adel@example.com אדל\n"), &out, time.Now(), true); rc != 0 {
+		t.Fatalf("-invite -invite-admin = %d", rc)
+	}
+	if code := acceptInvite(t, s, strings.TrimSpace(out.String()), "a passphrase long enough"); code != http.StatusSeeOther {
+		t.Fatalf("accepting = %d, want 303", code)
+	}
+	after, _ := os.ReadFile(usersFile)
+	if !bytes.HasPrefix(after, before) {
+		t.Fatal("the users file must keep every byte it had")
+	}
+	st, _ := loadUsers(usersFile)
+	if strings.Join(st.byName["adel"].Groups, ",") != adminGroup {
+		t.Fatalf("the invited person: %+v, want the group admins", st.byName["adel"])
+	}
+
+	s2, iv2, usersFile2 := inviteOffice(t)
+	hash, _ := hashPassword(testPassword)
+	fallback := "owner owner@localhost הבעלים 1 - " + hash + "\n"
+	if err := os.WriteFile(usersFile2, []byte(fallback), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, rc := mint(t, iv2, "galit galit@example.com רות", time.Now())
+	if rc != 0 || acceptInvite(t, s2, code, "a passphrase long enough") != http.StatusSeeOther {
+		t.Fatal("a plain invitation on a fallback office did not go through")
+	}
+	raw, _ := os.ReadFile(usersFile2)
+	if !strings.HasPrefix(string(raw), fallback) {
+		t.Fatal("a plain invitation must not touch the owner's line")
+	}
+	st2, _ := loadUsers(usersFile2)
+	if strings.Join(st2.byName["galit"].Groups, ",") != peopleGroup || !st2.effective(st2.byName["owner"]).admin() {
+		t.Fatal("a plain invitation: the person is people and the owner stays an admin by the fallback")
+	}
 }
 
 func TestAnInvitationKeepsOnlyItsHashAndThePersonChoosesTheirPassword(t *testing.T) {

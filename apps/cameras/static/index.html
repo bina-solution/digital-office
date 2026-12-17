@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>מצלמות — הלשכה</title>
+<link rel="stylesheet" href="app.css?v=20261206-hidden">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>מצלמות</h1>
+    <span id="conn" class="badge off">לא מחובר</span>
+    <span id="model" class="badge" hidden></span>
+    <span class="spacer"></span>
+    <nav><a href="protocol.html">הפרוטוקול של המצלמה</a></nav>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <div class="view" id="view">
+        <div class="empty" id="empty">לחץ «התצוגה החיה» — התמונה של המצלמה תופיע כאן.</div>
+        <img id="frame" alt="תצוגה חיה מהמצלמה" hidden>
+        <span class="tag" id="tag" hidden></span>
+      </div>
+
+      <div class="bar">
+        <button class="shutter" id="shoot" title="צלם" aria-label="צלם">צלם</button>
+        <button id="live">התצוגה החיה</button>
+        <button id="refresh">רענן מצב</button>
+        <span class="spacer"></span>
+        <span class="hint" id="where"></span>
+      </div>
+
+      <div id="msg"></div>
+
+      <div class="setts" id="setts"></div>
+
+      <div class="last" id="last" hidden>
+        <img id="lastimg" alt="התמונה האחרונה">
+        <div>
+          <div id="lastname" style="direction:ltr;unicode-bidi:isolate;font-family:var(--mono);font-size:13px"></div>
+          <div class="hint">נשמר ב«קבצים»</div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="card">
+      <h2>המצלמה</h2>
+      <div class="row"><span class="k">דגם</span><span class="v" id="i-model">—</span></div>
+      <div class="row"><span class="k">קושחה</span><span class="v" id="i-fw">—</span></div>
+      <div class="row"><span class="k">CCAPI</span><span class="v" id="i-api">—</span></div>
+      <div class="row"><span class="k">כתובת</span><span class="v" id="i-url">—</span></div>
+      <div class="row"><span class="k">כרטיס</span><span class="v" id="i-card">—</span></div>
+      <div class="row"><span class="k">סוללה</span><span class="v" id="i-batt">—</span></div>
+
+      <h2 style="margin-top:16px">כתובת המצלמה</h2>
+      <p class="hint">המצלמה מראה את הכתובת שלה על המסך שלה. כתוב אותה כאן — המסך הזה יעבוד איתה.</p>
+      <input type="text" id="addr" placeholder="192.168.1.2:8080" autocomplete="off">
+      <div class="bar">
+        <button id="probe">בדוק</button>
+        <button id="save" class="primary">קבע</button>
+      </div>
+      <div id="cmsg"></div>
+    </aside>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let liveTimer = null, busy = false;
+
+/* ── the address is the state (gate G83) ───────────────────────────────────────────────────────────────
+   The two screens of this app are PLACES: the settings and the shutter at `/`, and the live view at
+   `/live` — the frame of the camera itself, running. `/a/cameras/live` is the app's own URL for it and
+   the console mirrors it (`#/m/cameras/live`), so a link opens the camera running rather than a page that
+   says «press». Opening `/live` starts the view exactly as the button does. */
+const MOUNT = (() => {
+  try {
+    const p = new URL(document.baseURI || location.href).pathname;
+    return p.endsWith("/") ? p : p.replace(/[^/]*$/, "");
+  } catch (e) { return "/"; }
+})();
+const onLive = () => {
+  const tail = location.pathname.indexOf(MOUNT) === 0 ? location.pathname.slice(MOUNT.length) : "";
+  return /^live\/?$/i.test(tail);
+};
+const goLive = (yes, push) => {
+  const want = MOUNT + (yes ? "live" : "");
+  if (location.pathname !== want) history[push ? "pushState" : "replaceState"](null, "", want);
+};
+
+function say(where, text, kind) {
+  const box = $(where);
+  box.className = kind || "";
+  box.textContent = text || "";
+}
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  try { return await r.json(); } catch (e) { return { error: "תשובה לא צפויה מהשרת" }; }
+}
+
+function setConn(ok, text) {
+  const b = $("conn");
+  b.className = "badge " + (ok ? "on" : "off");
+  b.textContent = text;
+}
+
+async function refresh() {
+  const s = await api("api/status");
+  $("i-model").textContent = s.model || "—";
+  $("i-fw").textContent = s.firmware || "—";
+  $("i-api").textContent = s.api || "—";
+  $("i-url").textContent = s.url || "—";
+  $("i-card").textContent = s.storage ? cardText(s.storage) : "—";
+  $("i-batt").textContent = s.battery ? battText(s.battery) : "—";
+  if (s.reachable) {
+    setConn(true, "מחובר");
+    $("model").hidden = !s.model;
+    $("model").textContent = s.model || "";
+  } else {
+    setConn(false, "לא מחובר");
+    if (s.error) say("msg", s.error, "err");
+  }
+  drawSettings(s.settings || {});
+  return s;
+}
+
+function cardText(st) {
+  const free = st.spaceavailable || st.space || "";
+  return [st.currentdirectory || "", free ? free + " פנוי" : ""].filter(Boolean).join(" · ");
+}
+function battText(b) { return b.batterylevel || b.level || "—"; }
+
+const LABEL = { av: "צמצם", tv: "תריס", iso: "ISO", wb: "איזון לבן" };
+function drawSettings(st) {
+  const box = $("setts");
+  const keys = Object.keys(LABEL).filter((k) => st[k]);
+  if (!keys.length) { box.innerHTML = ""; return; }
+  box.innerHTML = keys.map((k) => `
+    <label class="sel"><span>${LABEL[k]}</span>
+      <select data-key="${k}">
+        ${(st[k].choices.length ? st[k].choices : [st[k].current])
+          .map((c) => `<option ${c === st[k].current ? "selected" : ""}>${c}</option>`).join("")}
+      </select></label>`).join("");
+  box.querySelectorAll("select").forEach((el) => {
+    el.onchange = async () => {
+      const r = await api("api/setting", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key: el.dataset.key, value: el.value }) });
+      if (r.error) say("msg", r.error, "err"); else { say("msg", "עודכן", "ok"); refresh(); }
+    };
+  });
+}
+
+function stopLive() {
+  if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
+}
+
+function live() {
+  $("live").textContent = "עצור תצוגה";
+  const tick = async () => {
+    if (!liveTimer) return;
+    const t0 = Date.now();
+    const img = $("frame");
+    const r = await fetch("api/liveview?t=" + t0);
+    if (!r.ok) {
+      let j = {};
+      try { j = await r.json(); } catch (e) {}
+      say("msg", j.error || "התצוגה החיה לא עובדת כרגע", "err");
+      stopLive(); $("live").textContent = "התצוגה החיה"; return;
+    }
+    const blob = await r.blob();
+    if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
+    const u = URL.createObjectURL(blob);
+    img.dataset.url = u;
+    img.src = u;
+    img.hidden = false;
+    $("empty").hidden = true;
+    $("tag").hidden = false;
+    $("tag").textContent = (new Date()).toLocaleTimeString("he-IL");
+    const spent = Date.now() - t0;
+    liveTimer = setTimeout(tick, Math.max(150, 800 - spent));
+  };
+  liveTimer = setTimeout(tick, 1);
+}
+
+$("live").onclick = () => {
+  if (liveTimer) { stopLive(); $("live").textContent = "התצוגה החיה"; goLive(false, true); return; }
+  goLive(true, true);
+  live();
+};
+
+$("shoot").onclick = async () => {
+  if (busy) return;
+  busy = true;
+  $("shoot").disabled = true;
+  say("msg", "מצלם…", "ok");
+  const r = await api("api/shoot", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  busy = false;
+  $("shoot").disabled = false;
+  if (r.error) { say("msg", r.error, "err"); return; }
+  say("msg", "נשמר ב«קבצים»: " + r.drive, "ok");
+  $("last").hidden = false;
+  $("lastimg").src = r.preview;
+  $("lastname").textContent = r.file + " · " + Math.round(r.bytes / 1024) + "KB";
+};
+
+$("refresh").onclick = () => { refresh(); };
+
+$("probe").onclick = async () => {
+  const addr = $("addr").value.trim();
+  if (!addr) return say("cmsg", "כתוב כתובת קודם", "err");
+  say("cmsg", "בודק…");
+  const r = await api("api/probe?addr=" + encodeURIComponent(addr));
+  if (r.error) return say("cmsg", r.error, "err");
+  const d = r.device || {};
+  say("cmsg", "זו " + (d.productname || d.modelname || "מצלמה") + " (" + r.url + ")", "ok");
+};
+
+$("save").onclick = async () => {
+  const addr = $("addr").value.trim();
+  if (!addr) return say("cmsg", "כתוב כתובת קודם", "err");
+  const r = await api("api/cameras/set", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ url: addr, name: "Canon EOS 77D" }) });
+  if (r.error) return say("cmsg", r.error, "err");
+  say("cmsg", "נקבע. בודק…", "ok");
+  refresh();
+};
+
+fetch("api/cameras").then((r) => r.json()).then((j) => {
+  const c = (j.cameras || [])[0];
+  if (c) $("addr").value = c.url.replace(/^https?:\/\//, "");
+}).catch(() => {});
+refresh();
+// a link to the live view opens the camera running — the same thing the button does
+if (onLive()) live();
+</script>
+</body>
+</html>

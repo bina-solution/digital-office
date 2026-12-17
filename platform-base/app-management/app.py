@@ -6,7 +6,7 @@ from the mounted repo (the manifests ARE the source of truth — no need to re-r
 to list apps), and joins that with live container state from the docker socket.
 
 Later stages add enable / disable / uninstall with real apply. The lifecycle LOGIC lives here — the
-platform's app-management surface is one app, not scattered across bbox and the console.
+platform's app-management surface is one app, not scattered across dgo and the console.
 """
 import os
 import sys
@@ -21,6 +21,8 @@ import re
 import secrets
 import shutil
 import signal
+import socket
+import ssl
 import subprocess
 import tempfile
 import threading
@@ -145,10 +147,11 @@ sys.path.insert(0, os.path.join(REPO, "platform", "manager"))
 try:
     import appinstall
     import catalog as catalog_mod
+    import reconcile as reconcile_mod
     from reconcile import disposition as _disposition
     from reconcile import base_url_env as _base_url_env
 except Exception as _e:
-    appinstall = catalog_mod = None
+    appinstall = catalog_mod = reconcile_mod = None
     _CATALOG_IMPORT_ERROR = str(_e)
 
     def _disposition(_entry):
@@ -727,6 +730,7 @@ def _catalog():
     _away = _herd_away()
     _gen = _generation()
     _auth = _auth_blockers()
+    _held = _holds()                             # stopped by hand: who, why, until when (DGO-3573)
     _mans = _load_manifests()
     _by_id = {x.get("id"): x for x in _mans if x.get("id")}
     # runtime is computed once per app and reused when resolving other apps' dependencies, so a
@@ -813,6 +817,9 @@ def _catalog():
             "name": title.get("he") or title.get("en") or aid,
             "name_en": title.get("en") or aid,
             "summary": summary.get("he") or summary.get("en") or "",
+            # the manifest's English summary beside the Hebrew one, as `name_en` is beside `name`: the screen says
+            # the one in the office's language (DGO-3313)
+            "summary_en": summary.get("en") or "",
             "layer": m.get("layer"),
             "kind": m.get("kind"),
             "version": m.get("version"),
@@ -837,6 +844,8 @@ def _catalog():
                if aid in _away and not enabled else {}),
             "archived": dispo == "archived",
             "state_by": entry.get("by"),
+            # stopped by hand, while the hold lasts (`api_stop`): its tile and gate G138 read who, why, until when
+            **({"hold": _hold_of(aid, _held)} if _hold_of(aid, _held) else {}),
             # An archived app is still INSTALLED — that is the whole point: its data and its tile
             # survive, only the images and containers are gone.
             "installed": bool(enabled) or bool(rt.get("present")) or dispo == "archived",
@@ -979,8 +988,35 @@ def _compose_up(services):
                        env={**os.environ, "COMPOSE_PROJECT_NAME": PROJECT})
     if r.returncode == 0:
         return None
+    if r.returncode == HELD_EXIT:
+        # «when-idle» (DGO-2129): the recreate waits for a quiet cycle, noted in data/.held/<service> — not a failure
+        why = _held_reason(services)
+        if not why:
+            # dc held it but could not write its note (data/.held not writable, DGO-3144): follow will never bring it
+            # up, so this is a failure, said as one — never a calm «held» (the second reader)
+            return ("compose up held the recreate until idle, but no data/.held note was written: nothing will bring "
+                    "it up by itself")
+        return HELD_PREFIX + why
     return (f"compose up failed ({r.returncode}): "
             + ((r.stderr or r.stdout or "").strip()[-400:] or "no output"))
+
+
+#: scripts/dc's exit for a «when-idle» recreate held for a quiet cycle (EX_TEMPFAIL, lib.sh when_idle_held)
+HELD_EXIT = 75
+HELD_PREFIX = "held: "
+
+
+def _held_reason(services) -> str:
+    """Why the update waits, as dc noted it (data/.held/<service>: since, app, why, …) — "" when no note is there."""
+    for s in services or []:
+        try:
+            with open(os.path.join(REPO, "data", ".held", s), encoding="utf-8") as fh:
+                f = fh.readline().rstrip("\n").split("\t")
+        except OSError:
+            continue
+        if len(f) >= 3:
+            return f"{f[2]} — waits for a quiet cycle (since {f[0]})"
+    return ""
 
 
 def _capability_provider(cap):
@@ -1308,7 +1344,7 @@ def api_language_set():
 def _run_hook(m, verb, timeout):
     """Run `<app dir>/hooks/<verb>` when the app ships one. None when it does not.
 
-    The same files `dgo run` and `bbox <app> <verb>` run — an app's bring-up is the app's own
+    The same files `dgo run` and `dgo <app> <verb>` run — an app's bring-up is the app's own
     business (`prepare` before its containers start, `onboard` once they answer), and this plane
     only decides WHEN. Best-effort like every caller of these hooks: a failed bootstrap is reported
     with its last words, never swallowed and never fatal to the lifecycle that called it."""
@@ -1653,6 +1689,17 @@ def _was_enabled(aid):
         return True
 
 
+def _was_named(aid):
+    """Whether the state file named this app BEFORE a change (or the compiler runs it unless told otherwise) — True
+    when that cannot be told: a switch-on is a first one only when it is proved so."""
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            apps = (yaml.safe_load(f) or {}).get("apps") or {}
+        return aid in apps or aid in _ON_UNLESS_SAID
+    except Exception:                                    # noqa: BLE001
+        return True
+
+
 def _frame_gate(aid, m, was_on, step):
     """#63: may the console show this app inside itself? Asked once it answers (platform/manager/framecheck.py,
     read from the mounted checkout). FRAME_GATE (.env): warn (default) records the verdict and says so; refuse
@@ -1670,6 +1717,382 @@ def _frame_gate(aid, m, was_on, step):
     except Exception as e:                               # noqa: BLE001
         print(f"frame-check {aid}: could not run ({type(e).__name__}: {e})", flush=True)
         return None
+
+
+# ── go-live: an enable is not finished until the app is usable from outside and shows in the console the owner
+#    opens (DGO-3525, msg 5109). He asked for an app and it was enabled, its certificate was self-signed and its
+#    tile was absent from his main office: he had to report it. The bring-up therefore ends in a CHECK, not in
+#    «the containers answered»: every public origin of the app must answer HTTPS with a certificate a browser
+#    trusts for the name (one wildcard per office, DGO-2614/3523), and the app's tile must be in the console's
+#    /api/modules. A failure is the enable's failure and names what he would have seen.
+GO_LIVE_S = float(os.getenv("APP_GO_LIVE_S", "45"))     # an order on a fresh name may still be on its way
+GO_LIVE_EVERY = 5.0
+
+
+def _go_live_urls(m):
+    """The app's public origins — one per routing entry that is not a .localhost twin (the same host
+    `_public_origin` gives the screens): an app that is only local needs no public certificate."""
+    aid = str(m.get("id") or "")
+    out = []
+    for r in m.get("routing") or []:
+        if not isinstance(r, dict):
+            continue
+        host = str(r.get("host") or "").strip()
+        if not host:
+            continue
+        sso = r.get("sso") if isinstance(r.get("sso"), dict) else {}
+        url = _public_origin(aid, host, sso.get("base_url_env"))
+        if not _is_localhost(url) and url not in out:
+            out.append(url)
+    return out
+
+
+def _cert_problem(url, timeout=8.0):
+    """None when HTTPS at this origin answers with a certificate a browser trusts for the name; else why."""
+    p = urllib.parse.urlsplit(url)
+    host, port = p.hostname or "", p.port or 443
+    if not host:
+        return "no host in %s" % url
+    ctx = ssl.create_default_context()
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as s:
+            with ctx.wrap_socket(s, server_hostname=host) as t:
+                t.getpeercert()
+    except ssl.SSLCertVerificationError as e:
+        return "the certificate at %s is not trusted (%s)" % (url, getattr(e, "verify_message", "") or str(e)[:120])
+    except (OSError, ssl.SSLError) as e:
+        return "HTTPS at %s did not answer (%s)" % (url, str(e)[:120])
+    return None
+
+
+def _tile_problem(want, timeout=10.0):
+    """None when the console the owner opens lists this app's tile(s) — its routing's module ids, as
+    /api/modules names them; else why."""
+    want = [want] if isinstance(want, str) else [w for w in want if w]
+    if not want:
+        return None
+    st, data = _call("GET", f"{CONSOLE_URL}/api/modules", timeout=timeout)
+    if st != 200:
+        return "the console did not list its modules (HTTP %s)" % st
+    ids = {str(x.get("id")) for x in (data.get("modules") or []) if isinstance(x, dict)}
+    missing = [w for w in want if w not in ids]
+    return None if not missing else "its tile is not in the console's modules (/api/modules): " + ", ".join(missing)
+
+
+# …and the console the owner opens is often not this office's own: an office of the herd shows its apps on the herd's
+#    hub (apps/computers/herd.yaml `hub:`/`hub_console:` — his phone's console), through the link, only as far as this
+#    office gives the hub. «נוכחות» was enabled on the HP and its tile was in the HP's console, and the hub never had
+#    it: `give.hp-laptop.vps1` did not name it (DGO-3522, msg 5107). So an enable also asks this office's link
+#    catalog what the hub is given, as the hub's own door asks it (`x-dgo-office`). The address is the link app's to
+#    give (its app.json `contributes.env`, as it gives security its own): an office with no link app has no hub.
+#    STAGED (AGENTS.md rule 8): an office may narrow the hub on purpose (the Dell gives the public hub nothing; the HP
+#    a list), so a gap is never the enable's failure until every office's map has been read against it — it is in
+#    the enable's answer (`hub`) and its log; `refuse` makes it the failure; `off` asks nothing.
+#    GIVEN, NOT ONLY SAID (DGO-3525, msg 5109: «מישהו מבקש יישום וזה פשוט עובד לו»): on an office whose .env says
+#    APP_GO_LIVE_HUB=give (the HP, where the owner's apps are made; `warn` is the default, so the MacBook's and the
+#    Dell's narrow lines never grow by themselves), an app switched on here FOR THE FIRST TIME — this office's state
+#    never named it — that the hub is not given is named in this office's `give:` line toward the hub by the enable
+#    itself: the line a person wrote by hand for «נוכחות», «ארכיטקטורה», «מחשבון» and «קדימה». The enable then waits
+#    until the hub frames each of its tiles under a certificate a browser trusts (the hub reads this office's catalog
+#    every 60 s, then orders that name's certificate; before it the phone meets «TRAEFIK DEFAULT CERT»): `hub_live`
+#    carries the tile's link on the main console. An app this office named before stays only said — held from the
+#    hub on purpose (accounting, DGO-3545) or by a decision someone made. `refuse` gives as `give` does, then fails.
+#    The mode is read from .env at each enable (the container has no env_file); anything else is `warn`.
+LINK_CATALOG_URL = os.getenv("APP_GO_LIVE_HUB_CATALOG", "").strip()
+HUB_GATE = (os.getenv("APP_GO_LIVE_HUB") or "").strip().lower()      # the container's own word wins, when it has one
+HUB_MODES = ("off", "warn", "give", "refuse")
+# the hub applies new remote apps at most once per 10 minutes (apps/dgo-extend/projection.py APPLY_MIN_SECONDS, 600):
+# a second new app inside that window waits it out, then the 60 s pass, then the certificate order (measured: a give
+# at 05:38 was «pending» on vps1 until its 05:42 pass)
+HUB_LIVE_S = float(os.getenv("APP_GO_LIVE_HUB_S", "780"))
+HUB_GIVE_S = 15.0                   # the link app reads the herd file again at its next answer
+_HERD_WRITE = threading.Lock()      # two enables naming two apps in one line must not lose one
+
+
+def _hub_mode():
+    """APP_GO_LIVE_HUB as this office says it now — `warn` when it says nothing, or nothing it knows."""
+    mode = HUB_GATE or _env_value("APP_GO_LIVE_HUB").lower()
+    return mode if mode in HUB_MODES else "warn"
+
+
+def _herd_names(entries, who):
+    """The keys of `entries` (herd.yaml `offices:`) whose key or `aliases` is `who`, lower-cased."""
+    out = set()
+    for k, o in (entries.items() if isinstance(entries, dict) else ()):
+        aliases = o.get("aliases") if isinstance(o, dict) else None
+        names = {str(k).lower()} | ({str(a).lower() for a in aliases} if isinstance(aliases, list) else set())
+        if who and who in names:
+            out.add(str(k).lower())
+    return out
+
+
+def _hub_target(aid, m):
+    """The herd's hub this app must reach — {doc, me, mine, hub, hubs, console} — or None when it need not, or nothing
+    can be said: no link app here, this office is not one of the herd's own (a client's owner opens its own console; a
+    client named like one of ours says another DGO_HERD), it IS the hub, the app is one every office runs (`base`,
+    `per_office`: the hub has its own), or an admin app or a copy of one (`admin_apps`: on the hub only by a line
+    someone wrote)."""
+    if not LINK_CATALOG_URL:
+        return None
+    try:
+        with open(os.path.join(REPO, "apps", "computers", "herd.yaml"), encoding="utf-8") as f:
+            doc = yaml.safe_load(f) or {}
+    except (OSError, yaml.YAMLError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    herd = _env_value("DGO_HERD")
+    if herd and herd.lower() != str(doc.get("herd") or "").strip().lower():
+        return None
+    me = _env_value("DGO_OFFICE_ID").lower()
+    mine = _herd_names(doc.get("offices"), me)
+    hubs = _herd_names(doc.get("offices"), str(doc.get("hub") or "").strip().lower())
+    if not mine or not hubs or mine & hubs:
+        return None
+    everywhere = set(doc.get("base") if isinstance(doc.get("base"), list) else []) | \
+        set(doc.get("per_office") if isinstance(doc.get("per_office"), dict) else {})
+    admin = set(doc.get("admin_apps") if isinstance(doc.get("admin_apps"), list) else [])
+    if aid in everywhere or aid in admin or str((m or {}).get("instance_of") or "") in admin:
+        return None
+    hub = sorted(hubs)[0]
+    return {"doc": doc, "me": me, "mine": mine, "hub": hub, "hubs": hubs,
+            "console": str(doc.get("hub_console") or "").strip().lower()}
+
+
+def _hub_given(t, timeout=10.0):
+    """The app ids this office's link catalog gives the hub `t` names, as the hub's own door asks it — or None when the
+    catalog did not answer (no verdict)."""
+    hub = t["hub"]
+    try:
+        req = urllib.request.Request(LINK_CATALOG_URL, headers={"x-dgo-office": hub})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        app.logger.warning("go-live: the link catalog answered %s for the hub %s: %s", e.code, hub,
+                           (e.read() or b"")[:300].decode("utf-8", "replace"))
+        return None
+    except Exception as e:                               # noqa: BLE001 — a link app mid-restart says nothing
+        app.logger.warning("go-live: the link catalog did not say what the hub %s is given (%s)", hub, e)
+        return None
+    rows = data.get("apps") if isinstance(data, dict) else None
+    return {str(a.get("app") or "") for a in (rows if isinstance(rows, list) else []) if isinstance(a, dict)}
+
+
+def _hub_line(t):
+    return "apps/computers/herd.yaml give.%s.%s" % (t["me"], t["hub"])
+
+
+def _hub_problem(aid, m, timeout=10.0):
+    """None when the herd's hub is given this app by this office, or need not be (`_hub_target`), or this office
+    gives the hub nothing at all (narrowed so on purpose), or the catalog did not answer. Else why, and the line."""
+    t = _hub_target(aid, m)
+    given = _hub_given(t, timeout) if t else None
+    if not given or aid in given:
+        return None
+    return ("its tile is not in the owner's main console %s: this office does not give it to the hub %s — name it "
+            "in %s" % (t["console"] or t["hub"], t["hub"], _hub_line(t)))
+
+
+def _give_hub(t, aid):
+    """Name `aid` in this office's line toward the hub — herd.yaml `give.<this office>.<hub>`, either side by its name
+    or an alias, as apps/dgo-extend/give.py reads it. (None, the line as written) — or (why it was not, None).
+
+    Text, never a re-dump: the file is the herd's commented declaration, so the name goes in right after that list's
+    `[` and every other byte stays; the result is parsed again and written only when exactly that list grew by exactly
+    that name. Written beside and renamed over, with the file's owner and mode — the checkout's user edits it next, and
+    commits it with the app. The link app sees it at its next answer (it mounts the folder: a new inode is seen)."""
+    path = os.path.join(REPO, "apps", "computers", "herd.yaml")
+    with _HERD_WRITE:
+        try:
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            st = os.stat(path)
+            before = yaml.safe_load(text) or {}
+        except (OSError, yaml.YAMLError) as e:
+            return "the herd file could not be read (%s)" % e, None
+        table = before.get("give") if isinstance(before, dict) else None
+        offices = before.get("offices") if isinstance(before, dict) else None
+        lines = [(g, p) for g, peers in (table.items() if isinstance(table, dict) else ())
+                 if _herd_names(offices, str(g).lower()) & t["mine"] and isinstance(peers, dict)
+                 for p, items in peers.items()
+                 if _herd_names(offices, str(p).lower()) & t["hubs"] and isinstance(items, list)]
+        if len(lines) != 1:
+            return "%s lines in the herd file give this office's apps to the hub as a list" % (len(lines) or "no"), None
+        giver, peer = lines[0]
+        line = "apps/computers/herd.yaml give.%s.%s" % (giver, peer)
+        if aid in before["give"][giver][peer]:
+            # named, and still not given (a key the link app refuses, an exclusion): a second name changes nothing
+            return "%s names it already, and the link catalog does not give it" % line, None
+        rows = text.split("\n")
+        top = next((i for i, r in enumerate(rows) if re.match(r"give:\s*(#.*)?$", r)), None)
+        at = None
+        if top is not None:
+            g_at = g_ind = None
+            for i in range(top + 1, len(rows)):
+                r = rows[i]
+                if not r.strip() or r.lstrip().startswith("#"):
+                    continue
+                ind = len(r) - len(r.lstrip())
+                if ind == 0:
+                    break                                # the next top-level key: `give:` ended
+                if g_at is None:
+                    if re.match(r"\s+%s:\s*(#.*)?$" % re.escape(str(giver)), r):
+                        g_at, g_ind = i, ind
+                    continue
+                if ind <= g_ind:
+                    break                                # the giver's block ended
+                hit = re.match(r"(\s+%s:\s*\[)" % re.escape(str(peer)), r)
+                if hit:
+                    at = (i, hit.end())
+                    break
+        if at is None:
+            return "%s is not a [list] the enable can add to" % line, None
+        i, col = at
+        rest = rows[i][col:]
+        rows[i] = rows[i][:col] + aid + ("" if rest.lstrip().startswith("]") else ", ") + rest
+        new = "\n".join(rows)
+        try:
+            after = yaml.safe_load(new)
+        except yaml.YAMLError as e:
+            return "adding the name would break the herd file (%s)" % e, None
+        grown = after.get("give", {}).get(giver, {}).get(peer) if isinstance(after, dict) else None
+        if grown != [aid] + before["give"][giver][peer]:
+            return "%s did not take the name cleanly" % line, None
+        after["give"][giver][peer] = before["give"][giver][peer]
+        if after != before:
+            return "adding the name would change more than %s" % line, None
+        tmp = path + ".give.%d" % os.getpid()
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(new)
+            try:
+                os.chown(tmp, st.st_uid, st.st_gid)
+            except OSError:
+                pass                                     # not root here: the file is ours already
+            os.chmod(tmp, st.st_mode & 0o7777)
+            os.replace(tmp, path)
+        except OSError as e:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            return "the herd file could not be written (%s)" % e, None
+    app.logger.warning("go-live %s: named in %s — the owner's main console", aid, line)
+    return None, line
+
+
+def _hub_aliases(m):
+    """The aliases the hub frames this app's tiles under — embedded tiles only (an external one opens its own host):
+    the hub's tile is `<alias>.<office>` (apps/dgo-extend/catalog.py shared_host)."""
+    out = []
+    for r in m.get("routing") or []:
+        mod = r.get("module") if isinstance(r, dict) and isinstance(r.get("module"), dict) else None
+        if not mod or mod.get("tile") is False or not mod.get("alias") or mod.get("embed", True) is False:
+            continue
+        if str(mod["alias"]) not in out:
+            out.append(str(mod["alias"]))
+    return out
+
+
+def _hub_go_live(aid, m, new=False):
+    """(problem, live) on the owner's main console when that is the herd's hub: `problem` a sentence or None; `live`
+    {console, tiles: [the tile's link there], given?} once the hub frames every tile of the app under a certificate a
+    browser trusts — what he opens, which is what «done» is measured on — or {unchecked: why} when this office is the
+    herd's and nothing could be said (never the enable's failure; `dgo apps up` does not call that live). A NEW app
+    (`new`: this office's state never named it) the hub is not given is given here under `give`/`refuse`; see the
+    note above HUB_GATE. (None, None): there is no main console to reach for this app from here."""
+    mode = _hub_mode()
+    if mode == "off" or not _go_live_tiles(aid, m):
+        return None, None
+    wrote = None
+    try:
+        t = _hub_target(aid, m)
+        if not t:
+            return None, None
+        given = _hub_given(t)
+        if given is None:
+            return None, {"unchecked": "this office's link catalog did not say what the hub %s is given" % t["hub"]}
+        if not given:
+            return None, None                            # this office gives the hub nothing: narrowed so on purpose
+        if aid not in given:
+            said = ("its tile is not in the owner's main console %s: this office does not give it to the hub %s — "
+                    "name it in %s" % (t["console"] or t["hub"], t["hub"], _hub_line(t)))
+            if not new or mode == "warn":
+                app.logger.warning("go-live %s (%s): %s", aid, mode, said)
+                return said, None
+            why, wrote = _give_hub(t, aid)
+            if why:
+                return "%s — the enable could not: %s" % (said, why), None
+            end = time.time() + HUB_GIVE_S
+            while aid not in (_hub_given(t) or ()):
+                if time.time() >= end:
+                    return ("named in %s, and this office's link catalog does not give it to the hub %s yet"
+                            % (wrote, t["hub"]), {"given": wrote})
+                time.sleep(1.0)
+        aliases = _hub_aliases(m) if t["console"] else []
+        # what he opens: the console's own link, `/go/<alias>.<office>` (console/links.py, G95) — the shell's route
+        # for the tile, past the sign-in
+        live = {"console": t["console"], "tiles": ["https://%s/go/%s.%s" % (t["console"], a, t["me"]) for a in aliases],
+                **({"given": wrote} if wrote else {})}
+        hosts = ["https://%s.%s.%s" % (a, t["me"], t["console"]) for a in aliases]
+        # only a name given just now waits for the hub's pass and its certificate order; one given before is read once
+        end = time.time() + (HUB_LIVE_S if wrote else 0.0)
+        while True:
+            problems = [p for p in (_cert_problem(u) for u in hosts) if p]
+            if not problems:
+                return None, live
+            if time.time() >= end:
+                return ("not live on the owner's main console %s%s: %s"
+                        % (t["console"], " after %ds" % int(HUB_LIVE_S) if wrote else "", "; ".join(problems)), live)
+            time.sleep(min(GO_LIVE_EVERY * 2, max(0.0, end - time.time())))
+    except Exception as e:                               # noqa: BLE001 — a check that cannot run never stops an enable
+        app.logger.warning("go-live: the hub check could not run for %s (%s)", aid, e)
+        return None, {"unchecked": "the hub check could not run (%s)" % e, **({"given": wrote} if wrote else {})}
+
+
+def _hub_gate(aid, m):
+    """The hub's verdict for an app that has a tile and was on already — a sentence or None — unless APP_GO_LIVE_HUB
+    is `off`: `_hub_go_live`'s, which never writes for such an app."""
+    return _hub_go_live(aid, m)[0]
+
+
+def _go_live(aid, m):
+    """None when the app is LIVE — every public origin answers with a trusted certificate and its tile is in
+    the console — else one sentence saying what the owner would see wrong. A certificate order still on its
+    way is waited for, up to GO_LIVE_S; an app that declares no module has no tile to ask for."""
+    urls = _go_live_urls(m)
+    deadline = time.time() + GO_LIVE_S
+    while True:
+        problems = [p for p in (_cert_problem(u) for u in urls) if p]
+        if not problems:
+            break
+        if time.time() >= deadline:
+            return "; ".join(problems)
+        time.sleep(min(GO_LIVE_EVERY, max(0.0, deadline - time.time())))
+    tiles = _go_live_tiles(aid, m)
+    return _tile_problem(tiles) if tiles else None
+
+
+def _go_live_tiles(aid, m):
+    """The tile ids this app's manifest declares, by the compiler's own rules (reconcile's console.modules):
+    a routing entry with a module that is not `tile: false`, is embedded (`alias`, `embed` not False) or is
+    external on a host; its id is `module.id`, else the app's own id."""
+    out = []
+    for r in m.get("routing") or []:
+        if not isinstance(r, dict):
+            continue
+        mod = r.get("module") if isinstance(r.get("module"), dict) else None
+        if not mod or mod.get("tile") is False:
+            continue
+        alias = mod.get("alias")
+        embedded = bool(alias) and mod.get("embed", True) is not False
+        external = bool(mod.get("external")) and bool(r.get("host"))
+        if not embedded and not external:
+            continue
+        tid = str(mod.get("id") or aid)
+        if tid not in out:
+            out.append(tid)
+    return out
 
 
 def _apply(aid, m, enable, step=lambda _name: None, patience=-1, restore=None):
@@ -1712,6 +2135,8 @@ def _apply(aid, m, enable, step=lambda _name: None, patience=-1, restore=None):
         step("state")
         # whether it was ON before this change: the frame gate never takes down an app that was running
         was_on = _was_enabled(aid) if enable else True
+        # …and whether this office ever named it: only a FIRST switch-on is given to the herd's hub (DGO-3525)
+        was_named = _was_named(aid) if enable else True
         # writes either form, so an entry already migrated to `{ state: ... }` is updated too
         if not _set_disposition(aid, "enabled" if enable else "disabled"):
             # the desired state did not change hands, so nothing after this may: containers started for an app
@@ -1853,6 +2278,19 @@ def _apply(aid, m, enable, step=lambda _name: None, patience=-1, restore=None):
     else:
         step("automations")
         blueprint = _blueprint_apply(aid, enable)
+    if enable and not errs:
+        # the app is up and bootstrapped — is it LIVE? A bad certificate or a missing tile is the enable's own
+        # failure, said here and not by the owner (DGO-3525, msg 5109)
+        step("go-live")
+        live = _go_live(aid, m)
+        if live:
+            errs.append("go-live: " + live)
+    # …and on the owner's main console, when that is the herd's hub (DGO-3522): a new app is given it and waited for
+    # (DGO-3525) — `hub_live` is its link there; a gap is said in `hub`, the enable's failure only under
+    # APP_GO_LIVE_HUB=refuse
+    hub, hub_live = _hub_go_live(aid, m, new=not was_named) if enable and not errs else (None, None)
+    if hub and _hub_mode() == "refuse":
+        errs.append("go-live: " + hub)
     rt = _app_runtime(services, _container_index(), enable)
     # ok reflects what happened. It was hardcoded True, so a wholly failed install returned HTTP
     # 200 with ok=True and the UI reported success, while create_errors was read by nobody.
@@ -1862,7 +2300,8 @@ def _apply(aid, m, enable, step=lambda _name: None, patience=-1, restore=None):
              **({"provider_blueprints": prov_blueprints} if prov_blueprints else {}),
              "restored": restore if (restore and not errs) else None,
              "hooks": {k: v for k, v in hooks.items() if v},
-             **({"frame": frame} if frame else {}), **rt}, 200 if not errs else 500)
+             **({"frame": frame} if frame else {}), **({"hub": hub} if hub else {}),
+             **({"hub_live": hub_live} if hub_live else {}), **rt}, 200 if not errs else 500)
 
 
 # A bring-up — and a move, which contains one — is a JOB: it is as long as its slowest part, an image nobody has built yet (ten
@@ -2073,8 +2512,64 @@ def api_room(aid):
         # disk and load were still judged; memory could not be, and saying "0MB fits" would be a lie
         verdict["undeclared"] = True
         if verdict["ok"]:
-            verdict["summary"] = "האפליקציה לא מצהירה כמה זיכרון היא צריכה — נבדקו הדיסק והעומס בלבד"
+            verdict["summary"] = "היישום לא מצהיר כמה זיכרון הוא צריך — נבדקו הדיסק והעומס בלבד"
     return jsonify(id=aid, **verdict)
+
+
+# The compiler's line for a provider an app's closure pulls in: «<provider>: pulled in as provider of '<cap>' for <app>»
+# (reconcile.resolve). Read here until reconcile.pulled_in() — the same reading, on dell-dgo since 5d6f17579 — reaches
+# this line through dgo-stable; then this reads that instead.
+_PULLED = re.compile(r"^([a-z0-9][a-z0-9-]*): pulled in as provider of '([^']+)' for ([a-z0-9][a-z0-9-]*)$")
+
+
+@app.get("/api/apps/<aid>/brings")
+def api_brings(aid):
+    """What switching this app on brings in that this office does not run yet (DGO-3057; the owner, msg 3566: «אם
+    מתקינים משהו שצריך אותם אז זה יציע את זה בהתקנה»): `{id, brings: [{id, name, name_en, capability, for, for_name,
+    for_name_en}]}`, a provider before the app that needs it — the screen says it before «התקן» goes on.
+
+    The answer is the compiler's own: resolve() rooted at the app, less what resolve() of the office's state runs now.
+    An app that requires a capability brings in its provider (chat → indox for `indox-api`, and indox → mail for
+    `mail`) — until this only a package's preview said so, and a store card's «התקן» brought them in unsaid. A provider
+    whose line this file cannot read (a compiler that words it otherwise than _PULLED) is still said, with capability
+    "" — never dropped, which would bring it in unsaid again. 409 `{error, refused}` when the compiler refuses the
+    closure (the enable would fail on the same words); 503 when it cannot answer at all (a broken manifest): the
+    screen then asks nothing more, as before."""
+    if _manifest(aid) is None:
+        return jsonify(error="unknown app", id=aid), 404
+    if reconcile_mod is None:
+        return jsonify(error=f"the compiler is unavailable: {_CATALOG_IMPORT_ERROR}", id=aid), 503
+    try:
+        cat, state = reconcile_mod.load_catalog(), reconcile_mod.load_state()
+        runs, _ = reconcile_mod.resolve(cat, state)
+        order, diags = reconcile_mod.resolve(cat, state, roots=[aid]) if aid in cat else ([], [])
+    except (Exception, SystemExit) as e:                 # noqa: BLE001 — reconcile exits on a broken catalog
+        app.logger.warning("brings %s: %s", aid, e)
+        return jsonify(error=f"the compiler could not say: {e}", id=aid), 503
+    refused = [line for level, line in diags if level == "error"]
+    if refused:
+        return jsonify(error="the compiler refuses what this app needs", refused=refused, id=aid), 409
+    why = {}
+    for level, line in diags:
+        m = _PULLED.match(line) if level == "info" else None
+        if m:
+            why.setdefault(m.group(1), (m.group(2), m.group(3)))
+
+    def names(x):
+        t = cat[x].get("title") or {}
+        return t.get("he") or t.get("en") or x, t.get("en") or x
+
+    runs, brings = set(runs), []
+    for pid in order:
+        if pid == aid or pid in runs:
+            continue
+        if pid not in why:
+            app.logger.warning("brings %s: %s is in its closure and no line of the compiler said why", aid, pid)
+        cap, user = why.get(pid, ("", aid))
+        (he, en), (user_he, user_en) = names(pid), names(user)
+        brings.append({"id": pid, "name": he, "name_en": en, "capability": cap,
+                       "for": user, "for_name": user_he, "for_name_en": user_en})
+    return jsonify(id=aid, brings=brings)
 
 
 @app.get("/api/apps/<aid>/job")
@@ -2281,6 +2776,12 @@ def api_apply(aid):
     finally:
         _LIFECYCLE.release()
     signin = _signin_refresh()
+    if failed and failed.startswith(HELD_PREFIX):
+        # held until idle (DGO-2142): an answer, not an error — the screen said «HTTP 500 compose up failed (75)». Not
+        # ok either: nothing was applied yet, and a caller that reads `ok` (dgo-extend's apply_now) must keep the change
+        # pending and ask again (the second reader)
+        return (jsonify(ok=False, id=aid, applied=[], held=failed[len(HELD_PREFIX):], signin=signin, error=None),
+                202)
     return (jsonify(ok=not failed, id=aid, applied=services, signin=signin, error=failed),
             200 if not failed else 500)
 
@@ -2716,7 +3217,7 @@ def api_move(aid):
                        id=aid), 403
     if m.get("instance_of"):
         # a copy is a row of THIS office's state (DGO-1920); the office on the other side has no row for it
-        return jsonify(error="מופע של אפליקציה לא עובר ללשכה אחרת (עדיין): הוסף שם מופע משלה, והעבר את הנתונים",
+        return jsonify(error="מופע של יישום לא עובר ללשכה אחרת (עדיין): הוסף שם מופע משלה, והעבר את הנתונים",
                        id=aid), 409
     if docker_sdk is None:
         return jsonify(error="docker socket unavailable"), 503
@@ -2931,7 +3432,7 @@ def api_add_instance(aid):
         return jsonify(error="unknown app", id=aid), 404
     if m.get("_root") == "platform-base" or not _instances_ok(m):
         why = _instances_why(m)
-        return jsonify(error="לאפליקציה הזאת אין מופע נוסף בלשכה" + (f" — {why}" if why else ""), id=aid), 409
+        return jsonify(error="ליישום הזה אין מופע נוסף בלשכה" + (f" — {why}" if why else ""), id=aid), 409
     body, bad = _json_object()
     if bad:
         return bad
@@ -3002,7 +3503,7 @@ def api_catalog_index():
 
 #: What a preview may take an app from (DGO-604, cyc-204). An id in this office's own signed index, and a
 #: file the operator uploaded, always. An https address is the one other thing the apps screen offers
-#: («הדביקו כתובת לחבילת אפליקציה»), so it goes in two stages (AGENTS.md rule 8): `warn` (the default)
+#: («הדביקו כתובת לחבילת יישום»), so it goes in two stages (AGENTS.md rule 8): `warn` (the default)
 #: fetches it only from a public address, never through a redirect, and logs that it will be refused;
 #: `refuse` answers 400. A local path, file:// and http:// are refused in both: no screen sends one, and
 #: they are exactly what read this office's disk and network.
@@ -3062,7 +3563,7 @@ def api_catalog_preview():
     if appinstall is None:
         return jsonify(error=f"catalog unavailable: {_CATALOG_IMPORT_ERROR}"), 503
     _stage_gc()
-    work = tempfile.mkdtemp(prefix="bbox-install-")
+    work = tempfile.mkdtemp(prefix="dgo-install-")
     url = ""
     try:
         up = request.files.get("file")
@@ -3198,9 +3699,9 @@ def _template_problems(t, stem, by_id):
     for aid in apps:
         a = by_id.get(aid)
         if a is None:
-            p.append(f"האפליקציה '{aid}' אינה במאגר הזה")
+            p.append(f"היישום '{aid}' אינו במאגר הזה")
         elif a.get("core"):
-            p.append(f"'{aid}' היא אפליקציית ליבה — אף תחום עסקי אינו מתקין את התשתית")
+            p.append(f"'{aid}' הוא יישום ליבה — אף תחום עסקי אינו מתקין את התשתית")
     # EVERY need names who answers it, and that answer is part of what gets installed. A row that
     # points outside `apps` is the half-installed template this validation exists to prevent.
     for row in t.get("needs") or []:
@@ -3362,18 +3863,60 @@ def api_template_install(tid):
 # meets the install wizard or the shell. The wizard (platform-base/console/static/install.*) is the
 # only writer; `installed_at` is its last step's signature.
 
+# `office-get` shells the whole compiler to read one block of the state file — 1.35–1.8 s on the HP
+# (2026-12-04), and the console asks on every entry, so the home's first byte waited on it. The answer
+# is kept until the file itself changes (its mtime and size), and a write here drops it at once.
+_OFFICE_GET = {"key": None, "rec": None, "installed": None}
+_OFFICE_GET_LOCK = threading.Lock()
+
+
+def _state_key():
+    try:
+        st = os.stat(STATE)
+        return (st.st_ino, st.st_mtime_ns, st.st_size)     # the compiler writes by rename: a new inode
+    except OSError:
+        return None
+
+
 def _office_get():
+    key = _state_key()
+    with _OFFICE_GET_LOCK:
+        if key is not None and _OFFICE_GET["key"] == key:
+            rec = _OFFICE_GET["rec"]
+            return dict(rec) if isinstance(rec, dict) else rec
     r = subprocess.run(["python3", RECONCILE, "office-get"], cwd=REPO,
                        capture_output=True, text=True, timeout=30)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout or "office-get failed").strip()[:300])
-    return json.loads(r.stdout or "{}")
+    rec = json.loads(r.stdout or "{}")
+    with _OFFICE_GET_LOCK:
+        _OFFICE_GET.update(key=key, rec=rec, installed=None)
+    return dict(rec) if isinstance(rec, dict) else rec
+
+
+def _installed_kept(rec):
+    """`_office_installed(rec)`, kept with the record under the same key of the state file. An office with no wizard
+    signature (the HP) is «installed» by its enabled apps, and reading every app.json for that cost ~0.5 s on EVERY
+    ask after the record itself was cached (measured 2026-12-05: 449–731 ms warm, msg 3059). Enabling an app writes
+    the state file, so the key changes and the answer is worked out again."""
+    key = _state_key()
+    with _OFFICE_GET_LOCK:
+        if key is not None and _OFFICE_GET["key"] == key and _OFFICE_GET["installed"] is not None:
+            return _OFFICE_GET["installed"]
+    known = _office_installed(rec)
+    with _OFFICE_GET_LOCK:
+        if key is not None and _OFFICE_GET["key"] == key:
+            _OFFICE_GET["installed"] = known
+    return known
 
 
 def _office_set(fields, by="wizard"):
     """(written, errors) — the compiler validates before it writes; its sentences come back as-is."""
     r = subprocess.run(["python3", RECONCILE, "office-set", "--by", by], cwd=REPO,
                        input=json.dumps(fields), capture_output=True, text=True, timeout=30)
+    with _OFFICE_GET_LOCK:
+        _OFFICE_GET["key"] = None       # a write inside the same mtime tick must not be read back stale
+        _OFFICE_GET["installed"] = None
     if r.returncode != 0:
         said = [ln.strip().lstrip("- ").strip() for ln in (r.stderr or r.stdout or "").splitlines()]
         return False, [s for s in said if s] or ["office record refused"]
@@ -3411,7 +3954,7 @@ def api_office_get():
         rec = _office_get()
     except Exception as e:
         return jsonify(error=str(e)), 500
-    return jsonify(office=rec, installed=_office_installed(rec))
+    return jsonify(office=rec, installed=_installed_kept(rec))
 
 
 @app.put("/api/office")
@@ -3433,15 +3976,140 @@ def api_office_put():
     return jsonify(ok=True, office=rec, installed=_office_installed(rec))
 
 
-# ── on demand (DGO-1270): the waker ──────────────────────────────────────────────────────────────
-# The compiler gives every `routing.on_demand` route a copy of its routers on THIS service, at priority
-# 1, behind the same sign-in and then a header naming the app (reconcile.on_demand_labels). While the
-# app runs, its own routers win; once autoheal has stopped it for idleness, its address lands here. The
-# answer starts its containers — `docker start`, the same container as compiled, or scripts/dc for one
-# that is missing — and is a page that reloads itself until the app's own routers take the address back
-# (traefik routes to a container only once it is healthy, so the page keeps answering while it boots).
+# ── the waker (DGO-1270; every app since DGO-3573) ───────────────────────────────────────────────
+# The compiler gives an app's routes a copy of their routers on THIS service, at priority 1, behind the
+# same sign-in and then a header naming the app (reconcile.on_demand_labels) — every route of every app
+# since DGO-3573, not only `routing.on_demand` ones (a router at priority 1 of its own has no copy). While
+# the app runs, its own routers win; once its containers stop — autoheal's idle window, or a hand — its
+# address lands here. The answer starts its containers — `docker start`, the same container as compiled —
+# and is a page that reloads itself until the app's own routers take the address back (traefik routes to a
+# container only once it is healthy, so the page keeps answering while it boots). The console asks the same
+# start for a tile it proxies, and the link's door for an app it gives a linked office (`api_wake`): an app
+# switched on here that is not running starts when someone opens it (the owner, msg 5440: «פותחים את זה, זה
+# אמור להידלק, להיפתח»). What stays off: an app switched off here, and one stopped by hand (`api_stop`) while
+# its hold lasts — who stopped it and why is what its tile says instead.
 WAKE_HEADER = "X-Dgo-Wake"
 _WAKE_LOCK = threading.Lock()
+
+# ── stopped by hand (DGO-3573) ───────────────────────────────────────────────────────────────────
+# Examplex's «קלוד דסקטופ» was stopped with a bare `docker stop` from another office's shell (15.12 21:41Z) and
+# stayed off for two days: nothing said who stopped it or why, and opening its tile did not start it. A stop
+# by hand is `dgo apps stop <id> --why …` now: the hold — who, why, until when — is written BEFORE the
+# containers stop, the waker leaves the app off while it holds and says so, and when it ends the app is
+# started again (`_holds_pass`). A container stopped any other way holds nothing: opening it starts it, and
+# gate G138 names it. The holds live with this app's state, data/app-management/ (never in git).
+HOLDS = os.path.join(REPO, "data", "app-management", "holds.json")
+COMPILED = os.path.join(REPO, ".generated", "compose.yml")     # the apps this office compiles (reconcile render)
+SELF = "app-management"                                         # the one app no hand stops: it ends the holds
+BOOT_GRACE = 120          # a container started this recently and not answering yet is starting, not hung
+HOLD_DEFAULT = 2 * 3600
+HOLD_MAX = 7 * 86400
+_HOLD_FOR = re.compile(r"([1-9][0-9]{0,4})([mhd])")
+_HOLDS_LOCK = threading.Lock()
+_HOLDS_PASS = threading.Event()
+
+
+def _holds():
+    """{app id: {by, why, at, until}} — every hold written, ended or not (`_hold_of` reads one that holds)."""
+    try:
+        with open(HOLDS, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in doc.items() if isinstance(v, dict)} if isinstance(doc, dict) else {}
+
+
+def _holds_write(doc):
+    os.makedirs(os.path.dirname(HOLDS), exist_ok=True)
+    try:                                       # a file that is not JSON is kept aside, never written over
+        with open(HOLDS, encoding="utf-8") as f:
+            json.load(f)
+    except ValueError:
+        os.replace(HOLDS, f"{HOLDS}.unreadable-{int(time.time())}")
+    except OSError:
+        pass
+    tmp = HOLDS + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, indent=1, sort_keys=True)
+    os.replace(tmp, HOLDS)
+
+
+def _clock(t):
+    """An instant as the office reads it: day.month hour:minute, in the host's zone (BBOX_HOST_TZ)."""
+    try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        return datetime.fromtimestamp(int(t), ZoneInfo(os.getenv("BBOX_HOST_TZ") or "UTC")).strftime("%d.%m %H:%M")
+    except Exception:                                          # noqa: BLE001 — no zone data in the image
+        return time.strftime("%d.%m %H:%M UTC", time.gmtime(int(t)))
+
+
+def _hold_of(aid, doc=None, now=None):
+    """The hold on an app stopped by hand while it lasts, with its two instants said — else None."""
+    h = (_holds() if doc is None else doc).get(aid)
+    now = time.time() if now is None else now
+    if not h or not isinstance(h.get("until"), (int, float)) or h["until"] <= now:
+        return None
+    return {**h, "at_text": _clock(h.get("at") or 0), "until_text": _clock(h["until"])}
+
+
+def _hold_seconds(raw):
+    """How long a stop by hand holds: `for` as "30m", "2h", "1d" — 1 minute to 7 days, 2 hours when unsaid;
+    None for anything else."""
+    if raw in (None, ""):
+        return HOLD_DEFAULT
+    m = _HOLD_FOR.fullmatch(str(raw).strip())
+    secs = int(m.group(1)) * {"m": 60, "h": 3600, "d": 86400}[m.group(2)] if m else 0
+    return secs if 60 <= secs <= HOLD_MAX else None
+
+
+def _holds_due(now=None):
+    """Ends every hold whose time is up: the hold is dropped, and the app — still switched on here — is started
+    again. The ids it started."""
+    now = time.time() if now is None else now
+    with _HOLDS_LOCK:
+        doc = _holds()
+        due = [a for a, h in doc.items() if not isinstance(h.get("until"), (int, float)) or h["until"] <= now]
+        if not due:
+            return []
+        for a in due:
+            doc.pop(a, None)
+        _holds_write(doc)
+    state, done = _load_state(), []
+    for a in due:
+        m = _manifest(a)
+        if (not m or m.get("_broken") or docker_sdk is None
+                or (_disposition(state.get(a)) != "enabled" and a not in _compiled_apps())):
+            print(f"[hold] {a}: the hold ended; it is not switched on here, so nothing was started", flush=True)
+            continue
+        woke, st = _wake(_services_of(m), wait=True, aid=a)      # a new hold written meanwhile is asked again
+        print(f"[hold] {a}: the hold ended — started {woke or '-'} ({st})", flush=True)
+        done.append(a)
+    return done
+
+
+def _holds_pass(every=60):
+    """One pass a minute over the holds, in this one worker (gunicorn -w 1), from the first request on."""
+    while True:
+        time.sleep(every)
+        try:
+            _holds_due()
+        except Exception as e:                                 # noqa: BLE001 — the next minute tries again
+            print(f"[hold] the pass failed: {type(e).__name__}: {e}", flush=True)
+
+
+def _app_named(name):
+    """The manifest a caller names: an app's id, a tile's alias or id (the console proxies a tile by its alias),
+    or one of its compose services (the link's door connects to a service) — None when no app here is that."""
+    m = _manifest(name)
+    if m:
+        return m
+    mans = [m for m in _load_manifests() if not m.get("_broken")]
+    for m in mans:
+        if any(isinstance(r, dict) and name in ((r.get("module") or {}).get("alias"), (r.get("module") or {}).get("id"))
+               for r in m.get("routing") or []):
+            return m
+    return next((m for m in mans if name in _services_of(m)), None)
 
 
 def _on_demand(m):
@@ -3462,89 +4130,299 @@ def _asleep(services, cidx, m):
                               and not r.get("oom") for r in rows)
 
 
-def _wake(services):
-    """Start an on-demand app's stopped containers: (started, state). One start at a time — a request
-    that finds a start under way only answers, it never queues behind it. Nothing is CREATED here: a
-    missing container is the lifecycle's to make (enable/apply, under its locks), so it is said, not
-    built in a request thread. state: "starting", "missing" or "unhealthy" (running, and its probe fails)."""
-    if not _WAKE_LOCK.acquire(blocking=False):
+def _started_since(st):
+    """Seconds since a container last started (its State.StartedAt), or None."""
+    import calendar
+    m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)", str((st or {}).get("StartedAt") or ""))
+    if not m or m.group(1).startswith("0001"):
+        return None
+    return time.time() - calendar.timegm(time.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S"))
+
+
+def _wake(services, wait=False, aid=None):
+    """Start an app's stopped containers: (started, state). One start at a time — a request that finds a
+    start under way only answers, it never queues behind it (`wait`: the holds' pass does) — and `api_stop`
+    takes the same lock, so a stop by hand and a start never cross: the hold on `aid` is asked again under
+    it. Nothing is CREATED here: a missing container is the lifecycle's to make (enable/apply, under its
+    locks), so it is said, not built in a request thread. A one-shot job that finished (exited 0, `restart:
+    no` — the rule `_app_runtime` counts it by) is done, not stopped, and is not run again; a `compose run`
+    left behind carries the service's label too, and is not the service. state: "starting" (started now,
+    probing, or started less than BOOT_GRACE ago), "running" (every container up a while and none failing
+    its probe — so not answering is not «starting»), "missing", "unhealthy" (running, its probe fails), or
+    "held" (stopped by hand meanwhile)."""
+    if not (_WAKE_LOCK.acquire(timeout=30) if wait else _WAKE_LOCK.acquire(blocking=False)):
         return [], "starting"
     try:
+        if aid and _hold_of(aid):
+            return [], "held"
         client = docker_sdk.from_env(timeout=_CIDX_TIMEOUT)
-        started, have, sick = [], set(), False
+        started, have, sick, booting = [], set(), False, False
         for svc in services:
             for c in client.containers.list(all=True, filters={"label": [
                     f"com.docker.compose.project={PROJECT}", f"com.docker.compose.service={svc}"]}):
+                if (c.labels or {}).get("com.docker.compose.oneoff") == "True":
+                    continue                               # a `compose run` of the service: never its container
                 have.add(svc)
+                st = c.attrs.get("State") or {}
+                health = (st.get("Health") or {}).get("Status")
+                policy = ((c.attrs.get("HostConfig") or {}).get("RestartPolicy") or {}).get("Name") or "no"
+                if c.status == "exited" and st.get("ExitCode") == 0 and policy == "no":
+                    continue                               # a job that ran and ended, as its author meant
                 if c.status != "running":
                     c.start()
                     started.append(svc)
-                elif ((c.attrs.get("State") or {}).get("Health") or {}).get("Status") == "unhealthy":
+                elif health == "unhealthy":
                     sick = True
+                elif health == "starting" or (_started_since(st) or BOOT_GRACE) < BOOT_GRACE:
+                    booting = True
         _CIDX["at"] = 0.0                                  # the next catalog read sees it starting
         if any(s not in have for s in services):
             return started, "missing"
-        return started, "unhealthy" if sick and not started else "starting"
+        if started or booting:
+            return started, "starting"
+        return started, "unhealthy" if sick else "running"
     finally:
         _WAKE_LOCK.release()
 
 
 _WAKE_SAID = {
-    "starting": (4, "היא נכבתה כשלא השתמשו בה, ועולה עכשיו. הדף יתרענן לבד ויפתח אותה כשתהיה מוכנה."),
-    "unhealthy": (30, "היא פועלת, אבל בדיקת התקינות שלה נכשלת. הדף ינסה שוב בעוד חצי דקה."),
-    "missing": (30, "המכולה שלה חסרה בלשכה. אפשר להפעיל אותה שוב ממסך האפליקציות."),
+    "starting": (4, "הוא היה כבוי, ועולה עכשיו. הדף יתרענן לבד ויפתח אותו כשיהיה מוכן."),
+    "running": (2, "הוא פועל, והדף יפתח אותו עוד רגע."),
+    "unhealthy": (30, "הוא פועל, אבל בדיקת התקינות שלו נכשלת. הדף ינסה שוב בעוד חצי דקה."),
+    "missing": (30, "המכולה שלו חסרה בלשכה. אפשר להפעיל אותו שוב ממסך היישומים."),
     "failed": (30, "ההפעלה נכשלה. הדף ינסה שוב בעוד חצי דקה."),
+    "held": (60, ""),
+    "off": (60, "הוא כבוי בלשכה הזו. אפשר להפעיל אותו ממסך היישומים."),
 }
+_WAKE_RECENT = {}     # name asked → (monotonic, status, answer, manifest): one evaluation per name per WAKE_REUSE s
+WAKE_REUSE = 3.0
+_COMPILED = {"key": None, "apps": frozenset()}
 
 
-def _wake_page(title, state, failed=""):
-    from html import escape
+def _compiled_apps():
+    """The app folders this office compiles (`.generated/compose.yml`'s include list, by folder name): an app the
+    plan brings in as a provider runs here though its own state says disabled (n8n on the HP), and opening it
+    starts it like any other. Empty when the file cannot be read — then the state alone decides."""
+    try:
+        st = os.stat(COMPILED)
+        if _COMPILED["key"] != (st.st_mtime_ns, st.st_size):
+            with open(COMPILED, encoding="utf-8") as f:
+                inc = (yaml.safe_load(f) or {}).get("include") or []
+            dirs = [(i.get("project_directory") or os.path.dirname(str(i.get("path") or ""))) if isinstance(i, dict)
+                    else os.path.dirname(str(i)) for i in inc]
+            _COMPILED.update(key=(st.st_mtime_ns, st.st_size),
+                             apps=frozenset(os.path.basename(d.rstrip("/")) for d in dirs if d))
+    except (OSError, ValueError, AttributeError, yaml.YAMLError):
+        return frozenset()
+    return _COMPILED["apps"]
+
+
+def _wake_named(name, find, by):
+    """`_wake_app` for the app `find(name)` gives, its answer reused for WAKE_REUSE s: when traefik drops a loaded
+    app, every call of its open screens lands here at once, and each would read every manifest again."""
+    hit = _WAKE_RECENT.get(name)
+    if hit and time.monotonic() - hit[0] < WAKE_REUSE:
+        return hit[1], hit[2], hit[3]
+    m = find(name)
+    status, said = _wake_app(m, by)
+    _WAKE_RECENT[name] = (time.monotonic(), status, said, m)
+    return status, said, m
+
+
+def _wake_said(state, m=None, hold=None):
+    """(how often the page asks again, its sentence) — an on-demand app's start and a hold say their own."""
     every, said = _WAKE_SAID[state]
+    if state == "starting" and _on_demand(m):
+        said = "הוא נכבה כשלא השתמשו בו, ועולה עכשיו. הדף יתרענן לבד ויפתח אותו כשיהיה מוכן."
+    elif state == "held" and hold:
+        said = (f"{hold.get('by')} עצר אותו ביד ב־{hold.get('at_text')}: {hold.get('why')}. "
+                f"הוא יחזור לפעול מעצמו ב־{hold.get('until_text')}.")
+    return every, said
+
+
+def _wake_page(title, state, failed="", m=None, hold=None):
+    from html import escape
+    every, said = _wake_said(state, m, hold)
+    said = escape(said)
     raw = f"<details><summary>פרטים</summary><pre>{escape(failed)}</pre></details>" if failed else ""
+    head = (f"{escape(title)} נעצר ביד" if state == "held" else f"{escape(title)} כבוי" if state == "off"
+            else f"מפעיל את {escape(title)}…")
     return (f'<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<meta http-equiv="refresh" content="{every}">'
-            f"<title>מפעיל את {escape(title)}…</title>"
+            f"<title>{head}</title>"
             f"<style>:root{{color-scheme:light dark}}body{{font:16px/1.6 system-ui,sans-serif;margin:0;"
             f"display:grid;place-items:center;min-height:100vh;text-align:center}}main{{padding:24px;max-width:28em}}"
-            f"</style></head><body><main><h1>מפעיל את {escape(title)}…</h1><p>{said}</p>{raw}</main></body></html>")
+            f"</style></head><body><main><h1>{head}</h1><p>{said}</p>{raw}</main></body></html>")
+
+
+def _wake_app(m, by="", release=False):
+    """The one start of the waker, for the edge's routes and for `api_wake`: (status, answer). An app with
+    no containers, or none here, is 404; one switched off here and not compiled here 409 (it stays off,
+    whatever routes are still up); one stopped by hand answers its hold and is left off — unless `release`,
+    a person's start, which ends the hold first."""
+    if not m or m.get("_broken") or not _services_of(m):
+        return 404, {"error": f"{(m or {}).get('id') or 'that'} is not an app with containers here"}
+    aid = m["id"]
+    try:
+        dispo = _disposition(_load_state().get(aid))
+    except Exception:                                          # noqa: BLE001 — unknown is not "on"
+        dispo = None
+    if dispo != "enabled" and aid not in _compiled_apps():
+        return 409, {"app": aid, "state": "off", "error": f"{aid} is switched off in this office"}
+    if release:
+        try:
+            with _HOLDS_LOCK:
+                doc = _holds()
+                if doc.pop(aid, None) is not None:
+                    _holds_write(doc)
+                    print(f"[hold] {aid}: released by {by}", flush=True)
+        except OSError as e:
+            return 500, {"app": aid, "error": f"the hold could not be ended: {e}"}
+        _WAKE_RECENT.clear()
+    else:
+        hold = _hold_of(aid)
+        if hold:
+            return 200, {"app": aid, "state": "held", "hold": hold, "started": [], "error": None}
+    if docker_sdk is None:
+        return 503, {"app": aid, "error": "docker socket unavailable"}
+    failed = ""
+    try:
+        woke, state = _wake(_services_of(m), aid=aid)
+    except Exception as e:                                     # noqa: BLE001 — said on the page, not a 500
+        woke, state, failed = [], "failed", f"{type(e).__name__}: {e}"[:300]
+    if woke or state not in ("starting", "running"):
+        print(f"[wake] {aid} ({by or 'asked'}): started {woke or '-'} ({state}{': ' + failed if failed else ''})",
+              flush=True)
+    said = {"app": aid, "state": state, "started": woke, "error": failed or None}
+    if state == "held":                                        # a hand stopped it while this asked
+        said["hold"] = _hold_of(aid)
+    return 200, said
 
 
 @app.before_request
 def _wake_on_demand():
     """Only a request the edge tagged with WAKE_HEADER; everything else goes on to its route. It starts
-    only an app that declares on_demand AND is switched on here (a disabled one stays off, whatever
-    routes are still up), and never for a caller that crossed a link: starting this office's
-    containers is the lifecycle's to decide, and the §9 boundary gate G85 holds for the routes holds
-    here too (the gate reads routes, so this hook is named in its place by this line)."""
+    only an app switched on here and not stopped by hand (`_wake_app`), and never for a caller that
+    crossed a link: starting this office's containers is the lifecycle's to decide, and the §9 boundary
+    gate G85 holds for the routes holds here too (the gate reads routes, so this hook is named in its
+    place by this line). A linked office's open reaches an app through its door, which asks `api_wake`
+    itself."""
+    if not _HOLDS_PASS.is_set():
+        _HOLDS_PASS.set()
+        threading.Thread(target=_holds_pass, daemon=True, name="holds").start()
     aid = (request.headers.get(WAKE_HEADER) or "").strip()
     if not aid:
         return None
     if request.headers.get(OFFICE_HEADER):
         return jsonify(error="a linked office does not start this office's apps"), 403
+    status, said, m = _wake_named(aid, _manifest, "edge")
+    page = "text/html" in (request.headers.get("Accept") or "")
+    # a disabled app's routes outlive it until the waker is recreated: a person gets a page that says so
+    if status != 200 and not (status == 409 and page):
+        return jsonify(said), status
+    state = said["state"]
+    every = _wake_said(state)[0]
+    headers = {"Retry-After": str(every), "Cache-Control": "no-store"}
+    if not page:
+        return jsonify(waking=aid, started=said["started"], state=state, error=said["error"]), 503, headers
+    title = (m.get("title") or {}).get("he") or (m.get("title") or {}).get("en") or aid
+    return Response(_wake_page(title, state, said.get("error") or "", m, said.get("hold")),
+                    409 if status == 409 else 503, headers, content_type="text/html; charset=utf-8")
+
+
+@app.post("/api/apps/<aid>/wake")
+def api_wake(aid):
+    """Start an app of this office that is switched on and not running (DGO-3573): what the console asks
+    when a tile it proxies does not answer, what the link's door asks when an app it gives a linked office
+    does not, and `dgo apps start <id>`. `aid` is the app's id, a tile's alias, or one of its compose
+    services (`_app_named`). 200 with `state`: running · starting · held (stopped by hand: `hold` says who,
+    why and until when) · missing · unhealthy · failed; 409 for an app switched off here. Body: `by`, who
+    asks (for the log); `release: true` — a person's start of what a person stopped — ends the hold first.
+    Refused for a request that crossed a link (the door asks from this office, for what it gives)."""
+    if request.headers.get(OFFICE_HEADER):
+        return jsonify(error="a linked office does not start this office's apps"), 403
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
+    by = _one_line(body.get("by"))[:80]
+    release = body.get("release") is True
+    if release and not by:
+        return jsonify(error="a release says who ends the hold (by)"), 400
+    if release:
+        status, said = _wake_app(_app_named(aid), by, True)
+    else:
+        status, said, _m = _wake_named(aid, _app_named, by)
+    return jsonify(said), status
+
+
+def _one_line(s):
+    """Words a person typed (`by`, `why`) as one line: a newline in them would write a line of its own into the log."""
+    return re.sub(r"[\x00-\x1f\x7f]+", " ", str(s or "")).strip()
+
+
+@app.post("/api/apps/<aid>/stop")
+def api_stop(aid):
+    """Stop an app BY HAND, for a reason and a while (DGO-3573) — `dgo apps stop <id> --why … [--for 2h]`.
+    Body: `by` and `why` (both said, or 400), `for` ("30m", "2h", "1d"; 2 hours when unsaid, at most 7
+    days). The hold is written before a container stops, so an open in between does not start it again;
+    while it lasts the waker leaves the app off and its tile says who, why and until when; when it ends the
+    app starts again (`_holds_pass`). The app stays switched on — off for good is `disable`. A core app may
+    be held too (data-management for a restore, security for maintenance — each has a tile that would start
+    it again); not this one, which is what ends a hold. Refused for a request that crossed a link. It takes
+    the waker's lock, so a start under way and this stop never cross."""
+    if request.headers.get(OFFICE_HEADER):
+        return jsonify(error="a linked office does not stop this office's apps"), 403
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
+    why, by = _one_line(body.get("why")), _one_line(body.get("by"))
+    if not why or not by or len(why) > 300 or len(by) > 80:
+        return jsonify(error="a stop by hand says who stops it (by, ≤80) and why (why, ≤300)"), 400
+    secs = _hold_seconds(body.get("for"))
+    if secs is None:
+        return jsonify(error='for: a while from 1 minute to 7 days ("30m", "2h", "1d")'), 400
     m = _manifest(aid)
-    if not _on_demand(m):
-        return jsonify(error=f"{aid} is not an app that runs on demand"), 404
-    try:
-        dispo = _disposition(_load_state().get(aid))
-    except Exception:                                          # noqa: BLE001 — unknown is not "on"
-        dispo = None
-    if dispo != "enabled":
-        return jsonify(error=f"{aid} is switched off in this office"), 409
+    if not m or m.get("_broken"):
+        return jsonify(error=f"{aid} is not an app here"), 404
+    if aid == SELF:
+        return jsonify(error=f"{aid} ends the holds and starts what they held — it is not stopped by hand; "
+                             f"`dgo stop` brings the office down"), 409
+    services = _services_of(m)
+    if not services:
+        return jsonify(error=f"{aid} has no containers to stop"), 409
     if docker_sdk is None:
         return jsonify(error="docker socket unavailable"), 503
-    failed = ""
+    now = int(time.time())
+    hold = {"by": by, "why": why, "at": now, "until": now + secs}
+    stopped, errs = [], []
+    if not _WAKE_LOCK.acquire(timeout=30):
+        return jsonify(app=aid, error="a start is under way and did not end within 30 s — ask again"), 503
     try:
-        woke, state = _wake(_services_of(m))
-    except Exception as e:                                     # noqa: BLE001 — said on the page, not a 500
-        woke, state, failed = [], "failed", f"{type(e).__name__}: {e}"[:300]
-    if woke or state != "starting":
-        print(f"[wake] {aid}: started {woke or '-'} ({state}{': ' + failed if failed else ''})", flush=True)
-    headers = {"Retry-After": str(_WAKE_SAID[state][0]), "Cache-Control": "no-store"}
-    if "text/html" not in (request.headers.get("Accept") or ""):
-        return jsonify(waking=aid, started=woke, state=state, error=failed or None), 503, headers
-    title = (m.get("title") or {}).get("he") or (m.get("title") or {}).get("en") or aid
-    return Response(_wake_page(title, state, failed), 503, headers, content_type="text/html; charset=utf-8")
+        with _app_lock(aid):
+            try:
+                with _HOLDS_LOCK:
+                    doc = _holds()
+                    doc[aid] = hold
+                    _holds_write(doc)
+            except OSError as e:
+                return jsonify(app=aid, error=f"the hold could not be written, so nothing was stopped: {e}"), 500
+            _WAKE_RECENT.clear()
+            try:
+                found = _app_containers(services)
+            except Exception as e:                             # noqa: BLE001
+                return jsonify(app=aid, error=f"the containers could not be listed: {e}", hold=_hold_of(aid)), 500
+            for c in found:
+                if c.status in ("running", "restarting"):
+                    try:
+                        c.stop(timeout=20)
+                        stopped.append(c.name)
+                    except Exception as e:                     # noqa: BLE001
+                        errs.append(f"docker stop {c.name}: {e}")
+    finally:
+        _WAKE_LOCK.release()
+    _CIDX["at"] = 0.0
+    print(f"[stop] {aid}: stopped by hand by {by} until {_clock(hold['until'])} — {why} "
+          f"({', '.join(stopped) or 'nothing was running'})", flush=True)
+    return jsonify(app=aid, stopped=stopped, errors=errs, hold=_hold_of(aid)), (500 if errs else 200)
 
 
 @app.get("/healthz")

@@ -86,17 +86,19 @@ def _err(e: Exception) -> str:
     """A sentence the owner can act on. `requests` says 'HTTPSConnectionPool(host=…, port=443): Max
     retries exceeded … SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] …')' — every
     word true and none of it a next step."""
+    from .lang import pick
     text = str(e)
     if "CERTIFICATE_VERIFY_FAILED" in text or "SSLCertVerificationError" in text:
-        return "אישור ה-TLS אינו תקף (פג תוקף / שם לא תואם / שרשרת חסרה)"
+        return pick("אישור ה-TLS אינו תקף (פג תוקף / שם לא תואם / שרשרת חסרה)",
+                    "The TLS certificate is not valid (expired / wrong name / missing chain)")
     if "Name or service not known" in text or "getaddrinfo" in text:
-        return "השם אינו נפתר ב-DNS"
+        return pick("השם אינו נפתר ב-DNS", "The name does not resolve in DNS")
     if "Connection refused" in text:
-        return "החיבור נדחה — אין שירות בפורט"
+        return pick("החיבור נדחה — אין שירות בפורט", "Connection refused — nothing is listening on the port")
     if "timed out" in text or "Timeout" in text:
-        return "השרת לא ענה בזמן"
+        return pick("השרת לא ענה בזמן", "The server did not answer in time")
     if "SSLError" in text:
-        return "כשל ב-TLS"
+        return pick("כשל ב-TLS", "TLS failure")
     return text.split("(")[0][:200] or type(e).__name__
 
 

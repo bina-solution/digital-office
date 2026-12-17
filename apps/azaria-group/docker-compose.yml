@@ -22,6 +22,9 @@ services:
       REDIS_HOST: ${AZARIA_GROUP_REDIS_HOST:-redis}
       # the group's provider (the telegram app's API: its account, its chats)
       TELEGRAM_URL: ${AZARIA_GROUP_TELEGRAM_URL:-http://telegram:8984}
+      # the vault («סודות»): the setup card lists its bot rows (never a value) and writes the token the owner gives it
+      # straight there (server.store_bot_token, DGO-2790)
+      CONNECTIONS_URL: ${CONNECTIONS_URL:-http://connections:8990}
       HOME: /tmp
       TZ: ${TZ:-Asia/Jerusalem}
     tmpfs:
@@ -31,6 +34,9 @@ services:
       - .:/app:ro
       - ../../data/azaria-group/state:/data
       - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+      # the office's language (locale.json, compiled from platform.state.yaml `language:`): the screen's lines that come
+      # from the relay's own modules (dropped.lines, updates) are in it, as the relay's are (relay/language.py, DGO-3486)
+      - ../../.generated/registry:/registry:ro
     networks:
       - traefik-network
     healthcheck:
@@ -39,6 +45,10 @@ services:
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 3
       start_period: 15s
+    # THE CPU FLOOR (gate G65, DGO-2818): the budget scaled this cap to 0.12 of a core on the HP and the kernel held
+    # the screen's server back in 25% of its periods (cpu.stat, 2026-12-03). Said per office, in its .env
+    # (AZARIA_GROUP_CPU_FLOOR — the HP says 0.2, its whole cap); 0 = the scaled cap stands. An `x-` field: re-creates nothing.
+    x-cpu-floor: ${AZARIA_GROUP_CPU_FLOOR:-0}
     deploy:
       resources:
         limits: { cpus: "0.2", memory: 96M }
@@ -76,6 +86,19 @@ services:
       AZG_ASR_URL: ${AZG_ASR_URL:-}
       # the group's bot when the vault has none: an office that declares it in .env (relay_group.bot_token, msg 2252)
       AZARIA_GROUP_BOT_TOKEN: ${AZARIA_GROUP_BOT_TOKEN:-}
+      # «dgo …» in the group is the office's owner's alone: his own account, or his Telegram id(s) here — in a group heard
+      # through the bot no message is his account's (relay/commands.py owns, DGO-2858). Empty: only his account
+      GROUP_OWNER_IDS: ${GROUP_OWNER_IDS:-}
+      # the chats of the office's OTHER lines with this same bot (EXF's line, EXF-565): one reader
+      # per bot, so their messages go on this app's stream as `bot.update` for that line's own consumer (DGO-7). Empty:
+      # no other chat's words reach the stream
+      AZG_LINE_CHATS: ${AZG_LINE_CHATS:-}
+      # this office's name in the herd: a new release's message opens ITS card, `/go/azaria-group.<office>/reports`,
+      # on the hub's console and its own alike (relay/release_news.py, DGO-3510). Empty: the plain `azaria-group` tile
+      DGO_OFFICE_ID: ${DGO_OFFICE_ID:-}
+      # the host memory guard's own percent (scripts/ops/host-memory-guard.sh): a lane opens only with room for one
+      # more session above it (relay/lanes.py guard_floor_mb, DGO-3587)
+      HOST_MEMORY_GUARD_PERCENT: ${HOST_MEMORY_GUARD_PERCENT:-5}
       HOME: /tmp
       TZ: ${TZ:-Asia/Jerusalem}
     tmpfs:
@@ -86,6 +109,9 @@ services:
       - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
       # the office's Shabbat clock: the scheduled reports wait through Shabbat (relay/reports.py, shabbat-protocol.md)
       - ../../scripts/shabbat.py:/opt/dgo/shabbat.py:ro
+      # the office's language (locale.json, compiled from platform.state.yaml `language:`): the language a reply is
+      # written in (relay/language.py, DGO-3486, msg 4834)
+      - ../../.generated/registry:/registry:ro
     networks:
       - traefik-network
     # healthy while the loop passes (or waits as it said it would, or idles with its reason) — azg-101
@@ -95,9 +121,18 @@ services:
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 3
       start_period: 60s
+    # ONE CORE (its cap), and a floor an office can hold it at (gate G65's `x-cpu-floor`, DGO-2818:
+    # AZARIA_GROUP_RELAY_CPU_FLOOR in .env — the HP says 1; 0 = the budget's scaled cap stands, and each floor an
+    # office holds is taken from the rest of its budget). This container is not only the loop: every agent's
+    # `say`, `desk` and command verb is a python started INSIDE it (hooks/say, dcx exec), and an interpreter start
+    # with its imports is about one core-second. At the 0.1 this said, measured on the HP 2026-12-03: throttled in
+    # 72.2% of its periods (held back 210 s in its first 17 minutes), `say_group.py --help` 11.5 s, `python -c pass`
+    # 1.1 s against 19 ms on the host — the 10–60 s of every post to the group, and why callers sent a reply again
+    # (DGO-2810). At 1.0, same minute, no restart: 1.7 s. The loop itself idles.
+    x-cpu-floor: ${AZARIA_GROUP_RELAY_CPU_FLOOR:-0}
     deploy:
       resources:
-        limits: { cpus: "0.1", memory: 64M }
+        limits: { cpus: "1.0", memory: 64M }
     logging:
       driver: json-file
       options: { max-size: "5m", max-file: "3" }

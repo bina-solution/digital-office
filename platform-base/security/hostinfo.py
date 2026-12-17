@@ -46,6 +46,11 @@ class HostInfo:
         self._ctr_cache = (0.0, [])
         self._df_cache = (0.0, None)
         self._pool = ThreadPoolExecutor(max_workers=6)
+        self._warm = None                       # (when, overview): the last whole reading, made in the background
+        self._warm_ready = threading.Event()
+        self._looked = 0.0                      # when somebody last asked for the whole overview (look)
+        self.looked = threading.Event()         # set by a look: the refresher wakes for it instead of resting on
+        self._warm_json = b"{}"                 # the same reading, encoded once (snapshot_json)
 
     # ── the kernel's counters ────────────────────────────────────────────────────────────────────
     def _cpu_times(self):
@@ -206,6 +211,63 @@ class HostInfo:
             if line.startswith("PRETTY_NAME="):
                 return line.split("=", 1)[1].strip().strip('"')
         return platform.platform()
+
+    # ── the overview a read answers from memory (the owner, msgs 2813, 2881) ─────────────────────────────────────────
+    # «זה אמור להראות את הנתון בשבריר שנייה ולהתעדכן בלייב». A whole reading (the containers through the engine's API)
+    # takes seconds, and on the HP under load a minute and more (2026-12-03 04:32Z, load 28: one read timed out at 60 s,
+    # the next answered in 0.68 s) — longer than a linked office's console waits for it. So the app's refresher reads it
+    # in the background (`warm`) and a request is given the last reading at once, with its age (`snapshot`).
+    def warm(self, hostname: str = "") -> None:
+        """One whole reading, kept with the time it was made — and encoded once, here (`snapshot_json`)."""
+        doc = self.overview(hostname=hostname, with_containers=True)
+        enc = json.dumps(doc, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        with self.lock:
+            self._warm = (time.time(), doc)
+            self._warm_json = enc
+        self._warm_ready.set()
+
+    def look(self) -> None:
+        """Somebody asked for the whole overview, the containers' stats included: the refresher reads at its full rate
+        for a while (looked_within), and wakes now instead of finishing an idle rest. Measured 2026-12-10 00:55 on the
+        HP: with nobody looking, the refresher's ~80 `docker stats` per pass, every 5 s, kept this app at 7.9 % of a core
+        and dockerd busy — the «containers (only while somebody looks)» rule above, which the refresher never asked."""
+        self._looked = time.time()
+        self.looked.set()
+
+    def looked_within(self, seconds: float) -> bool:
+        return time.time() - self._looked < seconds
+
+    def snapshot_json(self, hostname: str = "", wait: float = 20.0) -> bytes:
+        """`snapshot()` with containers, as the bytes a reply sends: encoded once by `warm`, `age_s` added at the end.
+        Encoding the ~60 KB reading in the request is what took the time (DGO-2886, the HP 2026-12-05): an answer from
+        memory, 16–37 ms alone, took 0.6–1.4 s whenever it met the background reading's six threads."""
+        self.look()                             # the whole view: the refresher reads at its full rate while it is looked at
+        self.snapshot(hostname=hostname, with_containers=False, wait=wait)   # the first read's wait, or one reading
+        with self.lock:
+            at, _ = self._warm
+            enc = self._warm_json
+        return enc[:-1] + b',"age_s":' + str(round(max(0.0, time.time() - at), 1)).encode() + b"}"
+
+    def snapshot(self, hostname: str = "", with_containers: bool = True, wait: float = 20.0) -> dict:
+        """The last reading, at once, with `age_s` — never one made in the request while one is kept. Only the first
+        read after a start waits for the refresher (`wait`); with none made by then (no refresher: a test, a reading
+        that keeps failing), it reads now."""
+        if self._warm is None:
+            self._warm_ready.wait(wait)
+        with self.lock:
+            kept = self._warm
+        if kept is None:
+            self.warm(hostname)
+            with self.lock:
+                kept = self._warm
+        at, doc = kept
+        out = dict(doc, age_s=round(max(0.0, time.time() - at), 1))
+        if not with_containers:                 # the same reading without the services and the docker sizes
+            out = {k: (dict(v, docker_df=None) if isinstance(v, dict) and "docker_df" in v else v) for k, v in out.items()}
+            # the count stays — the brief card says «מכולות 80/101» from it, and computers asks containers=0 for a
+            # brief read since DGO-2886 (~3 KB through the link, not ~60 KB): zeros there would read as «0/0»
+            out.update(containers=[], net={"rx_total": 0, "tx_total": 0})
+        return out
 
     def overview(self, hostname: str = "", with_containers: bool = True) -> dict:
         ctrs = self.containers() if with_containers else []

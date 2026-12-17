@@ -98,7 +98,7 @@ def tree(test):
     for p in ("compose.yml", "registry/remote.hp-laptop.drive.json", "registry/console.modules.yaml",
               "n8n/indox/a.json"):
         (gen / p).write_text("x", encoding="utf-8")
-    for f in rc.HAND_BACK_FILES + ("platform-base/authentik/blueprints/deployment-apps.yaml",
+    for f in rc.HAND_BACK_FILES + ("platform-base/traefik/config/traefik-dynamic.yaml",
                                    "platform-base/traefik/config/authentik-forwardauth.yaml"):
         (repo / f).parent.mkdir(parents=True, exist_ok=True)
         (repo / f).write_text("x", encoding="utf-8")
@@ -133,7 +133,7 @@ class HandBack(unittest.TestCase):
 
     def test_what_the_owner_owns_and_committed_files_are_not_touched(self):
         repo, gen, _ = tree(self)
-        committed = [repo / "platform-base/authentik/blueprints/deployment-apps.yaml",
+        committed = [repo / "platform-base/traefik/config/traefik-dynamic.yaml",
                      repo / "platform-base/traefik/config/authentik-forwardauth.yaml"]
         with Fake(repo, committed) as f:
             self.assertEqual(rc.hand_back(repo, euid=0), 0)

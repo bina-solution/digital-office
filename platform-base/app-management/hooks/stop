@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#: stop <id> --why <text> [--for 2h] [--by <who>] — stop an app BY HAND, for a reason and a while (DGO-3573): who, why and until when are written first, its tile says them, and it starts again when the while is over (1m–7d, 2h unsaid):  ./dgo apps stop <id> --why "…"
+# A bare `docker stop` held Examplex's «קלוד דסקטופ» off for two days with nobody named and its tile saying «לא ענה»
+# (msg 5440). Pipes the app's own CLI (platform-base/app-management/cli.py) into its container, as `up` does. `--by`
+# is this shell's user at this office unless it is said.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help|"") sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+_by=(); [[ " $* " == *" --by "* ]] || _by=(--by "$(id -un)@$(read_env_value DGO_OFFICE_ID 2>/dev/null || hostname)")
+dcx exec -T app-management python - stop "$@" ${_by[@]+"${_by[@]}"} < "$(npath "${REPO_ROOT}")/platform-base/app-management/cli.py"

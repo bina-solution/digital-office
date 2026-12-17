@@ -26,12 +26,12 @@ import (
 //
 // render, compose-files and serve-plan write and print what reconcile.py writes and prints. Each case
 // builds a tree from this checkout — reconcile.py and serve.py, every manifest and every file one
-// names, the sign-in bootstrap's inputs, dgo-extend's identity.py, the state file — reshapes it
+// names, dgo-extend's identity.py, the state file — reshapes it
 // (another state, a .env, .dgo/, a fixture app, an earlier render made by reconcile.py itself), copies
 // it, runs `python3 reconcile.py <verb>` in one copy and dgo's verb in the other, and then holds the
 // two to each other: the exit status, stdout and stderr, and the WHOLE resulting tree — every file and
 // directory under it, its bytes and its permission bits — wherever either wrote, .generated/ and the
-// two files render writes into apps' own config directories (traefik's, authentik's) included.
+// files render writes into traefik's own config directory included.
 
 // genCmds are the generating verbs as dgo routes them.
 var genCmds = map[string]func(string, []string, io.Writer, io.Writer) int{
@@ -69,7 +69,6 @@ func generatorTree(t *testing.T, c renderCase, realState string) string {
 	for _, f := range []string{"platform/manager/reconcile.py", "platform/manager/serve.py", "platform/manager/instances.py",
 		"platform/schema/app.schema.json",
 		"platform/legacy-capabilities.yaml", "compose.yml", "platform.state.default.yaml", "apps/dgo-extend/identity.py",
-		"platform-base/authentik/bootstrap.sh", "platform-base/authentik/outpost-ready.py",
 		// the office's vault (render_vault): its declaration, the herd file it scopes by and the diagrams it
 		// draws — the documents it names are left out here (each a «missing» note), copied in by one case
 		"apps/obsidian/vault.yaml", "apps/computers/herd.yaml"} {
@@ -78,12 +77,6 @@ func generatorTree(t *testing.T, c renderCase, realState string) string {
 	diagrams, _ := filepath.Glob(filepath.Join(src, "apps", "archify", "diagrams", "*.json"))
 	for _, d := range diagrams {
 		copyIn("apps/archify/diagrams/" + filepath.Base(d))
-	}
-	blueprints, _ := filepath.Glob(filepath.Join(src, "platform-base", "authentik", "blueprints", "*.yaml"))
-	for _, b := range blueprints {
-		if filepath.Base(b) != generatedBlueprint {
-			copyIn("platform-base/authentik/blueprints/" + filepath.Base(b))
-		}
 	}
 	for _, root := range []string{"apps", "platform-base"} {
 		ms, _ := filepath.Glob(filepath.Join(src, root, "*", "app.json"))
@@ -503,6 +496,22 @@ func withoutRemote(state string) string {
 	return state
 }
 
+// linkedTo is a state with each app off and its entry naming the office it is used through (`linked:`,
+// DGO-945), the value as written: ids and values in pairs.
+func linkedTo(t *testing.T, state string, pairs ...string) string {
+	t.Helper()
+	for i := 0; i+1 < len(pairs); i += 2 {
+		state = withApps(t, state, "disabled", pairs[i])
+		line := regexp.MustCompile(`(?m)^(  ` + regexp.QuoteMeta(pairs[i]) + `:[ \t]*\{ state: disabled, by: test) \}`)
+		next := line.ReplaceAllString(state, "${1}, linked: "+strings.ReplaceAll(pairs[i+1], "$", "$$")+" }")
+		if next == state {
+			t.Fatalf("no entry of %s to name its linked office in", pairs[i])
+		}
+		state = next
+	}
+	return state
+}
+
 // manifestJSON is a valid layer-3 manifest with more fields.
 func manifestJSON(id, extra string) string {
 	if extra != "" {
@@ -755,6 +764,18 @@ func TestRenderMatchesPython(t *testing.T) {
 		}
 		return s
 	}
+	// …and this checkout's own state, refused the same way: a binding the case rewrites has to be there to rewrite
+	stateWith := func(swaps ...string) string {
+		s := state
+		for i := 0; i+1 < len(swaps); i += 2 {
+			next := strings.Replace(s, swaps[i], swaps[i+1], 1)
+			if next == s {
+				t.Fatalf("this checkout's %s has no %q to replace", stateName, swaps[i])
+			}
+			s = next
+		}
+		return s
+	}
 	tookBack := defWith("n8n-worker-2:     { enabled: false }", "n8n-worker-2:     { state: enabled, by: cli }",
 		"supabase-studio:  { enabled: false }", "supabase-studio:  { state: archived }")
 	choseOff := defWith("n8n-worker-2:     { enabled: false }", "n8n-worker-2:     { state: disabled, by: cli }")
@@ -865,7 +886,7 @@ func TestRenderMatchesPython(t *testing.T) {
 		{name: "a further domain that is no domain: PUBLISH PLAN REFUSED, each by name", argv: render,
 			state: withoutRemote(state) + publishShapes,
 			files: map[string]string{".env": "BUSINESS_NAME=Bina\nDEPLOYMENT_DOMAIN=staging.digital-office.co.il\n" +
-				"PUBLISH_DOMAINS=bina-solutions.co.il:443,93.184.216.1 localhost\n"}},
+				"PUBLISH_DOMAINS=bina-solutions.co.il:443,93.184.216.2 localhost\n"}},
 		{name: "the office's own name under a further domain that is its parent: PUBLISH PLAN REFUSED", argv: render,
 			state: withoutRemote(state) + strings.Replace(publishShapes, "sign.staging.digital-office.co.il", "staging.digital-office.co.il", 1),
 			files: map[string]string{".env": "BUSINESS_NAME=Bina\nDEPLOYMENT_DOMAIN=staging.digital-office.co.il\nPUBLISH_DOMAINS=digital-office.co.il\n"}},
@@ -1016,6 +1037,18 @@ func TestRenderMatchesPython(t *testing.T) {
 				"FROM_EMAIL=a@staging.example.net\r\nDUP_BASE_URL='drive.staging.example.net'\r\nOTHER_BASE_URL=https://x.example.org/\r\n" +
 				"REF_BASE_URL=meet.${DEPLOYMENT_DOMAIN}\r\nOLD_BASE_URL=old.${DGO_FORMER_DOMAINS}\r\nTWICE_BASE_URL=a.staging.example.net\r\n" +
 				"TWICE_BASE_URL=b.staging.example.net\r\nlower_BASE_URL=low.staging.example.net\r\n"}},
+		// DGO-3211: vps1's http://knesset.cloud/ answered 200 in cleartext — an app on a domain of its own is sent to
+		// https on port 80 by its exact hosts, and https-redirect is told them; the office's name, an address, a private
+		// name, a former name, a name with its trailing dot and an entry with its own labels are not. This checkout's
+		// state, not `all`: every app enabled stops the render (exit 1) before zz-https.yaml and the overlay are written,
+		// so a case on it compares nothing of this (a mutant of either half passed there)
+		{name: "an app published on a domain of its own: port 80 names its exact hosts, and the answering app is told them (DGO-3211)", argv: render,
+			state: withoutRemote(state),
+			files: map[string]string{".env": envDomain + "DGO_FORMER_DOMAINS=staging.example.net,bad_name\r\n" +
+				"BS_GROUP_BASE_URL=bs.own-name.org\r\nAZARIA_GROUP_BASE_URL=HTTPS://Group.Own-Name.ORG:8443/x\r\n" +
+				"AZARIA_BASE_URL=bs.own-name.org\r\nBINA_DS_BASE_URL=start.own-name.org.\r\nACCOUNTING_BASE_URL=93.184.216.2\r\n" +
+				"ARCHIFY_BASE_URL=archify.office.internal\r\nFORGE_BASE_URL=forge.staging.example.net\r\n" +
+				"DRIVE_BASE_URL=drive.own-name.org\r\nGIT_BASE_URL=gitold.example.co.il\r\n"}},
 		{name: "the console on the LAN under its name: every shared app's lan form (DGO-1126)", argv: render,
 			state: withApps(t, withoutRemote(state), "enabled", "lan-console") + remoteShapes,
 			files: map[string]string{".env": envLocalPort + "LAN_ADDRESS=192.168.16.100\nLAN_PORT= 8081 \n"}},
@@ -1159,6 +1192,7 @@ func TestRenderMatchesPython(t *testing.T) {
 		{name: "a contribution whose volumes are null: .extend(None) raises", argv: render, dies: true,
 			state: withApps(t, state, "enabled", "zz-vols", "n8n"),
 			files: map[string]string{"apps/zz-vols/app.json": manifestJSON("zz-vols", `"contributes":{"volumes":{"n8n":null}}`)}},
+		agentIndexCase(t, state),
 		{name: "a remote office's orders with a NaN among them: the tiles in sorted()'s order", argv: render,
 			state: withoutRemote(state) + "remote:\n- office: macbook\n  address: 10.79.3.2\n  apps:\n  - {app: a, port: 1, order: 1}\n" +
 				"  - {app: b, port: 2, order: .nan}\n  - {app: c, port: 3, order: 2}\n  - {app: d, port: 4, order: 0.5}\n"},
@@ -1227,12 +1261,12 @@ func TestRenderMatchesPython(t *testing.T) {
 				put(t, dir, stateName, withApps(t, withoutRemote(state), "disabled", "console", "app-management", "traefik", "authentik",
 					"connections", "bina-ds", "computers", "git", "dgo-extend", "digital-assets"))
 			}},
-		{name: "authentik switched off for forward-auth: no sign-in blueprint, the last one removed (release 0.3.0)", argv: render,
-			state: state,
-			setup: func(t *testing.T, py []string, dir string) {
-				pyRender(t, py, dir)
-				put(t, dir, stateName, withApps(t, withApps(t, state, "disabled", "authentik"), "enabled", "forward-auth"))
-			}},
+		// authentik is retired (DGO-3309): a state that still runs it, or binds identity to it, is refused by name —
+		// forward-auth, the one identity provider left, would otherwise take that office over without its people
+		{name: "a state that still enables the retired authentik: refused, the way named (DGO-3309)", argv: render,
+			state: withApps(t, state, "enabled", "authentik")},
+		{name: "a state that binds identity to the retired authentik: refused, the way named (DGO-3309)", argv: render,
+			state: stateWith("\nbindings:\n  identity: forward-auth\n", "\nbindings:\n  identity: authentik\n  zz-retired-was: authentik\n")},
 		{name: "twenty-two generations: the oldest pruned, the next numbered after the highest", argv: render,
 			setup: func(t *testing.T, py []string, dir string) {
 				for i := 1; i <= 22; i++ {
@@ -1244,11 +1278,6 @@ func TestRenderMatchesPython(t *testing.T) {
 		{name: "a CPU plan naming a service the compiled set no longer has", argv: render,
 			setup: func(t *testing.T, py []string, dir string) {
 				put(t, dir, ".generated/cpu-budget.yml", "services:\n  traefik-deployment:\n    deploy: {resources: {limits: {cpus: '0.5'}}}\n  plane-mq:\n    deploy: {resources: {limits: {cpus: '1'}}}\n")
-			}},
-		{name: "authentik switched off: no bootstrap overlay, the last one removed", argv: render,
-			state: withApps(t, state, "disabled", "authentik"),
-			setup: func(t *testing.T, py []string, dir string) {
-				put(t, dir, ".generated/authentik-bootstrap.override.yml", "services: {}\n")
 			}},
 		// an app's instances (DGO-1920): render syncs instances/ from `app_instances:` before it reads the catalog
 		{name: "two instances of an app: their folders generated, every name, path, volume and port the copy's (DGO-1920)", argv: render,
@@ -1281,6 +1310,106 @@ func TestRenderMatchesPython(t *testing.T) {
 			}},
 	}
 	runRenderCases(t, cases)
+}
+
+// agentIndexCase (DGO-2822): an app this office uses through a linked office is in the agent's index, titled with
+// that office and with its link door as the endpoint — the named office's, never the first that gives it; a door
+// with no tile and no link_port at the app's own port; nothing for an office that gives no door, a name
+// linked_from refuses, or an app without a brief.
+func agentIndexCase(t *testing.T, state string) renderCase {
+	t.Helper()
+	files := map[string]string{"apps/zz-nobrief/app.json": manifestJSON("zz-nobrief", "")}
+	for i, id := range []string{"zz-far", "zz-door", "zz-unpub", "zz-badname"} {
+		files["apps/"+id+"/app.json"] = manifestJSON(id, fmt.Sprintf(`"agent":{"context":"AGENT.md","order":%d},`+
+			`"capabilities":[{"name":%q,"type":"service","interface":"zz.v1","endpoint":"http://%s-api:8970","required_ops":["send"],"optional_ops":["get"]}],`+
+			`"routing":[{"host":%q,"port":80,"auth":"sso","module":{"alias":%q}}],"connections":[{"id":"%s-account"}]`, 3-i, id, id, id, id, id))
+		files["apps/"+id+"/AGENT.md"] = "The " + id + " app: ONE command, `./dgo " + id + " send`.\n"
+	}
+	return renderCase{name: "the agent's index: the apps a linked office runs, with its office and its door", argv: []string{"render"},
+		state: linkedTo(t, withoutRemote(state), "zz-far", "vps1", "zz-door", "' Dell '", "zz-unpub", "vps1",
+			"zz-badname", "7", "zz-nobrief", "vps1") + `remote:
+- office: examplef
+  address: 10.79.8.2
+  link_port: 9008
+  apps:
+  - {app: zz-far, alias: zz-farview, port: 8976}
+  - {app: zz-unpub, alias: zz-unpub, port: 1}
+- office: vps1
+  address: 10.79.4.2
+  link_port: 9003
+  apps:
+  - {app: zz-far, alias: zz-farview, port: 8976}
+  - {app: zz-badname, alias: zz-badname, port: 2}
+  - {app: zz-nobrief, alias: zz-nobrief, port: 3}
+  services:
+  - {app: zz-far, alias: zz-far, port: 8970}
+- office: dell
+  address: 10.79.5.2
+  apps: []
+  services:
+  - {app: zz-door, alias: speech, port: 8987}
+`, files: files}
+}
+
+// TestAgentIndexNamesTheLinkedOffice: agentIndexCase read for what it must say, so the oracle's case can never
+// pass by both twins refusing it alike.
+func TestAgentIndexNamesTheLinkedOffice(t *testing.T) {
+	real, err := os.ReadFile(filepath.Join(officeRoot(t), stateName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := agentIndexCase(t, string(real))
+	dir := generatorTree(t, c, string(real))
+	var out, errb bytes.Buffer
+	if code := genCmds["render"](dir, nil, &out, &errb); code != 0 {
+		t.Fatalf("render: exit %d\n%s%s", code, out.String(), errb.String())
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, ".generated", "registry", "agent-context.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct{ Apps []map[string]any }
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]map[string]any{}
+	for _, a := range doc.Apps {
+		got[a["id"].(string)] = a
+	}
+	for id, want := range map[string][3]string{
+		"zz-far":  {"בדיקה (דרך vps1)", "http://zz-farview.vps1:9003", "vps1"},
+		"zz-door": {"בדיקה (דרך dell)", "http://speech.dell:8987", "dell"},
+	} {
+		a := got[id]
+		if a == nil || a["title"] != want[0] || a["endpoint"] != want[1] || a["linked"] != want[2] {
+			t.Errorf("%s: %v, want title %q, endpoint %q, linked %q", id, a, want[0], want[1], want[2])
+		}
+	}
+	for _, id := range []string{"zz-unpub", "zz-badname", "zz-nobrief"} {
+		if got[id] != nil {
+			t.Errorf("%s is listed: %v", id, got[id])
+		}
+	}
+	md, err := os.ReadFile(filepath.Join(dir, ".generated", "registry", "agent-context.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, far, _ := strings.Cut(string(md), "## בדיקה (דרך vps1) — `zz-far` (layer 3)\n")
+	far, _, _ = strings.Cut(far, "\n## ")
+	for _, want := range []string{"- runs in the linked office `vps1`, not here: its door from this office → `http://zz-farview.vps1:9003`\n",
+		"- capability `zz-far` · (service, zz.v1) · ops: `send`, `get?`\n"} {
+		if !strings.Contains(far, want) {
+			t.Errorf("zz-far's section has no %q:\n%s", want, far)
+		}
+	}
+	for _, not := range []string{"http://zz-far-api:8970", "/a/zz-far/", "zz-far-account"} {
+		if strings.Contains(far, not) {
+			t.Errorf("zz-far's section names %q, an address of the office that runs it:\n%s", not, far)
+		}
+	}
+	if !strings.Contains(string(md), "An app titled «(דרך <office>)» does NOT run here") {
+		t.Error("the index does not say what «(דרך <office>)» means")
+	}
 }
 
 // TestRenderLeavesLinksAsPythonDoes: a dangling link where an overlay no longer needed was
@@ -1394,18 +1523,17 @@ func TestComposeFilesMatchesPython(t *testing.T) {
 				put(t, dir, ".generated/cpu-budget.yml", "services:\n  traefik-deployment: {cpus: 1}\n  2: {cpus: 1}\n  gone: {cpus: 1}\n")
 			})},
 		{name: "a CPU plan whose every service exists: itself", argv: cf, setup: rendered(func(t *testing.T, dir string) {
-			put(t, dir, ".generated/cpu-budget.yml", "services:\n  traefik-deployment: {cpus: 1}\n  authentik-server: {cpus: 2}\n")
+			put(t, dir, ".generated/cpu-budget.yml", "services:\n  traefik-deployment: {cpus: 1}\n  forward-auth: {cpus: 2}\n")
 		})},
-		{name: "an effective CPU plan and a bootstrap overlay that are not UTF-8: written again, as missing ones are (DGO-629)", argv: cf,
+		{name: "an effective CPU plan that is not UTF-8: written again, as a missing one is (DGO-629)", argv: cf,
 			setup: rendered(func(t *testing.T, dir string) {
 				put(t, dir, ".generated/cpu-budget.yml", "services:\n  traefik: {cpus: 1}\n  gone: {cpus: 1}\n")
 				put(t, dir, ".generated/cpu-budget.effective.yml", "old \xff\n")
-				put(t, dir, ".generated/authentik-bootstrap.override.yml", "old \xff\n")
 			})},
 		{name: "a CPU plan that is not YAML: the overlay as rendered", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			put(t, dir, ".generated/cpu-budget.yml", "services: [\n")
 		})},
-		{name: "a compiled set that cannot be read: the last bootstrap overlay stands", argv: cf, setup: rendered(func(t *testing.T, dir string) {
+		{name: "a compiled set that cannot be read: the files as rendered", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			put(t, dir, ".generated/routing.override.yml", "services: [\n")
 		})},
 		// YAML that PyYAML refuses as well as this reader: failing open where reconcile.py does — the CPU
@@ -1446,21 +1574,10 @@ func TestComposeFilesMatchesPython(t *testing.T) {
 				put(t, dir, ".generated/routing.override.yml", "services:\n  zz:\n    command: run # c\n      fast\n")
 			})},
 		{name: "includes as mappings, one that is not there", argv: cf, setup: rendered(func(t *testing.T, dir string) {
-			put(t, dir, ".generated/compose.yml", "include:\n- path: platform-base/authentik/docker-compose.yml\n- {path: nope.yml}\n- compose.yml\n")
+			put(t, dir, ".generated/compose.yml", "include:\n- path: platform-base/traefik/docker-compose.yml\n- {path: nope.yml}\n- compose.yml\n")
 		})},
 		{name: "an include whose path is a list that says 'unsupported': a TypeError, failing open", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			put(t, dir, ".generated/compose.yml", "include:\n- {path: [unsupported]}\n")
-		})},
-		{name: "blueprints/ is a file: the glob finds nothing, the digest of the two inputs", argv: cf, setup: rendered(func(t *testing.T, dir string) {
-			os.RemoveAll(filepath.Join(dir, "platform-base", "authentik", "blueprints"))
-			put(t, dir, "platform-base/authentik/blueprints", "not a directory\n")
-		})},
-		{name: "no bootstrap in the compiled set: the overlay removed", argv: cf, setup: rendered(func(t *testing.T, dir string) {
-			put(t, dir, ".generated/compose.yml", "include:\n- compose.yml\n")
-		})},
-		{name: "a bootstrap input that changed: the overlay rewritten", argv: cf, setup: rendered(func(t *testing.T, dir string) {
-			put(t, dir, "platform-base/authentik/bootstrap.sh", "#!/bin/sh\r\necho changed\r\n")
-			put(t, dir, "platform-base/authentik/blueprints/aa-extra.yaml", "version: 1\n")
 		})},
 	}
 	runRenderCases(t, cases)
@@ -1571,9 +1688,12 @@ func TestServePlanOnRandomRemoteBlocks(t *testing.T) {
 		code := ServePlanCmd(dir, nil, &out, &errb)
 		w := want[i]
 		same := code == w.Code && out.String() == w.Stdout && errb.String() == w.Stderr
-		if strings.HasPrefix(w.Stderr, "Traceback") {
+		// Python raised: the lines it printed BEFORE the Traceback (the state's info lines, validate's WARN — dell's
+		// committed state says a legacy app id, DGO-3360) are dgo's to the byte, and then dgo stops on one FATAL line
+		if pre, ok := beforeTraceback(w.Stderr); ok {
 			raised++
-			same = code == w.Code && out.String() == w.Stdout && strings.HasPrefix(errb.String(), "FATAL ") && strings.Count(errb.String(), "\n") == 1
+			rest, had := strings.CutPrefix(errb.String(), pre)
+			same = code == w.Code && out.String() == w.Stdout && had && strings.HasPrefix(rest, "FATAL ") && strings.Count(rest, "\n") == 1
 		}
 		if !same {
 			if bad++; bad <= 5 {
@@ -1586,6 +1706,18 @@ func TestServePlanOnRandomRemoteBlocks(t *testing.T) {
 	}
 	t.Logf("%d of %d random remote blocks answered as reconcile.py answers them: %d planned, %d refused (%d where Python raises)",
 		len(calls)-bad, len(calls), len(calls)-refused, refused, raised)
+}
+
+// beforeTraceback: whether Python's stderr holds a raise — a line that begins «Traceback» — and the lines it printed
+// before it, which dgo must print as well.
+func beforeTraceback(stderr string) (string, bool) {
+	if strings.HasPrefix(stderr, "Traceback") {
+		return "", true
+	}
+	if i := strings.Index(stderr, "\nTraceback"); i >= 0 {
+		return stderr[:i+1], true
+	}
+	return "", false
 }
 
 // TestMarksAreDgoExtends holds the compiler's copy of the office-mark vocabulary to
@@ -1790,51 +1922,4 @@ print(json.dumps({"version": sys.version_info[:2], "orders": out}))`
 	}
 	t.Logf("%d of %d key lists ordered as sorted() %d.%d orders them (%d refused with its TypeError, %d holding NaN not asked)",
 		len(lists)-bad-unasked, len(lists), answer.Version[0], answer.Version[1], refused, unasked)
-}
-
-// TestFormatIsPythons holds pyFormat — what a blueprint's !Format is filled with — to `%` itself.
-func TestFormatIsPythons(t *testing.T) {
-	py := python(t)
-	cases := []struct {
-		format string
-		args   []string
-	}{
-		{"%s://%s", []string{"https", "x.localhost"}}, {"%s://%s/", []string{"http", "auth"}}, {"plain", nil},
-		{"plain", []string{"x"}}, {"%s", nil}, {"%s %s", []string{"a"}}, {"%%s%s", []string{"a"}}, {"%5s|%-5s|", []string{"ab", "cd"}},
-		{"%.2s", []string{"abcdef"}}, {"%r", []string{"it's"}}, {"%a", []string{"שלום"}}, {"%c", []string{"x"}}, {"%c", []string{"xy"}},
-		{"%d", []string{"1"}}, {"%(k)s", []string{"x"}}, {"%*s", []string{"x"}}, {"%ls", []string{"x"}}, {"%", nil}, {"%y", []string{"x"}},
-		{"%-08.3s|", []string{"abcdef"}}, {"a%", nil}, {"%.s|", []string{"abc"}}, {"%5%|", nil}, {"%5%|", []string{"x"}},
-		{"%l%|", nil}, {"%%|", nil}, {"% s|%#s|%+s", []string{"a", "b", "c"}}, {"%05s|", []string{"ab"}}, {"%5.1c|", []string{"x"}},
-	}
-	const oracle = `import json, sys
-out = []
-for f, a in json.load(sys.stdin):
-    try:
-        out.append(f % tuple(a))
-    except (TypeError, ValueError):
-        out.append(None)
-print(json.dumps(out))`
-	cmd := exec.Command(py[0], append(py[1:], "-c", oracle)...)
-	cmd.Env = append(os.Environ(), "PYTHONUTF8=1", "PYTHONIOENCODING=utf-8")
-	var in []any
-	for _, c := range cases {
-		in = append(in, []any{c.format, append([]string{}, c.args...)})
-	}
-	body, _ := json.Marshal(in)
-	cmd.Stdin = bytes.NewReader(body)
-	raw, err := cmd.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var want []*string
-	if err := json.Unmarshal(raw, &want); err != nil {
-		t.Fatal(err)
-	}
-	for i, c := range cases {
-		got, ok := pyFormat(c.format, c.args)
-		if ok != (want[i] != nil) || ok && got != *want[i] {
-			t.Errorf("%q %% %q: dgo %q (%v), Python %v", c.format, c.args, got, ok, want[i])
-		}
-	}
-	t.Logf("%d formats filled as %% fills them", len(cases))
 }

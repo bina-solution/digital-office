@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#: חשבונות from the shell — the office's accounts, each linked to its entity: ./dgo accounts help
+#:   ./dgo accounts list · show <name> · link <name> <entity-id> [--role admin|member] · unlink <name> · invite <name> <mail> · telegram <name> <id>
+#
+# The app's one door to the shell (app.json `cli.fallback`): `dgo accounts <anything>` runs apps/accounts/cli.py inside
+# the app's own container, against its API on loopback (the only caller it admits without its token).
+#
+# `invite` and `telegram` are not the app's to do: the sign-in is forward-auth's, and its shell is the one hand that
+# writes it (the users file, the invitations, the Telegram links — code_telegram.go says why). So the app only says
+# what the account's entity holds (`cli.py args`), and this hook hands exactly that to `dgo forward-auth invite|telegram`.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+
+running "accounts-${DN}" || die "[accounts] «חשבונות» does not run on this office — \`dgo app enable accounts\`"
+case "${1:-}" in
+  invite|telegram)
+    [ -n "${2:-}" ] && [ -n "${3:-}" ] || die "[accounts] ${1} <name> <the recipient, as the entity holds it>"
+    # one argument a line, each checked there to be one word and no option: an entity's text never becomes a flag
+    args="$(dcx exec -T accounts python3 /app/cli.py args "${2}" "${1}" "${3}" | tr -d '\r')" || exit 1
+    mapfile -t handed <<<"${args}"
+    exec "${REPO_ROOT}/dgo" forward-auth "${1}" "${handed[@]}"
+    ;;
+esac
+dcx exec -T accounts python3 /app/cli.py "$@"

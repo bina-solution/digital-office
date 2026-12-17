@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:"/>
+<title>הלשכה הדיגיטלית</title>
+<link rel="stylesheet" href="shell.css"/>
+</head>
+<body>
+<!-- WHICH OFFICE (DGO-2791): one line above an office's sign-in page. The page names no office, and the owner, at
+     his own computer, could not tell whether the window asked for the password of the office that runs there
+     («זה צריך להיות יותר ברור לאיזה לשכה זאת»). Shown only while the office on screen stands at its sign-in; on every
+     other page the window's title says it. The office's own pages are not touched: this line is the app's.
+     And above a page of the office that has no bar of its own under the window's buttons (DGO-3149) — an office whose
+     console is older than its bar's handle, a page that is not the console — the page's name, its office, and the
+     way back to the office: on Windows the window has no title bar of the system's, and this line is where it is held. -->
+<div class="strip" role="status">
+  <button type="button" class="home" id="home" hidden></button>
+  <span id="lead"></span>
+  <strong id="name"></strong>
+  <span class="at" id="at" dir="ltr"></span>
+  <span class="warn" id="warn" hidden></span>
+</div>
+<script src="i18n.js"></script>
+<script src="strip.js"></script>
+</body>
+</html>

@@ -354,12 +354,16 @@ def vault_secret(cid: str) -> dict | None:
 
 # The vault is one round trip per instance, and a fleet listing asks about every machine twice
 # (once to identify it, once to build its row). This cache holds the LAST answer per instance for
-# VAULT_TTL seconds, the fleet's own (DGO-2216) — an edit made elsewhere is seen within it, and a probe
-# the machine refuses for its key forgets it at once. It is dropped for an instance on every write this
-# service performs. A vault that did not answer is never kept: the next call asks again.
+# COMPUTERS_SECRET_TTL seconds — a probe the machine refuses for its key forgets it at once, and it is dropped
+# for an instance on every write this service performs. A vault that did not answer is never kept: the next
+# call asks again. Its own TTL, not the fleet's 30 s (DGO-2216): a key changes almost never, the routes that
+# ACT on a machine read the vault fresh, and at 30 s the status polls asked each of 8 machines' secrets every
+# ~33 s — 798 of the vault's 1,250 grants in an hour on the HP (2026-12-12 01:3xZ). An hour, not 300 s: at 300 s
+# the 8 machines alone were still 96 reads an hour with nobody at work, when the whole office may make 60
+# (stbl-306: the vault ≤ 1 read a minute at rest; HP, 2026-12-16, DGO-3520).
 _secret_lock = threading.Lock()
 _secret_cache: dict[str, tuple[float, dict | None]] = {}
-_SECRET_TTL = VAULT_TTL
+_SECRET_TTL = max(0.0, float(os.environ.get("COMPUTERS_SECRET_TTL", "3600") or 3600))
 _secret_gen = [0]                                         # moved by every forget: an answer it overtook is not kept
 _secret_failed: dict[str, float] = {}                     # cid → when the vault last did not answer for it
 _SECRET_RETRY_S = 10.0
@@ -683,6 +687,34 @@ def ssh_argv(cid: str, host: str, port: int, user: str, secret: dict,
             "--", check_destination(user, host), command]
 
 
+REMOTE_GRACE_S = 5
+# The fallback where GNU timeout is absent (a Mac, an old Alpine's BusyBox): the command in a process group of its own,
+# the whole group TERMed at the deadline and KILLed 5 s later, exit 124 as timeout's; otherwise the command's own code
+_PERL_DEADLINE = ("my $t=shift; my $p=fork; die unless defined $p; if(!$p){setpgrp(0,0); exec @ARGV; exit 127} "
+                  "$SIG{ALRM}=sub{kill 'TERM',-$p; sleep 5; kill 'KILL',-$p; exit 124}; alarm $t; waitpid($p,0); "
+                  "exit($? & 127 ? 128+($? & 127) : $? >> 8)")
+
+
+def remote_deadline(command: str, timeout: int) -> str:
+    """The far side holds the caller's deadline (issues/a-command-run-on-a-computer-outlives-its-callers-timeout…).
+    On a timeout ssh_run's subprocess kills only the LOCAL ssh; the remote command has no terminal, gets no hangup, and
+    ran on: five `meet flow` readers lived 2.5–3 days on vps1, a docker exec every 15 s each (2026-12-10 cell 5.10). So
+    the command runs under GNU `timeout -k 5 <timeout + 5>` (it kills the process group it made, children too) — only
+    GNU's: an old BusyBox refuses `-k` and runs nothing, and none kills the group —, else under perl, its own process
+    group killed at the deadline (_PERL_DEADLINE: a Mac), else as before. In the user's own login shell (`$SHELL -c`,
+    what sshd ran it in), so nothing about the command changes. The command is in the line ONCE (`c=…`, then "$c"): in
+    the argument three times, anything over ~42 KiB passed Linux's 128 KiB argument limit and via.py sends up to 120 KiB
+    (the second reader of f0ba831f7). A command that only starts something in the background and exits is never
+    touched: the deadline acts on what still runs. The wrapper is POSIX sh: a login shell that is not (fish, csh) would
+    need the far side's own /bin/sh, none in the herd. ssh_argv itself is not bounded: the terminal and the transfer use
+    it too."""
+    t, q = max(1, int(timeout)) + REMOTE_GRACE_S, shlex.quote(command)
+    return (f'c={q}; s="${{SHELL:-/bin/sh}}"; '
+            f'if timeout --version 2>/dev/null | grep -q GNU; then exec timeout -k {REMOTE_GRACE_S} {t} "$s" -c "$c"; '
+            f'elif command -v perl >/dev/null 2>&1; then exec perl -e {shlex.quote(_PERL_DEADLINE)} {t} "$s" -c "$c"; '
+            f'else exec "$s" -c "$c"; fi')
+
+
 def ssh_run(cid: str, host: str, port: int, user: str, secret: dict,
             command: str, timeout: int, stdin: bytes | None = None) -> dict:
     """Run a command on a machine. Always returns a dict — never raises into a route.
@@ -703,7 +735,8 @@ def ssh_run(cid: str, host: str, port: int, user: str, secret: dict,
                 "reason": "לא נוצר עדיין מפתח SSH ללשכה",
                 "action": "רענן את הדף — המפתח נוצר אוטומטית עם עליית השירות."}
     try:
-        cmd = ssh_argv(cid, host, port, user, secret, command, timeout)   # ONE command line, not a second copy
+        # ONE command line, not a second copy — and the far side ends it at the caller's deadline (remote_deadline)
+        cmd = ssh_argv(cid, host, port, user, secret, remote_deadline(command, timeout), timeout)
     except BadDestination as e:        # a record saved before its user or host was checked
         return {"code": 255, "stdout": "", "stderr": "", "timed_out": False, "state": "error",
                 "reason": str(e), "action": "תקן את פרטי המחשב במסך «מחשבים» (מחק והוסף אותו מחדש)."}
@@ -892,6 +925,24 @@ def invalidate(cid: str | None = None) -> None:
         else:
             _probe_cache.clear()
 
+
+# ── Sentry/GlitchTip error reporting (platform standard; G128, DGO-3155) ─────────
+# The manifest declares sentry_platform and compose maps COMPUTERS_SENTRY_DSN (minted by glitchtip-push) to SENTRY_DSN,
+# but nothing started the SDK, so this app's errors reached nobody (one of the 21 G128 named). No-op while it is unset.
+_SENTRY_DSN = os.getenv("SENTRY_DSN")
+if _SENTRY_DSN:
+    try:
+        import sentry_sdk
+
+        sentry_sdk.init(
+            dsn=_SENTRY_DSN,
+            environment=os.getenv("SENTRY_ENVIRONMENT", os.getenv("DEPLOYMENT_NAME", "production")),
+            release=os.getenv("SENTRY_RELEASE"),
+            traces_sample_rate=0.0,
+            send_default_pii=False,
+        )
+    except Exception:  # never let telemetry break the app
+        pass
 
 # ── HTTP ────────────────────────────────────────────────────────────────────────
 app = FastAPI(title="computers", docs_url=None, redoc_url=None, openapi_url=None)
@@ -1183,7 +1234,7 @@ async def _who_is_asking(request: Request, call_next):
             if say:
                 log.warning("REFUSED %s %s from %s: %s", request.method, lp, addr, who.why)
             return _err(who.why, 403, action="מסך «מחשבים» דרך הקונסול, טוקן של שירות (Authorization: Bearer "
-                                             "COMPUTERS_EXEC_TOKEN, לאפליקציה שמצהירה עליו ב-app.json), או "
+                                             "COMPUTERS_EXEC_TOKEN, ליישום שמצהיר עליו ב-app.json), או "
                                              "לשכה מקושרת שהלשכה הזו משתפת איתה את המחשב.")
         if say:
             log.warning("WOULD REFUSE (warn) %s %s from %s: %s", request.method, lp, addr, who.why)
@@ -1222,14 +1273,40 @@ HERD = Herd(os.environ.get("COMPUTERS_REGISTRY", "/registry"),
 _CLEANUP_ID = re.compile(r"^[a-z][a-z0-9_]{2,63}$")
 
 
-def _lean_overview(ov: dict, brief: bool) -> dict:
+#: what the services card paints of a container — `paintServices` in static/host.js reads these and nothing else
+#: (`name, status, health, cpu_percent, memory.used/percent, net.rx/tx, pids, restart_count, image`)
+_CONTAINER_RES_KEYS = ("name", "status", "health", "cpu_percent", "pids", "restart_count", "image")
+
+
+def _res_container(c: dict) -> dict:
+    """One container as the services card draws it. The compose LABELS, the engine id, the raw name and the start
+    time are four of every five bytes of an answer and no screen shows one of them: the HP's 104 containers were
+    113 KB every five seconds on a phone (msg 2813, DGO-2886) — 28 KB with these fields."""
+    mem = c.get("memory") or {}
+    net = c.get("net") or {}
+    out = {k: c.get(k) for k in _CONTAINER_RES_KEYS}
+    out["memory"] = {"used": mem.get("used") or 0, "percent": mem.get("percent") or 0}
+    out["net"] = {"rx": net.get("rx") or 0, "tx": net.get("tx") or 0}
+    return out
+
+
+def _lean_overview(ov: dict, brief: bool, res: bool = False) -> dict:
     """machine's overview, without what no screen shows. Every container carries its compose LABELS
     (about 2 KB each: vps1's 74 containers made a 150 KB answer, through the link, every five seconds);
-    the fleet list (`brief`) needs the figures and the last ten minutes of history, not the services."""
+    the fleet list (`brief`) needs the figures and the last ten minutes of history, not the services.
+    `res` is the resource screen's own tick: it draws the services card, so it keeps every container — as the
+    row that card paints, not as the engine's whole object (`_res_container`)."""
     out = dict(ov)
-    out["containers"] = [] if brief else [{k: v for k, v in c.items() if k != "labels"}
-                                          for c in (ov.get("containers") or []) if isinstance(c, dict)]
     if brief:
+        out["containers"] = []
+    elif res:
+        out["containers"] = [_res_container(c) for c in (ov.get("containers") or []) if isinstance(c, dict)]
+    else:
+        out["containers"] = [{k: v for k, v in c.items() if k != "labels"}
+                             for c in (ov.get("containers") or []) if isinstance(c, dict)]
+    if brief or res:
+        # the resource screen draws `storage.root` alone; the engine's sizes and the folder walk (65 KB of the HP's
+        # 113 KB answer) are the DISK tab's, and it asks for itself (DGO-2886, msg 2813)
         out["history"] = (ov.get("history") or [])[-60:]
         st = dict(ov.get("storage") or {})
         st.pop("docker_df", None)
@@ -1253,9 +1330,16 @@ async def api_host_read(where: str, svc: str, path: str, request: Request):
     status, body, why = await run_in_threadpool(HERD.get, where, svc, path, dict(request.query_params))
     if status == 200 and body is not None:
         if (svc, path.strip("/")) in (("machine", "api/overview"), ("security", "api/host/overview")) and isinstance(body, dict):
-            body = _lean_overview(body, brief=request.query_params.get("brief") == "1")
+            body = _lean_overview(body, brief=request.query_params.get("brief") == "1",
+                                  res=request.query_params.get("res") == "1")
         return JSONResponse(body, headers={"Cache-Control": "no-store"})
     return _err(why or "הקריאה נכשלה", status if status >= 400 else 502, where=where, service=svc)
+
+
+#: How long the screen's cleanup waits for machine: past machine's own limit (MACHINE_CLEANUP_TIMEOUT_S, 540 s), so the
+#: screen gets machine's answer — its 504 says the daemon may still finish — not «unavailable» while the prune runs on;
+#: and under the edge's 600 s (traefik's respondingTimeouts), past which the browser gets nothing (DGO-2874).
+CLEANUP_WAIT_S = 570
 
 
 @app.post("/api/hosts/local/machine/cleanup/{action_id}")
@@ -1266,7 +1350,7 @@ async def api_host_cleanup(action_id: str):
     if not _CLEANUP_ID.match(action_id or ""):
         return _err("פעולת ניקוי לא מוכרת", 400)
     try:
-        r = await run_in_threadpool(lambda: requests.post(f"{MACHINE_URL}/api/cleanup/{action_id}", timeout=300))
+        r = await run_in_threadpool(lambda: requests.post(f"{MACHINE_URL}/api/cleanup/{action_id}", timeout=CLEANUP_WAIT_S))
     except requests.RequestException:
         return _err("שירות המכונה אינו זמין כרגע", 502)
     try:
@@ -1587,6 +1671,7 @@ async def api_computers_post(request: Request):
 def api_computers_delete(cid: str):
     host = local_gateway()
     insts, err = vault_list(fresh=True)                 # a removal is judged on the vault as it is now
+    forget_secret(cid)                                  # …its address too: is_local_instance may read the secret
     if err:
         return _err(err, 502)
     inst = next((i for i in insts if i.get("id") == cid), None)
@@ -1607,6 +1692,8 @@ def api_computers_delete(cid: str):
 
 @app.get("/api/computers/{cid}/status")
 def api_computer_status(cid: str, fresh: int = 0):
+    if fresh:                                       # «בדוק מחדש»: an address changed on the Secrets page is read now
+        forget_secret(cid)
     rec, bad = _resolve(cid, local_gateway())
     if bad:
         return bad

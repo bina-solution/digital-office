@@ -62,6 +62,11 @@ PLANE_LIVE_EVERY = int(os.environ.get("DASHBOARD_PLANE_LIVE_EVERY", "30"))
 WATCH_WINDOW = int(os.environ.get("DASHBOARD_WATCH_WINDOW", "90"))
 IDLE_EVERY = int(os.environ.get("DASHBOARD_IDLE_EVERY", "600"))
 IDLE_FULL_EVERY = int(os.environ.get("DASHBOARD_IDLE_FULL_EVERY", str(6 * 3600)))   # Plane's full read, through a door
+# …and the office that runs Plane, while nobody looks, asks its live page once every IDLE_LIVE_EVERY s (0: never) and
+# not every PLANE_LIVE_EVERY (DGO-3148, 2026-12-09: 16 of Plane's 119 calls in 10 idle minutes at load 51 were this
+# ask, and Plane builds its whole project for each one). The group's work-item lines come from it (group.py), so it
+# slows rather than stops: a line reaches the group within five minutes, and at once while somebody looks.
+IDLE_LIVE_EVERY = int(os.environ.get("DASHBOARD_IDLE_LIVE_EVERY", "300"))
 SEEN = {"at": 0.0}
 LAST_FAR = {"states": {}, "at": 0.0}
 
@@ -133,13 +138,14 @@ def herd_offices(path):
     """apps/computers/herd.yaml's `offices:` section: {id: {label, role, aliases}}.
 
     Read by hand because the image has no YAML library and this block is regular: two-space office keys,
-    four-space fields, six-space `he:`. Anything this cannot read is left out, and the map still lists
-    every linked office under its own label."""
+    four-space fields, six-space `he:`. A label is one word or a {he, en} pair, on its line or under it — the
+    office is named in Hebrew (the owner, msg 2808: «המחשב הלבן»). Anything this cannot read is left out, and
+    the map still lists every linked office under its own label."""
     try:
         lines = open(path, encoding="utf-8").read().splitlines()
     except OSError:
         return {}
-    out, cur, inside, in_role = {}, None, False, False
+    out, cur, inside, in_role, in_label = {}, None, False, False, False
     for raw in lines:
         line = raw.split(" #", 1)[0].rstrip()
         if not line.strip():
@@ -151,7 +157,7 @@ def herd_offices(path):
             continue
         m = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
         if m:
-            cur, in_role = m.group(1), False
+            cur, in_role, in_label = m.group(1), False, False
             out[cur] = {"label": cur, "role": "", "aliases": []}
             continue
         if cur is None:
@@ -160,15 +166,28 @@ def herd_offices(path):
         if m:
             key, val = m.group(1), m.group(2).strip()
             in_role = key == "role" and not val
-            if key == "label":
-                out[cur]["label"] = val.strip("'\"")
+            in_label = key == "label" and not val
+            if key == "label" and val:
+                out[cur]["label"] = _said(val) or cur
             elif key == "aliases":
                 out[cur]["aliases"] = [a.strip() for a in val.strip("[]").split(",") if a.strip()]
             continue
-        m = re.match(r"^      he:\s*(.*)$", line)
-        if m and in_role:
-            out[cur]["role"] = m.group(1).strip().strip("'\"")
+        m = re.match(r"^      (he|en):\s*(.*)$", line)
+        if m and in_role and m.group(1) == "he":
+            out[cur]["role"] = m.group(2).strip().strip("'\"")
+        elif m and in_label and (m.group(1) == "he" or out[cur]["label"] == cur):
+            out[cur]["label"] = m.group(2).strip().strip("'\"") or out[cur]["label"]
     return out
+
+
+def _said(val):
+    """A label written on one line: `HP`, `'HP'`, or `{he: המחשב הלבן, en: HP}` — its Hebrew, its English when it has
+    none."""
+    if not (val.startswith("{") and val.endswith("}")):
+        return val.strip("'\"")
+    pairs = dict(p.split(":", 1) for p in val[1:-1].split(",") if ":" in p)
+    pairs = {k.strip(): v.strip().strip("'\"") for k, v in pairs.items()}
+    return pairs.get("he") or pairs.get("en") or ""
 
 
 LOCAL_COMPUTER = "computer_local-local"
@@ -192,7 +211,7 @@ def local_state(url, computer=LOCAL_COMPUTER):
     if str(got.get("_error", "")).startswith("HTTP 404"):
         return "unknown", ""
     if "_error" in got:
-        return "unreachable", "אפליקציית המחשבים לא ענתה"
+        return "unreachable", "יישום המחשבים לא ענה"
     return got.get("state") or ("ok" if got.get("ok") else "unknown"), got.get("reason") or ""
 
 
@@ -572,18 +591,27 @@ def plane_loop():
     while True:
         doing = "live"
         # Plane read through ANOTHER office's door (the MacBook's dashboard reads the HP's) while nobody looks: one live
-        # ask every IDLE_EVERY, no full read (DGO-2215). The office that runs Plane itself is never idle here — the
-        # group's work-item lines come from its feed (group.py).
-        if not watched() and plane_through_door() and PLANE.get("_live") is not None:
-            if not IDLE_EVERY or time.time() - last_idle < IDLE_EVERY:
+        # ask every IDLE_EVERY, no full read (DGO-2215). The office that runs Plane itself: one live ask every
+        # IDLE_LIVE_EVERY — the group's work-item lines come from it (group.py) — and a full read an overflowed ask
+        # made due is not held by it (DGO-3148).
+        if not watched() and PLANE.get("_live") is not None:
+            far = plane_through_door()
+            every = IDLE_EVERY if far else IDLE_LIVE_EVERY
+            if (far or not early) and (not every or time.time() - last_idle < every):
                 time.sleep(PLANE_LIVE_EVERY)
                 continue
             last_idle = time.time()
         try:
             since = time.time() - last_full
-            if (not watched() and plane_through_door() and since < IDLE_FULL_EVERY
-                    and PLANE.get("_live") is not None):   # no full read yet: it is still retried every FULL_RETRY
-                since = 0.0                         # idle through a door: the full read (~80 asks) waits for a look
+            # …and the office that runs Plane ITSELF, while nobody looks, keeps the live ask (the group's lines) but not
+            # the full read: on the HP it was ~240 requests (DGO's 31 pages and the 201 modules' lists, two seconds
+            # apart) every quarter of an hour, and Plane and its database averaged two thirds of a core with nobody at a
+            # screen (2026-12-09, DGO-3095). Its totals are recounted from the live ask meanwhile; the topics wait for a
+            # look, or IDLE_FULL_EVERY. A live ask that overflowed still brings it after FULL_RETRY: the lines it missed
+            # are the group's.
+            if (not watched() and since < IDLE_FULL_EVERY and PLANE.get("_live") is not None   # no full read yet:
+                    and (plane_through_door() or not early)):            # it is still retried every FULL_RETRY
+                since = 0.0                         # idle: the full read waits for a look
             # a full read comes every PLANE_EVERY; sooner (but never within FULL_RETRY of the last, so a long plan
             # sync cannot chain them) when the live ask overflowed or no full read has succeeded yet
             if since >= PLANE_EVERY or ((early or PLANE.get("_live") is None) and since >= FULL_RETRY):
@@ -725,7 +753,7 @@ def collect(far=True, fleet=True):
     hist = got[0] if got[0] is not None else {"_error": "the link history did not answer in time"}
     if isinstance(hist, list):          # a bare list is the items themselves — never an AttributeError in the pass
         hist = {"items": hist}
-    late = ("unreachable", "אפליקציית המחשבים לא ענתה בזמן")
+    late = ("unreachable", "יישום המחשבים לא ענה בזמן")
     home_state = got[1] if got[1] is not None else late
     states = {oid: s if s is not None else late for oid, s in zip(asked, got[2:])}
     if far:
@@ -781,7 +809,7 @@ def collect(far=True, fleet=True):
             url = doors.get(oid, "")
             if not url and own.get(oid):              # read through this office's own connection: open that one
                 row["link"] = f"/a/computers/c/{own[oid]}/res"
-            st, why = states.get(oid) or ("unreachable", "אפליקציית המחשבים לא ענתה")
+            st, why = states.get(oid) or ("unreachable", "יישום המחשבים לא ענה")
             if st not in ("unreachable", "unshared"):
                 reach[oid] = url
             row["state"] = "up" if st == "ok" else "half"

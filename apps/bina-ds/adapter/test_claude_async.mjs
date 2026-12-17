@@ -29,7 +29,7 @@ async function until(cond, ms = 5000) {
 
 // A fake bina-claude: POST /v1/sessions {} is a promise of a session; its first message starts it (after `slow` ms)
 // or is refused with a driver's code (`refuse`) — and a refused promise may be tried again, as bina-claude's UNSENT.
-const APP_UNSENT = new Set(["no-text", "not-sent", "dropped", "locked", "busy", "waiting", "no-window", "no-app", "no-app-session", "not-focused", "no-session", "no-exec"]);
+const APP_UNSENT = new Set(["no-text", "not-sent", "dropped", "locked", "busy", "waiting", "no-window", "no-app", "no-app-session", "not-focused", "no-session", "no-exec", "account-refused"]);
 function fakeApp() {
   const state = { calls: [], started: [], promises: new Map(), n: 0, slow: 0, refuse: null, inflight: 0, most: 0,
                   starting: new Set(), failedStart: new Map(), failReads: false,
@@ -81,7 +81,8 @@ function fakeApp() {
         if (state.slow) await sleep(state.slow);
         if (state.refuse) {
           if (promise && !APP_UNSENT.has(state.refuse)) state.failedStart.set(given, state.refuse);   // as bina-claude keeps it
-          return send(409, { error: "nothing was sent: the text is not in the composer", code: state.refuse });
+          return send(409, { error: "nothing was sent: the text is not in the composer", code: state.refuse,
+                             ...(state.refusedAs ? { refused: state.refusedAs } : {}) });
         }
         if (state.promises.has(given) && !real && state.promiseLine) {   // at the cap: its first message waits in the line
           state.queuedPromises.add(given);
@@ -218,7 +219,7 @@ const lost = await call("POST", "/ui/sessions/local_nobody/messages", { text: "x
 await until(async () => !(await read("local_nobody")).data?.sending);
 const lr = await read("local_nobody");
 check([lost.status, lr.status, lr.data.failed && lr.data.failed.error, lr.data.failed && lr.data.failed.text, lr.data.events],
-  [202, 200, "השיחה הזאת לא נמצאה באפליקציית Claude.", "x", undefined],
+  [202, 200, "השיחה הזאת לא נמצאה ביישום Claude.", "x", undefined],
   "a message the app could not take, in a conversation it cannot read: said, with its words, and no events");
 const never = await read("local_never");
 check(never.status, 404, "a conversation nobody has and nothing was handed to: a 404");
@@ -244,6 +245,16 @@ const ms = await call("POST", "/ui/sessions", { engine: "claude", text: "לא נ
 await until(async () => !(await read(ms.data.id)).data.sending);
 rf = (await read(ms.data.id)).data.failed || {};
 check([rf.maybe, /לא נשלח דבר/.test(rf.error || "")], [undefined, true], "not-sent: said as not sent");
+// …and a start Anthropic refused the app's account for (bina-claude account-refused, DGO-3572): said as that, with
+// Anthropic's own code — the phone said «handing over…» while it happened — and as not sent: no session took the words
+app.state.refuse = "account-refused"; app.state.refusedAs = "missing_client_attestation";
+const ar = await call("POST", "/ui/sessions", { engine: "claude", text: "חשבון נדחה" });
+await until(async () => !(await read(ar.data.id)).data.sending);
+rf = (await read(ar.data.id)).data.failed || {};
+check([rf.maybe, rf.code, rf.error, rf.text],
+  [undefined, "account-refused", "Anthropic דחתה את החשבון שמחובר ליישום Claude (missing_client_attestation), ולכן השיחה לא נפתחה. לא נשלח דבר — אפשר לשלוח שוב.", "חשבון נדחה"],
+  "account-refused: Anthropic's code in the Hebrew words, said as not sent, with its words back");
+app.state.refusedAs = null;
 app.state.refuse = null;
 
 // 6. a door that restarted knows none of its promises: the app says what became of each
@@ -313,7 +324,7 @@ async function on(h, method, p, body) {
 const tk = await on(noToken, "POST", `/ui/sessions/${real}/messages`, { text: "בלי טוקן" });
 await until(async () => !(await on(noToken, "GET", `/ui/sessions/${real}/messages?limit=5`)).data?.sending);
 const tkr = (await on(noToken, "GET", `/ui/sessions/${real}/messages?limit=5`)).data || {};
-check([tk.status, tkr.failed && tkr.failed.maybe, /לא זמינה/.test((tkr.failed || {}).error || "")], [202, undefined, true],
+check([tk.status, tkr.failed && tkr.failed.maybe, /לא זמין/.test((tkr.failed || {}).error || "")], [202, undefined, true],
   "no token for the app: not sent (the words may go again), said in Hebrew");
 // a restarted door whose app cannot be asked: still on its way (asked again next read), not a frozen «not known»
 const away = [{ id: "bina-claude", key: "", title: null, api: "http://127.0.0.1:1", container: "c1" }];
@@ -334,14 +345,14 @@ const doorForgot = fresh();
 const forgotten = "pending-00000000-0000-4000-8000-000000000000";
 const fg1 = (await readOn(doorForgot, forgotten)).data || {};
 const fg2 = (await readOn(doorForgot, forgotten)).data || {};
-check([fg1.sending, fg1.failed && fg1.failed.maybe, fg1.failed && fg1.failed.code, /כבר לא מכירה/.test((fg1.failed || {}).error || ""), fg2.failed && fg2.failed.at === fg1.failed.at],
+check([fg1.sending, fg1.failed && fg1.failed.maybe, fg1.failed && fg1.failed.code, /כבר לא מכיר/.test((fg1.failed || {}).error || ""), fg2.failed && fg2.failed.at === fg1.failed.at],
   [undefined, true, "no-session", true, true], "a promise the app forgot: not known (its start may have sent), said once and kept");
 const fgRow = (await on(doorForgot, "GET", "/ui/sessions")).data.sessions.find((s) => s.id === forgotten);
 check([!!(fgRow && fgRow.failed), !!(fgRow && fgRow.maybe), fgRow && fgRow.running], [true, true, false], "…and the list carries it, marked not known");
 // a refused stop is said as a stop, not as a message
 app.state.cancelRefuse = "busy";
 const busyStop = await call("POST", `/ui/sessions/${real}/cancel`, {});
-check([busyStop.status, /עסוקה כרגע בשיחה אחרת/.test((busyStop.data && busyStop.data.error) || "")], [409, true], "a stop the app refuses as busy: said as a stop");
+check([busyStop.status, /עסוק כרגע בשיחה אחרת/.test((busyStop.data && busyStop.data.error) || "")], [409, true], "a stop the app refuses as busy: said as a stop");
 app.state.cancelRefuse = null;
 
 // 10. the app's line (bina-claude's cap of running turns, DGO-2126): a message it holds is still on its way — the

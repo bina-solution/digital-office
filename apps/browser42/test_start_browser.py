@@ -13,6 +13,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import time
 import unittest
 
 SCRIPT = pathlib.Path(__file__).with_name("start-browser.sh")
@@ -43,7 +44,9 @@ class NoProfileCopy(unittest.TestCase):
 
     def test_a_stop_forwards_the_signal_waits_for_chrome_and_ends(self):
         traps = [line.strip() for line in code_lines() if line.strip().startswith("trap ") and " TERM" in line]
-        self.assertEqual(traps, ["""trap 'kill -TERM "${B42_CHILD}" 2>/dev/null; wait "${B42_CHILD}"; exit 0' TERM INT"""])
+        self.assertEqual(traps, ["""trap 'trap "" TERM INT; kill -STOP "${B42_CHILD}" 2>/dev/null || true; chrome_stop || true; """
+                                 """kill -TERM "${B42_CHILD}" 2>/dev/null || true; kill -CONT "${B42_CHILD}" 2>/dev/null || true; """
+                                 """wait "${B42_CHILD}" || true; exit 0' TERM INT"""])
 
     def test_after_chrome_ends_the_script_ends(self):
         code = code_lines()
@@ -74,6 +77,153 @@ class PhoneKeyboard(unittest.TestCase):
                              capture_output=True, text=True, timeout=60)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertIn("10 cases ok", run.stdout)
+
+
+def function(name: str) -> str:
+    """One shell function of the script, as written."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    found = re.search(rf"^{name}\(\) \{{\n.*?^\}}", text, re.S | re.M) or re.search(rf"^{name}\(\) \{{ .*; \}}$", text, re.M)
+    if not found:
+        raise AssertionError(f"start-browser.sh defines no {name}()")
+    return found.group(0)
+
+
+@unittest.skipUnless(os.path.isdir("/proc/self") and shutil.which("bash"), "the stop reads /proc and runs in bash")
+class ChromeStop(unittest.TestCase):
+    """§0: a stop gives Chrome the time to write its cookies, and SIGKILLs only a hung one (DGO-2825).
+
+    The script's own pid_running and chrome_stop run here against a fake Chrome this test started. chrome_pid is
+    replaced by the fake's pid — the real one would find the office's browser on a machine that runs it."""
+
+    #: Chromium's own SIGTERM handler, as a fake: it is one-shot — the first TERM puts SIG_DFL back and starts the leave
+    #: (chrome_browser_main_posix.cc), so a second TERM ends the process on the spot.
+    CHROMIUM = ("def leave(*_):\n    signal.signal(signal.SIGTERM, signal.SIG_DFL)\n    time.sleep({leave})\n    sys.exit(0)\n"
+                "signal.signal(signal.SIGTERM, leave)")
+
+    def stop(self, on_term: str, grace: int, close_accepted: bool = False):
+        fake = subprocess.Popen(["python3", "-c", "import signal, sys, time\n" + on_term + "\nprint('ready', flush=True)\n"
+                                 "time.sleep(60)\n"], stdout=subprocess.PIPE, text=True)
+        self.assertEqual(fake.stdout.readline().strip(), "ready")      # its handler is in place
+        started = time.monotonic()
+        try:
+            done = subprocess.run(["bash", "-c", self.script(fake.pid, close_accepted)], capture_output=True, text=True,
+                                  timeout=grace + 30, env={**os.environ, "BROWSER42_STOP_GRACE_S": str(grace)})
+        finally:
+            took = time.monotonic() - started
+            if fake.poll() is None and not locals().get("done"):
+                fake.kill()
+        fake.wait(timeout=5)
+        return done, took, fake.returncode
+
+    @staticmethod
+    def script(pid: int, close_accepted: bool = False) -> str:
+        """The script's own stop, on the fake's pid, with the close answered as told."""
+        return "\n".join(["set -euo pipefail", 'STOP_GRACE_S="${BROWSER42_STOP_GRACE_S:-120}"', function("pid_running"),
+                          function("term_once"), function("chrome_stop"), f"chrome_pid() {{ echo {pid}; }}",
+                          f"chrome_close_gracefully() {{ return {0 if close_accepted else 1}; }}", "chrome_stop"])
+
+    def test_a_chrome_that_takes_its_time_to_leave_is_waited_for_and_never_killed(self):
+        done, took, code = self.stop("signal.signal(signal.SIGTERM, lambda *_: (time.sleep(3), sys.exit(0)))", grace=10)
+        self.assertEqual((done.returncode, code), (0, 0), done.stderr)
+        self.assertGreaterEqual(took, 3)
+        self.assertNotIn("SIGKILL", done.stderr)
+
+    def test_chrome_gets_one_term_never_a_second_that_would_end_it_unwritten(self):
+        """Its leave outlasts half the grace: a second TERM there would hit SIG_DFL (-15), cookies unwritten."""
+        done, took, code = self.stop(self.CHROMIUM.format(leave=5), grace=8)
+        self.assertEqual((done.returncode, code), (0, 0), done.stderr)
+        self.assertGreaterEqual(took, 5)
+
+    def test_two_stops_at_once_still_send_chrome_one_term(self):
+        """An idle sleep still waiting when a `docker stop` comes: each stop's own TERM would be Chrome's second."""
+        fake = subprocess.Popen(["python3", "-c", "import signal, sys, time\n" + self.CHROMIUM.format(leave=4) +
+                                 "\nprint('ready', flush=True)\ntime.sleep(60)\n"], stdout=subprocess.PIPE, text=True)
+        self.assertEqual(fake.stdout.readline().strip(), "ready")
+        env = {**os.environ, "BROWSER42_STOP_GRACE_S": "10"}
+        stops = [subprocess.Popen(["bash", "-c", self.script(fake.pid)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  text=True, env=env) for _ in range(2)]
+        try:
+            for stop in stops:
+                stop.wait(timeout=40)
+        finally:
+            for stop in stops:
+                stop.kill() if stop.poll() is None else None
+            fake.kill() if fake.poll() is None else None
+        fake.wait(timeout=5)
+        self.assertEqual(fake.returncode, 0, "a second TERM would have ended it at once (-15)")
+
+    def test_the_close_finds_chromes_port_on_chrome_not_on_a_frozen_cloakserve(self):
+        body = function("chrome_close_gracefully")
+        self.assertIn("/proc/{sys.argv[1]}/cmdline", body)
+        self.assertNotIn("9222", body, "a stop freezes cloakserve first; asking it would only time out")
+        fake = subprocess.Popen(["python3", "-c", "import time; time.sleep(30)"])
+        try:
+            done = subprocess.run(["bash", "-c", "\n".join([body, f"chrome_close_gracefully {fake.pid}"])], timeout=30)
+        finally:
+            fake.kill()
+        self.assertEqual(done.returncode, 1, "no DevTools port on its command line: no close, the TERM follows")
+
+    def test_a_close_that_was_accepted_and_not_acted_on_gets_the_term_at_half_the_grace(self):
+        done, took, code = self.stop(self.CHROMIUM.format(leave=1), grace=6, close_accepted=True)
+        self.assertEqual((done.returncode, code), (0, 0), done.stderr)
+        self.assertGreaterEqual(took, 3, "at half the grace (bash counts whole seconds: up to 1 s early), not at once")
+
+    def test_only_a_chrome_that_never_leaves_is_killed_after_the_grace(self):
+        done, took, code = self.stop("signal.signal(signal.SIGTERM, signal.SIG_IGN)", grace=3)
+        self.assertEqual((done.returncode, code), (0, -9), done.stderr)
+        self.assertGreaterEqual(took, 3 - 1, "the grace, give or take bash's whole seconds")
+        self.assertIn("SIGKILL", done.stderr)
+
+    def test_a_stop_while_chrome_sleeps_ends_its_launcher_and_exits_0(self):
+        """No Chrome (asleep) is an answer: the TERM trap runs in the main shell under `set -e` and `pipefail`, and a
+        `chrome_pid` that failed on "none found" ended it before cloakserve was stopped. The script's own chrome_pid
+        runs here, on a pattern nothing carries, from a FILE — a `bash -c` command line would carry it itself."""
+        import tempfile
+        nowhere = f"--user-data-dir=/nowhere/b42-test-{os.getpid()}"
+        trap = [line.strip() for line in code_lines() if line.strip().startswith("trap ") and " TERM" in line][0]
+        script = "\n".join(["set -euo pipefail", "STOP_GRACE_S=5",
+                            function("chrome_pid").replace("--user-data-dir=/profile/__default__", nowhere),
+                            function("pid_running"), function("chrome_stop"), "sleep 30 & B42_CHILD=$!", trap,
+                            "kill -TERM $$", 'wait "${B42_CHILD}"', "echo not-reached"])
+        with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as file:
+            file.write(script + "\n")
+        try:
+            done = subprocess.run(["bash", file.name], capture_output=True, text=True, timeout=30)
+        finally:
+            os.unlink(file.name)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("not-reached", done.stdout)
+
+
+class EveryStopGoesThroughChromeStop(unittest.TestCase):
+    def test_the_only_sigkill_of_chrome_is_the_last_resort_inside_chrome_stop(self):
+        rest = SCRIPT.read_text(encoding="utf-8").replace(function("chrome_stop"), "")
+        outside = "\n".join(line for line in rest.splitlines() if not line.lstrip().startswith("#"))
+        self.assertNotIn("kill -KILL", outside)
+        self.assertNotIn("kill -9", outside.replace("pkill -9 -f cloakserve", ""))
+
+    def test_the_watchdogs_end_chrome_before_they_kill_its_launcher(self):
+        code = [line.strip() for line in code_lines()]
+        kills = [i for i, line in enumerate(code) if line.startswith("pkill -9 -f cloakserve")]
+        self.assertEqual(len(kills), 2, "the Xvnc watchdog and the CDP watchdog")
+        for at in kills:
+            self.assertIn("chrome_stop", code[at - 3:at], code[at - 4:at + 1])
+            stop = max(i for i in range(at - 3, at) if code[i] == "chrome_stop")
+            self.assertTrue(code[stop - 1].startswith("pkill -STOP -f cloakserve"),
+                            "cloakserve is frozen first: no new Chrome is launched between the stop and the kill")
+
+    def test_the_sleep_ends_chrome_the_same_way(self):
+        body = re.search(r"^do_sleep\(\) \{\n(.*?)^\}", "\n".join(code_lines()), re.S | re.M).group(1)
+        self.assertIn("chrome_stop", body)
+        self.assertNotIn("kill -", body)
+
+    def test_dockers_own_stop_outlasts_the_grace(self):
+        compose = SCRIPT.with_name("docker-compose.yml").read_text(encoding="utf-8")
+        service = re.search(r"^  browser42-browser:\n(.*?)(?=^  \S)", compose, re.S | re.M).group(1)
+        grace = re.search(r"^    stop_grace_period: (\d+)s$", service, re.M)
+        default = int(re.search(r'STOP_GRACE_S="\$\{BROWSER42_STOP_GRACE_S:-(\d+)\}"', SCRIPT.read_text(encoding="utf-8")).group(1))
+        self.assertIsNotNone(grace, "without it Docker SIGKILLs the container after 10 s")
+        self.assertGreaterEqual(int(grace.group(1)), default + 30, "Chrome's grace, then its helpers, cloakserve, Xvnc")
 
 
 if __name__ == "__main__":

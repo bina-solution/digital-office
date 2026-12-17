@@ -2,7 +2,7 @@
 
 The owner, 2026-11-04 (group msg 129): «קדימה אמור בתכלס לקבל תמונת מצב מלאה על המערכת במקביל גם פגישות גם משימות גם כל
 מקביל גם מצב העדר גם שליטה ובקרה … בזמן אמת ובמהירות ואז אפשר לחשוב קדימה». Until then «קדימה» was an agent running five
-`bbox` reads one after another (apps/operatives/operatives/office.forward.md) — the Plane read alone took 200 s, and his
+`dgo` reads one after another (apps/operatives/operatives/office.forward.md) — the Plane read alone took 200 s, and his
 screenshot of 11:37 that day shows it «Synthesizing…» with nothing on the screen yet.
 
 EVERY PART AT ONCE (the collector's at_once, SNAP_DEADLINE each): a part that does not answer in time, or answers with

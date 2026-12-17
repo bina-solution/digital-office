@@ -78,6 +78,13 @@ services:
       retries: 5
       start_period: 20s
 
+volumes:
+  # restic's own cache (index, snapshots, tree packs; never file data), which backup_run.py's helper mounts at /cache as
+  # <project>_restic-cache, so each night does not re-fetch every parent tree over HTTP (2026-12-10: 5 h, nothing
+  # uploaded). Declared here and in app.json's data.volumes AND data.cache: this app's own, never a leftover, and left
+  # out of the off-server copy, since restic rebuilds it from the repository.
+  restic-cache: {}
+
 networks:
   # external, and DELIBERATELY without `name:`. The network is literally `traefik-network`; adding
   # a project-prefixed name resolved to `digital-office_traefik-network`, which does not exist,

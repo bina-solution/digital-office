@@ -15,13 +15,23 @@ v2 (final-architecture slice):
 import hmac
 import json
 import os
+import re
 import secrets
+import select
 import signal
+import socket
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, "/opt/dgo")
+try:
+    import flowpub                                       # platform-base/redis/flowpub.py, mounted read-only
+except ImportError:                                      # pragma: no cover — tests, or a container from an older compose
+    flowpub = None
 
 
 PROTOCOL_VERSION = 1
@@ -137,7 +147,37 @@ def validate_arguments(arguments: object) -> list[str]:
     return arguments
 
 
-def run_task(arguments: list[str], request_id: str) -> tuple[int, dict]:
+#: The task command (a test puts a stand-in here).
+TASK_COMMAND = [sys.executable, "/group-manager.py", "task"]
+#: How often a running task asks whether its client is still there.
+GONE_POLL_SECONDS = 2.0
+
+
+class ClientGone(Exception):
+    """The client hung up while its task ran; the task was killed, nobody is left to answer."""
+
+
+def client_gone(connection: socket.socket) -> bool:
+    """True once the client closed its side: readable with nothing to read. Never consumes a byte.
+
+    poll(), not select(): select refuses a descriptor ≥ 1024, and a failure to ASK must never read as «gone»."""
+    try:
+        poller = select.poll()
+        poller.register(connection, select.POLLIN | select.POLLHUP)
+        events = poller.poll(0)
+    except (OSError, ValueError):
+        return False
+    if not events:
+        return False
+    try:
+        return connection.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT) == b""
+    except BlockingIOError:
+        return False
+    except OSError:
+        return True                                       # reset by the peer
+
+
+def run_task(arguments: list[str], request_id: str, gone=None) -> tuple[int, dict]:
     """Run one task command, and make sure its WHOLE process tree dies with it.
 
     ⚠ The child is not one process. group-manager.py drives Playwright, which spawns a node driver
@@ -150,26 +190,40 @@ def run_task(arguments: list[str], request_id: str) -> tuple[int, dict]:
 
     So the child gets its OWN process group (`start_new_session=True`) and the timeout path kills
     the GROUP, not the leader. Nothing else about the protocol changes.
+
+    ⚠ A client that hung up is the same case, earlier (2026-12-13, the HP on a full swap): newsflow's calls timed
+    out and it moved on, while the runner went on driving each dead request for its whole budget — so under pressure
+    a timeout ADDED load instead of shedding it. `gone` (asked every GONE_POLL_SECONDS) ends that: the tree is
+    killed and ClientGone raised.
     """
     environment = os.environ.copy()
     environment["BROWSER42_REQUEST_ID"] = request_id
     process = subprocess.Popen(
-        [sys.executable, "/group-manager.py", "task", *arguments],
+        [*TASK_COMMAND, *arguments],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=environment,
         text=True,
         start_new_session=True,
     )
-    try:
-        stdout, _stderr = process.communicate(timeout=TIMEOUT_SECONDS)
-    except subprocess.TimeoutExpired:
-        kill_tree(process)
-        try:
-            process.communicate(timeout=5)
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+    while True:
+        left = deadline - time.monotonic()
+        try:   # a retried communicate() loses no output
+            stdout, _stderr = process.communicate(timeout=max(0.0, min(left, GONE_POLL_SECONDS if gone else left)))
+            break
         except subprocess.TimeoutExpired:
-            pass
-        raise
+            hung_up = gone is not None and gone()
+            if time.monotonic() < deadline and not hung_up:
+                continue
+            kill_tree(process)
+            try:
+                process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            if hung_up:
+                raise ClientGone(request_id)
+            raise
     try:
         payload = json.loads(stdout)
         payload.setdefault("requestId", request_id)
@@ -191,6 +245,61 @@ def kill_tree(process: subprocess.Popen) -> None:
         process.kill()
 
 
+# A PROCESS THAT IS NOT THE RUNNER'S IS STOPPED AFTER TWO MINUTES (REP-HP-261203-162956, the owner's msg 2975:
+# «כל דבר כזה חייב להפתר ברמת המוצר»). Measured on the HP, 2026-12-03: a `grep -r /` that nothing of browser42
+# runs had been inside this container since 11:52Z. With the runner's one CPU and its /data on the Windows drive
+# it held both, and the office's tab list/text calls timed out after 300-600 s. Who started it was no longer
+# measurable, so the product stops it, whoever it is, and says what it was.
+#
+# What is the runner's, measured the same day (every `docker exec` in the tree, and docker's own exec events):
+#   * PID 1 (docker-init), this runner, and everything under it — the group-manager tree its request budget
+#     already kills at 300 s;
+#   * `python3 /task-client.py …`, the ONE exec the office makes into this container (`dgo b42 task`, bina-ds's
+#     claude-keeper.sh). The runner has no healthcheck, and every other `dgo b42` verb execs into
+#     browser42-browser. It lives up to its own budget (BROWSER42_TASK_CLIENT_SECONDS, 340 s) and a minute more.
+# Anything else is a `docker exec` (its parent is outside the container: ppid 0) or an orphan an exec left to
+# PID 1 — a shell that backgrounded a grep and exited — so "under PID 1" alone would let exactly that one live.
+# Past BROWSER42_FOREIGN_SECONDS it gets SIGTERM, SIGKILL five seconds later, a line in this runner's log and a
+# `runner.foreign_stopped` event on dgo:flow:browser42 naming its command line. 0 turns the guard off.
+FOREIGN_SECONDS = int(os.environ.get("BROWSER42_FOREIGN_SECONDS", "120"))
+FOREIGN_SWEEP_SECONDS = 5.0
+CLIENT_SECONDS = 340.0                                   # task-client.py's default, when its environment names none
+CLIENT_GRACE_SECONDS = 60.0
+#: the value after a password, a token or a key on a stopped command line (flow.v1: never a secret on the stream)
+SECRET_RE = re.compile(r"(?i)(bearer\s+|(?:password|passwd|token|secret|api[_-]?key|authorization)\s*[=:]\s*)\S+")
+
+
+def read_processes(proc: str = "/proc") -> dict[int, dict]:
+    """Every process this container sees: pid → {ppid, state, start (seconds after boot), argv}."""
+    tick = os.sysconf("SC_CLK_TCK")
+    table = {}
+    for name in os.listdir(proc):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"{proc}/{name}/stat", encoding="utf-8", errors="replace") as fh:
+                stat = fh.read()
+            with open(f"{proc}/{name}/cmdline", "rb") as fh:
+                argv = [part.decode("utf-8", "replace") for part in fh.read().split(b"\0") if part]
+        except OSError:
+            continue                                     # it ended between the listing and the read
+        fields = stat[stat.rfind(")") + 2:].split()      # the name in parentheses may hold spaces
+        table[int(name)] = {"ppid": int(fields[1]), "state": fields[0], "start": int(fields[19]) / tick, "argv": argv}
+    return table
+
+
+def client_budget(pid: int, proc: str = "/proc") -> float:
+    """The task client's own budget, read from ITS environment (a caller may give it a longer one)."""
+    try:
+        with open(f"{proc}/{pid}/environ", "rb") as fh:
+            for item in fh.read().split(b"\0"):
+                if item.startswith(b"BROWSER42_TASK_CLIENT_SECONDS="):
+                    return float(item.split(b"=", 1)[1])
+    except (OSError, ValueError):
+        pass
+    return CLIENT_SECONDS
+
+
 def build_health() -> dict:
     return {
         "ok": True,
@@ -203,7 +312,7 @@ def build_health() -> dict:
     }
 
 
-def build_response(request: object) -> tuple[int, dict]:
+def build_response(request: object, gone=None) -> tuple[int, dict]:
     try:
         arguments = validate_arguments(request.get("argv"))
     except ValueError as error:
@@ -224,7 +333,14 @@ def build_response(request: object) -> tuple[int, dict]:
                 "error": {"code": "runner_busy", "message": f"runner queue wait ({QUEUE_WAIT_SECONDS:.0f}s) exhausted at cap {MAX_CONCURRENT}"},
             }
     try:
-        returncode, payload = run_task(arguments, request_id)
+        if gone is not None and gone():                   # left while it queued: never start its browser act
+            raise ClientGone(request_id)
+        returncode, payload = run_task(arguments, request_id, gone)
+    except ClientGone:
+        print(f"[task-runner] {request_id} ({arguments[0]} {slug}): the client hung up — its task was killed",
+              file=sys.stderr, flush=True)
+        return 499, {"ok": False, "requestId": request_id,
+                     "error": {"code": "client_gone", "message": "the client hung up; its task was killed"}}
     except subprocess.TimeoutExpired:
         return 504, {
             "ok": False,
@@ -326,16 +442,25 @@ class Handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError as error:
             self.respond(400, {"ok": False, "error": {"code": "invalid_request", "message": str(error)}})
             return
-        status, payload = build_response(request)
+        status, payload = build_response(request, lambda: client_gone(self.connection))
+        if status == 499:
+            self.close_connection = True                  # nobody to answer
+            return
         self.respond(status, payload)
 
     def respond(self, status: int, payload: dict) -> None:
         body = (json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # its caller hung up before the answer: nothing to say to anyone. On the HP the console drops its own
+            # /v1/handoffs poll (answered in 0.07 s) — 41 tracebacks a day in this log, none of them a fault here
+            self.close_connection = True
+            return
 
     def log_message(self, _format: str, *_args: object) -> None:
         return

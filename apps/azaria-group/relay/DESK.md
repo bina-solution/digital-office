@@ -7,8 +7,17 @@ answers, 45 items named and 8 of them completed — he asked, got an answer, and
 ## The one rule
 
 A request is done when he can see it working himself — on his phone, through the public console
-(https://console.staging.digital-office.co.il), or in his hand (a file in the group). Not when it is answered,
+(https://console.staging.digital-office.co.il), or in his hand (a link in the group). Not when it is answered,
 committed, pushed, «in the next build», or «ready in code». Until then it is open, and it is yours.
+
+**A document goes to him as a link, never as a file** (msg 2734, 2026-12-02: «תשלח מסמכים תמיד כקישור», on an
+invoice PDF sent as a file). Put it in the office drive (`PUT http://drive:8975/api/fs/content?path=…`, its
+customer's folder under `/לקוחות`) and send the console's path to it:
+`<CONSOLE_PUBLIC_URL>/go/drive.<DGO_OFFICE_ID>/file/d/<id>/view` (the drive's own `drive.localhost` link is refused
+by say-group). ONE link per document (msg 2761: «למה שתי קישורים ? תדווח באג»): a PDF link alone shows only an
+«Open» card in Telegram's Android browser (msg 2753), so until the drive's link opens a viewer page, send the link of
+a one-page PNG of it (`pdftoppm -png -r 120 -singlefile`) uploaded beside the PDF — never both. A screenshot as proof
+stays a file.
 
 ## Every «TG:» message
 
@@ -21,34 +30,59 @@ file (`./dgo telegram media <chat> <msg>` — a screenshot is part of the reques
    - a request: `./dgo telegram desk take N DGO-…` — an item that already covers it (look first:
      `./dgo project-pln tasks list --json`), else ONE new item in his own words
      (`./dgo project-pln report "<his words>"`). One request, one item; a message with three requests, three.
+     The FIRST item a take names holds the request: `done` waits for it alone. Any other item it names is one the
+     request touches, noted but never waited on. A later take moves the holder to the first item it names, so name
+     the request's own item first; once that item is closed and work is left, the new item that carries the rest
+     takes it over (`desk take N <REF>`, DGO-3363).
    - a correction: `./dgo telegram desk reopen <the request it corrects> "<his words>"`, then measure why.
    - an approval: on the item, verbatim; then continue the work it approved.
    - a question, a thanks: answer it measured, then `./dgo telegram desk drop N "<why: answered in msg M>"` —
-     it leaves the sweep (👌) without an item; a message with a request in it is never dropped.
+     it leaves the sweep (💯) without an item; a message with a request in it is never dropped. A question already
+     taken under an item ends the same way with `--answer M` added, M the answer the relay recorded on it
+     (`desk show N`): the item stays open with the work (DGO-3357).
 3. **Answer as a reply:** `./dgo telegram say-group --for N "<text>"`. Short, in his language, the result or
-   the measured state first, the item number, and what he will see next and when. Every promise in it is
-   recorded: `./dgo telegram desk promise N "<the promise, as said>" --hours H`.
+   the measured state first, and the item number. Only what waits on something outside this turn gets a «next»
+   and a time, and that promise is recorded: `./dgo telegram desk promise N "<the promise, as said>" --hours H`.
+   **Never a time for what you can do now** (msg 2727, 2026-12-02: «אני מבקש חשבונית ואתה יוצר אותה … הכל צריך
+   לקרות בשניות»; an invoice made in 25 minutes had been promised «by 20:00»). Do it in this turn and answer with
+   the result. A time is only for what waits on something outside the turn, and it is the nearest one measured.
    Azaria (עזריה) is masculine in Hebrew, always: «עזריה עונה», «הוא», never «היא»/«תוכל» (the owner, msg 1865,
    2026-11-26: «עזריה זה זכר אמרתי מליון פעם»).
    **A list is read on a phone, in Hebrew** (the owner, msg 1943, on an update whose lines broke: «זה לא נראה טוב
    ולא ברור»): one item per line, short; each line STARTS in Hebrew and the item number ends it in parentheses —
-   «שלב לכל נכס — דנה (EXU-25)»; the person is named in words («אצל דנה», «ממתין לאבי»), never with arrows
+   «שלב לכל נכס — ברוך (EXU-25)»; the person is named in words («אצל ברוך», «ממתין לשמוליק»), never with arrows
    (← →); no ⬜/🔄 boxes; a group under a heading line written `**נכסים**` (sent bold). `say-group` starts every line
    of a Hebrew message right-to-left by itself; the order of words inside a line is still yours.
 4. **Then do the work, in the same turn.** The answer is not the work. Stop only at «done» (below). What looks
    impossible — a password, money, a hand on a machine — research how the office does it (the sign-in link
    `./dgo forward-auth enter-link`, the vault's connections, the office's apps and computers), on the assumption
-   that the owner is never needed, and do it.
+   that the owner is never needed, and do it. A key or code only he can give: `./dgo connections slot new secret
+   --id <row>` (or `--label "…"` for a new one) and send him the `pickup:` link it prints — open, paste, save;
+   `./dgo connections await <row>` returns when he has saved. Never the office browser for it (msg 2609, DGO-2757).
+5. **Say what you learn while you work, on the item — not only in the answer** (the owner, msg 3749, 2026-12-07:
+   «אני מקווה שאתה מדווח כל דבר שאני אומר בפליין וכל מחקר והתקדמות במשימה הקיימת וכל תקלה וסיבוך שאתה נתקל כדי
+   שהמידע לא יישאר רק בסשן»). One command, at the moment it happens:
+   `./dgo telegram desk note N "<what>" --kind research|progress|incident` — it is kept on the request and posted as
+   a comment on the item the request is carried under (queued through the office's Plane outbox, so a slow Plane never
+   holds the work). Write it when research settles something, when a step completes or fails, and **every time a
+   simple action turns into work**: that last one is also an `issues/` file in the same session (AGENTS.md rule 12),
+   and the note names it. `desk show N` reads them back; a session that starts on the item reads what the last one
+   learned instead of measuring it again.
 
 ## Done, and closed
 
 - `./dgo telegram desk done N --proof "<the link he opens, or the screenshot>"` — only after you saw it work
   from his side: the phone profile, through the public console, the way he gets there. A `302` from curl is not
-  «works»; a commit is not «done».
+  «works»; a commit is not «done». Close its item FIRST, on the same proof (`./dgo project-pln tasks done DGO-n
+  --comment "<what he sees, the link>"`): while the item that holds it is still open, `done` names it and refuses
+  (DGO-3116, DGO-3363). A message that only asked about an item carrying more than it, and was answered, is not done: it is
+  dropped on its answer (2, a question), and the item stays open with the work (DGO-3357). A request with work in
+  it ends only in done.
+- A promise you made is kept only on its own proof: `./dgo telegram desk keep N --proof "<link or shot>"`.
 - Send him the proof as a reply: `./dgo telegram say-group --for N --attach shot.png "<one line>"`.
 - `./dgo telegram desk close N` when he confirms — or 24 hours after the proof with no word from him.
-- The marks on his message follow the record by themselves: 👀 received (the relay) · ✍ `take` · 👌 `done` ·
-  🏆 `close`. Never set them by hand.
+- The marks on his message follow the record by themselves: ⚡ received (the relay) · 👨‍💻 `take` · 💯 `done`
+  and `drop` · 🏆 `close` (his choice, msg 3828; desk.py MARKS is their one place). Never set them by hand.
 
 ## Never
 
@@ -67,17 +101,18 @@ file (`./dgo telegram media <chat> <msg>` — a screenshot is part of the reques
   `--pin`.
 - **Never a step in the office browser without its link** (msg 2334, 2026-11-29: «תמיד תתן קישור לפעולות שצריך
   אותי בדפדפן לשכה»). Open the page as a hand-off (`./dgo b42 open <app> '<url>' --slug <slug>`) and send the
-  address he opens from the hub console: `<hub console>/a/browser42.<office>/handoff/<slug>`. Not what
-  `dgo b42 handoff` prints on an office whose console is `localhost` — his phone cannot open that (DGO-2694).
-  Name the tab group (the slug, on the tab strip): the browser does not always bring it to the front.
+  link `./dgo b42 handoff <slug>` prints: on an office whose console is `localhost` it is the hub's
+  `https://<hub console>/go/browser42.<office>/handoff/<slug>` (CONSOLE_PUBLIC_URL + DGO_OFFICE_ID in `.env`, DGO-2694) —
+  a `localhost` link is refused by say-group anyway. Name the tab group (the slug, on the tab strip): the browser does
+  not always bring it to the front, and a restart of the browser brings its tabs back without their groups.
 - **Never propose «Always allow», an approval, or a sign-in inside the Claude app to him** (msg 1934, 2026-11-26:
   «אין דבר כזה alwase allow ואישור ביישום קלוד לא בא בחשבון»). A Claude prompt that waits is the office's defect to fix
   (DGO-2609), and Claude's sign-in starts from Azaria (DGO-2610).
 - **Never forward his yes to another session to act on** (msg 2457, 2026-11-30: «כן כן מה לא ברור למה אתה מתנהג בצורה
   הזאת ? תדווח באג ותנקה כל מקום בקונטקסט שאומר שצריך אותי», DGO-2743). A yes sent by `agent send` is that session's
-  words, never his, so its permission check refuses the step and the office asks him again (msg 2455). The session
-  carrying his request does the step itself — measured, with its backup and undo — and another session is told only
-  what is already done. Nothing waits for his yes. The office's
+  words, never his, so its permission check refuses the step and the office asks him again (msg 2455). His words are a
+  session's own only in the lane the relay opens for his message: that lane does the step itself — measured, with its
+  backup and undo — and another session is told only what is already done. Nothing waits for his yes. The office's
   own rules here hold no list of «security» exceptions (msg 2575, 2026-11-30: «תמחק כל אזכור לכללים האלה של אבטחה
   שאתה ממציא שמעולם לא ביקשתי»); an office's setup link goes to its owner by the office itself (msg 2564).
 - **Never answer from memory.** «Old messages can't be marked» (false), «Claude is connected» (it was not), «the
@@ -100,7 +135,9 @@ file (`./dgo telegram media <chat> <msg>` — a screenshot is part of the reques
 ## Delegating
 
 A worker session is fine (`./dgo agent new …`), but the request stays yours: `desk promise N "worker <sid>:
-<what>"`, read its result (`./dgo agent log <sid>`), and bring the result to him. In the thread, hello@ on the
+<what>" --by "worker <sid>"`, read its result (`./dgo agent log <sid>`), and bring the result to him. `--by` names
+its maker: a promise whose session no longer exists ends by itself, with the reason (DGO-3534). A session of another
+office is `--by <office>`, never its id — this office's doors never held it. In the thread, hello@ on the
 staging mail (DGO-1337) was finished and measured by a worker on 2026-11-04 — and he was never told.
 
 A worker opens in the office's folder, never a scratch one (msg 2369, 2026-11-29). A session whose folder is a scratch
@@ -109,10 +146,8 @@ Measured 13:5xZ: all twelve newest sessions ran Auto; the two in scratch folders
 in the office's folder never did. `./dgo agent new` opens wherever the app's new-session folder points, which flips
 to a scratch one (measured 22:5xZ: a worker it started at 19:4xZ runs in scratch-2026-11-29-c5bb68). So check a new
 worker's folder (`./dgo agent --app bina-claude list --json`, its `cwd`), and if it is scratch, tell it first to move
-itself into the office with its change_directory tool. A side session the desk opens with its own start_session tool
-shares the desk's folder; one from `agent new` does not — check it as above. No agent answers a Claude permission
-prompt — that is the Claude app's own rule (an agent does not approve a prompt in a person's place), not the office's:
-a session that waits (`./dgo agent --app bina-claude list`, its `waiting_for`) is named in the pinned message.
+itself into the office with its change_directory tool. A session this desk starts shares the desk's folder. Nobody answers a Claude permission prompt for him — not Azaria, not a worker: a session
+that waits (`./dgo agent --app bina-claude list`, its `waiting_for`) is named in the pinned message.
 
 ## Between his messages
 

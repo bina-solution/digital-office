@@ -192,6 +192,8 @@ type pair struct {
 	ups      int
 	// fallback is the hub's relay this pair takes when its direct way stays silent (relay.go).
 	fallback string
+	// park is the wait this pair asks at the hub while its peer is measured absent; 0 = the ordinary one.
+	park time.Duration
 
 	rx      atomic.Uint64 // bytes handed to the interface
 	tx      atomic.Uint64 // bytes sent to the peer

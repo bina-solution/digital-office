@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: onboard — after the stack is up (dgo run's last step): the office's identity on its first run
 # DGO Extend — after the stack is up (`dgo run`'s last step, run_app_hooks onboard).
 #
 # AN IDENTITY ON THE FIRST RUN. `hooks/prepare` mints the office's keys before anything is built, and

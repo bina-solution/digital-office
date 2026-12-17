@@ -99,7 +99,7 @@ services:
     volumes:
     # the OCR store (its cache files, the rendered pages, the drawings) and its logs: in the DGO folder's
     # data/apitools/{storage,logs} (DGO-2019; they were the source tree's ./storage and ./logs, moved once by
-    # `bbox run` — moved_from `path:` — and left there as they were)
+    # `dgo run` — moved_from `path:` — and left there as they were)
     - ../../data/apitools/storage:/app/.storage
     - ../../data/apitools/logs:/app/logs
     networks:
@@ -148,7 +148,7 @@ services:
     # SSO on the -local twin too. app.json declares auth:sso for this host and apitools has no auth of
     # its own, yet this router carried only the retry middleware — and traefik routes ANY request whose
     # Host header says apitools.localhost, including one sent to the production IP: measured
-    # 2026-09-30 22:22, `curl -H 'Host: apitools.localhost' http://93.184.216.1/` → 200 (issue
+    # 2026-09-30 22:22, `curl -H 'Host: apitools.localhost' http://93.184.216.2/` → 200 (issue
     # apitools-served-without-sso-to-a-spoofed-host-header). Nothing legitimate used the edge host
     # without SSO: every internal caller uses http://apitools:8080.
     - traefik.http.routers.apitools-local.middlewares=authentik@file,apitools-retry@docker
@@ -349,6 +349,13 @@ services:
     # stalled 3.5 min and the recorder's mp4 lost its index (MEET-48). Past its limit the transcriber is now
     # killed in its own cgroup (a caption segment lost, the container restarted) and the recorder never pages.
     memswap_limit: ${SPEECH_MEM:-2.5G}
+    # …and not swapped out by the MACHINE's need either (DGO-2818): that limit caps memory + swap, but when the whole
+    # machine is short the kernel still moves the loaded model's pages to swap. On the HP, 2026-12-05 15:3xZ, with
+    # swap full (2 MB free), 592 MB of the model sat in swap, /health did not answer in 15 s and the owner's voice note
+    # (msg 3223) could not be transcribed. Swappiness 1 — swapped only when nothing else is left — the kernel takes
+    # idle services' pages first (cgroup v1; a cgroup v2 engine ignores it). Not 0: compose drops a 0 here as unset
+    # (`dc config` shows no key), and the container kept the default 60.
+    mem_swappiness: 1
     deploy:
       resources:
         limits:

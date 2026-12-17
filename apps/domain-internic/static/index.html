@@ -55,6 +55,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -202,7 +204,7 @@ a{color:var(--sky-d)}
     <div class="row">
       <button class="main" id="btn-login" type="button">התחברות לפורטל</button>
       <button id="btn-refresh" type="button">רענון</button>
-      <a href="/a/browser42/" target="_top">תצוגת הדפדפן</a>
+      <a id="browser-view" href="/a/browser42/" target="_top">תצוגת הדפדפן</a>
     </div>
   </section>
 
@@ -231,16 +233,47 @@ a{color:var(--sky-d)}
 const at = (p) => new URL(p, location.href).toString();
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+// «תצוגת הדפדפן» is the console's screen of the office browser, by the office's one link (`/go/browser42`, which
+// the console answers with its screen `#/m/browser42`), on the CONSOLE's address (DGO-3149).
+// This page lives on its own host (domain-internic.<domain>): a path of the console written here — it was
+// `/a/browser42/` — is a path of Internic, so the press sent the whole window to Internic's own page, the console
+// gone, and in the Digital Office app (no back button) no way back to it. The console is the one this page is framed
+// in — the console's own address when this page is served under its mount (`/a/domain-internic/`, as the desk frames
+// it), else the nearest frame around it (location.ancestorOrigins[0]: another office's console framed in this one's
+// desk is further out) when it IS a console, or else the office's console beside this page (console.<domain>). Never
+// the page a link came from (the referrer): opened from Plane or a mail, that is not the console.
+// A LINKED office's Internic (`/a/domain-internic.<office>/`, or its nested host `domain-internic.<office>.console.…`)
+// is that office's: its browser is that office's tile, `/go/browser42.<office>` (the second reader).
+{
+  const mp = location.pathname.match(/^\/a\/[a-z0-9-]+\.([a-z0-9-]+)\//);
+  const mh = location.hostname.match(/^[^.]+\.([^.]+)\.console\./);
+  const office = mp ? `.${mp[1]}` : mh ? `.${mh[1]}` : "";
+  let c = location.pathname.startsWith("/a/") ? location.origin : "";
+  if (!c) try {
+    const a = location.ancestorOrigins;
+    if (a && a.length && new URL(a[0]).hostname.startsWith("console.")) c = a[0];
+  } catch (e) { /* no frame around it, or not a console */ }
+  if (!c) {
+    const at = location.hostname.indexOf(".console.");
+    const h = location.hostname.split(".");
+    if (h.length > 1) h[0] = "console";
+    const host = at >= 0 ? location.hostname.slice(at + 1) : h.join(".");
+    c = `${location.protocol}//${host}${location.port ? ":" + location.port : ""}`;
+  }
+  // the office's one link form (platform-base/console/links.py): the console's frame-links opens it in place, and from
+  // Internic's own host the console resolves it
+  $("browser-view").href = `${c}/go/browser42${office}`;
+}
 async function api(path, opts) {
   try { const r = await fetch(at(path), opts); return await r.json(); }
-  // the chip says it in Hebrew («האפליקציה לא עונה»); the engine's own words («SyntaxError: Unexpected token '<'…»
+  // the chip says it in Hebrew («היישום לא עונה»); the engine's own words («SyntaxError: Unexpected token '<'…»
   // when a sign-in page answers instead of the app) are one hover away, never the line under it (DGO-1593)
   catch (e) { return {ok: false, state: "unreachable", error: "", detail: String(e)}; }
 }
 const STATES = {ok: ["מחובר", "ok"], needs_human_login: ["לא מחובר", "warn"], session_expired: ["הסשן פג", "warn"],
   blocked: ["חסימת בוטים", "bad"], browser_unavailable: ["הדפדפן לא זמין", "bad"], captcha: ["captcha — נדרש אדם", "bad"],
   needs_mail_code: ["ממתין לקוד מהמייל", "warn"], login_failed: ["הסיסמה נדחתה", "bad"],
-  credential_not_configured: ["אין פרטי כניסה", "warn"], unreachable: ["האפליקציה לא עונה", "bad"],
+  credential_not_configured: ["אין פרטי כניסה", "warn"], unreachable: ["היישום לא עונה", "bad"],
   provider_unavailable: ["הספק לא זמין", "bad"], selector_missing: ["הדף השתנה", "bad"]};
 function chip(state, extra) {
   const [label, cls] = STATES[state] || [state || "לא ידוע", "warn"];

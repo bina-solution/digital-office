@@ -131,12 +131,21 @@ def notify_stalled(task: dict, failure: dict) -> bool:
             pass
         body = (f"{seen['count']} משימות לא התחילו היום, האחרונה «{slug}»: התור של דפדפן הלשכה מלא (queue_timeout). "
                 "זו קיבולת, לא צעד של אדם — משימות חדשות יתחילו כשהעומס ירד.")
+        # the English twin (DGO-3313)
+        body_en = (f"{seen['count']} tasks did not start today, the last one «{slug}»: the office browser's queue is full "
+                   "(queue_timeout). This is capacity, not a person's step — new tasks will start when the load drops.")
         return handoff.notify_human("browser-capacity", body, handoff.view_link(), url=NOTIFICATIONS_URL,
-                                    title="דפדפן הלשכה עמוס — משימות לא התחילו", since=seen["first"])
+                                    title="דפדפן הלשכה עמוס — משימות לא התחילו", since=seen["first"],
+                                    title_en="The office browser is busy — tasks did not start", body_en=body_en)
     body = (f"המשימה «{slug}» נעצרה בשלב «{failure.get('stage', '?')}» ({failure.get('code', '?')}) "
             "והכרטיסייה שלה שוחררה. דפדפן הלשכה נמצא בקישור.")
+    body_en = (f"The task «{slug}» stopped at the stage «{failure.get('stage', '?')}» ({failure.get('code', '?')}) "
+               "and its tab was released. The office browser is at the link.")      # the English twin (DGO-3313)
+    # a stall is no activity for a while, not a person's step: its title says what happened (handoff's default is
+    # «נדרש אדם», which three stalls under load said on 12-14 while nothing waited for anyone)
     return handoff.notify_human(slug, body, handoff.view_link(), url=NOTIFICATIONS_URL,
-                                since=task.get("updated_at"))
+                                title=f"דפדפן הלשכה — משימה נעצרה: {slug}", since=task.get("updated_at"),
+                                title_en=f"The office browser — a task stopped: {slug}", body_en=body_en)
 
 
 @contextmanager
@@ -220,16 +229,38 @@ def mark_stale(path: Path, task: dict, current: int) -> bool:
         return True
 
 
+# A task no clock governs (finished, closed, stalled …) is read once, not every pass: it becomes active again only
+# by a write, which changes its file. The HP, 2026-12-04 (DGO-2818): 785 tasks, 784 of them done, each read, locked
+# and read again every 5 s — 46 min of CPU a day, the container held back by its cap in 69% of its periods. Keyed by
+# the file's (mtime, size, inode), and only for a file not written in the last second; the hourly prune pass forgets
+# it all besides.
+_settled: dict = {}
+
+
 def sweep(current=None) -> list[str]:
     current = int(time.time()) if current is None else current
-    stalled = []
+    stalled, seen = [], set()
     for path in TASKS.glob("*/task.json"):
         try:
+            st = path.stat()
+            sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+            seen.add(path)
+            if _settled.get(path) == sig:
+                continue
             task = json.loads(path.read_text(encoding="utf-8"))
+            if task.get("state") not in ACTIVE:
+                # remembered only once its time is a second old (git's rule for its index): two writes within one tick
+                # of the clock can share mtime, size and a reused inode (the second reader measured it on this kernel)
+                if time.time_ns() - st.st_mtime_ns > 1_000_000_000:
+                    _settled[path] = sig
+                continue
+            _settled.pop(path, None)
             if mark_stale(path, task, current):
                 stalled.append(task.get("slug", path.parent.name))
         except (OSError, ValueError, json.JSONDecodeError):
             continue
+    for path in [p for p in _settled if p not in seen]:     # pruned, or moved away
+        del _settled[path]
     return stalled
 
 
@@ -288,6 +319,7 @@ if __name__ == "__main__":
             print(f"task stalled: {slug}", flush=True)
         if time.time() - pruned_at >= PRUNE_EVERY_SECONDS:
             pruned_at = time.time()
+            _settled.clear()                                 # every task read again on the next pass
             removed = prune()
             if removed["tasks"] or removed["output"]:
                 print(f"pruned {removed['tasks']} task(s) older than {TASK_KEEP_DAYS} d and "

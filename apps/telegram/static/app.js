@@ -6,12 +6,16 @@
 "use strict";
 
 /* @bina-said:start */
-var binaSaid = (status) => (!status ? "אין תשובה מהשירות"
-  : status < 300 ? "התשובה אינה מה שהמסך ציפה לו — רענן את הדף"
-  : status === 401 ? "הכניסה פגה — רענן את הדף" : status === 403 ? "אין הרשאה לפעולה הזאת"
-  : status === 404 ? "השירות לא מכיר את הבקשה הזאת"
-  : status > 501 && status < 505 ? "השירות אינו זמין כרגע" : status >= 500 ? "השירות נתקל בשגיאה"
-  : "הבקשה נדחתה");
+// (in the office's language: the page's `L` from the bina-lang runtime when it has one, else the Hebrew — DGO-3313)
+var binaSaid = (status) => ((L) => (!status ? L("אין תשובה מהשירות", "The service did not answer")
+  : status < 300 ? L("התשובה אינה מה שהמסך ציפה לו — רענן את הדף", "The response wasn't what this page expected — refresh the page")
+  : status === 401 ? L("הכניסה פגה — רענן את הדף", "Your sign-in expired — refresh the page")
+  : status === 403 ? L("אין הרשאה לפעולה הזאת", "You don't have permission to do this")
+  : status === 404 ? L("השירות לא מכיר את הבקשה הזאת", "The service doesn't recognize this request")
+  : status > 501 && status < 505 ? L("השירות אינו זמין כרגע", "The service is not available right now")
+  : status >= 500 ? L("השירות נתקל בשגיאה", "The service ran into an error")
+  : L("הבקשה נדחתה", "The request was refused")))(
+    (typeof window !== "undefined" && typeof window.L === "function") ? window.L : (he) => he);
 // a request that could not even be sent answers like one that was refused, with status 0
 var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: async () => "" });
 /* @bina-said:end */
@@ -19,6 +23,8 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
 var binaAsk, binaTell;
 (function () {
   var doc = document;
+  // the office's language (DGO-3313): the page's `L` from the bina-lang runtime when it has one, else the Hebrew
+  function L(he, en) { try { return typeof window.L === "function" ? window.L(he, en) : he; } catch (e) { return he; } }
   var CSS = ".bask{position:fixed;inset:0;z-index:2147483000;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:16px;background:var(--scrim)}"
     + ".bask-card{display:flex;flex-direction:column;width:min(440px,100%);max-height:100%;overflow:auto;box-sizing:border-box;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow-lg);font:14px/1.5 var(--font,system-ui,sans-serif);text-align:start;outline:0}"
     + ".bask-card h2{margin:0 0 8px;font-size:16px;font-weight:800;line-height:1.35}"
@@ -28,6 +34,7 @@ var binaAsk, binaTell;
     + ".bask-facts{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0 0;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:9px}"
     + ".bask-facts dt{color:var(--muted);font-size:11px;font-weight:600;line-height:1.7}"
     + ".bask-facts dd{margin:0;font-size:12.5px;font-weight:600;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:right}"
+    + ".bask-card[dir=ltr] .bask-facts dd{text-align:left}"   // an English office's card (not `start`: with plaintext each value would pick its own side)
     + ".bask-field{display:grid;gap:5px;margin-top:10px;font-size:12px;font-weight:600;color:var(--muted)}"
     + ".bask-field input{font:inherit;font-size:13px;font-weight:400;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink)}"
     + ".bask-said{margin-top:10px;padding:8px 12px;border-radius:9px;border-inline-start:4px solid var(--red);background:color-mix(in srgb,var(--red) 14%,var(--surface));font-size:12.5px;overflow-wrap:anywhere}"
@@ -67,7 +74,7 @@ var binaAsk, binaTell;
       var scrim = el("div", "bask"), card = el("div", "bask-card"), read = el("div", "bask-read"), said = el("div", "bask-said");
       card.setAttribute("role", "alertdialog");
       card.setAttribute("aria-modal", "true");
-      card.setAttribute("dir", "rtl");
+      card.setAttribute("dir", (doc.documentElement && doc.documentElement.getAttribute("dir")) || "rtl");   // the page's
       card.setAttribute("tabindex", "-1");
       said.setAttribute("role", "alert");
       card.appendChild(el("h2", "", q.title));
@@ -86,8 +93,8 @@ var binaAsk, binaTell;
         lab.appendChild(field);
         card.appendChild(lab);
       }
-      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || "ביטול"),
-          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || "אישור");
+      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || L("ביטול", "Cancel")),
+          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || L("אישור", "OK"));
       no.setAttribute("type", "button");
       yes.setAttribute("type", "button");
       acts.appendChild(no);
@@ -97,7 +104,9 @@ var binaAsk, binaTell;
       scrim.appendChild(card);
       doc.body.appendChild(scrim);
 
-      function fit() { if (must) yes.disabled = field.value.trim() !== must; }
+      // (without case: a phone writes «Delete all» where the label shows «delete all»; Hebrew has none — a caller
+      // whose service compares exactly sends its own word, not the typed one)
+      function fit() { if (must) yes.disabled = field.value.trim().toLowerCase() !== String(must).toLowerCase(); }
       function home() { (field || (q.danger ? no : yes)).focus(); }
       function done(v) {
         doc.removeEventListener("keydown", key, true);
@@ -111,14 +120,14 @@ var binaAsk, binaTell;
         var v = field ? field.value : true;
         if (!q.run) return done(v);
         yes.disabled = no.disabled = true;                // in flight: busy, and there is nothing left to cancel
-        yes.textContent = "מבצע…";
+        yes.textContent = L("מבצע…", "Working…");
         said.textContent = "";
         card.focus();
         Promise.resolve(v).then(q.run).then(function () { done(v); }, function (e) {
-          yes.textContent = q.ok || "אישור";
+          yes.textContent = q.ok || L("אישור", "OK");
           yes.disabled = no.disabled = false;
           fit();
-          said.textContent = (e && e.message) || "הפעולה נכשלה";
+          said.textContent = (e && e.message) || L("הפעולה נכשלה", "The action failed");
           home();
         });
       }
@@ -281,9 +290,10 @@ function renderAccount() {
   // code Telegram had dropped, and the phone said AUTH_TOKEN_EXPIRED (msg 2184, 2026-11-28)
   clearTimeout(loginTimer);
   if (!s.connected && ["qr", "starting"].includes(lg.step)) loginTimer = setTimeout(refresh, 2500);
-  const key = JSON.stringify([s.connected, s.me, s.reason, lg.step, lg.qr_svg, lg.error, lg.hint]);
+  const key = JSON.stringify([s.connected, s.me, s.reason, lg.step, lg.qr_svg, lg.qr_url, lg.error, lg.hint]);
   if (key === drawn) { flowChip(s); return; }
   drawn = key;
+  renderConnections();
   if (s.connected) {
     const me = s.me || {};
     el.innerHTML = `<div class="who"><div class="av">${esc((me.name || me.username || "ט").slice(0, 1))}</div>
@@ -300,23 +310,41 @@ function renderAccount() {
     return;
   }
   const step = lg.step || "idle";
-  let h = s.reason ? `<div class="row"><span class="chip warn">${esc(s.reason)}</span></div>` : "";
+  // WHOSE this block is (msg 2184: «שיהיה ברור מה מחובר»): drawn under «מה מחובר», its bare reason read as the bot's —
+  // the row just above it, which says «מחובר». It names the person's account it reconnects (renderConnections fills
+  // the name in once the list has loaded).
+  let h = `<h3 id="acct-who" style="margin:12px 0 4px;font-size:14px">${esc(acctWho(CONNS))}</h3>`;
+  h += s.reason ? `<div class="row"><span class="chip warn">${esc(s.reason)}</span></div>` : "";
   if (step === "qr") {
+    // ONE DEVICE IS ENOUGH (msg 1966's lane, measured 2026-12-06). A QR drawn ON the phone cannot be scanned BY it,
+    // and the phone is where a person opens this screen — and an ACTIVE qr step used to hide the phone+code route
+    // below, so the screen offered no door at all to whoever held one device. The QR's own link (`tg://login?token=…`)
+    // opens Telegram and signs this office in; the second button hands the same person the code route.
     h += `<div class="qr"><img alt="קוד QR להתחברות" src="${esc(lg.qr_svg)}"></div><div class="note">${esc(lg.hint || "")}</div>`;
+    if (lg.qr_url) h += `<div class="row" style="margin-top:10px"><a class="btn primary" href="${esc(lg.qr_url)}">פתחו את טלגרם בטלפון</a></div>`;
+    h += `<div class="row" style="margin-top:8px"><button class="btn sm" id="qr-to-phone">אין לי מכשיר שני — קוד לטלפון</button></div>`;
   } else if (step === "code") {
-    h += `<label for="code">הקוד מטלגרם</label><input id="code" class="ltr" inputmode="numeric" autocomplete="one-time-code">
+    // WHERE Telegram sent the code, as Telegram answered (lg.hint, from auth.SentCode's type): the server has kept it
+    // since 9253c0226, but this step never drew it, so his phone showed an empty box and no word of where to look
+    // (group msg 2247: «לא שולח קוד»; measured 2026-11-30: SentCodeTypeApp — the «Telegram» chat in the app, not SMS)
+    h += `<div class="note" style="margin:8px 0">${esc(lg.hint || "")}</div>
+      <label for="code">הקוד מטלגרם</label><input id="code" class="ltr" inputmode="numeric" autocomplete="one-time-code">
       <div class="row" style="margin-top:10px"><button class="btn primary" id="code-go">אישור</button></div>`;
   } else if (step === "password") {
     h += `<div class="note">${esc(lg.hint || "")}</div><label for="pw">סיסמת האימות הדו-שלבי</label><input id="pw" type="password" autocomplete="current-password">
       <div class="row" style="margin-top:10px"><button class="btn primary" id="pw-go">אישור</button></div>`;
   } else {
-    h += `<div class="note" style="margin:8px 0">מחברים את חשבון הטלגרם שלך: סורקים קוד בטלפון, או מספר טלפון וקוד.</div>
-      <div class="row"><button class="btn primary" id="go-qr">התחברות בסריקת QR</button></div>
+    // THE PHONE'S WAY FIRST (msg 2184): a QR shown on the phone cannot be scanned by that same phone, and that phone is
+    // where he opens this. The number is the account's own, filled in from «מה מחובר»; Telegram sends the code into
+    // its app, and he types it here. The QR stays, for a screen beside the phone.
+    h += `<div class="note" style="margin:8px 0">מחברים מחדש את חשבון הטלגרם: טלגרם שולח קוד ליישום בטלפון, ומקלידים אותו כאן.</div>
       ${s.office_api_pair ? "" : `<div class="note" style="margin:8px 0">למשרד אין עדיין מפתח API של טלגרם: מעתיקים מ-my.telegram.org ← API development tools את שני הערכים.</div>
       <label for="api-id">App api_id</label><input id="api-id" class="ltr" inputmode="numeric" autocomplete="off">
       <label for="api-hash">App api_hash</label><input id="api-hash" class="ltr" autocomplete="off" spellcheck="false">`}
-      <label for="phone">או בטלפון</label><input id="phone" class="ltr" inputmode="tel" placeholder="+972…">
-      <div class="row" style="margin-top:8px"><button class="btn" id="go-phone">שלחו לי קוד</button></div>
+      <label for="phone">מספר הטלפון של החשבון</label><input id="phone" class="ltr" inputmode="tel" placeholder="+972…" value="${esc(phoneOf(CONNS))}">
+      <div class="row" style="margin-top:8px"><button class="btn primary" id="go-phone">שלחו לי קוד לטלגרם</button></div>
+      <div class="note" style="margin:14px 0 6px">ממסך אחר, כמו מחשב: קוד QR שסורקים מהטלפון (טלגרם ← הגדרות ← מכשירים ← קישור מכשיר).</div>
+      <div class="row"><button class="btn" id="go-qr">הצגת קוד QR</button></div>
       <div class="list" id="known"></div>`;
   }
   if (["qr", "code", "password"].includes(step)) h += `<div class="row" style="margin-top:10px"><button class="btn sm" id="cancel">ביטול</button></div>`;
@@ -329,7 +357,46 @@ function renderAccount() {
   on("code-go", () => step2("code", { code: $("code").value }));
   on("pw-go", () => step2("password", { password: $("pw").value }));
   on("cancel", async () => { STATUS.login = await api("api/login/cancel", {}); renderAccount(); });
+  // …and the QR step's way out: the phone form that an active QR login was hiding
+  on("qr-to-phone", async () => { STATUS.login = await api("api/login/cancel", {}); renderAccount(); });
   if (step === "idle" || step === "failed") knownAccounts();
+}
+
+// ── what is connected (msg 2184) ───────────────────────────────────────────────────────────
+// Every Telegram connection of the office, a person's and a bot's, as Telegram answers now (/api/connections).
+let CONNS = [];
+const phoneOf = (rows) => {
+  const u = (rows || []).find((r) => r.kind === "user" && r.active) || (rows || []).find((r) => r.kind === "user");
+  const d = String((u && u.hint) || "").replace(/[^0-9]/g, "");
+  return d ? "+" + d : "";
+};
+const acctWho = (rows) => {
+  const u = (rows || []).find((r) => r.kind === "user" && r.active) || (rows || []).find((r) => r.kind === "user");
+  const name = (u && u.label) || phoneOf(rows);   // as the list names it: its label, else its number
+  return "חיבור מחדש · " + (name ? name + " · " : "") + "חשבון של אדם";
+};
+const CONN_STATE = {
+  user: { ok: ["ok", "מחובר ומאזין"], bad: ["bad", "מנותק"], kept: ["", "שמור, לא בשימוש"] },
+  bot: { ok: ["ok", "מחובר"], bad: ["bad", "לא עובד"], unknown: ["warn", "לא ידוע כרגע"] },
+};
+async function renderConnections() {
+  let d;
+  try { d = await api("api/connections"); } catch (_) { return; }
+  CONNS = d.connections || [];
+  const box = $("conns");
+  if (!box) return;
+  box.innerHTML = CONNS.length ? CONNS.map((c) => {
+    const [cls, word] = (CONN_STATE[c.kind] || {})[c.state] || ["", c.state || ""];
+    const who = c.kind === "bot" ? "בוט" : "חשבון של אדם";
+    const id = c.username ? "@" + c.username : c.kind === "user" && c.hint ? "+" + String(c.hint).replace(/^\+/, "") : c.hint;
+    return `<div class="item"><div><div class="t">${esc(c.label || id)} <span class="s">· ${who}</span></div>
+      <div class="s ltr">${esc(id || "")}</div>${c.why ? `<div class="s">${esc(c.why)}</div>` : ""}</div>
+      <span class="chip ${cls}">${esc(word)}</span></div>`;
+  }).join("") : `<div class="empty">${d.error ? esc(d.error) : "לא חובר עדיין שום חשבון טלגרם."}</div>`;
+  const ph = $("phone");
+  if (ph && !ph.value) ph.value = phoneOf(CONNS);
+  const aw = $("acct-who");
+  if (aw) aw.textContent = acctWho(CONNS);
 }
 
 async function knownAccounts() {

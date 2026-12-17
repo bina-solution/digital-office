@@ -19,18 +19,20 @@ broken is worse than no monitor, because it looks like everything is fine.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import threading
 import time
 
 import checks
+from checks.lang import pick
 import indexnow
 import machines
 import public
 import runtime
 import store
-from checks import uptime, visits
+from checks import sessions, uptime, visits
 
 log = logging.getLogger("sites.scheduler")
 
@@ -90,13 +92,18 @@ def check_uptime(site: dict, notify: bool = True) -> dict:
         name = site.get("label") or site["id"]
         url = runtime.site_url(site)
         if state == "down":
-            store.event(site["id"], "down", f"האתר לא ענה: {uptime.reason(sample)}",
+            store.event(site["id"], "down", pick(f"האתר לא ענה: {uptime.reason(sample)}",
+                                                  f"The site did not answer: {uptime.reason(sample)}"),
                         {"url": sample.get("url")})
-            _notify(f"האתר „{name}” לא עונה", f"{uptime.reason(sample)} · {sample.get('url')}",
+            _notify(pick(f"האתר „{name}” לא עונה", f"The site “{name}” does not answer"),
+                    f"{uptime.reason(sample)} · {sample.get('url')}",
                     "error", site["id"], url)
         else:
-            store.event(site["id"], "up", "האתר חזר לענות", {"ms": sample.get("ms")})
-            _notify(f"האתר „{name}” חזר לענות", f"{sample.get('status')} תוך {sample.get('ms')}ms",
+            store.event(site["id"], "up", pick("האתר חזר לענות", "The site is back"),
+                        {"ms": sample.get("ms")})
+            _notify(pick(f"האתר „{name}” חזר לענות", f"The site “{name}” is back"),
+                    pick(f"{sample.get('status')} תוך {sample.get('ms')}ms",
+                         f"{sample.get('status')} in {sample.get('ms')}ms"),
                     "info", site["id"], url)
     return sample
 
@@ -118,6 +125,77 @@ def uptime_pass() -> dict:
 
 
 # ── visits ───────────────────────────────────────────────────────────────────────────────────────
+#: The stays of every site the office serves, open in this process. One tracker, not one per site:
+#: `sessions.Tracker` has a single memory bound and a single sweep, and a stay belongs to exactly
+#: one site by its key (`key_for` takes the site id in), so there is nothing to tell apart.
+TRACKER = sessions.Tracker()
+
+
+SECURITY_URL = (os.environ.get("SECURITY_URL") or "http://security:8995").rstrip("/")
+
+_CC_CACHE: dict[str, str] = {}
+
+
+def country_of(address: str) -> str:
+    """The ISO country of a visitor's address, from the security app's own location database — asked once for each
+    NEW visitor of the day and never stored beside the address. "" when nothing could place it: a visitor whose
+    address is a local one, or a security app that did not answer, is not claimed to be anywhere."""
+    addr = (address or "").strip()
+    if not addr or addr.startswith(("127.", "10.", "192.168.", "172.16.")) or ":" in addr:
+        return ""
+    hit = _CC_CACHE.get(addr)
+    if hit is not None:
+        return hit
+    try:
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+        url = "%s/api/place?ip=%s" % (SECURITY_URL, urllib.parse.quote(addr))
+        with urllib.request.urlopen(url, timeout=3) as r:
+            cc = str((json.loads(r.read() or b"{}") or {}).get("cc") or "")[:2].upper()
+    except urllib.error.HTTPError as e:
+        # the security app's refusal, in its own words (G66): still no country, but the reason is in the log
+        try:
+            said = e.read(200).decode("utf-8", "replace").strip()
+        except Exception:                   # noqa: BLE001 — a body that stalls or breaks off: the status alone
+            said = ""
+        log.warning("country_of: the security app answered %s: %s", e.code, said)
+        cc = ""
+    except Exception:                       # noqa: BLE001 — a country is a label, never a reason to fail a page
+        cc = ""
+    if len(_CC_CACHE) > 5000:
+        _CC_CACHE.clear()
+    _CC_CACHE[addr] = cc
+    return cc
+
+def track_visit(sid: str, address: str, ts: int | None = None) -> None:
+    """One request on a site's own public domain → the stay it extends, and the visitor-day.
+
+    Called from `public._count_visit` for a site the OFFICE serves (there is no log to read), and
+    from `collect_visits` for a site with its own stack (the log IS the record). Never raises: the
+    page is already being served, and a stay is a report line, not a reason to fail it."""
+    try:
+        now_ = int(ts or store.now())
+        key = sessions.key_for(sid, address)
+        if not key:
+            return
+        store.add_session(TRACKER.touch(sid, key, now_))
+        if store.mark_visitor(sid, now_, key):
+            # a NEW visitor of the day: where it came from is asked ONCE, and only the country is kept (msg 3412)
+            store.mark_country(sid, now_, country_of(address))
+    except Exception as e:                                   # noqa: BLE001
+        log.debug("session tracking failed for %s: %s", sid, type(e).__name__)
+
+
+def sweep_sessions() -> dict:
+    """Close every stay quiet for longer than the session gap, so its bounce is counted without
+    waiting for the same visitor to come back. The scheduler does this on its own clock."""
+    closed = TRACKER.sweep(store.now())
+    for s in closed:
+        store.add_session(s)
+    return {"closed": len(closed), "open": len(TRACKER)}
+
+
 def collect_visits(site: dict) -> dict:
     """Read what is new in the site's log and fold it into hourly counts.
 
@@ -135,6 +213,14 @@ def collect_visits(site: dict) -> dict:
     for hour, h in (agg_.get("hours") or {}).items():
         store.add_visit_hour(site["id"], int(hour), h["hits"], h["uniques"], h["bots"],
                              h["errors"], h["bytes"], h["paths"], h["refs"])
+    # The stays, from the same lines: each address's first and last request in the batch, folded by
+    # `sessions.Tracker` against what is already open for it (DGO-2753).
+    for span in agg_.get("spans") or []:
+        key = sessions.key_for(site["id"], span["ip"])
+        if not key:
+            continue
+        store.add_session(TRACKER.span(site["id"], key, span["first"], span["last"], span["hits"]))
+        store.mark_visitor(site["id"], span["last"], key)
     if src["kind"] == "file":
         store.cursor_set(site["id"], "log_offset", str(res.get("offset") or 0))
     else:
@@ -187,10 +273,12 @@ def not_published(name: str) -> dict:
     address to scan yet, and that is a state the site is in, not an error. Every scan said «לא הוגדר
     דומיין לאתר» as an ERROR, so Exampleu's clone — a draft by design — carried «3 שגיאות פתוחות» on its
     card (DGO-1591). Recording this finding resolves those: they are no longer seen."""
-    return {"check": name, "state": "info", "summary": {"reason": "האתר עוד לא פורסם"},
+    return {"check": name, "state": "info", "summary": {"reason": pick("האתר עוד לא פורסם", "The site is not published yet")},
             "findings": [{"code": "not_published", "severity": "info",
-                          "title": "האתר עוד לא באוויר — הבדיקה תרוץ אחרי הפרסום",
-                          "detail": "הלשכה מגישה את האתר בתוך עצמה, ועוד אין לו כתובת ציבורית לבדוק.",
+                          "title": pick("האתר עוד לא באוויר — הבדיקה תרוץ אחרי הפרסום",
+                                       "The site is not live yet — the check runs after it is published"),
+                          "detail": pick("הלשכה מגישה את האתר בתוך עצמה, ועוד אין לו כתובת ציבורית לבדוק.",
+                                         "The office serves the site inside itself, and it has no public address to check yet."),
                           "fix": "", "url": ""}]}
 
 
@@ -347,6 +435,7 @@ def start() -> None:
         _state["started"] = True
     for name, interval, fn in (("uptime", UPTIME_SECONDS, uptime_pass),
                                ("visits", COLLECT_SECONDS, collect_pass),
+                               ("sessions", COLLECT_SECONDS, sweep_sessions),
                                ("dispatch", DISPATCH_SECONDS, _dispatch_pass),
                                ("public", PUBLIC_SECONDS, public_pass)):
         threading.Thread(target=_loop, args=(name, interval, fn), daemon=True,

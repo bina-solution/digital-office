@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tests_offline  # noqa: E402,F401 — first: no test reaches a real door, vault, bot or settings file (DGO-3338)
 import reports      # noqa: E402
 
 UTC = datetime.timezone.utc
@@ -55,6 +56,53 @@ class DueTests(unittest.TestCase):
         rs = [{"id": "a", "on": False, "at": "00:00"}, {"id": "b", "on": True}, {"id": "c", "on": True, "at": 8}]
         self.assertEqual(reports.due(rs, at("2026-11-25", "23:00"), UTC, {}), [])
 
+
+class EveryTests(unittest.TestCase):
+    """DGO-3298 (the owner, msg 4628): «the search report once in two weeks, not every day» — `every` days."""
+    R = [{"id": "search", "on": True, "at": "07:00", "every": 14}, {"id": "desk", "on": True, "at": "07:00"}]
+
+    def test_a_report_every_14_days_waits_14_days_from_the_day_it_went_out(self):
+        sent = {"search": {"day": "2026-11-25", "result": reports.SENT, "went": "2026-11-25"},
+                "desk": {"day": "2026-11-25", "result": reports.SENT, "went": "2026-11-25"}}
+        self.assertEqual(reports.due(self.R, at("2026-11-26", "08:00"), UTC, sent), ["desk"], "the daily one goes")
+        self.assertEqual(reports.due(self.R[:1], at("2026-12-08", "23:59"), UTC, sent), [], "13 days: not yet")
+        self.assertEqual(reports.due(self.R[:1], at("2026-12-09", "06:59"), UTC, sent), [], "the 14th day, before its hour")
+        self.assertEqual(reports.due(self.R[:1], at("2026-12-09", "07:00"), UTC, sent), ["search"])
+
+    def test_a_try_that_failed_never_moves_the_day_it_went_out(self):
+        # due on 09.12, failed all day: the 10th still counts from 25.11, so it is tried again as a daily one is
+        sent = {"search": {"day": "2026-12-09", "result": "נכשל: x", "tries": reports.TRIES, "t": 0,
+                           "went": "2026-11-25"}}
+        self.assertEqual(reports.due(self.R[:1], at("2026-12-10", "07:00"), UTC, sent), ["search"])
+        sent["search"]["tries"] = 1
+        self.assertEqual(reports.due(self.R[:1], at("2026-12-09", "09:00"), UTC, sent), ["search"],
+                         "and again the same day, RETRY_S apart")
+        waited = {"search": {"day": "2026-12-09", "result": "לא נשלח: x", "went": "2026-11-25"}}
+        self.assertEqual(reports.due(self.R[:1], at("2026-12-10", "07:00"), UTC, waited), ["search"])
+
+    def test_a_state_from_before_went_was_kept_counts_its_last_sent_day(self):
+        sent = {"search": {"day": "2026-12-01", "result": reports.SENT}}
+        self.assertEqual(reports.due(self.R[:1], at("2026-12-10", "08:00"), UTC, sent), [])
+        self.assertEqual(reports.due(self.R[:1], at("2026-12-15", "08:00"), UTC, sent), ["search"])
+        maybe = {"search": {"day": "2026-12-01", "result": reports.MAYBE + ": timeout"}}
+        self.assertEqual(reports.due(self.R[:1], at("2026-12-10", "08:00"), UTC, maybe), [], "it may be in the group")
+        failed = {"search": {"day": "2026-12-01", "result": "נכשל: x", "tries": reports.TRIES}}
+        self.assertEqual(reports.due(self.R[:1], at("2026-12-02", "08:00"), UTC, failed), ["search"],
+                         "never went out: nothing to count from")
+
+    def test_never_sent_goes_at_once_and_a_day_run_ahead_holds_nothing(self):
+        self.assertEqual(reports.due(self.R[:1], at("2026-12-13", "08:00"), UTC, {}), ["search"])
+        ahead = {"search": {"day": "2026-12-30", "result": reports.SENT, "went": "2026-12-30"}}
+        self.assertEqual(reports.due(self.R[:1], at("2026-12-13", "08:00"), UTC, ahead), ["search"])
+        bad = {"search": {"day": "2026-12-12", "result": "נכשל: x", "tries": reports.TRIES, "went": "yesterday"}}
+        self.assertEqual(reports.due(self.R[:1], at("2026-12-13", "08:00"), UTC, bad), ["search"])
+
+    def test_an_every_that_is_not_a_whole_number_above_one_is_every_day(self):
+        sent = {"search": {"day": "2026-12-12", "result": reports.SENT, "went": "2026-12-12"}}
+        for every in (1, 0, -3, True, "14", 2.5, None):
+            r = [{"id": "search", "on": True, "at": "07:00", "every": every}]
+            self.assertEqual(reports.due(r, at("2026-12-13", "08:00"), UTC, sent), ["search"], repr(every))
+
     def test_the_zone_is_the_offices_choice_then_the_machines_then_utc(self):
         self.assertEqual(reports.office_zone({})[1], "UTC")
         self.assertEqual(reports.office_zone({"TZ": "No/Such_Zone"})[1], "UTC", "a zone this machine does not know")
@@ -100,6 +148,31 @@ class SourceTests(unittest.TestCase):
         h = 3600
         self.assertEqual([reports.age_he(s) for s in (60, h, 2 * h, 5 * h, 50 * h, 80 * h)],
                          ["פחות משעה", "לפני שעה", "לפני שעתיים", "לפני 5 שעות", "לפני יומיים", "לפני 3 ימים"])
+
+    def test_an_english_dgo_reads_its_reports_in_english(self):
+        # the owner, msg 4834 (DGO-3486): what the DGO says is in its language — Examplef's is English. The state
+        # words the screen compares («נשלח», «אולי נשלח») stay as they are, and a «maybe» still starts with one
+        tests_offline.speak(self, "en")
+        t = at("2026-11-25", "21:00")
+        recs = [{"chat_id": "-1001", "state": "received", "at": "2026-11-25T18:00:00Z", "sender": "ED", "text": "the report"}]
+        self.assertEqual(reports.desk_report(recs, t, chat_id="-1001"),
+                         reports.LRM + "📋 The desk: one open request\n" + reports.LRM +
+                         "· ED — «the report» — 3 hours ago, unanswered")
+        self.assertEqual(reports.desk_report([], t, chat_id="-1001"), reports.LRM + "📋 The desk: no open requests.")
+        with self.assertRaisesRegex(reports.Waits, "^the computers app did not answer$"):
+            reports.herd_report(lambda url: (_ for _ in ()).throw(OSError("down")))
+        d = tempfile.mkdtemp()
+        settings = {"reports": [{"id": "board-news", "on": True, "at": "00:00"},
+                                {"id": "door-daily", "on": True, "at": "00:00"}]}
+
+        def lost():
+            raise reports.MaybeSent("timed out")
+        rep = reports.Reports(lambda: settings, {"door-daily": lost}, lambda text: None,
+                              os.path.join(d, "relay", "reports.json"), clock=lambda: t, zone=(UTC, "UTC"),
+                              log=lambda m: None, quiet=lambda x: False)
+        self.assertEqual(rep.tick(), "board-news: not sent: waiting for the board news (azg-503)")
+        rep.last_post = 0
+        self.assertEqual(rep.tick(), "door-daily: אולי נשלח: timed out — not sent again today, so it is not posted twice")
 
     def test_the_door_report_is_securitys_counted_account(self):
         asked = []
@@ -224,6 +297,29 @@ class TickTests(unittest.TestCase):
         self.assertEqual(tried, reports.TRIES, "tried again the same day, RETRY_S apart, TRIES in all")
         self.assertEqual(self.posts, ["📋 desk"], "nothing posted twice, nothing for the broken one")
 
+    def test_the_day_it_went_out_outlives_the_tries_after_it(self):
+        self.settings = {"reports": [{"id": "search", "on": True, "at": "07:00", "every": 14}]}
+        works = [True]
+
+        def search():
+            if not works[0]:
+                raise RuntimeError("boom")
+            return "🔎"
+        rep = self.make({"search": search})
+        self.assertEqual(rep.tick(), "search: נשלח")
+        self.assertEqual(rep.sent["search"]["went"], "2026-11-25")
+        self.now[0] = at("2026-11-26", "08:00")
+        self.assertEqual(rep.tick(), "", "the next day: 13 days to wait")
+        self.now[0], works[0] = at("2026-12-09", "07:01"), False
+        self.assertEqual(rep.tick(), "search: נכשל: boom")
+        self.assertEqual(rep.sent["search"]["went"], "2026-11-25", "a failure never moves it")
+        with open(self.path, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["search"]["went"], "2026-11-25", "kept on disk too: a restart counts on")
+        self.now[0], works[0] = at("2026-12-10", "07:01"), True
+        self.assertEqual(self.make({"search": search}).tick(), "search: נשלח", "tried again the next day")
+        with open(self.path, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["search"]["went"], "2026-12-10")
+
     def test_a_post_whose_answer_was_lost_is_never_sent_again_that_day(self):
         def lost(url, body):
             raise reports.MaybeSent("Telegram did not answer (TimeoutError)")
@@ -302,6 +398,28 @@ class TickTests(unittest.TestCase):
         reports.telegram_post(lambda: "t", lambda: -1001, send=lambda url, body: sent.append(json.loads(body)))("שלום")
         self.assertEqual((sent[0]["chat_id"], sent[0]["text"]), ("-1001", "שלום"))
 
+    def test_the_report_telegram_made_goes_on_the_groups_stream_once(self):
+        # a bot never hears itself: the door report of 12-13 07:30Z was missing from the feed between 4626 and 4628
+        made = {"message_id": 4627, "chat": {"id": -1001}, "text": "שלום"}
+        echoed, said = [], []
+        ok = lambda url, body: {"ok": True, "result": made}      # noqa: E731
+        reports.telegram_post(lambda: "t", lambda: "-1001", send=ok, echo=echoed.append, log=said.append)("שלום")
+        self.assertEqual(echoed, [made], "the Message itself, once")
+        self.assertEqual(said, [])
+
+        def broken(message):
+            raise RuntimeError("redis down at 123:SECRET")
+        said.clear()
+        reports.telegram_post(lambda: "123:SECRET", lambda: "-1001", send=ok, echo=broken, log=said.append)("שלום")
+        self.assertEqual(len(said), 1, "it went: an echo that breaks is said in the log, never raised as unsent")
+        self.assertNotIn("SECRET", said[0])
+        said.clear()
+        reports.telegram_post(lambda: "t", lambda: "-1001", send=ok, echo=lambda m: "no id yet", log=said.append)("x")
+        self.assertIn("4627", said[0])
+        echoed.clear()
+        reports.telegram_post(lambda: "t", lambda: "-1001", send=lambda url, body: {}, echo=echoed.append)("x")
+        self.assertEqual(echoed, [], "no Message in the answer: nothing to echo")
+
     def test_the_day_is_marked_before_the_words_are_made(self):
         seen = {}
 
@@ -316,6 +434,8 @@ class TickTests(unittest.TestCase):
 class ShabbatTests(unittest.TestCase):
     """Nothing reaches the owner's phone during Shabbat (shabbat-protocol.md): the scheduler asks the office's clock."""
     CLOCK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "scripts", "shabbat.py")
+    if not os.path.isfile(CLOCK):          # inside the relay's container: the clock as it is mounted there (DGO-3271)
+        CLOCK = reports.SHABBAT_PY
 
     def test_the_real_clock_says_saturday_morning_is_shabbat_and_saturday_night_is_not(self):
         window = reports.shabbat_window(self.CLOCK)
@@ -324,6 +444,19 @@ class ShabbatTests(unittest.TestCase):
         self.assertFalse(reports.in_shabbat(at("2026-11-28", "18:00"), window), "Saturday 20:00 local, after three stars")
         self.assertFalse(reports.in_shabbat(at("2026-11-27", "10:00"), window), "Friday noon")
         self.assertTrue(reports.in_shabbat(at("2026-11-27", "16:00"), window), "Friday 18:00 local")
+
+    def test_a_clock_that_answers_more_than_its_window_is_read_by_its_first_two(self):
+        # THE TOLERANCE, not the office's Shabbat. A clock whose window() answers a third item beside (start, end) is
+        # read by its first two (reports' `[:2]`). scripts/shabbat.py's did so for some hours on 2026-12-09 (DGO-3095):
+        # unpacked as two, it raised, and every moment read as «not Shabbat». The window is this test's own, on dates
+        # with no Shabbat and no run.
+        s, e = at("2027-01-06", "13:00"), at("2027-01-07", "13:00")
+
+        def window(_t):
+            return (datetime.datetime.fromtimestamp(s, UTC), datetime.datetime.fromtimestamp(e, UTC), (2.0,) * 10)
+        self.assertTrue(reports.in_shabbat(at("2027-01-06", "20:00"), window), "inside the window the clock answered")
+        self.assertFalse(reports.in_shabbat(at("2027-01-06", "12:00"), window), "before it")
+        self.assertEqual(reports.week_end(at("2027-01-07", "14:00"), window)[1].timestamp(), e)
 
     def test_no_clock_mounted_is_no_wait(self):
         self.assertIsNone(reports.shabbat_window("/nonexistent/shabbat.py"))
@@ -452,6 +585,84 @@ class SearchTests(unittest.TestCase):
         with self.assertRaises(reports.Waits):
             reports.search_report({"phrases": [], "sites": ["x.co.il"]}, path)
         self.assertFalse(os.path.exists(path))
+
+
+class DoorTests(unittest.TestCase):
+    """b42_door itself, against a stand-in door on this machine: every test above hands google_place a fake `door`,
+    so none of them reached the module's own address — and from 2026-12-07 (536126385 dropped BROWSER42_URL) every
+    phrase of the daily search report was «not measured — name 'BROWSER42_URL' is not defined» (DGO-3095)."""
+
+    def serve(self, status, body):
+        import http.server
+        import threading
+        heard = []
+
+        class Door(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):                      # noqa: N802 — the stdlib's name
+                n = int(self.headers.get("content-length") or 0)
+                heard.append((self.path, json.loads(self.rfile.read(n).decode("utf-8"))))
+                raw = json.dumps(body).encode("utf-8")
+                self.send_response(status)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, *_):
+                pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Door)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return "http://127.0.0.1:%d" % srv.server_address[1], heard
+
+    def test_the_door_is_the_modules_own_address_and_its_answer_comes_back(self):
+        self.assertTrue(reports.BROWSER42_URL.startswith("http"), "the module names browser42's door")
+        url, heard = self.serve(200, {"ok": True, "slug": "s1"})
+        from unittest import mock
+        with mock.patch.object(reports, "BROWSER42_URL", url):
+            doc = reports.b42_door(["start", "--json"], timeout=5)
+        self.assertEqual(doc, {"ok": True, "slug": "s1"})
+        self.assertEqual(heard, [("/v1/task", {"argv": ["start", "--json"]})])
+
+    def test_a_refusal_carries_the_doors_own_words_and_no_door_is_unreachable(self):
+        url, _ = self.serve(409, {"error": {"code": "browser_tab_pressure"}, "tabs": {"openTabs": 7}})
+        from unittest import mock
+        with mock.patch.object(reports, "BROWSER42_URL", url):
+            doc = reports.b42_door(["start"], timeout=5)
+        self.assertEqual((doc["ok"], doc["error"]["code"], doc["tabs"]["openTabs"]), (False, "browser_tab_pressure", 7))
+        with mock.patch.object(reports, "BROWSER42_URL", "http://127.0.0.1:9"):     # discard: nothing listens
+            self.assertEqual(reports.b42_door(["start"], timeout=5), {"ok": False, "error": {"code": "unreachable"}})
+
+
+class FilesTests(unittest.TestCase):
+    """_files runs the checkout's own git log over the Shabbat's window: the files of the commits inside it, never one
+    outside. It read an unbound _iso from 12-07 on (G80, DGO-3101), and no test ran it — the reports pass files_of."""
+
+    def test_the_files_of_the_windows_commits_and_only_those(self):
+        import shutil
+        import subprocess
+        if not shutil.which("git"):
+            self.skipTest("builds a git repository; the relay's image has no git (DGO-3271)")
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo, True)
+
+        def commit(name, when):
+            with open(os.path.join(repo, name), "w") as f:
+                f.write(name)
+            env = dict(os.environ, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when, GIT_AUTHOR_NAME="t",
+                       GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+            subprocess.run(["git", "-C", repo, "add", name], check=True, env=env)
+            subprocess.run(["git", "-C", repo, "commit", "-qm", name], check=True, env=env)
+        subprocess.run(["git", "-C", repo, "init", "-q"], check=True)
+        commit("before.txt", "2026-12-04T12:00:00Z")
+        commit("inside.txt", "2026-12-05T10:00:00Z")
+        w = (datetime.datetime(2026, 12, 4, 15, 0, tzinfo=UTC), datetime.datetime(2026, 12, 5, 18, 0, tzinfo=UTC))
+        saved, reports.CHECKOUT = reports.CHECKOUT, repo
+        try:
+            self.assertEqual(reports._files(w), (["inside.txt"], ""))
+        finally:
+            reports.CHECKOUT = saved
 
 
 if __name__ == "__main__":

@@ -46,6 +46,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -547,6 +549,12 @@ button .ic-svg.ic-end{margin-inline:5px 0}   /* a mark AFTER the label («הפק
   display:flex;flex-direction:column;gap:10px}
 .dp-next p{margin:0;line-height:1.55}
 .dp-acts{display:flex;gap:8px;flex-wrap:wrap}
+/* the three a document is opened for (msg 2970): download, share, a link — one row, always there, never a new page */
+.dp-quick{display:flex;gap:8px;padding:12px 16px 0}
+.dp-quick:empty{display:none}
+/* a thumb's height (44px), not .sm's 30px — these are the document's main acts on a phone (the second reader) */
+.dp-quick button{flex:1 1 0;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:auto;min-height:44px;
+  padding:10px 8px;white-space:nowrap}
 .dp-more{padding:10px 16px 0}
 .dp-more summary{cursor:pointer;color:var(--olive-d);font-weight:600;font-size:13.5px;list-style:none;display:inline-flex;gap:6px;
   align-items:center;padding:4px 0}

@@ -29,7 +29,7 @@ class Files(unittest.TestCase):
         self.assertEqual(out, ["2026-09-30 22:19 | 80015-original.pdf | https://drive.staging.digital-office.co.il/file/d/lf1/view",
                                "2026-10-02 09:00 | חשבונית יולי.pdf | lf2"])
 
-    def test_bbox_remote_status_line_is_skipped(self):
+    def test_dgo_remote_status_line_is_skipped(self):
         self.assertEqual(files.lines("HTTP 200  GET http://drive.vps1:9003/api/search?q=pdf\n" + TWO), files.lines(TWO))
 
     def test_an_error_is_shown_and_fails(self):

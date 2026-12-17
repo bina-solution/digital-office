@@ -134,7 +134,7 @@ func (s *server) down(w http.ResponseWriter, r *http.Request, again bool) bool {
 // but a step of his, said in Hebrew with where to take it; any other refusal is the app's own words, as before.
 func refusalSaid(why string) string {
 	if notInstalled.MatchString(why) {
-		return "האפליקציה הזו רצה על «מכולות», שעוד לא מותקנות בטלפון הזה. מתקינים אותן פעם אחת במסך מצב הלשכה (dgo://status)."
+		return "היישום הזה רץ על «מכולות», שעוד לא מותקנות בטלפון הזה. מתקינים אותן פעם אחת במסך מצב הלשכה (dgo://status)."
 	}
 	return why
 }

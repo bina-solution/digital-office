@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 import urllib.error
@@ -78,6 +79,24 @@ class RouteShapeTests(unittest.TestCase):
         self.assertEqual(MODULE.handoff_link("s", {"CONSOLE_BASE_URL": "https://console.x/"}),
                          "https://console.x/a/browser42/handoff/s")
         self.assertEqual(MODULE.view_link({"CONSOLE_BASE_URL": "console.localhost:8080"}), "http://console.localhost:8080/a/browser42/")
+
+    def test_an_office_on_a_localhost_console_links_the_hubs_go_address(self):
+        # msg 2334, DGO-2694: the HP printed http://console.localhost/a/browser42/handoff/<slug>, which his phone cannot open
+        hp = {"CONSOLE_BASE_URL": "console.localhost", "DGO_OFFICE_ID": "hp-laptop",
+              "CONSOLE_PUBLIC_URL": "https://console.bina-solutions.digital-office.co.il"}
+        self.assertEqual(MODULE.handoff_link("exw-hpanel-signin", hp),
+                         "https://console.bina-solutions.digital-office.co.il/go/browser42.hp-laptop/handoff/exw-hpanel-signin")
+        self.assertEqual(MODULE.handoff_link("s", dict(hp, CONSOLE_PUBLIC_URL="console.hub.example/")),
+                         "https://console.hub.example/go/browser42.hp-laptop/handoff/s")
+        # half a declaration is no hub: the office's own console, as before
+        self.assertEqual(MODULE.handoff_link("s", dict(hp, DGO_OFFICE_ID="")), "http://console.localhost/a/browser42/handoff/s")
+        self.assertEqual(MODULE.handoff_link("s", dict(hp, CONSOLE_PUBLIC_URL="")), "http://console.localhost/a/browser42/handoff/s")
+        self.assertEqual(MODULE.handoff_link("s", dict(hp, DGO_OFFICE_ID="Not An Id")), "http://console.localhost/a/browser42/handoff/s")
+        # an office whose console is public links its own, hub or not
+        self.assertEqual(MODULE.handoff_link("s", dict(hp, CONSOLE_BASE_URL="console.example.example", AUTH_PROTOCOL="https")),
+                         "https://console.example.example/a/browser42/handoff/s")
+        self.assertTrue(MODULE._local("http://127.0.0.1:8080") and MODULE._local("localhost:8080"))
+        self.assertFalse(MODULE._local("https://console.x"))
 
 
 class RecordTests(unittest.TestCase):
@@ -413,6 +432,32 @@ class WakerTests(unittest.TestCase):
         self.assertEqual(MODULE.Waker(wake=lambda: True).ensure(5)["awake"], True)
         self.assertEqual(MODULE.Waker(wake=lambda: False).ensure(5)["awake"], False)
 
+    def test_a_launch_is_said_to_be_in_flight_only_while_it_runs(self):
+        release = threading.Event()
+        waker = MODULE.Waker(wake=lambda: release.wait(5))
+        self.assertFalse(waker.waking(), "nothing asked yet")
+        self.assertIsNone(waker.ensure(0.05))
+        self.assertTrue(waker.waking())
+        release.set()
+        self.assertIsNotNone(waker.ensure(5))
+        self.assertFalse(waker.waking())
+
+    def test_a_wake_that_raises_ends_its_launch_and_the_next_request_asks_again(self):
+        """Anything the wake raises still ends the launch: one stuck "in flight" answered every hand-off «waking»."""
+        calls = []
+
+        def odd():
+            calls.append(1)
+            if len(calls) == 1:
+                raise ValueError("a status line the HTTP client could not read")
+            return True
+
+        waker = MODULE.Waker(wake=odd)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(waker.ensure(5)["awake"], False)
+        self.assertFalse(waker.waking())
+        self.assertEqual((waker.ensure(5)["awake"], len(calls)), (True, 2))
+
     def test_after_a_finished_launch_the_next_request_asks_again(self):
         calls = []
         waker = MODULE.Waker(wake=lambda: calls.append(1) or True)
@@ -427,6 +472,9 @@ class FakeWaker:
 
     def ensure(self, timeout):
         return self.result
+
+    def waking(self):
+        return False
 
 
 class PresentationTests(unittest.TestCase):
@@ -534,6 +582,22 @@ class NoticeTests(unittest.TestCase):
         self.assertEqual(body["meta"], {"app": "browser42", "slug": "pair"})
         self.assertLessEqual(timeout, 5)
 
+    def test_the_english_twin_rides_beside_the_hebrew(self):
+        # DGO-3313: the default title has its English twin; a caller's body twin ends with the link like the Hebrew
+        link = "http://console.localhost:8080/a/browser42/handoff/pair"
+        _, posts = self.post(slug="pair", body="נדרש אדם", link=link, url="http://n", body_en="A person is needed")
+        sent = posts[0][1]
+        self.assertEqual((sent["title"], sent["body"]), ("דפדפן הלשכה — נדרש אדם: pair", f"נדרש אדם\n{link}"))
+        self.assertEqual(sent["title_en"], "Office browser — a person is needed: pair")
+        self.assertEqual(sent["body_en"], f"A person is needed\n{link}")
+        self.assertFalse(any("֐" <= ch <= "׿" for ch in sent["title_en"] + sent["body_en"]))
+        # a caller's own Hebrew title has no twin unless the caller gives one; no body twin is sent when none is given
+        _, bare = self.post(slug="pair", body="x", link="y", url="http://n", title="כותרת")
+        self.assertNotIn("title_en", bare[0][1])
+        self.assertNotIn("body_en", bare[0][1])
+        _, given = self.post(slug="pair", body="x", link="y", url="http://n", title="כותרת", title_en="A title")
+        self.assertEqual((given[0][1]["title"], given[0][1]["title_en"]), ("כותרת", "A title"))
+
     def test_an_episode_is_the_same_last_seen_so_a_repeat_is_not_new_again(self):
         _, first = self.post(slug="pair", body="x", link="y", url="http://n", since=1_790_000_000)
         _, again = self.post(slug="pair", body="x", link="y", url="http://n", since=1_790_000_000)
@@ -567,6 +631,12 @@ class ServerTests(unittest.TestCase):
     def setUp(self):
         self._token = MODULE.TOKEN
         MODULE.TOKEN = TOKEN
+        # Each test its own errands, and time for an instant fake to finish while the request waits: a late errand
+        # thread must never outlive the test's patches and run the real perform (DGO-2825 review).
+        for name, value in (("ERRANDS", MODULE.Errands()), ("ANSWER_WAIT_S", 5), ("WAKER", FakeWaker(None))):
+            patcher = patch.object(MODULE, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def tearDown(self):
         MODULE.TOKEN = self._token
@@ -590,7 +660,7 @@ class ServerTests(unittest.TestCase):
     def test_a_known_slug_is_performed_and_sent_to_the_view_or_the_pinned_mount(self):
         performed = []
         with patch.object(MODULE, "group_record", return_value={"tab_id": 42, "group_id": 7}), \
-                patch.object(MODULE, "perform", side_effect=lambda slug, record: performed.append((slug, record)) or {"slug": slug, "waking": False, "lost": False}), \
+                patch.object(MODULE, "perform", side_effect=lambda slug, record, **_: performed.append((slug, record)) or {"slug": slug, "waking": False, "lost": False}), \
                 contextlib.redirect_stdout(io.StringIO()):
             status, headers, _ = self.get("/handoff/pair")
             self.assertEqual((status, headers["Location"]), (302, "/view/"))
@@ -614,13 +684,121 @@ class ServerTests(unittest.TestCase):
                 patch.object(MODULE, "perform", return_value={"slug": "pair", "waking": True}), \
                 contextlib.redirect_stdout(io.StringIO()):
             status, headers, body = self.get("/handoff/pair")
-        self.assertEqual((status, headers["Refresh"]), (200, "5"))
+        self.assertEqual((status, headers["Refresh"]), (200, str(MODULE.WAKING_REFRESH_S)))
         self.assertIn("text/html", headers["Content-Type"])
         text = body.decode("utf-8")
-        self.assertIn('http-equiv="refresh" content="5"', text)
+        self.assertIn(f'http-equiv="refresh" content="{MODULE.WAKING_REFRESH_S}"', text)
         self.assertIn("«pair»", text)
         self.assertIn('dir="rtl"', text)
         self.assertNotIn("#", text.split("<body>", 1)[1], "no colour of its own")
+
+    def test_the_page_is_answered_at_once_while_the_browser_works_and_a_second_request_joins_it(self):
+        """DGO-2825: the wake, the front and the strip took a minute under load, and his page was held empty."""
+        release, performed = threading.Event(), []
+
+        def slow(slug, record, **_):
+            performed.append(slug)
+            release.wait(10)
+            return {"slug": slug, "waking": False, "lost": False}
+
+        def until(check, seconds=5):
+            deadline = time.monotonic() + seconds
+            while not check() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            return check()
+
+        try:
+            with patch.object(MODULE, "group_record", return_value={"tab_id": 42}), \
+                    patch.object(MODULE, "perform", side_effect=slow), \
+                    patch.object(MODULE, "asleep", return_value=False), patch.object(MODULE, "ANSWER_WAIT_S", 0.2), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                started = time.monotonic()
+                status, headers, _ = self.get("/handoff/pair")
+                self.assertLess(time.monotonic() - started, 2)
+                self.assertEqual((status, headers["Location"]), (302, "/view/"), "awake: the screen now, the tab comes forward in it")
+                status, _, _ = self.get("/handoff/pair")
+                self.assertEqual((status, performed), (302, ["pair"]), "a request while it runs joins it")
+                release.set()
+                self.assertIsNotNone(MODULE.ERRANDS._by_slug["pair"].wait(5))
+                release.clear()
+                self.get("/handoff/pair")
+                self.assertTrue(until(lambda: performed == ["pair", "pair"]), "a request after it ended is a new hand-off")
+        finally:
+            release.set()
+
+    def test_a_tab_the_front_lost_is_said_once_its_answer_is_in_while_the_strip_goes_on(self):
+        release = threading.Event()
+
+        def fronted_then_strip(slug, record, fronted=None):
+            fronted({"ok": False, "error": {"code": "tab_lost"}})
+            release.wait(10)                              # the strip, still going on behind the answer
+            return {"slug": slug, "waking": False, "lost": True}
+
+        try:
+            with patch.object(MODULE, "group_record", return_value={"tab_id": 42}), \
+                    patch.object(MODULE, "perform", side_effect=fronted_then_strip), \
+                    patch.object(MODULE, "ANSWER_WAIT_S", 2), contextlib.redirect_stdout(io.StringIO()):
+                started = time.monotonic()
+                status, headers, _ = self.get("/handoff/pair")
+                self.assertLess(time.monotonic() - started, 1.5, "the front's answer, not the budget, ends the wait")
+                self.assertEqual((status, headers["Location"]), (302, "/view/?lost=pair"))
+        finally:
+            release.set()
+
+    def test_asleep_the_page_says_so_at_once(self):
+        release = threading.Event()
+        try:
+            with patch.object(MODULE, "group_record", return_value={"tab_id": 42}), \
+                    patch.object(MODULE, "perform", side_effect=lambda slug, record, **_: release.wait(10) and {"slug": slug}), \
+                    patch.object(MODULE, "ANSWER_WAIT_S", 0.2), \
+                    tempfile.TemporaryDirectory() as directory, patch.object(MODULE, "DATA", Path(directory)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                (Path(directory) / ".sleeping").write_text("1796330000\n")
+                started = time.monotonic()
+                status, headers, body = self.get("/handoff/pair")
+                self.assertLess(time.monotonic() - started, 2)
+                self.assertEqual((status, headers["Refresh"]), (200, str(MODULE.WAKING_REFRESH_S)))
+                self.assertIn("«pair»", body.decode("utf-8"))
+        finally:
+            release.set()
+
+    def test_a_launch_in_flight_without_a_sleep_marker_is_a_waking_page_too(self):
+        """After a restart the marker is gone and Chrome launches on first use: the wake in flight says so."""
+        release = threading.Event()
+
+        class Launching(FakeWaker):
+            def waking(self):
+                return True
+
+        try:
+            with patch.object(MODULE, "group_record", return_value={"tab_id": 42}), \
+                    patch.object(MODULE, "perform", side_effect=lambda slug, record, **_: release.wait(10) and {"slug": slug}), \
+                    patch.object(MODULE, "ANSWER_WAIT_S", 0.2), patch.object(MODULE, "asleep", return_value=False), \
+                    patch.object(MODULE, "WAKER", Launching(None)), contextlib.redirect_stdout(io.StringIO()):
+                status, headers, _ = self.get("/handoff/pair")
+                self.assertEqual((status, headers["Refresh"]), (200, str(MODULE.WAKING_REFRESH_S)))
+        finally:
+            release.set()
+
+    def test_a_hand_off_that_fails_is_said_lost_and_logged_with_its_time(self):
+        out = io.StringIO()
+        with patch.object(MODULE, "group_record", return_value={"tab_id": 42}), \
+                patch.object(MODULE, "perform", side_effect=RuntimeError("broker gone")), contextlib.redirect_stdout(out):
+            status, headers, _ = self.get("/handoff/pair")
+        self.assertEqual((status, headers["Location"]), (302, "/view/?lost=pair"))
+        logged = json.loads(out.getvalue().splitlines()[-1])["handoff"]
+        self.assertEqual((logged["lost"], logged["error"]), (True, "RuntimeError: broker gone"))
+        self.assertIn("took_s", logged)
+
+    def test_whatever_a_hand_off_returns_its_slug_is_free_again(self):
+        """An errand that never ended would hold every later hand-off of its slug until the process restarts."""
+        for odd in (None, ["not", "a", "dict"], {"slug": "pair", "waking": False, "lost": False, "x": object()}):
+            with self.subTest(odd=type(odd).__name__), patch.object(MODULE, "group_record", return_value={"tab_id": 42}), \
+                    patch.object(MODULE, "perform", side_effect=lambda slug, record, **_: odd), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                status, _, _ = self.get("/handoff/pair")
+                self.assertEqual(status, 302)
+                self.assertFalse(MODULE.ERRANDS._by_slug["pair"].running())
 
     def test_without_the_edge_token_the_hand_off_is_refused(self):
         with patch.object(MODULE, "perform", side_effect=AssertionError("must not perform")), \
@@ -642,7 +820,7 @@ class ServerTests(unittest.TestCase):
                 patch.object(MODULE.WAKER, "ensure", side_effect=AssertionError("the opener wakes it, not the route")):
             MODULE.write_record("claude-signin", "needed", app="bina-claude")
             status, headers, body = self.get("/handoff/claude-signin")
-            self.assertEqual((status, headers["Refresh"]), (200, "5"))
+            self.assertEqual((status, headers["Refresh"]), (200, str(MODULE.WAKING_REFRESH_S)))
             self.assertIn("«claude-signin»", body.decode("utf-8"))
             MODULE.write_record("claude-signin", "done")
             status, _, body = self.get("/handoff/claude-signin")
@@ -728,7 +906,8 @@ class WiringTests(unittest.TestCase):
         self.assertIn("front", broker.SUPPORTED_ACTIONS)
 
     def test_the_extension_fronts_in_the_same_window_and_recovers_a_tab_by_its_last_address(self):
-        source = (HERE / "extension" / "worker-1.2.js").read_text(encoding="utf-8")
+        worker = json.loads((HERE / "extension" / "manifest.json").read_text(encoding="utf-8"))["background"]["service_worker"]
+        source = (HERE / "extension" / worker).read_text(encoding="utf-8")
         self.assertIn("? frontSession(command)", source)
         body = source[source.index("async function frontSession"):source.index("async function listSessions")]
         self.assertIn("recoverSession(slug, stored, command)", body)
@@ -831,10 +1010,53 @@ class WiringTests(unittest.TestCase):
         self.assertIn("header_up X-Browser42-Handoff {$MCP_TOKEN}", handle)
         self.assertIn("path=websockify&{query}", caddyfile, "the /view/ redir keeps ?lost=")
 
+    def test_the_phone_keeps_the_viewers_files_and_asks_for_the_page_every_time(self):
+        """DGO-2825: 89 files over the link on every open; only the page they are injected into is revalidated."""
+        caddyfile = (HERE / "caddy" / "Caddyfile").read_text(encoding="utf-8")
+        view = caddyfile[caddyfile.index("handle_path /view/* {"):caddyfile.index("handle /websockify")]
+        code = "\n".join(line.strip() for line in view.splitlines() if not line.strip().startswith("#"))
+        self.assertIn("@page path /vnc.html\n@files not path /vnc.html", code)
+        self.assertIn('reverse_proxy @page {$BROWSER42_UPSTREAM}:6080 {\nheader_down Cache-Control "no-cache"\n}', code)
+        self.assertIn('reverse_proxy @files {$BROWSER42_UPSTREAM}:6080 {\n'
+                      'header_down Cache-Control "max-age=600, stale-while-revalidate=604800"\n}', code)
+        self.assertNotIn("header Cache-Control", code, "on the viewer's answers only, never on the gate's (a sign-in redirect)")
+        self.assertEqual(code.count("reverse_proxy "), 2, "every request under /view/ is one of the two")
+
     def test_the_viewer_says_what_was_lost(self):
         navigation = (HERE / "browser-navigation.js").read_text(encoding="utf-8")
         self.assertIn('get("lost")', navigation)
         self.assertIn("UI.showStatus", navigation)
+
+    @unittest.skipUnless(shutil.which("node"), "the viewer's module runs in node here")
+    def test_the_screen_comes_up_with_novncs_control_bar_shut_once_per_connect(self):
+        """DGO-2825, msg 3121: noVNC kept its bar open over the page for 2 s after every connect."""
+        navigation = (HERE / "browser-navigation.js").read_text(encoding="utf-8")
+        start = navigation.index("{\n    let up = false;")
+        block = navigation[start:navigation.index("\n}\n", start) + 2]
+        script = (
+            "const classes = new Set(); let observer; const calls = [];\n"
+            "globalThis.document = { documentElement: { classList: { contains: c => classes.has(c) } } };\n"
+            "globalThis.MutationObserver = class { constructor(cb) { observer = cb; } observe() {} };\n"
+            "globalThis.clearTimeout = t => calls.push('clear:' + t);\n"
+            "const UI = { closeControlbarTimeout: 7, closeControlbar: () => calls.push('close') };\n"
+            + block + "\n"
+            "const step = (add, gone) => { if (add) classes.add(add); if (gone) classes.delete(gone); observer(); };\n"
+            "step('noVNC_connecting');\n"                       # connecting: the bar is noVNC's
+            "step('noVNC_connected', 'noVNC_connecting');\n"    # up: shut, and noVNC's own 2 s timer cleared
+            "step('noVNC_touch');\n"                            # another class while up: a bar he opened stays
+            "step('noVNC_reconnecting', 'noVNC_connected');\n"
+            "step('noVNC_connected', 'noVNC_reconnecting');\n"  # up again: shut again
+            "console.log(JSON.stringify(calls));\n")
+        run = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(json.loads(run.stdout), ["clear:7", "close", "clear:7", "close"])
+
+    def test_the_image_turns_off_chromiums_unsupported_flag_warning(self):
+        """--no-sandbox (Chrome runs as root here) put «You are using an unsupported command-line flag» over his page."""
+        dockerfile = (HERE / "Dockerfile.browser").read_text(encoding="utf-8")
+        self.assertIn("COPY chromium-policy.json /etc/chromium/policies/managed/browser42.json", dockerfile)
+        policy = json.loads((HERE / "chromium-policy.json").read_text(encoding="utf-8"))
+        self.assertIs(policy.get("CommandLineFlagSecurityWarningsEnabled"), False)
 
     def test_the_console_passthrough_strips_the_mount_for_the_handoff_prefix(self):
         manifest = json.loads((HERE / "app.json").read_text(encoding="utf-8"))
@@ -872,7 +1094,7 @@ class CaptchaHandoffTests(unittest.TestCase):
                 "captcha": {"attempts": gm.CAPTCHA_MAX_ATTEMPTS, "history": []}}
         with patch.object(gm, "read_task", return_value=task), \
                 patch.object(gm, "task_connection", return_value=(None, None, None)), \
-                patch.object(gm.handoff, "notify_human", side_effect=lambda slug, body, link, **kw: notices.append((slug, body, link, kw.get("since"))) or True), \
+                patch.object(gm.handoff, "notify_human", side_effect=lambda slug, body, link, **kw: notices.append((slug, body, link, kw.get("since"), kw.get("body_en"))) or True), \
                 patch.dict("os.environ", {"CONSOLE_BASE_URL": "console.localhost:8080", "AUTH_PROTOCOL": "http"}):
             with self.assertRaises(gm.BrowserTaskError) as caught:
                 gm.task_captcha("whatsapp-pair", "click", "0")
@@ -880,8 +1102,11 @@ class CaptchaHandoffTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "captcha_attempts_exhausted")
         self.assertIn(link, str(caught.exception))
         self.assertNotIn("browser42.localhost:8080/view/", str(caught.exception))
-        self.assertEqual([(slug, found, since) for slug, _, found, since in notices], [("whatsapp-pair", link, 1_790_000_000)])
+        self.assertEqual([(slug, found, since) for slug, _, found, since, _en in notices], [("whatsapp-pair", link, 1_790_000_000)])
         self.assertIn("captcha", notices[0][1])
+        # the English twin (DGO-3313) is passed through to the notice
+        self.assertIn("(captcha) in the task «whatsapp-pair» was not solved", notices[0][4])
+        self.assertFalse(any("֐" <= ch <= "׿" for ch in notices[0][4]), notices[0][4])
 
 
 if __name__ == "__main__":

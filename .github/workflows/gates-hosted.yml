@@ -161,7 +161,10 @@ jobs:
     permissions:
       contents: read
       actions: write   # scripts/ci/step-aside (decide's)
-    timeout-minutes: 90
+    # 90 for its own work + up to 45 that apps/ci-runner/prejob.sh may hold it, as every other job here: the clock starts
+    # when the runner takes the job, the hold included. Run 49963796661 (974b98b1c, 2026-12-17): 10 min held, the fast
+    # lane 13, the slow lane's first 19 gates 11, and G72 cancelled at 90 after 55 min on the loaded Dell (42 the run before)
+    timeout-minutes: 135
     outputs:
       forward_auth: ${{ steps.forward_auth.outputs.changed }}
       native: ${{ steps.native.outputs.changed }}
@@ -303,7 +306,7 @@ jobs:
         continue-on-error: true
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
-          go-version: '1.27.4'   # the carrier's
+          go-version: '1.27.5'   # the carrier's
           cache: false
       - name: What G72 would run by what its tests read (dgo ci py-affected, in shadow — nothing is skipped)
         if: always() && (github.ref == 'refs/heads/dgo-stable' || github.event_name == 'workflow_dispatch')
@@ -347,7 +350,7 @@ jobs:
             apps/obsidian/vault.yaml 2>/dev/null || true)"
           # shellcheck disable=SC2086  # the documents are paths without spaces, one pathspec each
           if [ -n "${green}" ] && git diff --quiet "${green}" HEAD -- packaging/trust packaging/installer packaging/relsign \
-               packaging/dgo platform platform-base/console platform-base/app-management/app.py platform-base/authentik \
+               packaging/dgo platform platform-base/console platform-base/app-management/app.py \
                platform-base/bina-ui bbox bbox.cmd dgo dgo.cmd debian-install.sh .env.ex scripts/lib.sh scripts/ci-env.sh \
                packaging/macos compose.yml 'platform.state*.yaml' instances apps/dgo-extend/identity.py \
                apps/obsidian/vault.yaml apps/computers/herd.yaml apps/archify/diagrams \
@@ -387,7 +390,7 @@ jobs:
     permissions:
       contents: read
       actions: write   # scripts/ci/step-aside (decide's)
-    timeout-minutes: 90
+    timeout-minutes: 135   # the same lane and hold as `gates` (its comment)
     steps:
       # asked again HERE, when the runner takes this job: the fast lane passed minutes or hours before
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -541,7 +544,7 @@ jobs:
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.27.4'   # a supported Go (DGO-2520)
+          go-version: '1.27.5'   # a supported Go (DGO-2520)
           cache: false
 
       - name: vet, gofmt and test — the carrier
@@ -598,12 +601,12 @@ jobs:
     permissions:
       contents: read
       actions: write   # scripts/ci/step-aside --clear, its last step alone
-    timeout-minutes: 95   # its steps' limits (50) + up to 45 that apps/ci-runner/prejob.sh may hold it
+    timeout-minutes: 150   # its steps' limits (105) + up to 45 that apps/ci-runner/prejob.sh may hold it
     steps:
       # in a directory of its own: the runner keeps one workspace for every job, and a sparse checkout there would
       # write a blob-less filter into its git config that every later job's fetch inherits (the second reader), as
       # decide's .decide and re-ask's .re-ask are kept apart for the same reason. forward-auth alone needs only its
-      # folder; the native core's oracles read the whole checkout (reconcile.py, every manifest, the console, bbox)
+      # folder; the native core's oracles read the whole checkout (reconcile.py, every manifest, the console, dgo)
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: needs.gates.outputs.native != 'true'
         timeout-minutes: 10
@@ -622,8 +625,24 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         timeout-minutes: 5
         with:
-          go-version: '1.27.4'   # a supported Go (DGO-2520)
+          go-version: '1.27.5'   # a supported Go (DGO-2520)
           cache: false   # stdlib-only modules, as go-test.yml's
+      # THE CHECKOUT, NOT WHAT THE LAST RUN LEFT THERE (2026-12-07, DGO-1801). The runner keeps one workspace, and
+      # `.go` survives from run to run; sparse-checkout updates the paths it names and leaves anything else alone, so a
+      # file a previous run touched stayed and gofmt failed on a copy of the commit instead of the commit. Measured:
+      # `gofmt -l` is EMPTY on platform-base/forward-auth/account.go as the repository holds it at 03d845e and at
+      # 1b9a660, while the same step reported it unformatted twice. A job that proves formatting proves the files it
+      # checked out.
+      - name: the checkout, not the last run's leftovers
+        if: needs.gates.outputs.forward_auth == 'true'
+        working-directory: .go
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          git checkout -- .
+          git clean -xdfq platform-base/forward-auth scripts/ci
+          echo "clean at $(git rev-parse --short HEAD)"
+
       - name: vet, gofmt and the tests of platform-base/forward-auth
         if: needs.gates.outputs.forward_auth == 'true'
         working-directory: .go/platform-base/forward-auth
@@ -645,7 +664,7 @@ jobs:
       - name: vet, gofmt and the tests of the native core (packaging/trust, installer, relsign, dgo)
         if: needs.gates.outputs.native == 'true'
         working-directory: .go
-        timeout-minutes: 30
+        timeout-minutes: 60   # packaging/dgo's 45 (below), the three small modules, vet and the builds (~10 loaded)
         env:
           DGO_ORACLE_REQUIRED: "1"
         run: |
@@ -655,9 +674,24 @@ jobs:
           for m in packaging/trust packaging/installer packaging/relsign packaging/dgo; do
             echo "::group::${m}"
             log="${RUNNER_TEMP}/native-${m//\//_}.log"
-            (cd "${m}" && go vet ./... && test -z "$(gofmt -l .)" && go test -p 2 -count=1 -timeout 20m -v ./...) 2>&1 \
-              | tee "${log}" | grep -E '^(ok|FAIL|---|panic)|::error'
-            [ "${PIPESTATUS[0]}" = 0 ] || red+=("${m}")
+            # packaging/dgo's internal/compiler runs ~100 Python-oracle subtests one after another (each spawns
+            # reconcile.py): 10–12 min on a quiet Dell, 19–20 on a loaded one — run 50001029906 timed out at 20m with
+            # every other package green (DGO-3360's measure; its lasting fix is those subtests made parallel-safe)
+            t=20m; [ "${m}" = packaging/dgo ] && t=45m
+            # vet's and the compiler's own lines (file.go:line:col:) pass the filter: they are printed only when red
+            (cd "${m}" && go vet ./... && { u="$(gofmt -l .)"; [ -z "${u}" ] || { echo "::error::not gofmt-formatted: ${u}"; false; }; } \
+              && go test -p 2 -count=1 -timeout "${t}" -v ./...) 2>&1 \
+              | tee "${log}" | grep -E '^(ok|FAIL|---|panic|#)|::error|\.go:[0-9]+:[0-9]+: '
+            if [ "${PIPESTATUS[0]}" != 0 ]; then
+              red+=("${m}")
+              # what each failing test said, which the filter above drops: its own lines between its === RUN (or
+              # === CONT / NAME) and its --- FAIL. Batch 222's go job failed one test and never said which check (DGO-2778)
+              said="$(awk '/^=== (RUN|CONT|NAME|PAUSE) / { cur = $3; next }
+                   /^ *--- FAIL: / { if ($3 in said) printf "%s", said[$3]; delete said[$3]; print; next }
+                   /^ *--- (PASS|SKIP): / { delete said[$3]; next }
+                   /^    / && cur != "" { said[cur] = said[cur] $0 "\n" }' "${log}" | head -n 400)"
+              [ -z "${said}" ] || printf "the failing tests' own lines (%s):\n%s\n" "${m}" "${said}"
+            fi
             # an oracle that skipped proved nothing (go-test.yml's rule)
             if grep -E -- '--- SKIP' "${log}" | grep -qiE 'python|pyyaml|flask' || grep -qE '_test\.go:[0-9]+: no python' "${log}"; then
               red+=("${m}: an oracle skipped")
@@ -819,7 +853,9 @@ jobs:
           set -uo pipefail
           git fetch -q origin '+refs/green/dgo-stable:refs/remotes/origin/green/dgo-stable' 2>/dev/null || true
           green="$(git rev-parse -q --verify refs/remotes/origin/green/dgo-stable || true)"
-          if [ -n "${green}" ] && ! git merge-base --is-ancestor "${green}" "${GITHUB_SHA}"; then
+          # «newer» only when the held green DESCENDS from this commit (DGO-3101): «not an ancestor of this commit» was
+          # also true of a held ref in the history rewritten after 12-05, which would have named no images, ever
+          if [ -n "${green}" ] && [ "${green}" != "${GITHUB_SHA}" ] && git merge-base --is-ancestor "${GITHUB_SHA}" "${green}"; then
             echo "::notice::refs/green/dgo-stable already holds a newer green (${green}): the images of ${GITHUB_SHA} are not named over it"
             exit 0
           fi
@@ -843,7 +879,35 @@ jobs:
           if out="$(git push origin "${GITHUB_SHA}:refs/green/dgo-stable" 2>&1)"; then
             echo "refs/green/dgo-stable is ${GITHUB_SHA}"
           elif grep -q 'non-fast-forward' <<<"${out}"; then
-            echo "::notice::refs/green/dgo-stable already holds a newer green commit; ${GITHUB_SHA} is not moved over it"
+            # «newer» ONLY when the held green descends from this commit. After the history rewrite of 2026-12-05 the
+            # held ref sat in the dead history, every push was refused non-fast-forward, and every green run since
+            # «succeeded» moving nothing: no office could take the line for four days (DGO-3101). A held ref that is
+            # not on dgo-stable at all is replaced — with a lease on exactly the value read, and said.
+            held="$(git ls-remote origin refs/green/dgo-stable | cut -f1)"
+            # decided on a FRESH dgo-stable and the held commit itself, or not at all (the second reader): a fetch that
+            # failed, or a merge-base that errs (128), is an error — never read as «not an ancestor»
+            if [ -z "${held}" ] || ! git fetch -q origin "+refs/heads/dgo-stable:refs/remotes/origin/dgo-stable" \
+                 "+refs/green/dgo-stable:refs/held/green" 2>/dev/null; then
+              echo "::error::refs/green/dgo-stable could not be read or fetched to decide over ${GITHUB_SHA}"; exit 1
+            fi
+            anc() { git merge-base --is-ancestor "$1" "$2"; local rc=$?
+                    [ "${rc}" -le 1 ] || { echo "::error::git merge-base --is-ancestor $1 $2 answered ${rc}"; exit 1; }
+                    return "${rc}"; }
+            if anc "${GITHUB_SHA}" "${held}"; then
+              echo "::notice::refs/green/dgo-stable already holds a newer green commit (${held}); ${GITHUB_SHA} is not moved over it"
+              exit 0
+            fi
+            if ! anc "${GITHUB_SHA}" origin/dgo-stable; then   # a run checked out before a rewrite never moves it back
+              echo "::error::${GITHUB_SHA} is not on dgo-stable as fetched now: refs/green/dgo-stable is not moved by it"; exit 1
+            fi
+            if ! anc "${held}" origin/dgo-stable \
+               && out="$(git push --force-with-lease="refs/green/dgo-stable:${held}" origin "${GITHUB_SHA}:refs/green/dgo-stable" 2>&1)"; then
+              echo "::warning::refs/green/dgo-stable held ${held}, which is not on dgo-stable (a rewritten history): moved to ${GITHUB_SHA}"
+              exit 0
+            fi
+            printf '%s\n' "${out}"
+            echo "::error::refs/green/dgo-stable (${held:-unread}) could not be moved to ${GITHUB_SHA}, and it is not a newer green of dgo-stable: an office that reads it would stay behind"
+            exit 1
           else
             printf '%s\n' "${out}"
             if grep -q 'without `workflows` permission' <<<"${out}"; then

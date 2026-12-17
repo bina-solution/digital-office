@@ -61,7 +61,7 @@ def _locs(paths) -> str:
 def _site() -> dict[str, str]:
     """Paths → bodies: a sitemap INDEX over two files (and one that points into the office), 40
     pages and the home page, with the external links the tests care about spread over them."""
-    links = {1: [GONE, FINE, MOVED, NOHEAD, "mailto:person45@example.com", "#top", "javascript:void(0)", "/p2.html"],
+    links = {1: [GONE, FINE, MOVED, NOHEAD, "mailto:person7@example.com", "#top", "javascript:void(0)", "/p2.html"],
              2: [GONE], 3: [GONE, HICCUP], 4: [GUARDED, DOWN], 5: [DEAD, *FLAKY, *RATE],
              6: [*BUSY, *PRIVATE, REBIND]}
     site = {f"/p{n}.html": _html(n, links.get(n, [])) for n in range(1, 41)}
@@ -167,6 +167,21 @@ def _codes(result: dict, prefix: str) -> list[dict]:
 def _fresh() -> Web:
     seo._hosts.clear()
     return Web()
+
+
+def test_a_share_title_copied_onto_other_pages_is_named() -> None:
+    """84 pages of digital-office.co.il carried the home's og:title, and Google showed one as a second home (DGO-3589);
+    a duplicate whose canonical is another page is not counted."""
+    site = _site()
+    og = '<meta property="og:title" content="הבית של האתר">'
+    for path in ("/", "/p1.html", "/p2.html"):
+        site[path] = site[path].replace("</title>", "</title>" + og)
+    site["/"] = site["/"].replace("/p0.html", "/")                                # the home is its own canonical
+    site["/p3.html"] = site["/p3.html"].replace("</title>", "</title>" + og).replace("/p3.html", "/")
+    site["/p4.html"] = site["/p4.html"].replace("</title>", '</title><meta property="og:title" content="עמוד 4">')
+    found = _codes(_run(_fresh(), site=site, max_pages=5), "duplicate_og_title")
+    assert len(found) == 1 and "הבית של האתר" in found[0]["title"], found
+    assert found[0]["detail"].startswith("3 עמודים"), found[0]["detail"]          # /, /p1, /p2 — never /p3, /p4
 
 
 def test_the_whole_sitemap_is_read() -> None:

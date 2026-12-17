@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test_status_lines.sh — the two drift lines `bbox status` owes the person reading it.
+# test_status_lines.sh — the two drift lines `dgo status` owes the person reading it.
 #
 #     bash platform/manager/test_status_lines.sh
 #
@@ -17,12 +17,12 @@ fails=0
 ok() { printf 'PASS  %s\n' "$1"; }
 no() { printf 'FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 LIB="$(cat "${ROOT}/scripts/lib.sh" 2>/dev/null || true)"
-BBOX="$(cat "${ROOT}/dgo" 2>/dev/null || true)"   # the command's file (bbox is its alias since cli-102)
+CMD="$(cat "${ROOT}/dgo" 2>/dev/null || true)"   # the command's file (cli-102)
 grep -q '^stale_containers()' <<<"${LIB}" && ok "lib.sh: stale_containers" || no "lib.sh no longer defines stale_containers"
 grep -q '^stale_images()' <<<"${LIB}" && ok "lib.sh: stale_images" || no "lib.sh no longer defines stale_images (the image-vs-sources question)"
-grep -q 'not what the files say now' <<<"${BBOX}" && ok "bbox: the container drift line" || no "bbox stopped printing the container drift line"
-grep -q 'images older than their sources' <<<"${BBOX}" && ok "bbox: the image drift line" || no "bbox stopped printing the image drift line"
-grep -q 'stale_img="$(stale_images)"' <<<"${BBOX}" && ok "bbox: it is the helper that feeds the line" || no "the image line no longer comes from stale_images"
-grep -q 'a re-create runs the old code' <<<"${BBOX}" && ok "bbox: the line says what to do (rebuild, not re-create)" || no "the image line lost the sentence that says a re-create is not enough"
+grep -q 'not what the files say now' <<<"${CMD}" && ok "dgo: the container drift line" || no "dgo stopped printing the container drift line"
+grep -q 'images older than their sources' <<<"${CMD}" && ok "dgo: the image drift line" || no "dgo stopped printing the image drift line"
+grep -q 'stale_img="$(stale_images)"' <<<"${CMD}" && ok "dgo: it is the helper that feeds the line" || no "the image line no longer comes from stale_images"
+grep -q 'a re-create runs the old code' <<<"${CMD}" && ok "dgo: the line says what to do (rebuild, not re-create)" || no "the image line lost the sentence that says a re-create is not enough"
 [ "${fails}" -eq 0 ] && { echo; echo "0 failing"; exit 0; }
 echo; echo "${fails} failing"; exit 1

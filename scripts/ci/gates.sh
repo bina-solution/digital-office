@@ -28,6 +28,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 cd "${REPO_ROOT}" || exit 1
 
+# INSIDE THE CLAUDE APP'S SANDBOX a run is handed to a throwaway container (DGO-3360): there no process can signal
+# another, so a gate's own deadline ends nothing and a hung gate holds the office's heavy slot for hours. The
+# container is ended by the docker daemon at the deadline. --list, --verify-ci and --self-test stay here: they read.
+case " $* " in
+  *" --list "*|*" --verify-ci "*|*" --self-test "*) ;;
+  *)
+    if [ -z "${DGO_GATES_IN_CONTAINER:-}" ] && [ "$(python3 scripts/refactor/gates_handoff.py --mode 2>/dev/null)" = container ]; then
+      exec python3 scripts/refactor/gates_handoff.py --run -- bash scripts/ci/gates.sh "$@"
+    fi ;;
+esac
+
 # The gates, in the order a failure is most likely to explain the others.
 GATES=(
   ownership-lint            # G5   nothing lives outside apps/
@@ -238,18 +249,43 @@ GATES=(
   tracked-ignored-lint      # G122 nothing tracked-and-ignored but keep-files, KEPT and a shrinking baseline
   # ── The command is `dgo` (msg 2207, DGO-2484): every use of `bbox` as the CLI, counted by shape and folder against
   # a baseline that only falls (cli-101). Static, office-free, ~10 s.
-  bbox-caller-lint          # G127 no new use of the old name as the CLI («./bbox», «bbox.cmd», the socket…) — write dgo
+  dgo-caller-lint          # G127 no new use of the old name as the CLI («./bbox», «bbox.cmd», the socket…) — write dgo
+  # ── A control a thumb must hit is 44 px where the pointer is coarse (msg 2253): every screen carried its own
+  # button family — 28, 29, 30, 32, 37, 39 — and nothing measured a height against a pointer. Static, office-free.
+  coarse-target-lint       # G132 a control under 44px with no `@media (pointer:coarse)` rule beside it
+  # ── A door the relay CALLS a route on answers it (DGO-2905, the owner's msg 3213 «אני לא מקבל תגובה מיידית מקלוד»,
+  # open three weeks): /v1/opening was named in the relay and never implemented by bina-claude — 404, read as «opens
+  # nothing», and the first words were skipped in silence. The compiler checked the DECLARATION, nothing checked the
+  # ANSWER. Static, office-free.
+  agent-door-routes-lint   # G131 a route the relay calls that an agent door never names
+  desktop-doors-lint       # G133 a desktop app's verb with no declared door, or a hot-path verb on pixels with no reason (DGO-3304)
+  health-path-lint         # G134 a service this repo builds asks its health somewhere other than /healthz (a baseline that only falls)
+  # ── Every app that keeps its own users says whose accounts they are (DGO-3333, the owner's msg 4696: Projects asked a
+  # new office to create an account, and the same waited in n8n and wb-cpq). Static, office-free.
+  accounts-contract-lint   # G135 an app with a bridge, a multi-user engine or a user table that does not declare `accounts`
+  # ── What the relay says in the group comes from the DGO's language (DGO-3486, msg 4834): Examplef's English group
+  # read «עדכוני משימות». Static, office-free; a baseline that only falls.
+  relay-language-lint      # G136 a relay file with more fixed Hebrew literals than its baseline
+  # ── A provider the office adds is called by name in the group with no one asking for it (DGO-3551, the owner's msg
+  # 5344): «היי גלם» went to Opus. Static, office-free.
+  provider-spoken-lint     # G137 a provider row of bina-ds that no Hebrew word reaches (too short to be heard, no word declared)
+  # ── An app switched on that is stopped starts when its tile is opened (DGO-3573): ci-verify.yml ran it and this list
+  # did not, so --verify-ci named the drift (DGO-3581). Static here; run-gates.py adds --live on an office.
+  stopped-app-lint         # G138 a compiled router host with no waker for a stopped app
+  # ── A tracked page links only to what a clone carries (DGO-3541): README sent every reader to the idea's source in
+  # context/private, untracked since DGO-2906. Static, office-free; a baseline that only falls.
+  private-link-lint        # G139 a tracked page with more links into context/private than its baseline
 )
 
 #: Gates that also ship a --self-test. Proving a gate CAN fail is part of running it: a gate only
 #: ever observed passing has not been tested (GATES.md, "Adding a gate", step 3).
-SELF_TESTED=(bbox-caller-lint tracked-ignored-lint shared-network-name-lint image-pin-lint capability-use-lint stalled-pagination-lint unread-error-lint undefined-name-lint desktop-windows-lint palette-lint embed-coverage-lint embed-route-lint route-claim-lint screen-words-lint registry-drift-lint raw-exception-lint issue-file-lint manifest-lint layer0-lint engine-bypass-lint state-writer-lint legacy-ref-lint browser42-site-neutrality-lint paginated-list-lint source-id-lint dangling-workflow-ref-lint trigger-schema-drift-lint fixture-live-key-lint switch-fallback-lint dead-activation-lint n8n-loop-order-lint drive-connection-lint app-tag-lint noop-success-lint dropped-signal-lint node-credential-lint swallowed-subcall-lint fixture-delete-scope-lint credential-blank-lint plane-tests-lint compose-pin-lint endpoint-credential-lint open-destructive-webhook-lint identity-header-lint exposure-lint link-write-guard-lint counted-plural-lint pinned-credential-lint heredoc-substitution-lint cpu-budget-lint tracked-secret-lint env-template-secret-lint checkout-owner-lint office-link-lint human-ui-auth-lint no-phone-home-lint reporter-target-lint webhook-auth-lint one-claude-lint tile-screen-lint menu-host-lint wrapped-app-lint schema-migration-drift-lint lifted-copy-lint app-standard-lint empty-env-lint log-rotation-lint public-route-lint ops-faces-lint single-file-bind-lint data-home-lint actions-pin-lint ownership-lint)
+SELF_TESTED=(dgo-caller-lint tracked-ignored-lint shared-network-name-lint image-pin-lint capability-use-lint stalled-pagination-lint unread-error-lint undefined-name-lint desktop-windows-lint palette-lint embed-coverage-lint embed-route-lint route-claim-lint screen-words-lint registry-drift-lint raw-exception-lint issue-file-lint manifest-lint layer0-lint engine-bypass-lint state-writer-lint legacy-ref-lint browser42-site-neutrality-lint paginated-list-lint source-id-lint dangling-workflow-ref-lint trigger-schema-drift-lint fixture-live-key-lint switch-fallback-lint dead-activation-lint n8n-loop-order-lint drive-connection-lint app-tag-lint noop-success-lint dropped-signal-lint node-credential-lint swallowed-subcall-lint fixture-delete-scope-lint credential-blank-lint plane-tests-lint compose-pin-lint endpoint-credential-lint open-destructive-webhook-lint identity-header-lint exposure-lint link-write-guard-lint counted-plural-lint pinned-credential-lint heredoc-substitution-lint cpu-budget-lint tracked-secret-lint env-template-secret-lint checkout-owner-lint office-link-lint human-ui-auth-lint no-phone-home-lint reporter-target-lint webhook-auth-lint one-claude-lint tile-screen-lint menu-host-lint wrapped-app-lint schema-migration-drift-lint lifted-copy-lint app-standard-lint empty-env-lint log-rotation-lint public-route-lint ops-faces-lint single-file-bind-lint data-home-lint actions-pin-lint ownership-lint coarse-target-lint agent-door-routes-lint desktop-doors-lint health-path-lint accounts-contract-lint relay-language-lint provider-spoken-lint stopped-app-lint private-link-lint)
 
 #: Gates CI runs with --strict: the end state, not the scoreboard a migration reads. This runner
 #: called every gate bare, so for as long as they had findings G9 (layering) and G25 (capability
 #: use) FAILED in ci-verify.yml while `scripts/ci/gates.sh` and `dgo baseline` showed them green —
 #: the two lists this file exists to end, one level down. --verify-ci now compares the flags too.
-STRICT=(ownership-lint layering-lint blueprint-dep-lint capability-use-lint)
+STRICT=(ownership-lint layering-lint blueprint-dep-lint capability-use-lint desktop-doors-lint)
 
 #: The gates over ~10 s each on the Dell (2026-11-19, context/private/research/CICD 2026-11/tables.md §8; every gates log says
 #: each gate's seconds since DGO-2123). FAIL FAST: a version's proof runs `--fast` first — every self-test and every
@@ -388,9 +424,32 @@ elif N8N_BP_CACHE="$(mktemp -d "${TMPDIR:-/tmp}/n8n-bp-cache.XXXXXX")"; then
   trap 'rm -rf "${N8N_BP_CACHE}"' EXIT
 fi
 
+# One gate run at a time on this machine: a second waits for the first instead of doubling the load (gates-lock.sh,
+# DGO-3095 — two runs side by side took the HP's Windows to 350 MB free, the band it froze in on 12-07). Before the
+# first write a run makes in its checkout (G65's render, below), so two runs never race on it either.
+. "${SCRIPT_DIR}/gates-lock.sh"
+gates_lock
+
+# ── G65's plan is DERIVED, and this lane renders it before asking about it (DGO-3095) ────────────────
+# `.generated/cpu-budget.yml` is the CPU plan G65 judges (scripts/refactor/cpu-budget-lint.py): it is written by
+# `scripts/perf-profile-apply`, which `dgo run` calls — so it is as old as the last bring-up. On 2026-12-09 a lane on
+# the HP reported G65 red for that reason alone: the enabled set had changed since the last `up`, the plan still said
+# "declare 40.55 vCPU" while the declarations said 39.65, and a stale derived file was being reported as an office
+# whose caps exceed its machine. The remedy the gate itself names is the render, so the lane runs it, from the SAME
+# declarations the gate reads: nothing is hidden (an over-budget office still gets a plan scaled to its budget, and the
+# gate still refuses a plan rendered for another set or another profile), and no proof depends on when someone last
+# ran `dgo run`. A profile with no CPU envelope renders nothing, which the gate then says in its own words.
+if in_lane cpu-budget-lint; then
+  python3 scripts/refactor/cpu-budget-lint.py --render .generated/cpu-budget.yml >/dev/null 2>&1 || true
+fi
+
 # Each line says its seconds (DGO-2123): where a proof's half hour goes is read off the log, not guessed. The self-tests
 # run in the fast lane (all 66 took 29 s), the gates in their lane (SLOW, above).
 fail=0; failed=(); began=${SECONDS}; ran=0; tested=0
+# A self-test's output, kept to be compared with the gate's own run below (DGO-3470): a gate that does not know
+# `--self-test` runs its ordinary check, exits 0 and was counted as a passed self-test — agent-door-routes-lint and
+# coarse-target-lint did, for two days. Two indexed arrays, not an associative one: the Mac's bash is 3.2.
+st_names=(); st_outs=()
 if [ "${lane}" != slow ]; then
   for g in "${SELF_TESTED[@]}"; do
     t=${SECONDS}; tested=$((tested+1))
@@ -398,10 +457,22 @@ if [ "${lane}" != slow ]; then
       echo "  SELF-TEST FAIL  ${g}  ($((SECONDS - t)) s)"; printf '%s\n' "${out}" | tail -6 | sed 's/^/      /'
       fail=$((fail+1)); failed+=("${g}:self-test")
     else
-      printf '  self-test  %s  (%s s)\n' "$(printf '%s' "${out}" | tail -1)" "$((SECONDS - t))"
+      # the gate's name first, as a PASS line says it: a self-test's last line often does not name its gate, and the
+      # release page reads the run's own log to list every one (DGO-3579)
+      printf '  self-test  %s  (%s s)  %s\n' "${g}" "$((SECONDS - t))" "$(printf '%s' "${out}" | tail -1)"
+      st_names+=("${g}"); st_outs+=("${out}")
     fi
   done
 fi
+# The self-test's output word for word the gate's own (without --strict) is not a self-test: the flag was ignored.
+selftest_was_plain_run() {
+  local i
+  [ "${#st_names[@]}" -gt 0 ] || return 1    # the slow lane runs no self-test; an empty array under set -u is fatal on bash < 4.4
+  for i in "${!st_names[@]}"; do
+    [ "${st_names[$i]}" = "$1" ] && [ "${st_outs[$i]}" = "$2" ] && return 0
+  done
+  return 1
+}
 for g in "${GATES[@]}"; do
   in_lane "${g}" || continue
   strict=""; case " ${STRICT[*]} " in *" ${g} "*) strict=--strict ;; esac
@@ -420,6 +491,10 @@ for g in "${GATES[@]}"; do
   else
     printf '  FAIL  %s  (%s s)\n' "${g}" "$((SECONDS - t))"; printf '%s\n' "${out}" | tail -8 | sed 's/^/      /'
     fail=$((fail+1)); failed+=("${g}")
+  fi
+  if [ -z "${strict}" ] && selftest_was_plain_run "${g}" "${out}"; then
+    echo "  SELF-TEST IS THE PLAIN RUN  ${g} — its --self-test printed exactly what the gate prints: the flag is ignored"
+    fail=$((fail+1)); failed+=("${g}:self-test-ignored")
   fi
 done
 

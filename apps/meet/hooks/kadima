@@ -33,7 +33,10 @@ if [ -n "$rows" ]; then
 else
   limit=""
   command -v timeout >/dev/null 2>&1 && limit="timeout 60"
-  list="$( { $limit dcx exec -T meet-start python /app/cli.py meetings 50; $limit dcx exec -T meet-start python /app/cli.py recordings 50; } 2>/dev/null )"
+  # scripts/dc, not dcx: `timeout` runs a program, never a shell function — `timeout 60 dcx …` failed (127) on every
+  # office that has `timeout`, and the word was answered «meet does not answer» (vps1, dgo101, 2026-12-03)
+  list="$( { $limit "${REPO_ROOT}/scripts/dc" exec -T meet-start python /app/cli.py meetings 50 </dev/null
+             $limit "${REPO_ROOT}/scripts/dc" exec -T meet-start python /app/cli.py recordings 50 </dev/null; } 2>/dev/null )"
   if [ -z "$list" ]; then
     echo "meet does not answer on this office — run this on the office that records, or pipe its «meet meetings» and «meet recordings» lines in with --rows -" >&2
     exit 2

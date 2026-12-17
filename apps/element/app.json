@@ -12,7 +12,12 @@
   },
   "wraps": {
     "client": "Element Desktop for Linux, from packages.element.io (Dockerfile.desktop)",
-    "headless": "the Matrix client-server API (adapter/server.py), on a device of its own"
+    "headless": "the Matrix client-server API (adapter/server.py), on a device of its own",
+    "doors": {
+      "login": {"via": ["headless"]}, "logout": {"via": ["headless"]}, "mark-read": {"via": ["headless"]},
+      "read": {"via": ["headless"]}, "rooms": {"via": ["headless"]}, "send": {"via": ["headless"]},
+      "status": {"via": ["headless"]}
+    }
   },
   "capabilities": [
     {

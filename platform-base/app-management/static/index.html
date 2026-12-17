@@ -3,7 +3,190 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ניהול אפליקציות</title>
+<!-- the office's language (context/dgo/platform-language.md): `L(he, en)` and the data-lang-* pairs, before any
+     script that calls them; gate G27 keeps this copy of platform-base/bina-ui/bina-lang.js byte-identical -->
+<script>/* @bina-lang:start */
+/* bina-lang.js — the office's language, in the browser.
+ *
+ * WHY THIS EXISTS
+ * The office is bilingual by construction: every manifest carries `title`/`summary` as `{he, en}`,
+ * and every screen was written in Hebrew only. Nothing ever asked WHICH language to show, so a
+ * second language was impossible in practice — the shell, the rail and each app UI each hardcoded
+ * Hebrew, and there was no single place that could answer "what language is this office in".
+ *
+ * The office's answer is one variable (`language:` in platform.state.yaml, compiled to
+ * .generated/registry/locale.json) and one switcher (the console's top bar). This file is how a
+ * PAGE learns that variable and swaps its own strings. It is deliberately tiny and dependency-free,
+ * because it is bundled into every surface — the console's own shell and every app it frames.
+ *
+ * HOW A PAGE GETS ITS LANGUAGE (first hit wins)
+ *   1. `?lang=xx`           — explicit, and what a link or a screenshot link can pin.
+ *   2. `<meta name="bina-lang" content="xx">` — what the CONSOLE injects into every app it proxies
+ *      under /a/<alias>/. It is the reason a framed app needs no fetch, no cookie and no CORS: the
+ *      shell already knows the office's language, and it says so in the document it hands over.
+ *   3. `localStorage["bina.lang"]` — a per-browser memory, so an app opened on its OWN host
+ *      (`computers.localhost`) still remembers the last switch instead of snapping back.
+ *   4. the document's own `<html lang>` — the value the app was compiled with.
+ *   5. `he` — the office's original language and the only one every screen was written in first.
+ *
+ * HOW A STRING GETS TRANSLATED
+ *   · Markup: put both languages on the element and the runtime keeps it right, forever —
+ *         <h1 data-lang-he="מחשבים" data-lang-en="Computers">מחשבים</h1>
+ *     Any attribute can be translated instead of the text, with data-lang-attr="title|placeholder|
+ *     aria-label|…". The Hebrew stays visible in the file as the source text, so a translator reads
+ *     the page it is translating rather than a key.
+ *   · Script: `L("מחשבים", "Computers")` for one-off strings, `BinaLang.pick(he, en)` verbatim.
+ *   Both are the same function; `L` is the shorthand because it appears hundreds of times.
+ *
+ * An element added by ANY renderer is translated without that renderer knowing about languages: a
+ * MutationObserver picks up new nodes and applies the attributes to them. That is deliberate — the
+ * alternative is calling apply() after every innerHTML assignment in every app, and the one place
+ * somebody forgets is a screen that stays Hebrew in an English office.
+ */
+(function (global) {
+  "use strict";
+
+  /* The languages this office has. Extending the office means a row here and a row in
+     reconcile.LANGUAGES — the two lists are the artifact and its compiler, not two opinions. */
+  var DIRS = { he: "rtl", en: "ltr" };
+  var ORDER = ["he", "en"];
+  var DEFAULT_LANG = "he";
+  var STORE_KEY = "bina.lang";
+
+  function known(code) {
+    return typeof code === "string" && code && DIRS.hasOwnProperty(code.toLowerCase())
+      ? code.toLowerCase() : "";
+  }
+
+  function fromQuery() {
+    try {
+      return known(new URLSearchParams(global.location.search).get("lang"));
+    } catch (e) { return ""; }
+  }
+
+  function fromMeta() {
+    var m = document.querySelector('meta[name="bina-lang"]');
+    return m ? known(m.getAttribute("content")) : "";
+  }
+
+  function fromStore() {
+    try { return known(global.localStorage.getItem(STORE_KEY)); } catch (e) { return ""; }
+  }
+
+  function fromDocument() {
+    return known(document.documentElement.getAttribute("lang"));
+  }
+
+  var lang = fromQuery() || fromMeta() || fromStore() || fromDocument() || DEFAULT_LANG;
+  var listeners = [];
+
+  function pick(he, en) {
+    /* The whole translation API in one expression. `en` may be omitted, and then Hebrew serves both
+       — a name that is the same in both languages should not have to be written twice. */
+    return lang === "en" ? (en == null || en === "" ? he : en) : he;
+  }
+
+  function value(el, code) {
+    var v = el.getAttribute("data-lang-" + code);
+    return v == null ? "" : v;
+  }
+
+  function applyOne(el) {
+    var he = value(el, "he"), en = value(el, "en");
+    if (!he && !en) return;
+    var out = pick(he || en, en || he);
+    var attr = el.getAttribute("data-lang-attr");
+    if (attr) {
+      /* one or more attributes, space-separated: a control whose `title` and `aria-label` say the same
+         words carries one pair for both (DGO-3313) */
+      var names = attr.split(/\s+/);
+      for (var n = 0; n < names.length; n++) {
+        if (names[n] && el.getAttribute(names[n]) !== out) el.setAttribute(names[n], out);
+      }
+    } else if (el.textContent !== out) {
+      el.textContent = out;
+    }
+  }
+
+  function apply(root) {
+    root = root || document;
+    // A DOCUMENT IS NOT AN ELEMENT, and this guard used to skip it: `document.nodeType` is 9, so
+    // `apply(document)` — the call this file makes on load — did nothing at all. Static markup
+    // carrying `data-lang-he/en` was therefore never translated, and only elements a renderer added
+    // LATER were (the MutationObserver passes elements). The symptom is the one this whole feature
+    // exists to remove: a page whose JS-built strings are English and whose own buttons are Hebrew —
+    // measured on the live server for `sites` and `domains` (2026-10-11), and it is why the first
+    // browser screenshot showed "New site"/"Adopt an existing site" in Hebrew under an English header.
+    if (root.nodeType === 9) root = root.documentElement || document.body;
+    if (!root || root.nodeType !== 1) return;
+    if (root.hasAttribute("data-lang-he") || root.hasAttribute("data-lang-en")) applyOne(root);
+    if (root.querySelectorAll) {
+      var list = root.querySelectorAll("[data-lang-he],[data-lang-en]");
+      for (var i = 0; i < list.length; i++) applyOne(list[i]);
+    }
+  }
+
+  function direction() {
+    document.documentElement.setAttribute("lang", lang);
+    document.documentElement.setAttribute("dir", DIRS[lang]);
+  }
+
+  function set(code, opts) {
+    var next = known(code);
+    if (!next) return false;
+    if ((opts && opts.store) !== false) {
+      try { global.localStorage.setItem(STORE_KEY, next); } catch (e) { /* private mode: fine */ }
+    }
+    if (next === lang) { direction(); apply(document); return false; }
+    lang = next;
+    direction();
+    apply(document);
+    for (var i = 0; i < listeners.length; i++) {
+      try { listeners[i](lang, DIRS[lang]); } catch (e) { /* a listener may not break the switch */ }
+    }
+    return true;
+  }
+
+  direction();
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { apply(document); });
+  } else {
+    apply(document);
+  }
+
+  /* New nodes, translated as they arrive. `apply` is idempotent and cheap (it only walks elements
+     that carry the attributes), and the observer is attached once for the whole document. */
+  if (global.MutationObserver) {
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var added = muts[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          if (added[j].nodeType === 1) apply(added[j]);
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  global.BinaLang = {
+    /* read */
+    get lang() { return lang; },
+    get dir() { return DIRS[lang]; },
+    ORDER: ORDER,
+    DIRS: DIRS,
+    pick: pick,
+    /* write (view only — the OFFICE's language is written by the console, through `dgo lang`) */
+    set: set,
+    apply: apply,
+    /* called after a switch, for a renderer that builds its own markup without the attributes */
+    onChange: function (fn) { listeners.push(fn); }
+  };
+  /* The shorthand. Every UI string in the office compares two languages and takes one; spelling
+     `BinaLang.pick` at each of ~600 sites would be noise around the thing being translated. */
+  global.L = pick;
+})(window);
+/* @bina-lang:end */</script>
+<title data-lang-he="ניהול יישומים" data-lang-en="App Management">ניהול יישומים</title>
 <style>
   /* Tokens mirror the console shell (platform-base/console/static/style.css) so an embedded app
      looks like part of the product instead of a separate tool: same light ground, same green
@@ -57,6 +240,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -347,7 +532,11 @@
   .gi svg{width:1em;height:1em;display:block}
   .x:hover{color:var(--ink)}
   /* …and 44 where the pointer is coarse: said here, not in the stamped bina-nav block below, which --fix rewrites */
-  @media (pointer:coarse){.x{min-width:44px;min-height:44px}}
+  /* a finger is not a cursor: every control a thumb presses is at least 44x44 there (the office's own
+     standard, and the measurement that found these at 26x26 and 30x42 on a phone, msg 2253) */
+  @media (pointer:coarse){.x{min-width:44px;min-height:44px}
+    .bnv-act{width:44px;height:44px;border-radius:11px} .bnv-act svg{width:19px;height:19px}
+    .bnv-rail-tog{min-width:44px;min-height:44px}}
 
   /* ── in-flight progress (Play: the action reports itself, in place) ──────── */
   .card.working{border-color:var(--sky-line);box-shadow:0 0 0 3px var(--sky-soft),var(--shadow)}
@@ -607,6 +796,14 @@
 .bnv-act{
   flex:none;width:26px;height:26px;padding:0;border:0;border-radius:7px;
   background:transparent;color:var(--bnv-ink-2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
+}
+/* a thumb is not a cursor (msg 2253: «תסרוק לפדיחות כאלה»): every control in the menu is 44x44 where the pointer is
+   coarse, so the copy of this block in an app's markup inherits the rule with it. */
+@media (pointer:coarse){
+  .bnv-act{width:44px;height:44px;border-radius:11px}
+  .bnv-act svg{width:19px;height:19px}
+  .bnv-collapse{width:44px;height:44px;border-radius:11px}
+  .bnv-collapse svg{width:19px;height:19px}
 }
 .bnv-act:hover{background:var(--bnv-hover);color:var(--bnv-ink)}
 .bnv-act:focus-visible{outline:2px solid var(--bnv-ink);outline-offset:-2px}
@@ -1023,16 +1220,16 @@
 <div class="bnv-host">
 <div class="appgrid">
   <!-- empty ON PURPOSE: the menu is declared in app.js and built by the shared component -->
-  <aside class="side bnv" id="sideNav" aria-label="ניווט"></aside>
+  <aside class="side bnv" id="sideNav" aria-label="ניווט" data-lang-attr="aria-label" data-lang-he="ניווט" data-lang-en="Navigation"></aside>
   <div class="wrap">
   <div class="head">
     <div>
-      <h1>ניהול אפליקציות</h1>
-      <div class="sub" id="sub">מרכז הבקרה של הפלטפורמה</div>
+      <h1 data-lang-he="ניהול יישומים" data-lang-en="App Management">ניהול יישומים</h1>
+      <div class="sub" id="sub" data-lang-he="מרכז הבקרה של הפלטפורמה" data-lang-en="The platform's control center">מרכז הבקרה של הפלטפורמה</div>
     </div>
     <div class="headacts">
-      <button class="bnv-burger" id="navToggle" type="button" data-nav-toggle="תפריט" aria-label="תפריט"></button>
-      <button class="bnv-burger" id="findBtn" type="button" data-nav-find="חיפוש" aria-label="חיפוש"></button>
+      <button class="bnv-burger" id="navToggle" type="button" data-nav-toggle="תפריט" aria-label="תפריט" data-lang-attr="aria-label" data-lang-he="תפריט" data-lang-en="Menu"></button>
+      <button class="bnv-burger" id="findBtn" type="button" data-nav-find="חיפוש" aria-label="חיפוש" data-lang-attr="aria-label" data-lang-he="חיפוש" data-lang-en="Search"></button>
     </div>
   </div>
 
@@ -1049,16 +1246,17 @@
           stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/>
           <path d="M5 20h14"/></svg></div>
         <div>
-          <div class="nm">התקנה מכתובת או מקובץ</div>
-          <div class="idl" id="instsub">קטלוג חתום · כתובת לחבילת אפליקציה · קובץ מהמחשב</div>
+          <div class="nm" data-lang-he="התקנה מכתובת או מקובץ" data-lang-en="Install from an address or a file">התקנה מכתובת או מקובץ</div>
+          <div class="idl" id="instsub" data-lang-he="קטלוג חתום · כתובת לחבילת יישום · קובץ מהמחשב" data-lang-en="Signed catalog · an app package's address · a file from the computer">קטלוג חתום · כתובת לחבילת יישום · קובץ מהמחשב</div>
         </div>
       </div>
       <div class="instrow">
         <input id="instref" type="text" autocomplete="off" spellcheck="false"
-               placeholder="https://…/app.zip  ·  או מזהה אפליקציה מהקטלוג החתום">
-        <button class="btn" id="instpick">בחירת קובץ…</button>
+               placeholder="https://…/app.zip  ·  או מזהה יישום מהקטלוג החתום" data-lang-attr="placeholder"
+               data-lang-he="https://…/app.zip  ·  או מזהה יישום מהקטלוג החתום" data-lang-en="https://…/app.zip  ·  or an app ID from the signed catalog">
+        <button class="btn" id="instpick" data-lang-he="בחירת קובץ…" data-lang-en="Choose a file…">בחירת קובץ…</button>
         <input id="instfile" type="file" accept=".zip,.tgz,.gz,.tar" hidden>
-        <button class="btn primary" id="instgo">בדיקה</button>
+        <button class="btn primary" id="instgo" data-lang-he="בדיקה" data-lang-en="Check">בדיקה</button>
       </div>
       <div class="instnote" id="instnote"></div>
     </div>
@@ -1090,6 +1288,10 @@
 /* @bina-nav-js:start */
 var BinaNav = (function () {
   "use strict";
+
+  // The office's language (context/dgo/platform-language.md): the page's `L` when it carries bina-lang.js,
+  // the Hebrew when it does not — so a page that has not loaded the runtime yet reads exactly as before.
+  function L(he, en) { try { return typeof window.L === "function" ? window.L(he, en) : he; } catch (e) { return he; } }
 
   // Feather glyphs, one path each — the same vocabulary the hand-written menus use, so a
   // section row and a route row are the same object to a reader. Anything unknown falls
@@ -1153,8 +1355,9 @@ var BinaNav = (function () {
     dot: "M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
   };
 
-  var LABELS = { more: "הצג עוד", less: "הצג פחות", open: "פתיחת התפריט", close: "סגירת התפריט",
-                 rail: "התפריט: מלא, או פס של סמלים" };
+  var LABELS = { more: L("הצג עוד", "Show more"), less: L("הצג פחות", "Show less"),
+                 open: L("פתיחת התפריט", "Open the menu"), close: L("סגירת התפריט", "Close the menu"),
+                 rail: L("התפריט: מלא, או פס של סמלים", "The menu: full, or a strip of icons") };
 
   // Every mounted menu, by `id` — so a toggle anywhere in the document can name the one it opens.
   var NAVS = {};
@@ -1302,13 +1505,13 @@ var BinaNav = (function () {
       if (spec.search) {
         var toggle = el("button", "bnv-act", svg("search"));
         toggle.type = "button";
-        toggle.title = (spec.search.placeholder || "חיפוש");
+        toggle.title = (spec.search.placeholder || L("חיפוש", "Search"));
         toggle.setAttribute("aria-label", toggle.title);
         toggle.setAttribute("aria-expanded", spec.search.always ? "true" : "false");
         head.appendChild(toggle);
         g.appendChild(head);
 
-        var sb = searchBox(spec.search.placeholder || "חיפוש", spec.search.value, ctx.openMenu);
+        var sb = searchBox(spec.search.placeholder || L("חיפוש", "Search"), spec.search.value, ctx.openMenu);
         var box = sb.box, input = sb.input;
         if (!spec.search.always) box.hidden = true;
         g.appendChild(box);
@@ -1372,7 +1575,7 @@ var BinaNav = (function () {
     });
     if (q && !shown && !state.empty) {
       state.empty = el("div", "bnv-empty");
-      state.empty.textContent = "לא נמצאו פריטים";
+      state.empty.textContent = L("לא נמצאו פריטים", "No items found");
       state.el.appendChild(state.empty);
     } else if (state.empty) {
       state.empty.hidden = !!shown || !q;
@@ -1541,7 +1744,7 @@ var BinaNav = (function () {
 
     // a nav-level search: one box that filters every group, in the menu and not on the page
     if (cfg.search) {
-      var nsb = searchBox(cfg.search.placeholder || "חיפוש", cfg.search.value, ctx.openMenu);
+      var nsb = searchBox(cfg.search.placeholder || L("חיפוש", "Search"), cfg.search.value, ctx.openMenu);
       var nbox = nsb.box, ninput = nsb.input;
       navSearch = ninput;
       scroll.appendChild(nbox);
@@ -1609,7 +1812,7 @@ var BinaNav = (function () {
       if (scrim) return scrim;
       scrim = el("button", "bnv-scrim");
       scrim.type = "button";
-      scrim.setAttribute("aria-label", ctx.labels.less === "הצג פחות" ? "סגירת התפריט" : "close");
+      scrim.setAttribute("aria-label", ctx.labels.less === LABELS.less ? LABELS.close : "close");
       scrim.addEventListener("click", function () { api.close(); });
       document.body.appendChild(scrim);
       return scrim;
@@ -1622,8 +1825,8 @@ var BinaNav = (function () {
        wiring are here — two screens had each written both for themselves, and three had no button
        at all, so on a phone their menu could not be opened. */
     function bindToggles() {
-      [["data-nav-toggle", "menu", "תפריט", function () { api.toggle(); }],
-       ["data-nav-find", "search", "חיפוש", function () { api.open(); if (navSearch) navSearch.focus({ preventScroll: true }); }]
+      [["data-nav-toggle", "menu", L("תפריט", "Menu"), function () { api.toggle(); }],
+       ["data-nav-find", "search", L("חיפוש", "Search"), function () { api.open(); if (navSearch) navSearch.focus({ preventScroll: true }); }]
       ].forEach(function (kind) {
         var nodes = document.querySelectorAll("[" + kind[0] + "]");
         for (var i = 0; i < nodes.length; i++) {

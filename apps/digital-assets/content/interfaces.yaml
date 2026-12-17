@@ -94,7 +94,7 @@ interfaces:
     owner: Meta
     url: https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing
     kind: site            # the API's documentation page, not the API itself
-    why: אפליקציית WhatsApp של הלשכה והמאמרים עליה; הכתובת הישנה (/docs/whatsapp/pricing/) מפנה לכאן
+    why: יישום WhatsApp של הלשכה והמאמרים עליו; הכתובת הישנה (/docs/whatsapp/pricing/) מפנה לכאן
     watch: הכתובת, הכותרות (קטגוריות ההודעה ושיטת החיוב)
 
   - id: morning-api

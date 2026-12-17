@@ -17,6 +17,10 @@ services:
     networks:
     - traefik-network
     restart: unless-stopped
+    # THE CPU FLOOR (gate G65, DGO-2818): scaled to 0.31 of a core on the HP, the kernel held it back in 41.2% of its
+    # periods (cpu.stat over 205 s, 2026-12-03). Said per office (MACHINE_CPU_FLOOR in .env — the HP says 0.5;
+    # 0 = the scaled cap stands); an `x-` field, so nothing is re-created.
+    x-cpu-floor: ${MACHINE_CPU_FLOOR:-0}
     deploy:
       resources:
         limits:
@@ -39,6 +43,9 @@ services:
     # /root/digital-office, which no office has now — the storage view's «Deployment» row measured nothing
     - DEPLOYMENT_PATH=/host/root${BBOX_REPO_HOST:-/root/digital-office}
     - MACHINE_CLEANUP_ALLOWED_ACTIONS=${MACHINE_CLEANUP_ALLOWED_ACTIONS:-}
+    # …and which containers a preset may CAP (DGO-3024, msg 3498): the same declared-allowlist shape, so «קדימה»
+    # can lower an office's intensity for exactly the names the office listed here, and nothing else.
+    - MACHINE_LIMIT_CONTAINERS=${MACHINE_LIMIT_CONTAINERS:-}
     - MACHINE_DU_TIMEOUT_S=${MACHINE_DU_TIMEOUT_S:-20}
     - MACHINE_STAT_WORKERS=${MACHINE_STAT_WORKERS:-8}
     volumes:
@@ -50,6 +57,9 @@ services:
     - ../../data/power:/data/power
     # The office's heavy-work slot (scripts/lib.sh heavy_admit), read-only: who holds it, shown beside the desk (DGO-1797)
     - ../../data/.locks:/data/locks:ro
+    # The office's language (DGO-3313): the compiled registries, read-only — how the notices this app writes
+    # speak the office's language (locale.json, the same file the console and every app read)
+    - ../../.generated/registry:/registry:ro
     healthcheck:
       test:
       - CMD-SHELL

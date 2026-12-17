@@ -124,11 +124,11 @@ def main() -> int:
     ap.add_argument("--office", required=True)
     ap.add_argument("--app", required=True)
     ap.add_argument("--run-here", action="store_true",
-                    help="הפעל את האפליקציה כאן בסוף (ברירת מחדל: לא — מצב ההפעלה של הבעלים לא משתנה)")
+                    help="הפעל את היישום כאן בסוף (ברירת מחדל: לא — מצב ההפעלה של הבעלים לא משתנה)")
     ap.add_argument("--yes", action="store_true")
     args = ap.parse_args()
     if not args.yes:
-        raise SystemExit("✗ פעולה שמשנה הצהרה ומפעילה אפליקציה — הרץ עם --yes")
+        raise SystemExit("✗ פעולה שמשנה הצהרה ומפעילה יישום — הרץ עם --yes")
 
     ctx = api(DGO, "/api/context", timeout=180)
     home_repo = (ctx.get("home") or {}).get("path") or ""
@@ -136,10 +136,10 @@ def main() -> int:
     office = offices.get(args.office)
     check("הלשכה מוצהרת", bool(office), str(sorted(offices)))
     far, far_path = office["machine"], office["path"]
-    check("האפליקציה מוצהרת כמופעלת שם", (office.get("apps") or {}).get(args.app) == "enabled",
+    check("היישום מוצהר כמופעל שם", (office.get("apps") or {}).get(args.app) == "enabled",
           str((office.get("apps") or {}).get(args.app)))
     far_services = services_running(far, far_path, args.app)
-    check("האפליקציה רצה שם", bool(far_services), f"{far_services}")
+    check("היישום רץ שם", bool(far_services), f"{far_services}")
 
     declared = [v for v in declared_volumes(args.app, home_repo) if v]
     far_vols = sh(far, "docker volume ls --format '{{.Name}}'").split()
@@ -200,9 +200,9 @@ def main() -> int:
                " ".join(shlex.quote(s) for s in services), timeout=1800)
         time.sleep(10)
         here = services_running(LOCAL, home_repo, args.app)
-        check("האפליקציה רצה כאן שוב", bool(here), f"{here}")
+        check("היישום רץ כאן שוב", bool(here), f"{here}")
     else:
-        print("── מצב ההפעלה כאן לא משתנה (האפליקציה כבויה בהוראת הבעלים)")
+        print("── מצב ההפעלה כאן לא משתנה (היישום כבוי בהוראת הבעלים)")
 
     print("── מכבה בהצהרה של הלשכה המרוחקת ומריץ אצלה state")
     # The true inverse of "the move enabled it there": the row goes away, rather than becoming an
@@ -214,7 +214,7 @@ def main() -> int:
     api(DGO, f"/api/office/{args.office}", body, method="PUT")
     api(DGO, f"/api/office/{args.office}/converge", {"steps": ["state", "run"]}, timeout=1800)
     still = services_running(far, far_path, args.app)
-    check("האפליקציה אינה רצה יותר שם", not still, f"{still}")
+    check("היישום אינו רץ יותר שם", not still, f"{still}")
 
     print(f"\n✓ {args.app}: הנתונים חזרו ל-{LOCAL} זהים למה שהיה ב-{args.office}, "
           f"וההצהרה של {args.office} אינה מפעילה אותו יותר")

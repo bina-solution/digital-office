@@ -102,7 +102,72 @@ def _flow(transcript, analysis=ANALYSIS, name="2727a"):
     return data, flow
 
 
+def _flow_with(argv_extra, analysis=ANALYSIS, whisper=None):
+    """build_flow with extra options (MEET-53: --main, --video, screens, frames)."""
+    tmp = tempfile.mkdtemp(prefix="meet53-flow-")
+    rec = os.path.join(tmp, "session-1", "abc123_2026-11-09-13-48-41.mp4")
+    os.makedirs(os.path.dirname(rec))
+    with open(rec, "wb") as f:
+        f.write(b"not a real recording\n")
+    paths = {}
+    for name, doc in (("he", TWO_VOICES), ("whisper", whisper)):
+        if doc is not None:
+            paths[name] = os.path.join(tmp, f"{name}.json")
+            with open(paths[name], "w", encoding="utf-8") as f:
+                json.dump(doc, f, ensure_ascii=False)
+    an = os.path.join(tmp, "analysis.json")
+    with open(an, "w", encoding="utf-8") as f:
+        json.dump(analysis, f, ensure_ascii=False)
+    argv = [rec, an] + [x for k, p in paths.items() for x in (f"--{k}", p)] + argv_extra
+    try:
+        code = build_flow.main(argv)
+    except SystemExit as e:          # die() refuses with exit 2
+        return None, e.code
+    with open(os.path.join(os.path.dirname(rec), "flow", "data.js"), encoding="utf-8") as f:
+        raw = f.read()
+    return json.loads(raw[len("window.MEETING = "):].rstrip().rstrip(";")), code
+
+
+ENGLISH = {"model": {"name": "deepdml/faster-whisper-large-v3-turbo-ct2"},
+           "segments": [{"start": 0.5, "end": 3.0, "text": "It priced the cap as $234", "speaker": "דובר 1"},
+                        {"start": 3.2, "end": 6.0, "text": "It has to be $250 at least", "speaker": "דובר 2"}]}
+
+
 # ── the tests ─────────────────────────────────────────────────────────────────────────
+
+def test_main_whisper_makes_the_english_transcript_the_lines() -> None:
+    data, _ = _flow_with(["--main", "whisper"], whisper=ENGLISH)
+    assert [t["text"] for t in data["turns"]] == ["It priced the cap as $234", "It has to be $250 at least"]
+    assert "Whisper" in data["meeting"]["transcript_label"]
+
+
+def test_without_main_hebrew_stays_the_lines() -> None:
+    data, _ = _flow_with([], whisper=ENGLISH)
+    assert data["turns"][0]["text"] == TWO_VOICES["segments"][0]["text"]
+    assert "ivrit.ai" in data["meeting"]["transcript_label"]
+
+
+def test_a_rebuilt_video_plays_and_the_recording_stays_linked() -> None:
+    an = dict(ANALYSIS, screens=[{"s": 0, "e": 4, "label": "Pitched Roof · 60 × 23¾", "detail": "cap_intake_log #13"}],
+              frames=[{"t": 0, "f": "000.png"}])
+    data, _ = _flow_with(["--video", "media/screen-rebuilt.mp4"], analysis=an)
+    assert data["video"]["src"] == "media/screen-rebuilt.mp4"
+    assert data["screens"][0]["label"] == "Pitched Roof · 60 × 23¾" and data["frames"] == [{"t": 0.0, "f": "000.png"}]
+    assert any(d["href"].startswith("../../recordings/session-1/") for d in data["meeting"]["docs"])
+
+
+def test_parallel_sources_reach_the_page_one_point_or_span_each() -> None:
+    an = dict(ANALYSIS, parallel=[{"s": 1, "e": 3, "who": "טלפון", "label": "Job FG-1040"},
+                                  {"s": 2, "who": "Telegram", "label": "photo"}])
+    data, _ = _flow_with([], analysis=an)
+    assert data["parallel"] == [{"s": 1.0, "e": 3.0, "who": "טלפון", "label": "Job FG-1040", "detail": ""},
+                                {"s": 2.0, "e": 2.0, "who": "Telegram", "label": "photo", "detail": ""}]
+
+
+def test_a_video_outside_the_flow_folder_is_refused() -> None:
+    _, code = _flow_with(["--video", "../../etc/passwd.mp4"])
+    assert code == 2
+
 
 def test_two_voices_reach_the_page_as_two_people() -> None:
     data, flow = _flow(TWO_VOICES)

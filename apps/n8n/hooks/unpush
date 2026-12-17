@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: unpush — remove one app's workflows from the live n8n instance: --app <id>
 # unpush — remove ONE app's workflows from the live n8n instance.
 #
 #   bash apps/n8n/hooks/unpush --app <id>

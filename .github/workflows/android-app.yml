@@ -160,6 +160,13 @@ jobs:
         with:
           node-version: '22'
 
+      # …and a Python with PyYAML for the export: the runner's image bakes in a bare python3, with no yaml and no
+      # pip (ci-runner-agent-portable, measured 2026-12-09), so pip-ensure.sh could only fail — «FAILED to install
+      # pyyaml», run 47813495547, the APK red on dgo-stable since 12-07 11:47. public-copy.yml's fix (DGO-2126).
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
       # THE PUBLIC COPY IS WHAT IS BUILT (DGO-1328): the export of this commit, its checks passed (fail closed),
       # in place of the checkout — a repository of its own, one commit, as office-root.sh archives HEAD. Its
       # tree's hash and a tarball of it go with the APK: what a phone runs is that tree, byte for byte, and its
@@ -228,7 +235,7 @@ jobs:
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.27.4'   # a supported Go (DGO-2520)
+          go-version: '1.27.5'   # a supported Go (DGO-2520)
           cache: false
 
       # dgo with the console's files built in (-tags consoleembed, as build-binaries.sh builds a release: the
@@ -265,7 +272,7 @@ jobs:
           (cd packaging/dgo && CGO_ENABLED=0 go build -trimpath -o "${host}/dgo" .)
           DGO="${host}/dgo" bash packaging/android/native/office-root.sh "${root}"
           cd "${host}"
-          DGO_OFFICE_ROOT="${root}" BBOX_CONTROL_PLANE= ./dgo be-child control --listen 127.0.0.1:0 \
+          DGO_OFFICE_ROOT="${root}" DGO_CONTROL_PLANE= ./dgo be-child control --listen 127.0.0.1:0 \
             --container http://127.0.0.1:9 2> control.log &
           control=$!
           # the port it picked, from its first line ("answering on http://127.0.0.1:<port> — …")

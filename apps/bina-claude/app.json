@@ -12,13 +12,31 @@
   "recreate": "when-idle",
   "version": "0.1.0",
   "summary": {
-    "he": "אפליקציית Claude Desktop הרשמית בתוך הלשכה, בכניסה אחת לכל מופע — מסך בקונסול, ו-CLI, API וזרימה על אותה כניסה. מופע נוסף = חשבון Claude נוסף",
+    "he": "יישום Claude Desktop הרשמי בתוך הלשכה, בכניסה אחת לכל מופע — מסך בקונסול, ו-CLI, API וזרימה על אותה כניסה. מופע נוסף = חשבון Claude נוסף",
     "en": "The official Claude Desktop app inside the office, with ONE sign-in per instance — its screen in the console, and the CLI, the API and the flow on that same sign-in. Another instance is another Claude account"
   },
   "agent_api_service": "bina-claude",
   "wraps": {
     "client": "Claude Desktop for Linux (beta), from Anthropic's apt repository (Dockerfile.desktop)",
-    "headless": "Claude Code CLI, behind the agent.v1 adapter"
+    "headless": "Claude Code CLI, behind the agent.v1 adapter",
+    "doors": {
+      "ask": {"via": ["entry", "atspi", "files"], "hot": true,
+              "why": "the link opens the page through the single-instance socket, then desktop/drive reads the composer and presses Send by name through the accessibility tree (desktop/a11y, desktop/tree, DGO-3300/3301) and the transcript file confirms it; pixels stay as the eyes and a fallback, never the hot path"},
+      "session": {"via": ["entry", "atspi", "files", "office"], "hot": true,
+                  "why": "new, send, cancel, model and mode go through the tree by name (desktop/tree, behind agent.v1); list, show, follow and log read the files; health and doctor read the office"},
+      "wake-cut": {"via": ["entry", "atspi", "files"], "hot": false,
+                   "why": "one message to each session the usage limit cut, through the adapter: the same hand as session send, off a person's path"},
+      "after-recreate": {"via": ["entry", "atspi", "files", "office"], "hot": false,
+                         "why": "one message to each session a recreate cut, through dgo agent: the same hand as session send"},
+      "screen": {"via": ["pixels"], "hot": false,
+                 "why": "the eyes: the window as the owner sees it, and a hand on what no other door reaches yet, for a look and a check, never on a message's path"},
+      "before-recreate": {"via": ["files", "office"]},
+      "login": {"via": ["files"]},
+      "sessions": {"via": ["files"]},
+      "show": {"via": ["files"]},
+      "signed-in": {"via": ["files"]},
+      "status": {"via": ["office"]}
+    }
   },
   "capabilities": [
     {
@@ -34,6 +52,13 @@
         "sendMessage",
         "listMessages"
       ],
+      "limits": {
+        "concurrency": 4,
+        "headless": false,
+        "steer": true,
+        "receipts": true,
+        "first_words": "transcript"
+      },
       "token_readers": [
         "azaria-group"
       ]
@@ -80,8 +105,17 @@
         "embed": true,
         "alias": "bina-claude",
         "id": "bina-claude",
+        "clipboard": "read",
+        "frame": {
+          "caption": 44,
+          "buttons": {
+            "min": [-115, -78],
+            "max": [-78, -41],
+            "close": [-41, 0]
+          }
+        },
         "name": "קלוד דסקטופ",
-        "desc": "אפליקציית Claude Desktop המקורית, בתוך הלשכה",
+        "desc": "יישום Claude Desktop המקורי, בתוך הלשכה",
         "order": 2,
         "url": "http://bina-claude-desktop:3000/",
         "url_env": "BINA_CLAUDE_URL",

@@ -33,12 +33,14 @@ const jsCodeOf = (file) => {
   return m[1];
 };
 
-/* Run one scan against a stubbed platform and return what it would have posted. */
-async function noticeOf(file, overview) {
+/* Run one scan against a stubbed platform and return what it would have posted. `routes` (url part →
+ * answer) answers what else a scan reads (the pentest's fleet and audit). */
+async function noticeOf(file, overview, routes = {}) {
   const posted = [];
   const helpers = {
     httpRequest: async (opts) => {
       const url = String(opts && opts.url || '');
+      for (const [part, answer] of Object.entries(routes)) if (url.includes(part)) return answer;
       if (url.includes('machine:8080/api/overview')) return overview;
       if (url.includes('data-management:8080/api/inventory')) return overview;
       if (url.includes('notifications')) {
@@ -56,7 +58,8 @@ async function noticeOf(file, overview) {
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
   const fn = new AsyncFunction(jsCodeOf(file));
   const out = await fn.call(self);
-  return { titles: posted.map((p) => p.body && p.body.title), json: out && out[0] && out[0].json };
+  return { titles: posted.map((p) => p.body && p.body.title), json: out && out[0] && out[0].json,
+           bodies: posted.map((p) => p.body) };
 }
 
 const container = (name, extra = {}) => ({
@@ -109,6 +112,38 @@ for (const file of ['raphaelMachine00001', 'raphaelContainers00001', 'raphaelDat
   ok(counts.length === 0,
      counts.length ? `${file}: a count is still glued to a fixed plural — ${counts.map((m) => m[2]).join(', ')}`
                    : `${file}: no count is glued to a fixed plural`);
+}
+
+/* ── the English twin (DGO-3313): every notice raphael posts, and its wake copy, carries title_en/body_en ──
+ * An English office shows the twin; a notice without one reads in Hebrew there. The pentest's twin names the
+ * finding in the computers app's own words (Hebrew today), so only its English frame is checked. */
+{
+  const HEBREW = /[֐-׿]/;
+  const fleet = { computers: [{ id: 'm1', label: 'hp', builtin: true, ok: true }] };
+  const audit = { counts: {}, findings: [{ code: 'ssh_password_auth', severity: 'error', title: 'SSH מקבל סיסמאות',
+                                           detail: 'PasswordAuthentication yes', fix: 'no' }] };
+  const runs = [
+    ['raphaelMachine00001.workflow.ts', overview([container('a')]), {}, 'Raphael: one container is unhealthy'],
+    ['raphaelContainers00001.workflow.ts', overview([container('a', { status: 'dead' }), container('b', { status: 'restarting' })]), {},
+     'Raphael: 2 containers crashed or are in a restart loop'],
+    ['raphaelData00001.workflow.ts', { state: 'ready', summary: { at_risk: [{ volume: 'v1', why: 'no backup' }] } }, {},
+     'Raphael: one data volume at risk'],
+    ['raphaelPulse00001.workflow.ts', overview([container('a')]), {}, "The pulse: Azaria is not answering"],
+    ['raphaelCollector00001.workflow.ts', overview([]), {}, 'The pulse: the collector (any-concurrency) is not answering'],
+    ['raphaelPentest00001.workflow.ts', overview([]), { '?probe=0': fleet, '/m1/audit': audit }, 'Penetration test: hp — SSH מקבל סיסמאות'],
+  ];
+  for (const [file, ov, routes, first] of runs) {
+    const got = await noticeOf(file, ov, routes);
+    ok(got.bodies.length > 0, `${file}: posts a notice for the twin to ride on (got ${got.bodies.length})`);
+    ok(got.bodies[0] && got.bodies[0].title_en === first, `${file}: its English twin — got «${got.bodies[0] && got.bodies[0].title_en}»`);
+    for (const b of got.bodies) {
+      const en = typeof b.title_en === 'string' ? b.title_en : '';
+      const frame = file.startsWith('raphaelPentest') ? en.split(' — ')[0] : en;
+      ok(en.trim() && !HEBREW.test(frame) && !/undefined/.test(en), `${file}: «${b.title}» carries an English title — got «${b.title_en}»`);
+      ok(typeof b.body_en === 'string', `${file}: «${b.title}» carries body_en`);
+      ok(HEBREW.test(b.title), `${file}: the Hebrew title is still Hebrew — «${b.title}»`);
+    }
+  }
 }
 
 console.log(`raphael notices: ${passed} check(s) passed` + (failed ? `, ${failed} FAILED` : ''));

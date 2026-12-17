@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: server-office — a server office declares this app before its first bring-up (DGO-1556; run by onboarding)
 # platform-base/security/hooks/server-office — a SERVER office declares this app before its first
 # bring-up (DGO-1556). Called by scripts/onboarding, generically: the platform never names an app in
 # layer-0 tooling (gate G31) — an app that a server office needs says so with a hook of this name, in

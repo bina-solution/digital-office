@@ -167,6 +167,72 @@ case "${FORGED}" in
     warn "project-pln-sso-forged — unexpected answer to a forged identity header ($(printf '%s' "${FORGED}" | head -1))" ;;
 esac
 
+# ── 2b+. an account the map does not name gets ITS OWN Plane account, by itself (DGO-3333, DGO-3484) ─
+# The owner, msg 4823: «כל לשכה חדשה, וכל חשבון חדש תמיד מקבל חשבונות בכל היישומים … ואף פעם לא נצטרך לעשות את
+# זה ידנית». What a new office account meets on its first open is `_own_account` — the live code, against this
+# office's own database. It is run here for an invented uid inside ONE transaction that is always rolled back, twice
+# (a second visit finds the first's account), and asked what a person would get: a `dgo-own-` user with no
+# password, a member of the main workspace and of every project in it, landing in that workspace. Nothing stays: the
+# last line asks the database again after the rollback.
+OWN_ALL="$(dcx exec -T "${SVC}" ${MANAGE} shell -c '
+import json, secrets
+from django.db import transaction
+from django.contrib.auth import get_user_model
+from plane.db.models import Profile, Project, ProjectMember, Workspace, WorkspaceMember
+try:
+    from plane.middleware import office_identity as door
+    door._mapping()
+    slug = getattr(door._mapping, "everyone", "") if hasattr(door, "_own_account") else None
+except ImportError:
+    slug, door = None, None
+out = {"everyone": slug}
+if slug:
+    User = get_user_model()
+    uid = "verify-" + secrets.token_hex(12)
+    who = {"uid": uid, "username": "dgo-verify-" + uid[-6:], "name": "DGO verify"}
+    made = None
+    with transaction.atomic():
+        first = door._own_account(who)
+        made = first.pk if first is not None else None
+        again = door._own_account(who)
+        ws = Workspace.objects.filter(slug=slug).first()
+        if first is not None and ws is not None:
+            out.update(made=True, same=bool(again and again.id == first.id),
+                       own=first.username.startswith(door.OWN_PREFIX), nopassword=not first.has_usable_password(),
+                       role=WorkspaceMember.objects.filter(workspace=ws, member=first).values_list("role", flat=True).first(),
+                       projects=ProjectMember.objects.filter(workspace=ws, member=first).count(),
+                       of=Project.objects.filter(workspace=ws).count(),
+                       lands=Profile.objects.get(user=first).last_workspace_id == ws.id)
+        else:
+            out["made"] = False
+        transaction.set_rollback(True)
+    out["left"] = bool(made) and User.objects.filter(pk=made).exists()
+print("OWN|" + json.dumps(out))
+' 2>&1 | tr -d '\r')"
+OWN="$(printf '%s\n' "${OWN_ALL}" | grep '^OWN|' | tail -1)"
+OWN="${OWN#OWN|}"
+# the probe's own error, when it died before it could answer (its traceback's last line, not a guess at the cause)
+OWN_ERR="$(printf '%s\n' "${OWN_ALL}" | grep -v '^OWN|' | grep -v '^office identity:' | grep -v '^[[:space:]]*$' | tail -1)"
+own_is() { printf '%s' "${OWN}" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('$1'))" 2>/dev/null; }
+if [ -z "${OWN}" ]; then
+  bad "project-pln-own-account — the own-account path did not answer: ${OWN_ERR:-no output (is the API serving?)}"
+  FAILED=1
+elif [ "$(own_is everyone)" = "None" ]; then
+  warn "project-pln-own-account — this Plane has no own-account path (office_identity.py predates DGO-3333): an account the map does not name meets Plane's form"
+elif [ -z "$(own_is everyone)" ]; then
+  warn "project-pln-own-account — sso.everyone is off (bootstrap.yaml; \`dgo project-pln onboard\` writes it): an account the map does not name meets Plane's form"
+elif [ "$(own_is left)" != "False" ]; then
+  bad "project-pln-own-account — the probe account outlived its rolled-back transaction"
+  FAILED=1
+elif [ "$(own_is made)" = "True" ] && [ "$(own_is same)" = "True" ] && [ "$(own_is own)" = "True" ] \
+     && [ "$(own_is nopassword)" = "True" ] && [ "$(own_is role)" = "15" ] && [ "$(own_is lands)" = "True" ] \
+     && [ "$(own_is projects)" = "$(own_is of)" ]; then
+  ok "project-pln-own-account — an account the map does not name gets its own Plane account by itself: member of '$(own_is everyone)' and its $(own_is of) project(s), no password, the same account on its next visit (run on this database, rolled back)"
+else
+  bad "project-pln-own-account — an account the map does not name did not get what a person must: ${OWN}"
+  FAILED=1
+fi
+
 # ── 2c. a request that crossed a LINK is signed by the door (DGO-545) ───────────────────────────
 # The other half of "no second sign-in": a browser on a LINKED office's console carries no cookie of
 # this office's provider — it was authenticated by that office, and its request arrives through the

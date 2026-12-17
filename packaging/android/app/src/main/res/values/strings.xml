@@ -6,11 +6,11 @@
          4 in setup_no_room, 2 in each webview_old/webview_failed — count them after an edit -->
     <string name="setup_unpacking">מכין את הלשכה בטלפון… %1$d%%</string>
     <string name="setup_starting">מפעיל את הלשכה…</string>
-    <string name="setup_first_up">הלשכה עולה בפעם הראשונה. זה ארוך: לטלפון אין האצת חומרה לאפליקציות, והלשכה מעלה את כל האפליקציות שלה. השורות למטה הן ההתקדמות שלה; המסך נשאר דולק בינתיים.</string>
+    <string name="setup_first_up">הלשכה עולה בפעם הראשונה. זה ארוך: לטלפון אין האצת חומרה ליישומים, והלשכה מעלה את כל היישומים שלה. השורות למטה הן ההתקדמות שלה; המסך נשאר דולק בינתיים.</string>
     <string name="setup_coming_up">הלשכה עולה…</string>
-    <string name="setup_engine_stopped">המנוע של הלשכה נעצר. השורות למטה אומרות למה; פתיחה מחדש של האפליקציה מפעילה אותו שוב.</string>
-    <string name="setup_no_engine">המנוע של הלשכה לא נכלל בגרסה הזו של האפליקציה.</string>
-    <string name="setup_no_guest">המכונה של הלשכה לא נכללה בגרסה הזו של האפליקציה.</string>
+    <string name="setup_engine_stopped">המנוע של הלשכה נעצר. השורות למטה אומרות למה; פתיחה מחדש של היישום מפעילה אותו שוב.</string>
+    <string name="setup_no_engine">המנוע של הלשכה לא נכלל בגרסה הזו של היישום.</string>
+    <string name="setup_no_guest">המכונה של הלשכה לא נכללה בגרסה הזו של היישום.</string>
     <string name="setup_no_room">אין מספיק מקום בטלפון: הלשכה צריכה ‎%1$d GB‎ פנויים, ויש ‎%2$d GB‎.</string>
     <string name="setup_failed">ההכנה של הלשכה נכשלה:</string>
     <!-- the engine's notification -->

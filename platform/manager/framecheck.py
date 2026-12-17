@@ -7,7 +7,7 @@ A window on an app that forbids being framed stays EMPTY: the browser draws its 
 page that framed it nothing (EXF, 2026-10-28: the services window). The console now asks at the click
 (`/api/frame-check`, platform-base/console/app.py) and opens a tab instead of a dead window. This module asks
 the same question EARLIER — when an app is switched on (app-management `_apply`) and when a rebuilt image
-replaces a running one (`bbox update`, scripts/app-update.sh) — so the office learns it from the change that
+replaces a running one (`dgo update`, scripts/app-update.sh) — so the office learns it from the change that
 caused it, not from a person staring at a blank window.
 
 The verdict is the console's, verbatim (`frame_verdict` / `_csp_allows` below are copied from it, so the two
@@ -46,7 +46,7 @@ The setting — FRAME_GATE in the office's .env (no code to change)
 `refuse` is a setting, not the default, on purpose: AGENTS.md rule 8 — a stricter contract lands as warn first,
 and turns refuse only after a mechanical survey of every enabled app (`framecheck.py survey`).
 
-Stdlib only: it runs on the host (`bbox update`) and inside app-management (which mounts the checkout at the
+Stdlib only: it runs on the host (`dgo update`) and inside app-management (which mounts the checkout at the
 same path), and neither needs anything installed for it.
 
     python3 platform/manager/framecheck.py --selftest

@@ -35,7 +35,7 @@ path every image expects to find.
 
 MEMORY SIZING — added 2026-08-06, and deliberately a CHECK rather than a rewrite.
 
-This file used to consider only cores. That is the same defect that `bbox`'s profile selection had
+This file used to consider only cores. That is the same defect that `dgo`'s profile selection had
 (`prof="prod"; [ $n -le 4 ] && prof="vps"` — core count alone, memory never consulted), and it is
 worse here because it ships to customers: a packaged install on a 16-core / 8 GiB machine passed
 the CPU check cleanly and kept memory limits sized for whatever machine the profile was built for.

@@ -32,6 +32,22 @@ summary:
 # blueprint, exactly as they are for every other channel.
 extends:
 - business-basic
+# How Google shows the site — as in `startup-website`, from the company's own slots (DGO-3314). `pages` are
+# real addresses: a section of the home page (`/#about`) is not a page Google can show under the result.
+search:
+  url: identity.contact.website-url
+  name: identity.name.brand-he
+  alternate: identity.name.alternate
+  title: content.website.business.seo-title
+  description: content.website.business.seo-meta
+  logo: identity.logo.primary
+  founder: identity.founders
+  profiles: identity.profiles
+  pages:
+  - {path: about/, title: content.website.business.about.title}
+  - {path: case-studies/, title: content.website.business.projects.title}
+  - {path: news/, title: content.website.business.news.title}
+  - {path: careers/, title: content.website.business.careers.title}
 slots:
 
 # ── the company's identity: inherited from `business-basic`, nothing to redeclare here ───────────

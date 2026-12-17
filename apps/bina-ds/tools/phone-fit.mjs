@@ -49,6 +49,12 @@ const WIDTHS = arg("--widths", "256,320,360,384,412,1024").split(",").map(Number
 const SCALES = arg("--scales", "1,1.3,1.6,2").split(",").map(Number);
 const SHOTS = arg("--shots", "");
 const HEIGHT = Number(arg("--height", "844"));
+// --lang en: the screen as an office in that language serves it — `<html lang dir>` and `<meta name="bina-lang">`, which
+// the door writes into the page from the office's locale.json (adapter/ui.mjs pageHTML, DGO-3321). Without it, the page
+// as the file has it (Hebrew).
+const LANG = arg("--lang", "");
+const LANG_DIR = { he: "rtl", en: "ltr" };
+if (LANG && !LANG_DIR[LANG]) { console.error(`phone-fit: --lang ${LANG}: the office has he and en`); process.exit(2); }
 const SIDEWAYS = [".md pre", ".md .tbl"];
 
 // ── the stand-in door: what Azaria's /ui door answers, with the longest things the screen meets ─────────────────────
@@ -72,6 +78,11 @@ const DOOR = String.raw`(() => {
   };
   const claudes = [{ id: "bina-claude", key: "", title: null, declared: true, installed: true, signed_in: true, active: 0, catalog: null,
                      composer: { model: "claude-opus-5-5", effort: "xhigh", mode: "bypassPermissions" } }];
+  // the Claude Desktops of LINKED offices (msg 3367): seen on the new conversation's screen, opened on their own office
+  const remote_claudes = [
+    { id: "bina-claude.portable-ubuntu", key: "", title: null, declared: true, installed: true, signed_in: true, remote: true, office: "portable-ubuntu", office_name: "הדל הישן" },
+    { id: "bina-claude.exampleu", key: "", title: null, declared: true, installed: true, signed_in: false, remote: true, office: "exampleu", office_name: "דוגמה ראשי" },
+  ];
   const azaria = { default: { provider: "ollama", model: "qwen3-coder-30b-a3b-instruct-q4_K_M", label: "qwen3-coder-30b-a3b-instruct-q4_K_M" }, groups: [] };
   const say = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
   const real = window.fetch.bind(window);
@@ -79,8 +90,8 @@ const DOOR = String.raw`(() => {
     const url = new URL(String(u), document.baseURI), p = url.pathname.replace(/^.*\/ui\//, ""), m = (o.method || "GET").toUpperCase();
     if (!/\/ui\//.test(url.pathname)) return real(u, o);
     if (p === "sessions" && m === "GET") return say({ sessions: rows.map((r) => ({ ...r, updated_at: now() })), engines: {} });
-    if (p === "models") return say({ azaria, claude: claudes[0], claudes, computers: {} });
-    if (p === "providers") return say({ cloud: [], local: [], claude: claudes[0], claudes, keys_read: true });
+    if (p === "models") return say({ azaria, claude: claudes[0], claudes, remote_claudes, computers: {} });
+    if (p === "providers") return say({ cloud: [], local: [], claude: claudes[0], claudes, remote_claudes, keys_read: true });
     const mm = /^sessions\/([^/]+)\/messages$/.exec(p);
     if (mm && m === "GET") { const id = decodeURIComponent(mm[1]); const r = rows.find((x) => x.id === id);
       return say({ id, engine: r ? r.engine : "claude", app: r && r.app, events: (events[id] || []).map((e) => ({ ...e, at: now() })), more: false,
@@ -96,6 +107,8 @@ window.__fit = (() => {
   const SIDEWAYS = __SIDEWAYS__;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (fn, what, ms = 6000) => { const t = Date.now(); for (;;) { const v = fn(); if (v) return v; if (Date.now() - t > ms) throw new Error("not reached: " + what); await sleep(60); } };
+  // a word of the screen in the language it is shown in (its runtime's L; a page without one is Hebrew)
+  const say = (he, en) => (typeof window.L === "function" ? window.L(he, en) : he);
   const name = (el) => {
     const one = (e) => e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + [...e.classList].slice(0, 2).map((c) => "." + c).join("") + (e.dataset && e.dataset.act ? '[data-act="' + e.dataset.act + '"]' : "");
     const out = [one(el)];
@@ -195,6 +208,16 @@ window.__fit = (() => {
         if (hit) { out.push({ kind: "over", what: name(el), by: hit, side: "over «" + t.nodeValue.trim().slice(0, 24) + "»" }); break; }
       }
     }
+    // a row's «⋯» must stand on its TITLE's line, never on a line of its own: a phone has no hover, and a menu drawn
+    // for that reason alone stood under every title as a stray three dots (the owner, group msg 3631, his own photo)
+    for (const menu of document.querySelectorAll(".rowwrap .rmenu")) {
+      if (!shown(menu) || Number(getComputedStyle(menu).opacity) < 0.5) continue;
+      const t = menu.closest(".rowwrap")?.querySelector(".row .t");
+      if (!t) continue;
+      const a = menu.getBoundingClientRect(), b = t.getBoundingClientRect();
+      const off = Math.abs((a.top + a.height / 2) - (b.top + b.height / 2));
+      if (off > 4) out.push({ kind: "alone", what: name(menu), by: off, side: "on a line of its own" });
+    }
     // the composer bar's promise (app.css): no word is cut while its line has room — a control may end in «…» only when
     // it fills a line of its own
     for (const pill of document.querySelectorAll(".cbar .pill")) {
@@ -236,9 +259,22 @@ window.__fit = (() => {
     },
     "mode menu": async () => { await closeSheet(); click('[data-act="cmode"]'); await until(() => document.querySelector(".sheet"), "the mode menu"); return ".sheet"; },
     "the list": async () => { await closeSheet(); click('[data-act="drawer"]'); await until(() => document.querySelector(".app.drawer .row"), "the list"); await sleep(300); return ".app.drawer .row"; },
-    "claude working": async () => { document.querySelector('[data-act="drawer-close"]')?.click(); await until(() => !document.querySelector(".app.drawer"), "the list closed"); await openRow("local_fit2"); return ".composer .send.stop"; },
+    "claude working": async () => { await closeSheet(); document.querySelector('[data-act="drawer-close"]')?.click(); await until(() => !document.querySelector(".app.drawer"), "the list closed"); await openRow("local_fit2"); return ".composer .send.stop"; },
     "azaria chat": async () => { await openRow("az_fit3"); return ".composer .send"; },
-    "new chat": async () => { click('.top [data-act="new"]'); await until(() => document.querySelector(".top .ttl b")?.textContent === "שיחה חדשה", "a new conversation"); await sleep(200); return ".composer .send"; },
+    "new chat": async () => { click('.top [data-act="new"]'); await until(() => document.querySelector(".top .ttl b")?.textContent === say("שיחה חדשה", "New conversation"), "a new conversation"); await sleep(200); return ".composer .send"; },
+    // a phone's way into a row's actions, since the «⋯» is drawn for the open row alone (group msg 3631)
+    "the list, long press": async () => {
+      await closeSheet(); click('[data-act="drawer"]');
+      await until(() => document.querySelector(".app.drawer .row"), "the list"); await sleep(300);
+      const row = [...document.querySelectorAll(".app.drawer .row")].find((r) => r.getAttribute("aria-current") !== "true") || document.querySelector(".app.drawer .row");
+      row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 40, clientY: 40, pointerType: "touch" }));
+      await sleep(620);
+      row.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 40, clientY: 40, pointerType: "touch" }));
+      const menu = '.sheet[aria-label="' + say("פעולות על השיחה", "Conversation actions") + '"]';
+      await until(() => document.querySelector(menu), "the row's menu after a long press");
+      await sleep(200);
+      return menu;
+    },
   };
   return { scan, STATES, until, names: Object.keys(STATES),
     async run(state) { const must = await STATES[state](); await until(() => document.querySelector(must), must); await sleep(150); return scan(); } };
@@ -252,8 +288,10 @@ const scaled = (css, k) => k === 1 ? css : css
 function serve(web) {
   const files = { css: fs.readFileSync(path.join(web, "app.css"), "utf8"), js: fs.readFileSync(path.join(web, "app.js"), "utf8"),
                   html: fs.readFileSync(path.join(web, "index.html"), "utf8") };
-  const index = files.html.replace(/<script src="app\/vendor\/markdown-it\.min\.js"><\/script>/, '<script src="app/fit-door.js"></script>')
+  let index = files.html.replace(/<script src="app\/vendor\/markdown-it\.min\.js"><\/script>/, '<script src="app/fit-door.js"></script>')
     .replace("</body>", '<script src="app/fit-page.js"></script>\n</body>');
+  if (LANG) index = index.replace(/<html\b[^>]*>/i, `<html lang="${LANG}" dir="${LANG_DIR[LANG]}">`)
+    .replace(/<head\b[^>]*>/i, (h) => `${h}<meta name="bina-lang" content="${LANG}" data-dir="${LANG_DIR[LANG]}">`);
   const srv = http.createServer((req, res) => {
     const u = new URL(req.url, "http://x"), m = /^\/x([\d.]+)\/(.*)$/.exec(u.pathname);
     const send = (type, body) => { res.writeHead(200, { "content-type": type, "cache-control": "no-store" }); res.end(body); };

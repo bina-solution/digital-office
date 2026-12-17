@@ -14,17 +14,17 @@ WORKDIR /app
 # the client moved to `docker-cli`. Installing docker.io here silently produced an image with no
 # /usr/bin/docker at all. Verify the binary exists at build time so this can never regress.
 # compose plugin: _install brings an app up through /repo/scripts/dc — the SAME canonical
-# invocation `bbox run` uses — instead of reimplementing compose semantics in docker-py. That needs
+# invocation `dgo run` uses — instead of reimplementing compose semantics in docker-py. That needs
 # `docker compose` to exist in this image.
 #
-# The plugin sits at /usr/libexec/docker/cli-plugins/docker-compose, which is what ${BBOX_COMPOSE} names (see
+# The plugin sits at /usr/libexec/docker/cli-plugins/docker-compose, which is what ${DGO_COMPOSE} names (see
 # scripts/lib.sh: `docker compose` is a plugin SEARCH and resolves to Docker Desktop's binary wherever Desktop is
 # installed).
 #
 # THE SAME VERSION AS THE HOST'S, said out loud. Unpinned, this image once took whatever was newest on the day it was
 # built (5.5.1 on the MacBook, 5.6.0 on hp-laptop), and two versions of compose normalise one short-syntax bind
 # differently (`bind.create_host_path`): 18 of 25 services had one identity for the apps screen and another for
-# `bbox run`, and each re-created what the other had made (measured 2026-10-06). The version is handed in by whoever
+# `dgo run`, and each re-created what the other had made (measured 2026-10-06). The version is handed in by whoever
 # builds (docker-compose.yml `build.args`, from the compose that host runs: 2.38.2 on vps1, and 5.3.1 on hp-laptop
 # when G74 measured it); the default is what debian-install.sh installs, and gate G74 holds the two equal. It comes
 # from Docker's own apt repository, its signing key trusted only as the one primary key docs.docker.com publishes

@@ -27,14 +27,16 @@ function alertBox(kind, text) {
 }
 function hideAlert() { $("mAlert").className = "tt-alert hidden"; }
 
+// `he` is the word a person reads, in the office's language (L, bina-lang.js — loaded first by index.html)
 function stateLabel(m) {
-  if (!m) return { he: "לא מחובר", cls: "muted" };
-  if (m.ok) return { he: "מחובר", cls: "ok" };
-  if (m.state === "no_ssh") return { he: "ללא SSH", cls: "muted" };
-  if (m.state === "needs_action") return { he: "ממתין לאישור", cls: "warn" };
-  if (m.state === "error" || m.state === "missing") return { he: "שגיאה", cls: "bad" };
-  return { he: "לא ידוע", cls: "muted" };
+  if (!m) return { he: L("לא מחובר", "Not connected"), cls: "muted" };
+  if (m.ok) return { he: L("מחובר", "Connected"), cls: "ok" };
+  if (m.state === "no_ssh") return { he: L("ללא SSH", "No SSH"), cls: "muted" };
+  if (m.state === "needs_action") return { he: L("ממתין לאישור", "Awaiting approval"), cls: "warn" };
+  if (m.state === "error" || m.state === "missing") return { he: L("שגיאה", "Error"), cls: "bad" };
+  return { he: L("לא ידוע", "Unknown"), cls: "muted" };
 }
+const NOT_YET = L("הלשכה הזו עדיין לא תומכת בטרמינל מרחוק — צריך לעדכן אותה", "This office does not support a remote terminal yet — it needs an update");
 
 function paintMachine() {
   const m = S.machine;
@@ -44,24 +46,24 @@ function paintMachine() {
   pill.textContent = st.he;
   $("mHost").textContent = m ? `${m.user || ""}@${m.host || ""}` : "";
   const hint = $("mHint");
-  if (!m) hint.textContent = "בחר מחשב ולחץ «התחברות»";
-  else if (S.alive) hint.textContent = "מחובר — הקלד כדי לעבוד";
+  if (!m) hint.textContent = L("בחר מחשב ולחץ «התחברות»", "Choose a computer and press “Connect”");
+  else if (S.alive) hint.textContent = L("מחובר — הקלד כדי לעבוד", "Connected — type to work");
   else if (S.note) hint.textContent = S.note;                  // how the last session ended, or that one is opening
-  else if (m.state === "no_ssh") hint.textContent = "אין SSH במחשב הזה — שרת SSH לא מותקן או לא מאזין";
-  else if (m.state === "needs_action") hint.textContent = "מפתח הלשכה טרם אושר במחשב — «אישור המפתח» במסך מחשבים";
-  else if (m.shell === false) hint.textContent = "הלשכה הזו עדיין לא תומכת בטרמינל מרחוק — צריך לעדכן אותה";
-  else hint.textContent = "לחץ «התחברות» כדי לפתוח שורה";
+  else if (m.state === "no_ssh") hint.textContent = L("אין SSH במחשב הזה — שרת SSH לא מותקן או לא מאזין", "No SSH on this computer — an SSH server is not installed or not listening");
+  else if (m.state === "needs_action") hint.textContent = L("מפתח הלשכה טרם אושר במחשב — «אישור המפתח» במסך מחשבים", "The office's key is not approved on the computer yet — “Approve the key” on the Computers screen");
+  else if (m.shell === false) hint.textContent = NOT_YET;
+  else hint.textContent = L("לחץ «התחברות» כדי לפתוח שורה", "Press “Connect” to open a line");
   $("btnConn").disabled = !m || m.shell === false || !!S.session;   // no machine yet: nothing to connect to
   if (S.term && !S.session) {
     $("termMount").innerHTML = `<div class="tt-off">${m
-      ? "אין טרמינל פתוח"
-      : "בחר מחשב כדי להתחיל"}</div>`;
+      ? L("אין טרמינל פתוח", "No terminal is open")
+      : L("בחר מחשב כדי להתחיל", "Choose a computer to start")}</div>`;
   }
 }
 
 async function api(path, opt) {
   const r = await fetch(path, opt).catch(() => null);
-  if (!r) return { ok: false, status: 0, d: { error: "השרת לא ענה" } };
+  if (!r) return { ok: false, status: 0, d: { error: L("השרת לא ענה", "The server did not answer") } };
   const d = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, d: d || {} };
 }
@@ -72,7 +74,7 @@ function fillSelect() {
   const sel = $("mSel");
   sel.innerHTML = "";
   if (!S.machines.length) {
-    sel.innerHTML = `<option value="">אין מחשבים ברשימה</option>`;
+    sel.innerHTML = `<option value="">${L("אין מחשבים ברשימה", "No computers in the list")}</option>`;
     return;
   }
   for (const m of S.machines) {
@@ -101,7 +103,7 @@ async function loadMachines() {
   const r = await api("api/computers?probe=0");
   if (!r.ok) {
     // escaped: through the door this sentence is another office's computers' (the page runs on the console's origin)
-    alertBox("bad", `<b>רשימת המחשבים לא נטענה.</b> ${esc((r.d && r.d.error) || "")}`);
+    alertBox("bad", `<b>${L("רשימת המחשבים לא נטענה.", "The list of computers did not load.")}</b> ${esc((r.d && r.d.error) || "")}`);
     return;
   }
   S.machines = (r.d.computers || []).map((c) => ({
@@ -116,11 +118,11 @@ async function loadMachines() {
   // blipped simply removes a peer's machines from the picker, which reads as "sharing was withdrawn"
   // (apps/computers draws the same line, for the same reason).
   const shared = (r.d.shared_from || []).map((s) =>
-    (s.ok === false ? `${s.label} (${s.why || "לא ענתה"})` : s.label));
+    (s.ok === false ? `${s.label} (${s.why || L("אין תשובה", "no answer")})` : s.label));
   const sub = $("ttSub");
   if (sub) {
-    sub.textContent = "שורת פקודה על מחשבי הלשכה"
-      + (shared.length ? ` · משותף עם ${shared.join(" · ")}` : "");
+    sub.textContent = L("שורת פקודה על מחשבי הלשכה", "A command line on the office's computers")
+      + (shared.length ? ` · ${L("משותף עם", "shared with")} ${shared.join(" · ")}` : "");
   }
   fillSelect();
 }
@@ -171,31 +173,30 @@ function makeTerm() {
 }
 
 async function connect() {
-  if (!S.machine) { alertBox("warn", "בחר מחשב קודם."); return; }
+  if (!S.machine) { alertBox("warn", L("בחר מחשב קודם.", "Choose a computer first.")); return; }
   // THE SAME RULE AS THE BUTTON, for the door that does not go through it. «טרמינל» on a row of
   // «מחשבים» opens this screen with `?machine=…` and calls connect() directly, so a machine of a
   // linked office whose app predates `shell` used to be attempted anyway: a "מתחבר…" in the pane and
   // then a 501. The button is disabled for it; the deep link has to say the same thing without the
   // round trip.
   if (S.machine.shell === false) {
-    const why = "הלשכה הזו עדיין לא תומכת בטרמינל מרחוק — צריך לעדכן אותה";
-    alertBox("warn", why);                                   // said above the terminal, never into it
+    alertBox("warn", NOT_YET);                               // said above the terminal, never into it
     return;
   }
   const btn = $("btnConn");
-  btn.disabled = true; btn.textContent = "מתחבר…";
+  btn.disabled = true; btn.textContent = L("מתחבר…", "Connecting…");
   const term = makeTerm();
   term.reset();
   // said on the hint line only: paintMachine() here, before the session exists, would put «אין טרמינל פתוח» over
   // the terminal just mounted (seen in the DGO-1800 demo)
-  $("mHint").textContent = "מתחבר…";
+  $("mHint").textContent = L("מתחבר…", "Connecting…");
   const r = await postJson(shellUrl(S.machine.id), { cols: term.cols, rows: term.rows });
-  btn.disabled = false; btn.textContent = "התחברות";
+  btn.disabled = false; btn.textContent = L("התחברות", "Connect");
   if (!r.ok) {
     S.session = null; S.alive = false;
-    S.note = (r.d && r.d.error) || "הפתיחה נכשלה";
+    S.note = (r.d && r.d.error) || L("הפתיחה נכשלה", "Opening it failed");
     const extra = r.d && (r.d.action || r.d.detail) ? "\n" + (r.d.action || r.d.detail) : "";
-    alertBox("bad", `<b>${esc((r.d && r.d.error) || "הפתיחה נכשלה")}</b>${extra ? " — " + esc(extra.trim()) : ""}`);
+    alertBox("bad", `<b>${esc(S.note)}</b>${extra ? " — " + esc(extra.trim()) : ""}`);
     paintMachine();
     return;
   }
@@ -225,14 +226,14 @@ function absorb(d, at, sid) {
   if (typeof at === "number" && (at !== S.cursor || sid !== S.session)) return;
   if (typeof d.cursor === "number") S.cursor = d.cursor;
   if (d.lost) {
-    alertBox("warn", "<b>חלק מהפלט אבד</b> — החיבור היה איטי מדי");
+    alertBox("warn", L("<b>חלק מהפלט אבד</b> — החיבור היה איטי מדי", "<b>Some of the output was lost</b> — the connection was too slow"));
     if (S.term) S.term.write(MARK);
   }
   if (d.output) S.term.write(d.output);
   if (d.alive === false && S.alive) {
     S.alive = false;
     $("btnDisc").disabled = true;
-    S.note = "הטרמינל נסגר" + (d.reason ? ": " + d.reason : "");
+    S.note = L("הטרמינל נסגר", "The terminal closed") + (d.reason ? ": " + d.reason : "");
     if (S.term) S.term.write(MARK);
     paintMachine();
   }
@@ -249,7 +250,7 @@ async function sendInput(data) {
   const r = await postJson(shellUrl(S.machine.id, `/${encodeURIComponent(S.session)}/input`), { data: out, cursor: at });
   S.sending = false;
   if (!r.ok) {
-    alertBox("bad", `<b>${esc((r.d && r.d.error) || "השליחה נכשלה")}</b>`);
+    alertBox("bad", `<b>${esc((r.d && r.d.error) || L("השליחה נכשלה", "Sending failed"))}</b>`);
     if (r.status === 404 || r.status === 409) { S.session = null; $("btnDisc").disabled = true; }
     return;
   }
@@ -264,7 +265,7 @@ async function poll() {
   if (!r.ok) {
     if (r.status === 404) {
       S.session = null; S.alive = false; $("btnDisc").disabled = true;
-      S.note = "הטרמינל הזה אינו פתוח יותר";
+      S.note = L("הטרמינל הזה אינו פתוח יותר", "This terminal is no longer open");
       if (S.term) S.term.write(MARK);
       paintMachine();
       return;
@@ -300,7 +301,7 @@ async function disconnect(silent) {
   $("btnDisc").disabled = true;
   if (m && sid) await api(shellUrl(m.id, `/${encodeURIComponent(sid)}`), { method: "DELETE" });
   if (!silent) {
-    S.note = "התנתקת";
+    S.note = L("התנתקת", "You disconnected");
     if (S.term) S.term.write(MARK);
   }
   paintMachine();

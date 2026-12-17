@@ -1,0 +1,48 @@
+# accounting — «הנהלת חשבונות»: the office's books, and the Israeli accounting course.
+#
+# One container, the office's own book in a bind into the DGO folder (data/accounting/book), and a read
+# of «מסמכים» — never a write into it. No database: the journal is one JSON file, replaced atomically,
+# because a book of one business is small and a copy of it has to be able to be picked up and read.
+services:
+  accounting:
+    image: ghcr.io/bina-solution/digital-office/accounting:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    pull_policy: missing
+    container_name: accounting-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: accounting
+    restart: unless-stopped
+    working_dir: /app
+    command: ["python3", "-u", "server/app.py"]
+    environment:
+      ACCOUNTING_PORT: "8982"
+      ACCOUNTING_DATA: /data
+      # «מסמכים» (documents.v1): read, never written. A provider that does not answer leaves the book alone.
+      DOCUMENTS_URL: ${ACCOUNTING_DOCUMENTS_URL:-http://documents:8080}
+      # «זהות» (brand.v1): the business's number, for the 874 report
+      BRAND_URL: ${ACCOUNTING_BRAND_URL:-http://digital-assets:8985}
+      # how often the books read «מסמכים» on their own; 0 keeps it manual only
+      ACCOUNTING_SYNC_SECONDS: ${ACCOUNTING_SYNC_SECONDS:-900}
+      TZ: Asia/Jerusalem
+    volumes:
+      # the office's book, in the DGO folder's data/accounting/book (DGO-2019)
+      - ../../data/accounting/book:/data
+    networks:
+      - traefik-network
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8982/healthz',timeout=3)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits: { cpus: "0.2", memory: 128M }
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }
+
+networks:
+  traefik-network:
+    external: true

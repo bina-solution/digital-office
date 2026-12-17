@@ -1,0 +1,46 @@
+# apps/community — Tuwunel's configuration. What differs per office comes from the environment (compose):
+# server_name, registration_shared_secret, auto_join_rooms, well_known.client.
+# The full list of options: `tuwunel --generate-config`.
+
+[global]
+database_path = "/var/lib/tuwunel"
+address = ["0.0.0.0"]
+port = 8008
+# No member uploads files: the door refuses every upload (web/default.conf.template) and caps a request at 1 MiB.
+# Here the cap is the least Tuwunel starts with — it refuses to start below 10 MiB (measured, DGO-2914).
+max_request_size = 10_485_760
+
+# Sign-up is CLOSED, and it is closed at the root (the owner, msg 3284, DGO-2914): «יש מצב שגם חור אבטחה רציני בעצם
+# כל הנרשים יכולים להעלות קבצים לשרת שלנו צריך לחקור לעומק ... ולפתור מהשורש». It was open to the public by an earlier
+# decision of his (msg 1733), and that decision is what made a stranger an ACCOUNT on our server — after which the door
+# had to refuse every upload one by one. A community of the office's readers does not need self-sign-up: the office
+# makes an account (the seed, through `registration_shared_secret`, which stays) and hands out the details. A door that
+# refuses an action is a lock on one door; no account at all is the wall.
+allow_registration = false
+yes_i_am_very_very_sure_i_want_an_open_registration_server_prone_to_abuse = false
+allow_guest_registration = false
+new_user_displayname_suffix = ""
+# The admin is made by the seed through the shared secret, never by whoever registers first.
+grant_admin_to_first_user = false
+# Names that would pass for the office: refused at sign-up (the office's admin is made by the seed, above).
+forbidden_usernames = ["^admin", "administrator", "moderator", "^mod$", "^root$", "^support$", "^system$", "^bina", "^dgo$", "^office", "^tuwunel"]
+
+# A closed community: no other Matrix server talks to this one, and none is asked about its users or rooms.
+allow_federation = false
+federate_created_rooms = false
+trusted_servers = []
+allow_inbound_profile_lookup_federation_requests = false
+
+# A member talks in the community's rooms; only the office opens a room. Members neither open rooms nor private
+# conversations, nor name a room (an alias) — each one was a door to host anything on our server (DGO-2914, msg 3284).
+# Tuwunel lets the server's admins and appservices create rooms whatever this says, so the seed still makes its own.
+allow_room_creation = false
+allow_room_alias_creation = false
+lockdown_public_room_directory = true
+allow_public_room_directory_without_auth = false
+
+# The client's address comes through the edge (traefik → nginx → here).
+ip_source = "rightmost_x_forwarded_for"
+
+log = "info"
+log_colors = false

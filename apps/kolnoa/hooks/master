@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#: master <slug> <picture> [--name N] — a finished picture with the film's own score (music/<N>.json) -> master/<N>.mp4 at -16 LUFS, beside the studio's renders too:  ./dgo kolnoa master <slug> /work/renders/<name>.mp4 [--json]
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+kolnoa_cli master "$@"

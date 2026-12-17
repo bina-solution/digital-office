@@ -1,0 +1,19 @@
+{
+  "name": "dgo",
+  "owner": {
+    "name": "BINA Solutions",
+    "url": "https://github.com/bina-solution"
+  },
+  "metadata": {
+    "description": "The digital office's own plugins for Claude."
+  },
+  "plugins": [
+    {
+      "name": "dgo",
+      "source": "./dgo",
+      "description": "The digital office (DGO) in Claude: one connector, azaria-tools, to your office's MCP door.",
+      "version": "1.0.0",
+      "category": "productivity"
+    }
+  ]
+}

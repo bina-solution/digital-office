@@ -10,6 +10,10 @@ dgo.cmd install windows
 dgo.cmd run
 ```
 
+The folder is never inside OneDrive (Windows often puts the Desktop and Documents there): OneDrive syncs the office's
+files and its `.env` to the cloud, may leave files «online only», and slows WSL's file layer — `dgo install windows`
+warns about it. `C:\Users\<you>\DigitalOffice` is the folder the desktop app installs into itself (packaging/desktop).
+
 Run it from a normal `CMD` or PowerShell prompt, in the repo directory. Before the first time, once per
 machine: WSL2 with an `Ubuntu` distro (`wsl --install -d Ubuntu` from an administrator PowerShell, restart,
 open Ubuntu once), and `dgo.cmd install windows` (it may ask for one `wsl --shutdown` and a second run).
@@ -41,7 +45,7 @@ the project engine, minus the data. Not worth it; deliberately not done.
 ## What `dgo.cmd` actually does
 
 It is a thin forwarder: it resolves the directory it's sitting in to a WSL path and hands the rest of
-the command line to the real `bbox` (a bash script) inside the `Ubuntu` distro, running against that
+the command line to the real `dgo` (a bash script) inside the `Ubuntu` distro, running against that
 same directory — not a copy, not a clone. Whatever you edit in your `C:\...\digital-office`
 checkout is exactly what `dgo run` builds and serves.
 
@@ -86,10 +90,12 @@ Docker Desktop's WSL integration **binds `/var/run/docker.sock` inside the `Ubun
 forwards it to Desktop's own engine. The distro's real `dockerd` keeps running underneath — it just
 loses that socket path. Nothing logs this; it looks identical to success.
 
-So the project engine listens on its own path instead, **`/run/bbox-docker.sock`**, which Docker
-Desktop has no reason to ever touch:
+So the project engine listens on its own path instead, **`/run/dgo-docker.sock`**, which Docker
+Desktop has no reason to ever touch (the former name, `/run/bbox-docker.sock`, is answered beside it until
+cli-108 — `scripts/lib.sh` `DGO_PROJECT_SOCK` / `DGO_FORMER_SOCK`):
 
-- `dgo run` provisions it (a `docker.service` drop-in adding `-H unix:///run/bbox-docker.sock`).
+- `dgo run` provisions it (a `docker.service` drop-in adding `-H unix:///run/dgo-docker.sock`, and the former
+  path for one release).
 - `scripts/lib.sh` pins `DOCKER_HOST` to it for the CLI and every script.
 - Every container that talks to Docker directly (traefik, machine, connections, app-management,
   any-concurrency, portainer) mounts `${BBOX_DOCKER_SOCK}` on the **host** side of its socket bind —
@@ -104,7 +110,8 @@ is the message before the first successful provision — not a separate mode.
 exists yet*: if an engine is already running (VPS, WSL) it is taught the extra address; if none exists
 (the cloud sandbox boots without one) it is started. Everything after that is one shared path.
 
-This last point is the one that actually cost a session, measured 2026-07-30:
+This last point is the one that actually cost a session, measured 2026-07-30 (the socket then had its former
+name):
 
 ```
 /var/run/docker.sock   OS=Docker Desktop      running=0   images=7
@@ -125,7 +132,7 @@ wsl -d Ubuntu -u root -- bash -lc 'docker -H unix:///run/bbox-docker.sock info -
 ```
 
 `OperatingSystem: Docker Desktop` is the tell that something is pointed the wrong way.
-`BBOX_DOCKER_HOST` overrides the endpoint choice entirely, if you ever need to.
+`DGO_DOCKER_HOST` overrides the endpoint choice entirely, if you ever need to.
 
 ### …and it owned the compose binary too
 
@@ -145,9 +152,9 @@ no machine tweak: Desktop's symlinks are left exactly where they are and simply 
 | Variable | Set by | Why it exists |
 |---|---|---|
 | `BBOX_DOCKER_SOCK` | `scripts/lib.sh` | The project engine's own address, which Docker Desktop has no reason to bind. Compose interpolates it into every service that mounts the docker socket. |
-| `BBOX_COMPOSE` | `scripts/lib.sh` | The compose plugin **this project installs**, by path. Not `docker compose`, which is a search. |
+| `DGO_COMPOSE` | `scripts/lib.sh` | The compose plugin **this project installs**, by path. Not `docker compose`, which is a search. |
 | `BBOX_REPO_HOST` | `scripts/lib.sh` | The repo's path *as the daemon sees it*. app-management mounts the repo at this same absolute path, so compose's bind sources resolve on the host. Without it compose emits container-side paths to a daemon that has no such directory, and docker CREATES them — as directories. |
-| `BBOX_TMP` | `scripts/lib.sh` | Per-uid scratch dir. A fixed `/tmp` path is unwritable by a second user under `fs.protected_regular=2`, and the failure surfaces as a redirect error mid-script. |
+| `DGO_TMP` | `scripts/lib.sh` | Per-uid scratch dir. A fixed `/tmp` path is unwritable by a second user under `fs.protected_regular=2`, and the failure surfaces as a redirect error mid-script. |
 
 ## An app brings up its own prerequisites
 
@@ -206,7 +213,7 @@ inside the distro answers the Windows browser directly.
 ## One memory-tuning decision worth knowing about
 
 `C:\Users\user\.wslconfig` caps the WSL VM's memory. The project engine now runs the *entire* stack
-inside that VM (not just a thin Docker Desktop layer), so during a heavy operation (e.g. `bbox
+inside that VM (not just a thin Docker Desktop layer), so during a heavy operation (e.g. `dgo
 baseline`) the Windows side can drop close to its limit, and `wsl.exe` starts returning
 
 ```
@@ -290,7 +297,7 @@ under `<hash>_<name>` because it could not cleanly replace them. Those decorated
 anything that looks a container up by name, including healthchecks and capture tooling, which is a
 second failure that looks nothing like the first.
 
-Always drive the stack through `bbox`/`scripts/dc` so the project name stays the one compose derives from the
+Always drive the stack through `dgo`/`scripts/dc` so the project name stays the one compose derives from the
 clone's folder name (`digital-office` for a public clone; scripts/lib.sh says how a name that derives to nothing
 is handled).
 If decorated names appear, they are leftovers — remove them and recreate:

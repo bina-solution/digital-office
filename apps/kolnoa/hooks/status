@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+#: status — the films' side (the projects root, the tools on this machine, the load and the disk) and the studio's (upstream's commit, its store, its pipelines, every engine and its state, each paid one off until the owner's OK):  ./dgo kolnoa status [--json]
+# One verb for both halves of the app (DGO-2629): the film CLI answers on any office; the studio only where its
+# service runs. With --json the answer is ONE document, {"films": …, "studio": …}, the studio null when it is off.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+films="$(kolnoa_cli status "$@")"; rc=$?
+studio=""
+if running "kolnoa-${DN}"; then
+  studio="$(dcx exec -T kolnoa python3 /opt/dgo/om.py status "$@")" || rc=1
+fi
+case " $* " in
+  *" --json "*)
+    python3 -c 'import json, sys
+def doc(t):
+    try:
+        return json.loads(t) if t.strip() else None
+    except ValueError:
+        return {"unreadable": t[-400:]}
+print(json.dumps({"films": doc(sys.argv[1]), "studio": doc(sys.argv[2])}, ensure_ascii=False))' "${films}" "${studio}" ;;
+  *)
+    printf '%s\n\n' "${films}"
+    if [ -n "${studio}" ]; then printf 'the studio:\n%s\n' "${studio}"
+    else echo "the studio: not running here — $(kolnoa_way status)"; fi ;;
+esac
+exit "${rc}"

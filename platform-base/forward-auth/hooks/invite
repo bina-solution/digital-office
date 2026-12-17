@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-#: invite — bring a person into this office: a one-time link where they choose their own password (7 days):  ./dgo forward-auth invite galit galit@example.com רות   (--list · --revoke <user>)
+#: invite — bring a person into this office: a one-time link where they choose their own password (7 days):  ./dgo forward-auth invite galit galit@example.com רות   (--admin · --list · --revoke <user>)
 # invite — the owner's door for a second person (DGO-1751, platform-base/forward-auth/invite.go).
 #
 #   dgo forward-auth invite <user> <email> [display]   send the person their one-time link
 #   dgo forward-auth invite --list                      the live invitations (never a code)
 #   dgo forward-auth invite --revoke <user>             drop a person's invitation
+#   dgo forward-auth invite --admin <user> <email> [display]   …as an admin: the owner's «full permissions»
 #
 # The service keeps only the code's SHA-256; the code goes to ONE place: the person's email, by the office's own
 # mail (owner_link.py), and this terminal hears «sent to g...@example.com». Where the office cannot send, it says
 # why and prints the link, to send yourself. A new invitation for the same person replaces the old link. The
 # person becomes a user of the group `people`: every app behind the sign-in opens for them but the office's admins' apps (an
-# app.json's `people: admins`), which answer 403 (DGO-1755). Runs the image's own binary on the service's own store
-# (`dc run`, the prepare hook's way: a scratch image has no shell to write with).
+# app.json's `people: admins`), which answer 403 (DGO-1755). `--admin` makes the person an admin instead (msg 1980,
+# DGO-2632): on an office whose file names no admin yet, the owner's fallback line is named `admins` in the same write
+# (invite.go). Runs the image's own binary on the service's own store (`dc run`, the prepare hook's way: a scratch
+# image has no shell to write with).
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 dc="${REPO_ROOT}/scripts/dc"
@@ -20,7 +23,7 @@ run() { "${dc}" run --rm --no-deps -T forward-auth "$@"; }
 
 case "${1:-}" in
   ""|-h|--help)
-    sed -n '5,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,3\}//'
+    sed -n '5,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,3\}//'
     exit 2 ;;
   --list)
     run -invites
@@ -31,9 +34,20 @@ case "${1:-}" in
     exit $? ;;
 esac
 
-[ $# -ge 2 ] && [ $# -le 3 ] || { echo "usage: dgo forward-auth invite <user> <email> [display]" >&2; exit 2; }
+# `--admin` wherever it is typed; any other word that starts with `-` is refused — a flag taken for the display name
+# would mint a member's link the owner believes an admin's (the second reader of DGO-2632)
+ADMIN=(); WORDS=()
+for a in "$@"; do
+  case "${a}" in
+    --admin) ADMIN=(-invite-admin) ;;
+    -*) echo "[forward-auth] invite: unknown option ${a} (usage: dgo forward-auth invite [--admin] <user> <email> [display])" >&2; exit 2 ;;
+    *) WORDS+=("${a}") ;;
+  esac
+done
+set -- ${WORDS[@]+"${WORDS[@]}"}
+[ $# -ge 2 ] && [ $# -le 3 ] || { echo "usage: dgo forward-auth invite [--admin] <user> <email> [display]" >&2; exit 2; }
 # the service's last line is the code, or its refusal (compose's own warnings come before it)
-code="$(printf '%s\n' "$*" | run -invite 2>&1 | tr -d '\r' | tail -n 1 || true)"
+code="$(printf '%s\n' "$*" | run -invite ${ADMIN[@]+"${ADMIN[@]}"} 2>&1 | tr -d '\r' | tail -n 1 || true)"
 case "${code}" in
   *forward-auth:*|"")
     echo "[forward-auth] no invitation: ${code#*-invite: }" >&2
@@ -53,6 +67,7 @@ domain="$(read_env_value DEPLOYMENT_DOMAIN)"
 signin="${signin//\$\{DEPLOYMENT_DOMAIN\}/${domain:-localhost}}"
 console="${console//\$\{DEPLOYMENT_DOMAIN\}/${domain:-localhost}}"
 proto="${proto:-http}"
+role="a member"; [ ${#ADMIN[@]} -eq 0 ] || role="an ADMIN"
 link="${proto}://${signin:-signin.localhost}/invite?code=${code}&rd=${proto}://${console:-console.localhost}/"
 # The link goes to the person, by the office's own mail (owner_link.py, rep-hp-261130-133005): what is printed is
 # where it went. Where the office cannot send, the reason is said and the link printed, as before.
@@ -63,11 +78,15 @@ out="$(printf '%s\n' "${link}" | python3 "$(npath "${REPO_ROOT}")/platform-base/
        "--email=$2" "--name=${3:-$1}" "--office=$(read_env_value BUSINESS_NAME)" \
        "--from=office@${mail_domain:-${domain:-localhost}}" "--env-file=$(npath "${REPO_ROOT}")/.env" "--repo=$(npath "${REPO_ROOT}")" 2>&1)" || rc=$?
 if [ "${rc}" = 0 ]; then
-  echo "[forward-auth] the invitation for $1: ${out}"
+  echo "[forward-auth] the invitation for $1, as ${role}: ${out}"
   echo "[forward-auth]   it works once, for 7 days, and a new invitation replaces it"
 else
   printf '%s\n' "${out}" | sed 's/^/[forward-auth] /'
-  echo "[forward-auth] the invitation for $1: ${link}"
+  echo "[forward-auth] the invitation for $1, as ${role}: ${link}"
   echo "[forward-auth]   send it to the person; it works once, for 7 days, and a new invitation replaces it"
 fi
-echo "[forward-auth]   they open the office's work apps, not its admins' (computers, apps, connections, n8n, agents, the owner's accounts — app.json people: admins), nor a linked office's (DGO-1755)"
+if [ ${#ADMIN[@]} -eq 0 ]; then
+  echo "[forward-auth]   they open the office's work apps, not its admins' (computers, apps, connections, n8n, agents, the owner's accounts — app.json people: admins), nor a linked office's (DGO-1755)"
+else
+  echo "[forward-auth]   they open every app of the office, its admins' included — the owner's «full permissions» (msg 1980, DGO-2632)"
+fi

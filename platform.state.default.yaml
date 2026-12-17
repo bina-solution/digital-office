@@ -16,7 +16,9 @@
 #
 # THE LIST BELOW is the owner's decision of 2026-09-17 — "the platform, the four business apps, the
 # office agent, and nothing else" — written out: **the platform's chassis apps marked `true` below,
-# apitools, indox, drive, mail and bina-ds on**, and the rest off. The lines below are the list and the
+# apitools, drive, mail and bina-ds on**, and the rest off. Two amendments since:
+#   • any-concurrency ON and indox OFF (the owner, 2026-12-05, msg 3338: a fresh office should carry the
+#     timeline and not the incoming-documents app — he had to install «כל מקביל» himself). The lines below are the list and the
 # count; a number here went stale as the catalog grew («19 of 41» when it was written, 17 of 70 on
 # 2026-11-10). The apps
 # that joined after that decision (computers, git, sites, domains, telegram-tv, project-pln,
@@ -54,8 +56,9 @@ schema_version: 1
 # `bindings:`, a consumer's default_provider, or the one eligible provider it runs; and this never
 # starts a provider the office lists switched off. So it moves no office that runs authentik alone.
 # Release 0.3.0 (r030-005, the owner 2026-11-02: authentik out): a fresh office starts on forward-auth,
-# so this line, the two `apps:` lines below and .env.ex's DGO_IDENTITY changed together. An office
-# that already runs authentik keeps it until its own window (r030-004/006) switches its own state.
+# so this line, the `apps:` line below and .env.ex's DGO_IDENTITY changed together. Since DGO-3309
+# (2026-12-13) authentik is no app of the product at all (legacy/authentik-20261213), forward-auth is the
+# one provider of `identity`, and a state that still runs authentik is refused (RETIRED_APP_IDS).
 product_bindings:
   identity: forward-auth
 
@@ -64,9 +67,8 @@ apps:
   app-management:   { enabled: true }   # the control plane — install/enable/disable/uninstall apps
   traefik:          { enabled: true }   # the edge — provides routing/TLS/forward-auth
   postgres:         { enabled: true }   # provides sql — the db, and only the db
-  redis:            { enabled: true }   # provides kv
+  redis:            { enabled: false }  # provides kv — pulled in by whoever requires it (any-concurrency, chat, INDOX, esign), and the plan says so (msg 3566)
   forward-auth:     { enabled: true }   # provides identity: one Go binary; first-run setup makes the owner
-  authentik:        { enabled: false }  # replaced by forward-auth (release 0.3.0)
   connections:      { enabled: true }   # secret-base
   autoheal:         { enabled: true }   # restarts containers docker marked unhealthy (opt-in label)
   follow-runner:    { enabled: false }  # DGO_FOLLOW's schedule where dgo runs only in containers (the HP); a host
@@ -74,21 +76,21 @@ apps:
 
   # ── layer 2 — base apps ────────────────────────────────────────────────────────
   console:          { enabled: true }
-  n8n:              { enabled: true }    # provides workflow + automation-stdlib; INDOX and the office agent require it
+  n8n:              { enabled: false }   # provides workflow — pulled in by whoever requires it (the office agent, drive, INDOX), and the plan says so (msg 3566)
   n8n-postgres:     { enabled: false }   # part of n8n: its own Postgres 17 — a new office's n8n is on the platform's sql
   n8n-worker-2:     { enabled: false }   # part of n8n: the second worker and its runner — a setting
   notifications:    { enabled: true }
-  any-concurrency:  { enabled: false }
+  any-concurrency:  { enabled: true }   # the office's timeline — ON in a fresh office (the owner, msg 3338: «כל מקביל לעומת זאת כן (הייתי צריך להתקין בעצמי)»)
   machine:          { enabled: true }
   data-management:  { enabled: true }   # data inventory, full backup and restore
   bina-ui:          { enabled: true }   # build-time library, no container
 
   # ── layer 3 — the four business apps and the office agent ──────────────────────
-  apitools:         { enabled: true }   # provides ocr + ledger
+  apitools:         { enabled: false }  # provides ocr + ledger — pulled in by an app that requires them (INDOX does), and the plan says so (msg 3566)
   apitools-asr:     { enabled: false }  # part of apitools: speech to text (torch) — on with Meet, which uses speech
-  indox:            { enabled: true }   # incoming documents
+  indox:            { enabled: false }  # incoming documents — installed on request, not on a fresh office (the owner, msg 3338)
   # INDOX's data API (rest, through kong) and the object store Drive keeps its files in (storage).
-  supabase:         { enabled: true }
+  supabase:         { enabled: false }  # INDOX's data API and drive's object store — pulled in by an app that requires them, and the plan says so (msg 3566)
   supabase-studio:  { enabled: false }  # part of supabase: Studio + postgres-meta, the database's admin screen
   drive:            { enabled: true }
   mail:             { enabled: true }

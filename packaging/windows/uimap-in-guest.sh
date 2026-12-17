@@ -15,7 +15,7 @@
 # here is the one inside the BinaOS distro. Probing from the Linux host through the forwarded port
 # would reach traefik, but the capture needs container-to-container addressing, not a route.
 #
-# And the artifact deliberately does not carry bbox or the app sources - stage-control ships the
+# And the artifact deliberately does not carry dgo or the app sources - stage-control ships the
 # runtime tree only, because a customer never screenshots their own platform. So the STACK comes
 # from the executable and the MAPPER comes from a repo copy, exactly as on Linux.
 set -uo pipefail

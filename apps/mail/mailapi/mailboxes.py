@@ -68,6 +68,8 @@ def create(body):
         "local": (body or {}).get("local", ""),
         "address": (body or {}).get("address", ""),
         "password": (body or {}).get("password", ""),
+        # only where no mail of a removed mailbox is kept (an office account's own mailbox, DGO-3561)
+        "fresh_only": bool((body or {}).get("fresh_only")),
     })
 
 

@@ -18,6 +18,24 @@ if (lost && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(lost)) {
         "warn", 15000), 3000);
 }
 
+// THE CONTROL BAR IS SHUT WHEN THE SCREEN COMES UP (DGO-2825). noVNC opens its control bar as the page starts
+// (ui.js start: UI.openControlbar) and shuts it only 2 s after the screen connects — so every hand-off showed the bar
+// over the page's left edge, over «Choose an account» on the owner's phone (msg 3121). It is shut the moment the
+// screen connects, once per connect: a bar the person opens afterwards, by its handle on the edge, stays open.
+{
+    let up = false;
+    const shut = () => {
+        const now = document.documentElement.classList.contains("noVNC_connected");
+        if (now && !up) {
+            clearTimeout(UI.closeControlbarTimeout);
+            UI.closeControlbar();
+        }
+        up = now;
+    };
+    new MutationObserver(shut).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    shut();
+}
+
 // THE CARD OVER THE SCREEN (DGO-437). When the screen does not connect, noVNC draws its own page as it ships — a
 // red English line («Failed to connect to server»), its «Reconnecting…» veil and a Cancel button on a black
 // ground — inside a Hebrew office. The office's card stands over it instead (viewer/card.css: the card every tile

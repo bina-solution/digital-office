@@ -2,7 +2,7 @@
 # office-root.sh <out> — the office root the APK carries for its native core (DGO-1090): the core office's
 # state, the manifests of the apps it runs and the one registry file the console reads
 # (console.modules.yaml), marked `.dgo-office-root` with the commit it was made from. No checkout, no
-# compiler, no bbox and no secret: `dgo be-child` reads it where there is no checkout (DGO_OFFICE_ROOT,
+# compiler, no dgo and no secret: `dgo be-child` reads it where there is no checkout (DGO_OFFICE_ROOT,
 # packaging/dgo main.go officeRoot), and the phone makes its own .env and forward-auth secret at first run.
 #
 # Made from HEAD in a throwaway copy, so this checkout's platform.state.yaml, .env and .generated are never

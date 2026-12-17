@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: otp — one-time codes:  ./dgo 019sms otp send <phone> [--channel sms|whatsapp] --confirm 1 [--test] | validate <phone>   [--json]   (validate reads the code from stdin)
+#: send is an OUTWARD action. The code itself is never shown here: only the person's phone has it.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+sms_cli_in otp "$@"

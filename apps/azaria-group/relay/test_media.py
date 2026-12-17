@@ -13,6 +13,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.environ.setdefault("AZARIA_GROUP_DATA", tempfile.mkdtemp())
 sys.path.insert(0, HERE)
+import tests_offline  # noqa: E402,F401 — first: no test reaches a real door, vault, bot or settings file (DGO-3338)
 import botsource  # noqa: E402
 import media  # noqa: E402
 

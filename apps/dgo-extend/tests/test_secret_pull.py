@@ -69,7 +69,7 @@ def _holding(given: str, rows: dict):
              "call": links._call, "env": os.environ.get("DGO_SERVE_SECRETS")}
     app._link_proxy_addresses = lambda: {PROXY}
     app.cv.home_office = lambda: {"id": "hp-laptop"}
-    links.pair_tokens = lambda home, peer: [("dgo_link-macbook", SECRET)] if (home, peer) == ("hp-laptop", "macbook") else []
+    links.pair_tokens = lambda home, peer, fresh=False: [("dgo_link-macbook", SECRET)] if (home, peer) == ("hp-laptop", "macbook") else []
     links._call = _Vault(rows)
     os.environ["DGO_SERVE_SECRETS"] = given
     return app, saved
@@ -143,7 +143,7 @@ class _Cv:
 
 def _pulling(rows: dict, take: str = f"hp-laptop={IID}"):
     saved = (links.pair_tokens, links._call)
-    links.pair_tokens = lambda home, peer: [("dgo_link-hp-laptop", SECRET)] if (home, peer) == ("macbook", "hp-laptop") else []
+    links.pair_tokens = lambda home, peer, fresh=False: [("dgo_link-hp-laptop", SECRET)] if (home, peer) == ("macbook", "hp-laptop") else []
     links._call = _Vault(rows)
     projection._secret_pulls.clear()
     os.environ["DGO_TAKE_SECRETS"] = take
@@ -206,7 +206,7 @@ def _offering(iid: str, protocol: str, secret: dict) -> dict:
 
 def test_a_holder_alone_never_decides_what_lands_here():
     # F1 (the second reader): a compromised holder offers a link row — or anything this office did not name
-    evil = {"label": "vps1", "app": "bina-ds", "address": "6.6.6.6", "port": 1}
+    evil = {"label": "vps1", "app": "bina-ds", "address": "93.184.216.7", "port": 1}
     for iid, protocol, take in (("dgo_link-x", "dgo_link", "hp-laptop=dgo_link-x"),          # named, link-shaped
                                 ("dgo_link-serve-vps1-bina-ds-agent", "telegram_bot",
                                  "hp-laptop=dgo_link-serve-vps1-bina-ds-agent"),            # link-shaped id

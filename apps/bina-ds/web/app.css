@@ -50,6 +50,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -164,6 +166,8 @@ svg.i.sm{width:16px;height:16px}
 .brand{display:flex;align-items:center;gap:10px;padding:14px 14px 10px;min-height:58px}
 /* the mark's square is its letter's (30px at 17px): large text makes both larger, never the letter out of the square */
 .mark{width:1.76em;height:1.76em;border-radius:8px;background:var(--olive);color:var(--olive-ink);display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:17px;flex:none;line-height:1}
+/* inside a bar the mark has no ground (DGO-2994, msg 3889): Azaria's line in the bar's own ink */
+.mark.mk-az{background:none;border-radius:0;padding:0;color:inherit}.mark.mk-az svg{width:100%;height:100%;display:block}.mark.mk-az .t{fill:none}.mark.mk-az .m{fill:currentColor}
 .brand b{font-size:17px;font-weight:800;flex:1;letter-spacing:-.01em}
 .icbtn{width:38px;height:38px;border-radius:var(--r-ctl);display:inline-flex;align-items:center;justify-content:center;color:var(--ink);flex:none}
 .icbtn:hover{background:var(--olive-soft)}
@@ -184,10 +188,12 @@ svg.i.sm{width:16px;height:16px}
 /* an English title reads left to right but sits where every title starts: the page's start (its own end) */
 .row .t:dir(ltr){text-align:end}
 .top .ttl b:dir(ltr){text-align:end}
-.row .w{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
-/* the second line leaves the «⋯» its corner: always shown on a phone, on hover at a desk — never drawn over the words */
-.row .m{grid-column:1/-1;display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted);min-width:0;padding-inline-end:30px}
+/* the «⋯» owns the corner of the TITLE's line, so the time leaves it its room (the owner, group msg 3631:
+   the dots stood alone on the second line, under every title, and read as a stray «...») */
+.row .w{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;margin-inline-end:26px}
+.row .m{grid-column:1/-1;display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted);min-width:0}
 .row .m span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .m .cost,.top .ttl small .cost{flex:none;font-variant-numeric:tabular-nums;color:var(--olive-d);white-space:nowrap}
 .eng{display:inline-flex;align-items:center;font-size:11px;font-weight:600;padding:0 7px;min-height:19px;line-height:1.3;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:var(--surface);flex:none}
 .eng.az{border-color:var(--olive-line);color:var(--olive-d);background:var(--olive-soft)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block;flex:none}
@@ -202,11 +208,14 @@ svg.i.sm{width:16px;height:16px}
 .dot.new{background:var(--olive)}
 .row.unread .t{font-weight:700}
 .row .t .pinmark{color:var(--olive-d);margin-inline-end:4px;vertical-align:-2px}
-/* a conversation's «⋯» menu sits at the end of its second line: on hover or on the open one at a desk, always on a phone */
+/* a conversation's «⋯» menu sits at the end of its TITLE's line: on hover or on the open one at a desk, always on a
+   phone. It sat at the bottom corner, where the engine line is short and it stood alone — a line of its own that read as
+   stray dots on every row (group msg 3631, the owner's photo). */
 .rowwrap{position:relative}
-.rmenu{position:absolute;inset-inline-end:4px;bottom:5px;width:30px;height:30px;color:var(--muted);opacity:0}
+.rmenu{position:absolute;inset-inline-end:4px;top:5px;width:30px;height:30px;color:var(--muted);opacity:0}
 .rowwrap:hover .rmenu,.rmenu:focus-visible,.rowwrap:has(.row[aria-current="true"]) .rmenu{opacity:1}
-@media (hover:none){.rmenu{opacity:1}}
+/* no `@media (hover:none){opacity:1}`: that drew the dots on every row of a phone, and they read as stray punctuation
+   (group msg 3631). A phone opens the same menu with a long press on the row (app.js). */
 .sheet.small{width:min(380px,100%)}
 .sheet h3 .ttl1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 /* back to the end of the conversation, floating over its bottom edge (no layout shift: its margins net to zero) */
@@ -237,14 +246,27 @@ svg.i.sm{width:16px;height:16px}
 .runpill{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--sky-d);background:var(--sky-soft);border:1px solid var(--sky-line);border-radius:999px;padding:0 10px;min-height:26px;line-height:1.3;flex:none}
 
 /* ── the conversation ────────────────────────────────────────────────────────────────────────── */
-.thread{flex:1;overflow:auto;min-height:0;overscroll-behavior:contain}
-.col{max-width:var(--col);margin:0 auto;padding:22px 18px 10px;display:flex;flex-direction:column;gap:18px}
+/* VERTICALLY ONLY (msg 3588: «באג בתצוגה של עזריה שמחליק לצד»). `overflow:auto` on both axes let ONE
+   block wider than the phone slide the whole conversation sideways — the shot shows the answer cut at
+   both edges, with the composer dragged with it. A conversation scrolls up and down, never across; a
+   block that cannot fit is the block's problem (`.md .plain`, `.md pre`) and is handled there. */
+.thread{flex:1;overflow-y:auto;overflow-x:hidden;min-height:0;overscroll-behavior:contain}
+.col{max-width:var(--col);margin:0 auto;padding:22px 18px 14px;display:flex;flex-direction:column;gap:18px}
 /* the person's own message sits where a Hebrew reader starts — on the right (the owner, EXU-64 07:48) */
 .msg-u{align-self:flex-start;max-width:85%;background:var(--surface-2);border:1px solid var(--line);border-radius:20px;padding:10px 15px;white-space:pre-wrap;overflow-wrap:anywhere}
-.msg-a{display:grid;gap:8px;line-height:1.7}
+/* ONE track that may shrink below its content (the owner, group msg 3588: «באג בתצוגה של עזריה שמחליק לצד»).
+   A grid item's automatic minimum is its min-content, and a fenced block's min-content is its LONGEST line —
+   so one command in an answer made the whole conversation wider than the phone and slid it sideways instead of
+   scrolling inside the block. The track takes minmax(0,1fr), the pre's own overflow-x does the rest. */
+.msg-a{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;line-height:1.7;min-width:0}
+.msg-a>*{min-width:0}
 /* an answer, as markdown-it writes it: every block in its own direction, rhythm by margins (not line breaks) */
 .md{white-space:normal;overflow-wrap:anywhere}
-.md .plain{white-space:pre-wrap}
+/* A plain answer is pre-wrap, which wraps at spaces only: one long token — a path, a session id,
+   «azaria-group», a URL — was wider than the phone and slid the whole conversation sideways
+   (the owner's shot, msg 3588). Everywhere is the breaker, and the block itself may never be
+   wider than the column it was given. */
+.md .plain{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-width:0;max-width:100%}
 .md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}
 .md p{margin:0 0 .65em}
 .md ul,.md ol{margin:.15em 0 .65em;padding-inline-start:1.35em}
@@ -256,7 +278,7 @@ svg.i.sm{width:16px;height:16px}
 .md hr{border:0;border-top:1px solid var(--line);margin:1em 0}
 .md a{color:var(--info);text-decoration:underline;text-underline-offset:2px}
 /* the person's message, and on hover (or a tap on a phone) the way to edit it into a new version */
-.uwrap{align-self:flex-start;max-width:85%;display:grid;justify-items:start;gap:2px}
+.uwrap{align-self:flex-start;max-width:85%;display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:2px}
 .uwrap .msg-u{max-width:100%}
 .uacts{display:flex;gap:2px;opacity:0;transition:opacity .15s}
 .uwrap:hover .uacts,.uwrap:focus-within .uacts{opacity:1}
@@ -288,10 +310,18 @@ svg.i.sm{width:16px;height:16px}
 .tools>button .plus{color:var(--olive-d);font-weight:700;direction:ltr;unicode-bidi:isolate}
 .tools>button .chev{transition:transform .15s}
 .tools.open>button .chev{transform:rotate(-90deg)}
+/* the chevron is «‹», which points forward only right to left: in an English office the closed row's points the other way
+   (DGO-3321); open, it points down in both */
+[dir="ltr"] .tools:not(.open)>button .chev{transform:scaleX(-1)}
 .tools ol{list-style:none;margin:6px 0 2px;padding:8px 12px;border-inline-start:2px solid var(--line);display:none;gap:7px}
 .tools.open ol{display:grid}
 .tools li{display:flex;gap:8px;align-items:center;color:var(--muted);min-width:0}
 .tools li .mono{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+/* a step: a file's name first and whole, its folders after it, dim, and they are what an ellipsis takes (msg 2815) */
+.tools li .step{display:flex;align-items:baseline;gap:8px;min-width:0}
+.tools li .step .fn{flex:0 1 auto;font-weight:600}
+.tools li .step .fd{flex:1 1 0;min-width:0;color:var(--muted)}
+.tools li .step.bad .mono{color:var(--danger)}
 /* the summary a carried-over conversation opens with: folded, like a tool run */
 .tools .sumbody{display:none;margin:6px 0 2px;padding:10px 14px;border-inline-start:2px solid var(--line);font-size:13.5px;line-height:1.65;color:var(--muted);max-height:420px;overflow:auto}
 .tools.open .sumbody{display:block}
@@ -347,6 +377,12 @@ button.more-old:hover{color:var(--ink);border-color:var(--olive-line)}
 .hero{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;gap:16px;padding:24px 18px;text-align:center}
 .hero .mark{width:1.84em;height:1.84em;border-radius:12px;font-size:25px}
 .hero h2{font-size:27px;font-weight:700;margin:0;text-wrap:balance;letter-spacing:-.01em}
+/* THE MARK SITS BESIDE THE HEADING, NOT ABOVE IT (the owner, msg 4132 «ברור שA», choosing A of msg 4130): the same
+   white line, moved to the right of the title (the start side in Hebrew) so it no longer floats over «במה נעבוד היום?».
+   One row, the mark first — in `dir=rtl` first is the right — and the heading keeps its own line breaking. */
+.hero .hero-title{display:flex;align-items:center;justify-content:center;gap:10px;max-width:100%}
+.hero .hero-title .mark{flex:0 0 auto}
+.hero .hero-title h2{margin:0}
 .sugg{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:640px}
 .sugg button{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 15px;min-height:36px;line-height:1.3;font-size:13.5px}
 .sugg button:hover{border-color:var(--olive-line);background:var(--olive-soft)}
@@ -361,6 +397,9 @@ button.more-old:hover{color:var(--ink);border-color:var(--olive-line)}
 .place small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
 .place em{font-style:normal;font-size:11.5px;color:var(--violet);font-weight:600;line-height:1.35}
 .place:hover{border-color:var(--olive-line)}
+/* a place that is ANOTHER office's Claude Desktop (msg 3367) is a link to its own screen, and reads as the cards
+   beside it: the same colour, no underline — it is not a link in the text's sense, it is the card itself */
+a.place{color:var(--ink);text-decoration:none}
 .place[aria-checked="true"]{border-color:var(--accent);background:var(--olive-soft);box-shadow:inset 0 0 0 1px var(--accent)}
 .place.add{border-style:dashed;box-shadow:none;background:none}
 .place.add small{white-space:normal}
@@ -426,17 +465,39 @@ button.more-old:hover{color:var(--ink);border-color:var(--olive-line)}
 .send{width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--accent);color:var(--accent-ink);flex:none}
 .send[disabled]{background:var(--olive-soft);color:var(--olive-line);cursor:default}
 .send.stop{background:var(--ink);color:var(--surface)}
+.send.stop[disabled]{opacity:.45;cursor:default}
+/* the queue of a working conversation (DGO-3502): each message waiting in Azaria's harness, with «עכשיו» (a steer into
+   the running turn) and «הסרה». Above the composer, one line each; words are cut only when the line cannot hold them */
+.qdock[hidden]{display:none}
+.qdock-in{border:1px solid var(--line);border-radius:16px;background:var(--surface-2);padding:6px 10px;display:grid;gap:5px}
+.qdock-in .qhd{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.qdock-in .qrow{display:flex;align-items:center;gap:6px;min-width:0}
+.qdock-in .qtext{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--ink)}
+.qdock-in .qnow{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--olive-line);background:var(--surface);color:var(--ink);font:inherit;font-size:12.5px;font-weight:600;flex:none;white-space:nowrap}
+.qdock-in .qnow:hover{border-color:var(--accent)}
+.qdock-in .qdel{width:28px;height:28px;color:var(--muted)}
+.qdock-in .qnow-mark{font-size:12px;color:var(--muted);white-space:nowrap;flex:none}
+/* the stop circle and the steer pill beside send (DGO-3502): «הפרעה» shows while words are typed into a working
+   Azaria conversation — the message goes into the running turn now, instead of waiting in the queue */
+.send[hidden],.steerbtn[hidden]{display:none}
+.steerbtn{display:inline-flex;align-items:center;gap:4px;height:38px;padding:0 12px;border-radius:999px;border:1px solid var(--olive-line);background:var(--olive-soft);color:var(--ink);font:inherit;font-size:13px;font-weight:600;white-space:nowrap;flex:none}
+.steerbtn:hover{border-color:var(--accent)}
+.steerbtn[disabled]{opacity:.55;cursor:default}
 .pill{display:inline-flex;align-items:center;gap:6px;min-height:36px;line-height:1.3;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface-2);font-size:13px;font-weight:600;max-width:70%;min-width:0}
 .pill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pill.static{cursor:default}
 .hint{font-size:12px;color:var(--muted);text-align:center}
 .limit{font-size:12px;color:var(--lime-d);background:var(--lime-soft);border-radius:999px;padding:2px 10px;align-self:flex-start}
-/* what the composer runs on, said once and quietly under it */
-.cnote{margin:0;font-size:11.5px;color:var(--muted);text-align:center;line-height:1.4}
+/* the line under the composer is gone (the owner, group msg 3590): it slid sideways on the phone and said
+   nothing the screen does not */
 
 /* ── sheets ──────────────────────────────────────────────────────────────────────────────────── */
 .scrim{position:absolute;inset:0;background:var(--scrim);z-index:20;display:flex;align-items:center;justify-content:center;padding:16px}
-.sheet{background:var(--surface);border-radius:var(--r-card);box-shadow:var(--shadow-lg);width:min(480px,100%);max-height:86%;overflow:auto;padding:16px;display:grid;gap:12px}
+/* ONE track that may shrink below its content, the same root as .msg-a: an option's long line is a grid item's min-content,
+   and with the default auto track it drew the sheet's words past the sheet's own box on a phone (found by phone-fit's
+   long-press state, group msg 3631) */
+.sheet{background:var(--surface);border-radius:var(--r-card);box-shadow:var(--shadow-lg);width:min(480px,100%);max-height:86%;overflow:auto;padding:16px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.sheet>*{min-width:0}
 .sheet h3{margin:0;font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px}
 .sheet h3 .sp{flex:1}
 .opt{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px;align-items:center;text-align:start;padding:10px;border-radius:var(--r-ctl);border:1px solid transparent;width:100%}
@@ -485,6 +546,9 @@ details.more[open] summary .i{transform:rotate(180deg)}
   .only-desk{display:none!important}
   /* closed, the drawer is out of the page entirely: no shadow at the edge, no stop for the keyboard */
   .side{position:absolute;inset-block:0;inset-inline-start:0;width:min(340px,86%);z-index:15;transform:translateX(105%);visibility:hidden;transition:transform .22s ease,visibility 0s linear .22s}
+  /* …out past its own edge, which is the left one left to right: pushed right it lay across the page, and an English
+     office's phone scrolled sideways by its width (phone-fit, DGO-3321) */
+  [dir="ltr"] .side{transform:translateX(-105%)}
   .app.drawer .side{transform:none;visibility:visible;box-shadow:var(--shadow-lg);transition:transform .22s ease}
   .app.drawer .scrim-side{display:block;position:absolute;inset:0;background:var(--scrim);z-index:14}
   .top{border-bottom:0;padding-top:calc(8px + env(safe-area-inset-top,0px))}

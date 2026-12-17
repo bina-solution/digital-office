@@ -21,7 +21,7 @@ the compiled -f list (from `reconcile.py compose-files`) and --project-directory
 which has an env-var equivalent.
 
 Scope is deliberately narrow — only files that actually RUN commands against this stack:
-scripts/, bbox, and .github/workflows/. Prose, issue write-ups, vendored trees and
+scripts/, dgo, and .github/workflows/. Prose, issue write-ups, vendored trees and
 self-contained app compose files are not invocations and are not linted.
 """
 import pathlib, re, sys
@@ -50,13 +50,13 @@ EXEMPT = {
 #   docker compose ...        — the plugin SEARCH. Where Docker Desktop is installed this resolves
 #                               to Desktop's binary (measured: v2.34.0-desktop.1 shadowing the
 #                               distro's v5.3.1), so the stack does not use it any more.
-#   "${BBOX_COMPOSE}" ...     — the plugin this project installs, named by path. See scripts/lib.sh.
+#   "${DGO_COMPOSE}" ...     — the plugin this project installs, named by path. See scripts/lib.sh.
 # Both must still carry the compiled file list; a bare invocation of EITHER resolves zero services
 # and exits 0, which is the silent no-op this gate exists to prevent. Policing only the first form
 # would have quietly retired the gate the moment the call sites changed.
 CALL = re.compile(
     r"(?:^|[;&|]\s|&&\s|\|\|\s|\bif\s|\bthen\s|\belse\s|\bdo\s|\brun:\s)\s*"
-    r"(?:docker\s+compose\b|(?:exec\s+)?[\"']?\$\{BBOX_COMPOSE[:}][^\"']*[\"']?)")
+    r"(?:docker\s+compose\b|(?:exec\s+)?[\"']?\$\{DGO_COMPOSE[:}][^\"']*[\"']?)")
 # Safe when the call names the compiled file list, or is a plugin-capability probe
 # (`docker compose version` queries the CLI itself and needs no project).
 #

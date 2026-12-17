@@ -6,7 +6,7 @@
 // below under the same method and rule. A route that needs no docker engine and no network is answered
 // here, from the files reconcile.py reads, through internal/compiler: the office record, the remote
 // block, the health line. Every other route is handed to app-management's container unchanged, and
-// BBOX_CONTROL_PLANE=container hands it EVERY route: the rollback is one variable. Each native answer
+// DGO_CONTROL_PLANE=container hands it EVERY route: the rollback is one variable. Each native answer
 // is proven byte-identical to Flask's by serve_test.go, which runs app.py itself as the oracle.
 //
 // THE REFUSALS ARE app.py's TOO, and they are answered here whatever the container is. A request that
@@ -76,6 +76,7 @@ var routes = []route{
 	// the write is reconcile.py's `lang` and a render (DGO-971)
 	{method: "POST", rule: "/api/language", fn: "api_language_set", linked: "a linked office does not switch this office's language"},
 	{method: "GET", rule: "/api/apps/<aid>/room", fn: "api_room"},                               // the ENGINE machine's memory, load and disk, as seen from inside it
+	{method: "GET", rule: "/api/apps/<aid>/brings", fn: "api_brings"},                           // the compiler's resolve() against what runs now (DGO-3057)
 	{method: "GET", rule: "/api/apps/<aid>/job", fn: "api_job", answer: (*server).jobInMachine}, // a bring-up job lives in the container's own process — or the phone's machine (machine.go)
 	{method: "POST", rule: "/api/apps/<aid>/archive", fn: "api_archive", linked: "a linked office does not archive this office's apps"},
 	{method: "POST", rule: "/api/apps/<aid>/unarchive", fn: "api_unarchive", linked: "a linked office does not bring this office's apps back"},
@@ -102,6 +103,9 @@ var routes = []route{
 	{method: "POST", rule: "/api/templates/<tid>/install", fn: "api_template_install", linked: "a linked office does not install into this office"},
 	{method: "GET", rule: "/api/office", fn: "api_office_get", answer: (*server).office},
 	{method: "PUT", rule: "/api/office", fn: "api_office_put", linked: "a linked office does not write this office's identity", answer: (*server).officePut},
+	// a start and a stop by hand (DGO-3573) take the waker's lock and the engine, so they are the container's
+	{method: "POST", rule: "/api/apps/<aid>/wake", fn: "api_wake", linked: "a linked office does not start this office's apps"},
+	{method: "POST", rule: "/api/apps/<aid>/stop", fn: "api_stop", linked: "a linked office does not stop this office's apps"},
 	{method: "GET", rule: "/healthz", fn: "healthz", answer: (*server).healthz},
 	{method: "GET", rule: "/readyz", fn: "readyz"},                             // asks the docker engine
 	{method: "GET", rule: "/api/apps", fn: "api_apps", answer: (*server).apps}, // live container state, so here only where there is no engine (apps.go)
@@ -165,7 +169,7 @@ func (rt *route) matches(path string) bool {
 // server answers app.py's routes: natively where the table says so, otherwise through the container.
 type server struct {
 	repo      string
-	container bool         // BBOX_CONTROL_PLANE=container: every route is the container's
+	container bool         // DGO_CONTROL_PLANE=container: every route is the container's
 	upstream  http.Handler // app-management's container
 	log       *log.Logger
 
@@ -588,8 +592,8 @@ func Absent(m Machine) http.Handler {
 		door := ""
 		if d := phoneDoor(); d != "" && refused && noMachine.MatchString(why) {
 			door = fmt.Sprintf(`<p><a class="door" href="%s" target="_top">פתיחה בלשכות של העסק, דרך הדלת</a></p>`, html.EscapeString(d))
-			head = "האפליקציה הזו רצה בלשכות של העסק"
-			said = "בטלפון הזה אין מכונה, ואין צורך בה: האפליקציות של העסק נפתחות דרך הדלת, בלשכה שבה הן רצות."
+			head = "היישום הזה רץ בלשכות של העסק"
+			said = "בטלפון הזה אין מכונה, ואין צורך בה: היישומים של העסק נפתחים דרך הדלת, בלשכה שבה הם רצים."
 		}
 		bar := ""
 		if pct >= 0 {
@@ -651,19 +655,19 @@ var absentSays = []struct {
 	he    string
 }{
 	{regexp.MustCompile(`(\d+) GB to fetch and the phone's network is metered`),
-		"הטלפון על חבילת גלישה, והמכונה ($1 GB) מורדת רק ברשת Wi-Fi. חברו את הטלפון לרשת Wi-Fi ופתחו את האפליקציה שוב."},
+		"הטלפון על חבילת גלישה, והמכונה ($1 GB) מורדת רק ברשת Wi-Fi. חברו את הטלפון לרשת Wi-Fi ופתחו את היישום שוב."},
 	{regexp.MustCompile(`phone has (\d+) GB free, and the machine needs (\d+) GB`),
-		"אין בטלפון מספיק מקום: פנויים $1 GB, והמכונה צריכה $2 GB. פנו מקום ופתחו את האפליקציה שוב."},
+		"אין בטלפון מספיק מקום: פנויים $1 GB, והמכונה צריכה $2 GB. פנו מקום ופתחו את היישום שוב."},
 	{regexp.MustCompile(`not on this phone yet|carries no machine`),
-		"הגרסה הזו של האפליקציה הותקנה בלי המכונה ובלי כתובת להורדתה, ולכן אפליקציה שרצה במכונה לא יכולה לעלות. צריך להתקין גרסה חדשה."},
+		"הגרסה הזו של היישום הותקנה בלי המכונה ובלי כתובת להורדתה, ולכן יישום שרץ במכונה לא יכול לעלות. צריך להתקין גרסה חדשה."},
 	{regexp.MustCompile(`own office is running on this phone`),
 		"המשרד של המכונה עצמה כבר רץ בטלפון הזה. עצרו אותו מההתראה שלו, ואז פתחו כאן שוב."},
 	{regexp.MustCompile(`three times running`),
-		"המכונה נעצרה מיד אחרי שעלתה, שלוש פעמים ברצף. פתחו את האפליקציה שוב כדי לנסות פעם נוספת."},
+		"המכונה נעצרה מיד אחרי שעלתה, שלוש פעמים ברצף. פתחו את היישום שוב כדי לנסות פעם נוספת."},
 	{regexp.MustCompile(`on no network`),
-		"הטלפון לא מחובר לרשת עכשיו. פתחו את האפליקציה שוב כשהוא מחובר לרשת Wi-Fi."},
+		"הטלפון לא מחובר לרשת עכשיו. פתחו את היישום שוב כשהוא מחובר לרשת Wi-Fi."},
 	{regexp.MustCompile(`could not be (fetched|unpacked)`),
-		"ההורדה או הפריסה של המכונה נכשלה. מה שכבר ירד נשמר; פתחו את האפליקציה שוב כדי להמשיך."},
+		"ההורדה או הפריסה של המכונה נכשלה. מה שכבר ירד נשמר; פתחו את היישום שוב כדי להמשיך."},
 }
 
 // absentHebrew is the page in Hebrew — its heading, the sentence under it, and the percent its bar shows
@@ -681,20 +685,20 @@ func absentHebrew(why string, refused, up, asked bool) (head, said string, pct i
 			pct = n
 		}
 	}
-	const opens = "האפליקציה תיפתח כאן לבד כשהמכונה מוכנה."
+	const opens = "היישום ייפתח כאן לבד כשהמכונה מוכנה."
 	switch {
 	case refused && notInstalled.MatchString(why):
-		return "האפליקציה הזו רצה על «מכולות»",
-			"«מכולות» עוד לא מותקנות בטלפון הזה. מתקינים אותן פעם אחת, במסך מצב הלשכה — ואז האפליקציה נפתחת כאן מעצמה.", -1
+		return "היישום הזה רץ על «מכולות»",
+			"«מכולות» עוד לא מותקנות בטלפון הזה. מתקינים אותן פעם אחת, במסך מצב הלשכה — ואז היישום נפתח כאן מעצמו.", -1
 	case refused:
 		for _, s := range absentSays {
 			if g := s.match.FindStringSubmatchIndex(why); g != nil {
 				return "מכונת הלשכה לא עולה כרגע", string(s.match.ExpandString(nil, s.he, why, g)), -1
 			}
 		}
-		return "מכונת הלשכה לא עולה כרגע", "האפליקציה אומרת למה, במילים שלה:", -1
+		return "מכונת הלשכה לא עולה כרגע", "היישום אומר למה, במילים שלו:", -1
 	case up:
-		return "מכונת הלשכה פועלת", "האפליקציה הזו עוד עולה בתוך המכונה. " + opens, -1
+		return "מכונת הלשכה פועלת", "היישום הזה עוד עולה בתוך המכונה. " + opens, -1
 	case pct >= 0 && strings.Contains(why, "being fetched"):
 		return fmt.Sprintf("מורידים את מכונת הלשכה: %d%%", pct),
 			"ההורדה ממשיכה גם כשהמסך כבוי, ומה שירד נשמר. אחריה המכונה נפרסת ועולה. " + opens, pct
@@ -705,7 +709,7 @@ func absentHebrew(why string, refused, up, asked bool) (head, said string, pct i
 	case asked:
 		return "מכונת הלשכה עולה", "המכונה התבקשה. ההורדה, הפריסה וההפעלה יופיעו כאן כשיתחילו. " + opens, -1
 	}
-	return "האפליקציה הזו רצה על מכונת הלשכה", "והמכונה עוד לא נמצאת בטלפון הזה.", -1
+	return "היישום הזה רץ על מכונת הלשכה", "והמכונה עוד לא נמצאת בטלפון הזה.", -1
 }
 
 const absentEnglish = "This app runs on the office's machine, which is not on this phone yet."
@@ -759,11 +763,21 @@ func asReceived(out *url.URL, target string) {
 
 // ── the process ──────────────────────────────────────────────────────────────────────────────────
 
+// controlPlane is DGO_CONTROL_PLANE — this binary may be run with no lib.sh before it, by a shell that set the
+// former name: BBOX_CONTROL_PLANE is read too (DGO-2484, until cli-108). The new name wins when it is SET, even
+// empty — lib.sh's rule, so `DGO_CONTROL_PLANE= dgo be-child control` is native whatever a shell inherited.
+func controlPlane() string {
+	if v, ok := os.LookupEnv("DGO_CONTROL_PLANE"); ok {
+		return v
+	}
+	return os.Getenv("BBOX_CONTROL_PLANE") // until cli-108
+}
+
 // New is the control plane as a handler, for a process that serves it on a listener of its own — the
 // phone's native core, `dgo be-child native` (DGO-1090): repo is the office's root, container
-// app-management's URL for every route not answered here; BBOX_CONTROL_PLANE is read as Main reads it.
+// app-management's URL for every route not answered here; DGO_CONTROL_PLANE is read as Main reads it.
 func New(repo, container string, logger *log.Logger) (http.Handler, error) {
-	s, err := newServer(repo, container, os.Getenv("BBOX_CONTROL_PLANE"), logger)
+	s, err := newServer(repo, container, controlPlane(), logger)
 	if err != nil {
 		return nil, err // not a typed nil inside the interface
 	}
@@ -774,7 +788,7 @@ func New(repo, container string, logger *log.Logger) (http.Handler, error) {
 // (GET /api/apps) is answered here from the state file and the manifests (apps.go), and a container
 // app's enable, job and disable go to its machine (machine.go), at apps.<domain> there; machine may be nil.
 func NewNative(repo, container string, logger *log.Logger, machine Machine, domain string) (http.Handler, error) {
-	s, err := newServer(repo, container, os.Getenv("BBOX_CONTROL_PLANE"), logger)
+	s, err := newServer(repo, container, controlPlane(), logger)
 	if err != nil {
 		return nil, err
 	}
@@ -805,7 +819,7 @@ func Main(repo string, args []string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "dgo be-child control: unexpected argument %q\n", fl.Arg(0))
 		return 2
 	}
-	s, err := newServer(repo, *upstream, os.Getenv("BBOX_CONTROL_PLANE"), logger)
+	s, err := newServer(repo, *upstream, controlPlane(), logger)
 	if err != nil {
 		fmt.Fprintln(stderr, "dgo be-child control:", err)
 		return 2
@@ -817,7 +831,7 @@ func Main(repo string, args []string, stderr io.Writer) int {
 	}
 	how := "natively: /healthz, GET /api/office, GET /api/remote and every refusal of a linked office; every other route by " + *upstream
 	if s.container {
-		how = "BBOX_CONTROL_PLANE=container: every route by " + *upstream
+		how = "DGO_CONTROL_PLANE=container: every route by " + *upstream
 	}
 	logger.Printf("answering on http://%s — %s", ln.Addr(), how)
 	srv := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, ErrorLog: logger}
@@ -829,12 +843,12 @@ func Main(repo string, args []string, stderr io.Writer) int {
 // value is refused rather than read as "native" — a misspelt rollback must not look like one.
 func newServer(repo, upstream, plane string, logger *log.Logger) (*server, error) {
 	if plane != "" && plane != "native" && plane != "container" {
-		return nil, fmt.Errorf("BBOX_CONTROL_PLANE=%s: it is container (every route to app-management's container) or native", plane)
+		return nil, fmt.Errorf("DGO_CONTROL_PLANE=%s: it is container (every route to app-management's container) or native", plane)
 	}
 	// dgo resolves `be-child` before it looks for a checkout, so the rollback starts anywhere; every
 	// native answer reads the checkout's state file and catalog, so outside one only the rollback runs
 	if repo == "" && plane != "container" {
-		return nil, errors.New("not inside a DGO checkout (no platform/manager/reconcile.py + bbox above here), nor given an office root (DGO_OFFICE_ROOT, a directory with .dgo-office-root and platform.state.yaml) — the native answers read its files; BBOX_CONTROL_PLANE=container needs none")
+		return nil, errors.New("not inside a DGO checkout (no platform/manager/reconcile.py + dgo above here), nor given an office root (DGO_OFFICE_ROOT, a directory with .dgo-office-root and platform.state.yaml) — the native answers read its files; DGO_CONTROL_PLANE=container needs none")
 	}
 	// the container's root: a request is handed on with the target it came with, so a path here would go
 	// unread

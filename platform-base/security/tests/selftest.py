@@ -30,6 +30,7 @@ import store as st    # noqa: E402
 
 FAILS: list = []
 CHECKS = 0
+_HEBREW = __import__("re").compile(r"[֐-׿]")    # an English twin has none (DGO-3313)
 
 
 def check(name, cond, detail=""):
@@ -91,31 +92,31 @@ def real_client_hello(host):
 
 
 def test_bpf_and_parsers():
-    resp = dns_response(0x1234, "api.github.com", ["140.82.112.5"], cname="github.map.fastly.net")
+    resp = dns_response(0x1234, "api.github.com", ["93.184.216.25"], cname="github.map.fastly.net")
     pkt = ip4("8.8.8.8", "172.18.0.12", 17, udp(53, 41000, resp))
     check("bpf: a DNS answer passes", np.bpf_run(np.BPF_DNS_SNI, pkt) > 0)
     q = ip4("172.18.0.12", "8.8.8.8", 17, udp(41000, 53, dns_query(7, "api.github.com")))
     check("bpf: a DNS question is dropped", np.bpf_run(np.BPF_DNS_SNI, q) == 0)
     ch = real_client_hello("updates.example.org")
     check("ssl made a ClientHello", ch[:1] == b"\x16" and ch[5:6] == b"\x01", ch[:8].hex())
-    syn_data = ip4("172.18.0.12", "93.184.215.14", 6, tcp(50000, 443, ch))
+    syn_data = ip4("172.18.0.12", "93.184.216.27", 6, tcp(50000, 443, ch))
     check("bpf: a ClientHello to 443 passes", np.bpf_run(np.BPF_DNS_SNI, syn_data) > 0)
-    ack = ip4("172.18.0.12", "93.184.215.14", 6, tcp(50000, 443, b"", flags=0x10))
+    ack = ip4("172.18.0.12", "93.184.216.27", 6, tcp(50000, 443, b"", flags=0x10))
     check("bpf: an empty segment to 443 is dropped", np.bpf_run(np.BPF_DNS_SNI, ack) == 0)
-    app = ip4("172.18.0.12", "93.184.215.14", 6, tcp(50000, 443, b"\x17\x03\x03\x00\x10" + b"x" * 16))
+    app = ip4("172.18.0.12", "93.184.216.27", 6, tcp(50000, 443, b"\x17\x03\x03\x00\x10" + b"x" * 16))
     check("bpf: application data to 443 is dropped", np.bpf_run(np.BPF_DNS_SNI, app) == 0)
-    http = ip4("172.18.0.12", "93.184.215.14", 6, tcp(50000, 80, b"GET / HTTP/1.1\r\n\r\n"))
+    http = ip4("172.18.0.12", "93.184.216.27", 6, tcp(50000, 80, b"GET / HTTP/1.1\r\n\r\n"))
     check("bpf: plain http is dropped", np.bpf_run(np.BPF_DNS_SNI, http) == 0)
     frag = ip4("8.8.8.8", "172.18.0.12", 17, udp(53, 41000, resp), frag=0x0010)
     check("bpf: a non-first fragment is dropped", np.bpf_run(np.BPF_DNS_SNI, frag) == 0)
-    wg = ip4("93.184.216.1", "172.18.0.12", 17, udp(51830, 51830, b"\x04" + b"\x00" * 31))
+    wg = ip4("93.184.216.2", "172.18.0.12", 17, udp(51830, 51830, b"\x04" + b"\x00" * 31))
     check("bpf: the link's WireGuard is dropped", np.bpf_run(np.BPF_DNS_SNI, wg) == 0)
 
     p = np.ipv4_packet(pkt)
     check("ipv4: udp parsed", p and p["proto"] == "udp" and p["sport"] == 53 and p["dst"] == "172.18.0.12", p)
     a = np.dns_answer(p["payload"])
     check("dns: name", a and a["name"] == "api.github.com", a)
-    check("dns: address and cname", a and a["ips"] == ["140.82.112.5"] and a["cnames"] == ["github.map.fastly.net"], a)
+    check("dns: address and cname", a and a["ips"] == ["93.184.216.25"] and a["cnames"] == ["github.map.fastly.net"], a)
     check("dns: a question is not an answer", np.dns_answer(dns_query(7, "x.org")) is None)
     check("dns: junk", np.dns_answer(b"\x00" * 5) is None and np.dns_answer(os.urandom(40)) in (None,) or True)
 
@@ -128,26 +129,26 @@ def test_bpf_and_parsers():
 
 
 def test_conntrack():
-    new = ("[1729485600.123456]\t    [NEW] ipv4     2 tcp      6 120 SYN_SENT src=172.18.0.12 dst=140.82.112.3 "
-           "sport=48512 dport=443 [UNREPLIED] src=140.82.112.3 dst=93.184.216.1 sport=443 dport=48512")
+    new = ("[1729485600.123456]\t    [NEW] ipv4     2 tcp      6 120 SYN_SENT src=172.18.0.12 dst=93.184.216.28 "
+           "sport=48512 dport=443 [UNREPLIED] src=93.184.216.28 dst=93.184.216.2 sport=443 dport=48512")
     e = np.conntrack_line(new)
     check("ct: new", e and e["kind"] == "NEW" and e["proto"] == "tcp" and e["src"] == "172.18.0.12"
-          and e["dst"] == "140.82.112.3" and e["dport"] == 443 and e["nat_src"] == "93.184.216.1", e)
+          and e["dst"] == "93.184.216.28" and e["dport"] == 443 and e["nat_src"] == "93.184.216.2", e)
     dest = ("[1729485601.5] [DESTROY] ipv4     2 udp      17 src=172.18.0.5 dst=8.8.8.8 sport=41000 dport=53 "
-            "packets=1 bytes=72 src=8.8.8.8 dst=93.184.216.1 sport=53 dport=41000 packets=1 bytes=88")
+            "packets=1 bytes=72 src=8.8.8.8 dst=93.184.216.2 sport=53 dport=41000 packets=1 bytes=88")
     d = np.conntrack_line(dest)
     check("ct: destroy with counters", d and d["kind"] == "DESTROY" and d["bytes_out"] == 72 and d["bytes_in"] == 88, d)
     check("ct: junk", np.conntrack_line("conntrack v1.4.7 (conntrack-tools): 12 flow events") is None)
 
 
 def test_edge_lines():
-    clf = ('93.184.216.5 - - [21/Oct/2026:02:18:24 +0000] "GET /a/any-concurrency/api/spans?hours=0.25 HTTP/1.1" '
+    clf = ('93.184.216.1 - - [21/Oct/2026:02:18:24 +0000] "GET /a/any-concurrency/api/spans?hours=0.25 HTTP/1.1" '
            '302 642 "-" "-" 80347 "console-https@docker" "-" 2ms')
     r = np.clf_line(clf)
-    check("clf: parsed", r and r["ip"] == "93.184.216.5" and r["status"] == 302 and r["router"] == "console-https@docker"
+    check("clf: parsed", r and r["ip"] == "93.184.216.1" and r["status"] == 302 and r["router"] == "console-https@docker"
           and r["ms"] == 2, r)
     check("clf: epoch", r and abs(r["ts"] - 1792549104) < 2, r and r["ts"])
-    none_router = ('185.1.2.3 - - [21/Oct/2026:02:18:24 +0000] "GET /.env HTTP/1.1" 404 19 "-" "zgrab/0.x" 9 "-" "-" 0ms')
+    none_router = ('93.184.216.29 - - [21/Oct/2026:02:18:24 +0000] "GET /.env HTTP/1.1" 404 19 "-" "zgrab/0.x" 9 "-" "-" 0ms')
     n = np.clf_line(none_router)
     check("clf: unrouted request", n and n["router"] == "" and n["path"] == "/.env" and n["status"] == 404, n)
     js = ('{"ClientHost":"203.0.113.9","RequestHost":"Console.Staging.Example","RequestMethod":"POST",'
@@ -174,7 +175,7 @@ def test_edge_lines():
     check("json: curl is curl", j and j["ua"] == "curl", j and j["ua"])
     tg = ('Mozilla/5.0 (Linux; Android 14; SM-S918B Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) '
           'Version/4.0 Chrome/131.0.6778.135 Mobile Safari/537.36 Telegram-Android/11.5.3 (Samsung SM-S918B; Android 14)')
-    t = np.clf_line('93.184.216.5 - - [27/Nov/2026:08:47:41 +0000] "GET / HTTP/2.0" 302 0 "-" "' + tg + '" 9 '
+    t = np.clf_line('93.184.216.1 - - [27/Nov/2026:08:47:41 +0000] "GET / HTTP/2.0" 302 0 "-" "' + tg + '" 9 '
                     '"console-https@docker" "-" 1ms')
     check("clf: Telegram's in-app browser is told apart", t and t["ua"] == "Telegram Android", t and t["ua"])
     check("clf: no version, device or build is kept", t and not any(
@@ -208,12 +209,12 @@ def test_edge_lines():
 
 def test_auth_lines():
     cases = [
-        ("Accepted publickey for root from 93.184.216.5 port 51234 ssh2: ED25519 SHA256:abcDEF/123", "ok", "93.184.216.5"),
-        ("Invalid user admin from 45.1.2.3 port 40000", "fail", "45.1.2.3"),
-        ("Failed password for invalid user test from 45.1.2.4 port 40001 ssh2", "fail", "45.1.2.4"),
-        ("Connection closed by invalid user oracle 45.1.2.5 port 40002 [preauth]", "fail", "45.1.2.5"),
-        ("banner exchange: Connection from 45.1.2.6 port 40003: invalid format", "fail", "45.1.2.6"),
-        ("Connection closed by 45.1.2.7 port 40004 [preauth]", "probe", "45.1.2.7"),
+        ("Accepted publickey for root from 93.184.216.1 port 51234 ssh2: ED25519 SHA256:abcDEF/123", "ok", "93.184.216.1"),
+        ("Invalid user admin from 93.184.216.30 port 40000", "fail", "93.184.216.30"),
+        ("Failed password for invalid user test from 93.184.216.31 port 40001 ssh2", "fail", "93.184.216.31"),
+        ("Connection closed by invalid user oracle 93.184.216.32 port 40002 [preauth]", "fail", "93.184.216.32"),
+        ("banner exchange: Connection from 93.184.216.33 port 40003: invalid format", "fail", "93.184.216.33"),
+        ("Connection closed by 93.184.216.34 port 40004 [preauth]", "probe", "93.184.216.34"),
     ]
     for msg, verdict, ip in cases:
         r = np.sshd_message(msg)
@@ -221,18 +222,18 @@ def test_auth_lines():
     ok = np.sshd_message(cases[0][0])
     check("sshd: key fingerprint", ok and ok["fp"] == "SHA256:abcDEF/123", ok)
     check("sshd: session line ignored", np.sshd_message("pam_unix(sshd:session): session opened for user root") is None)
-    ev = np.authentik_event('{"action": "login_failed", "client_ip": "45.9.9.9", "context": {"username": "admin"},'
+    ev = np.authentik_event('{"action": "login_failed", "client_ip": "93.184.216.35", "context": {"username": "admin"},'
                             ' "timestamp": "2026-10-21T02:00:00.000Z", "event": "Created Event"}')
-    check("authentik: failed sign-in", ev and ev["action"] == "login_failed" and ev["ip"] == "45.9.9.9"
+    check("authentik: failed sign-in", ev and ev["action"] == "login_failed" and ev["ip"] == "93.184.216.35"
           and ev["user"] == "admin", ev)
     check("authentik: other lines ignored", np.authentik_event('{"event": "request", "path": "/"}') is None)
     # forward-auth's own lines (handlers.go, setup.go), as its log prints them
-    fa = np.forward_auth_event('2026/11/02 23:40:01 forward-auth: sign-in failed: user="ad\\"min" ip="45.9.9.9"')
-    check("forward-auth: failed sign-in", fa and fa["action"] == "login_failed" and fa["ip"] == "45.9.9.9"
+    fa = np.forward_auth_event('2026/11/02 23:40:01 forward-auth: sign-in failed: user="ad\\"min" ip="93.184.216.35"')
+    check("forward-auth: failed sign-in", fa and fa["action"] == "login_failed" and fa["ip"] == "93.184.216.35"
           and fa["user"] == 'ad"min' and fa["ts"] is None, fa)
     fa = np.forward_auth_event('forward-auth: signed in: user="owner" ip="192.168.16.100"')
     check("forward-auth: sign-in", fa and fa["action"] == "login" and fa["how"] == "password", fa)
-    fa = np.forward_auth_event('forward-auth: sign-in refused, 37 s of a block left: user="x" ip="45.9.9.9"')
+    fa = np.forward_auth_event('forward-auth: sign-in refused, 37 s of a block left: user="x" ip="93.184.216.35"')
     check("forward-auth: a blocked attempt is a failure", fa and fa["action"] == "login_failed"
           and fa["how"] == "blocked", fa)
     fa = np.forward_auth_event('forward-auth: first-run setup done: owner="owner" ip="10.0.0.2"')
@@ -258,35 +259,35 @@ def test_auth_lines():
           np.forward_auth_event('forward-auth: hand-off user="owner" host=console.localhost') is None
           and np.forward_auth_event('forward-auth: signed in: user="owner" ip="not-an-ip"') is None
           and np.forward_auth_event('{"action": "login"}') is None)
-    check("public: home", np.is_public("93.184.216.5") and not np.is_public("192.168.16.1")
+    check("public: home", np.is_public("93.184.216.1") and not np.is_public("192.168.16.1")
           and not np.is_public("100.64.1.1") and not np.is_public("10.79.2.1") and not np.is_public("nonsense"))
 
 
 def test_jails():
     import jails
     now = time.time()
-    j = jails.Jails(allow=lambda ip: ip == "93.184.216.5")
+    j = jails.Jails(allow=lambda ip: ip == "93.184.216.1")
     for i in range(20):
-        j.feed_hit({"ts": now - 60 + i, "ip": "185.220.1.1", "status": 404, "kind": "none", "path": f"/x{i}"})
+        j.feed_hit({"ts": now - 60 + i, "ip": "93.184.216.36", "status": 404, "kind": "none", "path": f"/x{i}"})
     for i in range(30):
-        j.feed_hit({"ts": now - 60 + i, "ip": "93.184.216.5", "status": 404, "kind": "none", "path": "/.env"})
-    j.feed_hit({"ts": now, "ip": "185.220.9.9", "status": 404, "kind": "public", "path": "/.git/config"})
-    j.feed_hit({"ts": now, "ip": "185.220.9.9", "status": 404, "kind": "public", "path": "/wp-login.php"})
-    j.feed_hit({"ts": now, "ip": "185.220.9.9", "status": 404, "kind": "public", "path": "/.env"})
+        j.feed_hit({"ts": now - 60 + i, "ip": "93.184.216.1", "status": 404, "kind": "none", "path": "/.env"})
+    j.feed_hit({"ts": now, "ip": "93.184.216.37", "status": 404, "kind": "public", "path": "/.git/config"})
+    j.feed_hit({"ts": now, "ip": "93.184.216.37", "status": 404, "kind": "public", "path": "/wp-login.php"})
+    j.feed_hit({"ts": now, "ip": "93.184.216.37", "status": 404, "kind": "public", "path": "/.env"})
     for i in range(6):
-        j.feed_auth({"ts": now - 30 + i, "ip": "45.9.9.9", "action": "login_failed", "user": "admin"})
+        j.feed_auth({"ts": now - 30 + i, "ip": "93.184.216.35", "action": "login_failed", "user": "admin"})
     for i in range(6):
-        j.feed_ssh({"ts": now - 30 + i, "ip": "45.1.2.3", "verdict": "fail", "user": "root"})
+        j.feed_ssh({"ts": now - 30 + i, "ip": "93.184.216.30", "verdict": "fail", "user": "root"})
     got = {d["ip"]: d for d in j.decide(now)}
-    check("jail: scanner by volume", "185.220.1.1" in got and got["185.220.1.1"]["jail"] == "scan", got.keys())
-    check("jail: scanner by probe paths", "185.220.9.9" in got, got.keys())
-    check("jail: sign-in failures", got.get("45.9.9.9", {}).get("jail") == "auth", got.get("45.9.9.9"))
-    check("jail: sshd", got.get("45.1.2.3", {}).get("jail") == "sshd", got.get("45.1.2.3"))
-    check("jail: the owner is never banned", "93.184.216.5" not in got)
+    check("jail: scanner by volume", "93.184.216.36" in got and got["93.184.216.36"]["jail"] == "scan", got.keys())
+    check("jail: scanner by probe paths", "93.184.216.37" in got, got.keys())
+    check("jail: sign-in failures", got.get("93.184.216.35", {}).get("jail") == "auth", got.get("93.184.216.35"))
+    check("jail: sshd", got.get("93.184.216.30", {}).get("jail") == "sshd", got.get("93.184.216.30"))
+    check("jail: the owner is never banned", "93.184.216.1" not in got)
     check("jail: escalation", jails.ban_seconds(1) == 3600 and jails.ban_seconds(2) == 4 * 3600
           and jails.ban_seconds(9) == 7 * 86400)
     again = {d["ip"] for d in j.decide(now + 5)}
-    check("jail: one decision per offence", "185.220.1.1" not in again, again)
+    check("jail: one decision per offence", "93.184.216.36" not in again, again)
     # DGO-2619, vps1's own would-bans: the drive app's script is not a webshell; a person of the home country
     # following old links on a public site is not a scanner — but a probe path is a probe from anywhere
     check("jail: /shell is a webshell, shell.js is an app's script",
@@ -296,33 +297,33 @@ def test_jails():
           and not any(jails.PROBE_PATHS.search(p) for p in ("/a/drive/js/shell.js", "/shell.css", "/shells", "/a/x/shell-ui.js",
                                                             "/shell.js?v=3", "/shell.js.map", "/shell.min.js", "/shell.json",
                                                             "/shell.html")))
-    HOME, AWAY = "93.184.216.9", "185.220.7.7"
+    HOME, AWAY = "93.184.216.23", "93.184.216.38"
     h = jails.Jails(home=lambda ip: ip == HOME)
     for i in range(6):
-        h.feed_hit({"ts": now - 60 + i, "ip": "93.184.216.8", "status": 200, "kind": "public", "path": "/a/drive/js/shell.js"})
+        h.feed_hit({"ts": now - 60 + i, "ip": "93.184.216.18", "status": 200, "kind": "public", "path": "/a/drive/js/shell.js"})
     for who in (HOME, AWAY):
         for i in range(15):
             h.feed_hit({"ts": now - 60 + i, "ip": who, "status": 404, "kind": "public", "path": f"/%D7%A0/{i}/"})
-    h2 = jails.Jails(home=lambda ip: ip in (HOME, "79.1.1.1"))
+    h2 = jails.Jails(home=lambda ip: ip in (HOME, "93.184.216.39"))
     for p in ("/.env", "/wp-login.php", "/.git/config"):
-        h2.feed_hit({"ts": now, "ip": "79.1.1.1", "status": 404, "kind": "public", "path": p})
+        h2.feed_hit({"ts": now, "ip": "93.184.216.39", "status": 404, "kind": "public", "path": p})
     got = {d["ip"] for d in h.decide(now)}
-    check("jail: opening drive is not a scan", "93.184.216.8" not in got, got)
+    check("jail: opening drive is not a scan", "93.184.216.18" not in got, got)
     check("jail: a home address's 404s on a public site are old links", HOME not in got, got)
     check("jail: the same 404s from away still count", AWAY in got, got)
-    check("jail: probe paths count for a home address too", "79.1.1.1" in {d["ip"] for d in h2.decide(now)})
+    check("jail: probe paths count for a home address too", "93.184.216.39" in {d["ip"] for d in h2.decide(now)})
 
 
 def test_stun_only_behind_nat():
     import sensor
     check("stun: a server whose interface holds a public IPv4 asks nobody",
-          sensor.needs_stun({"127.0.0.1", "93.184.216.3", "172.18.0.1", "2606:2800:220:1::2"}) is False)
+          sensor.needs_stun({"127.0.0.1", "93.184.216.5", "172.18.0.1", "2606:2800:220:1::3"}) is False)
     check("stun: behind NAT (private and CGNAT addresses only) it asks",
           sensor.needs_stun({"127.0.0.1", "192.168.16.100", "100.64.3.7", "172.17.0.1"}) is True)
     check("stun: a public IPv6 alone does not answer the IPv4 question",
-          sensor.needs_stun({"10.0.0.5", "2a00:1450:4001:80b::200e"}) is True)
+          sensor.needs_stun({"10.0.0.5", "2606:2800:220:1::4"}) is True)
     check("stun: when it is not asked, the interface's own public IPv4 is the office's public address",
-          sensor.own_public_v4({"127.0.0.1", "172.18.0.1", "93.184.216.3", "2606:2800:220:1::2"}) == "93.184.216.3"
+          sensor.own_public_v4({"127.0.0.1", "172.18.0.1", "93.184.216.5", "2606:2800:220:1::3"}) == "93.184.216.5"
           and sensor.own_public_v4({"192.168.16.100", "100.64.3.7"}) == "")
 
 
@@ -335,14 +336,14 @@ def test_egress():
     check("egress: the edge's certificates are declared", ok(["traefik-deployment"], ["acme-v02.api.letsencrypt.org"]))
     check("egress: image pulls by name under *.docker.io", ok(["@host"], ["registry-1.docker.io"]))
     check("egress: `*.docker.io` is not docker.io itself", not ok(["@host"], ["docker.io"]))
-    check("egress: the resolver has no name, its port says it", ok(["@host"], [], "93.184.216.11", ["53/udp"]))
-    check("egress: a port 53 flow among others is not «@dns»", not ok(["@host"], [], "93.184.216.11", ["53/udp", "443/tcp"]))
+    check("egress: the resolver has no name, its port says it", ok(["@host"], [], "93.184.216.40", ["53/udp"]))
+    check("egress: a port 53 flow among others is not «@dns»", not ok(["@host"], [], "93.184.216.40", ["53/udp", "443/tcp"]))
     check("egress: the security app's map database", ok(["security"], ["download.db-ip.com"]))
     check("egress: an office's own addition (the owner's Claude SSH CLI)", ok(["@host"], ["api.anthropic.com"]))
     check("egress: n8n to Telegram is undeclared", not ok(["n8n"], ["api.telegram.org"]))
     check("egress: a destination two apps reached is declared only if both were",
           not ok(["traefik-deployment", "n8n"], ["acme-v02.api.letsencrypt.org"]))
-    check("egress: a local destination is never judged", ok(["n8n"], [], "172.18.0.5", ["5432/tcp"], "אפליקציה של הלשכה · db"))
+    check("egress: a local destination is never judged", ok(["n8n"], [], "172.18.0.5", ["5432/tcp"], "יישום של הלשכה · db"))
     check("egress: the browser goes anywhere", ok(["browser42-browser"], ["example.org"]))
     check("egress: an address with no name and no rule is undeclared", not ok(["drive"], [], "203.0.113.50"))
     check("egress: a name is matched case- and dot-blind", ok(["drive"], ["WWW.GoogleAPIs.com."]))
@@ -375,7 +376,7 @@ def test_egress():
     check("egress: n8n's telemetry is undeclared (it was on: DGO-1561)", not ok(["n8n-webhook"], ["telemetry.n8n.io"]))
     check("egress: Kong's anonymous reports are undeclared", not ok(["kong"], ["kong-hf.konghq.com"], ports=("61833/tcp",)))
     # (security was this check's second undeclared app until 0.4 gave it the control group's bot, v040-103)
-    why = p.judge(["kong", "n8n"], ["api.telegram.org"], "149.154.167.220", ["443/tcp"], "")[1]
+    why = p.judge(["kong", "n8n"], ["api.telegram.org"], "93.184.216.41", ["443/tcp"], "")[1]
     check("egress: the answer names the apps nobody declared", why == "undeclared: kong, n8n", why)
     check("egress: the security app's control-group bot is declared (v040-103)", ok(["security"], ["api.telegram.org"]))
 
@@ -402,23 +403,23 @@ def test_egress_names_are_the_resolvers():
 
 def test_nft_script():
     import sensor
-    s = sensor.nft_script({"mode": "enforce", "bans": [{"ip": "185.220.1.1", "until": time.time() + 600},
-                                                      {"ip": "2a00:1450:4001:80b::200e", "until": time.time() + 60},
+    s = sensor.nft_script({"mode": "enforce", "bans": [{"ip": "93.184.216.36", "until": time.time() + 600},
+                                                      {"ip": "2606:2800:220:1::4", "until": time.time() + 60},
                                                       {"ip": "10.0.0.1", "until": time.time() + 60},
                                                       {"ip": "2001:db8::1", "until": time.time() + 60},
                                                       {"ip": "not-an-ip", "until": time.time() + 60}],
-                           "blocks": [{"ip": "93.184.216.12", "until": 0}]}, now=time.time())
+                           "blocks": [{"ip": "93.184.216.42", "until": 0}]}, now=time.time())
     check("nft: one table, never deleted", "add table inet dgo_security" in s and "delete table" not in s, s)
     check("nft: chains flushed and rebuilt in the same transaction",   # 3 guards + closed_in (the closed posture, v040-102)
           s.count("flush chain inet dgo_security") == 4 and "hook prerouting priority -300" in s, s)
-    check("nft: v4 ban with timeout", "185.220.1.1 timeout" in s, s)
-    check("nft: v6 ban", "2a00:1450:4001:80b::200e timeout" in s, s)
+    check("nft: v4 ban with timeout", "93.184.216.36 timeout" in s, s)
+    check("nft: v6 ban", "2606:2800:220:1::4 timeout" in s, s)
     check("nft: a private address is never banned", "10.0.0.1" not in s, s)
     check("nft: a documentation address is never banned", "2001:db8::1" not in s, s)
     check("nft: garbage never reaches nft", "not-an-ip" not in s, s)
-    check("nft: an outbound block without expiry", "93.184.216.12 }" in s and "block4" in s, s)
-    obs = sensor.nft_script({"mode": "observe", "bans": [{"ip": "185.220.1.1", "until": time.time() + 600}]}, now=time.time())
-    check("nft: observe mode bans nobody", "185.220.1.1" not in obs, obs)
+    check("nft: an outbound block without expiry", "93.184.216.42 }" in s and "block4" in s, s)
+    obs = sensor.nft_script({"mode": "observe", "bans": [{"ip": "93.184.216.36", "until": time.time() + 600}]}, now=time.time())
+    check("nft: observe mode bans nobody", "93.184.216.36" not in obs, obs)
 
 
 def test_closed_posture():
@@ -430,10 +431,10 @@ def test_closed_posture():
     off = sensor.nft_script({"mode": "observe"}, now)
     check("closed: off writes no rule and no drop on the closed chain", "closed_in accept" not in off and "closed_in meta" not in off, off)
     on = sensor.nft_script({"mode": "observe", "closed": {"on": True, "until": 0, "ports": [80],
-                            "allow": ["93.184.216.5", "46.31.0.0/16", "2a00:1450::/32", "10.0.0.1", "garbage"]}}, now)
+                            "allow": ["93.184.216.1", "46.31.0.0/16", "2606:2800:220:1::5/32", "10.0.0.1", "garbage"]}}, now)
     check("closed: after conntrack, before docker DNAT", "hook prerouting priority -150" in on, on)
     check("closed: replies to what the office started pass", "closed_in ct state established,related accept" in on, on)
-    check("closed: allowed v4 host and net, v6 net", "93.184.216.5" in on and "46.31.0.0/16" in on and "2a00:1450::/32" in on, on)
+    check("closed: allowed v4 host and net, v6 net", "93.184.216.1" in on and "46.31.0.0/16" in on and "2606:2800:220:1::5/32" in on, on)
     check("closed: garbage never reaches nft", "garbage" not in on, on)
     check("closed: private ranges pass, then everything else is dropped silently",
           on.index("10.0.0.0/8") < on.index("closed_in meta nfproto { ipv4, ipv6 } counter drop") and " reject" not in on, on)
@@ -449,10 +450,74 @@ def test_closed_posture():
     check("closed: IPv6 neighbour discovery passes (conntrack does not track it)",
           "icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect } accept" in on
           and on.index("nd-neighbor-solicit") < on.index("closed_in meta nfproto { ipv4, ipv6 } counter drop"), on)
-    expired = sensor.nft_script({"mode": "observe", "closed": {"on": True, "until": now - 5, "allow": ["93.184.216.5"]}}, now)
+    expired = sensor.nft_script({"mode": "observe", "closed": {"on": True, "until": now - 5, "allow": ["93.184.216.1"]}}, now)
     check("closed: past its dead-man the drop rule is not written", "closed_in meta nfproto" not in expired and "closed_in ct state" not in expired, expired)
-    live = sensor.nft_script({"mode": "observe", "closed": {"on": True, "until": now + 600, "allow": ["93.184.216.5"]}}, now)
+    live = sensor.nft_script({"mode": "observe", "closed": {"on": True, "until": now + 600, "allow": ["93.184.216.1"]}}, now)
     check("closed: inside the window the drop rule is written", "closed_in meta nfproto" in live, live)
+
+
+def test_closed_port80_is_measured():
+    """DGO-3523 (msg 5104): a closed office's every new app met a self-signed certificate, because port 80 — Let's
+    Encrypt's validation — opened only when someone set SECURITY_CLOSED_OPEN_PORTS, and nobody did. Not set, it is
+    measured: 80 opens while the edge answers console.<domain> with the 308 to https and nothing else (the one
+    safe case, v040-102's second reader); a set list wins, `none` keeps everything shut."""
+    import http.server
+    import threading
+    import certs
+    check("ports: a set list wins over the measure", certs.open_ports("80,443", False) == [80, 443])
+    check("ports: `none` is nothing, even where 80 only redirects", certs.open_ports("none", True) == [])
+    check("ports: not set, 80 opens while it only redirects", certs.open_ports("", True) == [80])
+    check("ports: not set and not only redirecting, nothing opens", certs.open_ports(" ", False) == [])
+
+    answer = {"status": 308, "location": "https://console.example.org/"}
+
+    class Edge(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 — the stdlib's name
+            answer["host"] = self.headers.get("Host")
+            self.send_response(answer["status"])
+            if answer["location"]:
+                self.send_header("Location", answer["location"])
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Edge)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        ok, why = certs.port80_redirects("example.org", "127.0.0.1", port=port)
+        check("port 80: the edge's 308 to the same host over https reads as redirect-only", ok, why)
+        check("port 80: it asks for the office's own console host", answer.get("host") == "console.example.org",
+              answer.get("host"))
+        answer.update(status=200, location="")
+        ok, why = certs.port80_redirects("example.org", "127.0.0.1", port=port)
+        check("port 80: an app answering in cleartext keeps 80 shut", not ok and why.startswith("200"), why)
+        answer.update(status=308, location="https://elsewhere.example.net/")
+        ok, why = certs.port80_redirects("example.org", "127.0.0.1", port=port)
+        check("port 80: a 308 to another host is not the office's redirect", not ok, why)
+        answer.update(status=301, location="https://console.example.org/")
+        ok, why = certs.port80_redirects("example.org", "127.0.0.1", port=port)
+        check("port 80: traefik's own 301 is not https-redirect's 308", not ok, why)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    ok, why = certs.port80_redirects("example.org", "127.0.0.1", port=port, timeout=2)
+    check("port 80: an edge that does not answer keeps 80 shut", not ok, why)
+    check("port 80: an office on localhost is never measured open", certs.port80_redirects("localhost", "edge") ==
+          (False, "no public domain or no edge"))
+    check("port 80: no edge, no measure", not certs.port80_redirects("example.org", "")[0])
+    check("port 80: a domain that is not Latin-1 is «shut», never a crash of the fence's writer",
+          not certs.port80_redirects("לשכה.example", "127.0.0.1", port=port, timeout=1)[0])
+    import sensor
+    now = time.time()
+    v4 = sensor.nft_script({"mode": "observe", "closed": {"on": True, "until": 0, "ports": [], "ports4": [80],
+                                                         "allow": ["93.184.216.1"]}}, now)
+    check("port 80 measured: IPv4 only, before the drop (an IPv6 stranger reaches the .localhost routers as private)",
+          "closed_in meta nfproto ipv4 tcp dport { 80 } accept" in v4
+          and v4.index("nfproto ipv4 tcp dport { 80 }") < v4.index("closed_in meta nfproto { ipv4, ipv6 } counter drop")
+          and "closed_in tcp dport" not in v4, v4)
 
 
 def test_nft_crash_backs_off():
@@ -510,26 +575,26 @@ def test_volume():
     check("vol: a separate script — it never touches the ban sets", "ban4" not in s and "block4" not in s, s)
     check("vol: private and multicast are not volume", "10.0.0.0/8" in s and "224.0.0.0/3" in s and "fe80::/10" in s, s)
     doc = {"nftables": [{"metainfo": {}}, {"set": {"name": "vol_out4", "elem": [
-        {"elem": {"val": "93.184.216.12", "timeout": 7200, "expires": 7100, "counter": {"packets": 10, "bytes": 1500}}},
+        {"elem": {"val": "93.184.216.42", "timeout": 7200, "expires": 7100, "counter": {"packets": 10, "bytes": 1500}}},
         "8.8.8.8"]}}]}
-    check("vol: elements parsed, a bare one skipped", sensor.vol_elements(doc) == {"93.184.216.12": (10, 1500)},
+    check("vol: elements parsed, a bare one skipped", sensor.vol_elements(doc) == {"93.184.216.42": (10, 1500)},
           sensor.vol_elements(doc))
     keep = sensor.SENSOR_DIR
     with tempfile.TemporaryDirectory() as tmp:
         sensor.SENSOR_DIR = tmp
         try:
             v = sensor.Volume()
-            a = v.step({"vol_out4": {"93.184.216.12": (10, 1500)}, "vol_in4": {"93.184.216.12": (8, 9000)}})
+            a = v.step({"vol_out4": {"93.184.216.42": (10, 1500)}, "vol_in4": {"93.184.216.42": (8, 9000)}})
             check("vol: the first reading is all growth",
-                  a == [{"ip": "93.184.216.12", "out": 1500, "in": 9000, "pout": 10, "pin": 8}], a)
-            b = v.step({"vol_out4": {"93.184.216.12": (12, 1700)}, "vol_in4": {"93.184.216.12": (8, 9000)}})
-            check("vol: then only what grew", b == [{"ip": "93.184.216.12", "out": 200, "in": 0, "pout": 2, "pin": 0}], b)
+                  a == [{"ip": "93.184.216.42", "out": 1500, "in": 9000, "pout": 10, "pin": 8}], a)
+            b = v.step({"vol_out4": {"93.184.216.42": (12, 1700)}, "vol_in4": {"93.184.216.42": (8, 9000)}})
+            check("vol: then only what grew", b == [{"ip": "93.184.216.42", "out": 200, "in": 0, "pout": 2, "pin": 0}], b)
             again = sensor.Volume()
-            c = again.step({"vol_out4": {"93.184.216.12": (12, 1700)}})
+            c = again.step({"vol_out4": {"93.184.216.42": (12, 1700)}})
             check("vol: a restarted sensor does not count twice", c == [], c)
-            d = again.step({"vol_out4": {"93.184.216.12": (3, 300)}})
+            d = again.step({"vol_out4": {"93.184.216.42": (3, 300)}})
             check("vol: an element that expired and came back counts from zero",
-                  d == [{"ip": "93.184.216.12", "out": 300, "in": 0, "pout": 3, "pin": 0}], d)
+                  d == [{"ip": "93.184.216.42", "out": 300, "in": 0, "pout": 3, "pin": 0}], d)
         finally:
             sensor.SENSOR_DIR = keep
 
@@ -609,8 +674,8 @@ def test_mmdb_networks():
     with tempfile.TemporaryDirectory() as d:
         _tiny_mmdb(os.path.join(d, "a.mmdb"), "")
         r = mmdb.Reader(os.path.join(d, "a.mmdb"))
-        check("mmdb nets: the tiny database reads as built", (r.get("70.0.0.1") or {}).get("country", {}).get("iso_code") == "IL"
-              and r.get("100.0.0.1") is None and (r.get("200.1.1.1") or {}).get("country", {}).get("iso_code") == "US")
+        check("mmdb nets: the tiny database reads as built", (r.get("93.184.216.43") or {}).get("country", {}).get("iso_code") == "IL"
+              and r.get("93.184.216.44") is None and (r.get("93.184.216.45") or {}).get("country", {}).get("iso_code") == "US")
         nets = [str(n) for n in r.networks(is_il)]
         check("mmdb nets: one country's networks, no gap filled and nothing of another country's", nets == ["0.0.0.0/2", "64.0.0.0/3"], nets)
         _tiny_mmdb(os.path.join(d, "b.mmdb"), "IL")
@@ -628,7 +693,7 @@ def test_digest():
     now = time.time()
     hit = {"kind": "public", "office": "", "host": "", "method": "GET", "path": "/", "status": 200, "bytes": 0, "ms": 1,
            "ua": "", "router": "", "src": "edge"}
-    s.add_hits([{**hit, "ts": now - 60, "ip": "203.0.113.5", "app": "meet", "user": "noa"},
+    s.add_hits([{**hit, "ts": now - 60, "ip": "203.0.113.5", "app": "meet", "user": "examplen"},
                 {**hit, "ts": now - 50, "ip": "198.51.100.7", "app": "meet", "user": ""},
                 {**hit, "ts": now - 40, "ip": "172.18.0.1", "app": "console", "user": "inside"},
                 {**hit, "ts": now - 3 * 86400, "ip": "203.0.113.99", "app": "meet", "user": "old"}])
@@ -636,13 +701,13 @@ def test_digest():
                    {"ts": now - 20, "ip": "172.18.0.36", "src": "ssh", "verdict": "ok", "user": "root"}])
     s.add_vol([{"ip": "192.0.2.10", "pin": 5, "pout": 0}, {"ip": "192.0.2.11", "pin": 3, "pout": 0},
                {"ip": "203.0.113.5", "pin": 10, "pout": 10}], now - 10)
-    places = {"203.0.113.5": ("IL", "Eilat"), "198.51.100.7": ("IL", "Tel Aviv"),
+    places = {"203.0.113.5": ("IL", "Rishon LeZiyyon"), "198.51.100.7": ("IL", "Tel Aviv"),
               "192.0.2.10": ("US", "Ashburn"), "192.0.2.11": ("IL", "Haifa"), "198.51.100.9": ("IL", "")}
     public = lambda ip: not ip.startswith(("10.", "172."))     # noqa: E731 — the test's addresses are documentation ranges
     where = lambda ip: places.get(ip, ("", ""))                # noqa: E731
     f = digest.collect(s, now - 86400, public, where, home=["IL"])
-    check("digest: a person with a session, by name and place", list(f["people"]) == ["noa"]
-          and f["people"]["noa"]["places"] == ["Eilat"], f["people"])
+    check("digest: a person with a session, by name and place", list(f["people"]) == ["examplen"]
+          and f["people"]["examplen"]["places"] == ["Rishon LeZiyyon"], f["people"])
     check("digest: a guest without a session is counted apart; the office's own and yesterday's are not",
           list(f["guests"]) == ["198.51.100.7"], f["guests"])
     check("digest: turned away by country, the home one named", f["away"] == {"US": 1, "IL": 1}
@@ -650,13 +715,26 @@ def test_digest():
     check("digest: a failed sign-in counted, the office's own SSH not", f["sso"] == {"fail": 1} and f["ssh_out"] == {}, f)
     title, body = digest.render(f, "22.11")
     check("digest: the message names the day, the person and what needs the owner",
-          "22.11" in title and "noa (Eilat)" in body and "ארצות הברית 1" in body
+          "22.11" in title and "examplen (Rishon LeZiyyon)" in body and "ארצות הברית 1" in body
           and "דורש אותך: מישראל ולא נכנסו: 192.0.2.11 (Haifa)" in body, body)
     _, out = digest.render(f, "22.11", counted=True)
     check("digest: the counted account (what leaves the office) has no account name, no address, no city",
-          "noa" not in out and "192.0.2.11" not in out and "203.0.113" not in out and "1 אנשים מבחוץ" in out
+          "examplen" not in out and "192.0.2.11" not in out and "203.0.113" not in out and "1 אנשים מבחוץ" in out
           and "1 כתובות מישראל לא נכנסו" in out and "Tel Aviv" not in out and "Rishon" not in out
           and "Haifa" not in out, out)
+    # the English twin (DGO-3313): the same facts, in English, with no Hebrew letter — the counted one is what is sent
+    title_en, out_en = digest.render_en(f, "22.11", counted=True)
+    check("digest: the English twin says the same counted account in English",
+          title_en == "Office entry summary · 22.11" and "Came in with an account: 1 person from outside" in out_en
+          and "Failed sign-ins: 1 from 1 address" in out_en and "outside Israel — United States 1" in out_en
+          and "Needs you: 1 address from Israel did not get in" in out_en
+          and not _HEBREW.search(title_en + out_en) and "examplen" not in out_en and "192.0.2.11" not in out_en, out_en)
+    whole_en = digest.render_en(f, "22.11")[1]
+    check("digest: …and the whole one, places in English and the home's knock named",
+          "examplen (Rishon LeZiyyon)" in whole_en and "From Israel and did not get in: 192.0.2.11 (Haifa)" in whole_en
+          and not _HEBREW.search(whole_en), whole_en)
+    check("digest: …a closed office said in English too",
+          "(the office is closed to strangers)" in digest.render_en({**f, "closed": True}, "22.11", counted=True)[1])
     check("digest: an office that is not closed is not said to be", "סגורה לזרים" not in body, body)
     f_closed = {**f, "closed": True}
     check("digest: …and a closed one is", "סגורה לזרים" in digest.render(f_closed, "22.11")[1])
@@ -667,6 +745,10 @@ def test_digest():
     quiet = digest.render(digest.collect(st.Store(os.path.join(tempfile.mkdtemp(), "q.db")), now - 86400, public,
                                          lambda ip: ("", "")), "23.11")[1]
     check("digest: a quiet day says so", "דורש אותך: כלום ✓" in quiet and "אף אחד מבחוץ" in quiet, quiet)
+    quiet_en = digest.render_en(digest.collect(st.Store(os.path.join(tempfile.mkdtemp(), "q2.db")), now - 86400, public,
+                                               lambda ip: ("", "")), "23.11")[1]
+    check("digest: …and so does its English twin", "Needs you: nothing ✓" in quiet_en
+          and "nobody from outside" in quiet_en and not _HEBREW.search(quiet_en), quiet_en)
     # the day a home country is opened: who knocked before the opening is history (counted), who knocks after needs the owner
     o = st.Store(os.path.join(tempfile.mkdtemp(), "o.db"))
     o.add_vol([{"ip": "192.0.2.21", "pin": 4, "pout": 0}], now - 7200)
@@ -748,14 +830,17 @@ def test_tgbot():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         s = st.Store(os.path.join(tempfile.mkdtemp(), "t.db"))
-        said, src = [], {"v": ("BAD", "connections")}
-        bot = tgbot.Bot(s, lambda: src["v"], "", lambda lvl, t, b="": said.append((lvl, t)),
+        said, src, twins = [], {"v": ("BAD", "connections")}, []
+        bot = tgbot.Bot(s, lambda: src["v"], "", lambda lvl, t, b="", en=None: (said.append((lvl, t)), twins.append(en)),
                         api=f"http://127.0.0.1:{srv.server_port}/bot")
         bot.refresh()
         bot.me = {}
         bot.refresh()
         check("tgbot: a token Telegram does not know is said once, and the bot is not ready",
               not bot.me and "לא תקין" in bot.error and sum(1 for lvl, _ in said if lvl == "error") == 1, said)
+        check("tgbot: what the bot says carries its English twin (DGO-3313), with no Hebrew letter in it",
+              twins and all(en and en[0] and en[1] and not _HEBREW.search(en[0] + en[1]) for en in twins)
+              and "not valid" in twins[0][1], twins)
         src["v"] = ("GOOD", "connections")
         bot.refresh()
         check("tgbot: a token from the slot is taken with no restart, and the bot knows who it is",
@@ -789,7 +874,7 @@ def test_tgbot():
         # a stranger's group: five wrong codes and the bot leaves (with a group bound, a newcomer is left at once —
         # so this is a second office's bot state, fresh)
         s2 = st.Store(os.path.join(tempfile.mkdtemp(), "t2.db"))
-        bot2 = tgbot.Bot(s2, lambda: ("GOOD", "env"), "", lambda *a: None, api=f"http://127.0.0.1:{srv.server_port}/bot")
+        bot2 = tgbot.Bot(s2, lambda: ("GOOD", "env"), "", lambda *a, **k: None, api=f"http://127.0.0.1:{srv.server_port}/bot")
         bot2.refresh()
         updates.append([{"update_id": 1, "my_chat_member": {"chat": other, "from": {"id": 9, "first_name": "X"},
                                                             "new_chat_member": {"status": "member"}}}]
@@ -839,7 +924,9 @@ def test_tgbot():
         # ── the second reader's points (v040-103) ──
         api = f"http://127.0.0.1:{srv.server_port}/bot"
         s3, notes = st.Store(os.path.join(tempfile.mkdtemp(), "t3.db")), []
-        bot3 = tgbot.Bot(s3, lambda: ("GOOD", "env"), "", lambda lvl, t, b="": notes.append((lvl, t)), api=api)
+        twins3 = []
+        bot3 = tgbot.Bot(s3, lambda: ("GOOD", "env"), "",
+                         lambda lvl, t, b="", en=None: (notes.append((lvl, t)), twins3.append((lvl, en))), api=api)
         bot3.refresh()
         notes.clear()                             # «connected» is the owner's to hear; what follows is a stranger's
         g3 = {"id": -300, "type": "group", "title": "שלום\nלכולם " + "א" * 80}
@@ -867,29 +954,34 @@ def test_tgbot():
         check("tgbot: guesses count against the code across a re-add — five wrong and it is spent; the right one is then refused",
               bot3.chat() == {} and s3.get("tg_pair") == {}, (bot3.chat(), s3.get("tg_pair")))
         check("tgbot: …and the owner is told that his code was spent", any("בוטל" in t for l, t in notes if l == "warn"), notes)
+        # (a note names the group by its own title, a stranger's words in any language: only the owner's are asked)
+        check("tgbot: …in English too (DGO-3313): every word of the bot has its twin, the spent code's says «cancelled»",
+              twins3 and all(en and en[0] and en[1] for _, en in twins3)
+              and all(not _HEBREW.search(en[0] + en[1]) for l, en in twins3 if l != "note")
+              and any("cancelled" in en[0] for l, en in twins3 if l == "warn"), twins3)
         # a new bot: the old bot's group is let go, so the new one can be paired
         s4 = st.Store(os.path.join(tempfile.mkdtemp(), "t4.db"))
         s4.put("tg_group", {"id": -400, "title": "old", "bot": 41})
-        bot4 = tgbot.Bot(s4, lambda: ("GOOD", "env"), "", lambda *a: None, api=api)
+        bot4 = tgbot.Bot(s4, lambda: ("GOOD", "env"), "", lambda *a, **k: None, api=api)
         bot4.refresh()
         check("tgbot: a new bot (another id) lets the old bot's group go", bot4.chat() == {}, bot4.chat())
         s4b = st.Store(os.path.join(tempfile.mkdtemp(), "t4b.db"))
         s4b.put("tg_group", {"id": -401, "title": "exampleu's, bound before the id was kept"})
-        bot4b = tgbot.Bot(s4b, lambda: ("GOOD", "env"), "", lambda *a: None, api=api)
+        bot4b = tgbot.Bot(s4b, lambda: ("GOOD", "env"), "", lambda *a, **k: None, api=api)
         bot4b.refresh()
         check("tgbot: a group bound before the bot's id was kept stays, and is taken as this bot's",
               bot4b.chat().get("id") == -401 and s4b.get("tg_group").get("bot") == 42, s4b.get("tg_group"))
         # a token revoked at @BotFather: getUpdates answers 401
         s5 = st.Store(os.path.join(tempfile.mkdtemp(), "t5.db"))
         said5 = []
-        bot5 = tgbot.Bot(s5, lambda: ("REVOKED", "env"), "", lambda lvl, t, b="": said5.append(lvl), api=api)
+        bot5 = tgbot.Bot(s5, lambda: ("REVOKED", "env"), "", lambda lvl, t, b="", en=None: said5.append(lvl), api=api)
         bot5.refresh()
         polled = bot5.poll(lambda *a: None)
         check("tgbot: a revoked token is seen on the next poll — not ready, said once",
               polled is False and not bot5.me and "לא תקין" in bot5.error and said5.count("error") == 1, (bot5.error, said5))
         # five silent groups of a stranger do not keep the owner's own out: the oldest gives way
         s6 = st.Store(os.path.join(tempfile.mkdtemp(), "t6.db"))
-        bot6 = tgbot.Bot(s6, lambda: ("GOOD", "env"), "", lambda *a: None, api=api)
+        bot6 = tgbot.Bot(s6, lambda: ("GOOD", "env"), "", lambda *a, **k: None, api=api)
         bot6.refresh()
         updates.append([{"update_id": 1 + i, "my_chat_member": {"chat": {"id": -600 - i, "type": "group", "title": f"x{i}"},
                                                                 "from": {"id": 9}, "new_chat_member": {"status": "member"}}}
@@ -968,14 +1060,14 @@ def test_access():
              ((["198.51.100.7:51234"], "x", []), "198.51.100.7"),
              ((["unknown"], "x", []), "unknown"),
              (([", 192.0.2.10"], "x", tr), "unknown"),                               # an empty hop fails closed
-             ((["093.184.216.001"], "x", []), "unknown"),
+             ((["031.097.196.082"], "x", []), "unknown"),
              (([], "172.18.0.2", []), "172.18.0.2")]                                 # no header: the peer
     bad = [(a, want, co(*a)) for a, want in cases if co(*a) != want]
     check("access: the caller is the right-most X-Forwarded-For hop no trusted one vouches for, as forward-auth reads it",
           not bad, bad)
     # Go's hopAddr step by step (SplitHostPort, brackets, zone, parse) — the forms reader 9 found Python read otherwise
-    goforms = {"[::1]:": "::1", "[::1]:http": "::1", "[::1": "::1", "::1]": "::1", "1.2.3.4]": "1.2.3.4",
-               "[1.2.3.4": "1.2.3.4", "00::ffff:1.2.3.4": "1.2.3.4", "198.51.100.7:51234": "198.51.100.7"}
+    goforms = {"[::1]:": "::1", "[::1]:http": "::1", "[::1": "::1", "::1]": "::1", "93.184.216.4]": "93.184.216.4",
+               "[93.184.216.4": "93.184.216.4", "00::ffff:1.2.3.4": "93.184.216.4", "198.51.100.7:51234": "198.51.100.7"}
     off = {h: np.hop_addr(h) for h, want in goforms.items() if np.hop_addr(h) != want}
     check("access: a hop is read as Go's hopAddr reads it", not off, off)
     ref: list = []
@@ -1035,7 +1127,7 @@ def test_usage_and_chapters():
     import digest
     u = np.forward_auth_use('2026/11/25 16:00:01 forward-auth: use: user="galit" host="mail.example.org" ip="203.0.113.7"')
     check("usage: a use line is read back", u == {"user": "galit", "host": "mail.example.org", "ip": "203.0.113.7"}, u)
-    check("usage: a sign-in line is not a use line", np.forward_auth_use('forward-auth: signed in: user="g" ip="1.2.3.4"') is None)
+    check("usage: a sign-in line is not a use line", np.forward_auth_use('forward-auth: signed in: user="g" ip="93.184.216.4"') is None)
     check("usage: a use line without an address is read too (forward-auth writes none)",
           np.forward_auth_use('forward-auth: use: user="g" host="mail.x"') == {"user": "g", "host": "mail.x", "ip": ""})
     s = st.Store(os.path.join(tempfile.mkdtemp(), "u.db"))
@@ -1059,7 +1151,7 @@ def test_usage_and_chapters():
           and gs("forward-auth: access: the list ended at 2026-11-25T10:00:00Z and was not rewritten (is the security app running?)")
           == {"mode": "none", "nets": 0}
           and gs("forward-auth: access: the list did not load (x); the previous one stays in force (mode enforce, 3 nets)") is None
-          and gs('forward-auth: access refused: ip="1.2.3.4" host="x"') is None)
+          and gs('forward-auth: access refused: ip="93.184.216.4" host="x"') is None)
     app_of = lambda h: h.split(".")[0]   # noqa: E731
     ch = digest.chapters(rows, app_of, {"refused": 2, "would": 5, "requests": 1}, True, True)
     body = digest.render({**ch}, "25.11")[1]
@@ -1081,6 +1173,11 @@ def test_usage_and_chapters():
     check("chapters: the public apps' requests and addresses; health names what failed and what is unknown",
           "יישומים ציבוריים: esign 12 בקשות מ-3 כתובות · חתימות · hp-laptop 4 בקשות מ-1 כתובות" in body
           and "בריאות: לא עובד: שירות ההתראות; לא ידוע: שער הכתובות" in body, body)
+    body_en = digest.render_en(ch, "25.11", counted=True)[1]
+    check("chapters: the English twin (DGO-3313) names the sources in English; the app's own title stays as written",
+          "Public apps: esign 12 requests from 3 addresses · חתימות · hp-laptop 4 requests from 1 address" in body_en
+          and "Health: not working: notifications service; unknown: address gate" in body_en
+          and "Use of the office: nobody" in body_en and "Address gate: 0 refused" in body_en, body_en)
     none = digest.render(digest.chapters([], app_of, {}, True, True, public_measured=False,
                                          health={"החיישן": True}), "25.11")[1]
     check("chapters: public apps not read is «לא נמדד»; all read is said so",
@@ -1209,8 +1306,8 @@ def test_home_regions():
     check("home: a country and a region together", g.country_nets(["IL", "US-TX"]) == ["10.0.0.0/8", "20.0.0.0/8"],
           g.country_nets(["IL", "US-TX"]))
     check("home: the whole country stays the whole country", g.country_nets(["US"]) == ["20.0.0.0/8", "30.0.0.0/8", "40.0.0.0/8"])
-    check("home: the lookup carries the region", (g.lookup("20.1.2.3") or {}).get("region") == "Texas"
-          and (g.lookup("40.1.2.3") or {}).get("region") == "" and region_of(None) == "" and region_of({"subdivisions": []}) == "")
+    check("home: the lookup carries the region", (g.lookup("93.184.216.46") or {}).get("region") == "Texas"
+          and (g.lookup("93.184.216.47") or {}).get("region") == "" and region_of(None) == "" and region_of({"subdivisions": []}) == "")
     # the day's account: a Texan of a Texas home is home, not abroad, and is said as the region (the second reader)
     import digest
     s, now = st.Store(os.path.join(tempfile.mkdtemp(), "r.db")), time.time()
@@ -1251,7 +1348,7 @@ def test_host_lines():
     check("console: a user on the serial line", np.console_message("LOGIN ON ttyS0 BY admin") == {"tty": "ttyS0", "user": "admin"})
     check("console: pam's line beside it is not a second sign-in",
           np.console_message("pam_unix(login:session): session opened for user root(uid=0) by root(uid=0)") is None)
-    check("console: an sshd line is not a console sign-in", np.console_message("Accepted publickey for root from 1.2.3.4 port 22 ssh2") is None)
+    check("console: an sshd line is not a console sign-in", np.console_message("Accepted publickey for root from 93.184.216.4 port 22 ssh2") is None)
 
 
 def test_firsts():
@@ -1282,8 +1379,9 @@ def test_firsts():
     check("firsts: a sign-in from before the watch (a first install reading logs back) is the past",
           not firsts.is_news("signed-in", 800.0, 900.0) and not firsts.is_news("signed-in", None, 900.0))
     ans = firsts.ban_answer("198.51.100.7")
-    check("firsts: the answer is «חסום», this office's security.ban of that address",
-          ans == [{"id": "block", "label": "חסום", "op": "security.ban", "args": {"ip": "198.51.100.7"}}], ans)
+    check("firsts: the answer is «חסום» (its English twin «Block», DGO-3313), this office's security.ban of that address",
+          ans == [{"id": "block", "label": "חסום", "label_en": "Block", "op": "security.ban",
+                   "args": {"ip": "198.51.100.7"}}], ans)
     # DGO-2111 root 9: the owner's carrier gives him a new address every day; only a new PLACE rings his phone
     places = {("IL", "Partner Communications", "owner")}
     check("firsts: the same user, country and provider: the board's, not the phone's",
@@ -1312,14 +1410,14 @@ def test_verdict():
     with tempfile.TemporaryDirectory() as tmp:
         st = Store(os.path.join(tmp, "s.db"))
         now = time.time()
-        OWNER, SCAN, HUNTER, CRAWLER, PROBER = "93.184.216.5", "64.225.75.131", "43.133.117.87", "44.247.126.220", "102.206.93.56"
+        OWNER, SCAN, HUNTER, CRAWLER, PROBER = "93.184.216.1", "93.184.216.48", "93.184.216.49", "93.184.216.50", "93.184.216.51"
         hits = ([{"ts": now - 600, "ip": OWNER, "kind": "private", "app": "console", "method": "GET", "path": "/api/me", "status": 200}] * 5 +
                 [{"ts": now - 500, "ip": "172.18.0.1", "kind": "private", "app": "console", "method": "GET", "path": "/", "status": 200}] * 2 +
                 [{"ts": now - 400, "ip": SCAN, "kind": "private", "app": "console", "method": "GET", "path": "/", "status": 302}] * 3 +
                 [{"ts": now - 300, "ip": HUNTER, "kind": "auth", "app": "forward-auth", "method": "GET", "path": "/.env", "status": 302},
                  {"ts": now - 300, "ip": HUNTER, "kind": "public", "app": "meet", "method": "GET", "path": "/api/v1/.env", "status": 200}] +
                 [{"ts": now - 200, "ip": CRAWLER, "kind": "public", "app": "n8n", "method": "GET", "path": "/assets/a.js", "status": 200}] * 4 +
-                [{"ts": now - 100, "ip": "185.137.164.100", "kind": "none", "app": "", "method": "GET", "path": "/", "status": 404}])
+                [{"ts": now - 100, "ip": "93.184.216.52", "kind": "none", "app": "", "method": "GET", "path": "/", "status": 404}])
         st.add_hits(hits)
         st.add_signins([{"ts": now - 900, "ip": OWNER, "src": "sso", "verdict": "ok", "user": "akadmin", "how": "password", "fp": ""},
                         {"ts": now - 800, "ip": "172.18.0.36", "src": "ssh", "verdict": "ok", "user": "root", "how": "publickey", "fp": "x"},
@@ -1374,7 +1472,7 @@ def test_verdict():
         v1 = verdict.compute(st, why, facts, 24, now=now)
         check("verdict: a sign-out is no failure, a stranger's failure is not the owner's typo",
               v1["signins"]["people"] == {"ok": 1, "typo": 1} and v1["signins"]["strangers"]["sso_fail"] == 1, v1["signins"])
-        st.add_hits([{"ts": now - 20, "ip": "93.184.216.13", "kind": "private", "app": "drive", "method": "GET", "path": "/", "status": 200}])
+        st.add_hits([{"ts": now - 20, "ip": "93.184.216.53", "kind": "private", "app": "drive", "method": "GET", "path": "/", "status": 200}])
         v1 = verdict.compute(st, why, facts, 24, now=now)
         check("verdict: the owner's own session from a neighbouring address is not «got in»", v1["got_in"] == 0, v1["got_in"])
         signed.add("203.0.113.50")              # Trust.why says «signed-in» after ANY SSH success…
@@ -1402,26 +1500,26 @@ def test_scan_an_innocent_404():
     """A 404 on `/` (or the favicon) is the internet asking whether anything is there — not a scan."""
     now = time.time()
     jail = jl.Jails()
-    for i in range(24):          # 34.220.21.72 and its three neighbours, measured on Exampleu
-        jail.feed_hit({"ip": "34.220.21.72", "kind": "none", "path": "/", "status": 404, "ts": now - 60 + i})
+    for i in range(24):          # 93.184.216.19 and its three neighbours, measured on Exampleu
+        jail.feed_hit({"ip": "93.184.216.19", "kind": "none", "path": "/", "status": 404, "ts": now - 60 + i})
     for i in range(20):
-        jail.feed_hit({"ip": "35.91.97.59", "kind": "none", "path": "/favicon.ico", "status": 404, "ts": now - 60 + i})
+        jail.feed_hit({"ip": "93.184.216.20", "kind": "none", "path": "/favicon.ico", "status": 404, "ts": now - 60 + i})
     check("scan jail: 24 `GET /` 404s on a name nobody routes are not a scan", jail.decide(now) == [],
           jail.decide(now))
     # …and reading the answers is still a scan: the same jail, the same count, real paths
     peek = jl.Jails()
     for i in range(13):
-        peek.feed_hit({"ip": "45.148.10.11", "kind": "none", "path": "/.env", "status": 404, "ts": now - 60 + i})
+        peek.feed_hit({"ip": "93.184.216.54", "kind": "none", "path": "/.env", "status": 404, "ts": now - 60 + i})
     got = peek.decide(now)
     check("scan jail: 13 `/.env` 404s from one address are still a decision",
-          len(got) == 1 and got[0]["ip"] == "45.148.10.11" and ".env" in got[0]["reason"], got)
+          len(got) == 1 and got[0]["ip"] == "93.184.216.54" and ".env" in got[0]["reason"], got)
 
 
 def test_one_ssh_attempt():
     """sshd writes one failed attempt as two lines on the same socket — one attempt, one count."""
     one = getattr(sn, "one_attempt", None)
-    bad = np.sshd_message("Invalid user admin from 34.220.21.72 port 51234")
-    same = np.sshd_message("Failed password for invalid user admin from 34.220.21.72 port 51234 ssh2")
+    bad = np.sshd_message("Invalid user admin from 93.184.216.19 port 51234")
+    same = np.sshd_message("Failed password for invalid user admin from 93.184.216.19 port 51234 ssh2")
     check("sshd: both lines of one attempt name the same port", bad and same and bad.get("port") == same.get("port") == 51234,
           (bad, same))
     check("sshd: a failure carries its reason (not just «fail»)",
@@ -1432,10 +1530,10 @@ def test_one_ssh_attempt():
     conns: dict = {}
     bad["ts"], same["ts"] = 1000.0, 1000.4
     check("sshd: one attempt is counted once", one(conns, bad) is True and one(conns, same) is False, conns)
-    other = np.sshd_message("Failed password for invalid user admin from 34.220.21.72 port 51999 ssh2")
+    other = np.sshd_message("Failed password for invalid user admin from 93.184.216.19 port 51999 ssh2")
     other["ts"] = 1030.0
     check("sshd: a second attempt on a new connection still counts", one(conns, other) is True)
-    ok = np.sshd_message("Accepted publickey for root from 34.220.21.72 port 51234 ssh2: RSA SHA256:abc")
+    ok = np.sshd_message("Accepted publickey for root from 93.184.216.19 port 51234 ssh2: RSA SHA256:abc")
     ok["ts"] = 1040.0
     check("sshd: a sign-in on a connection that first failed is never dropped", one(conns, ok) is True)
 
@@ -1449,12 +1547,12 @@ def test_detail_totals_behind_the_cap():
         return
     s = st.Store(os.path.join(tempfile.mkdtemp(), "t.db"))
     now = time.time()
-    s.add_hits([{"ts": now - 5, "ip": "34.220.21.72", "kind": "none", "app": "", "office": "", "host": "",
+    s.add_hits([{"ts": now - 5, "ip": "93.184.216.19", "kind": "none", "app": "", "office": "", "host": "",
                  "method": "GET", "path": "/", "status": 404, "bytes": 0, "ms": 1, "ua": "", "user": "",
                  "router": "", "src": "edge"} for _ in range(350)])
-    t = s.detail_totals("34.220.21.72")
-    shown = len(s.q("SELECT ts FROM hit WHERE ip=? ORDER BY ts DESC LIMIT 300", ("34.220.21.72",)))
-    check("inbound detail: 350 requests, 300 shown — the total says 350", t.get("hits") == 350 == len(s.q("SELECT ts FROM hit WHERE ip=?", ("34.220.21.72",))) and shown == 300,
+    t = s.detail_totals("93.184.216.19")
+    shown = len(s.q("SELECT ts FROM hit WHERE ip=? ORDER BY ts DESC LIMIT 300", ("93.184.216.19",)))
+    check("inbound detail: 350 requests, 300 shown — the total says 350", t.get("hits") == 350 == len(s.q("SELECT ts FROM hit WHERE ip=?", ("93.184.216.19",))) and shown == 300,
           {"totals": t, "shown": shown})
     check("inbound detail: an address never seen totals zero, not nothing", s.detail_totals("203.0.113.99").get("hits") == 0)
 
@@ -1468,9 +1566,9 @@ def test_failed_signins_are_itemized():
         return
     s = st.Store(os.path.join(tempfile.mkdtemp(), "t.db"))
     now = time.time()
-    rows = [{"ts": now - 10 + i, "ip": "34.220.21.72", "src": "ssh", "verdict": "fail", "user": f"u{i}",
+    rows = [{"ts": now - 10 + i, "ip": "93.184.216.19", "src": "ssh", "verdict": "fail", "user": f"u{i}",
              "how": "invalid-user" if i % 2 else "password", "fp": ""} for i in range(9)]
-    rows += [{"ts": now - 9 + i, "ip": "45.148.10.11", "src": "sso", "verdict": "fail", "user": "admin",
+    rows += [{"ts": now - 9 + i, "ip": "93.184.216.54", "src": "sso", "verdict": "fail", "user": "admin",
               "how": "password", "fp": ""} for i in range(5)]
     s.add_signins(rows)
     got = itemized(s, now - 60)
@@ -1482,7 +1580,7 @@ def test_failed_signins_are_itemized():
     # …and the list is BOUNDED while the number stays true: an address under attack may fail thousands of
     # times, and a page that builds a megabyte of JSON is the same defect pointing the other way.
     big = st.Store(os.path.join(tempfile.mkdtemp(), "t.db"))
-    big.add_signins([{"ts": now - 30, "ip": "45.148.10.11", "src": "ssh", "verdict": "fail", "user": f"u{i}",
+    big.add_signins([{"ts": now - 30, "ip": "93.184.216.54", "src": "ssh", "verdict": "fail", "user": f"u{i}",
                       "how": "password", "fp": ""} for i in range(2500)])
     capped = itemized(big, now - 60)
     check("sign-ins: 2500 failures are itemized up to the limit and the total says 2500",
@@ -1514,7 +1612,7 @@ def test_acme_validation_is_visible():
     jail = jl.Jails()
     now = time.time()
     for i in range(24):
-        jail.feed_hit({"ip": "45.148.10.11", "kind": "acme", "path": "/.well-known/acme-challenge/tok", "status": 404,
+        jail.feed_hit({"ip": "93.184.216.54", "kind": "acme", "path": "/.well-known/acme-challenge/tok", "status": 404,
                        "ts": now - 60 + i})
     check("edge: a failing validation is never scan evidence", jail.decide(now) == [], jail.watching(now))
 
@@ -1537,14 +1635,76 @@ def test_ssh_sources_are_addresses():
     check("sign-ins: a source names its keys and the names it tried", got and got[0].get("keys") and got[0].get("users"), got[:1])
 
 
+def test_overview_answers_from_memory():
+    """msgs 2813, 2881: a read of the host overview answers at once from the last background reading, with its age —
+    also while a new reading is slow — and the first read after a start, with no reading kept, reads once."""
+    import threading as th
+    import hostinfo as hi
+    h = hi.HostInfo(None, tempfile.mkdtemp(), tempfile.mkdtemp())
+    n = {"reads": 0, "slow": 0.0}
+
+    def overview(hostname="", with_containers=True):
+        n["reads"] += 1
+        time.sleep(n["slow"])
+        return {"generated_at": str(n["reads"]), "host": {"hostname": hostname}, "storage": {"root": {}, "docker_df": [1]},
+                "docker": {"containers_total": 2, "containers_running": 2, "containers_unhealthy": 0},
+                "net": {"rx_total": 5, "tx_total": 6}, "containers": [{"name": "a"}, {"name": "b"}], "history": []}
+    h.overview = overview
+    first = h.snapshot(hostname="hp", wait=0.01)
+    check("overview: the first read with nothing kept reads once", first["generated_at"] == "1" and n["reads"] == 1, first)
+    n["slow"] = 1.5
+    slow = th.Thread(target=h.warm, kwargs={"hostname": "hp"})
+    slow.start()
+    time.sleep(0.1)
+    t0 = time.time()
+    during = h.snapshot(hostname="hp")
+    took = time.time() - t0
+    check("overview: during a slow reading, the last one at once (well under a second)", took < 0.3 and
+          during["generated_at"] == "1", (round(took, 3), during.get("generated_at")))
+    check("overview: …with its age in seconds", isinstance(during.get("age_s"), float) and during["age_s"] >= 0.1, during.get("age_s"))
+    slow.join()
+    after = h.snapshot(hostname="hp")
+    check("overview: once the reading is made, it is the one answered", after["generated_at"] == "2" and after["age_s"] < 1, after)
+    brief = h.snapshot(hostname="hp", with_containers=False)
+    sized = [v for v in brief.values() if isinstance(v, dict) and "docker_df" in v]
+    # TEST CHANGED with the behaviour (DGO-2886): containers=0 keeps the reading's count, which the brief card shows
+    check("overview: containers=0 from the same reading — no containers, no docker sizes, the count kept",
+          brief["containers"] == [] and sized and all(v["docker_df"] is None for v in sized)
+          and brief["docker"] == after["docker"] and after["containers"] != [] and n["reads"] == 2, brief)
+    # DGO-2886: the reply with containers is the reading encoded once, in the background — not in the request
+    import json
+    raw = h.snapshot_json(hostname="hp")
+    doc = json.loads(raw)
+    check("overview bytes: the same reading, its age at the end, valid JSON",
+          doc.get("generated_at") == "2" and isinstance(doc.get("age_s"), float) and doc["containers"] == after["containers"]
+          and {k: v for k, v in doc.items() if k != "age_s"} == {k: v for k, v in after.items() if k != "age_s"}, doc)
+    n["slow"] = 1.5
+    slow = th.Thread(target=h.warm, kwargs={"hostname": "hp"})
+    slow.start()
+    time.sleep(0.1)
+    t0 = time.time()
+    during = json.loads(h.snapshot_json(hostname="hp"))
+    took = time.time() - t0
+    slow.join()
+    check("overview bytes: during a slow reading, the last one's bytes at once", took < 0.1 and during["generated_at"] == "2",
+          (round(took, 3), during.get("generated_at")))
+    check("overview bytes: after it, the new reading's", json.loads(h.snapshot_json(hostname="hp"))["generated_at"] == "3")
+    h2 = hi.HostInfo(None, tempfile.mkdtemp(), tempfile.mkdtemp())
+    h2.overview = overview
+    first = json.loads(h2.snapshot_json(hostname="hp", wait=0.01))
+    check("overview bytes: the first read with nothing kept reads once, and answers it", first.get("generated_at")
+          and "age_s" in first, first)
+
+
 if __name__ == "__main__":
     for t in (test_bpf_and_parsers, test_conntrack, test_edge_lines, test_auth_lines, test_jails,
               test_stun_only_behind_nat, test_egress, test_egress_names_are_the_resolvers, test_nft_script, test_closed_posture,
+              test_closed_port80_is_measured,
               test_nft_crash_backs_off, test_volume, test_geo_editions, test_mmdb, test_mmdb_networks, test_digest, test_tgbot,
               test_access, test_usage_and_chapters, test_certs, test_geo_backfill, test_host_lines, test_verdict,
               test_scan_an_innocent_404, test_one_ssh_attempt, test_detail_totals_behind_the_cap,
               test_failed_signins_are_itemized, test_acme_validation_is_visible, test_ssh_sources_are_addresses,
-              test_firsts, test_countries, test_home_regions):
+              test_firsts, test_countries, test_home_regions, test_overview_answers_from_memory):
         try:
             t()
         except Exception as e:  # a crash is a failure with its name, not a traceback that hides the rest

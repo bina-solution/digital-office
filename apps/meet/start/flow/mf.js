@@ -102,11 +102,22 @@ const BINA_ICONS = {
   // the drawer were one screen. Keyed to app.json icon:"video" (meet) and icon:"phone" (android-emulator).
   video:     '<path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
   phone:     '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+  // one icon per app on the home (msg 2253, DGO-2693; the picture he was sent in msg 2325): each was shared by two or
+  // three tiles — message (טלגרם, עזריה בקבוצה), browser (דפדפן הלשכה), link (אינטרניק), key (גרסאות), building (הרחבת
+  // הלשכה), video (מצלמות)
+  send:      '<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/>',
+  users:     '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  compass:   '<circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"/>',
+  landmark:  '<line x1="3" x2="21" y1="22" y2="22"/><line x1="6" x2="6" y1="18" y2="11"/><line x1="10" x2="10" y1="18" y2="11"/><line x1="14" x2="14" y1="18" y2="11"/><line x1="18" x2="18" y1="18" y2="11"/><polygon points="12 2 20 7 4 7"/>',
+  copy:      '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  network:   '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
+  camera:    '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
 };
 /* @bina-icons:end */
 window.BINA_ICONS = BINA_ICONS;
 
 ;
+// Lifted from platform-base/bina-ui/bina-ask.js — keep the copies in step (G110).
 /* ═══════════════════════════════════════════════════════════════════════════════════════════════
    bina-ask.js — a question and a notice, asked and said INSIDE the page.
 
@@ -150,6 +161,8 @@ window.BINA_ICONS = BINA_ICONS;
 var binaAsk, binaTell;
 (function () {
   var doc = document;
+  // the office's language (DGO-3313): the page's `L` from the bina-lang runtime when it has one, else the Hebrew
+  function L(he, en) { try { return typeof window.L === "function" ? window.L(he, en) : he; } catch (e) { return he; } }
   var CSS = ".bask{position:fixed;inset:0;z-index:2147483000;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:16px;background:var(--scrim)}"
     + ".bask-card{display:flex;flex-direction:column;width:min(440px,100%);max-height:100%;overflow:auto;box-sizing:border-box;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow-lg);font:14px/1.5 var(--font,system-ui,sans-serif);text-align:start;outline:0}"
     + ".bask-card h2{margin:0 0 8px;font-size:16px;font-weight:800;line-height:1.35}"
@@ -159,6 +172,7 @@ var binaAsk, binaTell;
     + ".bask-facts{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0 0;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:9px}"
     + ".bask-facts dt{color:var(--muted);font-size:11px;font-weight:600;line-height:1.7}"
     + ".bask-facts dd{margin:0;font-size:12.5px;font-weight:600;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:right}"
+    + ".bask-card[dir=ltr] .bask-facts dd{text-align:left}"   // an English office's card (not `start`: with plaintext each value would pick its own side)
     + ".bask-field{display:grid;gap:5px;margin-top:10px;font-size:12px;font-weight:600;color:var(--muted)}"
     + ".bask-field input{font:inherit;font-size:13px;font-weight:400;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink)}"
     + ".bask-said{margin-top:10px;padding:8px 12px;border-radius:9px;border-inline-start:4px solid var(--red);background:color-mix(in srgb,var(--red) 14%,var(--surface));font-size:12.5px;overflow-wrap:anywhere}"
@@ -198,7 +212,7 @@ var binaAsk, binaTell;
       var scrim = el("div", "bask"), card = el("div", "bask-card"), read = el("div", "bask-read"), said = el("div", "bask-said");
       card.setAttribute("role", "alertdialog");
       card.setAttribute("aria-modal", "true");
-      card.setAttribute("dir", "rtl");
+      card.setAttribute("dir", (doc.documentElement && doc.documentElement.getAttribute("dir")) || "rtl");   // the page's
       card.setAttribute("tabindex", "-1");
       said.setAttribute("role", "alert");
       card.appendChild(el("h2", "", q.title));
@@ -217,8 +231,8 @@ var binaAsk, binaTell;
         lab.appendChild(field);
         card.appendChild(lab);
       }
-      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || "ביטול"),
-          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || "אישור");
+      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || L("ביטול", "Cancel")),
+          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || L("אישור", "OK"));
       no.setAttribute("type", "button");
       yes.setAttribute("type", "button");
       acts.appendChild(no);
@@ -228,7 +242,9 @@ var binaAsk, binaTell;
       scrim.appendChild(card);
       doc.body.appendChild(scrim);
 
-      function fit() { if (must) yes.disabled = field.value.trim() !== must; }
+      // (without case: a phone writes «Delete all» where the label shows «delete all»; Hebrew has none — a caller
+      // whose service compares exactly sends its own word, not the typed one)
+      function fit() { if (must) yes.disabled = field.value.trim().toLowerCase() !== String(must).toLowerCase(); }
       function home() { (field || (q.danger ? no : yes)).focus(); }
       function done(v) {
         doc.removeEventListener("keydown", key, true);
@@ -242,14 +258,14 @@ var binaAsk, binaTell;
         var v = field ? field.value : true;
         if (!q.run) return done(v);
         yes.disabled = no.disabled = true;                // in flight: busy, and there is nothing left to cancel
-        yes.textContent = "מבצע…";
+        yes.textContent = L("מבצע…", "Working…");
         said.textContent = "";
         card.focus();
         Promise.resolve(v).then(q.run).then(function () { done(v); }, function (e) {
-          yes.textContent = q.ok || "אישור";
+          yes.textContent = q.ok || L("אישור", "OK");
           yes.disabled = no.disabled = false;
           fit();
-          said.textContent = (e && e.message) || "הפעולה נכשלה";
+          said.textContent = (e && e.message) || L("הפעולה נכשלה", "The action failed");
           home();
         });
       }
@@ -601,8 +617,9 @@ var binaAsk, binaTell;
     if (current && current.destroy) { try { current.destroy(); } catch (e) { console.error(e); } }
     current = null;
     window.scrollTo(0, 0);
-    app.className = "mf " + (w.room ? "mf-is-meeting" : "mf-is-home");
-    current = w.room ? MF.Meeting(app, w) : MF.Home(app, w);
+    app.className = "mf " + (w.room ? "mf-is-meeting" : w.view === "settings" ? "mf-is-home mf-is-settings" : "mf-is-home");
+    // …/flow/?v=settings: the meetings' settings (settings.js); a room is never «settings», its page is …/flow/<room>/
+    current = w.room ? MF.Meeting(app, w) : w.view === "settings" && MF.Settings ? MF.Settings(app, w) : MF.Home(app, w);
   };
   // links inside the app move without reloading it (a click with a modifier still opens a new tab)
   document.addEventListener("click", (e) => {
@@ -641,6 +658,13 @@ var binaAsk, binaTell;
   // why a pass waits or is off, as the server codes it (server.py flow_stages), in the status line's words
   const WAIT_SAYS = { "not-sent": "התמלול יתחיל בדקות הקרובות", "no-answer": "המתמלל לא ענה — הדף שואל שוב", recording: "ההקלטה נסגרת — התמלול יתחיל מיד אחריה" };
   const OFF_SAYS = { quiet: "הקלטת בדיקה — לא נשלחת לתמלול", missing: "התמלול לא נמצא אצל המתמלל" };
+  // the speech service's models, as the status line names them
+  const MODEL = { ivrit: "ivrit", whisper: "Whisper" };
+  // the meeting's transcript is the office's FIRST pass (Meetings › Settings: the server marks it `main`); a server from
+  // before the setting marks none, and its first pass was ivrit
+  const PASS_KEYS = ["ivrit", "whisper"];
+  const mainPass = (st) => st.find((x) => x.main && PASS_KEYS.includes(x.key)) || st.find((x) => x.key === "ivrit") || null;
+  const otherPass = (st, main) => st.find((x) => PASS_KEYS.includes(x.key) && x !== main) || null;
 
   const pad = (n) => String(n).padStart(2, "0");
   // 0:12:34 or 12:34 — a length of time
@@ -666,7 +690,7 @@ var binaAsk, binaTell;
   /* the steps, as the page lists them: each with its Hebrew name, its state's word, and what it says */
   function steps(info) {
     return (info.stages || []).map((x) => ({
-      key: x.key, he: STEP[x.key] || x.key, state: x.state, word: STATE_WORD[x.state] || x.state,
+      key: x.key, he: x.label || STEP[x.key] || x.key, main: !!x.main, state: x.state, word: STATE_WORD[x.state] || x.state,
       detail: x.detail || "", why: x.why || "", pct: x.pct == null ? null : +x.pct, eta: x.eta || null,
       since: x.since || null, done_s: x.done_s == null ? null : +x.done_s, audio_s: x.audio_s == null ? null : +x.audio_s,
       ahead: x.ahead || 0, code: x.code || "",
@@ -676,7 +700,7 @@ var binaAsk, binaTell;
   /* what the transcript pane says while it has no line: why, and when the lines come */
   function emptyOf(info, st, now) {
     const by = Object.fromEntries(st.map((x) => [x.key, x]));
-    const cap = by.captions, iv = by.ivrit || by.best;
+    const cap = by.captions, iv = mainPass(st) || by.best;
     const why = cap && cap.state !== "done" && cap.state !== "running" && cap.why ? `בפגישה הזו לא היו כתוביות חיות: ${cap.why}.` : "";
     if (info.state === "before") return { title: "הפגישה עוד לא התחילה", body: "כשהיא תתחיל, מה שנאמר יופיע כאן." };
     if (info.state === "live") return { title: "מחכים למילים הראשונות", body: why || "השורות מופיעות כאן כשמישהו מדבר." };
@@ -719,18 +743,17 @@ var binaAsk, binaTell;
       const recWord = rec && rec.state === "running" ? "מוקלטת" : rec && rec.state === "failed" ? "ההקלטה נכשלה" : rec && rec.state === "waiting" ? "ההקלטה מתחילה" : "לא מוקלטת";
       return set(rec && rec.state === "failed" ? "plum" : "sky", "live", `בשידור · ${recWord}`, since, capNote || (cap && cap.state === "running" ? cap.detail : ""));
     }
-    const wh = by.whisper;
-    const whNote = wh && wh.state === "running" ? `Whisper: ${num(Math.floor(wh.pct || 0))}%` : wh && wh.state === "failed" ? `Whisper נכשל: ${wh.why || wh.detail}` : "";
+    const iv = mainPass(st), wh = otherPass(st, iv), whName = wh ? MODEL[wh.key] || wh.key : "";
+    const whNote = wh && wh.state === "running" ? `${whName}: ${num(Math.floor(wh.pct || 0))}%` : wh && wh.state === "failed" ? `${whName} נכשל: ${wh.why || wh.detail}` : "";
     if (state === "first") {
-      // the second pass is a help: only a failure of the recording or of the Hebrew pass is the meeting's headline
-      const failed = st.find((x) => x.state === "failed" && (x.key === "record" || x.key === "ivrit"));
+      // the second pass is a help: only a failure of the recording or of the first pass is the meeting's headline
+      const failed = st.find((x) => x.state === "failed" && (x.key === "record" || x === iv));
       if (failed) return set("plum", "alert", `${failed.he} נכשל — ${failed.why || failed.detail || "בלי סיבה ידועה"}`, "", capNote);
       if (by.record && by.record.state === "running") return set("sky", "spin", "ההקלטה נסגרת — התמלול יתחיל מיד אחריה", "", capNote);
-      const iv = by.ivrit;
       if (iv && iv.state === "running") {
         const of = iv.done_s != null && iv.audio_s ? `${len(iv.done_s)} מתוך ${len(iv.audio_s)}` : "";
         return set("sky", "spin", `מתמלל את הפגישה${iv.eta ? ` · צפוי ~${at(iv.eta, now)}` : ""}`, `${num(Math.floor(iv.pct || 0))}%`,
-          [of && `ivrit · ${of}`, capNote].filter(Boolean).join(" · "), Math.max(0, Math.min(100, iv.pct || 0)));
+          [of && `${MODEL[iv.key] || iv.key} · ${of}`, capNote].filter(Boolean).join(" · "), Math.max(0, Math.min(100, iv.pct || 0)));
       }
       if (iv && iv.state === "waiting") {
         const ahead = iv.ahead ? (iv.ahead === 1 ? "פגישה אחת לפניה" : `${num(iv.ahead)} לפניה`) : "";
@@ -1121,6 +1144,17 @@ var binaAsk, binaTell;
         const L = lane("screens", "מה על המסך", "media");
         L.innerHTML = M.screens.map((s, i) => item("mf-it scr" + (s.kind === "camera" ? " cam" : ""), s.s, s.e - s.s, `<span dir="auto">${esc(s.label)}</span>`, `${fmt(s.s)}–${fmt(s.e)}\n${s.label}\n${s.detail || ""}`, `data-k="screen" data-i="${i}"`)).join("");
       }
+      // what else ran beside the meeting, from the office's other records (MEET-53): one lane per device or source
+      if ((M.parallel || []).length) {
+        const srcs = [...new Set(M.parallel.map((p) => p.who || "?"))];
+        for (const w of srcs) {
+          const L = lane("par-" + srcs.indexOf(w), "במקביל · " + w, "media");
+          const rows = M.parallel.map((p, i) => [p, i]).filter(([p]) => (p.who || "?") === w).sort((a, b) => a[0].s - b[0].s);
+          // a span keeps its own width; a moment (no end) gets up to 20 s, never over the next item in its lane
+          const width = (p, k) => ((p.e ?? p.s) > p.s ? p.e - p.s : Math.min(20, rows[k + 1] ? rows[k + 1][0].s - p.s : 20));
+          L.innerHTML = rows.map(([p, i], k) => item("mf-it scr", p.s, width(p, k), `<span dir="auto">${esc(p.label)}</span>`, `${fmt(p.s)}${p.e > p.s ? "–" + fmt(p.e) : ""}\n${w} · ${p.label}\n${p.detail || ""}`, `data-k="parallel" data-i="${i}"`)).join("");
+        }
+      }
       for (const a of audio) {
         if (!a.env && !a.el) continue;
         const L = lane("a-" + a.id, "קול · " + label(a), "media", "wave");
@@ -1370,7 +1404,7 @@ var binaAsk, binaTell;
         const r = inner.getBoundingClientRect(), at = (e.clientX - r.left) / pps;
         if (!el) { seek(at); return; }
         const k = el.dataset.k, i = +el.dataset.i;
-        const arr = { frame: M.frames, screen: M.screens, turn: allTurns, caption: M.captions, topic: M.topics, decision: M.decisions, task: M.tasks, question: M.questions, like: M.likes, insight: M.insights, mark: opt.marks }[k] || [];
+        const arr = { frame: M.frames, screen: M.screens, parallel: M.parallel, turn: allTurns, caption: M.captions, topic: M.topics, decision: M.decisions, task: M.tasks, question: M.questions, like: M.likes, insight: M.insights, mark: opt.marks }[k] || [];
         const x = arr[i]; if (!x) return;
         seek(x.t ?? x.s);
         if (opt.onPick) opt.onPick(k, x, i);
@@ -2638,9 +2672,10 @@ var binaAsk, binaTell;
         const key = `${k}:${MF.itemId(k, x, arr.indexOf(x))}`;
         const card = app.querySelector(`.mf-pane.on .mf-item[data-key="${CSS.escape(key)}"]`);
         if (card) { card.scrollIntoView({ block: "center", behavior: "smooth" }); card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1600); }
-      } else if (k === "frame" || k === "screen") {
+      } else if (k === "frame" || k === "screen" || k === "parallel") {
         const f = k === "frame" ? x.f : (x.frames || [])[0];
-        modal(k === "screen" ? x.label : `המסך ב-${fmt(x.t)}`, `${f ? `<img class="mf-frame" src="${esc(MF.roomUrl(room, "frames/f/" + f))}" alt="">` : ""}${k === "screen" && x.detail ? `<p dir="auto">${esc(x.detail)}</p>` : ""}<p class="muted small">${fmt(x.s ?? x.t)}${x.e ? "–" + fmt(x.e) : ""}</p>`);
+        const head = k === "parallel" ? `${x.who || ""} · ${x.label}` : k === "screen" ? x.label : `המסך ב-${fmt(x.t)}`;
+        modal(head, `${f ? `<img class="mf-frame" src="${esc(MF.roomUrl(room, "frames/f/" + f))}" alt="">` : ""}${k !== "frame" && x.detail ? `<p dir="auto">${esc(x.detail)}</p>` : ""}<p class="muted small">${fmt(x.s ?? x.t)}${x.e > (x.s ?? x.t) ? "–" + fmt(x.e) : ""}</p>`);
       } else if (k === "topic") {
         showTab("ov", true);
         const n = app.querySelector(`.mf-topic[data-s="${x.s}"]`); if (n) { n.open = true; n.scrollIntoView({ block: "center", behavior: "smooth" }); }
@@ -2751,12 +2786,127 @@ var binaAsk, binaTell;
 })();
 
 ;
+/* «פגישות» — settings.js: the meetings' settings (…/flow/?v=settings). The owner, 2026-11-21: «ברירת מחדל התמלול
+   בלשכה הזאת יהיה באנגלית ואז גם בעברית … צריך שיהיה אפשר לנהל את זה ביישום פגישות > הגדרות». One card: which
+   languages every recording is transcribed in, and in which order — the first is the meeting's transcript (its item in
+   Plane waits for it and shows it first, the meeting's page is made of it), the second comes after it and sits beside
+   it — and what the live captions follow. The server keeps it (GET/POST flow/api/settings, start/server.py
+   transcription()); the recordings' workflow reads it on every run. Nothing is translated (DGO-955). */
+(() => {
+  "use strict";
+  const MF = window.MF;
+
+  MF.Settings = function Settings(app) {
+    const { esc, ic } = MF;
+    let dead = false, doc = null, pick = null, saving = false;
+    document.title = "הגדרות · פגישות";
+    app.innerHTML = `<div class="pg mf-settings">
+      <header class="pg-head">
+        <div><h1>הגדרות</h1><div class="pg-sub">איך המשרד מתמלל את הפגישות שלו</div></div>
+        <div class="pg-actions"><a class="btn ghost sm" href="${esc(MF.url("flow/"))}" data-go>${ic("back")}<span>לפגישות</span></a></div>
+      </header>
+      <div class="mf-settings-body"><div class="mf-loading" role="status"><span class="mf-spin"></span><span>טוען…</span></div></div>
+    </div>`;
+    const body = app.querySelector(".mf-settings-body");
+
+    // a language's model: two of one model cannot both run (the workflow keeps one memory slot per model)
+    const langs = () => (doc && doc.choices && doc.choices.languages) || [];
+    const lang = (code) => langs().find((l) => l.code === code) || { code, he: code, name: code, model: "" };
+    const MODEL = { whisper: "Whisper", ivrit: "ivrit.ai" };
+    const seconds = (first) => langs().filter((l) => l.slot !== lang(first).slot);
+
+    async function load() {
+      try { doc = await MF.api("flow/api/settings"); }
+      catch (e) {
+        body.innerHTML = `<div class="callout warn"><b>ההגדרות לא נטענו</b><p>${esc(e.message)}</p><button class="btn sm" type="button" data-retry>לנסות שוב</button></div>`;
+        body.querySelector("[data-retry]").onclick = load; return;
+      }
+      if (dead) return;
+      const t = doc.transcription || {};
+      const codes = (t.passes || []).map((p) => p.code);
+      pick = { first: codes[0] || "en", second: codes[1] || "", captions: t.captions || "primary" };
+      render();
+    }
+
+    function seg(name, label, options, value) {
+      return `<div class="mf-set-row"><span class="mf-set-l" id="mf-set-${name}">${label}</span>
+        <div class="mf-seg" role="radiogroup" aria-labelledby="mf-set-${name}">${options.map(([v, h, title]) =>
+          `<button type="button" role="radio" data-set="${name}" data-v="${esc(v)}" aria-checked="${v === value}"${title ? ` title="${esc(title)}"` : ""}>${h}</button>`).join("")}</div></div>`;
+    }
+
+    function render() {
+      const t = doc.transcription || {};
+      const firstOpts = langs().map((l) => [l.code, esc(l.he), `${l.name} · ${MODEL[l.model] || l.model}`]);
+      const secOpts = [["", "בלי", "רק השפה הראשונה"]].concat(seconds(pick.first).map((l) => [l.code, esc(l.he), `${l.name} · ${MODEL[l.model] || l.model}`]));
+      if (pick.second && !secOpts.some(([v]) => v === pick.second)) pick.second = "";
+      const order = [pick.first, pick.second].filter(Boolean).map(lang);
+      const by = t.source === "stored" ? `נבחר${t.by ? ` על ידי ${esc(t.by)}` : ""}${t.at ? ` · ${esc(MF.ago(t.at))}` : ""}`
+        : t.source === "office" ? "ברירת המחדל של המשרד — עוד לא נבחר כאן" : "ברירת המחדל של המערכת — עוד לא נבחר כאן";
+      const now = (t.passes || []).map((p) => p.code).join(",");
+      const changed = order.map((l) => l.code).join(",") !== now || pick.captions !== t.captions;
+      body.innerHTML = `
+        ${t.store !== "ok" ? `<div class="callout warn"><b>האחסון של הפגישות לא ענה</b><p>מוצגת ההגדרה שהמשרד עובד לפיה עכשיו; אפשר לשמור כשהוא יענה.</p></div>` : ""}
+        <form class="pg-card mf-set" novalidate>
+          <h2>תמלול ההקלטות</h2>
+          <p class="muted small">כל פגישה מוקלטת מתומללת כאן במשרד, בלי לשלוח את הקול החוצה ובלי לתרגם. השפה הראשונה היא התמלול של הפגישה: הפריט שלה ב-Plane מחכה לה ומציג אותה ראשונה, ודף הפגישה בנוי ממנה. השפה השנייה מתומללת אחריה ומצטרפת לאותו פריט.</p>
+          ${seg("first", "שפה ראשונה", firstOpts, pick.first)}
+          ${seg("second", "שפה שנייה", secOpts, pick.second)}
+          ${seg("captions", "כתוביות חיות", [["primary", "בשפה הראשונה", "הכתוביות בזמן הפגישה, בשפה הראשונה"], ["auto", "כפי שנאמר", "כל קטע של 30 שניות בשפה שזוהתה בו"]], pick.captions)}
+          <ol class="mf-set-order" aria-label="סדר התמלול">${order.map((l, i) => `<li><span class="n">${i + 1}</span><b>${esc(l.he)}</b><span class="muted small" dir="ltr">${esc(l.name)} · ${esc(MODEL[l.model] || l.model)}</span>${i === 0 ? '<span class="mf-tag">התמלול של הפגישה</span>' : ""}</li>`).join("")}</ol>
+          <p class="muted small">חל על הקלטות חדשות. הקלטות שכבר תומללו נשארות כמו שהן.</p>
+          <footer class="mf-set-foot">
+            <button class="btn" type="submit"${changed && !saving && t.store === "ok" ? "" : " disabled"}>${saving ? "שומר…" : "שמירה"}</button>
+            ${order.length === 2 ? `<button class="btn ghost" type="button" data-swap title="השפה השנייה תהיה הראשונה">${ic("refresh")}<span>החלפת הסדר</span></button>` : ""}
+            <output class="muted small" aria-live="polite">${by}</output>
+          </footer>
+        </form>`;
+    }
+
+    body.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-set]");
+      if (b && pick) { pick[b.dataset.set] = b.dataset.v; render(); return; }
+      if (e.target.closest("[data-swap]") && pick && pick.second) { pick = Object.assign(pick, { first: pick.second, second: pick.first }); render(); }
+    });
+    body.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!pick || saving) return;
+      saving = true; render();
+      try {
+        doc = await MF.api("flow/api/settings", { method: "POST", body: { transcription: { passes: [pick.first, pick.second].filter(Boolean), captions: pick.captions } } });
+        MF.tell("ההגדרות נשמרו — הקלטות חדשות יתומללו כך", "ok");
+      } catch (err) {
+        MF.tell(err.message || "ההגדרות לא נשמרו", "bad");
+      }
+      saving = false;
+      if (!dead) load();
+    });
+
+    load();
+    return { destroy() { dead = true; } };
+  };
+})();
+
+;
 /* «פגישות» — home.js: the centre of the office's meetings and the work they create (…/flow/). A new meeting under a
    name seen before it opens (the next room of each series one tap away, with its «הכנה»: what the meeting before it
    left open), what is on now, every meeting by day, what waits for a person to approve, and one search over
    everything that was ever said, decided or assigned. */
+/* The name «פגישה חדשה» starts with (the owner, msg 2857: «ברירת מחדל פגישה חדשה צריך להיות על הבא בסדרה הראשון»).
+   Pure, so node tests it (apps/meet/start/test_flow_client.mjs). `next`: the series' next rooms, the series met most
+   recently first (the chips, left to right); `suggested`: the random name; `chosen`: the person typed in the field or
+   picked a chip («שם חדש» included); `value`: what the field holds; `focused`: the person is in it. */
+(function (root) {
+  "use strict";
+  function roomDefault(next, suggested, chosen, value, focused) {
+    if (!chosen) return (next && next[0] && next[0].room) || suggested;
+    return !String(value || "").trim() && !focused ? suggested : value;   // an empty field the person left: the name back
+  }
+  if (typeof module !== "undefined" && module.exports) module.exports = { roomDefault };
+  if (root && root.MF) root.MF.roomDefault = roomDefault;
+})(typeof window !== "undefined" ? window : globalThis);
 (() => {
   "use strict";
+  if (typeof window === "undefined") return;               // node reads roomDefault above (the test), never the page
   const MF = window.MF;
 
   MF.Home = function Home(app, where) {
@@ -2771,6 +2921,7 @@ var binaAsk, binaTell;
     app.innerHTML = `<div class="pg mf-home">
       <header class="pg-head">
         <div><h1>פגישות</h1><div class="pg-sub">כל פגישה במקום אחד — מההקלטה, דרך כל מילה, ועד ההחלטות והמשימות</div></div>
+        <div class="pg-actions"><a class="btn ghost sm" href="${esc(MF.url("flow/?v=settings"))}" data-go title="שפות התמלול וסדרן">${ic("settings")}<span>הגדרות</span></a></div>
       </header>
       <form class="mf-newmeet" data-room-form novalidate>
         <label class="mf-newmeet-l" for="mf-room-name">${ic("video")}<b>פגישה חדשה</b><span class="muted small">בשם שרואים כאן — אפשר לשנות לפני הפתיחה</span></label>
@@ -2785,8 +2936,10 @@ var binaAsk, binaTell;
     // «פגישה חדשה» (DGO-1632, the owner 2026-11-09: «הפגישה החדשה הוא ממציא לבד … זה מבלבל מאוד»): ONE way in, with
     // the name in the field before anything opens. The default is a name nobody guesses — the room's name is the
     // guests' key (server.py) — made ONCE, in the server's own shape (bina-<yymmdd>-<six letters>, new_room(), on the
-    // office's date); it never changes by itself, only «שם חדש» makes another. The next room of a series (exf107: the
-    // series the centre reads) is one tap away as a chip, never the default (the second reader). «פתיחה»: the host's
+    // office's date). The owner, msg 2857: the default is the next room of the series met most recently (exf107: the
+    // series the centre reads) — the first chip, shown as chosen — while the person has not typed or picked; with no
+    // series, that random name. «שם חדש» makes another random one; what the person typed or picked stays
+    // (MF.roomDefault). «פתיחה»: the host's
     // door r/<room>, in a new window; «הכנה»: that meeting's own page before it starts (its guest link, what the
     // meeting before it left open). Jitsi refuses / ? & : " ' % # in a room's name.
     const roomForm = app.querySelector("[data-room-form]"), roomIn = roomForm.querySelector("input"), roomErr = roomForm.querySelector("output");
@@ -2795,11 +2948,12 @@ var binaAsk, binaTell;
       const r = crypto.getRandomValues(new Uint32Array(6)), abc = "abcdefghijklmnopqrstuvwxyz";
       return `bina-${day}-` + Array.from(r, (x) => abc[x % 26]).join("");
     };
-    let suggested = fresh(), picks = [];
+    let suggested = fresh(), picks = [], chosen = false;      // chosen: the person typed or picked — the field is theirs
     roomIn.value = suggested;
-    roomIn.addEventListener("input", () => pickDraw());
+    roomIn.addEventListener("input", () => { chosen = true; pickDraw(); });
     roomForm.querySelector(".mf-newmeet-pick").addEventListener("click", (e) => {
       const b = e.target.closest("[data-name]"); if (!b) return;
+      chosen = true;
       roomIn.value = b.dataset.name === "*" ? (suggested = fresh()) : b.dataset.name;
       roomIn.removeAttribute("aria-invalid"); roomErr.textContent = "";
       pickDraw();
@@ -2809,11 +2963,10 @@ var binaAsk, binaTell;
       roomForm.querySelector(".mf-newmeet-pick").innerHTML = (picks.length ? `<span class="muted small">הבאה בסדרה:</span>${picks.map((x) => `<button type="button" class="mf-chip" data-name="${esc(x.room)}" aria-pressed="${x.room === v}" title="${esc(`אחרי ${x.last.title || x.last.room}`)}"><bdi dir="ltr">${esc(x.room)}</bdi>${x.open ? `<span class="n wait" title="משימות פתוחות מהפגישה הקודמת">${MF.num(x.open)}</span>` : ""}</button>`).join("")}` : "")
         + `<button type="button" class="mf-chip quiet" data-name="*" title="שם חדש שאיש לא ינחש">${ic("plus")}שם חדש</button>`;
     }
-    // the series' next rooms, from the meetings: chips only — the field keeps what it holds (an empty field the person
-    // is not in gets the suggestion back)
+    // the series' next rooms, from the meetings: the chips, and the field's default until the person chooses (msg 2857)
     function suggest(next) {
       picks = next.slice(0, 4);
-      if (!roomIn.value.trim() && document.activeElement !== roomIn) roomIn.value = suggested;
+      roomIn.value = MF.roomDefault(picks, suggested, chosen, roomIn.value, document.activeElement === roomIn);
       pickDraw();
     }
     suggest([]);

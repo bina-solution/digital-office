@@ -13,9 +13,9 @@ manifest without its hooks (the store's index, the twins' test trees), and it re
 (measured on vps1, 2026-11-11).
 
 WHAT IT SAYS, per op of every manifest under apps/ and platform-base/:
-  verb   no verb: the op is reached by `bbox <app> api` (DGO-1245) and by no verb of its own. Or a verb whose
+  verb   no verb: the op is reached by `dgo <app> api` (DGO-1245) and by no verb of its own. Or a verb whose
          hook dgo cannot run. dgo takes the FIRST entry that exists of hooks/<verb>, .sh, .py, .mjs, and when
-         that is a directory the verb fails. When none exists, `bbox <app> <verb>` answers «unknown», unless the
+         that is a directory the verb fails. When none exists, `dgo <app> <verb>` answers «unknown», unless the
          app's `cli.fallback` answers it. A fallback answers only as dgo runs it: text that is not the app's own
          id, with hooks/<fallback> itself a file. The verb `api` is the generic caller's, before any fallback.
   ui     no screen action: the op is reached by no button or tab a person sees.
@@ -39,7 +39,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 ROOT = Path(__file__).resolve().parents[2]
 ROOTS = ("apps", "platform-base")
-HOOK_EXTS = ("", ".sh", ".py", ".mjs")      # bbox's own order (bbox: the app dispatch)
+HOOK_EXTS = ("", ".sh", ".py", ".mjs")      # dgo's own order (dgo: the app dispatch)
 VERB_NAME = re.compile(r"[a-z][a-z0-9-]{0,40}")   # reconcile.py's: a verb that is not one is validate's refusal
 
 
@@ -76,21 +76,21 @@ def faces(app_dir: Path, m: dict) -> list:
         first = (next((hooks / f"{verb}{e}" for e in HOOK_EXTS if (hooks / f"{verb}{e}").exists()), None)
                  if isinstance(verb, str) and VERB_NAME.fullmatch(verb) else None)
         if not isinstance(verb, str) or not verb:
-            out.append((oid, "verb", f"no verb: `bbox {m.get('id')} api {op.get('method', '')} {op.get('path', '')}` "
+            out.append((oid, "verb", f"no verb: `dgo {m.get('id')} api {op.get('method', '')} {op.get('path', '')}` "
                                      f"reaches it, no verb of its own does"))
         elif not VERB_NAME.fullmatch(verb):
             pass                                      # not a verb's name: validate refuses it (never a path here)
         elif first is not None and not first.is_file():
             out.append((oid, "verb", f"dgo finds hooks/{first.name} first, and it is not a file — "
-                                     f"`bbox {m.get('id')} {verb}` fails"))
+                                     f"`dgo {m.get('id')} {verb}` fails"))
         elif first is not None:
             pass                                      # its hook is the verb (an app's own hooks/api wins, too)
         elif verb == "api":
             # dgo takes `api` for the generic caller (DGO-1245) before any fallback: the op's verb is never reached
-            out.append((oid, "verb", f"`bbox {m.get('id')} api` is the generic caller, not this op: give the op "
+            out.append((oid, "verb", f"`dgo {m.get('id')} api` is the generic caller, not this op: give the op "
                                      f"a verb of its own, or a hooks/api file"))
         elif not fallback:
-            out.append((oid, "verb", f"`bbox {m.get('id')} {verb}` has no file in hooks/ — it answers «unknown»"))
+            out.append((oid, "verb", f"`dgo {m.get('id')} {verb}` has no file in hooks/ — it answers «unknown»"))
         if not isinstance(op.get("ui"), str) or not op.get("ui").strip():
             out.append((oid, "ui", "no screen action reaches it"))
     return out

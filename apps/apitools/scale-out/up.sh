@@ -167,7 +167,9 @@ signer)
   # scripts/archive-lib.sh archive_store reads the engine's record
   SRC="$APP/../../data/apitools/storage/dev_signer.p12"
   LED="$APP/../../data/.moves/apitools/storage.json"
-  if ! grep -Eq '"(moved|seeded|ready)_at"' "$LED" 2>/dev/null || grep -Eq '"(failed|conflict_at)"' "$LED" 2>/dev/null; then
+  # (a CONFLICT after a move keeps the copy written last: the folder when its record says `"keeps": "folder"`, DGO-3589)
+  if ! grep -Eq '"(moved|seeded|ready)_at"' "$LED" 2>/dev/null || grep -Eq '"failed"' "$LED" 2>/dev/null \
+      || { grep -Eq '"conflict_at"' "$LED" 2>/dev/null && ! grep -Eq '"keeps": *"folder"' "$LED" 2>/dev/null; }; then
     SRC="$APP/storage/dev_signer.p12"
   fi
   if [ ! -f "$SRC" ]; then

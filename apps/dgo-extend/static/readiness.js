@@ -14,7 +14,11 @@
 */
 (function () {
   "use strict";
-  var WORD = { ok: "נפתח במלואו", old: "דורש עדכון אצלה", down: "לא עונה", none: "לא משותף" };
+  // the office's language: the page's runtime (bina-lang, inlined in index.html's head); in node (the selftest)
+  // there is none, and the words are the Hebrew the test reads
+  var L = (typeof window !== "undefined" && typeof window.L === "function") ? window.L : function (he) { return he; };
+  var WORD = { ok: L("נפתח במלואו", "Opens fully"), old: L("דורש עדכון אצלה", "Needs an update there"),
+               down: L("לא עונה", "Not answering"), none: L("לא משותף", "Not shared") };
   //: Which colour a state gets: green only for ok, amber for "an update there", red for anything the
   //: link or the sharing did — the card already uses these three pill styles.
   var CLS = { ok: "ok", old: "warn", down: "bad", none: "bad" };
@@ -27,8 +31,10 @@
   function cell(item, esc) {
     var it = item || {};
     var e = esc || function (s) { return String(s); };
-    return '<span class="pill ' + cls(it.console) + '" title="הקונסול שלה — האם אפשר להרכיב אותו כאן">קונסול: ' + e(word(it.console)) + '</span> '
-      + '<span class="pill ' + cls(it.terminal) + '" title="«מחשבים» שלה — האם יש לה טרמינל על המכונות שתקבל">טרמינל: ' + e(word(it.terminal)) + "</span>";
+    return '<span class="pill ' + cls(it.console) + '" title="' + L("הקונסול שלה — האם אפשר להרכיב אותו כאן", "Its console — whether it can be mounted here") + '">'
+      + L("קונסול: ", "Console: ") + e(word(it.console)) + '</span> '
+      + '<span class="pill ' + cls(it.terminal) + '" title="' + L("«מחשבים» שלה — האם יש לה טרמינל על המכונות שתקבל", "Its “Computers” — whether it has a terminal on the machines it will get") + '">'
+      + L("טרמינל: ", "Terminal: ") + e(word(it.terminal)) + "</span>";
   }
 
   var out = { WORD: WORD, CLS: CLS, word: word, cls: cls, cell: cell };

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: connections — every Telegram connection of the office, a person's account and each bot, with its state as Telegram answers now:  ./dgo telegram connections
+#: The same list as the screen's «מה מחובר» (msg 2184): the active account is «ok» only while its session answers, a bot only while getMe
+#: answers its token. No token is ever printed.
+# Pipes the app's own CLI (apps/telegram/cli.py) into its container: no address, no key, no rebuild.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T telegram python - connections "$@" < "$(npath "${REPO_ROOT}")/apps/telegram/cli.py"

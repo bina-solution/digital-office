@@ -1,0 +1,1268 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1747D9">
+<title>ענן הכנסת</title>
+<meta name="robots" content="noindex, nofollow, noarchive">
+<!-- a shared link previews the brand only: never a creator's name or photo (KNST-15, report C) -->
+<meta property="og:site_name" content="ענן הכנסת">
+<meta property="og:title" content="ענן הכנסת">
+<meta property="og:description" content="ענן הכנסת · knesset.cloud · פרויקט פרטי, אינו קשור לכנסת ישראל">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="data:image/svg+xml,{{FAVICON}}">
+<style>
+  :root {
+    --bg:#f3f4f8; --card:#fff; --ink:#0e1424; --soft:#4f586b; --mute:#8a92a3; --line:#e6e8ef; --hair:#eef0f5;
+    --brand:#1747d9; --brand-2:#0d2f9c; --brand-soft:#edf1ff; --r:20px;
+    --field:#e8eaf1; --soft-bg:#f2f4f9; --hover:#eceef4; --bar:rgba(243,244,248,.86); --bar2:rgba(255,255,255,.95);
+    --shadow:0 1px 2px rgba(14,20,36,.05), 0 6px 22px rgba(14,20,36,.06);
+    --font:"Rubik","Heebo","Assistant","Noto Sans Hebrew","Segoe UI",system-ui,-apple-system,Arial,sans-serif;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; background:var(--bg); color:var(--ink); font:15.5px/1.6 var(--font); -webkit-font-smoothing:antialiased; }
+  a { color:inherit; text-decoration:none; }
+  button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; padding:0; }
+  img { display:block; }
+  img.f { opacity:0; transition:opacity .35s ease; } img.f.ok { opacity:1; }
+  .ic { width:22px; height:22px; flex:none; stroke:currentColor; fill:none; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+  .vf { width:17px; height:17px; flex:none; }
+
+  /* ── shell ─────────────────────────────────────────────── */
+  .shell { display:grid; grid-template-columns: 248px minmax(0, 640px) 320px; gap:28px; max-width:1300px; margin:0 auto; padding:0 20px; }
+  .side { position:sticky; top:0; height:100vh; padding:18px 0; display:flex; flex-direction:column; gap:2px; overflow:auto; scrollbar-width:none; }
+  .brand { display:flex; align-items:center; gap:11px; padding:6px 10px 16px; }
+  .brand svg { width:42px; height:42px; flex:none; }
+  .brand b { font-size:20px; letter-spacing:-.3px; display:block; line-height:1.15; }
+  .brand small { color:var(--mute); font-size:12px; direction:ltr; display:block; text-align:right; }
+  .nav a { display:flex; align-items:center; gap:14px; padding:10px 12px; border-radius:14px; font-size:16.5px; color:var(--soft); }
+  .nav a:hover { background:var(--hover); }
+  .nav a.on { color:var(--ink); font-weight:650; } .nav a.on .ic { stroke:var(--brand); stroke-width:2.2; }
+  .nav .sub { margin:12px 12px 4px; font-size:12px; color:var(--mute); letter-spacing:.2px; }
+  .nav .m { padding:7px 12px; font-size:14.5px; gap:11px; }
+  .dot { width:9px; height:9px; border-radius:50%; flex:none; display:inline-block; }
+  .create { margin:14px 4px 0; background:var(--brand); color:#fff; border-radius:999px; padding:13px; font-weight:650; font-size:15.5px;
+            display:flex; align-items:center; justify-content:center; gap:8px; box-shadow:0 8px 22px rgba(23,71,217,.28); }
+  .create .ic { stroke:#fff; }
+  main { min-width:0; padding:16px 0 120px; }
+  .rail { position:sticky; top:0; height:100vh; overflow:auto; padding:18px 0 100px; display:flex; flex-direction:column; gap:16px; scrollbar-width:none; }
+
+  .top { display:none; position:sticky; top:0; z-index:20; background:var(--bar); backdrop-filter:saturate(1.6) blur(16px);
+         padding:9px 14px; align-items:center; justify-content:space-between; border-bottom:1px solid var(--line); }
+  .top .brand { padding:0; } .top .brand svg { width:34px; height:34px; } .top .brand b { font-size:18px; }
+  .tabs { display:none; position:fixed; bottom:0; inset-inline:0; z-index:30; background:var(--bar2); backdrop-filter:blur(18px);
+          border-top:1px solid var(--line); padding:6px 8px calc(6px + env(safe-area-inset-bottom)); justify-content:space-around; }
+  .tabs a { display:flex; flex-direction:column; align-items:center; gap:2px; font-size:10.5px; color:var(--mute); padding:4px 10px; }
+  .tabs a.on { color:var(--brand); } .tabs a.on .ic { stroke:var(--brand); }
+  .tabs .plus { width:48px; height:34px; border-radius:12px; background:var(--brand); display:flex; align-items:center; justify-content:center; }
+  .tabs .plus .ic { stroke:#fff; }
+
+  /* ── panels ────────────────────────────────────────────── */
+  .panel { background:var(--card); border-radius:var(--r); box-shadow:var(--shadow); padding:16px 18px; }
+  .panel h3 { margin:0 0 10px; font-size:16px; letter-spacing:-.1px; }
+  .search { display:flex; align-items:center; gap:10px; background:var(--field); border-radius:999px; padding:11px 16px; color:var(--mute); font-size:14.5px; }
+  .who { display:flex; align-items:center; gap:10px; padding:7px 0; }
+  .who .t { flex:1; min-width:0; line-height:1.35; } .who .t b { display:block; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .who .t span { font-size:12px; color:var(--mute); }
+  .follow { border:1px solid var(--line); border-radius:999px; padding:5px 14px; font-size:13px; font-weight:650; white-space:nowrap; }
+  .follow.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .pledge { background:linear-gradient(155deg,#1f55ea,#0b2a8f); color:#fff; }
+  .pledge p { margin:4px 0 12px; font-size:13.5px; opacity:.92; }
+  .pledge .btn { background:#fff; color:var(--brand); }
+  .btn { display:inline-flex; align-items:center; gap:8px; border-radius:999px; padding:9px 18px; font-weight:650; font-size:14.5px; background:var(--brand); color:#fff; }
+  .btn.ghost { background:var(--brand-soft); color:var(--brand); }
+  .trend { display:flex; justify-content:space-between; padding:6px 0; font-size:14px; }
+  .trend span { color:var(--mute); font-size:12.5px; }
+  .song { display:flex; gap:10px; align-items:center; padding:6px 0; cursor:pointer; }
+  .song img { width:46px; height:46px; border-radius:10px; object-fit:cover; background:#dfe3ee; flex:none; }
+  .song .t { flex:1; min-width:0; line-height:1.3; } .song .t b { display:block; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .song .t span { font-size:12px; color:var(--mute); }
+  .foot { font-size:12px; color:var(--mute); padding:0 6px; line-height:1.65; }
+
+  .sim { display:flex; gap:10px; align-items:flex-start; background:#fff8e6; border:1px solid #f1deaa; color:#6b5313; border-radius:16px; padding:10px 14px; font-size:13px; margin-bottom:14px; }
+  .sim b { color:#4a3a0c; } .sim button { margin-inline-start:auto; color:#9a7a26; font-size:18px; line-height:1; }
+
+  /* ── moments ───────────────────────────────────────────── */
+  .moments { display:flex; gap:14px; overflow-x:auto; padding:4px 2px 14px; scrollbar-width:none; }
+  .moment { display:flex; flex-direction:column; align-items:center; gap:6px; width:72px; flex:none; font-size:11.5px; color:var(--soft); }
+  .moment .ring { width:66px; height:66px; border-radius:50%; padding:2.5px; background:conic-gradient(from 210deg, #1747d9, #6fb1ff, #1747d9); }
+  .moment .ring.seen { background:#d6d9e2; }
+  .moment .ring > * { width:100%; height:100%; border-radius:50%; border:2.5px solid var(--bg); }
+  .moment span { max-width:72px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  .ctl { display:flex; gap:8px; align-items:center; margin:0 0 14px; overflow-x:auto; scrollbar-width:none; }
+  .chip { flex:none; border:1px solid var(--line); background:var(--card); border-radius:999px; padding:7px 14px; font-size:13.5px; color:var(--soft); display:inline-flex; gap:6px; align-items:center; }
+  .chip.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .chip .ic { width:17px; height:17px; }
+  .sep { width:1px; height:22px; background:var(--line); flex:none; }
+
+  /* ── cards ─────────────────────────────────────────────── */
+  .card { background:var(--card); border-radius:var(--r); box-shadow:var(--shadow); margin-bottom:16px; overflow:hidden; }
+  .hd { display:flex; align-items:center; gap:11px; padding:14px 16px 8px; }
+  .av { width:44px; height:44px; border-radius:50%; object-fit:cover; background:#e1e4ee; flex:none; }
+  .av.sm { width:34px; height:34px; } .av.xs { width:26px; height:26px; } .av.lg { width:104px; height:104px; border:4px solid var(--card); box-shadow:0 4px 18px rgba(0,0,0,.12); }
+  .av.init { display:flex; align-items:center; justify-content:center; color:#fff; font-weight:700; font-size:16px; }
+  .hd .t { flex:1; min-width:0; line-height:1.3; }
+  .hd .n { font-weight:650; font-size:15.5px; display:flex; align-items:center; gap:5px; }
+  .hd .n span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .hd .meta { font-size:12.5px; color:var(--mute); display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .hd .meta .dot { width:6px; height:6px; }
+  .fw { display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--mute); padding:0 16px 6px; }
+  .body { padding:2px 16px 10px; }
+  .title { font-weight:650; font-size:16.5px; margin:0 0 4px; line-height:1.45; letter-spacing:-.1px; }
+  .text { white-space:pre-line; overflow-wrap:anywhere; margin:0; }
+  .text a { color:var(--brand); }
+  .text.clamp { display:-webkit-box; -webkit-line-clamp:7; -webkit-box-orient:vertical; overflow:hidden; }
+  .more { color:var(--brand); font-size:14px; margin-top:4px; font-weight:600; }
+  .mv { position:relative; background:#0e1424; aspect-ratio:16/9; overflow:hidden; cursor:pointer; }
+  .mv img, .mv video { width:100%; height:100%; object-fit:cover; }
+  .mv video { object-fit:contain; background:#000; }
+  .mv.short { aspect-ratio:9/16; max-height:640px; width:min(100%, 360px); margin:0 auto; border-radius:16px; }
+  .mv iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+  .tgv { background:#000; } .tgv video { display:block; width:100%; max-height:620px; background:#000; }
+  .pl { position:absolute; inset:0; margin:auto; width:66px; height:66px; border-radius:50%; background:rgba(14,20,36,.55); backdrop-filter:blur(6px);
+        display:flex; align-items:center; justify-content:center; transition:transform .15s; }
+  .mv:hover .pl { transform:scale(1.06); }
+  .pl svg { width:26px; height:26px; fill:#fff; margin-inline-start:-3px; transform:scaleX(-1); }
+  .bd { position:absolute; bottom:10px; inset-inline-end:10px; background:rgba(14,20,36,.72); color:#fff; font-size:12px; border-radius:7px; padding:2px 7px; direction:ltr; }
+  .bd.s { inset-inline-end:auto; inset-inline-start:10px; top:10px; bottom:auto; border-radius:999px; }
+  .gal { display:grid; gap:3px; grid-template-columns:1fr 1fr; }
+  .gal.n1 { grid-template-columns:1fr; }
+  .gal .tile { position:relative; aspect-ratio:1; overflow:hidden; background:#e1e4ee; cursor:zoom-in; }
+  .gal.n1 .tile { aspect-ratio:auto; max-height:560px; }
+  .gal.n1 .tile img { max-height:560px; }
+  .gal .tile img { width:100%; height:100%; object-fit:cover; }
+  .gal.n3 .tile:first-child { grid-row:span 2; aspect-ratio:auto; }
+  .gal .tile .plus { position:absolute; inset:0; background:rgba(14,20,36,.5); color:#fff; font-size:28px; font-weight:650; display:flex; align-items:center; justify-content:center; }
+  .gal .tile .pl { width:48px; height:48px; } .gal .tile .pl svg { width:20px; height:20px; }
+  .aud { margin:4px 16px 12px; display:flex; gap:12px; align-items:center; background:var(--soft-bg); border-radius:16px; padding:10px; }
+  .aud img { width:72px; height:72px; border-radius:12px; object-fit:cover; flex:none; background:#dfe3ee; }
+  .aud .t { flex:1; min-width:0; } .aud .t b { display:block; font-size:14.5px; line-height:1.35; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .aud .t span { font-size:12.5px; color:var(--mute); }
+  .pb { width:46px; height:46px; border-radius:50%; background:var(--brand); display:flex; align-items:center; justify-content:center; flex:none; box-shadow:0 6px 16px rgba(23,71,217,.3); }
+  .pb svg { width:18px; height:18px; fill:#fff; }
+  .pb .i-play { transform:scaleX(-1); margin-inline-start:-2px; } .pb .i-pause { display:none; }
+  .pb.on .i-play { display:none; } .pb.on .i-pause { display:block; }
+  .lnk { margin:4px 16px 12px; display:flex; border:1px solid var(--line); border-radius:16px; overflow:hidden; }
+  .lnk img { width:120px; min-height:90px; object-fit:cover; flex:none; background:#e1e4ee; }
+  .lnk .t { padding:10px 12px; min-width:0; } .lnk .t b { font-size:14px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .lnk .t p { margin:2px 0 0; font-size:12.5px; color:var(--soft); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .lnk .t span { font-size:12px; color:var(--mute); direction:ltr; display:block; text-align:right; }
+  .cover { width:100%; aspect-ratio:1.91/1; object-fit:cover; background:#e1e4ee; }
+  .poll { margin:6px 16px 12px; display:flex; flex-direction:column; gap:7px; }
+  .opt { position:relative; border:1px solid var(--line); border-radius:12px; padding:9px 12px; overflow:hidden; font-size:14px; display:flex; justify-content:space-between; gap:10px; }
+  .opt i { position:absolute; inset-block:0; inset-inline-start:0; background:var(--brand-soft); }
+  .opt span, .opt b { position:relative; }
+  .tags { display:flex; flex-wrap:wrap; gap:6px; padding:0 16px 8px; }
+  .tag { font-size:12.5px; color:var(--brand); background:var(--brand-soft); border-radius:999px; padding:2px 10px; }
+  .act { display:flex; align-items:center; gap:2px; padding:4px 8px 8px; color:var(--soft); font-size:13px; }
+  .act button { display:flex; align-items:center; gap:6px; padding:8px 10px; border-radius:10px; }
+  .act button:hover { background:var(--hover); }
+  .act .ic { width:20px; height:20px; }
+  .act .liked { color:#e0245e; } .act .liked .ic { fill:#e0245e; stroke:#e0245e; }
+  .act .grow { flex:1; }
+  .act .src { font-size:12px; color:var(--mute); display:flex; align-items:center; gap:4px; padding:0 8px; white-space:nowrap; }
+  .act .src .ic { width:15px; height:15px; }
+  .cm { border-top:1px solid var(--hair); padding:10px 16px 12px; display:flex; flex-direction:column; gap:10px; }
+  .cmt { display:flex; gap:9px; } .cmt .bub { background:var(--soft-bg); border-radius:4px 16px 16px 16px; padding:7px 12px; font-size:14px; line-height:1.5; min-width:0; }
+  [dir=rtl] .cmt .bub { border-radius:16px 4px 16px 16px; }
+  .cmt .bub b { font-size:13px; display:block; } .cmt .bub p { margin:0; white-space:pre-line; overflow-wrap:anywhere; }
+  .cmt .m { font-size:11.5px; color:var(--mute); margin:3px 12px 0; display:flex; gap:10px; }
+  .cm .all { font-size:13.5px; color:var(--soft); font-weight:600; align-self:flex-start; }
+  .loadmore { text-align:center; color:var(--mute); padding:20px; font-size:14px; }
+
+  /* ── heads (hall, profile) ─────────────────────────────── */
+  .head { background:var(--card); border-radius:var(--r); box-shadow:var(--shadow); overflow:hidden; margin-bottom:14px; }
+  .banner { aspect-ratio: 6.2/1; min-height:110px; background-size:cover; background-position:center; position:relative; }
+  .head .in { padding:0 20px 16px; }
+  .head .row { display:flex; align-items:flex-end; justify-content:space-between; margin-top:-52px; position:relative; z-index:1; gap:10px; }
+  .head h1 { margin:10px 0 0; font-size:24px; display:flex; align-items:center; gap:7px; letter-spacing:-.3px; }
+  .head h1 .vf { width:22px; height:22px; }
+  .head .handle { color:var(--mute); font-size:13.5px; direction:ltr; text-align:right; }
+  .head .bio { color:var(--soft); margin:8px 0 8px; white-space:pre-line; }
+  .head .bio.clamp { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  .head .stats { display:flex; gap:18px; font-size:14px; color:var(--soft); flex-wrap:wrap; margin-top:6px; }
+  .head .stats b { color:var(--ink); }
+  .head .srcs { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; align-items:center; }
+  .head .srcs a { font-size:12.5px; color:var(--soft); border:1px solid var(--line); border-radius:999px; padding:3px 10px; display:inline-flex; gap:5px; align-items:center; }
+  .head .srcs .ic { width:14px; height:14px; }
+  .ptabs { display:flex; border-top:1px solid var(--hair); }
+  .ptabs button { flex:1; padding:13px 0; font-weight:600; color:var(--mute); border-bottom:3px solid transparent; }
+  .ptabs button.on { color:var(--ink); border-color:var(--brand); }
+  .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:3px; border-radius:var(--r); overflow:hidden; }
+  .grid .g { position:relative; aspect-ratio:1; background:#dfe3ee; cursor:pointer; overflow:hidden; }
+  .grid .g img { width:100%; height:100%; object-fit:cover; }
+  .grid .g .bd { font-size:11px; }
+  .hall-h { padding:24px 20px 18px; color:#fff; }
+  .hall-h h1 { color:#fff; margin:0 0 4px; } .hall-h p { margin:0; opacity:.92; }
+  .members { display:flex; gap:12px; overflow-x:auto; padding:14px 18px 16px; scrollbar-width:none; }
+  .member { width:70px; flex:none; text-align:center; font-size:11.5px; color:var(--soft); line-height:1.3; }
+  .member .av { width:58px; height:58px; margin:0 auto 5px; }
+  .member span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .member em { font-style:normal; color:var(--mute); font-size:10.5px; }
+  .halls { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .hallcard { background:var(--card); border-radius:var(--r); box-shadow:var(--shadow); overflow:hidden; }
+  .hallcard .h { padding:15px 16px 11px; color:#fff; }
+  .hallcard .h b { font-size:17.5px; display:block; } .hallcard .h span { font-size:12.5px; opacity:.92; }
+  .hallcard .avs { display:flex; padding:11px 16px 14px; align-items:center; }
+  .hallcard .avs .av { width:30px; height:30px; border:2px solid var(--card); margin-inline-end:-9px; }
+  .hallcard .avs em { font-style:normal; font-size:12.5px; color:var(--mute); margin-inline-start:18px; }
+  .chart { padding:6px 10px 10px; }
+  .chart .song { padding:7px 8px; border-radius:12px; } .chart .song:hover { background:var(--hover); }
+  .chart .no { width:22px; text-align:center; color:var(--mute); font-weight:650; font-size:13px; flex:none; }
+  .chart .song .d { color:var(--mute); font-size:12.5px; direction:ltr; flex:none; }
+
+  /* ── overlays ──────────────────────────────────────────── */
+  .veil { position:fixed; inset:0; background:rgba(8,12,26,.55); z-index:50; display:none; align-items:center; justify-content:center; padding:20px; }
+  .veil.on { display:flex; }
+  .sheet { background:var(--card); border-radius:24px; width:min(560px, 100%); max-height:88vh; overflow:auto; padding:20px 22px; }
+  .sheet h2 { margin:0 0 4px; font-size:20px; } .sheet p.s { margin:0 0 14px; color:var(--soft); font-size:14px; }
+  .sl { display:flex; align-items:center; gap:12px; padding:8px 0; border-bottom:1px solid var(--hair); }
+  .sl label { flex:1; display:flex; gap:9px; align-items:center; font-size:14.5px; }
+  .sl input[type=range] { width:150px; accent-color:var(--brand); }
+  .sl output { width:44px; font-size:12px; color:var(--mute); text-align:left; }
+  .types { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:10px 0 4px; }
+  .type { border:1px solid var(--line); border-radius:16px; padding:14px 8px; text-align:center; font-size:13.5px; display:flex; flex-direction:column; align-items:center; gap:6px; }
+  .type .ic { width:26px; height:26px; stroke:var(--brand); }
+  .amounts { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
+  .amount { border:1.5px solid var(--line); border-radius:14px; padding:10px 16px; font-weight:650; }
+  .amount.on { border-color:var(--brand); color:var(--brand); background:var(--brand-soft); }
+  .x { float:left; font-size:24px; color:var(--mute); line-height:1; }
+  .dark { position:fixed; inset:0; z-index:70; background:#05070d; display:none; color:#fff; }
+  .dark.on { display:block; }
+  .dark .close { position:absolute; top:14px; left:14px; z-index:5; width:42px; height:42px; border-radius:50%; background:rgba(255,255,255,.14); color:#fff; font-size:26px; line-height:42px; text-align:center; }
+  .lb-stage { position:absolute; inset:56px 0 56px; display:flex; align-items:center; justify-content:center; }
+  .lb-stage img, .lb-stage video { max-width:100%; max-height:100%; object-fit:contain; }
+  .lb-stage iframe { width:min(100%, 1100px); aspect-ratio:16/9; border:0; }
+  .lb-stage iframe.v { width:auto; height:100%; aspect-ratio:9/16; }
+  .lb-nav { position:absolute; top:50%; transform:translateY(-50%); width:48px; height:48px; border-radius:50%; background:rgba(255,255,255,.14); color:#fff; font-size:28px; z-index:4; }
+  .lb-prev { right:16px; } .lb-next { left:16px; }
+  .lb-cap { position:absolute; bottom:12px; inset-inline:0; text-align:center; font-size:13.5px; color:#cfd5e4; padding:0 70px; }
+  .mo-stage { position:absolute; top:0; bottom:0; left:50%; transform:translateX(-50%); width:min(100vw, calc(100vh * 9 / 16)); background:#000; overflow:hidden; }
+  .mo-stage img, .mo-stage video, .mo-stage iframe { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border:0; }
+  .mo-stage video { object-fit:contain; }
+  .mo-bar { position:absolute; top:10px; inset-inline:10px; display:flex; gap:4px; z-index:3; direction:rtl; }
+  .mo-bar i { flex:1; height:3px; border-radius:3px; background:rgba(255,255,255,.35); overflow:hidden; }
+  .mo-bar i b { display:block; height:100%; width:0; background:#fff; }
+  .mo-hd { position:absolute; top:22px; inset-inline:14px; display:flex; align-items:center; gap:10px; z-index:3; text-shadow:0 1px 4px rgba(0,0,0,.6); }
+  .mo-hd b { font-size:14.5px; } .mo-hd span { font-size:12.5px; opacity:.8; }
+  .mo-cap { position:absolute; bottom:0; inset-inline:0; padding:60px 16px 22px; background:linear-gradient(transparent, rgba(0,0,0,.75)); z-index:3; font-size:14.5px; white-space:pre-line; max-height:45%; overflow:hidden; }
+  .mo-tap { position:absolute; top:70px; bottom:110px; width:30%; z-index:2; }
+  .mo-tap.next { left:0; } .mo-tap.prev { right:0; }
+  .mp { position:fixed; z-index:40; bottom:16px; left:50%; transform:translateX(-50%); width:min(640px, calc(100% - 24px)); background:#0e1424; color:#fff;
+        border-radius:20px; padding:10px 12px; display:none; align-items:center; gap:12px; box-shadow:0 12px 40px rgba(0,0,0,.35); }
+  .mp.on { display:flex; }
+  .mp img { width:48px; height:48px; border-radius:10px; object-fit:cover; flex:none; background:#2a3147; }
+  .mp .t { flex:1; min-width:0; } .mp .t b { display:block; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mp .t span { font-size:12px; color:#aeb6c9; }
+  .mp input { width:100%; accent-color:#7fb0ff; height:14px; margin:3px 0 0; }
+  .mp .tm { font-size:11px; color:#aeb6c9; direction:ltr; display:flex; justify-content:space-between; }
+  .mp button { color:#fff; font-size:13px; flex:none; }
+  .mp .pb { width:42px; height:42px; background:#fff; } .mp .pb svg { fill:#0e1424; }
+  .mp .sk { width:34px; height:34px; border-radius:50%; background:rgba(255,255,255,.1); font-size:11.5px; }
+  .toast { position:fixed; bottom:96px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 18px; border-radius:999px; font-size:14px; z-index:90; opacity:0; transition:opacity .2s; pointer-events:none; }
+  .toast.on { opacity:1; }
+  .empty { text-align:center; color:var(--mute); padding:40px 10px; }
+
+
+  /* ── v3: themes, menus, composer, chat, halls (SIM-SPEC P0) ─────────── */
+  :root[data-theme=dark] { --bg:#0c1018; --card:#151b27; --ink:#e7ebf3; --soft:#b2bccd; --mute:#808aa0; --line:#263042; --hair:#1e2635;
+    --brand:#5b8cff; --brand-soft:#1a2750; --field:#1c2433; --soft-bg:#1c2433; --hover:#1d2534; --bar:rgba(12,16,24,.86); --bar2:rgba(21,27,39,.95);
+    --shadow:0 1px 2px rgba(0,0,0,.3), 0 6px 22px rgba(0,0,0,.25); color-scheme:dark; }
+  :root[data-theme=contrast] { --bg:#fff; --card:#fff; --ink:#000; --soft:#111; --mute:#333; --line:#000; --hair:#555; --brand:#0033cc; --brand-soft:#e6ecff;
+    --field:#fff; --soft-bg:#f0f0f0; --hover:#e6e6e6; --shadow:none; }
+  :root[data-theme=contrast] .card, :root[data-theme=contrast] .panel, :root[data-theme=contrast] .head { outline:2px solid #000; }
+  :root[data-theme=dark] .sim { background:#2a2312; border-color:#4a3c16; color:#e9d9a8; } :root[data-theme=dark] .sim b { color:#f3e6bd; }
+  :focus-visible { outline:3px solid var(--brand); outline-offset:2px; border-radius:6px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition:none !important; animation:none !important; } }
+  .ctl { position:sticky; top:0; z-index:15; background:var(--bg); padding:8px 0; margin-top:-8px; }
+  .hd .n a { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .kb { font-size:11px; font-weight:600; color:var(--soft); background:var(--soft-bg); border-radius:6px; padding:1px 6px; white-space:nowrap; }
+  .vfb { display:inline-flex; align-items:center; }
+  .mn { margin-inline-start:auto; width:38px; height:38px; border-radius:50%; color:var(--mute); font-size:22px; line-height:1; display:flex; align-items:center; justify-content:center; flex:none; }
+  .mn:hover { background:var(--hover); }
+  .rx { position:fixed; z-index:85; background:var(--card); border-radius:999px; box-shadow:0 10px 34px rgba(0,0,0,.25); padding:6px 8px; display:flex; gap:2px; }
+  .rx button { font-size:26px; width:44px; height:44px; border-radius:50%; transition:transform .12s; } .rx button:hover { transform:scale(1.25); }
+  .act .reacted { color:var(--brand); font-weight:650; } .act .em { font-size:19px; line-height:1; }
+  .newpill { position:sticky; top:62px; z-index:16; display:flex; justify-content:center; height:0; }
+  .newpill button { background:var(--brand); color:#fff; border-radius:999px; padding:8px 18px; font-weight:650; box-shadow:0 8px 24px rgba(23,71,217,.35); height:40px; }
+  .menu { display:flex; flex-direction:column; } .menu button, .menu a { display:flex; gap:12px; align-items:center; padding:13px 6px; border-bottom:1px solid var(--hair); text-align:right; font-size:15px; }
+  .menu .danger { color:#d92d20; }
+  .seg { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0 10px; } .seg button { border:1.5px solid var(--line); border-radius:12px; padding:8px 12px; font-size:14px; min-height:40px; }
+  .seg button.on { border-color:var(--brand); background:var(--brand-soft); color:var(--brand); font-weight:650; }
+  .field { width:100%; border:1.5px solid var(--line); border-radius:14px; padding:12px; font:inherit; background:var(--card); color:var(--ink); resize:vertical; }
+  .cnt { font-size:12.5px; color:var(--mute); text-align:left; direction:ltr; } .cnt.over { color:#d92d20; font-weight:700; }
+  .sug { display:flex; gap:6px; flex-wrap:wrap; align-items:center; font-size:13px; color:var(--soft); margin:8px 0; }
+  .lbl { font-size:13px; color:var(--soft); margin:12px 0 4px; font-weight:650; }
+  .cw { margin:2px 16px 12px; border:1.5px dashed var(--line); border-radius:14px; padding:12px; display:flex; gap:10px; align-items:center; }
+  .cw b { flex:1; }
+  .hallbar { display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; padding:0 18px 14px; font-size:13.5px; color:var(--soft); }
+  .wt { display:inline-flex; gap:4px; } .wt button { min-width:34px; height:32px; padding:0 6px; border-radius:9px; border:1.5px solid var(--line); font-size:12px; }
+  .wt button.on { background:var(--brand); border-color:var(--brand); color:#fff; }
+  .hot { display:flex; flex-wrap:wrap; gap:6px; }
+  .chat { display:grid; grid-template-columns: 270px 1fr; background:var(--card); border-radius:var(--r); box-shadow:var(--shadow); overflow:hidden; min-height:74vh; }
+  .chat .list { border-inline-end:1px solid var(--line); overflow:auto; } .chat .list .who { padding:10px 14px; } .chat .list .who.on { background:var(--brand-soft); }
+  .chat .thread { display:flex; flex-direction:column; min-width:0; } .chat .th-h { display:flex; gap:10px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); }
+  .chat .msgs { flex:1; padding:16px; display:flex; flex-direction:column; gap:8px; overflow:auto; }
+  .chat .msg { align-self:flex-start; background:var(--brand); color:#fff; border-radius:18px 18px 4px 18px; padding:8px 14px; max-width:75%; white-space:pre-line; overflow-wrap:anywhere; }
+  .chat .note { align-self:center; font-size:12.5px; color:var(--mute); text-align:center; max-width:92%; }
+  .chat form { display:flex; gap:8px; padding:12px; border-top:1px solid var(--line); }
+  .ctabs { display:flex; gap:6px; padding:10px; border-bottom:1px solid var(--line); }
+  .mback { display:none; font-size:26px; padding:0 6px; }
+  .books { display:grid; grid-template-columns:1fr auto; gap:6px 14px; font-size:14px; } .books .tot { font-weight:700; border-top:1px solid var(--line); padding-top:6px; }
+  .meter { height:10px; border-radius:6px; background:var(--soft-bg); overflow:hidden; margin:10px 0 4px; } .meter i { display:block; height:100%; background:linear-gradient(90deg,#16a34a,#1747d9); }
+  .charter { margin:6px 0 0; padding-inline-start:20px; } .charter li { margin:5px 0; }
+  .csort { display:flex; gap:6px; margin:0 0 12px; }
+  .tagh { display:flex; align-items:center; gap:12px; }
+  @media (max-width: 700px) {
+    .chat { grid-template-columns:1fr; border-radius:0; min-height:calc(100vh - 140px); } .chat.in-thread .list { display:none; } .chat:not(.in-thread) .thread { display:none; } .mback { display:inline; }
+    .act button { min-height:44px; } .act .w { display:none; } .ctl { top:53px; } .newpill { top:118px; } .hallbar { padding:0 14px 12px; } }
+
+  .claim { margin:6px 0 2px; font-size:13.5px; color:var(--mute); } .claim button { color:var(--brand); font-weight:650; }
+  /* KNST-15: a profile nobody claimed is a source card; a post is shown «מתוך» its source, Telegram's through its own widget */
+  .srccard { margin:4px 0 0; font-size:13px; color:var(--soft); }
+  .brand small.disc { direction:rtl; font-size:10.5px; white-space:nowrap; }
+  .mfoot { font-size:12px; color:var(--mute); text-align:center; padding:18px 14px 6px; margin:0; line-height:1.6; }
+  .from { color:var(--soft); }
+  .tgw { position:relative; padding:0 16px; }
+  .tgw iframe { display:block; width:100%; height:0; border:0; overflow:hidden; background:transparent; }
+  .tgw:not(.on) iframe { position:absolute; visibility:hidden; }
+  .tgw.on .ph { display:none; }
+  .tgw .ph .text { margin:0 0 6px; }
+  .tgw .ph a { color:var(--brand); font-weight:650; font-size:14px; }
+  .unsci { margin:0 16px 8px; font-size:12.5px; color:var(--mute); }
+  .unsci b { color:var(--soft); }
+  @media (max-width: 1180px) { .shell { grid-template-columns: 76px minmax(0, 640px) 300px; } .side .brand div, .nav a span, .nav .sub, .nav .m, .create span { display:none; } .nav a { justify-content:center; } .create { padding:13px 0; } }
+  @media (max-width: 960px)  { .shell { grid-template-columns: 76px minmax(0, 1fr); } .rail { display:none; } }
+  @media (max-width: 700px)  {
+    .shell { display:block; padding:0; } .side { display:none; } .top { display:flex; } .tabs { display:flex; }
+    main { padding:10px 0 150px; } .card, .head, .panel, .hallcard { border-radius:0; box-shadow:none; border-bottom:1px solid var(--line); margin-bottom:8px; }
+    .moments { padding-inline:12px; } .ctl, .sim { margin-inline:12px; } .halls { grid-template-columns:1fr; gap:8px; } .grid { border-radius:0; }
+    .veil { align-items:flex-end; padding:0; } .sheet { border-radius:24px 24px 0 0; max-height:92vh; }
+    .mp { bottom:calc(66px + env(safe-area-inset-bottom)); border-radius:16px; } .mp .sk { display:none; }
+    .lb-nav { display:none; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/">{{LOGO}}<div><b>ענן הכנסת</b><small class="disc">פרויקט פרטי · אינו קשור לכנסת ישראל</small></div></a>
+  <div style="display:flex;gap:16px;color:var(--soft)"><a href="#/search" aria-label="חיפוש"><svg class="ic"><use href="#i-search"/></svg></a><a href="#/donate" aria-label="תרומה"><svg class="ic"><use href="#i-heart"/></svg></a></div>
+</header>
+<div class="shell">
+  <aside class="side">
+    <a class="brand" href="#/">{{LOGO}}<div><b>ענן הכנסת</b><small>knesset.cloud</small></div></a>
+    <nav class="nav" id="nav"></nav>
+    <button class="create" data-act="create"><svg class="ic"><use href="#i-plus"/></svg><span>יצירה</span></button>
+  </aside>
+  <main><div id="main"></div><p class="mfoot">ענן הכנסת הוא פרויקט פרטי ואינו קשור לכנסת ישראל · התכנים מוצגים מהמקורות הציבוריים שלהם, וכל פרסום מקושר למקורו</p></main>
+  <aside class="rail" id="rail"></aside>
+</div>
+<nav class="tabs" id="tabs"></nav>
+<div class="veil" id="veil"><div class="sheet" id="sheet"></div></div>
+<div class="dark" id="lb"><button class="close" data-act="lbclose" aria-label="סגירה">×</button><button class="lb-nav lb-prev" data-act="lbprev">›</button><button class="lb-nav lb-next" data-act="lbnext">‹</button><div class="lb-stage" id="lbstage"></div><div class="lb-cap" id="lbcap"></div></div>
+<div class="dark" id="mo"><div class="mo-stage" id="mostage"></div><button class="close" data-act="moclose" aria-label="סגירה">×</button></div>
+<div class="mp" id="mp">
+  <img id="mpimg" alt="">
+  <div class="t"><b id="mpti"></b><span id="mpby"></span><input type="range" id="mpseek" min="0" max="1000" value="0"><div class="tm"><span id="mpcur">0:00</span><span id="mpdur"></span></div></div>
+  <button class="sk" data-act="mpback" title="15 שניות אחורה">15−</button>
+  <button class="pb on" id="mpplay" data-act="mptoggle" aria-label="נגן/השהה"><svg viewBox="0 0 24 24" class="i-play"><path d="M7 4v16l13-8z"/></svg><svg viewBox="0 0 24 24" class="i-pause"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+  <button class="sk" data-act="mpfwd" title="30 שניות קדימה">+30</button>
+  <button class="sk" data-act="mpspeed" id="mpspeed">1×</button>
+  <button data-act="mpclose" style="font-size:22px;padding:0 4px" aria-label="סגירה">×</button>
+</div>
+<audio id="au" preload="none"></audio>
+<div class="toast" id="toast"></div>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-halls" viewBox="0 0 24 24"><path d="M4 18V12a8 8 0 0 1 16 0v6"/><path d="M8 18v-5a4 4 0 0 1 8 0v5"/><path d="M2 21h20"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.1A8 8 0 1 1 20 12z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-9.2-9.4C1.8 7.4 4 4.5 7.1 4.5c2 0 3.6 1.1 4.9 2.9 1.3-1.8 2.9-2.9 4.9-2.9 3.1 0 5.3 2.9 4.3 6.1C19.5 15.4 12 20 12 20z"/></symbol>
+  <symbol id="i-comment" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.6L3 20.5l1.4-5A8.5 8.5 0 1 1 21 11.5z"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 3v13M7 8l5-5 5 5"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z"/></symbol>
+  <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></symbol>
+  <symbol id="i-poll" viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M14 5l7 7-7 7"/><path d="M21 12H9a6 6 0 0 0-6 6v1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M12 2.5l2.3 1.7 2.8-.2.9 2.7 2.4 1.5-.6 2.8 1.2 2.6-2.1 1.9-.3 2.8-2.8.5-1.7 2.3-2.7-.9-2.7.9-1.7-2.3-2.8-.5-.3-2.8L2.8 13l1.2-2.6-.6-2.8L5.8 6.1l.9-2.7 2.8.2z" fill="#1d9bf0" stroke="none"/><path d="m8.5 12.2 2.4 2.3 4.6-4.8" stroke="#fff" stroke-width="2.2"/></symbol>
+</svg>
+
+<script>
+const DATA = /*DATA*/;
+</script>
+<script>
+(function () {
+  'use strict';
+  // ── the halls (מדורים) ───────────────────────────────────────────────────────────────
+  const HALLS = {
+    news:          { name: 'חדשות',            color: '#d9483b', desc: 'מה קורה עכשיו, מכל כלי התקשורת' },
+    politics:      { name: 'פוליטיקה',          color: '#1747d9', desc: 'נבחרי הציבור, המפלגות והמשרדים, בקולם' },
+    journalists:   { name: 'עיתונאים ופרשנים',  color: '#7c3aed', desc: 'פרשנות, תחקירים, דעות וטורים' },
+    economy:       { name: 'כלכלה ועסקים',      color: '#0f766e', desc: 'שווקים, כסף, צרכנות ויזמות' },
+    music:         { name: 'מוזיקה',            color: '#db2777', desc: 'כל השירים החדשים של הזמרים והלהקות' },
+    podcasts:      { name: 'פודקאסטים',         color: '#0e9f6e', desc: 'הפרקים החדשים של ההסכתים האהובים' },
+    torah:         { name: 'תורה ויהדות',       color: '#b7791f', desc: 'שיעורים, פרשת שבוע והגות' },
+    entertainment: { name: 'בידור וקומדיה',     color: '#f59e0b', desc: 'סאטירה, יוצרים, משפחה וילדים' },
+    nature:        { name: 'טבע וטיולים',       color: '#16a34a', desc: 'הארץ, השבילים, החי והצומח' },
+    science:       { name: 'מדע וטכנולוגיה',    color: '#0891b2', desc: 'מדע, הייטק, בינה מלאכותית, גאדג׳טים וסטארטאפים' },
+    sport:         { name: 'ספורט',             color: '#ea580c', desc: 'הקבוצות, הליגות והרגעים הגדולים' },
+  };
+  // a hall's type (D-ox-halltype-01) and its neighbours (D-ox-halldir-01)
+  const HALL_TYPE = { news: 'מדור ציבורי · כותבים בו גופים ואנשים מאומתים ✓ · מגיבים כולם', politics: 'מדור ציבורי · כותבים בו נבחרים וגופים מאומתים ✓ · מגיבים כולם' };
+  const RELATED = { news: ['politics', 'journalists', 'economy'], politics: ['news', 'journalists'], journalists: ['news', 'politics', 'podcasts'],
+    economy: ['science', 'news', 'podcasts'], music: ['entertainment', 'podcasts'], podcasts: ['journalists', 'economy', 'science'], torah: ['podcasts', 'journalists'],
+    entertainment: ['music', 'sport'], nature: ['science', 'sport'], science: ['economy', 'nature', 'podcasts'], sport: ['entertainment', 'news'] };
+  const ORDER = Object.keys(HALLS);
+
+  // tags: the simulation's stand-in for the LLM tagger (the product sends every post to an LLM). A word matches whole,
+  // with up to two Hebrew prefix letters and a plural/feminine ending; `*` marks a stem.
+  const TOPICS = {
+    'חנוכה': ['חנוכה', 'חנוכיה', 'חנוכייה', 'סופגני*', 'נרות'],
+    'ביטחון': ['צה"ל', 'צה״ל', 'חמאס', 'חיזבאללה', 'מחבל*', 'פיגוע*', 'לחימה', 'מלחמה', 'מלחמת', 'רקט*', 'חטופ*', 'עזה', 'לבנון', 'איראן', 'טיל*'],
+    'בחירות': ['בחירות', 'קלפי', 'מנדט*'], 'כנסת': ['כנסת', 'הצעת חוק', 'ועדת', 'קואליצי*', 'אופוזיצי*', 'ח"כ', 'ח״כ'],
+    'כלכלה': ['כלכל*', 'ריבית', 'בורסה', 'מחיר*', 'שקל', 'דולר', 'משכנת*', 'תקציב*', 'מיסים', 'יוקר המחיה'],
+    'משפט': ['בג"ץ', 'בג״ץ', 'בית המשפט', 'יועמ"ש', 'שופט*', 'פרקליט*', 'כתב אישום'],
+    'פרשת השבוע': ['פרשת', 'ויגש', 'מקץ', 'וישב', 'וישלח', 'ויצא'], 'אמונה': ['תפילה', 'תפילות', 'אמונה', 'הרב', 'תורה', 'מצוו*', 'הלכה', 'הלכות'],
+    'כדורגל': ['כדורגל', 'ליגת העל', 'גול'], 'כדורסל': ['כדורסל', 'יורוליג'],
+    'טיולים': ['טיול*', 'מסלול*', 'שמורת', 'נחל', 'מעיין', 'מעיינות', 'פריחה'],
+    'מזג אוויר': ['גשם', 'גשמים', 'סערה', 'סערת', 'שלג', 'מזג האוויר', 'תחזית'],
+    'בינה מלאכותית': ['AI', 'בינה מלאכותית', 'GPT', 'ChatGPT', 'Claude', 'קלוד'], 'מדע': ['מחקר*', 'מדענ*', 'חלל', 'גנטי*', 'פיזיק*', 'מדע'],
+    'מוזיקה': ['שיר', 'שירים', 'קליפ', 'אלבום', 'סינגל', 'הופעה', 'הופעות', 'להקה'], 'משפחה': ['ילדים', 'משפחה', 'הורים'],
+    'היסטוריה': ['היסטורי*', 'השואה', 'שואה', 'ארכיאולוג*'], 'בריאות': ['בריאות', 'רופא*', 'בית חולים', 'מחלה', 'מחלות', 'תזונה'],
+  };
+  const LT = '\\u0590-\\u05FFA-Za-z', rx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const TOPIC_RE = Object.fromEntries(Object.entries(TOPICS).map(([k, ws]) => [k, new RegExp(`(?:^|[^${LT}])[והבלמשכ]{0,2}(?:` +
+    ws.map((w) => w.endsWith('*') ? rx(w.slice(0, -1)) : rx(w) + `(?:ים|ות|ה|ת)?(?![${LT}])`).join('|') + ')')]));
+  const tagsOf = (x) => {
+    const s = ' ' + (x.ti || '') + ' ' + (x.tx || '').slice(0, 1200) + ' ';
+    // a song's description is credits: its tag is the music itself, plus the hashtags its artist wrote
+    const t = DATA.profiles.find((p) => p.id === x.p)?.cat === 'music' ? ['מוזיקה'] : Object.keys(TOPICS).filter((k) => TOPIC_RE[k].test(s));
+    (s.replace(/https?:\/\/\S+/g, ' ').match(/#[֐-׿A-Za-z0-9_]{2,24}/g) || []).slice(0, 2).forEach((h) => { if (t.length < 4) t.push(h.slice(1).replace(/_/g, ' ')); });
+    return [...new Set(t)].slice(0, 3);
+  };
+
+  // ── data ────────────────────────────────────────────────────────────────────────────
+  const P = {}; DATA.profiles.forEach((p) => { P[p.id] = p; });
+  const NOW = new Date(DATA.generated).getTime();
+  const seenIds = new Set();
+  const POSTS = DATA.posts.filter((x) => P[x.p] && !seenIds.has(x.p + x.id) && seenIds.add(x.p + x.id))
+    .map((x) => ({ ...x, ms: x.t * 1000, tags: tagsOf(x), key: x.p + '|' + x.id }));
+  const BY = {}; POSTS.forEach((x) => (BY[x.p] = BY[x.p] || []).push(x));
+  const KEY = {}; POSTS.forEach((x) => { KEY[x.key] = x; });
+  const store = {
+    get: (k, d) => { try { return JSON.parse(localStorage.getItem('knst2.' + k)) ?? d; } catch (e) { return d; } },
+    set: (k, v) => { try { localStorage.setItem('knst2.' + k, JSON.stringify(v)); } catch (e) { /* private mode */ } },
+  };
+  const S = { weights: { ...Object.fromEntries(ORDER.map((k) => [k, 2])), ...store.get('weights', {}) }, follows: new Set(store.get('follows', [])),
+              tags: new Set(store.get('tags', [])), muted: store.get('muted', {}), blocked: new Set(store.get('blocked', [])), hidden: new Set(store.get('hidden', [])),
+              reacts: store.get('reacts', {}), mine: store.get('mine', []), chats: store.get('chats', {}), reports: store.get('reports', []),
+              theme: store.get('theme', 'auto'), released: false, csort: 'top', ctab: 'all',
+              liked: new Set(store.get('liked', [])), seen: new Set(store.get('seen', [])), type: 'all', mode: 'foryou', ptab: 'all',
+              simClosed: store.get('simClosed', false) };
+
+  // ── helpers ─────────────────────────────────────────────────────────────────────────
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ic = (n) => `<svg class="ic"><use href="#i-${n}"/></svg>`;
+  const vf = `<svg class="vf" viewBox="0 0 24 24"><use href="#i-check"/></svg>`;
+  const PLAY = `<div class="pl"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg></div>`;
+  const ago = (ms) => {
+    const m = Math.round((NOW - ms) / 6e4);
+    if (m < 2) return 'עכשיו'; if (m < 60) return `לפני ${m} דק׳`;
+    const h = Math.round(m / 60); if (h < 24) return h === 1 ? 'לפני שעה' : `לפני ${h} שע׳`;
+    const d = Math.round(h / 24); if (d === 1) return 'אתמול'; if (d < 7) return `לפני ${d} ימים`;
+    return new Date(ms).toLocaleDateString('he-IL', { day: 'numeric', month: 'short', year: d > 300 ? 'numeric' : undefined });
+  };
+  const num = (n) => n == null ? '' : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'M' : n >= 1e3 ? (n >= 1e4 ? Math.round(n / 1e3) : Math.round(n / 100) / 10) + 'K' : String(n);
+  const initials = (s) => (s || '?').replace(/["'״׳]/g, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('');
+  // every <img> fades in once loaded, and falls back along its data-fb list if its source fails (or is YouTube's 120 px placeholder)
+  const img = (src, cls, fb) => src ? `<img class="f ${cls || ''}" src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer"${fb ? ` data-fb="${esc(fb.join('|'))}"` : ''}>` : '';
+  const ytThumb = (id, short) => short
+    ? img(`https://i.ytimg.com/vi/${id}/oardefault.jpg`, '', [`https://i.ytimg.com/vi/${id}/hq720.jpg`, `https://i.ytimg.com/vi/${id}/hqdefault.jpg`])
+    : img(`https://i.ytimg.com/vi/${id}/maxresdefault.jpg`, '', [`https://i.ytimg.com/vi/${id}/hq720.jpg`, `https://i.ytimg.com/vi/${id}/hqdefault.jpg`]);
+  const avatar = (p, cls) => p.avatar
+    ? `<img class="f av ${cls || ''}" src="${esc(p.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-init="${esc(initials(p.name))}" data-color="${HALLS[p.cat].color}">`
+    : `<div class="av init ${cls || ''}" style="background:${HALLS[p.cat].color}">${esc(initials(p.name))}</div>`;
+  document.addEventListener('load', (e) => {
+    const t = e.target; if (t.tagName !== 'IMG') return;
+    if (t.dataset.fb && t.naturalWidth <= 120 && /ytimg/.test(t.src)) return fallback(t);
+    t.classList.add('ok');
+  }, true);
+  document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') fallback(e.target); }, true);
+  function fallback(t) {
+    const fb = (t.dataset.fb || '').split('|').filter(Boolean);
+    if (fb.length) { t.dataset.fb = fb.slice(1).join('|'); t.src = fb[0]; return; }
+    if (t.dataset.init) { const d = document.createElement('div'); d.className = t.className.replace(/\bf\b|\bok\b/g, '') + ' init'; d.style.background = t.dataset.color; d.textContent = t.dataset.init; t.replaceWith(d); return; }
+    t.style.visibility = 'hidden';
+  }
+  const srcName = (x) => x.id.startsWith('yt:') ? 'יוטיוב' : x.id.startsWith('tg:') ? 'טלגרם' : x.id.startsWith('pod:') ? 'הפודקאסט' : (host(x.u) || 'האתר');
+  const su = (u) => /^https?:\/\//i.test(String(u || '')) ? u : '#';   // a link is http(s) or nothing
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+  const linkify = (s) => esc(s).replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]"'])/g, (u) => `<a href="${u}" target="_blank" rel="noopener">${u.length > 46 ? u.slice(0, 44) + '…' : u}</a>`);
+  const toast = (s) => { const t = $('toast'); t.textContent = s; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2200); };
+  const fmtDur = (d) => { if (!d) return ''; if (/^\d+$/.test(d)) { const s = +d, h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}`; } return d.replace(/^00:/, ''); };
+  // YouTube plays an embedded video only for a page served from an address (Error 153 from a local file): opened as a
+  // file, a YouTube video opens on YouTube itself (on a phone: the YouTube app); served, it plays here, inline.
+  const EMBED = location.protocol !== 'file:';
+  const watchYt = (id) => window.open(`https://www.youtube.com/watch?v=${encodeURIComponent(id)}`, '_blank', 'noopener');
+
+  // ── the feed: a calm mix the reader controls ───────────────────────────────────────
+  const TYPES = { all: ['הכל', 'halls'], video: ['וידאו', 'video'], audio: ['קול', 'mic'], photo: ['תמונות', 'image'], text: ['כתוב', 'text'], poll: ['סקרים', 'poll'] };
+  const typeOf = (x) => x.k === 'video' || x.k === 'short' ? 'video' : x.k === 'podcast' || x.k === 'audio' ? 'audio' : x.k === 'photo' ? 'photo' : x.k === 'poll' ? 'poll' : 'text';
+  function mix(list, opts) {
+    opts = opts || {};
+    const pool = list.filter((x) => (S.type === 'all' || typeOf(x) === S.type) && visible(x));
+    if (opts.mode === 'latest') return pool.slice().sort((a, b) => b.ms - a.ms);
+    const score = (x) => 1.8 / (1 + Math.max(0, NOW - x.ms) / 36e5 / 24) + Math.log10((x.vw || 300) + 10) / 5 + (S.follows.has(x.p) ? 1 : 0)
+      + (21 - Math.min(20, P[x.p].rank)) / 40 + ((x.im && x.im.length) || x.v || x.yt || x.au ? .3 : 0) + (x.tags.some((t) => S.tags.has(t)) ? .6 : 0);
+    const groups = {};
+    for (const x of pool) {
+      const g = opts.hall ? 'one' : hallOf(x);
+      if (!opts.hall && !(S.weights[g] > 0)) continue;
+      (groups[g] = groups[g] || []).push([score(x), x]);
+    }
+    const queues = {}, used = {}, at = {};
+    for (const g in groups) {                                    // within a hall: the best first, at most two per voice, then the rest
+      const cnt = {}, first = [], rest = [];
+      groups[g].sort((a, b) => b[0] - a[0]).forEach(([, x]) => { cnt[x.p] = (cnt[x.p] || 0) + 1; (cnt[x.p] <= 2 ? first : rest).push(x); });
+      queues[g] = first.concat(rest); used[g] = 0; at[g] = 0;
+    }
+    const w = (g) => opts.hall ? 1 : S.weights[g], out = [];
+    for (;;) {                                                   // across halls: by weight, so no one hall floods the feed
+      let best = null, bv = Infinity;
+      for (const g in queues) if (at[g] < queues[g].length) { const v = (used[g] + 1) / w(g); if (v < bv) { bv = v; best = g; } }
+      if (!best) break;
+      const q = queues[best], i = at[best], last = out[out.length - 1];
+      if (last && q[i].p === last.p) { const j = q.findIndex((y, k) => k > i && y.p !== last.p); if (j > 0) q.splice(i, 0, q.splice(j, 1)[0]); }
+      out.push(q[i]); at[best]++; used[best]++;
+    }
+    return out;
+  }
+
+  // ── one post ────────────────────────────────────────────────────────────────────────
+  function gallery(x) {
+    const items = (x.v || []).map((v) => ({ t: 'v', src: v[0], th: v[1], d: v[2] })).concat((x.im || []).map((s) => ({ t: 'i', src: s })));
+    if (!items.length) return '';
+    if (items.length === 1 && items[0].t === 'v') {
+      const v = items[0];
+      return v.src ? `<div class="tgv"><video controls playsinline preload="none" poster="${esc(v.th || '')}" src="${esc(v.src)}"></video></div>`
+        : `<a class="mv" href="${esc(su(x.u))}" target="_blank" rel="noopener">${img(v.th)}${PLAY}${v.d ? `<span class="bd">${esc(v.d)}</span>` : ''}</a>`;
+    }
+    const n = Math.min(items.length, 4);
+    return `<div class="gal n${n}">${items.slice(0, 4).map((it, i) => `<div class="tile" data-lb="${esc(x.key)}" data-i="${i}">${img(it.t === 'v' ? it.th : it.src)}` +
+      `${it.t === 'v' ? PLAY + (it.d ? `<span class="bd">${esc(it.d)}</span>` : '') : ''}${i === 3 && items.length > 4 ? `<div class="plus">+${items.length - 4}</div>` : ''}</div>`).join('')}</div>`;
+  }
+  function media(x) {
+    const p = P[x.p];
+    if (x.yt) return x.k === 'short'
+      ? `<div style="padding:0 16px 12px"><div class="mv short" data-yt="${esc(x.yt)}" data-v="1">${ytThumb(x.yt, true)}${PLAY}<span class="bd s">Shorts</span></div></div>`
+      : `<div class="mv" data-yt="${esc(x.yt)}">${ytThumb(x.yt)}${PLAY}${x.d ? `<span class="bd">${esc(x.d)}</span>` : ''}</div>`;
+    if (x.au) return `<div class="aud">${img(x.th || p.avatar)}<div class="t"><b>${esc(x.ti || (x.tx || '').split('\n')[0] || 'הקלטה')}</b><span>${esc(p.name)}${x.d ? ' · ' + esc(fmtDur(x.d)) : ''}</span></div>` +
+      `<button class="pb" data-au="${esc(x.key)}" aria-label="נגן"><svg viewBox="0 0 24 24" class="i-play"><path d="M7 4v16l13-8z"/></svg><svg viewBox="0 0 24 24" class="i-pause"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button></div>`;
+    if ((x.v && x.v.length) || (x.im && x.im.length)) return gallery(x);
+    if (x.k === 'article' && x.th) return `<a href="${esc(su(x.u))}" target="_blank" rel="noopener">${img(x.th, 'cover')}</a>`;
+    return '';
+  }
+  // ── KNST-15: a Telegram post is shown as Telegram serves it — its own embed, t.me/<channel>/<id>?embed=1, the very
+  // iframe Telegram's widget script makes — loaded as it nears the screen; until then (or where it cannot load), its
+  // first line and the link to it. Its discussion likewise, on the post's page. The script itself never runs in this
+  // signed-in page: we answer the embed's two messages ourselves — «resize» (its height) and «get_coords» (where it
+  // is, for its lazy images) — and only from t.me, only for our own frames.
+  const TG = 'https://t.me';
+  const tgio = 'IntersectionObserver' in window
+    ? new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { tgio.unobserve(e.target); tgWidget(e.target); } }), { rootMargin: '600px' }) : null;
+  function tgWidget(el) {
+    if (el.dataset.on || !/^[A-Za-z0-9_]{3,64}\/\d{1,12}$/.test(el.dataset.tg || '')) return; el.dataset.on = '1';
+    const disc = !!el.dataset.disc, dark = document.documentElement.dataset.theme === 'dark', f = document.createElement('iframe');
+    f.src = `${TG}/${el.dataset.tg}?embed=1${disc ? '&discussion=1&comments_limit=30&color=1747D9' : ''}${dark ? '&dark=1' : ''}`;
+    f.title = disc ? 'התגובות בטלגרם' : 'הפרסום בטלגרם';
+    f.setAttribute('scrolling', 'no');
+    f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox');
+    el.appendChild(f);
+  }
+  window.addEventListener('message', (e) => {
+    if (e.origin !== TG || typeof e.data !== 'string') return;
+    const f = [...document.querySelectorAll('.tgw iframe')].find((x) => x.contentWindow === e.source); if (!f) return;
+    let d; try { d = JSON.parse(e.data); } catch (err) { return; }
+    if (d.event === 'resize' && +d.height > 0) { f.style.height = Math.min(+d.height, 6000) + 'px'; f.parentElement.classList.add('on'); }
+    else if (d.event === 'get_coords') {
+      const r = f.getBoundingClientRect(), de = document.documentElement;
+      f.contentWindow.postMessage(JSON.stringify({ event: 'callback', _cb: d._cb, value: { frameTop: r.top, frameBottom: r.bottom, frameLeft: r.left,
+        frameRight: r.right, frameWidth: r.width, frameHeight: r.height, scrollTop: pageYOffset, scrollLeft: pageXOffset, clientWidth: de.clientWidth, clientHeight: de.clientHeight } }), TG);
+    }
+  });
+  const tgScan = (root) => root.querySelectorAll('.tgw:not([data-on])').forEach((el) => (tgio ? tgio.observe(el) : tgWidget(el)));
+  const tgBody = (x) => `<div class="tgw" data-tg="${esc(x.id.slice(3))}"><div class="ph">${x.tx ? `<p class="text" dir="auto">${linkify(x.tx)}</p>` : ''}` +
+    `<a href="${esc(su(x.u))}" target="_blank" rel="noopener">להמשך במקור ›</a></div></div>`;
+  const SRCN = { youtube: 'יוטיוב', telegram: 'טלגרם', podcast: 'הפודקאסט', rss: 'האתר' };
+  // each count where it was counted, never as ours: «12.3K מנויים בטלגרם» (KNST-15, report C)
+  const subsOf = (p) => Object.entries(p.subs || {}).map(([t, n]) => [num(n), 'מנויים ב' + (SRCN[t] || t)]);
+  const KIND = { outlet: 'כלי תקשורת', org: 'ארגון', show: 'תוכנית', band: 'להקה' };
+  const hallOf = (x) => x.hall || P[x.p].cat;
+  const badge = (p) => KIND[p.kind] ? `<span class="kb">${KIND[p.kind]}</span>` : '';
+  const vfb = (p) => p.id === 'me' || !p.claimed ? '' : `<button class="vfb" data-vf="${p.id}" aria-label="מה אומת אצל ${esc(p.name)}">${vf}</button>`;
+  const REACT = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+  const AUD = { all: ['כולם', 'כל מי שנכנס לענן הכנסת, גם בלי חשבון'], followers: ['העוקבים שלי', 'רק מי שעוקב אחריך'], hall: ['חברי המדור', 'רק מי שבחר במדור הזה'], me: ['רק אני', 'טיוטה פרטית שרק את/ה רואה'] };
+  const REPLY = { all: 'כולם', follows: 'מי שאני עוקב/ת אחריו', verified: 'רק מאומתים ✓', none: 'אף אחד' };
+  const GONE = new Set();                                 // removed here at its owner's request, until the rebuilt page lands
+  const visible = (x) => !GONE.has(x.p) && !S.blocked.has(x.p) && !((S.muted[x.p] || 0) > Date.now()) && !S.hidden.has(x.key) && !(x.mine && x.sched > Date.now());
+  function card(x) {
+    const p = P[x.p], h = HALLS[hallOf(x)];
+    const lead = x.yt ? (x.tx || '').split(/\n\n/)[0].trim() : (x.tx || '');
+    const dup = x.ti && lead && (lead === x.ti || x.ti.startsWith(lead.slice(0, 30)) || lead.startsWith(x.ti.slice(0, 30)));
+    const long = lead.length > 460 || (lead.match(/\n/g) || []).length > 6;
+    const title = x.ti && !x.au ? `<p class="title" dir="auto">${esc(x.ti)}</p>` : '';
+    const text = x.po ? `<p class="title" dir="auto">${esc(x.po.q)}</p>` : lead && lead.length > 3 && !dup && !(x.au && lead.split('\n')[0] === x.ti)
+      ? `<p class="text${long ? ' clamp' : ''}" dir="auto">${linkify(lead)}</p>${long ? '<button class="more" data-more>קרא עוד</button>' : ''}` : '';
+    const poll = x.po ? `<div class="poll">${x.po.o.map(([t, pc]) => `<div class="opt"><i style="width:${pc}%"></i><span dir="auto">${esc(t)}</span><b>${pc}%</b></div>`).join('')}</div>` : '';
+    const ln = x.ln && !(x.im && x.im.length) && !(x.v && x.v.length)
+      ? `<a class="lnk" href="${esc(su(x.ln.u))}" target="_blank" rel="noopener">${x.ln.im ? img(x.ln.im) : ''}<div class="t"><b>${esc(x.ln.ti || x.ln.u)}</b>${x.ln.tx ? `<p>${esc(x.ln.tx)}</p>` : ''}<span>${esc(host(x.ln.u))}</span></div></a>` : '';
+    const r = S.reacts[x.key];
+    const unsci = x.k === 'poll' ? '<p class="unsci"><b>סקר לא מדעי</b> · מי שבחר להצביע במקור, לא מדגם מייצג</p>' : '';
+    const body = x.id.startsWith('tg:') ? unsci + tgBody(x) : `${(title || text) ? `<div class="body">${title}${text}</div>` : ''}${media(x)}${unsci}${poll}${ln}`;
+    // a content warning covers the whole post — text, media, poll, link card (UX-005)
+    const shown = x.cw ? `<div class="cw"><b>⚠︎ אזהרת תוכן: ${esc(x.cw)}</b><button class="btn ghost" data-cwshow>הצגה</button></div><div class="cwbody" hidden>${body}</div>` : body;
+    const when = x.mine ? (x.sched > Date.now() ? 'מתוזמן ל־' + new Date(x.sched).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : ago(Math.min(x.ms, NOW))) : ago(x.ms);
+    return `<article class="card" data-key="${esc(x.key)}">
+      <div class="hd"><a href="#/p/${p.id}">${avatar(p)}</a><div class="t"><div class="n"><a href="#/p/${p.id}"><bdi>${esc(p.name)}</bdi></a>${vfb(p)}${badge(p)}</div>
+        <div class="meta"><a href="#/m/${hallOf(x)}" style="display:flex;gap:5px;align-items:center"><i class="dot" style="background:${h.color}"></i>${h.name}</a><span>·</span><a href="#/post/${encodeURIComponent(x.key)}">${when}</a>${x.aud && x.aud !== 'all' ? `<span>· ${AUD[x.aud][0]}</span>` : ''}${x.u && !x.mine ? `<span>·</span><a class="from" href="${esc(su(x.u))}" target="_blank" rel="noopener">מתוך ${esc(srcName(x))}</a>` : ''}</div></div>
+        <button class="mn" data-menu="${esc(x.key)}" aria-label="אפשרויות לפוסט">⋯</button></div>
+      ${x.fw ? `<div class="fw">${ic('fwd')}הועבר מ־<bdi>${esc(x.fw)}</bdi></div>` : ''}
+      ${shown}
+      ${x.tags.length ? `<div class="tags">${x.tags.map((t) => `<a class="tag" href="#/t/${encodeURIComponent(t)}">#${esc(t)}</a>`).join('')}</div>` : ''}
+      <div class="act"><button data-react="${esc(x.key)}" class="${r ? 'reacted' : ''}" aria-label="תגובת אמוג׳י">${r ? `<span class="em">${r}</span>` : ic('heart')}<span class="w">${r ? 'הגבת' : 'אהבתי'}</span></button>
+        <button data-cm="${esc(x.key)}">${ic('comment')}<span class="w">תגובות</span></button><button data-share="${esc(x.u || '')}">${ic('share')}<span class="w">שיתוף</span></button>
+        <span class="grow"></span>${x.vw ? `<span class="src">${num(x.vw)} צפיות ב${esc(srcName(x))}</span>` : ''}
+        ${x.u ? `<a class="src" href="${esc(su(x.u))}" target="_blank" rel="noopener" title="המקור">${ic('link')}${esc(srcName(x))}</a>` : ''}</div>
+    </article>`;
+  }
+
+  // the feed renders in pages as you scroll
+  let io;
+  let RESTORE = 0;
+  function feed(list, el) {
+    list = list.filter(visible);
+    let at = 0; el.innerHTML = '';
+    const more = document.createElement('div'); more.className = 'loadmore'; el.after(more);
+    const page = () => {
+      const chunk = list.slice(at, at + 12); at += chunk.length;
+      el.insertAdjacentHTML('beforeend', chunk.map(card).join(''));
+      tgScan(el);
+      more.textContent = at >= list.length ? (list.length ? `זה הכל מכאן · ${list.length.toLocaleString('he-IL')} פרסומים` : 'אין כאן עדיין פרסומים מהסוג הזה.') : 'טוען עוד…';
+      syncPlay();
+    };
+    if (io) io.disconnect();
+    io = new IntersectionObserver((e) => { if (e[0].isIntersecting && at < list.length) page(); }, { rootMargin: '1200px' });
+    page(); while (at < Math.min(RESTORE, list.length)) page();
+    io.observe(more);
+  }
+
+  // ── moments (our stories): the last 48 hours of vertical videos, Telegram videos and photos ─────────────
+  const MOMENTS = (() => {
+    const by = {};
+    POSTS.filter((x) => NOW - x.ms < 48 * 36e5 && (x.k === 'short' || (x.v && x.v.some((v) => v[0])) || (x.im && x.im.length)))
+      .sort((a, b) => a.ms - b.ms).forEach((x) => (by[x.p] = by[x.p] || []).push(x));
+    return Object.keys(by).map((pid) => ({ pid, items: by[pid].slice(-8), last: by[pid][by[pid].length - 1].ms }))
+      .sort((a, b) => (S.follows.has(b.pid) - S.follows.has(a.pid)) || (b.last - a.last));
+  })();
+  function momentsRow() {
+    return `<div class="moments">${MOMENTS.slice(0, 40).map((m) => { const p = P[m.pid];
+      return `<a class="moment" href="#/moment/${m.pid}"><div class="ring ${S.seen.has(m.pid) ? 'seen' : ''}">${avatar(p)}</div><span>${esc(p.name)}</span></a>`; }).join('')}</div>`;
+  }
+  const M = { g: 0, i: 0, timer: null, t0: 0, dur: 0 };
+  function openMoment(pid) {
+    const g = MOMENTS.findIndex((m) => m.pid === pid); if (g < 0) return profile(pid);
+    M.g = g; M.i = 0; $('mo').classList.add('on'); document.body.style.overflow = 'hidden'; showMoment();
+  }
+  function showMoment() {
+    clearInterval(M.timer);
+    const grp = MOMENTS[M.g]; if (!grp) return closeMoment();
+    const x = grp.items[M.i], p = P[grp.pid];
+    S.seen.add(grp.pid); store.set('seen', [...S.seen]);
+    const vid = x.v && x.v.find((v) => v[0]);
+    let stage = '';
+    if (x.k === 'short') stage = EMBED ? `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(x.yt)}?autoplay=1&playsinline=1&rel=0&loop=1" allow="autoplay; encrypted-media" allowfullscreen></iframe>`
+      : ytThumb(x.yt, true) + `<a class="btn" style="position:absolute;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%)" href="https://www.youtube.com/shorts/${esc(x.yt)}" target="_blank" rel="noopener">▶ צפייה ביוטיוב</a>`;
+    else if (vid) stage = `<video src="${esc(vid[0])}" poster="${esc(vid[1] || '')}" autoplay playsinline></video>`;
+    else stage = img(x.im[0]);
+    $('mostage').innerHTML = stage +
+      `<div class="mo-bar">${grp.items.map((_, i) => `<i><b style="width:${i < M.i ? 100 : 0}%"></b></i>`).join('')}</div>` +
+      `<a class="mo-hd" href="#/p/${p.id}" data-act="moclose">${avatar(p, 'sm')}<div><b>${esc(p.name)}</b> <span>${ago(x.ms)}</span></div></a>` +
+      `${(x.ti || x.tx) ? `<div class="mo-cap">${esc((x.ti || x.tx).slice(0, 320))}</div>` : ''}` +
+      `<div class="mo-tap prev" data-act="moprev"></div><div class="mo-tap next" data-act="monext"></div>`;
+    const bar = $('mostage').querySelectorAll('.mo-bar b')[M.i];
+    const v = $('mostage').querySelector('video');
+    if (v) {
+      v.addEventListener('timeupdate', () => { if (v.duration) bar.style.width = (100 * v.currentTime / v.duration) + '%'; });
+      v.addEventListener('ended', nextMoment);
+      v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+      return;
+    }
+    M.dur = x.k === 'short' ? 30000 : 6000; M.t0 = Date.now();
+    M.timer = setInterval(() => { const f = (Date.now() - M.t0) / M.dur; bar.style.width = Math.min(100, f * 100) + '%'; if (f >= 1) nextMoment(); }, 80);
+  }
+  function nextMoment() { const grp = MOMENTS[M.g]; if (M.i < grp.items.length - 1) M.i++; else { M.g++; M.i = 0; } if (!MOMENTS[M.g]) return closeMoment(); showMoment(); }
+  function prevMoment() { if (M.i > 0) M.i--; else if (M.g > 0) { M.g--; M.i = 0; } showMoment(); }
+  function closeMoment() {
+    clearInterval(M.timer); $('mostage').innerHTML = ''; $('mo').classList.remove('on'); document.body.style.overflow = '';
+    if (location.hash.startsWith('#/moment')) history.replaceState(null, '', '#/');
+    document.querySelectorAll('.moment').forEach((a) => { const pid = a.getAttribute('href').split('/').pop(); a.firstElementChild.classList.toggle('seen', S.seen.has(pid)); });
+  }
+
+  // ── lightbox (photos and Telegram videos of one post, or a YouTube video) ─────────────
+  const LB = { items: [], i: 0, cap: '' };
+  function openLightbox(items, i, cap) { LB.items = items; LB.i = i; LB.cap = cap || ''; $('lb').classList.add('on'); document.body.style.overflow = 'hidden'; showLb(); }
+  function showLb() {
+    const it = LB.items[LB.i];
+    $('lbstage').innerHTML = it.t === 'yt' ? `<iframe class="${it.short ? 'v' : ''}" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(it.id)}?autoplay=1&rel=0&playsinline=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`
+      : it.t === 'v' && it.src ? `<video src="${esc(it.src)}" poster="${esc(it.th || '')}" controls autoplay playsinline></video>`
+      : img(it.t === 'v' ? it.th : it.src);
+    $('lbcap').textContent = (LB.items.length > 1 ? `${LB.i + 1} / ${LB.items.length}  ·  ` : '') + LB.cap;
+    document.querySelectorAll('.lb-nav').forEach((b) => { b.style.visibility = LB.items.length > 1 ? 'visible' : 'hidden'; });
+  }
+  function closeLb() { $('lbstage').innerHTML = ''; $('lb').classList.remove('on'); document.body.style.overflow = ''; }
+  const lbStep = (d) => { if (LB.items.length < 2) return; LB.i = (LB.i + d + LB.items.length) % LB.items.length; showLb(); };
+  let tx0 = null;
+  $('lb').addEventListener('touchstart', (e) => { tx0 = e.touches[0].clientX; }, { passive: true });
+  $('lb').addEventListener('touchend', (e) => { if (tx0 == null) return; const dx = e.changedTouches[0].clientX - tx0; if (Math.abs(dx) > 50) lbStep(dx > 0 ? 1 : -1); tx0 = null; });
+  const itemsOf = (x) => (x.v || []).map((v) => ({ t: 'v', src: v[0], th: v[1] })).concat((x.im || []).map((s) => ({ t: 'i', src: s })));
+
+  // ── the player: podcasts and voice notes keep playing while you move around ───────────
+  const au = $('au'), MP = { key: null };
+  function playAudio(key) {
+    const x = KEY[key]; if (!x) return;
+    if (MP.key === key) { au.paused ? au.play() : au.pause(); return; }
+    MP.key = key; au.src = x.au; au.playbackRate = MP.rate || 1; au.play().catch(() => toast('לא ניתן לנגן את הקובץ מהמקור'));
+    const p = P[x.p];
+    $('mpimg').src = x.th || p.avatar || ''; $('mpti').textContent = x.ti || (x.tx || '').split('\n')[0] || 'הקלטה'; $('mpby').textContent = p.name;
+    $('mp').classList.add('on');
+  }
+  const t2s = (s) => !isFinite(s) ? '' : `${Math.floor(s / 3600) ? Math.floor(s / 3600) + ':' : ''}${String(Math.floor(s % 3600 / 60)).padStart(Math.floor(s / 3600) ? 2 : 1, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  au.addEventListener('timeupdate', () => { if (au.duration) $('mpseek').value = Math.round(1000 * au.currentTime / au.duration); $('mpcur').textContent = t2s(au.currentTime); $('mpdur').textContent = t2s(au.duration); });
+  ['play', 'pause', 'ended'].forEach((ev) => au.addEventListener(ev, syncPlay));
+  $('mpseek').addEventListener('input', (e) => { if (au.duration) au.currentTime = au.duration * e.target.value / 1000; });
+  function syncPlay() {
+    const on = !au.paused && !au.ended;
+    $('mpplay').classList.toggle('on', on);
+    document.querySelectorAll('[data-au]').forEach((b) => b.classList.toggle('on', on && b.dataset.au === MP.key));
+  }
+
+  // ── views ───────────────────────────────────────────────────────────────────────────
+  const simNote = () => '';   // no simulation banner: every account says «עוד לא נתבע» instead (KNST-14)
+  const controls = (extra) => `<div class="ctl">${extra || ''}${Object.keys(TYPES).map((k) => `<button class="chip ${S.type === k ? 'on' : ''}" data-type="${k}">${ic(TYPES[k][1])}${TYPES[k][0]}</button>`).join('')}</div>`;
+  const HELD = new Set(POSTS.slice().sort((a, b) => b.ms - a.ms).slice(0, 12).map((x) => x.key));
+  let pillTimer;
+  function home() {
+    const list = S.released ? POSTS : POSTS.filter((x) => !HELD.has(x.key));
+    $('main').innerHTML = simNote() + momentsRow() +
+      controls(`<button class="chip ${S.mode === 'foryou' ? 'on' : ''}" data-mode="foryou">בשבילך</button><button class="chip ${S.mode === 'latest' ? 'on' : ''}" data-mode="latest">אחרונים</button><span class="sep"></span>`) + `<div class="newpill" id="newpill"></div><div id="feed"></div>`;
+    $('main').querySelector('.ctl').insertAdjacentHTML('beforeend', `<span class="sep"></span><button class="chip" data-act="tune">${ic('tune')}כוונון</button>`);
+    let lst = mix(list, { mode: S.mode });
+    if (S.just && KEY[S.just]) lst = [KEY[S.just], ...lst.filter((x) => x.key !== S.just)];   // what you just posted heads your feed (D-compose-30)
+    feed(lst, $('feed'));
+    clearTimeout(pillTimer);
+    if (!S.released) pillTimer = setTimeout(() => { const el = $('newpill'); if (el) el.innerHTML = `<button data-do="newposts">↑ ${HELD.size} פרסומים חדשים</button>`; }, 10000);
+  }
+  const shade = (hex) => { const n = parseInt(hex.slice(1), 16), f = (v) => Math.max(0, Math.round(v * .66)); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; };
+  const grad = (c) => `linear-gradient(135deg, ${c}, ${shade(c)})`;
+  function halls() {
+    $('main').innerHTML = `<h2 style="margin:4px 4px 4px;font-size:23px;letter-spacing:-.3px">המדורים</h2><p style="margin:0 4px 14px;color:var(--soft)">${ORDER.length} מדורים. נכנסים למדור, ושומעים את כל הקולות שבו.</p>` +
+      `<div class="halls">${ORDER.map((k) => { const ps = DATA.profiles.filter((p) => p.cat === k).sort((a, b) => a.rank - b.rank), n = POSTS.filter((x) => P[x.p].cat === k).length;
+        return `<a class="hallcard" href="#/m/${k}"><div class="h" style="background:${grad(HALLS[k].color)}"><b>${HALLS[k].name}</b><span>${HALLS[k].desc}</span></div>` +
+          `<div class="avs">${ps.slice(0, 6).map((p) => avatar(p)).join('')}<em>${ps.length} קולות · ${n.toLocaleString('he-IL')} ${k === 'music' ? 'שירים וקליפים' : 'פרסומים'}</em></div>` +
+          `${hotTags(k, 2).length ? `<div class="hot" style="padding:0 16px 14px">${hotTags(k, 2).map(([t]) => `<span class="tag">#${esc(t)}</span>`).join('')}</div>` : ''}</a>`; }).join('')}</div>`;
+  }
+  function songRows(list, start) {
+    return list.map((x, i) => { const p = P[x.p];
+      return `<div class="song" data-yt="${esc(x.yt)}" data-cap="${esc(p.name + ' · ' + x.ti)}"${x.k === 'short' ? ' data-v="1"' : ''}><span class="no">${(start || 0) + i + 1}</span>${img(`https://i.ytimg.com/vi/${x.yt}/mqdefault.jpg`)}` +
+        `<div class="t"><b>${esc(x.ti)}</b><span>${esc(p.name)} · ${num(x.vw)} צפיות · ${ago(x.ms)}</span></div><span class="d">${esc(x.d || '')}</span></div>`; }).join('');
+  }
+  const songsOf = (list) => list.filter((x) => x.yt && x.k === 'video');
+  // «חם עכשיו»: the tags of the hall's last 48 hours, organic and visible (D-search-09)
+  const hotTags = (k, n) => { const c = {}; POSTS.forEach((x) => { if (hallOf(x) === k && NOW - x.ms < 48 * 36e5) x.tags.forEach((t) => { c[t] = (c[t] || 0) + 1; }); });
+    return Object.entries(c).filter(([t]) => t !== HALLS[k].name).sort((a, b) => b[1] - a[1]).slice(0, n); };
+  function hall(k) {
+    const h = HALLS[k]; if (!h) return home();
+    const ps = DATA.profiles.filter((p) => p.cat === k).sort((a, b) => a.rank - b.rank);
+    let chart = '';
+    if (k === 'music') {
+      const songs = songsOf(POSTS.filter((x) => P[x.p].cat === 'music')).sort((a, b) => (b.vw || 0) - (a.vw || 0));
+      chart = `<div class="panel" style="padding:14px 8px 6px;margin-bottom:14px"><h3 style="padding:0 10px">המצעד · ${songs.length} שירים וקליפים מהחודשים האחרונים</h3><div class="chart" id="chart">${songRows(songs.slice(0, 15))}</div>` +
+        (songs.length > 15 ? `<button class="more" style="padding:4px 18px 10px" data-act="chartall">לכל ${songs.length} השירים</button>` : '') + `</div>`;
+    }
+    $('main').innerHTML = `<div class="head"><div class="hall-h" style="background:${grad(h.color)}"><h1>${h.name}</h1><p>${h.desc}</p></div>` +
+      `<div class="members">${ps.map((p) => `<a class="member" href="#/p/${p.id}">${avatar(p)}<span><bdi>${esc(p.name)}</bdi></span></a>`).join('')}</div>` +
+      `<div class="hallbar"><span>המשקל בפיד שלי</span><span class="wt">${['כבוי', 'מעט', 'רגיל', 'הרבה', 'הכי'].map((L, i) => `<button class="${S.weights[k] === i ? 'on' : ''}" data-hw="${k}" data-v="${i}">${L}</button>`).join('')}</span>` +
+      `<span>${HALL_TYPE[k] || 'מדור ציבורי · כולם קוראים, כולם כותבים'}</span></div></div>` +
+      `<div class="panel" style="margin-bottom:14px"><h3>חם עכשיו ב${h.name}</h3><div class="hot">${hotTags(k, 8).map(([t, n]) => `<a class="tag" href="#/t/${encodeURIComponent(t)}">#${esc(t)} · ${n}</a>`).join('') || '<span style="color:var(--mute)">שקט כרגע</span>'}</div>` +
+      `<div class="lbl">מדורים קשורים</div><div class="hot">${(RELATED[k] || []).map((r) => `<a class="chip" href="#/m/${r}"><i class="dot" style="background:${HALLS[r].color}"></i>${HALLS[r].name}</a>`).join('')}</div></div>` + chart + controls() + `<div id="feed"></div>`;
+    feed(mix(POSTS.filter((x) => hallOf(x) === k), { hall: true }), $('feed'));
+  }
+  function profile(id) {
+    const p = P[id]; if (!p || GONE.has(id)) return home();
+    const mine = (BY[id] || []).slice().sort((a, b) => b.ms - a.ms), h = HALLS[p.cat];
+    const src = (s) => s.type === 'youtube' ? [`https://www.youtube.com/channel/${s.channel_id}`, 'יוטיוב'] : s.type === 'telegram' ? [`https://t.me/${s.username}`, 'טלגרם']
+      : s.type === 'podcast' ? [s.feed, 'פודקאסט'] : [s.url, host(s.url)];
+    const fol = S.follows.has(id), music = p.cat === 'music';
+    const about = p.about || '';                          // the source's own description, never ours (KNST-15, report B)
+    const srcNames = [...new Set(p.sources.map((s) => src(s)[1]))].join(', ');
+    const tabs = music ? [['all', 'הכל'], ['songs', 'שירים'], ['media', 'מדיה'], ['about', 'אודות']] : [['all', 'פרסומים'], ['media', 'מדיה'], ['about', 'אודות']];
+    if (!tabs.some(([k]) => k === S.ptab)) S.ptab = 'all';
+    $('main').innerHTML = `<div class="head"><div class="banner" style="background-image:${p.banner ? `url('${esc(p.banner)}')` : grad(h.color)}"></div>
+      <div class="in"><div class="row">${avatar(p, 'lg')}<div style="display:flex;gap:8px;margin-bottom:4px"><a class="btn ghost" href="#/chat/${id}">${ic('chat')}הודעה</a><button class="btn ${fol ? 'ghost' : ''}" data-follow="${id}">${fol ? 'במעקב' : 'מעקב'}</button></div></div>
+      <h1><bdi>${esc(p.name)}</bdi>${vfb(p)}${badge(p)}</h1>
+      ${p.claimed || id === 'me' ? '' : `<div class="srccard">נבנה מתוכן ציבורי של <bdi>${esc(p.name)}</bdi> · מקור: ${esc(srcNames)}</div>
+      <div class="claim">עוד לא נתבע · <button data-claim="${id}">זה אתה? קח בעלות</button> · <button data-remove="${id}">זה אני — הסר את הפרופיל</button></div>`}
+      ${(S.muted[id] || 0) > Date.now() || S.blocked.has(id) ? `<div class="sim" style="margin:8px 0"><span>🔕</span><div>${S.blocked.has(id) ? 'חסמת' : 'השתקת'} את <bdi>${esc(p.name)}</bdi>: הפרסומים לא מופיעים אצלך.</div><button data-${S.blocked.has(id) ? 'unblock' : 'unmute'}="${id}" style="font-size:14px;color:var(--brand)">ביטול</button></div>` : ''}
+      <div class="bio clamp" id="pbio" dir="auto">${linkify(about)}</div>${about.length > 220 ? '<button class="more" data-bio>עוד</button>' : ''}
+      <div class="stats">${subsOf(p).map(([n, w]) => `<span><b>${n}</b> ${w}</span>`).join('')}<span><b>${mine.length.toLocaleString('he-IL')}</b> ${music ? 'שירים וקליפים מהחודשים האחרונים' : p.fresh === false ? 'פרסומים אחרונים' : 'פרסומים השבוע'}</span><span><a href="#/m/${p.cat}" style="display:inline-flex;gap:5px;align-items:center"><i class="dot" style="background:${h.color}"></i>${h.name}</a></span></div>
+      <div class="srcs">${p.sources.map((s) => { const [u, n] = src(s); return `<a href="${esc(su(u))}" target="_blank" rel="noopener">${ic('link')}${esc(n)}</a>`; }).join('')}<span style="font-size:12px;color:var(--mute)">התוכן כאן מגיע מהמקורות האלה</span></div></div>
+      <div class="ptabs">${tabs.map(([k, n]) => `<button class="${S.ptab === k ? 'on' : ''}" data-ptab="${k}">${n}</button>`).join('')}</div></div><div id="pbody"></div>`;
+    profileBody(id);
+  }
+  function profileBody(id) {
+    const p = P[id], mine = (BY[id] || []).slice().sort((a, b) => b.ms - a.ms), el = $('pbody');
+    if (S.ptab === 'songs') { const s = songsOf(mine); el.innerHTML = `<div class="panel" style="padding:8px"><div class="chart">${s.length ? songRows(s) : '<div class="empty">אין שירים בחודשים האחרונים</div>'}</div></div>`; return; }
+    if (S.ptab === 'media') {
+      const tiles = [];
+      mine.forEach((x) => {
+        if (x.yt) tiles.push(`<div class="g" data-yt="${esc(x.yt)}" data-cap="${esc(x.ti || '')}"${x.k === 'short' ? ' data-v="1"' : ''}>${img(`https://i.ytimg.com/vi/${x.yt}/hqdefault.jpg`)}${x.d ? `<span class="bd">${esc(x.d)}</span>` : ''}</div>`);
+        itemsOf(x).forEach((it, i) => tiles.push(`<div class="g" data-lb="${esc(x.key)}" data-i="${i}">${img(it.t === 'v' ? it.th : it.src)}${it.t === 'v' ? '<span class="bd">▶</span>' : ''}</div>`));
+        if (!x.yt && !itemsOf(x).length && x.th && x.k !== 'podcast') tiles.push(`<a class="g" href="${esc(su(x.u))}" target="_blank" rel="noopener">${img(x.th)}</a>`);
+      });
+      el.innerHTML = tiles.length ? `<div class="grid">${tiles.join('')}</div>` : '<div class="empty">אין כאן מדיה</div>'; return;
+    }
+    if (S.ptab === 'about') {
+      el.innerHTML = `<div class="panel"><h3>אודות</h3>${p.about ? `<p style="white-space:pre-line;margin:0 0 10px;color:var(--soft)">${linkify(p.about)}</p>` : ''}` +
+        `<p style="margin:0;font-size:13.5px;color:var(--mute)">${p.about ? 'התיאור כפי שהוא מופיע במקור' : 'למקור אין תיאור שאפשר להציג כאן'}${subsOf(p).map(([n, w]) => ` · ${n} ${w}`).join('')}</p></div>`; return;
+    }
+    el.innerHTML = controls() + '<div id="feed"></div>';
+    feed(mine.filter((x) => S.type === 'all' || typeOf(x) === S.type), $('feed'));
+  }
+  // the comments are where they were written (KNST-15): Telegram's own discussion widget, else the link to them there
+  function sourceTalk(x) {
+    if (x.id.startsWith('tg:')) return `<div class="tgw" style="padding:0" data-disc="1" data-tg="${esc(x.id.slice(3))}"><div class="ph">` +
+      `<a href="${esc(su(x.u))}" target="_blank" rel="noopener">לתגובות בטלגרם ›</a></div></div>`;
+    if (!x.u) return '<div class="empty">אין עדיין תגובות.</div>';
+    return `<div class="empty">התגובות על הפרסום הזה נמצאות במקור. <a href="${esc(su(x.u))}" target="_blank" rel="noopener" style="color:var(--brand)">לתגובות ב${esc(srcName(x))} ›</a></div>`;
+  }
+  function postView(key) {
+    const x = KEY[key]; if (!x) return home();
+    $('main').innerHTML = card(x) + `<div class="panel"><h3>תגובות</h3>${sourceTalk(x)}</div>`;
+    tgScan($('main'));
+    syncPlay();
+  }
+  function tag(t) {
+    t = decodeURIComponent(t);
+    $('main').innerHTML = `<div class="panel" style="margin-bottom:14px"><div class="tagh"><h2 style="margin:0;flex:1">#${esc(t)}</h2><button class="btn ${S.tags.has(t) ? 'ghost' : ''}" data-ftag="${esc(t)}">${S.tags.has(t) ? 'במעקב' : 'מעקב אחרי התגית'}</button></div><p style="margin:4px 0 0;color:var(--soft);font-size:14px">כל מה שתויג כך. כל פוסט מתויג אוטומטית, וכל לייק, צפייה ותגובה מחזקים את הקשר שלכם לתגיות שלו.</p></div><div id="feed"></div>`;
+    feed(POSTS.filter((x) => x.tags.includes(t)).sort((a, b) => b.ms - a.ms), $('feed'));
+  }
+  function search() {
+    $('main').innerHTML = `<div class="search" style="margin-bottom:6px;background:var(--card);box-shadow:var(--shadow)">${ic('search')}<input id="q" placeholder="חיפוש בענן הכנסת" style="border:0;outline:0;flex:1;font:inherit;background:none;color:inherit" autofocus dir="auto"></div><p style="margin:0 6px 12px;font-size:12.5px;color:var(--mute)">מחפש בכל הפרסומים, הקולות והמדורים · מתעלם מניקוד, מאותיות סופיות ומתחיליות (בכנסת ← כנסת)</p><div id="sr"></div><div id="feed"></div>`;
+    $('q').addEventListener('input', (e) => {
+      const q = norm(e.target.value.trim()); if (q.length < 2) { $('sr').innerHTML = ''; $('feed').innerHTML = ''; return; }
+      const ws = q.split(/\s+/).filter(Boolean), hit = (s) => { const n = norm(s); return ws.every((w) => n.includes(w)); };
+      const ps = DATA.profiles.filter((p) => hit(p.name + ' ' + (p.about || ''))).slice(0, 6);
+      const hs = ORDER.filter((k) => hit(HALLS[k].name + ' ' + HALLS[k].desc));
+      $('sr').innerHTML = (hs.length ? `<div class="hot" style="margin:0 0 10px">${hs.map((k) => `<a class="chip" href="#/m/${k}"><i class="dot" style="background:${HALLS[k].color}"></i>${HALLS[k].name}</a>`).join('')}</div>` : '') +
+        ps.map((p) => `<a class="who panel" style="margin-bottom:8px" href="#/p/${p.id}">${avatar(p)}<div class="t"><b><bdi>${esc(p.name)}</bdi></b><span>${HALLS[p.cat].name}${subsOf(p).map(([n, w]) => ` · ${n} ${w}`).join('')}</span></div></a>`).join('');
+      feed(POSTS.filter((x) => hit((x.ti || '') + ' ' + (x.tx || '').slice(0, 3000) + ' ' + x.tags.join(' '))).sort((a, b) => b.ms - a.ms), $('feed'));
+    });
+  }
+  function chat(pid) {
+    const p = P[pid] && pid !== 'me' ? P[pid] : null;
+    const convs = Object.keys(S.chats).filter((k) => P[k] && S.chats[k].length);
+    const start = DATA.profiles.filter((q) => !convs.includes(q.id) && (S.follows.has(q.id) || q.rank === 1)).slice(0, 8);
+    const row = (q, sub) => `<a class="who ${q.id === pid ? 'on' : ''}" href="#/chat/${q.id}">${avatar(q, 'sm')}<div class="t"><b><bdi>${esc(q.name)}</bdi></b><span dir="auto">${esc(sub)}</span></div></a>`;
+    const list = `<div class="ctabs"><button class="chip ${S.ctab === 'all' ? 'on' : ''}" data-ctab="all">שיחות</button><button class="chip ${S.ctab === 'req' ? 'on' : ''}" data-ctab="req">בקשות · 0</button></div>` +
+      (S.ctab === 'req' ? `<div class="empty" style="padding:20px 16px;text-align:right">הודעות ממי שאינכם עוקבים אחריו מגיעות לכאן, לא לתיבה הראשית — ותחליטו אם לאשר.<br><br>מי רשאי לכתוב לי: <b>כולם</b> · <a href="#/me" style="color:var(--brand)">שינוי</a></div>`
+        : convs.map((k) => row(P[k], S.chats[k][S.chats[k].length - 1].tx)).join('') +
+          (start.length ? `<div class="lbl" style="padding:0 14px">להתחיל שיחה</div>${start.map((q) => row(q, HALLS[q.cat].name)).join('')}` : ''));
+    const thread = p ? `<div class="th-h"><a class="mback" href="#/chat" aria-label="חזרה">›</a>${avatar(p, 'sm')}<b><bdi>${esc(p.name)}</bdi></b>${vfb(p)}</div>
+        <div class="msgs" id="msgs"><div class="note">🔒 שיחה פרטית, מוצפנת מקצה לקצה — גם הצוות לא קורא אותה. <bdi>${esc(p.name)}</bdi> עוד לא תבע/ה את החשבון, ולכן ההודעה נשמרת בינתיים רק אצלך.</div>${(S.chats[pid] || []).map((m) => `<div class="msg" dir="auto">${esc(m.tx)}</div>`).join('')}</div>
+        <form data-chat="${pid}"><input class="field" id="cmsg" placeholder="הודעה" dir="auto" autocomplete="off"><button class="btn">שליחה</button></form>`
+      : `<div class="msgs"><div class="note" style="margin:auto">בחרו שיחה, או לחצו «הודעה» בפרופיל של מישהו.</div></div>`;
+    $('main').innerHTML = `<div class="chat ${p ? 'in-thread' : ''}"><div class="list">${list}</div><div class="thread">${thread}</div></div>`;
+    if (p) { const m = $('msgs'); m.scrollTop = m.scrollHeight; }
+  }
+  const typesGrid = () => `<div class="types">${[['text', 'פוסט'], ['image', 'תמונות'], ['video', 'וידאו'], ['mic', 'פודקאסט'], ['music', 'שיר'], ['poll', 'סקר'], ['book', 'ספר'], ['halls', 'רגע'], ['chat', 'שיחה']]
+    .map(([i, n]) => `<button class="type" data-act="soon">${ic(i)}${n}</button>`).join('')}</div>`;
+  function me() {
+    $('main').innerHTML = `<div class="head"><div class="banner" style="background-image:linear-gradient(135deg,#1747d9,#6fb1ff)"></div><div class="in"><div class="row"><div class="av lg init" style="background:#0e1424">את/ה</div><button class="btn" data-act="verify">אימות זהות</button></div>
+      <h1>הפרופיל שלך</h1><div class="bio">כאן יופיעו מה שיצרת, מה ששמרת, והתגיות שהפיד שלך למד ממך.</div>
+      <div class="stats"><span><b>${S.follows.size}</b> במעקב</span><span><b>${Object.keys(S.reacts).length}</b> תגובות אמוג׳י</span><span><b>${S.mine.length}</b> פרסומים</span></div></div></div>` +
+      `<div class="panel" style="margin-bottom:14px"><h3>תצוגה</h3><div class="seg">${[['auto', 'לפי המכשיר'], ['light', 'בהירה'], ['dark', 'כהה'], ['contrast', 'ניגודיות גבוהה']].map(([k, n]) => `<button class="${S.theme === k ? 'on' : ''}" data-theme-set="${k}">${n}</button>`).join('')}</div></div>` +
+      `<div class="panel" style="margin-bottom:14px"><h3>הפיד שלי</h3><p style="margin:0 0 8px;color:var(--soft);font-size:14px">משקל לכל מדור, ותגיות שאת/ה עוקב/ת אחריהן.</p><button class="btn ghost" data-act="tune">${ic('tune')}כוונון המדורים</button>` +
+      `<div class="hot" style="margin-top:10px">${[...S.tags].map((t) => `<a class="tag" href="#/t/${encodeURIComponent(t)}">#${esc(t)}</a>`).join('') || '<span style="color:var(--mute);font-size:13.5px">עוד לא עוקבים אחרי תגיות — לחצו על תגית ו«מעקב».</span>'}</div></div>` +
+      `<div class="panel" style="margin-bottom:14px"><h3>פרטיות ובטיחות</h3>${[...Object.keys(S.muted).filter((k) => S.muted[k] > Date.now()).map((k) => [k, 'מושתק', 'unmute']), ...[...S.blocked].map((k) => [k, 'חסום', 'unblock'])].filter(([k]) => P[k])
+        .map(([k, what, act]) => `<div class="who">${avatar(P[k], 'sm')}<div class="t"><b><bdi>${esc(P[k].name)}</bdi></b><span>${what}</span></div><button class="follow" data-${act}="${k}">ביטול</button></div>`).join('') || '<p style="margin:0;color:var(--mute);font-size:14px">אין מושתקים או חסומים.</p>'}` +
+      `<p style="margin:10px 0 0;font-size:13.5px;color:var(--soft)">מי רשאי לכתוב לי: <b>כולם</b> (ממי שאינכם עוקבים — ל«בקשות») · מי רשאי לאזכר אותי: <b>כולם</b></p></div>` +
+      (S.reports.length ? `<div class="panel" style="margin-bottom:14px"><h3>הדיווחים שלי</h3>${S.reports.map((r) => `<div class="trend"><span style="color:var(--ink)">${esc(r.why)} · <bdi>${esc(r.name)}</bdi></span><span>בבדיקה</span></div>`).join('')}</div>` : '') +
+      `<div class="panel" style="margin-bottom:14px"><h3>הפרסומים שלי</h3>${S.mine.length ? '' : `<p style="margin:0;color:var(--mute);font-size:14px">עוד לא פרסמת. «יצירה» פותח את העורך.</p>`}</div><div id="feed"></div>` +
+      `<div class="panel" style="margin-top:14px"><h3>מה אפשר ליצור</h3>${typesGrid()}</div>`;
+    feed((BY.me || []).filter((x) => true), $('feed'));
+  }
+  function donate() {
+    $('main').innerHTML = `<div class="head"><div class="hall-h" style="background:linear-gradient(135deg,#1747d9,#0b2a8f);padding:36px 22px"><h1 style="font-size:27px">ענן הכנסת שייך למי שמתכנס בו</h1>
+      <p>בלי פרסומות, בלי מכירת מידע, בלי אלגוריתם שמוכר את תשומת הלב שלכם. הפיד בשליטה שלכם, והבית מתקיים מתרומות.</p></div>
+      <div class="in" style="padding-top:16px"><b>תרומה חודשית</b><div class="amounts">${[18, 36, 54, 100, 180].map((a, i) => `<button class="amount ${i === 1 ? 'on' : ''}" data-amount>₪${a}</button>`).join('')}<button class="amount" data-amount>סכום אחר</button></div>
+      <div class="lbl">אמצעי תשלום</div><div class="seg">${['ביט', 'כרטיס אשראי', 'הוראת קבע', 'PayPal'].map((m, i) => `<button class="${i === 0 ? 'on' : ''}" data-pay>${m}</button>`).join('')}</div>
+      <button class="btn" data-act="give">${ic('heart')}לתרום</button>
+      <p style="color:var(--soft);font-size:13.5px;margin-top:14px">היום הכל רץ על שרת אחד, ולכן זה זול. ככל שיתכנסו כאן יותר אנשים, יהיו גם יותר תורמים. כל שקל ועל מה הוא הוצא, גלוי לכולם.</p></div></div>` +
+      `<div class="panel" style="margin-bottom:14px"><h3>האמנה</h3><ol class="charter"><li>אין פרסומות — לא עכשיו ולא אחר כך.</li><li>לא מוכרים מידע על משתמשים, לאף גורם ולשום מטרה.</li><li>אין חומת תשלום: כל התוכן פתוח, ותרומה לא קונה מקום בפיד.</li><li>הקוד, הכללים והספרים — פתוחים לכולם.</li><li>הפיד בשליטת הקורא: «למה אני רואה את זה?» על כל פוסט.</li></ol></div>` +
+      `<div class="panel"><h3>ספרים פתוחים <span class="kb">מבנה לדוגמה · המספרים יתעדכנו חי</span></h3><div class="books"><span>שרת אחד (חודשי)</span><b>₪—</b><span>אחסון מדיה וגיבויים</span><b>₪—</b><span>מודל שפה לתיוג ולתרגום</span><b>₪—</b><span>דומיין knesset.cloud</span><b>₪—</b>` +
+      `<span class="tot">עלות חודשית</span><b class="tot">₪—</b><span>תרומות החודש</span><b>₪—</b></div><div class="meter"><i style="width:0%"></i></div><p style="margin:0;font-size:12.5px;color:var(--mute)">מד הבריאות הכספית: כמה מהחודש מכוסה בתרומות. כל הוצאה מקושרת לחשבונית שלה.</p></div>`;
+  }
+  function rail() {
+    const counts = {}; POSTS.forEach((x) => { if (NOW - x.ms < 7 * 864e5) x.tags.forEach((t) => { counts[t] = (counts[t] || 0) + 1; }); });
+    const trend = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    const sugg = ORDER.map((k) => DATA.profiles.filter((p) => p.cat === k && !S.follows.has(p.id)).sort((a, b) => a.rank - b.rank)[0]).filter(Boolean).slice(0, 5);
+    const songs = songsOf(POSTS.filter((x) => P[x.p].cat === 'music' && NOW - x.ms < 45 * 864e5)).sort((a, b) => (b.vw || 0) - (a.vw || 0)).slice(0, 5);
+    $('rail').innerHTML = `<a class="search" href="#/search">${ic('search')}חיפוש בענן הכנסת</a>` +
+      `<div class="panel pledge"><h3>בלי פרסומות. לעולם.</h3><p>ענן הכנסת לא מוכר אתכם לאף אחד. הוא חי מתרומות של מי שמתכנס בו.</p><a class="btn" href="#/donate">${ic('heart')}לתרום</a></div>` +
+      (songs.length ? `<div class="panel"><h3>חם במוזיקה</h3>${songs.map((x) => { const p = P[x.p]; return `<div class="song" data-yt="${esc(x.yt)}" data-cap="${esc(p.name + ' · ' + x.ti)}">${img(`https://i.ytimg.com/vi/${x.yt}/mqdefault.jpg`)}<div class="t"><b>${esc(x.ti)}</b><span>${esc(p.name)} · ${num(x.vw)}</span></div></div>`; }).join('')}<a class="more" href="#/m/music">למצעד המלא</a></div>` : '') +
+      `<div class="panel"><h3>על מה מדברים השבוע</h3>${trend.map(([t, n]) => `<a class="trend" href="#/t/${encodeURIComponent(t)}"><b>#${esc(t)}</b><span>${n.toLocaleString('he-IL')} פרסומים</span></a>`).join('')}</div>` +
+      `<div class="panel"><h3>קולות שכדאי לשמוע</h3>${sugg.map((p) => `<div class="who"><a href="#/p/${p.id}">${avatar(p, 'sm')}</a><a class="t" href="#/p/${p.id}"><b><bdi>${esc(p.name)}</bdi></b><span>${HALLS[p.cat].name}</span></a><button class="follow" data-follow="${p.id}">מעקב</button></div>`).join('')}</div>` +
+      `<div class="foot"><b>ענן הכנסת הוא פרויקט פרטי ואינו קשור לכנסת ישראל.</b><br>knesset.cloud · ${DATA.profiles.length} קולות · התכנים מוצגים מהמקורות הציבוריים שלהם, דרך ההטמעות והקישורים שלהם, וכל פרסום מקושר למקורו · החשבונות עוד לא נתבעו בידי בעליהם, וכל אחד יכול לבקש להסיר את שלו · בלי פרסומות, לעולם</div>`;
+  }
+  function navs(route) {
+    const on = (r) => route === r ? 'on' : '';
+    $('nav').innerHTML = `<a class="${on('home')}" href="#/">${ic('home')}<span>בית</span></a><a class="${on('halls')}" href="#/halls">${ic('halls')}<span>המדורים</span></a>` +
+      `<a class="${on('chat')}" href="#/chat">${ic('chat')}<span>הודעות</span></a><a class="${on('me')}" href="#/me">${ic('user')}<span>הפרופיל שלי</span></a><a class="${on('donate')}" href="#/donate">${ic('heart')}<span>תרומה</span></a>` +
+      `<div class="sub">המדורים</div>` + ORDER.map((k) => `<a class="m ${route === 'm:' + k ? 'on' : ''}" href="#/m/${k}"><i class="dot" style="background:${HALLS[k].color}"></i><span>${HALLS[k].name}</span></a>`).join('');
+    $('tabs').innerHTML = `<a class="${on('home')}" href="#/">${ic('home')}בית</a><a class="${route === 'halls' || route.startsWith('m:') ? 'on' : ''}" href="#/halls">${ic('halls')}מדורים</a>` +
+      `<a href="#" data-act="create"><span class="plus">${ic('plus')}</span></a><a class="${on('chat')}" href="#/chat">${ic('chat')}הודעות</a><a class="${on('me')}" href="#/me">${ic('user')}אני</a>`;
+  }
+
+  // ── router ─────────────────────────────────────────────────────────────────────────
+  let lastProfile = null;
+  const SAVED = {}, STACK = [];
+  let KEEP = 0;
+  window.addEventListener('scroll', () => { const k = location.hash || '#/'; SAVED[k] = { y: scrollY, n: document.querySelectorAll('#feed > .card').length }; }, { passive: true });
+  function route() {
+    const h = location.hash.replace(/^#\/?/, ''), [a, b] = h.split('/');
+    const hk = location.hash || '#/';
+    const back = STACK.length > 1 && STACK[STACK.length - 2] === hk;
+    if (back) STACK.pop(); else if (STACK[STACK.length - 1] !== hk) STACK.push(hk);
+    const sv = back ? SAVED[hk] : null;
+    RESTORE = sv ? sv.n : KEEP; KEEP = 0;
+    closeSheet(); closeLb();
+    if (a === 'moment') { if (!$('main').innerHTML) { navs('home'); home(); } return openMoment(b); }
+    if ($('mo').classList.contains('on')) closeMoment();
+    const r = !a ? 'home' : a === 'm' ? 'm:' + b : a;
+    navs(r);
+    if (a === 'p' && b !== lastProfile) { S.ptab = 'all'; } lastProfile = a === 'p' ? b : null;
+    if (a !== 'p') S.type = S.type;  // the type filter carries across views on purpose
+    if (!a) home(); else if (a === 'm') hall(b); else if (a === 'p') profile(b); else if (a === 'halls') halls(); else if (a === 't') tag(b); else if (a === 'post') postView(decodeURIComponent(b));
+    else if (a === 'search') search(); else if (a === 'chat') chat(b); else if (a === 'me') me(); else if (a === 'donate') donate(); else home();
+    window.scrollTo(0, sv ? sv.y : 0); RESTORE = 0;
+  }
+  function openSheet(html) { $('sheet').innerHTML = html; $('veil').classList.add('on'); }
+  function closeSheet() { $('veil').classList.remove('on'); $('sheet').innerHTML = ''; }
+  function tuneSheet() {
+    const L = ['כבוי', 'מעט', 'רגיל', 'הרבה', 'הכי'];
+    openSheet(`<button class="x" data-act="close">×</button><h2>כוונון הפיד</h2><p class="s">הפיד שלכם, בשליטה מלאה. כמה מכל מדור? 0 מסתיר אותו לגמרי.</p>` +
+      ORDER.map((k) => `<div class="sl"><label><i class="dot" style="background:${HALLS[k].color}"></i>${HALLS[k].name}</label><input type="range" min="0" max="4" step="1" value="${S.weights[k]}" data-w="${k}"><output>${L[S.weights[k]]}</output></div>`).join('') +
+      `<p class="s" style="margin-top:14px">ובנוסף, בלי שתצטרכו לעשות כלום: כל לייק, צפייה, תגובה ושיתוף מחזקים את הקשר שלכם לתגיות של מה שאהבתם.</p><button class="btn" data-act="closetune">שמירה</button>`);
+  }
+  function commentsSheet(key) { location.hash = '#/post/' + encodeURIComponent(key); }   // the comments are on the post's page, from the source
+
+  document.addEventListener('input', (e) => {
+    if (e.target.dataset.w) { const L = ['כבוי', 'מעט', 'רגיל', 'הרבה', 'הכי']; S.weights[e.target.dataset.w] = +e.target.value; e.target.nextElementSibling.textContent = L[+e.target.value]; store.set('weights', S.weights); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if ($('lb').classList.contains('on')) { if (e.key === 'Escape') closeLb(); if (e.key === 'ArrowLeft') lbStep(1); if (e.key === 'ArrowRight') lbStep(-1); }
+    else if ($('mo').classList.contains('on')) { if (e.key === 'Escape') closeMoment(); if (e.key === 'ArrowLeft') nextMoment(); if (e.key === 'ArrowRight') prevMoment(); }
+    else if (e.key === 'Escape') closeSheet();
+  });
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-act],[data-type],[data-mode],[data-like],[data-follow],[data-yt],[data-au],[data-share],[data-amount],[data-lb],[data-more],[data-bio],[data-cm],[data-ptab]');
+    if (!t) { if (e.target.id === 'veil') closeSheet(); return; }
+    const d = t.dataset;
+    if (d.type) { S.type = d.type; if (location.hash.startsWith('#/p/')) profileBody(lastProfile); else route(); }
+    else if (d.mode) { S.mode = d.mode; home(); }
+    else if (d.ptab) { S.ptab = d.ptab; document.querySelectorAll('[data-ptab]').forEach((b) => b.classList.toggle('on', b === t)); profileBody(lastProfile); }
+    else if (d.yt && !EMBED) watchYt(d.yt);
+    else if (d.yt && t.classList.contains('mv')) { t.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(d.yt)}?autoplay=1&rel=0&playsinline=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`; t.removeAttribute('data-yt'); }
+    else if (d.yt) openLightbox([{ t: 'yt', id: d.yt, short: !!d.v }], 0, d.cap || '');
+    else if (d.au) { e.preventDefault(); playAudio(d.au); }
+    else if (d.lb) { const x = KEY[d.lb]; openLightbox(itemsOf(x), +d.i || 0, P[x.p].name + (x.tx ? ' · ' + x.tx.split('\n')[0].slice(0, 90) : '')); }
+    else if (d.more !== undefined) { const p = t.previousElementSibling; p.classList.remove('clamp'); t.remove(); }
+    else if (d.bio !== undefined) { $('pbio').classList.remove('clamp'); t.remove(); }
+    else if (d.cm) commentsSheet(d.cm);
+    else if (d.like) { const k = d.like, x = KEY[k]; S.liked.has(k) ? S.liked.delete(k) : S.liked.add(k); store.set('liked', [...S.liked]); t.classList.toggle('liked'); t.querySelector('span').textContent = num((x.lk || 0) + (S.liked.has(k) ? 1 : 0)) || ''; }
+    else if (d.follow) { const id = d.follow; S.follows.has(id) ? S.follows.delete(id) : S.follows.add(id); store.set('follows', [...S.follows]);
+      if (t.classList.contains('btn')) { t.classList.toggle('ghost', S.follows.has(id)); t.textContent = S.follows.has(id) ? 'במעקב' : 'מעקב'; } else { t.classList.toggle('on'); t.textContent = S.follows.has(id) ? 'במעקב' : 'מעקב'; } }
+    else if (d.share !== undefined) { if (navigator.share && d.share) navigator.share({ url: d.share }).catch(() => {}); else { navigator.clipboard?.writeText(d.share); toast('הקישור הועתק'); } }
+    else if (d.amount !== undefined) document.querySelectorAll('.amount').forEach((b) => b.classList.toggle('on', b === t));
+    else switch (d.act) {
+      case 'tune': tuneSheet(); break;
+      case 'closetune': closeSheet(); if (!location.hash || location.hash === '#/') home(); break;
+      case 'close': e.preventDefault(); closeSheet(); break;
+      case 'closesim': S.simClosed = true; store.set('simClosed', true); t.parentElement.remove(); break;
+      case 'lbclose': closeLb(); break; case 'lbnext': lbStep(1); break; case 'lbprev': lbStep(-1); break;
+      case 'moclose': closeMoment(); break; case 'monext': nextMoment(); break; case 'moprev': prevMoment(); break;
+      case 'mptoggle': au.paused ? au.play() : au.pause(); break;
+      case 'mpback': au.currentTime = Math.max(0, au.currentTime - 15); break;
+      case 'mpfwd': au.currentTime = Math.min(au.duration || 0, au.currentTime + 30); break;
+      case 'mpspeed': { const r = [1, 1.25, 1.5, 2], i = (r.indexOf(MP.rate || 1) + 1) % r.length; MP.rate = r[i]; au.playbackRate = r[i]; t.textContent = r[i] + '×'; break; }
+      case 'mpclose': au.pause(); au.removeAttribute('src'); MP.key = null; $('mp').classList.remove('on'); syncPlay(); break;
+      case 'chartall': { const songs = songsOf(POSTS.filter((x) => P[x.p].cat === 'music')).sort((a, b) => (b.vw || 0) - (a.vw || 0)); $('chart').innerHTML = songRows(songs); t.remove(); break; }
+      case 'create': e.preventDefault(); composer(); break;
+      case 'give': toast('עמוד התרומה המאובטח ייפתח כאן בקרוב'); break;
+      case 'verify': toast('אימות בתעודת זהות, כמו בבנק, דרך ספק הזהות של ענן הכנסת — בקרוב'); break;
+      case 'dm': toast('השיחות נפתחות ב«הודעות»'); break;
+      default: toast('בקרוב בענן הכנסת');
+    }
+  });
+
+  // ══ v3: SIM-SPEC P0 — composer, ⋯ menu, reactions, ✓, limits, report, themes, chat, follow tags ══
+  P.me = { id: 'me', cat: 'news', rank: 99, name: 'את/ה', kind: 'person', sources: [], avatar: null, bio: '' };
+  function addMine(x) {
+    const y = { ...x, ms: x.t * 1000, tags: tagsOf(x), key: 'me|' + x.id };
+    POSTS.unshift(y); KEY[y.key] = y; (BY.me = BY.me || []).unshift(y);
+  }
+  S.mine.slice().reverse().forEach(addMine);
+  const norm = (s) => String(s || '').replace(/[֑-ׇ]/g, '').replace(/[ךםןףץ]/g, (c) => ({ 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' }[c]))
+    .replace(/["'״׳]/g, '').toLowerCase();
+  const graphemes = (s) => { try { return [...new Intl.Segmenter('he', { granularity: 'grapheme' }).segment(s)].length; } catch (e) { return [...s].length; } };
+  const TOPIC_HALL = { 'ביטחון': 'news', 'בחירות': 'politics', 'כנסת': 'politics', 'משפט': 'news', 'כלכלה': 'economy', 'בינה מלאכותית': 'science', 'מוזיקה': 'music',
+    'טיולים': 'nature', 'מזג אוויר': 'nature', 'אמונה': 'torah', 'פרשת השבוע': 'torah', 'חנוכה': 'torah', 'כדורגל': 'sport', 'כדורסל': 'sport', 'מדע': 'science',
+    'היסטוריה': 'science', 'בריאות': 'science', 'משפחה': 'entertainment' };
+  const C = { aud: 'all', reply: 'all', hall: null, set: false };
+  function composer() {
+    Object.assign(C, { aud: 'all', reply: 'all', hall: null, set: false });
+    openSheet(`<button class="x" data-act="close">×</button><h2>פוסט חדש</h2>
+      <textarea class="field" id="ctext" rows="5" dir="auto" placeholder="מה רצית לספר לכנסת?"></textarea><div class="cnt" id="ccount">0 / 5,000</div>
+      <div class="sug" id="csug"><span>התגיות והמדור יוצעו כאן אוטומטית תוך כדי כתיבה</span></div>
+      <div class="lbl">מדור</div><div class="seg" id="chall">${ORDER.map((k) => `<button data-chall="${k}">${HALLS[k].name}</button>`).join('')}</div>
+      <div class="lbl">מי יראה</div><div class="seg">${Object.keys(AUD).map((k) => `<button class="${k === 'all' ? 'on' : ''}" data-caud="${k}">${AUD[k][0]}</button>`).join('')}</div>
+      <div class="cnt" id="caudtx" style="text-align:right;direction:rtl">${AUD.all[1]}</div>
+      <div class="lbl">מי יכול להגיב ולצטט</div><div class="seg">${Object.keys(REPLY).map((k) => `<button class="${k === 'all' ? 'on' : ''}" data-creply="${k}">${REPLY[k]}</button>`).join('')}</div>
+      <label class="sug"><input type="checkbox" id="ccwon"> אזהרת תוכן <input class="field" id="ccw" placeholder="למשל: אלימות, ספוילר" style="padding:6px 10px;width:auto;flex:1" dir="auto"></label>
+      <label class="sug"><input type="checkbox" id="cschon"> תזמון לפרסום (שעון ישראל) <input type="datetime-local" class="field" id="csch" style="padding:6px 10px;width:auto"></label>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:12px"><button class="btn" data-do="publish">פרסום</button><span class="cnt" style="text-align:right;direction:rtl">בגרסה הזו הפוסט נשמר בדפדפן שלך</span></div>`);
+    $('ctext').focus();
+  }
+  function composerInput() {
+    const tx = $('ctext').value, n = graphemes(tx);
+    $('ccount').textContent = `${n.toLocaleString('he-IL')} / 5,000`; $('ccount').classList.toggle('over', n > 5000);
+    const tags = tx.trim().length > 2 ? tagsOf({ tx, p: 'me' }) : [];
+    const guess = tags.map((t) => TOPIC_HALL[t]).find(Boolean);
+    if (!C.set) { C.hall = guess || null; document.querySelectorAll('[data-chall]').forEach((b) => b.classList.toggle('on', b.dataset.chall === C.hall)); }
+    $('csug').innerHTML = tags.length || guess ? `<span>הצעה אוטומטית:</span>${tags.map((t) => `<span class="tag">#${esc(t)}</span>`).join('')}${guess ? `<span>· מדור ${HALLS[guess].name}</span>` : ''}<span style="color:var(--mute)">(הצעה אוטומטית — את/ה מאשר/ת)</span>` : '<span>התגיות והמדור יוצעו כאן אוטומטית תוך כדי כתיבה</span>';
+  }
+  function publish() {
+    const tx = $('ctext').value.trim(); if (!tx) return toast('כתבו משהו קודם');
+    if (graphemes(tx) > 5000) return toast('עד 5,000 תווים בפוסט');
+    const sched = $('cschon').checked && $('csch').value ? new Date($('csch').value).getTime() : 0;
+    const x = { id: String(Date.now()), p: 'me', k: 'text', t: Math.floor((sched || Date.now()) / 1000), tx, hall: C.hall || 'journalists', aud: C.aud, reply: C.reply,
+      cw: $('ccwon').checked ? ($('ccw').value.trim() || 'כללית') : '', sched: sched || 0, mine: 1 };
+    S.mine.unshift(x); store.set('mine', S.mine); addMine(x); closeSheet(); S.just = 'me|' + x.id;
+    if (sched > Date.now()) return utoast(`הפוסט תוזמן ל־${new Date(sched).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}`);
+    S.released = true; if (location.hash && location.hash !== '#/') location.hash = '#/'; else { home(); window.scrollTo(0, 0); }
+    utoast('פורסם — הפוסט בראש הפיד');
+  }
+  let UNDO = null;
+  function utoast(s, undo) {
+    const t = $('toast'); UNDO = undo || null;
+    t.innerHTML = esc(s) + (undo ? ' <button data-do="undo" style="color:#9cc0ff;font-weight:700;margin-inline-start:10px">ביטול</button>' : '');
+    t.style.pointerEvents = undo ? 'auto' : 'none'; t.classList.add('on'); clearTimeout(t._h);
+    t._h = setTimeout(() => { t.classList.remove('on'); t.style.pointerEvents = 'none'; UNDO = null; }, 6500);
+  }
+  const removeCards = (pred) => document.querySelectorAll('.card').forEach((c) => { if (pred(c.dataset.key)) c.remove(); });
+  function refresh() { const y = scrollY; KEEP = document.querySelectorAll('#feed > .card').length; STACK.pop(); route(); window.scrollTo(0, y); }
+  function menuSheet(key) {
+    const x = KEY[key], p = P[x.p];
+    openSheet(`<button class="x" data-act="close">×</button><h2><bdi>${esc(p.name)}</bdi></h2><div class="menu">
+      <button data-why="${esc(key)}">💡 למה אני רואה את זה?</button>
+      ${x.mine ? `<button data-del="${esc(key)}" class="danger">🗑 מחיקה (אפשר לבטל)</button>` : `
+      <button data-limit="${p.id}"><span>🔕 הגבלה של <bdi>${esc(p.name)}</bdi>…</span></button>
+      <button data-block="${p.id}" class="danger"><span>⛔ חסימה של <bdi>${esc(p.name)}</bdi></span></button>
+      <button data-report="${esc(key)}" class="danger">🚩 דיווח על הפוסט</button>`}
+      ${x.u ? `<button data-copy="${esc(x.u)}">🔗 העתקת קישור</button>` : ''}</div>`);
+  }
+  function whySheet(key) {
+    const x = KEY[key], p = P[x.p], k = hallOf(x), h = HALLS[k], L = ['כבוי', 'מעט', 'רגיל', 'הרבה', 'הכי'], rs = [];
+    rs.push(`המדור «${h.name}» בפיד שלך במשקל «${L[S.weights[k] ?? 2]}».`);
+    if (S.follows.has(x.p)) rs.push(`את/ה עוקב/ת אחרי ${p.name}.`);
+    const ft = x.tags.filter((t) => S.tags.has(t)); if (ft.length) rs.push(`את/ה עוקב/ת אחרי ${ft.map((t) => '#' + t).join(', ')}.`);
+    if (x.vw) rs.push(`${num(x.vw)} צפיות במקור.`);
+    if (NOW - x.ms < 864e5) rs.push('פורסם ב־24 השעות האחרונות.');
+    if (x.tags.length) rs.push(`תגיות הפוסט: ${x.tags.map((t) => '#' + t).join(' ')}.`);
+    openSheet(`<button class="x" data-act="close">×</button><h2>למה אני רואה את זה?</h2><ul style="margin:8px 0;padding-inline-start:20px">${rs.map((r) => `<li style="margin:5px 0">${esc(r)}</li>`).join('')}</ul>
+      <p class="s">אין כאן מודעות, ואף אחד לא משלם על מקום בפיד. אף קול לא מקבל יותר משני מקומות בראש הפיד, ואף מדור לא מציף אותו.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" data-act="tune">${ic('tune')}כוונון הפיד</button><a class="btn ghost" href="#/m/${k}">משקל המדור</a></div>`);
+  }
+  function limitSheet(pid) {
+    const p = P[pid];
+    openSheet(`<button class="x" data-act="close">×</button><h2>הגבלה של <bdi>${esc(p.name)}</bdi></h2><p class="s">השתקה: הפרסומים לא יופיעו אצלך, והם לא יידעו. אפשר לבטל בכל רגע.</p>
+      <div class="seg">${[['שעה', 36e5], ['יום', 864e5], ['שבוע', 6048e5], ['לתמיד', 9e15]].map(([n, ms]) => `<button data-mute="${pid}" data-ms="${ms}">השתקה ל${n === 'לתמיד' ? 'תמיד' : n}</button>`).join('')}</div>
+      <p class="s" style="margin-top:12px">ועוד: <b>חסימה</b> מנתקת בשני הכיוונים — <button data-block="${pid}" style="color:#d92d20;font-weight:650">לחסימה</button></p>`);
+  }
+  const REASONS = ['ספאם או הונאה', 'הטרדה או בריונות', 'הסתה או קריאה לאלימות', 'מידע כוזב מסוכן', 'תוכן מיני', 'פגיעה בפרטיות', 'הפרת זכויות יוצרים', 'משהו אחר'];
+  function reportSheet(key, step, why) {
+    const x = KEY[key], p = P[x.p];
+    if (!step) return openSheet(`<button class="x" data-act="close">×</button><h2>דיווח · שלב 1 מתוך 3</h2><p class="s">מה הבעיה בפוסט של <bdi>${esc(p.name)}</bdi>?</p>
+      <div class="menu">${REASONS.map((r) => `<button data-rstep="${esc(key)}" data-why="" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>`);
+    if (step === 2) return openSheet(`<button class="x" data-act="close">×</button><h2>דיווח · שלב 2 מתוך 3</h2><p class="s">${esc(why)} — פרטים נוספים (לא חובה)</p>
+      <textarea class="field" id="rtx" rows="3" dir="auto" placeholder="מה חשוב שהצוות ידע?"></textarea>
+      <p class="s" style="margin-top:8px">הדיווח נבדק לפי כללי ענן הכנסת והחוק בישראל, ותקבלו החלטה מנומקת.</p><button class="btn" data-rsend="${esc(key)}" data-r="${esc(why)}">שליחת הדיווח</button>`);
+    S.hidden.add(key); store.set('hidden', [...S.hidden]); S.reports.unshift({ key, why, name: p.name }); store.set('reports', S.reports);
+    removeCards((k) => k === key);
+    openSheet(`<button class="x" data-act="close">×</button><h2>דיווח · שלב 3 מתוך 3</h2><p>תודה. הדיווח התקבל, והפוסט הוסתר אצלך.</p>
+      <p class="s">אפשר לעקוב אחריו ב«הדיווחים שלי» בפרופיל.</p><div style="display:flex;gap:8px"><button class="btn" data-block="${p.id}">לחסום גם את <bdi>${esc(p.name)}</bdi></button><button class="btn ghost" data-act="close">סיום</button></div>`);
+  }
+  function vfSheet(pid) {
+    const p = P[pid];
+    const srcs = p.sources.map((s) => ({ youtube: 'יוטיוב', telegram: 'טלגרם', podcast: 'פודקאסט', rss: 'אתר' }[s.type])).join(', ');
+    openSheet(`<button class="x" data-act="close">×</button><h2 style="display:flex;gap:8px;align-items:center">${vf} מה אומת אצל <bdi>${esc(p.name)}</bdi></h2>
+      <p class="s">החשבון נתבע בידי <bdi>${esc(p.name)}</bdi>, והזהות אומתה (${esc(srcs)}).</p>
+      <p>✓ ניתן רק אחרי אימות בספק הזהות של ענן הכנסת: ${p.kind === 'person' ? 'אדם אמיתי, בתעודת זהות — כמו בבנק' : 'גוף רשום, ומי שמנהל את החשבון מאומת'}.</p>
+      <ul style="padding-inline-start:20px"><li>הסימן מוצג בידי המערכת, מחוץ לשם — אי אפשר לכתוב אותו בשם או לזייף אותו באמוג׳י.</li><li>סוג החשבון גלוי: ${KIND[p.kind] || 'אדם'}.</li><li>חשבון אוטומטי מסומן תמיד «בוט».</li></ul>`);
+  }
+  let rxKey = null;
+  function reactPicker(btn) {
+    document.querySelectorAll('.rx').forEach((e) => e.remove());
+    rxKey = btn.dataset.react;
+    const r = btn.getBoundingClientRect(), d = document.createElement('div');
+    d.className = 'rx'; d.innerHTML = REACT.map((e) => `<button data-rpick="${e}" aria-label="${e}">${e}</button>`).join('');
+    document.body.appendChild(d);
+    const w = d.offsetWidth; d.style.top = Math.max(8, r.top - 62) + 'px'; d.style.left = Math.min(window.innerWidth - w - 8, Math.max(8, r.right - w)) + 'px';
+  }
+  function setReact(key, e) {
+    if (S.reacts[key] === e) delete S.reacts[key]; else S.reacts[key] = e;
+    store.set('reacts', S.reacts);
+    document.querySelectorAll(`[data-react="${CSS.escape(key)}"]`).forEach((b) => {
+      const x = KEY[key], r = S.reacts[key];
+      b.classList.toggle('reacted', !!r);
+      b.innerHTML = `${r ? `<span class="em">${r}</span>` : ic('heart')}<span>${num((x.lk || 0) + (r ? 1 : 0)) || ''}</span><span class="w">${r ? 'הגבת' : 'אהבתי'}</span>`;
+    });
+  }
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  function applyTheme() { const t = S.theme === 'auto' ? (mq.matches ? 'dark' : 'light') : S.theme; if (t === 'light') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; }
+  if (mq.addEventListener) mq.addEventListener('change', applyTheme);
+  applyTheme();
+  document.addEventListener('input', (e) => { if (e.target.id === 'ctext') composerInput(); });
+  document.addEventListener('submit', (e) => {
+    const f = e.target.closest('[data-chat]'); if (!f) return;
+    e.preventDefault();
+    const pid = f.dataset.chat, v = $('cmsg').value.trim(); if (!v) return;
+    (S.chats[pid] = S.chats[pid] || []).push({ tx: v, t: Date.now() }); store.set('chats', S.chats); chat(pid); $('cmsg').focus();
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.rx,[data-react]')) document.querySelectorAll('.rx').forEach((x) => x.remove());
+    const t = e.target.closest('[data-do],[data-menu],[data-why],[data-limit],[data-block],[data-report],[data-rstep],[data-rsend],[data-copy],[data-react],[data-rpick],[data-vf],[data-hw],[data-ftag],[data-ctab],[data-caud],[data-creply],[data-chall],[data-cwshow],[data-theme-set],[data-unmute],[data-unblock],[data-mute],[data-csort],[data-pay],[data-del]');
+    if (!t) return;
+    e.preventDefault();
+    const d = t.dataset;
+    if (d.do === 'publish') publish();
+    else if (d.do === 'newposts') { S.released = true; home(); window.scrollTo(0, 0); }
+    else if (d.do === 'undo') { const u = UNDO; UNDO = null; $('toast').classList.remove('on'); if (u) u(); }
+    else if (d.menu) menuSheet(d.menu);
+    else if (d.rstep) reportSheet(d.rstep, 2, d.r);
+    else if (d.rsend) reportSheet(d.rsend, 3, d.r);
+    else if (d.why !== undefined && d.why) whySheet(d.why);
+    else if (d.limit) limitSheet(d.limit);
+    else if (d.mute) {
+      const pid = d.mute; S.muted[pid] = Date.now() + +d.ms; store.set('muted', S.muted); closeSheet(); removeCards((k) => k.startsWith(pid + '|'));
+      utoast(`${P[pid].name} מושתק/ת`, () => { delete S.muted[pid]; store.set('muted', S.muted); refresh(); });
+    }
+    else if (d.block) {
+      const pid = d.block;
+      if (!t.closest('.sheet') || !t.dataset.sure) return openSheet(`<button class="x" data-act="close">×</button><h2>לחסום את <bdi>${esc(P[pid].name)}</bdi>?</h2>
+        <p>חסימה מנתקת בשני הכיוונים, בכל מקום: לא תראו זה את זה — לא פרסומים, לא תגובות, לא הודעות ולא אזכורים.</p><p class="s">אפשר לבטל בכל רגע ב«פרטיות ובטיחות».</p>
+        <div style="display:flex;gap:8px"><button class="btn" style="background:#d92d20" data-block="${pid}" data-sure="1">חסימה</button><button class="btn ghost" data-act="close">ביטול</button></div>`);
+      S.blocked.add(pid); store.set('blocked', [...S.blocked]); closeSheet(); removeCards((k) => k.startsWith(pid + '|'));
+      utoast(`${P[pid].name} חסום/ה`, () => { S.blocked.delete(pid); store.set('blocked', [...S.blocked]); refresh(); });
+    }
+    else if (d.unmute) { delete S.muted[d.unmute]; store.set('muted', S.muted); refresh(); }
+    else if (d.unblock) { S.blocked.delete(d.unblock); store.set('blocked', [...S.blocked]); refresh(); }
+    else if (d.report) reportSheet(d.report);
+    else if (d.copy) { navigator.clipboard?.writeText(d.copy); closeSheet(); toast('הקישור הועתק'); }
+    else if (d.del) {
+      const key = d.del, x = KEY[key];
+      S.mine = S.mine.filter((m) => 'me|' + m.id !== key); store.set('mine', S.mine); S.hidden.add(key); closeSheet(); removeCards((k) => k === key);
+      utoast('הפוסט נמחק', () => { S.hidden.delete(key); S.mine.unshift({ ...x, key: undefined, ms: undefined, tags: undefined }); store.set('mine', S.mine); refresh(); });
+    }
+    else if (d.react) reactPicker(t);
+    else if (d.rpick) { setReact(rxKey, d.rpick); document.querySelectorAll('.rx').forEach((x) => x.remove()); }
+    else if (d.vf) vfSheet(d.vf);
+    else if (d.hw) { S.weights[d.hw] = +d.v; store.set('weights', S.weights); t.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === t)); toast(`משקל «${HALLS[d.hw].name}» בפיד: ${t.textContent}`); }
+    else if (d.ftag) { const g = d.ftag; S.tags.has(g) ? S.tags.delete(g) : S.tags.add(g); store.set('tags', [...S.tags]); t.classList.toggle('ghost', S.tags.has(g)); t.textContent = S.tags.has(g) ? 'במעקב' : 'מעקב אחרי התגית'; }
+    else if (d.ctab) { S.ctab = d.ctab; chat(location.hash.split('/')[2]); }
+    else if (d.caud) { C.aud = d.caud; t.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === t)); $('caudtx').textContent = AUD[C.aud][1]; }
+    else if (d.creply) { C.reply = d.creply; t.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === t)); }
+    else if (d.chall) { C.hall = d.chall; C.set = true; t.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === t)); }
+    else if (d.cwshow !== undefined) { const w = t.closest('.cw'); w.nextElementSibling.hidden = false; w.remove(); }
+    else if (d.themeSet) { S.theme = d.themeSet; store.set('theme', S.theme); applyTheme(); t.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === t)); }
+    else if (d.pay !== undefined) t.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === t));
+  });
+
+  // ══ KNST-14: an account is its owner's to claim — «זה אתה? קח בעלות על החשבון» ══
+  function claimSheet(pid) {
+    const p = P[pid];
+    openSheet(`<button class="x" data-act="close">×</button><h2>זה אתה? קח בעלות על <bdi>${esc(p.name)}</bdi></h2>
+      <p class="s">החשבון נבנה מהפרסומים הציבוריים של <bdi>${esc(p.name)}</bdi>, וכל פרסום בו מקושר למקורו. מי שתובע/ת אותו מקבל/ת ✓ אחרי אימות זהות, שליטה מלאה במה שמוצג, והסרה של כל פרסום בלחיצה.</p>
+      <p class="s">התביעה נפתחת בקרוב. השאירו פרטים ונחזור אליכם:</p>
+      <input class="field" id="clname" placeholder="שם מלא" dir="auto" style="margin-bottom:8px">
+      <input class="field" id="clcontact" placeholder="טלפון או אימייל" dir="auto" style="margin-bottom:8px">
+      <input class="field" id="clproof" placeholder="קישור שמראה שזה החשבון שלך (למשל פוסט בערוץ)" dir="auto" style="margin-bottom:8px">
+      <textarea class="field" id="clnote" rows="2" placeholder="משהו שחשוב שנדע (לא חובה)" dir="auto"></textarea>
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" data-do="claimsend" data-pid="${pid}">שליחה</button><button class="btn ghost" data-act="close">ביטול</button></div>`);
+  }
+  // ══ KNST-15: «זה אני — הסר את הפרופיל» — hidden now, on the asker's word: no proof is asked to take a profile down ══
+  function removeSheet(pid) {
+    const p = P[pid];
+    openSheet(`<button class="x" data-act="close">×</button><h2>זה אני — הסר את הפרופיל</h2>
+      <p class="s">הפרופיל של <bdi>${esc(p.name)}</bdi> נבנה מהפרסומים הציבוריים שלך, בלי שביקשת. אם זה את/ה, נסתיר אותו עכשיו, בלי הוכחות, ולא נאסוף ממנו עוד. הוא יורד מענן הכנסת אצל כולם תוך שעה.</p>
+      <input class="field" id="rmname" placeholder="שם" dir="auto" style="margin-bottom:8px">
+      <input class="field" id="rmcontact" placeholder="טלפון או אימייל, כדי שנאשר לך שהוסר (לא חובה)" dir="auto" style="margin-bottom:8px">
+      <textarea class="field" id="rmnote" rows="2" placeholder="משהו שחשוב שנדע (לא חובה)" dir="auto"></textarea>
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" data-do="rmsend" data-pid="${pid}">הסתירו עכשיו</button><button class="btn ghost" data-act="close">ביטול</button></div>`);
+  }
+  document.addEventListener('click', async (e) => {
+    const t = e.target.closest('[data-remove],[data-do="rmsend"]'); if (!t) return;
+    e.preventDefault();
+    if (t.dataset.remove) return removeSheet(t.dataset.remove);
+    const pid = t.dataset.pid, body = { account: pid, name: $('rmname').value.trim(), contact: $('rmcontact').value.trim(), note: $('rmnote').value.trim() };
+    if (!body.name) return toast('שם, ונסתיר אותו עכשיו');
+    t.disabled = true;
+    try {
+      const r = await fetch('api/removals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(String(r.status));
+      GONE.add(pid);                                      // gone from this screen at once; from everyone's within the hour
+      closeSheet(); toast('הפרופיל הוסתר · יורד אצל כולם תוך שעה'); location.hash = '#/';
+    } catch (err) { t.disabled = false; toast('ההסרה לא נשלחה, נסו שוב'); }
+  });
+  document.addEventListener('click', async (e) => {
+    const t = e.target.closest('[data-claim],[data-do="claimsend"]'); if (!t) return;
+    e.preventDefault();
+    if (t.dataset.claim) return claimSheet(t.dataset.claim);
+    const body = { account: t.dataset.pid, name: $('clname').value.trim(), contact: $('clcontact').value.trim(), proof: $('clproof').value.trim(), note: $('clnote').value.trim() };
+    if (!body.name || !body.contact) return toast('שם ודרך ליצור קשר, ונחזור אליך');
+    try {
+      const r = await fetch('api/claims', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(String(r.status));
+      closeSheet(); toast('תודה — נחזור אליך');
+    } catch (err) { toast('השליחה לא הצליחה, נסו שוב'); }
+  });
+  window.addEventListener('hashchange', route);
+  rail(); route();
+})();
+</script>
+</body>
+</html>

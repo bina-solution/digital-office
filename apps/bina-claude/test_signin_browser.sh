@@ -33,14 +33,26 @@ sleep "${FAKE_STAY:-0}"
 SH
 chmod 755 "${W}/browser"
 export BINA_CLAUDE_BROWSER_BIN="${W}/browser"
-# The fake app: records its arguments (the second instance that passes a link on) and exits FAKE_APP_RC.
+# The fake app: records its arguments (the second instance that passes a link on) and its environment, and exits
+# FAKE_APP_RC.
 cat > "${W}/app" <<'SH'
 #!/bin/sh
 printf '%s\n' "$@" > "${FAKE_APP_ARGS:-/dev/null}"
+env > "${FAKE_APP_ENV:-/dev/null}"
 exit "${FAKE_APP_RC:-0}"
 SH
 chmod 755 "${W}/app"
 export BINA_CLAUDE_APP_BIN="${W}/app"
+# The fake session bus (DGO-3300): records what it was asked, answers after FAKE_BUS_STAY s and exits FAKE_BUS_RC; first
+# on PATH only where a check puts it there, so no run of this test asks the real session bus of whoever runs it.
+mkdir -p "${W}/bin"
+cat > "${W}/bin/dbus-send" <<'SH'
+#!/bin/sh
+printf '%s\n' "$@" > "${FAKE_BUS_ARGS:-/dev/null}"
+/bin/sleep "${FAKE_BUS_STAY:-0}"
+exit "${FAKE_BUS_RC:-0}"
+SH
+chmod 755 "${W}/bin/dbus-send"
 
 NONCE="n0nce-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 SIGNIN="https://claude.com/cai/login/app-google-auth?open_in_browser=1&hop_nonce=${NONCE}"
@@ -98,9 +110,30 @@ check "one sign-in window is left open" "[ \"\$(windows)\" = 1 ]"
 check "the log reads as the second window still open" "[ \"\$(awk -f '${AWK_PROG}' '${LOG}' | cut -d' ' -f2)\" = opened ]" "$(cat "${LOG}")"
 
 echo "claude-desktop"
-FAKE_APP_ARGS="${W}/app1" sh "${APPCMD}" --no-sandbox --disable-gpu --password-store=gnome-libsecret; rc=$?
+FAKE_APP_ARGS="${W}/app1" FAKE_APP_ENV="${W}/env1" FAKE_BUS_ARGS="${W}/bus1" PATH="${W}/bin:${PATH}" \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=${W}/no-bus" NO_AT_BRIDGE=1 \
+  sh "${APPCMD}" --no-sandbox --disable-gpu --password-store=gnome-libsecret; rc=$?
 check "with no link it is the app with this container's flags" \
   "[ $rc = 0 ] && [ \"\$(head -n 3 '${W}/app1' | tr '\n' ' ')\" = '--no-sandbox --disable-gpu --password-store=gnome-libsecret ' ]" "$(cat "${W}/app1")"
+check "…with its accessibility tree open from the start: the flag, ACCESSIBILITY_ENABLED=1, NO_AT_BRIDGE gone" \
+  "grep -qx -- '--force-renderer-accessibility' '${W}/app1' && grep -qx 'ACCESSIBILITY_ENABLED=1' '${W}/env1' && ! grep -q '^NO_AT_BRIDGE=' '${W}/env1'" \
+  "$(cat "${W}/app1"; grep -e ACCESSIB -e NO_AT "${W}/env1")"
+check "…after asking the session bus for the accessibility bus" \
+  "grep -qx -- '--dest=org.a11y.Bus' '${W}/bus1' && grep -qx 'org.a11y.Bus.GetAddress' '${W}/bus1'" "$(cat "${W}/bus1" 2>/dev/null)"
+check "…the call with dbus-send's own reply bound (inside the app's AppArmor stack \`timeout\` cannot signal it)" \
+  "grep -qx -- '--reply-timeout=5000' '${W}/bus1'" "$(cat "${W}/bus1" 2>/dev/null)"
+FAKE_APP_ARGS="${W}/app1b" FAKE_BUS_RC=1 PATH="${W}/bin:${PATH}" DBUS_SESSION_BUS_ADDRESS="unix:path=${W}/no-bus" \
+  sh "${APPCMD}" 2>"${W}/err1b"; rc=$?
+check "a bus that does not answer is said, and the app starts all the same" \
+  "[ $rc = 0 ] && [ -e '${W}/app1b' ] && grep -q 'the accessibility bus did not answer' '${W}/err1b'" "$(cat "${W}/err1b")"
+t0=$(date +%s)
+FAKE_APP_ARGS="${W}/app1d" FAKE_BUS_STAY=9 PATH="${W}/bin:${PATH}" DBUS_SESSION_BUS_ADDRESS="unix:path=${W}/no-bus" \
+  sh "${APPCMD}" 2>"${W}/err1d"; rc=$?; took=$(( $(date +%s) - t0 ))
+check "a bus that never answers holds the app's start ~5 s, not until it answers, with no signal sent (${took} s)" \
+  "[ $rc = 0 ] && [ -e '${W}/app1d' ] && [ ${took} -le 7 ] && grep -q 'the accessibility bus did not answer' '${W}/err1d'" "$(cat "${W}/err1d")"
+FAKE_APP_ARGS="${W}/app1c" FAKE_BUS_ARGS="${W}/bus1c" PATH="${W}/bin:${PATH}" DBUS_SESSION_BUS_ADDRESS= sh "${APPCMD}"; rc=$?
+check "with no session bus named, no bus is asked (dbus-send would start one of its own)" \
+  "[ $rc = 0 ] && [ -e '${W}/app1c' ] && [ ! -e '${W}/bus1c' ]"
 
 : > "${LOG}"; rm -f "${W}/app2"
 FAKE_APP_ARGS="${W}/app2" sh "${APPCMD}" "${ANSWER}"; rc=$?

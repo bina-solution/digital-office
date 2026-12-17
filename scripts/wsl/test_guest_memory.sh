@@ -16,7 +16,7 @@ world() {
     printf 'Node 0, zone    DMA32 %s\n' "${2:-0 0 0 0 0 0 0 0 0 0 0}"
     printf 'Node 0, zone   Normal %s\n' "$1"; } > "${T}/w/proc/buddyinfo"
   : > "${T}/w/proc/sys/vm/compact_memory"; : > "${T}/w/proc/sys/vm/drop_caches"
-  echo '5.15.146.1-microsoft-standard-WSL2' > "${T}/w/proc/sys/kernel/osrelease"
+  echo '93.184.216.60-microsoft-standard-WSL2' > "${T}/w/proc/sys/kernel/osrelease"
   echo 'always [madvise] never' > "${T}/w/sys/kernel/mm/transparent_hugepage/enabled"
   printf 'MemTotal:       %s kB\nMemFree:          437000 kB\n' "${MEMTOTAL_KB:-10188800}" > "${T}/w/proc/meminfo"
 }
@@ -159,6 +159,32 @@ run; ok "guest-memory.env is read: LOW 200 (so 100 blocks compact), huge pages k
 
 # 9. the state is one JSON object a strict reader takes
 ok "the state parses as JSON" 'python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert set(d)>={\"at\",\"ok\",\"bad_passes\",\"blocks\",\"blocks_before\",\"low\",\"min\",\"fails_2m\",\"thp\",\"acted\",\"why\"}" "${T}/w/run/guest-memory.json"'
+
+# 9b. WINDOWS SHORT (DGO-2623; the floor raised to 1.5 GB and the wait to 5 minutes, DGO-3095): by the keepalive's facts
+#     beside the mirror, Windows under the floor while this guest holds page cache → the CLEAN cache is dropped (echo 1),
+#     at most once in WIN_DROP_S — and never on facts too old, nor when there is no cache to give back
+winworld() {   # winworld WINDOWS_FREE_MB FACTS_AGE_S GUEST_CACHED_MB
+  world '9 9 9 9 9 9 9 100 0 0 0'
+  mkdir -p "${T}/w/win"
+  printf 'Cached:         %s kB\n' "$(( $3 * 1024 ))" >> "${T}/w/proc/meminfo"
+  printf '{"mem_free":%s,"updated_at":%s}\n' "$(( $1 * 1048576 ))" "$(( $(date +%s) - $2 ))" > "${T}/w/win/host.json"
+}
+winrun() { run env GM_MIRROR="${T}/w/win/guest-memory.json" "$@"; }
+winworld 1200 60 3000; winrun
+ok "Windows 1.2 GB free (under the 1.5 GB floor), 3 GB of cache here: the clean cache is dropped (1)" \
+  '[ "$(cat "${T}/w/proc/sys/vm/drop_caches")" = 1 ] && grep -q "Windows had 1200 MB free" "${T}/w/run/guest-memory.json"'
+: > "${T}/w/proc/sys/vm/drop_caches"; winrun
+ok "…a minute later: not again" '! wrote drop_caches'
+printf '%s\n' "$(( $(date +%s) - 301 ))" > "${T}/w/run/guest-memory.windrop"; winrun
+ok "…five minutes later: again (the keepalive's facts change every five)" 'wrote drop_caches'
+winworld 1600 60 3000; winrun
+ok "Windows 1.6 GB free: nothing dropped" '! wrote drop_caches'
+winworld 500 1000 3000; winrun
+ok "facts older than 15 minutes: nothing dropped on them" '! wrote drop_caches'
+winworld 500 60 900; winrun
+ok "under 1 GB of cache here: nothing to give back" '! wrote drop_caches'
+winworld 1200 60 3000; winrun env DGO_GUEST_WIN_LOW_MB=800
+ok "an office's own floor (800) still decides: 1.2 GB free is above it" '! wrote drop_caches'
 
 # 10. install, as root would run it (id, systemctl and sysctl stood in for; every path made up): the guard on the
 #     distro's own disk, the office's copy named, the sysctl file, the unit and its timer — and the timer started.

@@ -73,7 +73,7 @@ They write straight into this directory. Progress is committed and pushed to `dg
 The prompt for the cloud session:
 
 ```text
-Continue the DGO SEO content library (Plane DGO-659 / DGO-819). Read CLAUDE.md, then
+Continue the DGO SEO content library (Plane DGO-659 / DGO-819). Read AGENTS.md, then
 apps/digital-assets/content/PROGRESS.md, README.md, BRIEF.md and FACTS.md.
 Run: python3 apps/digital-assets/content/status.py --jobs --repo "$PWD" --no-import > /tmp/content-jobs.json
 Then run the workflow apps/digital-assets/content/workflow.js with the JSON in /tmp/content-jobs.json as

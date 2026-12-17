@@ -129,10 +129,10 @@ echo "same=$(ask up -d --build)"
 c "$B";  echo "back_up=$(ask up -d)"; echo "back_build=$(ask build bina-ds)"
 grep -q "feature C" "$T/err" && echo "named=1" || echo "named=0"
 echo "back_ps=$(ask ps)"; echo "back_dry=$(ask up -d --dry-run)"; echo "back_config=$(ask config)"
-echo "back_allowed=$(BBOX_ALLOW_ROLLBACK=1 ask up -d)"
+echo "back_allowed=$(DGO_ALLOW_ROLLBACK=1 ask up -d)"
 c "$S";  echo "sideways=$(ask up -d)"
 c "$B";  deploy_ledger_record exec web sh -c up;  echo "exec_kept=$(cut -d' ' -f1 "$DEPLOY_LEDGER")"
-BBOX_ALLOW_ROLLBACK=1 deploy_ledger_record up -d;  echo "rolled=$(cut -d' ' -f1 "$DEPLOY_LEDGER")"
+DGO_ALLOW_ROLLBACK=1 deploy_ledger_record up -d;  echo "rolled=$(cut -d' ' -f1 "$DEPLOY_LEDGER")"
 c "$C";  echo "forward=$(ask up -d)"
 printf '%s x\n' 0123456789abcdef0123456789abcdef01234567 > "$DEPLOY_LEDGER"
 c "$B";  echo "unknown=$(ask up -d)"
@@ -166,7 +166,7 @@ def ledger_behaviour(lib_path: Path) -> list[str]:
         _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "feature S")
         ids["S"] = _git(repo, "rev-parse", "HEAD")
         env = dict(os.environ, REPO_ROOT=str(repo), LIB=str(lib_path), T=str(t),
-                   B=ids["B"], C=ids["C"], S=ids["S"], BBOX_ALLOW_ROLLBACK="0")
+                   B=ids["B"], C=ids["C"], S=ids["S"], DGO_ALLOW_ROLLBACK="0")
         r = subprocess.run(["bash", "-c", LEDGER_PROBE], capture_output=True, text=True, env=env)
         got = dict(ln.split("=", 1) for ln in r.stdout.splitlines() if "=" in ln)
         bad = []

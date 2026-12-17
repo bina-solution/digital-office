@@ -200,4 +200,4 @@ Chromium אחד עם **נהג אחד בכל רגע** — לפני שפותחים
 | groups, session slug, reaper/gc | `context/private/docs/browser42-groups.md` |
 | פייסבוק — פרופיל, פרסום, DM, מודאלי E2EE | `context/private/docs/setup-facebook-login.md` |
 | **הדפדפן השימושי ב-HP, החיבור לשירותים והמילוט לאדם** | `context/private/docs/office-browser-in-hp-and-the-human-handoff.md` |
-| כיבוי אפליקציות לא-קריטיות תחת לחץ זיכרון | `scripts/ops/quiet-mode.sh` |
+| כיבוי יישומים לא-קריטיים תחת לחץ זיכרון | `scripts/ops/quiet-mode.sh` |

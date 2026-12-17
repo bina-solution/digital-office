@@ -128,7 +128,7 @@
     const folder = it.kind === "folder";
     const meta = folder ? (it.count ? F.count(it.count, ["קובץ אחד", "1 file"], ["קבצים", "files"]) : "") : [sizeOf(it), fmtWhen(it.created)].filter(Boolean).join(" · ");
     return html`<div class=${"lr" + (sel ? " sel" : "") + (ctx ? " ctx" : "") + (playing ? " playing" : "")} role="row" aria-selected=${sel} ...${h}>
-      <div class=${"th" + (folder ? " folder" : "")} title=${it.system ? L("האפליקציה «" + it.system + "» שומרת לכאן", "The «" + it.system + "» app saves here") : null}><${U.Thumb} it=${it} size=${96} />
+      <div class=${"th" + (folder ? " folder" : "")} title=${it.system ? L("היישום «" + it.system + "» שומר לכאן", "The «" + it.system + "» app saves here") : null}><${U.Thumb} it=${it} size=${96} />
         ${T.isMedia(it) === "audio" && html`<span class="play">${ic(playing ? "pause" : "play", "sm")}</span>`}
         <${Check} it=${it} on=${sel} /></div>
       <div class="name">

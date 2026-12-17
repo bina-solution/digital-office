@@ -13,8 +13,21 @@ case "${1:-}" in
   -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;;
   "") set -- list ;;
 esac
+# Shabbat (context/private/docs/shabbat-protocol.md): nothing reaches the owner's phone, and a mark is a reaction on his
+# message — Telegram tells him of it. On 2026-12-04/05 three requests were marked 👌 inside Shabbat (1842, 3192, 3085):
+# `say` knew the clock, this path did not. The record still moves; only its mark waits (desk.py DESK_MARK_HELD), set
+# by the request's next move after Shabbat. DGO_SHABBAT_SAY=1 marks anyway, as it posts anyway in `say`.
+HELD=""
+if [ "${DGO_SHABBAT_SAY:-}" != "1" ]; then
+  SHABBAT="$(python3 "$(npath "${REPO_ROOT}/scripts/shabbat.py")" --now 2>/dev/null </dev/null)"
+  # `quiet`, not `in_shabbat`: a declared (daily) run is a work clock, and on it his marks go as on any day
+  case "${SHABBAT}" in *'"quiet": true'*)
+    END="$(printf '%s' "${SHABBAT}" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("shabbat_end", ""))' 2>/dev/null)"
+    HELD="Shabbat until ${END}: nothing reaches his phone, a reaction neither" ;;
+  esac
+fi
 if getent hosts redis >/dev/null 2>&1; then
-  REDIS_PASSWORD="${REDIS_PASSWORD:-$(read_env_value REDIS_PASSWORD)}" \
+  REDIS_PASSWORD="${REDIS_PASSWORD:-$(read_env_value REDIS_PASSWORD)}" DESK_MARK_HELD="${HELD}" \
     exec python3 "$(npath "${SCRIPT_DIR}/../relay/desk.py")" "$@"
 fi
-dcx exec -T azaria-group python /app/relay/desk.py "$@"
+dcx exec -T -e DESK_MARK_HELD="${HELD}" azaria-group python /app/relay/desk.py "$@"

@@ -22,7 +22,7 @@
 > published drafts with the fix command; its blueprint count now uses enabled apps only
 > (92==92 proven). Proofs: single-wf pull ~6s; positional push ok; status full+brief green.
 
-**Owner mandate (2026-08-16):** bbox is THE development interface. `dgo n8n push` bare is
+**Owner mandate (2026-08-16):** dgo is THE development interface. `dgo n8n push` bare is
 forbidden — `dgo n8n push all` for the estate, `dgo n8n push <app>` (e.g. `indox`) is the
 normal verb. `pull` renders live → local **code files**; `push` compiles code files → n8n.
 Locally we work ONLY with code files. This document is the complete plan to get there from
@@ -30,13 +30,13 @@ today's JSON blueprints and the un-unified CLI landscape (dgo hooks + `scripts/o
 deploy-workflow.sh` + legacy `scripts/n8n-pull|push`).
 
 Engine: [n8n-as-code](https://github.com/EtienneLescot/n8n-as-code) — `n8nac` CLI +
-`@n8n-as-code/transformer`, both MIT, both on npm. We WRAP it inside bbox; we do not rebuild
+`@n8n-as-code/transformer`, both MIT, both on npm. We WRAP it inside dgo; we do not rebuild
 it. Evaluation evidence: `apps/indox/blueprint_as_code/README.md` (64/64 convert, generated
 routing maps, code as template literals; round-trip loss measured at exactly three field
 classes: `nodes[*].notes`, id'd `tags`, `versionMetadata`).
 
 > **WAVE 4 (same day): the rest of the toolkit, surveyed and selectively adopted.** Every
-> n8nac subcommand was help-surveyed + the winners proven live through bbox: `test`/`test-plan`
+> n8nac subcommand was help-surveyed + the winners proven live through dgo: `test`/`test-plan`
 > (agent exit semantics: config gap→0 inform, runtime state→0 don't edit blindly, wiring→1
 > iterate), `execution list/get`, offline `skills` (validate accepts our grafted .ts —
 > verified; node-info/search/docs, 537 schemas) — wired as `dgo n8n test|plan|exec` +
@@ -140,8 +140,8 @@ graft to prove.
 **P1 — verb grammar (breaking, announced).**
 `dgo n8n push` bare → usage error naming enabled apps + `all`; `dgo n8n push all` = current
 full reconciler; `dgo n8n push <app>` = current scoped reconciler (still heavy — that changes
-in P2); old `dgo n8n <app> push` order kept as alias. Update every in-repo caller: `bbox
-onboarding` (bbox:434), `ensure_converged`, docs, CI. Acceptance: `grep -r "dgo n8n push"`
+in P2); old `dgo n8n <app> push` order kept as alias. Update every in-repo caller: `dgo
+onboarding` (dgo:434), `ensure_converged`, docs, CI. Acceptance: `grep -r "dgo n8n push"`
 shows zero bare invocations; onboarding + baseline green.
 
 **P2 — per-app push goes API-grade (the dev-loop win).**
@@ -159,7 +159,7 @@ seconds not minutes.
 are deleted in the same commit; `.generated/` gitignored; all consumers from the table above
 repointed. Lint gate: any `*.json` inside a `blueprints.n8n` dir fails CI. Update NEXT.md
 working rules ("repo is source of truth" now names the `.ts`), CLAUDE.md table, the three
-skills (n8n-as-code / bbox-n8n-push / indox-dev). Acceptance: **fresh-machine `dgo run` →
+skills (n8n-as-code / dgo-n8n-push / indox-dev). Acceptance: **fresh-machine `dgo run` →
 `dgo baseline` green from a ts-only repo**; `git ls-files 'apps/*/blueprint/n8n/*.json'`
 returns nothing; a full `push all` + `pull all` cycle is a no-op diff (determinism).
 

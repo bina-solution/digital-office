@@ -28,7 +28,7 @@ func handBackTree(t *testing.T) (repo, gen, outside string) {
 		must(os.WriteFile(filepath.Join(gen, f), []byte("x"), 0o644))
 	}
 	for _, f := range append(append([]string{}, handBackFiles...),
-		filepath.Join(authentikDir, "blueprints", "deployment-apps.yaml"),
+		filepath.Join("platform-base", "traefik", "config", "traefik-dynamic.yaml"),
 		filepath.Join("platform-base", "traefik", "config", "authentik-forwardauth.yaml")) {
 		must(os.MkdirAll(filepath.Dir(filepath.Join(repo, f)), 0o755))
 		must(os.WriteFile(filepath.Join(repo, f), []byte("x"), 0o644))
@@ -117,7 +117,7 @@ func TestHandBack(t *testing.T) {
 	}
 	sameSet(t, "root-owned entries", c, want)
 
-	committed := []string{filepath.Join(repo, authentikDir, "blueprints", "deployment-apps.yaml"),
+	committed := []string{filepath.Join(repo, "platform-base", "traefik", "config", "traefik-dynamic.yaml"),
 		filepath.Join(repo, "platform-base", "traefik", "config", "authentik-forwardauth.yaml")}
 	if n, c := runHandBack(t, repo, 0, 1000, committed, nil); n != 0 || len(c) != 0 {
 		t.Errorf("committed files were handed back: %d %v", n, c)

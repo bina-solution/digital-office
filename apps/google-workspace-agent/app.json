@@ -8,7 +8,7 @@
   "kind": "blueprint",
   "compose": null,
   "summary": {
-    "he": "שרתי MCP שחושפים את Google Drive, Sheets ו-Gmail לסוכני AI ב-n8n, יחד עם בדיקת תקינות אינטגרציה. אוטומציה בלבד — האפליקציה לא מריצה קונטיינר.",
+    "he": "שרתי MCP שחושפים את Google Drive, Sheets ו-Gmail לסוכני AI ב-n8n, יחד עם בדיקת תקינות אינטגרציה. אוטומציה בלבד — היישום לא מריץ קונטיינר.",
     "en": "MCP servers exposing Google Drive, Sheets and Gmail to n8n AI agents, plus an integration health probe. Automation only — this app owns no container."
   },
   "capabilities": [],

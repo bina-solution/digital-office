@@ -1,0 +1,83 @@
+{
+  "id": "cameras",
+  "title": {
+    "he": "מצלמות",
+    "en": "Cameras"
+  },
+  "layer": 3,
+  "kind": "service",
+  "page": "services",
+  "version": "0.1.0",
+  "summary": {
+    "he": "המצלמה של הלשכה — Canon EOS 77D דרך CCAPI: תצוגה חיה, צילום, חשיפה, וכל תמונה נשמרת ב«קבצים»",
+    "en": "The office's camera — a Canon EOS 77D over CCAPI: live view, shutter, exposure, every picture filed in «קבצים»"
+  },
+  "capabilities": [],
+  "use": [
+    {
+      "capability": "drive",
+      "strength": "wants",
+      "after": true
+    }
+  ],
+  "connections": [],
+  "compose": "docker-compose.yml",
+  "agent": {
+    "context": "AGENT.md",
+    "order": 41
+  },
+  "routing": [
+    {
+      "host": "cameras",
+      "port": 8996,
+      "auth": "sso",
+      "on_demand": {"idle": "2h"},
+      "module": {
+        "group": "עבודה וקבצים",
+        "icon": "camera",
+        "embed": true,
+        "alias": "cameras",
+        "id": "cameras",
+        "name": "מצלמות",
+        "desc": "תצוגה חיה, צילום והעלאה ל«קבצים» ממצלמת הלשכה — Canon EOS 77D",
+        "order": 10,
+        "service": "cameras",
+        "url_env": "CAMERAS_URL",
+        "url": "http://cameras:8996",
+        "passthrough": [
+          {
+            "path": "/",
+            "match": "prefix",
+            "transport": "http",
+            "strip_mount_prefix": true
+          }
+        ]
+      },
+      "sso": {
+        "slug": "cameras",
+        "display_name": "Cameras",
+        "default_host": "cameras.localhost",
+        "base_url_env": "CAMERAS_BASE_URL",
+        "local_twin": true
+      },
+      "external": true
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://cameras:8996/healthz",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "paths": ["data/cameras/state"],
+    "moved_from": {"data/cameras/state": "cameras_data"},
+    "on_uninstall": "keep"
+  },
+  "resources": {
+    "cpus": "0.1",
+    "memory": "96M"
+  }
+}

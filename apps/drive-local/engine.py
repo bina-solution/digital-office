@@ -34,13 +34,19 @@ import engine_rpc
 import media
 import media_jobs
 import profiles
+import viewer
 from engine_rpc import EngineError
-from local import (DFILE_COLS, LocalAdapter, _dfile, ensure_schema, public_stream, q)
+from local import (DFILE_COLS, LocalAdapter, _dfile, ensure_schema, public_file, public_meta, public_stream, q)
 import local as local_engine
 from opsupport import AdapterError
 from profiles import ProfileError
 
 local_engine.ON_DELETE.append(media_jobs.forget)
+
+# A share link whose bytes storage refused with a 5xx is asked once more after this long: storage's own database
+# timed out (544 KnexTimeoutError) on the owner's phone at 2026-12-10 09:51Z under the HP's memory pressure, and the
+# next request a minute later was served whole (msg 4033).
+STORAGE_RETRY_S = float(os.getenv("DRIVE_STORAGE_RETRY_S", "1.5"))
 
 _SENTRY_DSN = os.getenv("SENTRY_DSN")
 if _SENTRY_DSN:
@@ -486,16 +492,116 @@ def file_view(oid):
     """/file/d/<id>/view — the link written into documents and fetched by other services. A link written
     last year resolves to the same bytes whichever profile is bound today; never enumerating (the exact
     opaque id is the capability); a trashed file is not served; a user's file renders inline only when its
-    type cannot run anything; `?dl=1` downloads."""
+    type cannot run anything; `?dl=1` downloads.
+
+    The SAME link opened in a browser is the drive's viewer (viewer.py, DGO-2718): a PDF's pages or a picture,
+    drawn to the width of the screen, with its download button. `?page=<n>` is a PDF's page as a picture;
+    `?raw=1` is the bytes inline whoever asks."""
+    if request.args.get("page"):
+        f = public_file(oid)
+        n = request.args.get("page", type=int)
+        data = media_jobs.pdf_page({"id": oid, "name": f[0], "mime": f[1]}, n) if f and n else None
+        if not data:
+            return jsonify({"error": "אין עמוד כזה בקובץ"}), 404
+        return Response(data, headers={"Content-Type": "image/webp", "X-Content-Type-Options": "nosniff",
+                                       "Content-Security-Policy": media.CSP, "Cache-Control": "private, max-age=86400"})
+    if viewer.wants_page(request.headers.get("Accept"), request.args):
+        f = public_file(oid)
+        if not f:
+            return jsonify({"error": "הקובץ אינו קיים או שהועבר לאשפה"}), 404
+        kind = viewer.kind_of(f[0], f[1])
+        pages = media_jobs.pdf_pages({"id": oid, "name": f[0], "mime": f[1]}) if kind == "pdf" else None
+        if kind == "picture" or pages:
+            return Response(viewer.page(f[0], kind, pages), headers=viewer.headers())
+        # what the viewer does not draw (or a PDF it cannot open) is the bytes, as the browser always had them
     got = public_stream(oid, request.headers.get("Range"))
+    if got and got[0].status_code >= 500:
+        got[0].close()
+        time.sleep(STORAGE_RETRY_S)
+        got = public_stream(oid, request.headers.get("Range"))
     if not got:
         return jsonify({"error": "הקובץ אינו קיים או שהועבר לאשפה"}), 404
     rs, name, mime, md5 = got
     if rs.status_code >= 400 and rs.status_code != 416:
         rs.close()
-        return jsonify({"error": "הקובץ אינו זמין באחסון"}), 502 if rs.status_code >= 500 else 404
+        status = 502 if rs.status_code >= 500 else 404
+        if viewer.wants_page(request.headers.get("Accept"), request.args):
+            # a person who opened the link reads a page, never the service's JSON (msg 4033: raw ה… on his phone)
+            return Response(viewer.unavailable(), status=status, headers=viewer.headers())
+        return jsonify({"error": "הקובץ אינו זמין באחסון"}), status
     hdrs = media.serve_headers(name, mime, "attachment" if request.args.get("dl") else "inline", etag=md5)
+    hdrs["Vary"] = "Accept"
     for h in ("Content-Length", "Content-Range"):
         if rs.headers.get(h):
             hdrs[h] = rs.headers[h]
     return Response(rs.iter_content(65536), status=rs.status_code, headers=hdrs, direct_passthrough=True)
+
+
+#: The page a PERSON opens. Chrome on Android refuses a media document inside a frame (a video link
+#: dropped into the console's iframe shows a black player at 0:00 — measured on the owner's phone,
+#: 2026-12-07), and any link to a file is better read than downloaded. So the page is a page: one
+#: element around the bytes, no script, and the download beside it.
+_VIEWER = """<!doctype html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<style>
+:root{{color-scheme:light dark}}
+/* No colour of this page is the office's: it is drawn in the READER'S own system colours (CSS system colours follow
+   the light/dark preference and the phone's theme), so the drive's viewer never carries a palette of its own (G82). */
+html,body{{margin:0;padding:0;background:Canvas;color:CanvasText;
+font:16px/1.4 -apple-system,"Segoe UI",Roboto,"Noto Sans Hebrew",sans-serif}}
+body{{display:flex;flex-direction:column;min-height:100vh}}
+header{{display:flex;gap:.75rem;align-items:center;padding:.55rem .9rem;
+border-bottom:1px solid ButtonBorder;font-size:.9rem}}
+header .name{{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+header .size{{opacity:.6;font-variant-numeric:tabular-nums}}
+header a{{color:LinkText;text-decoration:none;white-space:nowrap}}
+main{{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden}}
+video{{max-width:100%;max-height:calc(100vh - 3rem);display:block}}
+img{{max-width:100%;max-height:calc(100vh - 3rem);display:block;object-fit:contain}}
+audio{{width:min(680px,92vw)}}
+iframe{{border:0;width:100%;height:calc(100vh - 3rem);background:Canvas}}
+.card{{text-align:center;padding:2rem}}
+.card p{{margin:.5rem 0 1.25rem;opacity:.75}}
+.card a{{display:inline-block;padding:.6rem 1.1rem;border-radius:.6rem;background:ButtonFace;color:ButtonText;
+border:1px solid ButtonBorder;text-decoration:none}}
+</style></head>
+<body>
+<header><span class="name" title="{title}">{title}</span><span class="size">{size}</span>
+<a href="view?dl=1" download>הורדה</a></header>
+{body}
+</body></html>"""
+
+_VIEWER_BODY = {
+    "video": '<main><video controls playsinline preload="metadata" src="view"></video></main>',
+    "audio": '<main><audio controls preload="metadata" src="view"></audio></main>',
+    "image": '<main><img src="view" alt="{title}"></main>',
+    "pdf": '<main><iframe src="view" title="{title}"></iframe></main>',
+    "other": '<main><div class="card"><p>אין תצוגה מקדימה לסוג הקובץ הזה.</p>'
+             '<a href="view?dl=1" download>הורדה</a></div></main>',
+}
+
+#: The viewer page draws the file and links to it — it runs nothing, and frames only its own bytes.
+_PAGE_CSP = ("default-src 'none'; img-src 'self' data: blob:; media-src 'self' blob:; "
+             "frame-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
+
+
+@app.get("/file/d/<oid>/page")
+def file_page(oid):
+    """/file/d/<id>/page — the screen a link to a file opens: a player for a video, the picture for an
+    image, the PDF for a PDF, a card for the rest, with the download beside it. `/view` stays the BYTES
+    (documents and other services fetch them); this is what a person is given."""
+    from html import escape
+    meta = public_meta(oid)
+    if not meta:
+        return Response("<!doctype html><meta charset=utf-8><p dir=rtl>הקובץ אינו קיים או שהועבר לאשפה",
+                        status=404, content_type="text/html; charset=utf-8")
+    name, mime, size = meta
+    kind = media.viewer_kind(name, mime)
+    title = escape(name or "קובץ")
+    page = _VIEWER.format(title=title, size=escape(media.human_size(size)),
+                          body=_VIEWER_BODY[kind].format(title=title))
+    return Response(page, content_type="text/html; charset=utf-8",
+                    headers={"Content-Security-Policy": _PAGE_CSP,
+                             "Cache-Control": "private, max-age=0, must-revalidate"})

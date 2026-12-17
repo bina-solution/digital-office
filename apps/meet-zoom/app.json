@@ -9,6 +9,17 @@
   "kind": "service",
   "page": "services",
   "version": "0.1.0",
+  "wraps": {
+    "signin": "none — the verbs read the account through a Server-to-Server OAuth key (the credential-plane row meet-zoom-s2s), not a person's sign-in; the client's own sign-in is done on its screen",
+    "client": "Zoom Workplace for Linux, Zoom's own .deb (cdn.zoom.us, pinned 7.2.5.6661 by its sha256 in Dockerfile.desktop), in meet-zoom-desktop",
+    "headless": "Zoom's REST API (api.zoom.us/v2, Server-to-Server OAuth), read by zoom.py",
+    "doors": {
+      "meetings": {"via": ["headless"], "why": "Zoom's REST API lists the recorded meetings (zoom.py)"},
+      "recordings": {"via": ["office"], "why": "the app's own ledger of the recordings it took (/v1/recordings); it does not call Zoom"},
+      "sync": {"via": ["headless"], "why": "one round of the poller: Zoom's REST API, then the office's own meetings (sync.py)"},
+      "status": {"via": ["office"], "why": "the app's own ledger: the last round's outcome and what waits (/v1/health); it does not call Zoom"}
+    }
+  },
   "summary": {
     "he": "ספק הפגישות Zoom — כל פגישת Zoom מוקלטת של החשבון נכנסת ל«פגישות» של הלשכה: ההקלטה, התמלול והמשימה, כמו כל פגישה אחרת",
     "en": "The Zoom meeting provider — every recorded Zoom meeting of the account enters the office's own meetings: the recording, the transcript and the work item, as any other meeting"
@@ -145,7 +156,7 @@
       {
         "id": "meet-zoom-s2s",
         "title": "Zoom Server-to-Server OAuth app — the office reads the account's cloud recordings with this",
-        "title_he": "אפליקציית Server-to-Server של Zoom — בזה הלשכה קוראת את ההקלטות שבענן של החשבון",
+        "title_he": "יישום Server-to-Server של Zoom — בזה הלשכה קוראת את ההקלטות שבענן של החשבון",
         "kind": "password",
         "env": "ZOOM_CLIENT_SECRET",
         "envs_extra": [

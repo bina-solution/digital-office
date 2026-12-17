@@ -20,9 +20,10 @@
  * same way `inject.sh` reads it: out of `/proc/self/mountinfo`, where docker bind-mounts it.
  *
  * WHAT IT DOES NOT DO. It never caches a value for longer than `cacheSeconds`, and it never serves a
- * stale value after a failed lease — a vault that cannot be reached makes the credential UNRESOLVED
- * (and the reason is logged), which is the safe direction: an app must not talk to a provider with a
- * key nobody can vouch for.
+ * value the vault REFUSED — a refusal drops it at once, and a vault that cannot be reached with nothing
+ * granted in the last `cacheSeconds` makes the credential UNRESOLVED (the reason is logged), which is the
+ * safe direction: an app must not talk to a provider with a key nobody can vouch for. A grant still inside
+ * its `cacheSeconds` serves out that life when a renewal gets no answer (DGO-2758: the loaded HP's broker).
  */
 
 import fs from 'node:fs'
@@ -127,7 +128,8 @@ export function secretFrom(env, ref) {
 
 /**
  * A lease answer, normalised.
- * @typedef {{ok: true, env: Record<string, string>} | {ok: false, reason: string}} Lease
+ * @typedef {{ok: true, env: Record<string, string>} | {ok: false, reason: string, passing?: boolean}} Lease — `passing`: the
+ *   vault did not answer (no answer in time, a 5xx), as opposed to refusing
  */
 
 /**
@@ -142,6 +144,12 @@ export function secretFrom(env, ref) {
  * A kept lease is renewed in the background at half its life, so a request never waits on the broker
  * while the vault answers: measured 2026-11-30 on the HP, one lease took 1.8–3.2 s, and with 30 s of
  * life every message after a quiet half-minute paid it before the model was asked.
+ *
+ * …but only a lease that was READ since it was granted. A renewal nobody reads is the office asking its
+ * vault at rest: three keys renewed every 150 s, read or not, were 72 of the HP's 84 vault reads an hour
+ * at rest (2026-12-17, stbl-306 wants ≤ 60 for the whole office, DGO-3549). An idle lease serves out its
+ * life; a read inside it renews it in the background again; a read after it asks, as the first one did
+ * (120–190 ms on the HP that night).
  */
 export class VaultSource {
   /**
@@ -166,6 +174,8 @@ export class VaultSource {
     this.renewals = new Map()
     /** @type {Map<string, number>} bumped by {@link forget}: an ask that began before it is not kept */
     this.generation = new Map()
+    /** @type {Set<string>} the connections read since their lease was granted — a renewal is for a lease in use */
+    this.readSince = new Set()
   }
 
   /**
@@ -201,9 +211,24 @@ export class VaultSource {
    * @returns {Promise<Lease>} the normalised answer.
    */
   async lease(connection) {
+    this.readSince.add(connection)
     const hit = this.cache.get(connection)
-    if (hit !== undefined && Date.now() - hit.at < this.ttlMs) return hit.lease
+    if (hit !== undefined && Date.now() - hit.at < this.ttlMs) {
+      // an idle lease let its renewal go: read again inside its life, it is renewed in the background now
+      if (!this.renewals.has(connection) && !this.inflight.has(connection)) void this.ask(connection)
+      return hit.lease
+    }
     return this.ask(connection)
+  }
+
+  /**
+   * A kept lease's renewal, at half its life: asked only when the lease was read since it was granted.
+   * @param {string} connection - the vault connection id.
+   */
+  renew(connection) {
+    this.renewals.delete(connection)
+    if (this.cache.has(connection) && !this.readSince.has(connection)) return
+    void this.ask(connection)
   }
 
   /**
@@ -227,12 +252,25 @@ export class VaultSource {
         const holds = lease.ok && Object.values(lease.env ?? {}).some((v) => typeof v === 'string' && v.length > 0 && !isPlaceholder(v))
         if (!holds) {
           if (lease.ok) this.log(`vault: ${connection} was granted with no value in it — not kept, the next request asks again`)
+          // A vault that did not ANSWER (no answer in time, a 5xx) while a granted lease still lives: that lease serves
+          // out its own life — never past cacheSeconds — and is asked for again within half a minute. Only a refusal (or
+          // an empty grant) drops it at once. On the loaded HP the broker answered after the 4 s timeout for minutes on
+          // end (2026-11-30 19:44Z), and each such renewal dropped a valid key under every request (DGO-2758).
+          const kept = this.cache.get(connection)
+          if (lease.passing && kept && Date.now() - kept.at < this.ttlMs) {
+            const renewal = setTimeout(() => { void this.ask(connection) },
+              Math.min(30_000, Math.max(1000, this.ttlMs - (Date.now() - kept.at))))
+            renewal.unref?.()
+            this.renewals.set(connection, renewal)
+            return kept.lease
+          }
           this.cache.delete(connection)
           return lease
         }
         this.cache.set(connection, { at: Date.now(), lease })
+        this.readSince.delete(connection)
         if (this.ttlMs > 0) {
-          const renewal = setTimeout(() => { void this.ask(connection) }, this.ttlMs / 2)
+          const renewal = setTimeout(() => { this.renew(connection) }, this.ttlMs / 2)
           renewal.unref?.()
           this.renewals.set(connection, renewal)
         }
@@ -278,7 +316,7 @@ export class VaultSource {
         error instanceof Error ? error.message : String(error)
       })`
       this.log(`vault: ${reason}`)
-      return { ok: false, reason }
+      return { ok: false, reason, passing: true }
     }
     let body
     try {
@@ -291,7 +329,7 @@ export class VaultSource {
         (body && (body.error || body.reason)) || 'no reason given'
       }`
       this.log(`vault: ${reason}`)
-      return { ok: false, reason }
+      return { ok: false, reason, passing: response.status >= 500 }
     }
     const refused = Array.isArray(body?.refused) ? body.refused : []
     if (refused.length > 0) {

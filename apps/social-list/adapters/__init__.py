@@ -43,7 +43,7 @@ def _api_class(pid: str):
 def adapter_for(platform: dict, kind: str, secret: dict, account: dict | None = None,
                 **kw) -> SocialAdapter:
     if not platform:
-        raise SocialError("הפרוטוקול של החשבון אינו מוכר לאפליקציה", status=400, kind="unknown")
+        raise SocialError("הפרוטוקול של החשבון אינו מוכר ליישום", status=400, kind="unknown")
     pid = platform.get("id") or ""
     if kind == "browser":
         from adapters.browser import BrowserAdapter

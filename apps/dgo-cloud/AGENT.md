@@ -53,7 +53,7 @@ Cardcom: `/api/cardcom/webhook`. Router: any path on `dgo-llm.<domain>` (or `/ll
   done`.
 - vps1 (.env): `DGOCLOUD_ADMINS`, `CARDCOM_TERMINAL`/`CARDCOM_API_NAME`(/`CARDCOM_API_PASSWORD`), `HOSTINGER_API_TOKEN`,
   `DGOCLOUD_OPS_KEY` (Bina's ops public key — on vps1, its root's `/root/.ssh/id_ed25519.pub`), `DGOCLOUD_SSH_FROM`
-  (Bina's addresses), `DGOCLOUD_ZONE_IP` (vps1's, 93.184.216.1), `DGOCLOUD_DNS_BIND=93.184.216.1` (the public address
+  (Bina's addresses), `DGOCLOUD_ZONE_IP` (vps1's, 93.184.216.2), `DGOCLOUD_DNS_BIND=93.184.216.2` (the public address
   itself, NOT 0.0.0.0: systemd-resolved holds 127.0.0.53:53 and 127.0.0.54:53 there, measured 2026-11-15) +
   `DGOCLOUD_DNS_HOST_PORT=53` (and, once vps1 applies the host baseline, `HOST_DOORS_UDP_EXTRA=53`,
   `HOST_DOORS_TCP_EXTRA=53`), the three provider keys, and Google's client with the redirect

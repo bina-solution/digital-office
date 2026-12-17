@@ -84,7 +84,7 @@ related: [ "dgo://tutorial/install-dgo-with-claude", "dgo://tutorial/dgo-on-a-sm
 
 השורה התחתונה: הפקודה האחת היא החלק הקל. מה שמפיל התקנות הוא שלושה פרטים. Docker 29 נכשל בשקט. ל-Ubuntu 26.04, ברירת המחדל של WSL ב-19.10.2026, אין חבילת Docker 28. וקובץ `.env` נוצר לבד רק ב-Mac. DGO חינמית ([AGPL v3](https://github.com/bina-solution/digital-office)), ובמאגר אין עדיין release או תגית, אז המדריך נכתב מול `main` ב-commit `7f2d9ce`.
 
-[[diagram: שלושה מסלולים לאותה פקודה: Mac (מכונת Lima), Windows (WSL עם Docker) ו-Linux (Docker ישירות) מובילים אל dgo run ואל הקונסול בדפדפן | alt: תרשים של שלושה מסלולי התקנה שמתכנסים ל-bbox run ולקונסול]]
+[[diagram: שלושה מסלולים לאותה פקודה: Mac (מכונת Lima), Windows (WSL עם Docker) ו-Linux (Docker ישירות) מובילים אל dgo run ואל הקונסול בדפדפן | alt: תרשים של שלושה מסלולי התקנה שמתכנסים ל-dgo run ולקונסול]]
 
 ## מה צריך לפני שמתחילים?
 
@@ -132,7 +132,7 @@ Mac דורש macOS 13 ומעלה, כי [Lima על Virtualization.framework](http
 2. **שכפול** לתיקייה תחת תיקיית הבית. [המנוע](https://github.com/bina-solution/digital-office/blob/main/packaging/macos/engine.sh) מצמיד את תיקיית הבית כולה, ולכן גם שם תיקייה בעברית או עם רווח לא מפריע.
 3. **הרצה:** `./dgo run`
 
-בהרצה הראשונה bbox מורידה את Lima, מקימה מכונת Ubuntu 24.04 עם Docker 28.5.2 תחת `~/.bbox/macos` ורק אז בונה את האימג׳ים. תראו `[dgo engine] creating the engine: Ubuntu 24.04 + Docker 28.5.2` עם גודל המכונה, שורה על Rosetta, ואחריה `no .env — generating a local one for the macOS engine`. הסוף: `[bbox] up. check health with: dgo status`.
+בהרצה הראשונה dgo מוריד את Lima, מקים מכונת Ubuntu 24.04 עם Docker 28.5.2 תחת `~/.bbox/macos` ורק אז בונה את האימג׳ים. תראו `[dgo engine] creating the engine: Ubuntu 24.04 + Docker 28.5.2` עם גודל המכונה, שורה על Rosetta, ואחריה `no .env — generating a local one for the macOS engine`. הסוף: `[dgo] up. check health with: dgo status`.
 
 [[screenshot: Terminal ב-Mac בהרצה הראשונה של ./dgo run, מהשורה creating the engine ועד up. check health | alt: טרמינל של Mac שמציג את הקמת המנוע והשורה האחרונה של dgo run]]
 
@@ -219,10 +219,10 @@ grep -E '^AUTHENTIK_BOOTSTRAP_(USER|PASSWORD)=' .env
 
 [[fact: first sign-in on a fresh install: whether the console asks for the authentik akadmin user and the AUTHENTIK_BOOTSTRAP_PASSWORD from .env, and what the screen shows after it]]
 
-[[screenshot: הקונסול «המרכז» בכניסה הראשונה, בעברית וב-RTL, עם חלון «ניהול אפליקציות» פתוח | alt: שולחן עבודה בעברית עם חלון ניהול אפליקציות פתוח]]
+[[screenshot: הקונסול «המרכז» בכניסה הראשונה, בעברית וב-RTL, עם חלון «ניהול יישומים» פתוח | alt: שולחן עבודה בעברית עם חלון ניהול יישומים פתוח]]
 
 :::dgo
-אחרי ההתקנה יש לכם לשכה אחת: קונסול בעברית מימין לשמאל שבו כל אפליקציה נפתחת בחלון משלה, כניסה אחת (authentik) לכולן, ומסך «ניהול אפליקציות» להתקנה, הפעלה והסרה. סיסמאות ומפתחות יושבים ב«חיבורים ומפתחות», גיבוי ושחזור מלאים ב«ניהול נתונים», ושירות שמדווח על עצמו כלא תקין מופעל מחדש לבד («ריפוי עצמי»). לשכה על מחשב נוסף מתחברת אל הראשונה, ואפליקציה שרצה באחת נפתחת כאריח בקונסול של האחרת; הגבול הכן הוא שלשכה על לפטופ לא זמינה כשהוא ישן. DGO חינמית ברישיון AGPL v3, ובינה סולושנס מפתחת אותה. כל מה שכתוב כאן פעיל היום.
+אחרי ההתקנה יש לכם לשכה אחת: קונסול בעברית מימין לשמאל שבו כל יישום נפתח בחלון משלו, כניסה אחת (authentik) לכולם, ומסך «ניהול יישומים» להתקנה, הפעלה והסרה. סיסמאות ומפתחות יושבים ב«חיבורים ומפתחות», גיבוי ושחזור מלאים ב«ניהול נתונים», ושירות שמדווח על עצמו כלא תקין מופעל מחדש לבד («ריפוי עצמי»). לשכה על מחשב נוסף מתחברת אל הראשונה, ויישום שרץ באחת נפתח כאריח בקונסול של האחרת; הגבול הכן הוא שלשכה על לפטופ לא זמינה כשהוא ישן. DGO חינמית ברישיון AGPL v3, ובינה סולושנס מפתחת אותה. כל מה שכתוב כאן פעיל היום.
 :::
 
 [[video: youtube | סרטון רשמי של Microsoft על התקנת WSL והפעלה ראשונה של הפצת Ubuntu, מערוץ מאומת של Microsoft | url: ]]
@@ -245,6 +245,6 @@ grep -E '^AUTHENTIK_BOOTSTRAP_(USER|PASSWORD)=' .env
 
 - **לעצור ולהמשיך:** `./dgo stop` מוריד את הקונטיינרים ושומר את הנתונים, ו-`./dgo run` מחזירה אותם. `./dgo reset` מוחקת את כל הנתונים ושואלת אישור. ב-Mac `./dgo engine stop` עוצרת גם את המכונה.
 - **לגבות:** גיבוי ושחזור מלאים נמצאים ב«ניהול נתונים».
-- **להוסיף אפליקציות:** [להתקין, להפעיל ולכבות אפליקציות](dgo://tutorial/installing-apps-in-dgo).
-- **לחבר לשכה שנייה:** [המשולש](dgo://article/the-triangle) מסביר איך אפליקציה מלשכה אחת נפתחת בקונסול של אחרת.
+- **להוסיף יישומים:** [להתקין, להפעיל ולכבות יישומים](dgo://tutorial/installing-apps-in-dgo).
+- **לחבר לשכה שנייה:** [המשולש](dgo://article/the-triangle) מסביר איך יישום מלשכה אחת נפתח בקונסול של אחרת.
 - **להבין את הרישיון:** [AGPL v3, GPL, MIT ו-fair-code](dgo://article/open-source-licenses).

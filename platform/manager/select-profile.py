@@ -11,7 +11,7 @@ cannot decide — callers must treat "no answer" as "use the floor profile", nev
 
 WHY THIS FILE EXISTS
 --------------------
-Selection used to live in `bbox:202` as:
+Selection used to live in `dgo:202` as:
 
     prof="prod"; [ $n -le 4 ] && prof="vps"; [ $n -le 2 ] && prof="ci-small"
 
@@ -31,7 +31,7 @@ WHY AN ENVELOPE RATHER THAN MORE BRANCHES
 Adding `[ $mem -lt X ] && prof=...` would reproduce the original defect in a new shape: sizing
 knowledge spread across a shell script that has to be edited every time a profile is added. Each
 profile instead declares the machine it needs (`requires: {cores, mem_gb}`) and this file picks the
-richest profile the machine satisfies. Adding a profile needs no change here and no change in bbox.
+richest profile the machine satisfies. Adding a profile needs no change here and no change in dgo.
 
 WHICH MEMORY
 ------------
@@ -55,7 +55,7 @@ FLOOR = "ci-small"
 def parse_profiles(path):
     """Minimal reader for the profile file's `requires:` and `host_mem:` lines.
 
-    Deliberately does NOT import PyYAML: this runs from `bbox` during bring-up, on machines where
+    Deliberately does NOT import PyYAML: this runs from `dgo` during bring-up, on machines where
     the venv may not exist yet, and a missing dependency here would fail profile selection at the
     worst possible moment. It reads only the two keys it needs.
 

@@ -41,7 +41,9 @@ SEEN_FILE="$STATE_DIR/seen-fingerprints.txt"
 mkdir -p "$STATE_DIR"
 touch "$SEEN_FILE"
 
-export DOCKER_HOST="${DOCKER_HOST:-unix:///run/bbox-docker.sock}"
+# the engine socket from lib.sh's one definition (scripts/engine-sock.sh, DGO-2484); said when it cannot be read
+_engine="$(bash "${SCRIPT_DIR}/../engine-sock.sh")" && export DOCKER_HOST="${DOCKER_HOST:-${_engine}}" \
+  || echo "error-pulse: the engine socket could not be read (scripts/engine-sock.sh) — DOCKER_HOST left as it was" >&2
 
 # ---- auto-detect container names (portable across owner-laptop / bina-deployment / vps) ----
 N8N_MAIN=$(docker ps --format '{{.Names}}' | grep -E '^n8n-[a-z0-9-]+$' | grep -v worker | grep -v runners | grep -v postgres | head -1)

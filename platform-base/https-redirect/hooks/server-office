@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: server-office — the port-80 redirect exists only when this app is in the compiled set of a server office
 # platform-base/https-redirect/hooks/server-office — the port-80 answer exists only when this app is in
 # the compiled set (reconcile.render_https_redirect: "redirect = server_office() and
 # 'https-redirect' in order"). Without it a server office installs with the HSTS middleware and NO

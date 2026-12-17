@@ -196,7 +196,7 @@ SELF_TEST = [
     ("a new reference from python", "scripts/selftest.py",
      '    src = REPO / "legacy/feature-validation/api/server.py"', True),
     ("a new reference from a workflow to the moved suites", ".github/workflows/selftest.yml",
-     '          "${BBOX_COMPOSE}" -f legacy/feature-validation/docker-compose.yml up -d', True),
+     '          "${DGO_COMPOSE}" -f legacy/feature-validation/docker-compose.yml up -d', True),
     ("a new reference from the sim build", "digital-office/sim/selftest.mjs",
      "  { id: 'feature-validation', html: 'legacy/feature-validation/api/dashboard.html' },", True),
     # This was the last DECLARED reference — a stickyNote naming where a predecessor workflow was

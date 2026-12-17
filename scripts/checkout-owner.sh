@@ -5,7 +5,7 @@
 #     scripts/checkout-owner.sh restore      (the git hooks, follow.sh) give the owner the paths on stdin, NUL-separated
 #
 # WHY. The checkout belongs to a user (the uid:gid of .git — 1000 on the HP), and the sessions that edit it run as that
-# user. Three writers run as root: bina-ds's `bbox` and git (no `user:`), the follow cycle (root by design) and the
+# user. Three writers run as root: bina-ds's `dgo` and git (no `user:`), the follow cycle (root by design) and the
 # bina-claude terminal. Every file git (re)created as root — a merge, a checkout, a commit — became root's, and blocked
 # the next session that had to write it: 1183 paths under .git/objects and ~1400 tracked sources on the HP, measured
 # 2026-11-03 (2572 of them from one day of merges). A one-off chown fixes a day; this fixes the writers.
@@ -54,6 +54,18 @@ case "${1:-}" in
     elif [ "${hp}" != "${want}" ]; then
       # said, never overridden: another hooks path (this checkout's, or a global one) keeps the branch rule off
       echo "[checkout-owner] core.hooksPath is ${hp}: the office's git hooks (${want}) are not wired here" >&2
+    fi
+    # The office's own branch is the default its tools read (DGO-2818). With no refs/remotes/origin/HEAD a tool takes
+    # origin/main: the Claude app's diff pane compared every session in the HP's office with main — N files, 2.4 s
+    # and 205 MB a diff, 3–4 diffs a minute — where the office's own work against origin/hp-dgo is 22 files (0.05 s,
+    # 11 MB). Only the branch the office declares (DGO_BRANCH), once origin holds it: a remote-tracking ref, never a
+    # branch (the office's reference-transaction hook leaves those alone).
+    . "$(dirname "${BASH_SOURCE[0]}")/git-hooks/_office_branch.sh"
+    branch="$(ob_env_branch "$(dirname "${GITDIR}")")"
+    if [ -n "${branch}" ] && git -C "${TOP}" rev-parse -q --verify "refs/remotes/origin/${branch}^{commit}" >/dev/null \
+       && [ "$(git -C "${TOP}" symbolic-ref -q refs/remotes/origin/HEAD)" != "refs/remotes/origin/${branch}" ]; then
+      git -C "${TOP}" symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/${branch}" \
+        && echo "[checkout-owner] origin/HEAD is origin/${branch}: the office's branch is its tools' default" >&2
     fi
     [ -n "${OWNER}" ] && [ "${OUID}" != 0 ] || exit 0
     [ "$(git -C "${TOP}" config --get core.sharedRepository)" = group ] || git -C "${TOP}" config core.sharedRepository group

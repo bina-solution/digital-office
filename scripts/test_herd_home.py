@@ -71,6 +71,16 @@ class Cases:
         self.assertEqual((ours, url), (True, ""))
         self.assertIn("never another office's (examplef)", why)
 
+    def test_many_apps_in_one_read_answer_as_one_each(self):
+        reg = registry(EXF, HP, ("portable-ubuntu", "ollama", "ollama", 9003))
+        many = hh.homes(["project-pln", "ollama", "drive"], "macbook", reg, HERD_FILE)
+        for app in ("project-pln", "ollama", "drive"):
+            ours, _, _, url, why = many[app]
+            self.assertEqual((ours, url, why), hh.home(app, "macbook", reg, HERD_FILE))
+        self.assertEqual(many["project-pln"][1:4], ("hp-laptop", "plane", "http://plane.hp-laptop:9005"))
+        self.assertEqual(many["ollama"][1:3], ("portable-ubuntu", "ollama"))
+        self.assertEqual(many["drive"][1:4], ("", "", ""))
+
     def test_the_named_office_wins_over_the_first_one(self):
         self.assertEqual(home("project-pln", "macbook", EXF, HP)[1], "http://plane.hp-laptop:9005")
         self.assertEqual(home("project-pln", "examplef", EXF, HP)[1], "http://plane.hp-laptop:9005")

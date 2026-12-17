@@ -39,7 +39,11 @@
     {"id": "embed", "method": "POST", "path": "/api/embed", "access": "read", "verb": "embed",
      "summary": {"he": "הווקטור של טקסט", "en": "the vector of a text"}},
     {"id": "unload", "method": "POST", "path": "/api/generate", "access": "write", "verb": "unload",
-     "summary": {"he": "להוציא מודל מהזיכרון (הקבצים נשארים)", "en": "take a model out of memory (its files stay)"}}
+     "summary": {"he": "להוציא מודל מהזיכרון (הקבצים נשארים)", "en": "take a model out of memory (its files stay)"}},
+    {"id": "pull", "method": "POST", "path": "/api/pull", "access": "write", "verb": "pull",
+     "summary": {"he": "מודל נוסף: הפקודה רושמת אותו ב-OLLAMA_PULL, בודקת דיסק ומושכת; הנתיב הוא המשיכה של Ollama עצמה, בלי הרישום", "en": "one more model: the verb declares it in OLLAMA_PULL, checks the disk and fetches it; the route is Ollama's own pull, with no declaration"}},
+    {"id": "bench", "method": "POST", "path": "/api/chat", "access": "read", "verb": "bench",
+     "summary": {"he": "מהירות המודל: טוקנים לשנייה בקריאה ובכתיבה, והשורה נשמרת להשוואה", "en": "the model's speed: prompt and generation tokens per second, the row kept to compare"}}
   ],
   "use": [],
   "connections": [],

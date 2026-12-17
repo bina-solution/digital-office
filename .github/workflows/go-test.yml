@@ -16,10 +16,10 @@ name: go-test
 # alone that was 20 pushes on hp-dgo and 70 on mac-dgo, and each one queued this file's five-module
 # matrix on the ONE runner (the Dell, 2 cores) — behind which a dgo-stable batch's gates waited ten
 # hours. What runs `go test` reads MORE of the checkout than it looks: the oracles run the checkout's
-# own Python, its schema and its state files, they exec `bbox` and `scripts/lib.sh`, and the console
+# own Python, its schema and its state files, they exec `dgo` and `scripts/lib.sh`, and the console
 # package is an oracle on `platform-base/console/`. An ALLOW-LIST of "the paths that matter" was the
 # first draft and it was wrong in a way that fails open: one forgotten path (platform-base/console/**,
-# platform.state.core.yaml, .env.ex, bbox) and a push that changes them runs NO Go test at all — and
+# platform.state.core.yaml, .env.ex, dgo) and a push that changes them runs NO Go test at all — and
 # the only other `go test` in the repo is release-binaries.yml on a v* tag, which is the "sits on a
 # branch unseen until the next release" this file was written to end.
 # So the filter is a DENY-LIST of trees no Go code can observe. A file that is not inert in a way
@@ -39,6 +39,10 @@ on:
       # the public exporter's rules and its selftest (2026-11-13, DGO-1838: eight pushes of only these in one night,
       # each a five-module run that held the Dell's take of a green batch behind it); no Go file names them
       - 'scripts/release/**'
+      # the product's docs (2026-12-17, the daily run's 1.9: four doc-only pushes in four minutes queued four runs
+      # on the runner the v0.4.0 candidate waits on; 40 commits touched only this tree since 12-10). No Go file
+      # names context/dgo (git grep over 221 .go files: 0).
+      - 'context/dgo/**'
   pull_request:
   workflow_dispatch:
     inputs:
@@ -118,7 +122,7 @@ jobs:
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.27.4'   # a supported Go: 1.22 and 1.23 get no security fixes, and govulncheck found 22-47 advisories each module reaches on 1.22.12, none on 1.27.4 (DGO-2520)
+          go-version: '1.27.5'   # a supported Go: 1.22 and 1.23 get no security fixes, and govulncheck found 22-47 advisories each module reaches on 1.22.12, none on 1.27.4 (DGO-2520); 1.27.4's encoding/json and http2 (GO-2026-7038, GO-2026-7052) are fixed in 1.27.5
           cache: false   # stdlib-only modules: no go.sum, nothing to cache
 
       # The oracles compare the Go code with CPython 3.12's exact answers — refusal messages, nesting and

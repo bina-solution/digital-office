@@ -135,18 +135,8 @@ slots:
   targets:
   - channel: website
   - channel: press
-- key: identity.founders
-  section: identity
-  group: people
-  kind: list
-  label:
-    he: המייסדים
-    en: Founders
-  constraints:
-    note: name, role, one-line bio, photo, handles — the voices of every launch post
-  targets:
-  - channel: website
-  - channel: press
+# identity.founders is business-basic's (DGO-3314): every business has founders, and a company's own site names
+# them in its structured data as much as a product's launch does
 - key: content.vision.manifesto
   section: content
   group: vision
@@ -201,7 +191,7 @@ slots:
   group: app-store
   kind: list
   label:
-    he: טקסט לכל אפליקציה בחנות
+    he: טקסט לכל יישום בחנות
     en: Text for each app in the store
   required: true
   constraints:
@@ -977,7 +967,7 @@ phases:
     from: umbrel U6, n8n U01
   - id: new-app-listing
     name:
-      he: אפליקציה חדשה בחנות
+      he: יישום חדש בחנות
       en: New app in the store
     purpose: Every new app in the store is a small launch of its own.
     trigger: An app is published to the app store.

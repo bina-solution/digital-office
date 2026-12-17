@@ -60,14 +60,49 @@ if ! running "$(cn "${GIT_SVC}")"; then
   sleep 5
 fi
 CHECK="$(dcx exec -T "${GIT_SVC}" python3 /app/bootstrap.py --check 2>/dev/null | tail -1)"
+# Only a definite answer decides (bootstrap.py says `has_account` only then). What is minted below is stored ONLY in
+# the vault, and a password the forge was given but the vault never took is a password nobody has: the HP's move
+# (2026-12-03, DGO-2818) ran this hook before the stack was up, read «no account» from a vault that did not answer,
+# changed the forge's password and lost it (`register`: «שירות החיבורים אינו זמין»). So a vault or a forge that does
+# not answer leaves the forge as it is: `onboard` runs this hook again once the stack is up.
 case "${CHECK}" in
-  *'"has_account": true'*)
+  *'"has_account": true'*'"has_password": true'*)
     say "[git] the office's forge account is in place — nothing to mint."
+    exit 0 ;;
+  *'"has_account": true'*)
+    # the token works and the web login's password does not: a new password only, never a new token (the forge
+    # revokes none). Stored BEFORE the forge takes it: a change that then fails leaves the vault a password the forge
+    # refuses, which the next check finds and sets again — no order of failures loses one (bootstrap.py set_password)
+    PASSWORD="$(python3 -c 'import secrets;print(secrets.token_urlsafe(12))')"
+    setpw() {   # <verify: true|false> — the password over stdin, as the token below
+      PASSWORD="${PASSWORD}" VERIFY="$1" python3 -c \
+        'import json,os; print(json.dumps({"password":os.environ["PASSWORD"],"verify":os.environ["VERIFY"]=="true"}))' \
+        | dcx exec -T "${GIT_SVC}" python3 /app/bootstrap.py --set-password 2>&1 | tail -1
+    }
+    RESULT="$(setpw false)"
+    case "${RESULT}" in *'"ok": true'*) : ;; *)
+      say "${cy}[git] the forge's web login has no working password, and the vault did not take a new one — left as it is${c0}"
+      printf '%s\n' "${RESULT}" | tail -3 | sed 's/^/  /'
+      exit 0 ;;
+    esac
+    if ! forgejo admin user change-password --username "${FORGE_USER}" --password "${PASSWORD}" \
+         --must-change-password=false >/dev/null; then
+      say "${cy}[git] the forge did not take the new web-login password — the token still works; the next run sets it again${c0}"
+      exit 0
+    fi
+    RESULT="$(setpw true)"
+    unset PASSWORD
+    case "${RESULT}" in
+      *'"password_check": "unverifiable"'*)
+        say "${cy}[git] the forge's web login has a new password, in the vault — its API cannot verify it (two factors, or basic auth off): kept as it is${c0}" ;;
+      *) say "[git] the forge's web login has a new password — it is in the vault (account screen); nothing to type." ;;
+    esac
     exit 0 ;;
   *'"has_account": false'*)
     : ;;                                     # expected on a fresh deployment, and on a lost token
   *)
-    say "${cy}[git] could not read the forge account state from the vault — continuing to mint${c0}" ;;
+    say "${cy}[git] the vault or the forge is not answering yet — the forge account is left as it is (checked again once the stack is up)${c0}"
+    exit 0 ;;
 esac
 
 # ── 3. the admin user (created once, never re-created) ───────────────────────────────────────────

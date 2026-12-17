@@ -42,8 +42,9 @@ file with a compose NAME (compose.yml, compose.<x>.yml, docker-compose*.yml, or 
 it sits, unless it is in an app folder; how many were named and how many read is printed, and one that
 cannot be read is a finding, never a skip. By name, so an overlay handed to compose by `-f` under another
 name is not read: today that is platform/profiles/ci-images.yml (scripts/dc's OVERLAYS), which only
-re-images services the apps define. legacy/ is no longer excused: it was deleted (apf-201), and a compose
-file put back there would be a service outside an app.
+re-images services the apps define. legacy/ is no longer excused: it was deleted (apf-201), and the archive
+it is again (G34) keeps a retired compose file under a non-compose name (authentik's is docker-compose.yml.retired),
+since one under a compose name would be a service outside an app.
 
     python3 scripts/refactor/ownership-lint.py --self-test    # 24 shapes, then exit
 """
@@ -173,6 +174,9 @@ ROOT_LIST = [
      "the forge runs workflows only from .github/workflows/ (each becoming a caller of its app is wci-3)"),
     ((".github/ISSUE_TEMPLATE/*.yml", ".github/pull_request_template.md", ".github/SECURITY.md"),
      "the forge's issue and pull-request forms and its security policy: read under .github/, the root or docs/"),
+    ((".github/CONTRIBUTING.md", ".github/CONTRIBUTING.he.md", ".github/CODE_OF_CONDUCT.md"),
+     "the forge's contributing guide and code of conduct, read under .github/ as at the root (apf-205 moved them off "
+     "the root); the Hebrew guide stands beside its twin, which links it"),
     ((".github/actionlint.yaml",),
      "actionlint reads its configuration only from .github/"),
     ((".github/agents/*.agent.md", ".github/skills/*/SKILL.md"),

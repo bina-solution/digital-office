@@ -30,7 +30,7 @@ services:
         # than the host's re-creates what `dgo run` made, and the other way round. The host's
         # binary is the one fact; nothing has to be installed, downgraded or held to match a number
         # written here (the default is what the installers install — gate G74).
-        COMPOSE_VERSION: ${BBOX_COMPOSE_VERSION:-2.40.3}
+        COMPOSE_VERSION: ${DGO_COMPOSE_VERSION:-2.40.3}
     container_name: app-management-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: app-management
     restart: unless-stopped
@@ -67,10 +67,16 @@ services:
       - ${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
     networks:
       - traefik-network
+    # THE CPU FLOOR (gate G65, DGO-2818): scaled to 0.29 of a core on the HP, the kernel held it back in 68.7% of its
+    # periods (cpu.stat, 2026-12-03) — every `dgo run` and every screen that asks what is installed waits on it.
+    # Held at its whole cap of 0.5 it was still throttled in 48.1% (150 s, same evening): the cap itself was the
+    # fault: one core for its bursts (a python per question). The floor is said per office (APP_MANAGEMENT_CPU_FLOOR
+    # in .env — the HP says 1; 0 = the scaled cap stands, and a floor held is taken from the rest of the budget).
+    x-cpu-floor: ${APP_MANAGEMENT_CPU_FLOOR:-0}
     deploy:
       resources:
         limits:
-          cpus: '0.5'
+          cpus: '1.0'
           memory: 256M
         reservations:
           cpus: '0.05'

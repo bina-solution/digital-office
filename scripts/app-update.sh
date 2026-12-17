@@ -32,7 +32,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "${HERE}/.." && pwd)"
-# `--force` may arrive twice over: as this script's own flag, or as bbox's global one, which bbox
+# `--force` may arrive twice over: as this script's own flag, or as dgo's global one, which dgo
 # consumes before dispatch and hands over in APP_UPDATE_FORCE (its own --force never reaches a verb).
 FORCE="${APP_UPDATE_FORCE:-0}"
 TIMEOUT="${APP_UPDATE_TIMEOUT:-240}"
@@ -45,6 +45,12 @@ while [ "$#" -gt 0 ]; do
     --timeout) [ "$#" -gt 1 ] || { echo "usage: dgo update <app|service> […] [--force] [--timeout S]" >&2; exit 2; }
                TIMEOUT="$2"; shift ;;
     --timeout=*) TIMEOUT="${1#*=}" ;;
+    # asking for the usage never deploys: `dgo update --help` compiled the checkout and queued `dc build --help`, and
+    # `dgo update <app> --help` deployed the app (2026-12-13, issues/dgo-update-takes-help-*.yaml)
+    -h|--help|help)
+      echo "usage: dgo update <app|service> […] [--force] [--timeout S] — build, replace only what changed, prove it healthy"
+      exit 0 ;;
+    -*) echo "dgo update: no flag ${1} (it takes --force and --timeout S); nothing was built" >&2; exit 2 ;;
     *) ARGS+=("$1") ;;
   esac
   shift
@@ -363,7 +369,7 @@ print(s.get("image") or ("%s-%s" % (d.get("name"), svc) if s.get("build") and d.
   # is inside the container being replaced (`dgo_self_service`, lib.sh:697 — `[ -f /.dockerenv ]`),
   # so a host-side `dgo update bina-ds` recreated it directly: measured 2026-10-13, twice
   # (12:37Z→12:39Z and 12:21Z→12:24Z), and the session that was mid-turn at 12:23:49Z was simply gone.
-  # BBOX_UPDATE_NOW says what this is — an EXPLICIT update, not a background one — so the door applies
+  # DGO_UPDATE_NOW says what this is — an EXPLICIT update, not a background one — so the door applies
   # at its first check instead of holding the update for a free moment it may never see, and still
   # resumes whoever it cut.
   door=""
@@ -371,7 +377,7 @@ print(s.get("image") or ("%s-%s" % (d.get("name"), svc) if s.get("build") and d.
     [ -x "${REPO}/${root}/${svc}/hooks/self-update" ] && { door="${REPO}/${root}/${svc}/hooks/self-update"; break; }
   done
   if [ -n "${door}" ]; then
-    out="$(BBOX_UPDATE_NOW=1 bash "${door}" launch up --force-recreate 2>&1)" || true
+    out="$(DGO_UPDATE_NOW=1 bash "${door}" launch up --force-recreate 2>&1)" || true
     printf '%s\n' "${out}" | tail -3 | sed 's/^/  /'
     if printf '%s\n' "${out}" | grep -q "handed off"; then
       say "  handed to ${svc}'s own self-update door — it applies now, health-checks itself, rolls the"
@@ -390,7 +396,12 @@ print(s.get("image") or ("%s-%s" % (d.get("name"), svc) if s.get("build") and d.
   # 75: its app is at work, and the bring-up held the recreate (lib.sh compose_when_idle_up, DGO-2129). The old
   # container runs on healthy, so the health check below would read as a success: said, left pending, not ok.
   if [ "${urc}" -eq 75 ]; then
-    say "  held — ${svc}'s app is at work, so it was not recreated: follow brings it up at a quiet cycle (BBOX_RECREATE_BUSY=1 goes now)"
+    # the promise only where a hold can be written (as lib.sh held_promise; this script does not source lib.sh)
+    if [ -w "${REPO}/data/.held" ] || { [ ! -e "${REPO}/data/.held" ] && [ -w "${REPO}/data" ]; }; then
+      say "  held — ${svc}'s app is at work, so it was not recreated: follow brings it up at a quiet cycle (DGO_RECREATE_BUSY=1 goes now)"
+    else
+      say "  held — ${svc}'s app is at work, so it was not recreated: follow will NOT bring it up — data/.held cannot be written here; run again with DGO_RECREATE_BUSY=1"
+    fi
     bad=1; continue
   fi
   if printf '%s\n' "${out}" | grep -q "handed off\|handed to a helper"; then

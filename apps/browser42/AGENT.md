@@ -64,6 +64,7 @@ console is admitted by the link proxy's address, everyone else by this office's 
 
 ## Traps
 
+- **A change to the extension's worker loads only under a new name**: context/dgo/browser42-cli.md, its last part.
 - A slug is lowercase kebab and fixed for the task's life.
 - `open` is the hand-off verb (`open <app> <url>`): it switches whoever is looking at that app's tile
   to the browser. For a tab of your own to await on, open it with `group <slug> <url>` (or

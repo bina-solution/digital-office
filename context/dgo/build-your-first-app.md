@@ -112,7 +112,7 @@ one copy allowed.
 
 `module.group` is one of the home's seven groups, which the console draws in this order and colour (app.js `GROUPS`,
 DGO-2122): «בינה מלאכותית» · «ניהול העסק» · «עבודה וקבצים» · «תקשורת» · «העסק ברשת» · «ניהול הלשכה» · «פיתוח
-ואוטומציות». A word the console does not know lands in «אפליקציות נוספות». `module.tab: true` asks for one of the
+ואוטומציות». A word the console does not know lands in «יישומים נוספים». `module.tab: true` asks for one of the
 phone bar's three places; the first three such apps in the home's order get them. The console names no app (G9).
 
 The compiler emits **every** traefik label, the authentik proxy provider, the outpost binding and
@@ -533,15 +533,24 @@ with nothing more to declare.
 ```bash
 python3 platform/manager/reconcile.py validate   # structure, types, host/tile collisions
 python3 platform/manager/reconcile.py plan       # the graph: order, providers, diagnostics
-python3 platform/manager/reconcile.py render     # write .generated/
-./dgo run                                       # up
+./dgo apps up your-app-id                       # THE ONE STEP: up, and live where the owner looks
 ```
 
-`plan` before `render` is worth the habit — it reports *every* diagnostic at once rather than
+`plan` before `up` is worth the habit — it reports *every* diagnostic at once rather than
 failing on the first, and it is where an ambiguous provider or a dependency cycle shows up, before
 a single container starts.
 
-Enable it by adding to `platform.state.yaml`:
+**`dgo apps up` is the whole of «add an app»** (DGO-3525, msg 5109: «לא אמור להיות כמה שלבים מהוספת
+יישום»). It is the apps screen's own enable: it writes the state, renders, brings up the providers and
+the containers, signs the host in, runs `onboard`, imports the automations — and ends in **go-live**:
+every public origin answers with a certificate a browser trusts, the tile is in this office's console,
+and — on an office of the herd — the tile is on the owner's main console (the hub, his phone). A NEW app
+the hub is not given yet is named by the enable itself in this office's `give:` line toward the hub in
+`apps/computers/herd.yaml` (commit that line with the app), and the enable waits until the hub frames
+it under its own trusted certificate. Exit 0 only then; its last line is the tile's link there. No
+`dc up`, no restart of traefik or the console, no hand-written `give:` line.
+
+Its state is the `platform.state.yaml` line (`dgo apps up` writes it):
 
 ```yaml
 apps:
@@ -552,6 +561,11 @@ apps:
 **keeps the data and the tile** — it is not uninstall.
 
 ## Before you call it done
+
+The completion proof of an app is the **tile in the console the owner opens**: a link or a screenshot of the
+tile, and that it opens there. The app's health, its API and a direct `/a/<alias>/` URL are necessary but not
+enough (DGO-3522, msg 5095). `dgo apps up` prints that link as its last line, once the hub frames the
+tile under a trusted certificate (DGO-3525).
 
 ```bash
 python3 scripts/refactor/ownership-lint.py --strict     # G5  nothing lives outside an app

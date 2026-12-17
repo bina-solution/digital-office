@@ -32,7 +32,7 @@
 # MAX_ATTEMPTS (default 6) caps how many action_merge_doubles a main may have before this tool
 # refuses to restart it. Counted from the dispatch log, so there is no side state to drift.
 set -u
-DK="docker -H unix:///run/bbox-docker.sock"
+DK="docker -H $(bash "$(dirname "$0")/../engine-sock.sh")"   # lib.sh's one definition (DGO-2484)
 PSQL="$DK exec -i supabase-db-owner-laptop psql -U postgres -tAc"
 ENVF=/mnt/c/Users/user/Desktop/personalWorkspace/AutomateOs/digital-office/.env
 REPO=incoming-documents-main

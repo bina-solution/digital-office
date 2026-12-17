@@ -86,7 +86,7 @@ def group_of(view: dict, inv_by_key: dict) -> str:
         return inv_by_key.get(("console", view["id"]), {}).get("group") or "המרכז"
     if view.get("tier") == "third_party":
         return "מערכות חיצוניות"
-    return "אפליקציות"
+    return "יישומים"
 
 
 def build(results: list[dict], inv: dict, cov: dict | None, out_dir: Path) -> Path:
@@ -97,9 +97,9 @@ def build(results: list[dict], inv: dict, cov: dict | None, out_dir: Path) -> Pa
         sections.setdefault(group_of(r, inv_by_key), []).append(r)
 
     ordered = [g for g in GROUP_ORDER if g in sections] + \
-              [g for g in ("המרכז", "אפליקציות", "מערכות חיצוניות") if g in sections] + \
+              [g for g in ("המרכז", "יישומים", "מערכות חיצוניות") if g in sections] + \
               [g for g in sections if g not in GROUP_ORDER +
-               ["המרכז", "אפליקציות", "מערכות חיצוניות"]]
+               ["המרכז", "יישומים", "מערכות חיצוניות"]]
 
     # geometry
     head_h = 150

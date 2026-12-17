@@ -1,0 +1,122 @@
+{
+  "id": "mcp",
+  "title": {
+    "he": "MCP",
+    "en": "MCP connector"
+  },
+  "layer": 3,
+  "kind": "service",
+  "version": "1.0.0",
+  "summary": {
+    "he": "שער אחד לאפליקציות AI: קלוד (או כל סוכן) מתחבר ללשכה, רואה אפליקציות ומשימות, ופועל — כל קריאה נרשמת בשם האדם.",
+    "en": "One door for AI apps: Claude (or any agent) connects to the office, reads its apps and work items, and acts — every call recorded under a person's name."
+  },
+  "capabilities": [
+    {
+      "name": "mcp",
+      "type": "service",
+      "interface": "mcp.v1",
+      "endpoint": "http://mcp:8080",
+      "contract": "platform-service.v1",
+      "required_ops": [
+        "tools",
+        "call"
+      ]
+    }
+  ],
+  "use": [
+    {
+      "capability": "control-plane",
+      "strength": "requires",
+      "after": false
+    },
+    {
+      "capability": "identity",
+      "strength": "requires",
+      "after": true
+    },
+    {
+      "capability": "drive",
+      "strength": "wants",
+      "after": true,
+      "dependency": "weak"
+    },
+    {
+      "capability": "workflow",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    }
+  ],
+  "connections": [
+    {
+      "id": "mcp-token-portable-ubuntu",
+      "required": false,
+      "note": "The Dell's token for this door (DGO-3062): minted HERE by `./dgo mcp token «the Dell» --no-app-changes --ttl 0 --row mcp-token-portable-ubuntu` (kept in the vault, never printed), given to the Dell by DGO_SERVE_SECRETS=portable-ubuntu=row:mcp-token-portable-ubuntu. mcp never reads it back — it keeps the token's hash — so no broker block, nothing injected"
+    }
+  ],
+  "compose": "docker-compose.yml",
+  "routing": [
+    {
+      "host": "mcp",
+      "port": 8080,
+      "auth": "sso",
+      "auth_exclude": [
+        "/mcp",
+        "/oauth/token",
+        "/oauth/register",
+        "/oauth/revoke",
+        "/.well-known/"
+      ],
+      "module": {
+        "group": "תשתית",
+        "icon": "server",
+        "embed": true,
+        "alias": "mcp",
+        "id": "mcp",
+        "name": "MCP",
+        "desc": "חיבור אפליקציות AI (קלוד וכל סוכן) ללשכה — אפליקציות, משימות, קבצים, ופעולות באישור",
+        "order": 12,
+        "service": "mcp",
+        "url_env": "MCP_BASE_URL",
+        "url": "http://mcp:8080"
+      },
+      "sso": {
+        "slug": "mcp",
+        "display_name": "MCP",
+        "default_host": "mcp.localhost",
+        "base_url_env": "MCP_BASE_URL",
+        "local_twin": true
+      },
+      "service": "mcp"
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://mcp:8080/healthz",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "paths": [
+      "data/mcp/state"
+    ],
+    "moved_from": {
+      "data/mcp/state": "mcp_state"
+    },
+    "on_uninstall": "keep"
+  },
+  "resources": {
+    "cpus": "0.3",
+    "memory": "192M"
+  },
+  "observability": {
+    "sentry_platform": "python"
+  },
+  "agent": {
+    "context": "AGENT.md",
+    "order": 24
+  }
+}

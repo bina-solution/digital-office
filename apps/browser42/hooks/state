@@ -8,7 +8,7 @@
 #   state info|verify|reset   passed straight through to browser42-state.sh
 #
 # `dgo b42 <verb>` forwards here unchanged. The archive naming — `data/browser42-state-*.tar.gz.enc`
-# plus the legacy `data/browser42/*.tar.gz.enc` — used to live in bbox and in scripts/onboarding, so
+# plus the legacy `data/browser42/*.tar.gz.enc` — used to live in dgo and in scripts/onboarding, so
 # three files had to agree on one app's filename format for "load the latest dump" to mean the same
 # thing in each. It is one app's convention, so it lives with the app (gate G31).
 set -euo pipefail

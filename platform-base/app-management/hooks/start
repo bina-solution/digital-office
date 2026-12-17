@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: start <id> [--by <who>] — start an app now (DGO-3573): ends a stop by hand (`dgo apps stop`) and starts its stopped containers; exit 0 when it is starting or running:  ./dgo apps start <id>
+# Pipes the app's own CLI (platform-base/app-management/cli.py) into its container, as `up` does. `--by` is this
+# shell's user at this office unless it is said.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help|"") sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+_by=(); [[ " $* " == *" --by "* ]] || _by=(--by "$(id -un)@$(read_env_value DGO_OFFICE_ID 2>/dev/null || hostname)")
+dcx exec -T app-management python - start "$@" ${_by[@]+"${_by[@]}"} < "$(npath "${REPO_ROOT}")/platform-base/app-management/cli.py"

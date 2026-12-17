@@ -1,9 +1,63 @@
 #!/usr/bin/env bash
 #: new — a new meeting: its room, the host's link and the guests' link:  ./dgo meet new
-# Runs the app's own CLI inside meet-start (apps/meet/start/cli.py), so it needs no address or key.
+# Runs on the office that holds «פגישות» (apps/computers/herd.yaml `apps: meet:`) — here when it is this
+# office's, else through the link (scripts/herd_home.py names the home, scripts/remote.py one call, ~1 s).
+# The output is the same three lines on every office, and stderr names the office used and any other copies.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 . "${REPO_ROOT}/scripts/lib.sh"
 case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
-dcx exec -T meet-start python /app/cli.py new
+
+# this office's own meet-start: the app's own CLI (fast, no address or key)
+if docker ps --filter 'name=^meet-start-' --format '{{.Names}}' 2>/dev/null | head -1 | grep -q .; then
+  dcx exec -T meet-start python /app/cli.py new
+  exit $?
+fi
+
+# not this office: the herd's home for meet, never a guess (scripts/herd_home.py)
+WHERE="$(python3 "$(npath "${REPO_ROOT}/scripts/herd_home.py")" meet "$(read_env_value DGO_OFFICE_ID)" 2>/dev/null)"
+URL="${WHERE#* }"; OURS="${WHERE%% *}"
+if [ -n "${URL}" ] && [ "${OURS}" != "-" ]; then
+  HOSTPORT="${URL#http://}"; HOSTPORT="${HOSTPORT#https://}"; HOST="${HOSTPORT%%/*}"
+  HOST="${HOST%%:*}"; ALIAS="${HOST%%.*}"; OFFICE="${HOST#*.}"
+else
+  ALIAS=meet; OFFICE=""
+  # no herd home: a single linked office's copy is its answer; more than one and none named is a refusal
+  CANDS="$(ls "${REPO_ROOT}"/.generated/registry/remote.*."${ALIAS}".json 2>/dev/null \
+             | sed -E 's#.*/remote\.([^.]+)\..*#\1#' | sort -u)"
+  N="$(printf '%s\n' "${CANDS}" | grep -c . || true)"
+  if [ "${N}" = 1 ]; then OFFICE="${CANDS}"; fi
+  if [ "${N}" != 1 ]; then
+    if [ -n "${CANDS}" ]; then
+      echo "[meet] no herds' home for meet (apps/computers/herd.yaml apps:), and ${N} linked offices publish it: $(echo ${CANDS} | tr ' ' ', '). Name the office: ./dgo remote <office> meet /new" >&2
+    else
+      echo "[meet] «פגישות» does not run on this office and no linked office publishes it" >&2
+    fi
+    exit 3
+  fi
+fi
+
+# one call through the link, and the room out of the redirect it gives (meet-start /new)
+HDR="$(python3 "$(npath "${REPO_ROOT}/scripts/remote.py")" "${OFFICE}" "${ALIAS}" /new -i 2>&1)" || {
+  echo "[meet] the linked office ${OFFICE} did not answer for meet: ${HDR:-no output}" >&2; exit 3; }
+LOC="$(printf '%s\n' "${HDR}" | sed -n 's/^ *Location: *//p' | tr -d '\r' | head -1)"
+LOC="${LOC%%$'\r'}"
+if [ -z "${LOC}" ]; then
+  echo "[meet] ${OFFICE} did not open a meeting: $(printf '%s' "${HDR}" | head -3 | tr '\n' ' ')" >&2; exit 3
+fi
+GUESTS="${LOC%%\?*}"
+ROOM="${GUESTS##*/}"
+CONSOLE="$(read_env_value CONSOLE_PUBLIC_URL)"
+CONSOLE="${CONSOLE%/}"
+
+# the note: which office opened it, and the other copies that also publish meet (never a silent pick)
+OTHERS="$(ls "${REPO_ROOT}"/.generated/registry/remote.*."${ALIAS}".json 2>/dev/null \
+            | sed -E 's#.*/remote\.([^.]+)\..*#\1#' | sort -u | grep -vxF "${OFFICE}" | paste -sd, - | sed 's/,/, /g')"
+NOTE="meet: using ${OFFICE} (herd home for meet)"
+[ -n "${OTHERS}" ] && NOTE="${NOTE}; other copies: ${OTHERS}"
+echo "[${NOTE}]" >&2
+
+echo "room:   ${ROOM}"
+echo "host:   ${CONSOLE}/a/meet/r/${ROOM}"
+echo "guests: ${GUESTS}"

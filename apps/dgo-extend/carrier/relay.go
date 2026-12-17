@@ -12,10 +12,18 @@ package main
 // the pair's own (`pairTag`: the dialer's key, then the acceptor's), so both ends name the same meeting
 // without telling the hub anything it could not compute from two public keys. The door joins a `dial`
 // with an `accept` of the same tag, writes `relayMatched` to both, and from then on only copies. A side
-// that arrives first waits up to `parkFor` and is then let go to come again (an edge closes a connection
-// that says nothing for long). A newer connection of the same side replaces the one that waits, and a
+// that arrives first waits up to `parkFor` — longer when it asks (`&park=<s>`, up to `maxParkFor`) — pinged
+// every `parkPingEvery` so neither an edge nor a home router calls it idle, and is then let go to come
+// again with the websocket's ordinary close (1000, errNobodyCame): an end the side reads as such, not a
+// connection that just broke. A newer connection of the same side replaces the one that waits, and a
 // newer join of a pair replaces its older one: a peer that came back from another address, the same
 // rule as `attach`'s — the newest wins.
+//
+// A WAIT IS NOT AN ERROR (DGO-2247). The edge logs every upgraded connection with status 0, and «כל מקביל»
+// read 0 as a failure: 487 of the 639 «errors» the owner saw on the hub in six hours were the HP and the
+// Dell waiting 90 s at a time for a MacBook that was away. A pair whose peer is measured absent (a wait
+// that ended with nobody) now asks for twice the wait, up to maxParkFor: it stays at the hub the whole
+// time, so the peer that comes back meets it at once, and the edge sees a few waits an hour, not forty.
 //
 // DECLARED, NOT OPEN, AND BOUNDED. The door joins only the tags its plan lists (`relay_tags`, rendered by
 // the app from `DGO_RELAY_FOR`); any other is refused with 403 before the upgrade, and counted. A tag is
@@ -41,6 +49,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -52,8 +61,14 @@ import (
 const relayMatched = "DGORLY1\n"
 
 var (
-	// parkFor bounds how long a side waits at the hub for the other one before it is let go.
+	// parkFor bounds how long a side waits at the hub for the other one before it is let go, when it asks
+	// for no longer wait — as every carrier before DGO-2247 does.
 	parkFor = 90 * time.Second
+	// maxParkFor bounds the wait a side may ask for: one whose peer is measured absent (relayLoop).
+	maxParkFor = 10 * time.Minute
+	// parkPingEvery is how often the door pings a side that waits: a long wait is not idle to an edge or a
+	// NAT, and a side that is gone is found (its ping cannot be written) and let go, never joined.
+	parkPingEvery = 25 * time.Second
 	// relayAfter is how long a pair goes without a session before it takes the hub's relay. Its direct
 	// way is not given up: a LAN peer that answers in this time never touches the hub.
 	relayAfter = 20 * time.Second
@@ -70,6 +85,14 @@ var (
 // errNobodyCame is the ordinary end of a wait at the hub: the other side was not there within parkFor.
 // It is also what `link status` prints for a pair that waits there, so it names who did not come.
 var errNobodyCame = errors.New("the other office did not come to the hub")
+
+// How the door lets a side go, in the websocket's close frame (RFC 6455 §7.4.1), so the side reads why instead
+// of guessing it from how long it waited.
+const (
+	closeNobodyCame = 1000 // normal closure: the wait ended, nobody came — come again
+	closeFull       = 1013 // try again later: the door holds all it may
+	closeReplaced   = 4000 // a newer connection of the same side took this one's place
+)
 
 type parked struct {
 	conn  net.Conn
@@ -126,9 +149,14 @@ func (h *relayHub) full(src string) bool {
 	return h.count >= maxParked || len(h.live) >= maxJoined || h.bySrc[src] >= maxParkedPerSource
 }
 
-// meet takes conn into the meeting place of tag: joined with the other side if it waits there, waiting
-// otherwise. It returns at once; the join, or the wait, goes on in a goroutine of its own.
+// meet takes conn into the meeting place of tag for the ordinary wait (parkFor).
 func (h *relayHub) meet(conn net.Conn, tag [tagLen]byte, side, src string) {
+	h.meetFor(conn, tag, side, src, parkFor)
+}
+
+// meetFor takes conn into the meeting place of tag: joined with the other side if it waits there, waiting
+// up to park otherwise. It returns at once; the join, or the wait, goes on in a goroutine of its own.
+func (h *relayHub) meetFor(conn net.Conn, tag [tagLen]byte, side, src string, park time.Duration) {
 	h.mu.Lock()
 	place := h.waiting[tag]
 	if w := place[otherSide(side)]; w != nil {
@@ -149,7 +177,7 @@ func (h *relayHub) meet(conn net.Conn, tag [tagLen]byte, side, src string) {
 	if old == nil && (h.count >= maxParked || h.bySrc[src] >= maxParkedPerSource) {
 		h.mu.Unlock()
 		h.refused.Add(1)
-		_ = conn.Close()
+		go letGo(conn, closeFull, "the relay holds all it may now")
 		return
 	}
 	if place == nil {
@@ -167,25 +195,64 @@ func (h *relayHub) meet(conn net.Conn, tag [tagLen]byte, side, src string) {
 	h.mu.Unlock()
 	if old != nil {
 		close(old.taken)
-		_ = old.conn.Close()
+		go letGo(old.conn, closeReplaced, "a newer connection of this side took its place")
 	}
-	go func() {
-		t := time.NewTimer(parkFor)
-		defer t.Stop()
+	go h.wait(tag, side, p, park)
+}
+
+// wait holds one side up to park, pinging it meanwhile, and lets it go with the ordinary close if nobody came
+// — or at once if its ping cannot be written: a side that is gone is never joined.
+func (h *relayHub) wait(tag [tagLen]byte, side string, p *parked, park time.Duration) {
+	end := time.NewTimer(park)
+	defer end.Stop()
+	ping := time.NewTicker(parkPingEvery)
+	defer ping.Stop()
+	for alive := true; alive; {
 		select {
 		case <-p.taken:
-		case <-t.C:
-			h.mu.Lock()
-			mine := h.waiting[tag][side] == p
-			if mine {
-				h.drop(tag, side)
+			return
+		case <-end.C:
+			alive = false
+		case <-ping.C:
+			select {
+			case <-p.taken:
+				return // joined meanwhile: the join writes to it now
+			default:
 			}
-			h.mu.Unlock()
-			if mine {
-				_ = conn.Close()
-			}
+			alive = pinged(p.conn)
 		}
-	}()
+	}
+	h.mu.Lock()
+	mine := h.waiting[tag][side] == p
+	if mine {
+		h.drop(tag, side)
+	}
+	h.mu.Unlock()
+	if mine {
+		letGo(p.conn, closeNobodyCame, errNobodyCame.Error())
+	}
+}
+
+// pinged pings a side that waits; false when the ping cannot be written (the side is gone). A connection that is
+// not a websocket (a test's pipe) has nothing to ping and counts as there.
+func pinged(c net.Conn) bool {
+	ws, ok := c.(*wsConn)
+	if !ok {
+		return true
+	}
+	// not cleared after: a join that took the side meanwhile sets its own deadline before each write (splice)
+	_ = ws.SetWriteDeadline(time.Now().Add(writeTimeout))
+	return ws.writeFrame(opPing, nil) == nil
+}
+
+// letGo ends a side's time at the door with the close frame that says why (closeWith); a connection that is not
+// a websocket is just closed.
+func letGo(c net.Conn, code uint16, why string) {
+	if ws, ok := c.(*wsConn); ok {
+		ws.closeWith(code, why)
+		return
+	}
+	_ = c.Close()
 }
 
 // drop removes one waiting side; the caller holds h.mu.
@@ -280,7 +347,17 @@ func (d *door) relay(w http.ResponseWriter, r *http.Request, src string) {
 	if err != nil {
 		return
 	}
-	d.c.hub.meet(conn, tag, side, src)
+	d.c.hub.meetFor(conn, tag, side, src, parkOf(r))
+}
+
+// parkOf is how long the door holds a side that waits: what it asks (`park`, in seconds), between parkFor and
+// maxParkFor, or parkFor when it asks nothing.
+func parkOf(r *http.Request) time.Duration {
+	s, err := strconv.Atoi(r.URL.Query().Get("park"))
+	if err != nil {
+		return parkFor
+	}
+	return min(max(time.Duration(s)*time.Second, parkFor), maxParkFor)
 }
 
 // relays says whether the plan declares tag as a pair this office's door may join.
@@ -306,26 +383,49 @@ func relayTagsOf(raw []string) (map[[tagLen]byte]bool, []string) {
 	return out, bad
 }
 
-// viaRelay meets the pair's peer at the hub: it waits there for the other side, then runs the pair's own
-// handshake over the joined connection, in this side's role. A pair let go meanwhile (ctx) stops waiting
-// at once.
-func (p *pair) viaRelay(ctx context.Context, base string) (net.Conn, error) {
+// viaRelay meets the pair's peer at the hub: it waits there for the other side (up to park, when the hub
+// grants it), then runs the pair's own handshake over the joined connection, in this side's role. A pair let
+// go meanwhile (ctx) stops waiting at once.
+func (p *pair) viaRelay(ctx context.Context, base string, park time.Duration) (net.Conn, error) {
 	dialer := p.dials()
 	tag, side := pairTag(p.peerPub, p.keys.Public()), "accept"
 	if dialer {
 		tag, side = pairTag(p.keys.Public(), p.peerPub), "dial"
 	}
-	c, err := dialWS(ctx, fmt.Sprintf("%s?tag=%x&side=%s", base, tag[:], side), relayDialTimeout)
+	addr := fmt.Sprintf("%s?tag=%x&side=%s", base, tag[:], side)
+	if park > parkFor {
+		addr += fmt.Sprintf("&park=%d", int(park/time.Second)) // a door before DGO-2247 ignores it: parkFor
+	} else {
+		park = parkFor
+	}
+	c, err := dialWS(ctx, addr, relayDialTimeout)
 	if err != nil {
 		return nil, err
 	}
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	began := time.Now()
-	_ = c.SetReadDeadline(time.Now().Add(parkFor + relayDialTimeout))
+	_ = c.SetReadDeadline(time.Now().Add(park + relayDialTimeout))
+	silent := watchSilence(c)
 	got := make([]byte, len(relayMatched))
-	if _, err := io.ReadFull(c, got); err != nil {
+	_, err = io.ReadFull(c, got)
+	quiet := silent()
+	if err != nil {
 		stop()
 		_ = c.Close()
+		if quiet > 0 {
+			return nil, fmt.Errorf("%s went silent: no ping for %s (the path died while this side waited)", base,
+				quiet.Round(time.Second))
+		}
+		if ws, ok := c.(*wsConn); ok {
+			// the door says how the wait ended — its close frame names the reason, from DGO-2247 on; an older door's
+			// close is 1000 with no reason whatever ended it, so only the reason is trusted
+			if code, why := ws.closedBy(); why == errNobodyCame.Error() {
+				return nil, errNobodyCame
+			} else if why != "" {
+				return nil, fmt.Errorf("%s let this side go: %s (%d)", base, why, code)
+			}
+		}
+		// an older door says no reason: how long it held this side tells
 		if waited := time.Since(began); waited < parkFor/2 {
 			// let go at once (the door was full, or another connection took this side's place): not a wait
 			// that ended, so not to be repeated at once
@@ -360,6 +460,45 @@ func (p *pair) viaRelay(ctx context.Context, base string) (net.Conn, error) {
 	return c, nil
 }
 
+// watchSilence watches a side that waits at the hub. Once the door has pinged it (a door from DGO-2247 on), a
+// silence of three pings is a path that died — a laptop that slept, a network that changed — and the side is
+// closed to come again at once, not left to sit out a wait of up to maxParkFor at a door that still holds its
+// stale half. An older door never pings, and its wait stays bounded by parkFor. The returned func ends the watch
+// and says how long the silence was when it fired (0 = it did not).
+func watchSilence(c net.Conn) func() time.Duration {
+	ws, ok := c.(*wsConn)
+	if !ok {
+		return func() time.Duration { return 0 }
+	}
+	done := make(chan struct{})
+	var fired atomic.Int64
+	every := parkPingEvery // read once: the door pings on the same clock (25 s)
+	go func() {
+		t := time.NewTicker(every / 4)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				if !ws.pinged.Load() {
+					continue
+				}
+				if quiet := time.Since(time.Unix(0, ws.heard.Load())); quiet > 3*every {
+					fired.Store(int64(quiet))
+					_ = ws.Conn.Close()
+					return
+				}
+			}
+		}
+	}()
+	var once sync.Once
+	return func() time.Duration {
+		once.Do(func() { close(done) })
+		return time.Duration(fired.Load())
+	}
+}
+
 // relayLoop takes the hub's relay for a pair whose plan names one, whenever the pair has gone
 // relayAfter without a session (see the top of this file).
 func (p *pair) relayLoop() {
@@ -372,6 +511,9 @@ func (p *pair) relayLoop() {
 		default:
 		}
 		if s := p.current(); s != nil {
+			p.mu.Lock()
+			p.park = 0 // the peer is here: its next absence is measured from the ordinary wait
+			p.mu.Unlock()
 			select {
 			case <-s.done:
 				lost = time.Now()
@@ -381,7 +523,7 @@ func (p *pair) relayLoop() {
 			continue
 		}
 		p.mu.Lock()
-		base := p.fallback
+		base, park := p.fallback, p.park
 		p.mu.Unlock()
 		if wait := relayAfter - time.Since(lost); base == "" || wait > 0 {
 			if base == "" || wait > time.Second {
@@ -402,7 +544,7 @@ func (p *pair) relayLoop() {
 			case <-ctx.Done():
 			}
 		}()
-		conn, err := p.viaRelay(ctx, base)
+		conn, err := p.viaRelay(ctx, base, park)
 		cancel()
 		if err != nil {
 			// Every try that fails says why, the ordinary end of a wait too: what an EARLIER try failed
@@ -416,8 +558,14 @@ func (p *pair) relayLoop() {
 			p.mu.Unlock()
 		}
 		if errors.Is(err, errNobodyCame) {
+			// The other side was not there: wait for it again at once, and — its absence measured — twice as
+			// long at a time, up to maxParkFor. Still at the hub all the while: the peer that comes back is met
+			// the moment it arrives, and only the count of waits falls (DGO-2247).
 			backoff = minBackoff
-			continue // the other side was not there: wait for it again at once
+			p.mu.Lock()
+			p.park = min(2*max(park, parkFor), maxParkFor)
+			p.mu.Unlock()
+			continue
 		}
 		if err != nil {
 			select {

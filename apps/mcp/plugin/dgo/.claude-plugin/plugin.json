@@ -1,0 +1,22 @@
+{
+  "name": "dgo",
+  "version": "1.0.0",
+  "description": "The digital office (DGO) in Claude: its apps, work items and files, and changes that wait for your yes — one connector, azaria-tools, to your office's own MCP door. Every call is recorded under your name.",
+  "author": {
+    "name": "BINA Solutions",
+    "url": "https://github.com/bina-solution"
+  },
+  "homepage": "https://github.com/bina-solution/digital-office",
+  "repository": "https://github.com/bina-solution/digital-office",
+  "license": "AGPL-3.0-only",
+  "keywords": ["dgo", "digital-office", "mcp", "office", "work-items", "hebrew"],
+  "userConfig": {
+    "office_url": {
+      "type": "string",
+      "title": "Your office's MCP address",
+      "description": "The connection address on your office's MCP screen (console → MCP), e.g. https://mcp.example.com/mcp. You sign in through your office when Claude first connects.",
+      "required": true,
+      "sensitive": false
+    }
+  }
+}

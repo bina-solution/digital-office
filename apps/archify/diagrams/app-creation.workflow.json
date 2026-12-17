@@ -1,0 +1,274 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "יצירת יישום בלשכה — שלב אחד",
+    "animation": "trace",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "output": "app-creation.html"
+  },
+  "lanes": [
+    {
+      "id": "ask",
+      "label": "הבקשה"
+    },
+    {
+      "id": "build",
+      "label": "בנייה"
+    },
+    {
+      "id": "lifecycle",
+      "label": "הרמה"
+    },
+    {
+      "id": "edge",
+      "label": "קצה ותעודה",
+      "variant": "exception"
+    },
+    {
+      "id": "console",
+      "label": "קונסול"
+    },
+    {
+      "id": "gate",
+      "label": "שער הסיום",
+      "variant": "exception"
+    }
+  ],
+  "phases": [
+    {
+      "id": "request",
+      "label": "בקשה",
+      "fromCol": 0,
+      "toCol": 0
+    },
+    {
+      "id": "bringup",
+      "label": "בנייה והרמה",
+      "fromCol": 1,
+      "toCol": 3,
+      "variant": "emphasis"
+    },
+    {
+      "id": "go-live",
+      "label": "מה שהבעלים רואה",
+      "fromCol": 4,
+      "toCol": 5,
+      "variant": "dashed"
+    }
+  ],
+  "mainPath": [
+    "request",
+    "item",
+    "appdir",
+    "validate",
+    "enable",
+    "health",
+    "cert",
+    "certcheck",
+    "proof"
+  ],
+  "nodes": [
+    {
+      "id": "request",
+      "lane": "ask",
+      "col": 0,
+      "type": "external",
+      "label": "בקשה",
+      "sublabel": "«תוסיף יישום»",
+      "width": 132
+    },
+    {
+      "id": "item",
+      "lane": "ask",
+      "col": 1,
+      "type": "backend",
+      "label": "פריט DGO",
+      "sublabel": "הבקשה = משימה",
+      "width": 132
+    },
+    {
+      "id": "appdir",
+      "lane": "build",
+      "col": 1,
+      "type": "frontend",
+      "label": "תיקיית היישום",
+      "sublabel": "app.json · compose · AGENT.md",
+      "width": 132
+    },
+    {
+      "id": "validate",
+      "lane": "build",
+      "col": 2,
+      "type": "backend",
+      "label": "reconcile",
+      "sublabel": "validate · render",
+      "width": 132
+    },
+    {
+      "id": "enable",
+      "lane": "lifecycle",
+      "col": 2,
+      "type": "backend",
+      "label": "enable",
+      "sublabel": "/api/apps/<id>/enable",
+      "width": 132
+    },
+    {
+      "id": "health",
+      "lane": "lifecycle",
+      "col": 3,
+      "type": "backend",
+      "label": "health",
+      "sublabel": "signin · onboard · n8n",
+      "tag": "כאן _apply עוצר",
+      "width": 132
+    },
+    {
+      "id": "cert",
+      "lane": "edge",
+      "col": 3,
+      "type": "security",
+      "label": "תעודה ציבורית",
+      "sublabel": "wildcard או HTTP-01 ליישום",
+      "width": 132
+    },
+    {
+      "id": "certcheck",
+      "lane": "edge",
+      "col": 4,
+      "type": "security",
+      "label": "אין בדיקת HTTPS",
+      "sublabel": "אין שלב שמודד את התעודה",
+      "tag": "פער",
+      "width": 132
+    },
+    {
+      "id": "modules",
+      "lane": "console",
+      "col": 4,
+      "type": "database",
+      "label": "console.modules.yaml",
+      "sublabel": "נכתב לכל לשכה בנפרד",
+      "width": 132
+    },
+    {
+      "id": "ownermain",
+      "lane": "console",
+      "col": 5,
+      "type": "frontend",
+      "label": "הלשכה הראשית",
+      "sublabel": "המסך שהבעלים פותח",
+      "tag": "פער",
+      "width": 132
+    },
+    {
+      "id": "proof",
+      "lane": "gate",
+      "col": 5,
+      "type": "backend",
+      "label": "שער הסיום",
+      "sublabel": "health/API — לא הכרטיס",
+      "width": 132
+    }
+  ],
+  "edges": [
+    {
+      "id": "open-item",
+      "from": "request",
+      "to": "item",
+      "variant": "default"
+    },
+    {
+      "id": "build-app",
+      "from": "item",
+      "to": "appdir",
+      "label": "בונה",
+      "variant": "emphasis"
+    },
+    {
+      "id": "compile",
+      "from": "appdir",
+      "to": "validate",
+      "variant": "default"
+    },
+    {
+      "id": "bring-up",
+      "from": "validate",
+      "to": "enable",
+      "label": "enable",
+      "variant": "emphasis"
+    },
+    {
+      "id": "apply",
+      "from": "enable",
+      "to": "health",
+      "variant": "default"
+    },
+    {
+      "id": "route",
+      "from": "health",
+      "to": "cert",
+      "label": "הרמה",
+      "variant": "default"
+    },
+    {
+      "id": "cert-gap",
+      "from": "cert",
+      "to": "certcheck",
+      "variant": "dashed",
+      "role": "error"
+    },
+    {
+      "id": "tile",
+      "from": "validate",
+      "to": "modules",
+      "label": "אריח (reconcile)",
+      "variant": "default"
+    },
+    {
+      "id": "main-gap",
+      "from": "modules",
+      "to": "ownermain",
+      "variant": "dashed",
+      "role": "branch"
+    },
+    {
+      "id": "proof-gap",
+      "from": "certcheck",
+      "to": "proof",
+      "label": "מדווח",
+      "variant": "dashed",
+      "role": "branch"
+    },
+    {
+      "id": "owner-sees",
+      "from": "ownermain",
+      "to": "proof",
+      "label": "הבעלים רואה",
+      "variant": "emphasis",
+      "role": "return"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "מה שבור היום",
+      "items": [
+        "ה-enable עוצר ב-health: לא בודק תעודה ציבורית ולא את הכרטיס בלשכה",
+        "האריח נולד רק בלשכה שבה היישום רץ; הלשכה הראשית נפרדת",
+        "ה-proof מקבל health/API/URL ישיר — הבעלים לא רואה"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "התיקון — שלב אחד",
+      "items": [
+        "בקשה → enable אחד: render, containers, health, sign-in, onboard, n8n",
+        "go-live בתוך ה-enable: HTTPS תקף (wildcard אחד ללשכה) + האריח בלשכה הראשית",
+        "הפריט נסגר רק עם הראיה של הבעלים: הכרטיס שהוא רואה והתעודה התקפה"
+      ]
+    }
+  ]
+}

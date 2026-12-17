@@ -194,6 +194,76 @@ try {
   rmSync(home, { recursive: true, force: true });
 }
 
+// ── harness 0.2.x: the default is a row of the profile's layer (DGO-3188) ──────────────────────────────────
+// What the HP's /data/dsh held on 2026-12-10: no settings.yaml, and the default as a row of profiles/bina/cordis.patch.yml.
+// Until DGO-3188 the guard read settings.yaml there, saw «no default» before and after, answered `kept`, and put
+// nothing back — one `--set` moved the office's default to the Dell's 16k route.
+const rowOf = (p, m, e) => `- id: agent-default-model\n  name: "@deepseek-ai/dsh-agent-default-model"\n  config:\n    provider: ${p}\n    model: ${m}\n${e ? `    reasoningEffort: ${e}\n` : ""}`;
+const rowsHead = "- id: llm-pi-ai\n  config:\n    providers:\n      dgo-ollama-portable-ubuntu:\n        models:\n          - id: qwen3:1.7b\n            contextWindow: 16384\n- id: locale\n  config:\n    preference: he\n";
+const rowsTail = "# a row after it\n- id: ui-settings-general\n  config:\n    x: 1\n";
+const layerDs = rowsHead + rowOf("deepseek-official", "deepseek-flash", "off") + rowsTail;
+const layer4b = rowsHead + rowOf(sel4b.provider, sel4b.model) + rowsTail;
+check(defaultEntry(layerDs), { from: 10, to: 16, provider: "deepseek-official", model: "deepseek-flash", effort: "off" },
+  "a 0.2.x layer: the row's lines and what its config names");
+check(defaultEntry(rowsHead + rowsTail), null, "a layer without the row: the other rows' `- id:` lines are not the default");
+check(defaultEntry("- id: agent-default-model\r\n  config:\r\n    provider: a\r\n    model: b\r\n- id: x\r\n"),
+  { from: 0, to: 4, provider: "a", model: "b", effort: "" }, "a CRLF layer");
+check(keepDefault(layer4b, layerDs, sel4b), layerDs, "a 0.2.x layer: the row the harness rewrote is put back, every other row as it was");
+check(keepDefault(layer4b, rowsHead + rowsTail, sel4b), rowsHead + rowsTail, "…and a layer that had no row loses the one the harness added");
+{
+  const home2 = mkdtempSync(path.join(os.tmpdir(), "model-default-layer-"));
+  const wasHome = process.env.DSH_HOME, wasProfile = process.env.DSH_PROFILE;
+  process.env.DSH_HOME = home2; delete process.env.DSH_PROFILE;               // the profile «bina», as the image runs it
+  const layerFile = path.join(home2, "profiles", "bina", "cordis.patch.yml");
+  mkdirSync(path.dirname(layerFile), { recursive: true });
+  // the fake does what harness 0.2.x does: `session/selectModel` rewrites the row, keeping every other row
+  const rowHarness = async (method, args) => {
+    const r = args.request, t = readFileSync(layerFile, "utf8"), e = defaultEntry(t), ls = t.split("\n");
+    const blk = rowOf(r.provider, r.model, r.reasoningEffort).replace(/\n$/, "").split("\n");
+    if (e) ls.splice(e.from, e.to - e.from, ...blk); else ls.unshift(...blk);
+    writeFileSync(layerFile, ls.join("\n"));
+    return null;
+  };
+  try {
+    writeFileSync(layerFile, layerDs);
+    let r = await ask(rowHarness, {});
+    check([r.default, r.office_default], ["restored", { provider: "deepseek-official", model: "deepseek-flash", effort: "off" }],
+      "THE HP's CASE of 2026-12-10: a 0.2.x office, a session set to the Dell's 4B → restored, the answer names DeepSeek");
+    check(readFileSync(layerFile, "utf8"), layerDs, "…the layer is the one from before, every row");
+    check(existsSync(path.join(home2, "settings.yaml")), false, "…and no settings.yaml is made beside it");
+    writeFileSync(layerFile, layerDs);
+    r = await ask(rowHarness, { default: true });
+    check([r.default, r.why, (r.office_default || {}).model], ["changed", "asked", sel4b.model],
+      "a 0.2.x office, `default: true` → the selection is the office's default, said as asked");
+
+    // a layer that names the default in a form defaultEntry does not read (a flow row: a fresh office's layer starts
+    // as `[]`) → unknown, never «kept» for what the door did not see
+    writeFileSync(layerFile, "[{id: agent-default-model, config: {provider: deepseek-official, model: deepseek-flash}}]\n");
+    r = await ask(rowHarness, {});
+    check([r.default, /in a form this door does not read/.test(r.why || "")], ["unknown", true],
+      "a flow-form row → unknown, saying why (never «kept»)");
+
+    // the layer is there but cannot be read (a directory in its place) → unknown, not a fall back to settings.yaml
+    rmSync(layerFile); mkdirSync(layerFile);
+    r = await ask(async () => null, {});
+    check([r.default, /could not be read before/.test(r.why || "")], ["unknown", true],
+      "a layer that cannot be read → unknown, not «kept» off a settings.yaml that is not there");
+    rmSync(layerFile, { recursive: true });
+
+    // the profile is the one the harness runs (DSH_PROFILE), not «bina» always
+    process.env.DSH_PROFILE = "other";
+    const otherFile = path.join(home2, "profiles", "other", "cordis.patch.yml");
+    mkdirSync(path.dirname(otherFile), { recursive: true });
+    writeFileSync(otherFile, layerDs);
+    r = await ask(async (m, a) => { writeFileSync(otherFile, layer4b); return null; }, {});
+    check([r.default, readFileSync(otherFile, "utf8") === layerDs], ["restored", true], "DSH_PROFILE=other → that profile's layer is the one guarded");
+  } finally {
+    if (wasHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = wasHome;
+    if (wasProfile !== undefined) process.env.DSH_PROFILE = wasProfile;
+    rmSync(home2, { recursive: true, force: true });
+  }
+}
+
 // ── the route and the summary ─────────────────────────────────────────────────────────────────────────
 const route = src.slice(src.indexOf('if (sub === "model" && req.method === "POST")'), src.indexOf('if (sub === "preset" && req.method === "POST")'));
 check(/const r = await selectSessionModel\(rpc, id, b\);[^\n]*\n\s*live\.refreshList\(true\);\n\s*return \[200, r\];/.test(route), true,

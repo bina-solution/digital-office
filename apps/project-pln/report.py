@@ -218,7 +218,7 @@ def append(fd: int, data: bytes, path: str) -> None:
 
 
 def own_like_its_folder(path: str) -> None:
-    """A file made by root (the agent runs bbox in its container) is handed to whoever owns plans/, with
+    """A file made by root (the agent runs dgo in its container) is handed to whoever owns plans/, with
     the mode of the plans beside it: a root-only file would refuse the office user's next report. A
     mount that refuses it (virtiofs, /mnt/c without metadata) is said, never a failure."""
     if not hasattr(os, "geteuid") or os.geteuid() != 0:

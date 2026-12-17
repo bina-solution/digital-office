@@ -44,6 +44,9 @@ services:
       - ../../data/notifications:/data
       # the office's ONE flow.v1 publisher (DGO-1402) — the platform's file, never a copy of it here
       - ../redis/flowpub.py:/opt/dgo/flowpub.py:ro
+      # the office's compiled registry, read-only: a phone is rung in the office's language, its locale.json
+      # (push.py office_lang, DGO-3313) — as forward-auth reads it
+      - ../../.generated/registry:/registry:ro
     networks:
       - traefik-network
     labels:

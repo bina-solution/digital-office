@@ -5,7 +5,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { createWatch, desktopSignIn, step, texts } from "../signin-watch.mjs";
+import { createWatch, desktopSignIn, desktopToken, logMark, startRefused, step, texts, tileNameEn, tokenState } from "../signin-watch.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "bina-claude-watch-"));
 
@@ -56,6 +56,22 @@ test("the notice says the step and links the tile, by the shell's own route (gat
   assert.doesNotMatch(d.body, /\/login|מסוף|terminal/);
 });
 
+test("the notice carries its English twin: the same step and time, and no Hebrew letter (DGO-3313)", () => {
+  const d = texts("desktop", { office: "exampleu", at: Date.parse("2026-11-09T18:30:00Z"), tile: "קלוד דסקטופ", tileEn: "Claude Desktop" });
+  assert.equal(d.title_en, 'The app "Claude Desktop" was signed out of its Claude account');
+  assert.match(d.body_en, /Continue with Google/);
+  assert.match(d.body_en, /18:30 UTC/);
+  assert.match(d.body_en, /exampleu/);
+  assert.doesNotMatch(`${d.title_en} ${d.body_en}`, /[א-ת]/);
+  assert.doesNotMatch(d.body_en, /\/login|terminal/);
+  assert.match(d.title, /קלוד דסקטופ/, "the Hebrew is untouched");
+  // the tile's English name is the manifest's own title.en
+  const f = path.join(tmp(), "app.json");
+  fs.writeFileSync(f, JSON.stringify({ title: { he: "קלוד דסקטופ · ווילי", en: "Claude Desktop · Willi" } }));
+  assert.equal(tileNameEn(f), "Claude Desktop · Willi");
+  assert.equal(tileNameEn(path.join(tmp(), "none.json")), "Claude Desktop");
+});
+
 test("the watcher posts to notifications, retries when it is down, keeps its state over a restart, and reads the notice", async () => {
   const got = [];
   let up = false;
@@ -91,10 +107,85 @@ test("the watcher posts to notifications, retries when it is down, keeps its sta
   assert.equal(body.source_id, `signed-out-desktop-${JSON.parse(fs.readFileSync(stateFile, "utf8")).desktop.incident}`,
                "the incident that failed to post is the one that posted: a retry is the same notice");
   assert.equal(body.level, "error");
+  // the English twin rides top-level beside the Hebrew (DGO-3313)
+  assert.ok(body.title_en && body.body_en, "title_en and body_en are posted");
+  assert.doesNotMatch(body.title_en, /[א-ת]/, "no Hebrew letter in the English title");
+  assert.match(body.title, /[א-ת]/, "the Hebrew title is still the title");
   await w.tick();
   assert.equal(got.length, 1, "rung once");
   reading.desktop = true;
   await w.tick();
   assert.deepEqual(got.map((g) => g[0]), ["/api/notifications", "/api/notifications/42/read"]);
   srv.close();
+});
+
+// The app's own lines (Examplex, 2026-12-17, DGO-3572), the ids made up: a new account signed in, Anthropic refused its
+// token at the start, the sign-in's own profile token answered «using cached» all the same, and a later try passed.
+const ORG = "0000aaaa-0000-4000-8000-000000000001";
+const KEY = `acct:1111|2222:${ORG}:https://api.anthropic.com`;
+const EXAMPLEX = [
+  `2026-12-17 10:43:05 [info] [oauth-v2] performing fresh /authorize for orgId=${ORG}`,
+  "2026-12-17 10:43:06 [info] oauth failed: authorize returned 400 <json error=invalid_request_error code=missing_client_attestation len=203>",
+  `2026-12-17 10:43:06 [info] [oauth-v2] fresh exchange failed for orgId=${ORG} (missing_client_attestation)`,
+  `2026-12-17 10:43:09 [info] [oauth-v2] skipped /authorize for orgId=${ORG}: an earlier request was refused (missing_client_attestation) and nobody is waiting`,
+  `2026-12-17 10:43:13 [info] [oauth-v2] lookup orgId=${ORG} cacheKey=${KEY}:user:inference user:file_upload user:profile user:sessions:claude_code`,
+  `2026-12-17 10:43:13 [info] [oauth-v2] nothing usable is held (cold miss), and this read may not sign in, for cacheKey=${KEY}:user:inference`,
+  `2026-12-17 10:43:13 [info] [oauth-v2] lookup orgId=${ORG} cacheKey=acct:1111|3333:${ORG}:https://api.anthropic.com:user:profile`,
+  `2026-12-17 10:43:13 [info] [oauth-v2] using cached token for orgId=${ORG}`,
+];
+const PASSED = [
+  `2026-12-17 10:43:34 [info] [oauth-v2] performing fresh /authorize for orgId=${ORG}`,
+  `2026-12-17 10:43:34 [info] [oauth-v2] joining in-flight mint for orgId=${ORG}`,
+  `2026-12-17 10:43:36 [info] [oauth-v2] lookup orgId=${ORG} cacheKey=${KEY}:user:inference user:file_upload user:profile`,
+  `2026-12-17 10:43:36 [info] [oauth-v2] using cached token for orgId=${ORG}`,
+];
+const DIED = "2026-12-17 10:44:01 [error] Cannot start session local_ab12: OAuthError (missing_client_attestation status=400 " +
+  "detail=<json error=invalid_request_error code=missing_client_attestation len=203>)";
+const START = "2026-12-17 10:45:59 [info] [startup-sign-in] state: {";
+
+test("the token: refused until a later try passes, and the sign-in's own profile token is not the account's (DGO-3572)", () => {
+  assert.deepEqual(tokenState(""), { state: null }, "nothing said: unknown");
+  assert.deepEqual(tokenState(EXAMPLEX.join("\n")), { state: false, code: "missing_client_attestation", at: "2026-12-17 10:43:06" },
+    "Anthropic's 400 is the refusal; «using cached token» answering the PROFILE lookup does not undo it");
+  assert.deepEqual(tokenState([...EXAMPLEX, ...PASSED].join("\n")), { state: true, at: "2026-12-17 10:43:36" }, "the later try passed");
+  assert.deepEqual(tokenState([...EXAMPLEX, ...PASSED, DIED].join("\n")), { state: false, code: "missing_client_attestation", at: "2026-12-17 10:44:01" },
+    "a conversation that died at its start for the token is a refusal too");
+  assert.deepEqual(tokenState([...EXAMPLEX, START].join("\n")), { state: null }, "a new start of the app is not judged by its last run");
+});
+
+test("the token: the app's own words around a sign-in are no refusal, nor an error Anthropic did not answer", () => {
+  // the HP, which works: «fresh exchange failed (not_logged_in)» around its sign-ins, with no answer of Anthropic's
+  assert.deepEqual(tokenState([...PASSED, `2026-12-17 11:00:00 [info] [oauth-v2] fresh exchange failed for orgId=${ORG} (not_logged_in)`].join("\n")),
+    { state: true, at: "2026-12-17 10:43:36" });
+  assert.deepEqual(tokenState([...PASSED, `2026-12-17 11:00:00 [info] [oauth-v2] fresh exchange failed for orgId=${ORG} (approval_needed)`].join("\n")).state,
+    true, "approval_needed on the app's way through claude.ai");
+  assert.equal(tokenState([...PASSED, "2026-12-17 11:00:01 [error] Cannot start session local_x: OAuthError (network_error detail=<text len=9>)"].join("\n")).state,
+    true, "no 4xx of Anthropic's: not the account");
+  // an inference lookup the app answered «nothing usable is held» is answered: a later «using cached» is another lookup's
+  assert.equal(tokenState([EXAMPLEX[1], EXAMPLEX[4], EXAMPLEX[5], EXAMPLEX[7]].join("\n")).state, false);
+});
+
+test("the token from the app's log on disk, and a start's refusal read only past its mark", () => {
+  const h = tmp();
+  const logs = path.join(h, ".config", "Claude", "logs");
+  assert.deepEqual(desktopToken(h), { state: null }, "no log: unknown");
+  assert.equal(logMark(h), 0);
+  fs.mkdirSync(logs, { recursive: true });
+  fs.writeFileSync(path.join(logs, "main.log"), [...EXAMPLEX, DIED, ""].join("\n"));
+  assert.deepEqual(desktopToken(h), { state: false, code: "missing_client_attestation", at: "2026-12-17 10:44:01" });
+  const mark = logMark(h);
+  assert.equal(startRefused(h, mark), null, "what was written before the start is not its answer");
+  fs.appendFileSync(path.join(logs, "main.log"), "2026-12-17 10:45:00 [info] LocalSessions.start:\n" +
+    "2026-12-17 10:45:01 [error] Cannot start session local_cd34: OAuthError (missing_client_attestation status=400 detail=<json len=203>)\n");
+  assert.deepEqual(startRefused(h, mark), { session: "local_cd34", code: "missing_client_attestation" });
+  // another start the app began has not ended: it may still go through — never «unsent» while it may
+  fs.appendFileSync(path.join(logs, "main.log"), "2026-12-17 10:45:02 [info] LocalSessions.start:\n");
+  assert.equal(startRefused(h, mark), null, "two starts, one refusal");
+  // …and one went through in the same seconds: the one asked may be it, slow to show
+  fs.appendFileSync(path.join(logs, "main.log"), "2026-12-17 10:45:03 [info] Starting local session local_ef56 in /office\n");
+  assert.equal(startRefused(h, mark), null);
+  fs.appendFileSync(path.join(logs, "main.log"), [...PASSED, ""].join("\n"));
+  assert.equal(desktopToken(h).state, true, "and the account's token held again");
+  fs.writeFileSync(path.join(logs, "main.log"), "2026-12-17 11:00:00 [info] a new log\n");
+  assert.equal(startRefused(h, mark), null, "a log that rotated under the mark is read from its start, and says nothing");
 });

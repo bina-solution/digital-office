@@ -26,7 +26,7 @@ if HAVE:
     import zoom                                         # noqa: E402
 
 KEY = {"ZOOM_ACCOUNT_ID": "acc-1", "ZOOM_CLIENT_ID": "client-1", "ZOOM_CLIENT_SECRET": "s3cr3t-value-never-shown",
-       "ZOOM_USER": "avi@exampleu.test"}
+       "ZOOM_USER": "shmulik@exampleu.test"}
 
 
 def tearDownModule():

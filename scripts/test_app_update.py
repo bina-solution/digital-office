@@ -121,7 +121,7 @@ case "$1 ${2:-}" in
         grep -v "^${s} " "${STUB}/ps" > "${STUB}/ps.new"; mv "${STUB}/ps.new" "${STUB}/ps"
         echo "${s} $(cat "${STUB}/after-up.${s}" 2>/dev/null || echo running)" >> "${STUB}/ps"
       done
-      echo "[bbox] recreating dgo-link — the container whose network it lives in was replaced"
+      echo "[dgo] recreating dgo-link — the container whose network it lives in was replaced"
     else
       echo "Error response from daemon: Conflict. The container name is already in use"
     fi
@@ -280,6 +280,16 @@ def the_update(tmp):
     #    of .env and the compile come first, the two engines that have no container are built and brought up
     #    alone, in the plan's order, with drive-local's own hooks around its containers, and only then is drive
     #    itself built.
+    # 0. Asking for the usage never deploys (2026-12-13, issues/dgo-update-takes-help-*.yaml): `dgo update --help`
+    #    compiled the checkout and queued `dc build --help`; `dgo update <app> --help` deployed the app.
+    for n, ask in enumerate((["--help"], ["drive", "--help"], ["help"], ["-h"])):
+        h = Office(tmp, f"usage{n}").run(*ask)
+        check(f"`dgo update {' '.join(ask)}` prints the usage, exit 0, and touches nothing",
+              h.rc == 0 and "usage: dgo update" in h.out and not h.log() and not h.said("compiled the checkout"), h.out)
+    h = Office(tmp, "noflag").run("drive", "--no-cache")
+    check("an unknown flag is refused by name, exit 2, and nothing is built",
+          h.rc == 2 and "no flag --no-cache" in h.out and not h.log(), h.out)
+
     o = Office(tmp, "absent").run("drive")
     check("the deploy ledger, then the keys of .env, then the compile, before anything is asked of compose",
           o.before("ledger build", "secrets --env .env --if-fresh") and o.before("secrets --env .env --if-fresh", "render")
@@ -301,7 +311,7 @@ def the_update(tmp):
           o.said("== drive-local — the checkout makes drive require it, and it is not up here: bringing it up first")
           and o.said("ok — drive-google is up: drive-google"), o.out)
     check("what the engine's own steps did beside it is passed on",
-          o.said("[bbox] recreating dgo-link — the container whose network it lives in was replaced"), o.out)
+          o.said("[dgo] recreating dgo-link — the container whose network it lives in was replaced"), o.out)
     check("and goes on to drive, which exits 0", o.said("== drive\n") and o.said("nothing to apply") and o.rc == 0, o.out)
 
     # 2. A provider that has a container and is stopped is somebody's decision (or an on-demand app asleep):

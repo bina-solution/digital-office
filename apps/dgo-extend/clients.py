@@ -46,7 +46,7 @@ CLIENT_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}\Z")
 
 
 def load_herd_text(text: str) -> dict:
-    """The herd file's text as give.load_herd reads it (for the tests and `bbox` readers)."""
+    """The herd file's text as give.load_herd reads it (for the tests and `dgo` readers)."""
     doc = yaml.safe_load(text) or {}
     return doc if isinstance(doc, dict) else {}
 
@@ -172,6 +172,14 @@ def _text(value) -> str:
     """One line of at most 60 characters a person reads (a herd's name, an office's, a server's address), or ""."""
     text = " ".join(str(value or "").split()) if isinstance(value, (str, int, float)) else ""
     return text if len(text) <= 60 else ""
+
+
+def label_text(value) -> str:
+    """An office's `label` in the herd file as a person reads it: the string, or a {he, en} pair's Hebrew (its English
+    when it has none) — the owner names the home offices in Hebrew (msg 2808: «המחשב הלבן, הדל הישן, המקבוק»)."""
+    if isinstance(value, dict):
+        value = value.get("he") or value.get("en")
+    return _text(value)
 
 
 def declared(doc: dict) -> dict:

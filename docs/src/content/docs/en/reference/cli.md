@@ -1,6 +1,6 @@
 ---
 title: The command line
-description: Every command of bbox, the office's command, by subject.
+description: Every command of dgo, the office's command, by subject.
 ---
 
 ## Summary
@@ -11,7 +11,7 @@ description: Every command of bbox, the office's command, by subject.
 ./dgo help
 ```
 
-On Windows: `dgo.cmd` instead of `./dgo`. Without a command, `bbox` shows the help.
+On Windows: `dgo.cmd` instead of `./dgo`. Without a command, `dgo` shows the help.
 
 The `--force` flag is accepted by every command, and skips the confirmation question.
 
@@ -31,7 +31,7 @@ The `--force` flag is accepted by every command, and skips the confirmation ques
 | `dgo follow [--dry-run\|heal\|status\|install]` | The office updates itself from the branch in `DGO_FOLLOW`. |
 | `dgo agent <verb>` | The office's agent from the terminal. `dgo agent --help` shows everything. |
 | `dgo remote [office [alias [path]]]` | The apps of a linked office. |
-| `dgo via <office> <dgo args…>` | Runs a `bbox` command on a linked office. |
+| `dgo via <office> <dgo args…>` | Runs a `dgo` command on a linked office. |
 | `dgo dialable [-Check\|-Undo]` | Whether another office can call this office. |
 | `dgo secrets check` | Keys in `.env` that are empty or still hold a value from a template. Names only. |
 | `dgo secrets plan [KEY…]` | How to replace each such key, and who reads it. Writes nothing. |

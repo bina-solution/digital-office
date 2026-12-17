@@ -378,6 +378,16 @@ def _flow(nid, source, source_id, title, body, level, link, meta, created) -> No
     text = _flow_body(source, body)
     if text:
         data["body"] = text
+    # its English twin (meta.en, DGO-3313), scrubbed as the Hebrew words are: a reader in an English office says it
+    en = (meta or {}).get("en") if isinstance(meta, dict) else None
+    if isinstance(en, dict):
+        twin = {}
+        if en.get("title"):
+            twin["title"] = _flow_title(source, en["title"])
+        if en.get("body") and _flow_body(source, en["body"]):
+            twin["body"] = _flow_body(source, en["body"])
+        if twin:
+            data["en"] = twin
     _flowpub.emit("notifications", f"notice.{lvl}", _flow_title(source, title), data, str(link or "")[:300])
 
 
@@ -566,6 +576,40 @@ def _from_office():
     return office if re.fullmatch(_OFFICE_RE, office) else None
 
 
+# ── the office's language (DGO-3313, AGENTS.md non-negotiable 8) ──────────────────────────────────────────────
+# A notice carries its words in Hebrew (`title`, `body`) and, beside them, their English twin: `title_en` /
+# `body_en` on the POST (or `meta.en` {title, body}), kept in `meta.en` — no column, so every reader of the row
+# (this screen, the phones, the relay to the hub, the phone's own board) carries it as it carries the rest of meta.
+# The screen and the phones show the one in the office's language. A notice with Hebrew words and no twin is WARNED
+# in this app's log, once per source — never refused: a poster that has not learned English yet still reaches the
+# board, and the board says who it is.
+_HEBREW_LETTER = re.compile(r"[א-ת]")
+_UNTWINNED = set()
+
+
+def _twin(b, meta):
+    """The English twin a poster sent — top-level `title_en`/`body_en`, else `meta.en` — as {title, body} with only
+    the non-empty strings, or None."""
+    sent = meta.get("en") if isinstance(meta, dict) and isinstance(meta.get("en"), dict) else {}
+    got = {}
+    for k in ("title", "body"):
+        v = b.get(f"{k}_en")
+        if not (isinstance(v, str) and v.strip()):
+            v = sent.get(k)
+        if isinstance(v, str) and v.strip():
+            got[k] = v
+    return got or None
+
+
+def _warn_untwinned(source, title, body):
+    """Said once per source (this process): Hebrew words with no English twin read as Hebrew in an English office."""
+    if source in _UNTWINNED or not _HEBREW_LETTER.search(f"{title or ''} {body or ''}"):
+        return
+    _UNTWINNED.add(source)
+    app.logger.warning("notice from %r has Hebrew words and no English twin (title_en/body_en): an English "
+                       "office reads it in Hebrew (DGO-3313)", source)
+
+
 @app.post("/api/notifications")
 def post_notification():
     """Create a notification from ANY source (the extensibility hook). Body:
@@ -586,9 +630,17 @@ def post_notification():
                                  or not all(isinstance(s, str) and s.strip() for s in resolves)):
         return jsonify(error="resolves is a list of up to 50 source_ids"), 400
     title, source_id, meta, link = b["title"], b.get("source_id"), b.get("meta"), b.get("link", "")
+    # the English twin goes into meta.en (only there: a malformed `meta.en` is not kept), or a warning is logged
+    meta = dict(meta or {})
+    twin = _twin(b, meta)
+    meta.pop("en", None)
+    if twin:
+        meta["en"] = twin
     office = _from_office()
     if office is None:
         return jsonify(error="the link's door named no valid office"), 403
+    if not twin:      # after the door's check: a refused notice does not use up its source's one warning
+        _warn_untwinned(b["source"], title, b.get("body", ""))
     if office:
         # A board-less office's notice, carried here over the link (the MacBook's and the Dell's, DGO-2111 root 2).
         # Its episodes are its own: its ids never meet this office's same-named one. It says where it comes from.
@@ -599,6 +651,8 @@ def post_notification():
         source_id = f"{office}:{source_id}" if source_id else None
         resolves = [f"{office}:{s}" for s in resolves] if resolves else resolves
         title = f"{office} · {title}"
+        if isinstance(meta.get("en"), dict) and meta["en"].get("title"):     # its twin names the office too
+            meta["en"] = dict(meta["en"], title=f"{office} · {meta['en']['title']}")
         link = link if str(link or "").startswith(("http://", "https://")) else ""
     nid, created = create_notification(
         b["source"], title, source_id=source_id, body=b.get("body", ""),

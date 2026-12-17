@@ -96,7 +96,7 @@ case "$cmd" in
     restart=0; was_running && restart=1
     docker stop "$BROWSER" >/dev/null 2>&1 || true
     # Read via shell redirect (< "$arg"), NOT openssl -in: on Git-Bash the host openssl can't open
-    # an absolute MSYS path (/c/Users/…) that callers (onboarding/bbox) pass, but the shell can.
+    # an absolute MSYS path (/c/Users/…) that callers (onboarding/dgo) pass, but the shell can.
     openssl enc -d -aes-256-cbc -pbkdf2 -iter "$ITER" -pass env:BROWSER42_STATE_PASSPHRASE < "$arg" \
       | dr run --rm -i -v "$VOL":/profile "$IMG" sh -c 'find /profile -mindepth 1 -delete 2>/dev/null; tar xzf - -C /profile'
     # always (re)start the browser so the loaded profile is live — the point of a load is a usable

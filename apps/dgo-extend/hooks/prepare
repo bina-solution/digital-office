@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: prepare — before the container starts: an office that knew `offices` works under the new name (idempotent)
 # DGO Extend — before the container starts: make an office that knew `offices` work under its new name.
 # The migration is idempotent and cheap (a few greps and, once, a volume copy).
 set -euo pipefail

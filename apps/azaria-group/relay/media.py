@@ -170,6 +170,7 @@ def main(argv, out=None, token_fn=None, redis_fn=None, bot_fn=None) -> int:
     try:
         r = (redis_fn or botsource.redis_from_env)()
         f = kept(r, chat, msg)
+        # @i18n-ok: the vault row's label the token is looked up by (server.py BOT_LABEL), not words said
         tok = (token_fn or (lambda: relay_group.bot_token(os.environ.get("TELEGRAM_BOT_LABEL") or "בוט טלגרם ראשי")))()
         if not tok:
             raise Refused("the vault holds no bot token for this office")

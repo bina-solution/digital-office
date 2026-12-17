@@ -1,3 +1,4 @@
+# Lifted from apps/drive-local/status.py — keep the copies in step (G110).
 """status — a drive engine's own word on itself, for `./dgo drive-<engine> status` (hooks/status).
 
 Run INSIDE the engine's container (the hook pipes it in): asks the engine's /ops, the vault for the rows

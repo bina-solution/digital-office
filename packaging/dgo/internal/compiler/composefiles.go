@@ -1,9 +1,6 @@
 package compiler
 
 import (
-	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -21,12 +18,9 @@ import (
 //
 // compose_files(): the compiled compose.yml, then each overlay that exists — the routing labels, the
 // reverse plane's aliases, the credential-broker cutovers (LAST of the three: it blanks what the apps'
-// own files set), the bounded log of every container (DGO-1393), the sign-in bootstrap's input digest (written here, so compose recreates that
-// container exactly when what it applies changed), and the CPU plan cut to the services that still
-// exist. It validates nothing and resolves nothing — it must answer while a manifest is broken — and
+// own files set), the bounded log of every container (DGO-1393), and the CPU plan cut to the services
+// that still exist. It validates nothing and resolves nothing — it must answer while a manifest is broken — and
 // it fails open as reconcile.py does: an overlay it cannot compute is the last one written.
-
-var bootstrapInputs = []string{"bootstrap.sh", "outpost-ready.py"} // + the committed blueprints/*.yaml
 
 // ComposeFilesCmd is `compose-files`: the -f list, one path a line, repo-relative with forward
 // slashes — or, before any render, the one line that says to render.
@@ -65,19 +59,17 @@ func composeFiles(repo string, stderr io.Writer) ([]string, error) {
 	// the bounded log after the connections overlay, as compose_files() lists it (DGO-1393)
 	// the names a part this office does not run leaves to another app after the reverse plane's (DGO-2542)
 	for _, f := range []string{"routing.override.yml", "remote.override.yml", partsOverlayName, "connections.override.yml", "logging.override.yml"} {
-		if exists(filepath.Join(gen, f)) {
-			files = append(files, genDir+"/"+f)
+		if !exists(filepath.Join(gen, f)) {
+			continue
 		}
-	}
-	compiled, cerr := compiledServices(repo)
-	if isGap(cerr) {
-		return nil, cerr
-	}
-	if f := bootstrapOverlay(repo, compiled, cerr); f != "" {
-		files = append(files, f)
+		if f == "remote.override.yml" {
+			files = append(files, aliasesWithAHost(repo)) // the reverse plane's aliases, without a host that is off
+			continue
+		}
+		files = append(files, genDir+"/"+f)
 	}
 	if exists(filepath.Join(gen, "cpu-budget.yml")) {
-		f, err := effectiveCPUBudget(repo, compiled, cerr)
+		f, err := effectiveCPUBudget(repo)
 		if err != nil {
 			return nil, err
 		}
@@ -449,90 +441,108 @@ func compiledServices(repo string) (map[string]bool, error) {
 	return have, nil
 }
 
-// bootstrapOverlay is _bootstrap_inputs_overlay(): a label on authentik-bootstrap carrying the digest of
-// everything it runs and applies (bootstrap.sh, outpost-ready.py, the committed blueprints but the
-// compiled one), written only on change; removed — and no overlay — when the compiled set has no
-// bootstrap (an overlay naming a missing service breaks the whole project). Where any of it cannot be
-// done, the overlay last written, if there is one.
-func bootstrapOverlay(repo string, compiled map[string]bool, cerr error) string {
-	out := filepath.Join(repo, genDir, "authentik-bootstrap.override.yml")
-	const rel = genDir + "/authentik-bootstrap.override.yml"
-	lastGood := func() string {
-		if exists(out) {
-			return rel
-		}
-		return ""
+// aliasesWithAHost is _aliases_with_a_host() (d80cad149, DGO-3024): the reverse plane's alias overlay as
+// compose is given it — itself, or, where it names a service the compiled set does not define (dgo-net, when
+// dgo-extend is off: compose refuses the WHOLE project over it), remote.override.with-host.yml without those
+// (written only on change). Anything that cannot be read on the way is the overlay as rendered.
+func aliasesWithAHost(repo string) string {
+	gen := filepath.Join(repo, genDir)
+	const src, out = genDir + "/remote.override.yml", genDir + "/remote.override.with-host.yml"
+	v, err := loadYAML(filepath.Join(gen, "remote.override.yml"))
+	if err != nil {
+		return src
 	}
-	if cerr != nil {
-		return lastGood()
+	overlay, err := dict(v, "remote.override.yml")
+	if err != nil {
+		return src
 	}
-	if !compiled["authentik-bootstrap"] {
-		if err := unlink(out); err != nil {
-			return lastGood()
-		}
-		return ""
+	services, err := dict(get(overlay, "services"), "remote.override.yml: services")
+	if err != nil {
+		return src
 	}
-	adir := filepath.Join(repo, filepath.FromSlash(authentikDir))
-	var files []string
-	for _, f := range bootstrapInputs {
-		files = append(files, filepath.Join(adir, f))
-	}
-	files = append(files, yamlFiles(filepath.Join(adir, "blueprints"))...)
-	h := sha256.New()
-	for _, f := range files {
-		if !isRegular(f) {
-			continue
-		}
-		data, err := os.ReadFile(f)
-		if err != nil {
-			return lastGood()
-		}
-		r, _ := filepath.Rel(repo, f)
-		h.Write([]byte(filepath.ToSlash(r) + "\x00"))
-		h.Write(append(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")), 0)) // CRLF checkouts hash alike
-	}
-	body := "# GENERATED by reconcile.compose_files() — do not edit.\n" +
-		"# The digest of what authentik-bootstrap runs and of the committed blueprints it applies\n" +
-		"# (bootstrap.sh, outpost-ready.py, blueprints/*.yaml but the compiled one). It only exists\n" +
-		"# so compose recreates the container when they change.\n" +
-		"services:\n" +
-		"  authentik-bootstrap:\n" +
-		"    labels:\n" +
-		"      bbox.bootstrap-inputs: " + hex.EncodeToString(h.Sum(nil))[:16] + "\n"
-	if err := write(out, body); err != nil { // bytes against bytes: one that is not UTF-8 is written again (DGO-629)
-		return lastGood()
-	}
-	return rel
-}
-
-// yamlFiles is sorted(dir.glob("*.yaml")) but the compiled blueprint: matched and ordered as pathlib
-// does on this OS (case-insensitively on Windows) — and, as pathlib's glob swallows every OSError of
-// the directory it reads, nothing at all where the directory cannot be read.
-func yamlFiles(dir string) []string {
-	entries, _ := dirEntries(dir)
-	key := func(s string) string {
-		if pathlibIgnoresCase {
-			return strings.ToLower(s)
-		}
-		return s
-	}
-	var out []string
-	for _, e := range entries {
-		if n := e.Name(); strings.HasSuffix(key(n), ".yaml") && n != generatedBlueprint {
-			out = append(out, n)
+	have := serviceNamesByText(repo)
+	kept := yamlish.NewMap()
+	var dropped []string
+	for _, k := range services.Keys() {
+		if have[pyval.Str(services.TypedKey(k))] { // `str(k) in have`: a key YAML typed as a number is that service
+			kept.SetFrom(services, k)
+		} else {
+			dropped = append(dropped, k)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return key(out[i]) < key(out[j]) })
-	for i, n := range out {
-		out[i] = filepath.Join(dir, n)
+	if len(dropped) == 0 {
+		return src
+	}
+	sort.Strings(dropped)
+	doc, err := yamlish.Marshal(ordered("services", kept), yamlish.Options{SortKeys: true})
+	if err != nil {
+		return src
+	}
+	body := "# GENERATED by reconcile.compose_files() from remote.override.yml — do not edit.\n" +
+		"# Dropped — the app that carries the tunnel is off, so these have no host: " + strings.Join(dropped, ", ") + "\n" + string(doc)
+	if err := write(filepath.Join(gen, "remote.override.with-host.yml"), body); err != nil {
+		return src
 	}
 	return out
 }
 
+// serviceNamesByText is _service_names_by_text(): the service names the compiled set's included files
+// define, read as TEXT (`^  <name>:`) — what compose keys on, and fast enough for every `dc` call. A compiled
+// file or an include that cannot be read as a path is no names at all, as Python's one `except` returns.
+var serviceLine = regexp.MustCompile(`^  ([A-Za-z0-9][A-Za-z0-9._-]*):`)
+
+func serviceNamesByText(repo string) map[string]bool {
+	names := map[string]bool{}
+	v, err := loadYAML(filepath.Join(repo, genDir, "compose.yml"))
+	if err != nil {
+		return names
+	}
+	compiled, err := dict(v, "compose.yml")
+	if err != nil {
+		return names
+	}
+	includes, err := list(get(compiled, "include"), "compose.yml: include")
+	if err != nil {
+		return names
+	}
+	var files []string
+	for _, inc := range includes {
+		rel := inc // `inc if isinstance(inc, str) else inc.get("path", "")`, joined to the checkout
+		if _, isText := inc.(string); !isText {
+			m, err := asDict(inc, "compose.yml: include")
+			if err != nil {
+				return names
+			}
+			rel = getOr(m, "path", "")
+		}
+		name, isText := rel.(string)
+		if !isText {
+			return names
+		}
+		files = append(files, joinPath(repo, name))
+	}
+	// …and the routing/connections overlays, which define services of their own, as compiledServices reads them
+	files = append(files, filepath.Join(repo, genDir, "routing.override.yml"), filepath.Join(repo, genDir, "connections.override.yml"))
+	for _, p := range files {
+		b, err := os.ReadFile(p) // read_text(errors="replace"): a name is ASCII, a bad byte never matches
+		if err != nil {
+			continue
+		}
+		for _, ln := range strings.Split(string(b), "\n") {
+			if m := serviceLine.FindStringSubmatch(ln); m != nil {
+				names[m[1]] = true
+			}
+		}
+	}
+	return names
+}
+
 // effectiveCPUBudget is _effective_cpu_budget(): the CPU overlay as compose is given it — itself, or,
 // where it budgets services the compiled set no longer declares, cpu-budget.effective.yml without them
-// (written only on change). Unreadable inputs are the overlay as rendered.
-func effectiveCPUBudget(repo string, compiled map[string]bool, cerr error) (string, error) {
+// (written only on change). Unreadable inputs are the overlay as rendered. The services the compiled set
+// declares are read as the alias overlay reads them, by serviceNamesByText (a9b42eda7): a full parse of every
+// included file cost 4.2 s on every `dc` call, and an included file PyYAML refuses no longer hides the rest.
+func effectiveCPUBudget(repo string) (string, error) {
 	gen := filepath.Join(repo, genDir)
 	const src, out = genDir + "/cpu-budget.yml", genDir + "/cpu-budget.effective.yml"
 	v, err := loadYAML(filepath.Join(gen, "cpu-budget.yml"))
@@ -542,9 +552,7 @@ func effectiveCPUBudget(repo string, compiled map[string]bool, cerr error) (stri
 		}
 		return src, nil
 	}
-	if cerr != nil {
-		return src, nil
-	}
+	compiled := serviceNamesByText(repo)
 	overlay, err := dict(v, "cpu-budget.yml")
 	if err != nil {
 		return src, nil
@@ -556,7 +564,7 @@ func effectiveCPUBudget(repo string, compiled map[string]bool, cerr error) (stri
 	kept := yamlish.NewMap()
 	var dropped []string
 	for _, k := range services.Keys() {
-		if compiled[k] {
+		if compiled[pyval.Str(services.TypedKey(k))] {
 			kept.SetFrom(services, k) // a service named `2:` stays the int 2, as PyYAML writes it (DGO-636)
 		} else {
 			dropped = append(dropped, k)

@@ -22,7 +22,7 @@ func loadAndValidate(repo string, stdout, stderr io.Writer) (*Catalog, *State, m
 		fmt.Fprintln(stderr, err)
 		return nil, nil, nil, 1
 	}
-	errs, provided, err := Validate(repo, cat)
+	errs, provided, err := ValidateTo(repo, cat, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return nil, nil, nil, 1
@@ -60,7 +60,7 @@ func ValidateVerb(repo string, stdout, stderr io.Writer) int {
 
 // EnabledApps is `reconcile.py enabled-apps`: "<root> <id>" per app the platform should be running,
 // in resolve() order; every error diagnostic as "  ERROR …" on stderr and exit 1 when there is one.
-// bbox runs each enabled app's own bring-up hook from this list without knowing a single app id.
+// dgo runs each enabled app's own bring-up hook from this list without knowing a single app id.
 func EnabledApps(repo string, stdout, stderr io.Writer) int {
 	cat, st, _, code := loadAndValidate(repo, stdout, stderr)
 	if code != 0 {

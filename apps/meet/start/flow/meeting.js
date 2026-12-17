@@ -462,9 +462,10 @@
         const key = `${k}:${MF.itemId(k, x, arr.indexOf(x))}`;
         const card = app.querySelector(`.mf-pane.on .mf-item[data-key="${CSS.escape(key)}"]`);
         if (card) { card.scrollIntoView({ block: "center", behavior: "smooth" }); card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1600); }
-      } else if (k === "frame" || k === "screen") {
+      } else if (k === "frame" || k === "screen" || k === "parallel") {
         const f = k === "frame" ? x.f : (x.frames || [])[0];
-        modal(k === "screen" ? x.label : `המסך ב-${fmt(x.t)}`, `${f ? `<img class="mf-frame" src="${esc(MF.roomUrl(room, "frames/f/" + f))}" alt="">` : ""}${k === "screen" && x.detail ? `<p dir="auto">${esc(x.detail)}</p>` : ""}<p class="muted small">${fmt(x.s ?? x.t)}${x.e ? "–" + fmt(x.e) : ""}</p>`);
+        const head = k === "parallel" ? `${x.who || ""} · ${x.label}` : k === "screen" ? x.label : `המסך ב-${fmt(x.t)}`;
+        modal(head, `${f ? `<img class="mf-frame" src="${esc(MF.roomUrl(room, "frames/f/" + f))}" alt="">` : ""}${k !== "frame" && x.detail ? `<p dir="auto">${esc(x.detail)}</p>` : ""}<p class="muted small">${fmt(x.s ?? x.t)}${x.e > (x.s ?? x.t) ? "–" + fmt(x.e) : ""}</p>`);
       } else if (k === "topic") {
         showTab("ov", true);
         const n = app.querySelector(`.mf-topic[data-s="${x.s}"]`); if (n) { n.open = true; n.scrollIntoView({ block: "center", behavior: "smooth" }); }

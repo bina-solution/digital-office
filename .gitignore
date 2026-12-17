@@ -148,7 +148,6 @@ production/incoming-documents/storage/extraction-runs/**
 # An app's further copies (DGO-1920): each folder generated from THIS office's platform.state.yaml
 # `app_instances:` by platform/manager/instances.py — per office, never committed.
 /instances/
-platform-base/authentik/blueprints/zz-generated-apps.yaml
 # The reverse plane's traefik routes (`serve:` — the apps of ANOTHER office shown here). Compiled
 # into traefik's own bind-mounted file-provider directory because an external server URL is not
 # expressible in a docker label; see platform/manager/serve.py.
@@ -208,7 +207,7 @@ digital-office/sim/apps/indox/tsconfig.tsbuildinfo
 # Tracked until 2026-07-29, which caused two problems: git records only the executable bit, so every
 # clone landed at 644 and traefik SILENTLY skipped ACME ("permissions 644 ... are too open"), leaving
 # the whole deployment on a self-signed cert; and any commit of it would have published private keys.
-# bbox ensure_acme_perms creates it at 0600 on bring-up, which is the only place the mode can live.
+# dgo ensure_acme_perms creates it at 0600 on bring-up, which is the only place the mode can live.
 platform-base/traefik/config/acme.json
 
 # Phase-0 cleanup 2026-08-04: scratch hygiene
@@ -250,7 +249,7 @@ apps/indox/issues/*
 # committed here is therefore deleted by the app itself, not by a person.
 apps/indox/storage/extraction-draws/
 
-# A window from ONE laptop onto a portable machine's bbox: two extra traefik routers pointing at
+# A window from ONE laptop onto a portable machine's dgo: two extra traefik routers pointing at
 # a hardcoded LAN address. Machine-local by construction and additive -- the file's own header
 # says so -- so it must not enter production IaC, where that address means nothing.
 platform-base/traefik/config/posnet-window.yaml
@@ -276,6 +275,9 @@ data/links/
 # the Stop hook's local switch and its two scratch files (scripts/claude-hooks/work-left.py, check 4)
 context/private/agents/until-done
 context/private/agents/work-left/.work-left.*
+
+# Obsidian's own settings, written into its vault — on the HP the vault is context/ itself (DGO-1642, OBSIDIAN_VAULT_HOST)
+context/.obsidian/
 
 # --- the OFFICE's own desired state (one per deployment, like .env beside .env.ex) ---
 # The product default is tracked as platform.state.default.yaml; reconcile.ensure_state() creates this
@@ -323,3 +325,13 @@ context/private/agents/work-left/.work-left.*
 /data/tile-shots/
 /tmp-*.py
 /apps/dashboard/static/design/
+
+# The office's private half — its own docs, notes, daily folders, research and the agents' working
+# files. "Private" means it does not leave the machine it was written on: never in a commit, never in a
+# push, never in a link the owner is given (the owner, group msg 3219, DGO-2906). The files stay in the
+# checkout because every office has its own copy; git simply does not see them any more.
+# The line once admitted ONE document back (context/private/docs/dgo-extend-plan.md, for
+# apps/dgo-extend/tests/test_security_model.py); the HP's take of dgo-stable (DGO-3095) keeps the
+# whole folder out instead: the owner's rule has no exception, the line tracks no file there, and
+# un-ignoring it would offer every office's local copy to the next `git add`.
+/context/private/

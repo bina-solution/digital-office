@@ -49,6 +49,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -184,7 +186,8 @@ th{color:var(--muted);font-weight:600;font-size:12px}
 .dgo{white-space:nowrap}
 .dgo-mark{display:inline-block;width:1.35em;height:1.35em;vertical-align:-.34em;margin-inline-end:.3em}
 .dgo-mark svg{display:block;width:100%;height:100%}
-.dgo-mark .t{fill:var(--mark-tile)}.dgo-mark .m{fill:var(--mark-glyph)}.dgo-mark .a{fill:var(--mark-accent)}
+/* beside the name the mark has no ground (DGO-2994, msg 3889): the line and the screen in the words' ink, the mint kept */
+.dgo-mark .t{fill:none}.dgo-mark .m{fill:currentColor}.dgo-mark .a{fill:var(--mark-accent)}
 .link{word-break:break-all;font-size:12.5px;background:var(--surface-2);border:1px solid var(--line);
   border-radius:8px;padding:8px 10px;color:var(--sky-d)}
 /* the view page's two ways on: keep the file, or open it whole (a phone shows a framed PDF's first page only) */
@@ -192,4 +195,10 @@ th{color:var(--muted);font-weight:600;font-size:12px}
 a.btn{display:inline-block;background:var(--olive);color:var(--olive-ink);border-radius:9px;padding:10px 18px;
   font-size:14px;font-weight:600;text-decoration:none}
 a.btn.ghost{background:var(--surface-2);color:var(--ink);border:1px solid var(--line)}
-@media (pointer:coarse){a.btn{padding:12px 18px}}
+@media (pointer:coarse){a.btn{padding:12px 18px}
+  /* a thumb is not a cursor (msg 2253): a <button> measured 39 px high on a phone — 10 px of padding either side of
+     a 14 px line. On a coarse pointer it gets the 44 px a finger needs, and `a.btn` follows it. */
+  button{min-height:44px} a.btn{min-height:44px}
+  /* a field is a target too (msg 2253): 9 px of padding either side of a 14 px line measured 39 px, and a thumb
+     aiming at a field misses the same way it misses a button. */
+  input[type=text],input[type=password],input[type=number],input[type=file],textarea{min-height:44px}}

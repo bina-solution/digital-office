@@ -14,7 +14,7 @@ const usage = `dgo ci — the office's CI, decided natively (DGO-2582)
 
   dgo ci affected [--base auto|<commit>] [--json]
       Which apps a change touches. Every path that differs from the base is an app's (apps/<id>/…: that app runs,
-      and every app whose own files reach into it), inert for the apps (research_notes/, reports/, issues/: no app's
+      and every app whose own files reach into it), inert for the apps (context/, reports/, issues/: no app's
       suites run; the core's gates still do) or the core's (anything else: everything runs). The base must be a
       proven tree: with auto, the green ref of dgo-stable (the fetched one first), else none — and with none,
       everything runs. So does an empty --base (CI's "$green" when no green could be fetched), a base this checkout

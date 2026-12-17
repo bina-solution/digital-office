@@ -351,7 +351,7 @@ func (s *server) doSetup(w http.ResponseWriter, r *http.Request) {
 	password := r.PostFormValue("password")
 	switch {
 	case !userNameRE.MatchString(f.User):
-		f.Error = "שם המשתמש: אותיות לטיניות קטנות, ספרות, נקודה, מקף או קו תחתון — עד 32 תווים."
+		f.Error = "שם המשתמש: אותיות באנגלית, ספרות, נקודה, מקף או קו תחתון — עד 32 תווים."
 	case f.Email != "" && (strings.IndexFunc(f.Email, unicode.IsSpace) >= 0 || !strings.Contains(f.Email, "@")):
 		f.Error = "האימייל לא נראה תקין."
 	case len([]rune(password)) < minPassword:

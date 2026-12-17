@@ -4,6 +4,8 @@
     certs.probe(host, edge)             # {"host", "ok", "until"} · {"host", "ok": False, "verify": True, "why"}
                                         #                         · {"host", "ok": False, "why"} (no answer)
     certs.assess(prev, found, now, d)   # (the record to keep, or None) and what to tell, as (kind, host, days)
+    certs.port80_redirects(domain, edge)  # (True, why) when the edge answers port 80 only with the 308
+    certs.open_ports(explicit, redirects) # the ports a stranger still reaches while the office is closed
 
 WHY IT EXISTS. A closed office (EXU-87/EXU-91) drops Let's Encrypt's validators like any stranger, so a new
 host gets no certificate and every renewal fails, silently: Traefik only logs it. The first certificate of
@@ -18,6 +20,7 @@ domains) — none on Exampleu's office; the next step on EXU-102.
 """
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import re
 import socket
@@ -52,6 +55,43 @@ def probe(host: str, edge: str, port: int = 443, timeout: float = 8) -> dict:
         return {"host": host, "ok": False, "verify": True, "why": str(e.verify_message or e)[:120]}
     except (OSError, ValueError, KeyError) as e:
         return {"host": host, "ok": False, "why": f"{type(e).__name__}: {str(e)[:100]}"}
+
+
+def port80_redirects(domain: str, edge: str, port: int = 80, timeout: float = 5) -> tuple:
+    """Does the edge answer port 80 with nothing but the 308 (DGO-3523, msg 5104)? (True, why) when it answers the
+    office's own console host with https-redirect's 308 to the same host over https. Traefik cannot answer 308 by
+    itself (DGO-1595), so that answer IS https-redirect behind `dgo-port80`, the router the compiler renders for
+    every host the office serves, its apps' own names included (f9f946c4a), with Let's Encrypt's path left out.
+    That is the one condition under which port 80 may open while the office is closed (v040-102's second reader):
+    nothing on it serves an app in cleartext. (False, why) for anything else, said as measured."""
+    domain = (domain or "").strip().lower().rstrip(".")
+    if not edge or "." not in domain or domain.endswith(".localhost"):
+        return False, "no public domain or no edge"
+    host = f"console.{domain}"
+    try:
+        conn = http.client.HTTPConnection(edge, port, timeout=timeout)
+        try:
+            conn.request("GET", "/", headers={"Host": host})
+            r = conn.getresponse()
+            location = r.getheader("Location") or ""
+            r.read(4096)
+        finally:
+            conn.close()
+    except Exception as e:  # noqa: BLE001 — a name that is not Latin-1 raises UnicodeEncodeError: any failure is «shut»
+        return False, f"{type(e).__name__}: {str(e)[:100]}"
+    if r.status == 308 and location.startswith(f"https://{host}/"):
+        return True, f"308 → {location[:100]}"
+    return False, f"{r.status} {location[:100]}".strip()
+
+
+def open_ports(explicit: str, redirects: bool) -> list:
+    """The ports a stranger still reaches while the office is closed. SECURITY_CLOSED_OPEN_PORTS set: exactly
+    those (`none`: nothing at all). Not set: port 80 while the edge's port 80 only redirects (port80_redirects),
+    so Let's Encrypt validates a closed office's new app and renews its certificates; nothing otherwise."""
+    raw = (explicit or "").replace(" ", "")
+    if raw:
+        return sorted({int(p) for p in raw.split(",") if p.isdigit() and 0 < int(p) < 65536})
+    return [80] if redirects else []
 
 
 def assess(prev: dict, found: list, now: float, warn_days: int) -> tuple:

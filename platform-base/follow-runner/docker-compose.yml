@@ -1,4 +1,4 @@
-# follow-runner — the follow cycle's schedule for an office whose `bbox` runs inside containers (r030-205). runner.sh
+# follow-runner — the follow cycle's schedule for an office whose `dgo` runs inside containers (r030-205). runner.sh
 # says why it exists, why each cycle runs in a container of its own, and as whom. Off by default: an office with a host
 # timer (scripts/follow.sh, installed by a host `dgo run`) has no use for it. Not `follow`: that is the CLI's own verb
 # (`dgo follow`, which the host timer runs), and an app id or service name in the CLI is app knowledge there (G31).
@@ -8,7 +8,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        COMPOSE_VERSION: ${BBOX_COMPOSE_VERSION:-2.40.3}
+        COMPOSE_VERSION: ${DGO_COMPOSE_VERSION:-2.40.3}
     container_name: follow-runner-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: follow-runner
     restart: unless-stopped

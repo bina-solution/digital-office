@@ -8,15 +8,15 @@ scripts/lib.sh hands a recreate to that door only when the CALLER is inside the 
 replaced — `dgo_self_service` starts with `[ -f /.dockerenv ]` (lib.sh:697) — so on 2026-10-13 two
 HOST-side `dgo update bina-ds` runs recreated the container directly and a session that was mid-turn
 at 12:23:49Z never came back. scripts/app-update.sh now hands the replace to the door for any service
-that ships one, and passes BBOX_UPDATE_NOW=1 so an EXPLICIT update is not held for the deployment's own
+that ships one, and passes DGO_UPDATE_NOW=1 so an EXPLICIT update is not held for the deployment's own
 three-hour bound.
 
 What this pins:
   1. the wiring: app-update.sh looks for `<root>/<id>/hooks/self-update` and calls it with
-     BBOX_UPDATE_NOW=1 BEFORE falling back to its own `dc up -d --force-recreate`;
+     DGO_UPDATE_NOW=1 BEFORE falling back to its own `dc up -d --force-recreate`;
   2. that the door RUNS THIS CHECK from cmd_apply and refuses the apply when it fails — the state this
      defect shipped in was a contract written down with nothing running the check;
-  3. the flag's behaviour, EXECUTED: BBOX_UPDATE_NOW grants a PATIENCE WINDOW (300 s), it does not
+  3. the flag's behaviour, EXECUTED: DGO_UPDATE_NOW grants a PATIENCE WINDOW (300 s), it does not
      apply at the first check — applying at the first check cut a live turn every time, measured
      2026-10-14 09:23 (session-07dd93c1, turn 1, `"kind":"interrupted"` at its 7th step) — while an
      operator's `BINA_DS_SELF_UPDATE_FORCE_AFTER=0` ("never wait for quiet") stays untouched and a
@@ -139,11 +139,11 @@ def main() -> int:
 
     # 1 — the wiring
     has_loop = re.search(r'for root in apps platform-base;.*hooks/self-update', au, re.S) is not None
-    has_call = re.search(r'BBOX_UPDATE_NOW=1 bash "\$\{door\}" launch', au) is not None
+    has_call = re.search(r'DGO_UPDATE_NOW=1 bash "\$\{door\}" launch', au) is not None
     door_before_compose = (au.find('bash "${door}" launch') != -1
                            and au.find('bash "${door}" launch') < au.find('out="$(dc up -d --force-recreate "${svc}"'))
     results.append(("app-update.sh looks for <root>/<id>/hooks/self-update", has_loop, ""))
-    results.append(("and calls it with BBOX_UPDATE_NOW=1", has_call, ""))
+    results.append(("and calls it with DGO_UPDATE_NOW=1", has_call, ""))
     results.append(("and only then falls back to its own dc up --force-recreate",
                     door_before_compose, ""))
 
@@ -165,22 +165,22 @@ def main() -> int:
         got = sh(script).splitlines()[-1] if selfcheck_block else ""
         results.append((label, got == want, got))
 
-    # 3 — the flag's behaviour, run. BBOX_UPDATE_NOW LIFTS THE DEPLOYMENT'S BOUND; it does not set the
+    # 3 — the flag's behaviour, run. DGO_UPDATE_NOW LIFTS THE DEPLOYMENT'S BOUND; it does not set the
     # bound to zero, and it does not widen a window an operator already narrowed.
-    nowblock = block_after(su, 'if [ "${BBOX_UPDATE_NOW:-}" = 1 ]')
+    nowblock = block_after(su, 'if [ "${DGO_UPDATE_NOW:-}" = 1 ]')
     for label, base, flag, env, want in [
-        ("default + BBOX_UPDATE_NOW=1 → the patience window, not the first check", "10800", "1", "", "300"),
+        ("default + DGO_UPDATE_NOW=1 → the patience window, not the first check", "10800", "1", "", "300"),
         ("default without the flag → the deployment's bound", "10800", "", "", "10800"),
-        ("explicit FORCE_AFTER=0 (never) survives BBOX_UPDATE_NOW=1", "0", "1", "", "0"),
+        ("explicit FORCE_AFTER=0 (never) survives DGO_UPDATE_NOW=1", "0", "1", "", "0"),
         ("an operator's bound is lowered by an EXPLICIT update", "600", "1", "", "300"),
         ("a patience already below the window is not raised",
          "10800", "1", "BINA_DS_SELF_UPDATE_PATIENCE=60", "60"),
         ("a patience already below the window is not raised (FORCE_AFTER above it)",
          "600", "1", "BINA_DS_SELF_UPDATE_PATIENCE=120", "120"),
     ]:
-        script = "; ".join(x for x in (f"FORCE_AFTER={base}", f"BBOX_UPDATE_NOW={flag}", env) if x)
-        got = sh(f'{script}; export BBOX_UPDATE_NOW\n{nowblock}\necho "$FORCE_AFTER"')
-        results.append((f"BBOX_UPDATE_NOW: {label}", got == want, f"FORCE_AFTER={got} (wanted {want})"))
+        script = "; ".join(x for x in (f"FORCE_AFTER={base}", f"DGO_UPDATE_NOW={flag}", env) if x)
+        got = sh(f'{script}; export DGO_UPDATE_NOW\n{nowblock}\necho "$FORCE_AFTER"')
+        results.append((f"DGO_UPDATE_NOW: {label}", got == want, f"FORCE_AFTER={got} (wanted {want})"))
     # The patience window is a name, not a number, so it stays one decision in one place.
     results.append(("the patience window has a named default (BINA_DS_SELF_UPDATE_PATIENCE)",
                     'EXPLICIT_PATIENCE="${BINA_DS_SELF_UPDATE_PATIENCE:-300}"' in su, ""))

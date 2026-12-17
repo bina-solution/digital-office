@@ -1,0 +1,3798 @@
+[
+ {
+  "cat": "economy",
+  "rank": 1,
+  "name": "כלכליסט",
+  "kind": "outlet",
+  "bio": "העיתון הכלכלי של ידיעות אחרונות: שוק ההון, הייטק ומאקרו",
+  "popularity": "יוטיוב 115K, טלגרם 30.1K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCnl6VjqWdAIqbuhPb7XR7LA",
+    "url": "https://www.youtube.com/@Calcalist"
+   },
+   {
+    "type": "telegram",
+    "username": "calcalist"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_kyf5onPU38eOH_Mk2IJNwoCA7AIUv6RE2QuXgkRX3ueQ=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "economy",
+  "rank": 2,
+  "name": "גלובס",
+  "kind": "outlet",
+  "bio": "העיתון הכלכלי הוותיק: חדשות עסקים, בורסה ונדל\"ן",
+  "popularity": "טלגרם 10.9K, אתר כלכלי מוביל",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "globesnews"
+   },
+   {
+    "type": "rss",
+    "url": "https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=2"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/DBn4Fuc8dvXo1wZIAgKkwQRg2dhapLvz5nqHLAKIZTShXnDDs993HkFakT0E_2XAKQevW9-X2UhsgsKx3dUuwwUw6tUDKfqkttIRR6RtBMHMNBxxwpI5xiIXzuAR1EzqKfXed2RFVIPPFBrF4IR5E_jvMLFLkoTQggIb9EGS2wXCINq_TNx5Lbvv1vtfk4ZJmuePXtLT9SPnyVHb3fkbI3xxdvuktwzerkbH0s8-Bki9Bh4xXYWDxBPzLO0X7Jkygl7HpAA8qQn_mYCr6XEUYTQgxf7wCMpAp-H-JNyeRyW4Vx6bC2cBhQAJsaO3RBRW8LllfZafdrKxliCNrSzd2w.jpg"
+ },
+ {
+  "cat": "economy",
+  "rank": 3,
+  "name": "TheMarker",
+  "kind": "outlet",
+  "bio": "מוסף הכלכלה של הארץ: תחקירים, ריכוזיות ושוק ההון",
+  "popularity": "יוטיוב 15.2K, טלגרם 9.2K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "TheMarkerOnline"
+   },
+   {
+    "type": "youtube",
+    "channel_id": "UCRln2i4J8S7L8apCoGuCDzg",
+    "url": "https://www.youtube.com/@themarker"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/sGq4vso5FK8saVC7JXz8WSIXgkwuVVIt1GPy-ikC3pYWoX9pd4qTZBKQX9KhwyLLMhxJi7_zrw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "economy",
+  "rank": 4,
+  "name": "חיות כיס",
+  "kind": "show",
+  "bio": "הסכת הכלכלה של כאן: כלכלה יומיומית בשפה פשוטה",
+  "popularity": "Apple IL כללי #13, Apple IL עסקים #2",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/23f697a0-7e6a-4e96-a223-a82c00962b12/dbe32976-5401-4c93-87ed-a919008d58ae/1ea69f94-8d46-4ff2-aaca-a919008d58b8/podcast.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/2c/6a/19/2c6a19f4-0bbc-4dfb-f9d7-be6ad9954cf9/mza_13219943273970302781.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "economy",
+  "rank": 5,
+  "name": "מיכה סטוקס",
+  "kind": "person",
+  "bio": "יוצר תוכן על וול סטריט, מניות ומסחר, בסרטונים ובפודקאסט יומי",
+  "popularity": "יוטיוב 262K, Apple IL עסקים #3",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCSxjNbPriyBh9RNl_QNSAtw",
+    "url": "https://www.youtube.com/@Micha.Stocks"
+   },
+   {
+    "type": "podcast",
+    "feed": "https://anchor.fm/s/f738aa0c/podcast/rss"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/BIK6WDYUM5CQMJhVOpIxS21V_maWx3Sai4c1NkAnuEx5Gj1vOd8K4eWpW2WhB0T0-kvt4y1RNnw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "economy",
+  "rank": 6,
+  "name": "האינטרסנטים",
+  "kind": "show",
+  "bio": "הפודקאסט של TheMarker על הכסף והכוח מאחורי הכותרות",
+  "popularity": "Apple IL עסקים #1, Apple IL כללי #17",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/397b9456-4f75-4509-acff-ac0600b4a6a4/161f6359-650a-4e72-9090-ac07017cc8e0/f4c15dc2-8e2b-4391-b534-ac07017cc8f8/podcast.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/07/b7/04/07b70453-7b3b-8541-777e-4a4c57af23c2/mza_4205213924129249441.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "economy",
+  "rank": 7,
+  "name": "N12 כלכלה וצרכנות",
+  "kind": "outlet",
+  "bio": "מדור הכלכלה והצרכנות של חדשות 12 במאקו",
+  "popularity": "אתר חדשות מוביל; RSS פעיל",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://rcs.mako.co.il/rss/news-money.xml"
+   }
+  ],
+  "avatar": ""
+ },
+ {
+  "cat": "economy",
+  "rank": 8,
+  "name": "ביזפורטל",
+  "kind": "outlet",
+  "bio": "אתר שוק ההון: ציטוטי מניות, חדשות בורסה ופרשנות",
+  "popularity": "יוטיוב 4.27K, אתר שוק הון מוביל",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC7HtA9saD0LyZxRbgG1KKXQ",
+    "url": "https://www.youtube.com/@BizportalTV"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/fs6FTVFjtRMX9vSfqmjUyeztkYci60IZfLAr_ZhDOsv31eh9LYqWI0SSInLO6XJxC0DQsLOGiw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "economy",
+  "rank": 9,
+  "name": "ice",
+  "kind": "outlet",
+  "bio": "אתר חדשות כלכלה, נדל\"ן וצרכנות",
+  "popularity": "RSS פעיל, יוטיוב 644",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.ice.co.il/rss"
+   },
+   {
+    "type": "youtube",
+    "channel_id": "UCxWMlB93VoIUoEIo1NyKQbw",
+    "url": "https://www.youtube.com/@ice_co_il"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/hJuQsSqrnRT7KywbV9SqHn68VARHNJaHtiqH8pqWe1B5oWee8ZuPLNC1SXH3L2pmf9AcITUc=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "economy",
+  "rank": 10,
+  "name": "אינווסטור 360",
+  "kind": "org",
+  "bio": "בית השקעות שמפיק שידורים ופודקאסטים על השקעות ושוק ההון",
+  "popularity": "יוטיוב 138K, Apple IL עסקים #9",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://feeds.transistor.fm/investor-live"
+   },
+   {
+    "type": "youtube",
+    "channel_id": "UC1TnmK41JakDg0-3xdV8scQ",
+    "url": "https://www.youtube.com/@Investor360live"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/OcnwMjLBouJ7VdkpXfsIIit207N_uFyMdiTI6zW0BS92Zfkxc6g7paAOxJCOWQcA1k_olkK7NQ=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "economy",
+  "rank": 11,
+  "name": "מנועי הכסף",
+  "kind": "show",
+  "bio": "הפודקאסט של כלכליסט על עסקים, הייטק ושוק ההון",
+  "popularity": "Apple IL עסקים #5",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/178d72a7-a889-4132-8008-a5cc014ed109/c39a4cf6-7e84-43fa-bfa4-b31b00e05cfc/8a5aa674-a749-43c7-86c3-b31b00e06274/podcast.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/34/74/11/347411b9-7a25-3c3c-f367-057a4e8bc1c7/mza_855551964337690089.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "economy",
+  "rank": 12,
+  "name": "עושים חשבון",
+  "kind": "show",
+  "bio": "פודקאסט כלכלה מרשת עושים היסטוריה: כסף והתנהגות",
+  "popularity": "Apple IL עסקים #6",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.spreaker.com/show/4221239/episodes/feed"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/eb/ad/77/ebad773f-c91d-945b-d87c-ecdbf8a72f78/mza_6554747791574965020.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "economy",
+  "rank": 13,
+  "name": "ידע שווה כסף",
+  "kind": "show",
+  "bio": "שיחות על השקעות, נדל\"ן, שוק ההון וכסף אישי",
+  "popularity": "Apple IL עסקים #10, יוטיוב 5.97K",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://anchor.fm/s/4604eed0/podcast/rss"
+   },
+   {
+    "type": "youtube",
+    "channel_id": "UCcR7W8VR-l4xZdX3dco1SDg",
+    "url": "https://www.youtube.com/@yedashavekesef"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts116/v4/aa/fd/2a/aafd2a44-d85c-1c51-6a2a-2de8ec7c02c2/mza_1802313430833938844.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "economy",
+  "rank": 14,
+  "name": "נועם פירוז",
+  "kind": "person",
+  "bio": "יוצר תוכן על כסף, השקעות ויזמות",
+  "popularity": "יוטיוב 43.8K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCJJHNPXdA_lT_wYxU_pfcOw",
+    "url": "https://www.youtube.com/@noamfiruz-5920"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_lPk5XNcZBD-IQvHJ4lnCyYfgjjAM-eEwrFTDExgDQrVA=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "economy",
+  "rank": 15,
+  "name": "השור הזועם",
+  "kind": "show",
+  "bio": "פודקאסט שוק הון חדש של גילי בימן ורוי זילברשטיין",
+  "popularity": "Apple IL עסקים #4, Apple IL כללי #34",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://anchor.fm/s/1192f5e94/podcast/rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/27/8f/ac/278facce-a762-fd3f-9d40-29f292b8c8fb/mza_15172100564186406002.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "economy",
+  "rank": 16,
+  "name": "רוני אזולאי",
+  "kind": "person",
+  "bio": "יוצר תוכן על שוק ההון והשקעות",
+  "popularity": "יוטיוב 30.6K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCkeVnV1rMq58PNKlUrWHXLw",
+    "url": "https://www.youtube.com/@roni_azulay"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/scfcQmmJ6drFSyRxiSVlNjYw1OPdFjrxHyC-XQOBPqQ2NsbHz8hkKqQKOETlR2RkyFK4SQ02msA=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "economy",
+  "rank": 17,
+  "name": "מפת החום - גיא נתן",
+  "kind": "show",
+  "bio": "פודקאסט שוק הון תכוף על מגמות ומניות חמות",
+  "popularity": "Apple IL עסקים #16",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://anchor.fm/s/f31a6d48/podcast/rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/e5/8b/a7/e58ba77e-64ab-090d-bad6-27517b2e7cb9/mza_14994598671200647225.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "economy",
+  "rank": 18,
+  "name": "בנק ישראל",
+  "kind": "org",
+  "bio": "הבנק המרכזי: החלטות ריבית, סקירות ומסיבות עיתונאים",
+  "popularity": "יוטיוב 6.55K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UChJvckHJmDDQu3ujhGNJ5bg",
+    "url": "https://www.youtube.com/@thebankofisrael"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_lSRxD9yzMpRF2KO6Y23bndEAsXjpcIjIuko6tiOz3TP_g=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "economy",
+  "rank": 19,
+  "name": "כסף בקיר",
+  "kind": "show",
+  "bio": "הפודקאסט של גלובס על נדל\"ן ושוק הדיור",
+  "popularity": "Apple IL עסקים #21",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/2b205f04-5ead-4e7a-9f30-a8d9007aa8c1/c30f8010-1131-4555-88e4-a9df00eb91ea/c474592a-e388-472d-b060-a9df00ed3f57/podcast.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts126/v4/b4/a7/2d/b4a72d66-33e9-e620-c039-e172ed622efb/mza_3987704207163787556.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "economy",
+  "rank": 20,
+  "name": "הבורסה לניירות ערך בתל אביב",
+  "kind": "org",
+  "bio": "הבורסה של ישראל: אירועים, הנפקות ותוכן לחינוך פיננסי",
+  "popularity": "יוטיוב 1.74K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC6rPZ5Ix7ZiMrZEyQv7hL0A",
+    "url": "https://www.youtube.com/@tel-avivstockexchange8963"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_lT9wdY0d1Qt4EelPMbJXzYyH4vNppj4HeD--4f2TO5rQ=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 1,
+  "name": "כאן 11",
+  "kind": "outlet",
+  "bio": "השידור הציבורי: סאטירה, סדרות קומדיה ותוכניות בידור",
+  "popularity": "YouTube 1.15M",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCKqFqiCe1dCUxRe0_YNZ6gg",
+    "url": "https://www.youtube.com/@KAN11"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/qnEYWQm-pfe8d7B9jwVOsW1rk-sZ5drCg5q9VzVLbM74VP_4IiryVTW-DMPnjdo1qBhFN7WYZ1s=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 2,
+  "name": "קווין רובין",
+  "kind": "person",
+  "bio": "יוטיובר מצליח עם וולוגים, אתגרים ובידור לצעירים",
+  "popularity": "YouTube 790K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCbNShN8GoHuxv92-dIn6Tow",
+    "url": "https://www.youtube.com/@Kevinrubin120"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_mduYrRenYq6WYoi9RfNJEb5pcxf-crhbnmGPqfSmYZHk4=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 3,
+  "name": "ערוץ הופ!",
+  "kind": "outlet",
+  "bio": "ערוץ הילדים הישראלי: פרקים מלאים וסדרות אהובות",
+  "popularity": "YouTube 690K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UClZXqxeY540_Epab3WDHFGw",
+    "url": "https://www.youtube.com/@hopchannel"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/341U3t0G3luTsrdDsHdo0RrKdoVNM4YoxqcjM5xLg1SHhnTW1nUbSA_fdoJ-I6O0zZBhEq2S=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 4,
+  "name": "סולטיז",
+  "kind": "org",
+  "bio": "חבורת יוטיוברים עם אתגרים, מתיחות ושטויות",
+  "popularity": "YouTube 551K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCu4uBQqHxWidxWITvvcPU3g",
+    "url": "https://www.youtube.com/@thesaltiz"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/Hp8dc4GN82UILcWMX-By0VRg33edeA4IucWPUoYnmCJ6vzr7FkhnDi4YsQ8kIhEconSftvQaBQ=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 5,
+  "name": "רשת 13",
+  "kind": "outlet",
+  "bio": "קטעים מריאליטי ובידור: האח הגדול, הישרדות ועוד",
+  "popularity": "YouTube 527K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCOyYs3ZtsGMmt3L5eaywsXA",
+    "url": "https://www.youtube.com/@reshettv"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/Q6RyjT58ohyfAcfoHrUOJFYZd84ZbPASgO4c1a_U7uf7Qwq2svk9O73MTsa-8t9E0SInLboydw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 6,
+  "name": "יובל המבולבל",
+  "kind": "person",
+  "bio": "יוצר ושחקן ילדים עם סרטונים ומופעים מצחיקים",
+  "popularity": "YouTube 515K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC0r3m54hCOvyG47jzz08X2Q",
+    "url": "https://www.youtube.com/@7yuval"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/YkEOadEo1VQQ5r32XLz3D8ot29a7b81QQOOevqDLs5il16Svj6hRdvu0Q5YXmEaIooVmXXD-Rg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 7,
+  "name": "ערוץ ניקלודיאון",
+  "kind": "outlet",
+  "bio": "בידור לילדים ולנוער בעברית: סדרות וקטעים",
+  "popularity": "YouTube 506K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCmzJy_P0nbVj2oPTpoYrdww",
+    "url": "https://www.youtube.com/@nickelodeonIsrael"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/70QmHSR3w1ZvGRfF9oCfnaSdZlqeU2K6hjdhDWEuFKbbfYhynrtuIfCpHL9r5ZtTQQ3sSlpP=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 8,
+  "name": "ערוץ לולי",
+  "kind": "outlet",
+  "bio": "ערוץ ילדים ותיק עם תוכניות ואנימציה בעברית",
+  "popularity": "YouTube 444K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCcYc90JDakyeXGeZgPL1ejA",
+    "url": "https://www.youtube.com/@lulitvIL"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/uNV5Ed0U9horD-jKn0uVjqdaLLuulKMINNL8lmEhyRF1qIZ7W0y5b0641bi79YwFXVof1oV4eg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 9,
+  "name": "קומדי בר",
+  "kind": "org",
+  "bio": "מועדון הסטנדאפ: קטעים מההופעות של הקומיקאים המובילים",
+  "popularity": "YouTube 361K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCVbCUgpl_9DA0iUsS_rkIbQ",
+    "url": "https://www.youtube.com/@Comedy_Bar"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/lvNM_31oW-2cvsW9KbmtBpnsJsGc90iSGdaSdkyd5wlQHDk7B5yhF-nPW3GlH51K101yNnEV=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 10,
+  "name": "זלאטן הישראלי",
+  "kind": "person",
+  "bio": "יוצר תוכן כדורגל ואתגרים מצחיקים",
+  "popularity": "YouTube 286K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCBJweiRmEZIx_4WCedtdVJg",
+    "url": "https://www.youtube.com/@yair_zlatan"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_k7cxQZQOdjpwiUW7RDE6SwLa-7es8xhgZDhErxJwMyKDA=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 11,
+  "name": "ארץ נהדרת",
+  "kind": "show",
+  "bio": "תוכנית הסאטירה הגדולה בישראל, מערכונים על האקטואליה",
+  "popularity": "YouTube 233K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCSajd4i4WsFI4JxsJ_vYbTw",
+    "url": "https://www.youtube.com/@Eretz_Nehederet"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/JFL17ZkMw7AXzpHaleKIlobg--dvmr8tGZnkhhYq4pDZElW0BrutsNzuj3daxDGO6hcHEuM-sw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 12,
+  "name": "TopStrix",
+  "kind": "person",
+  "bio": "יוצר גיימינג בעברית, בעיקר מיינקראפט",
+  "popularity": "YouTube 200K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCDZus6Y0MC1_5q3Hfq6VcFQ",
+    "url": "https://www.youtube.com/@TopStrix"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/f-59wd_n79Om_NL0v_MX_BQPsDx7ZDlzF4QwVlD1CodnRAN4O5h27MK7kT8Tr1ToGK1uI3RVWg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 13,
+  "name": "סרבי",
+  "kind": "person",
+  "bio": "יוטיובר גיימינג בעברית עם פורטנייט ואתגרים",
+  "popularity": "YouTube 192K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCuca0FzFA5m6h8nZFDptIQg",
+    "url": "https://www.youtube.com/@Servi1"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/HYEyBT5hEwn33pStYWAeaSBPSPosjgCq8do5Jf3PJbnc6kZ321vjZg-eM-JU_yOfNvd9VviKcQ=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 14,
+  "name": "הסס\"גים",
+  "kind": "show",
+  "bio": "חבורת מערכונים ובידור עם סרטונים ויראליים",
+  "popularity": "YouTube 168K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCI5g0qAt6C-QMErtYQ24ZRw",
+    "url": "https://www.youtube.com/@Hasasagim"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_ktS9HPQYSh2mqQn_F83oVgN49tM7doAkGLNh5sJ38sf6g=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 15,
+  "name": "אור טולדנו",
+  "kind": "person",
+  "bio": "יוצרת תוכן עם סרטונים מצחיקים ולייפסטייל",
+  "popularity": "YouTube 164K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCnZNASIN61iAt81BHJ108NQ",
+    "url": "https://www.youtube.com/@Or__toledano"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/OTahp5Xuddg9WO-mfJQyFczHkjcaKB6RWaQ8eANmxWd2YY51Cr5o-OgDUBEfpDTDwtbZN3_Epg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 16,
+  "name": "PikaPoo",
+  "kind": "person",
+  "bio": "שובל, יוצר גיימינג עם לייבים של משחקי אימה",
+  "popularity": "YouTube 163K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCsiy6tVwukqs3782x_XRrwg",
+    "url": "https://www.youtube.com/@PikaPoo"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/x6x7aCmBAYLlyvH0s74iQ_9JsAXvnk-Tkjr4rtHbQjJAkeQ8YhqSJ8Hbf-mPyjNgGJVT-rAsMg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 17,
+  "name": "קשת 12",
+  "kind": "outlet",
+  "bio": "הערוץ המסחרי המוביל: ריאליטי, קומדיה ותוכניות בידור",
+  "popularity": "YouTube 144K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC5KbmHkBV59FzJ-Dr5wfrKg",
+    "url": "https://www.youtube.com/@Keshet12"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/e3_gyhbAuwB3mEc0gO3HiImXzi-JHttvoAWiCEVFKm9jLuOEECFLwVe2wIuPHpP8FEIX2NAB=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 18,
+  "name": "בלאקבירד",
+  "kind": "person",
+  "bio": "מוטי וקנין מספר סיפורי פשע אמיתי ותעלומות",
+  "popularity": "YouTube 93.6K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCxzqBZ7mJsKKsjcpW03RKVw",
+    "url": "https://www.youtube.com/@blackbeardplus"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/b9aIJ5gomQiLULTD78PX9GZpy-H_y202p-7GZJ93moXndI900jnO2LqlWTmyoszktkwgttFa=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 19,
+  "name": "שירי נימני",
+  "kind": "person",
+  "bio": "יוטיוברית וולוגרית עם גיימינג ואתגרים",
+  "popularity": "YouTube 77.6K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCb1ZtkCgiqjti1j9WllPu_A",
+    "url": "https://www.youtube.com/@Shiri_"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/A8ooeMzOtz03IuYUjw6kf0-wlKckdgUkTBe7C1W7Q5NiTXs26RlBMzH2l3-MxHFvSkYZGs9P-w=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "entertainment",
+  "rank": 20,
+  "name": "מתן פרץ",
+  "kind": "person",
+  "bio": "סטנדאפיסט צעיר, קטעים מההופעות שלו",
+  "popularity": "YouTube 59.7K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC7q2O8StcTdIe_mX95xNxJQ",
+    "url": "https://www.youtube.com/@matanperetzstandup"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/oD7CRvQMWPnQ7YZKYE_a3dxk4-cHSgaoDGrTCBisaz6JEmtRcXt7lRHdE_VquGLYoAKd64cDiJw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "journalists",
+  "rank": 1,
+  "name": "דניאל עמרם",
+  "kind": "person",
+  "bio": "יוצר חדשות ותיעודים \"ללא צנזורה\" מהקהלים הגדולים בטלגרם",
+  "popularity": "Telegram 650K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "danielamram3"
+   }
+  ],
+  "avatar": "https://cdn1.telesco.pe/file/FwU1I_IeEF33Fu4G7CW8K6xowxLl9-rITHjy1qH2nXg3GyPGrL8n7lFq3bPwpp_vYm7d-BvvV7OlQHMMYlUcnhuBpNSXfsVjh-5z5B1GV-jV9IdIGjBXWoby0jwFLGzEKnxwVd0xsdfMmK6D3xGEbg4AcbeDxauYjlgNx8FhW9rX589wNICWqAVrKzJj2BMc_Hy4PR-rPr62XzmotuWI_tE5TUuLK73VKm3b6crTV8axbvPSms5bcpmlcRpxUd37B8qXquYX9_vxOj4fnqyMSnBMIRHh26fUyRstKcH-F5loVNZvlUEjkgyjAk0i3hOUXhuX0SYeUXvowwhAbiE4qg.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 2,
+  "name": "עמית סגל",
+  "kind": "person",
+  "bio": "הפרשן הפוליטי הראשי של חדשות 12 וכותב טור",
+  "popularity": "Telegram 372K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "amitsegal"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/E8062Y6gEoYoc6G9LDT5WbYF7gFbJyuUCSCiWYIHlgd4M-NLa02hIjskCJbDOmGreqx8j2gxPOkyUE9oKifPHOGd04A9saivNdpXhVYLrCalo3q1_7Ur89NA5GTtUU7V1SJUiqE-1tuSDnphQaAd4FK4AFWcpaDJtrvbL26Gv5OVLRuHar8w0NhMy6yur62l0CgIcvWm61YZ79FwZ8_CrzOjNNRquxZDyDsxYwPIDWHXLByITSq7vHsQMPkZb_5FaACy-QR5stF1RbtUpmJObx_VP9Kwcv_xB6dJDYrcXis4OYm-cvzMfEFhukTSS6qPj1wGjtmnQbgNq-v1d_yUxg.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 3,
+  "name": "ינון מגל",
+  "kind": "person",
+  "bio": "מגיש ופרשן בערוץ 14 ושדרן רדיו ב-103FM",
+  "popularity": "Telegram 141K, Podcast, 904 episodes",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "yinonews"
+   },
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/178d72a7-a889-4132-8008-a5cc014ed109/b15d993c-3f65-4b21-bdde-b1ab00a9d2d4/4adb2a1a-5b13-4a60-8293-b1ab00aa746c/podcast.rss"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/Rb4uL5XRqvEz7XEPCIt7dDWLXCxKUFvtlv1FntYdV1zyoKS3Cn-3DI7R1q7aTaxz5T0g1ATjAz0UKFLGlK57TmIDJ1xpCKvuaahbA9S_hKzGB5-PtbmxZVbsvuVpveS0FWYge0Ud6sVH8pwUhNlhEjpix474IZW0UlXDXI5WjOYCWE7Urg33ECBh6Q7CsExAbrIasLRBHrNSURNHVz6diHUVP5ymmnibuTxzT1lk6qhajr-PTLhngjknaCsGp8PmRxZ_L4gWKzu25rMr8gEq2fKXbA3XcS_JaHDFdGYyWRpVPv_vPdemHEPxGpHtfu60TisYJmDNIv1kympPqt7dzQ.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 4,
+  "name": "אלמוג בוקר",
+  "kind": "person",
+  "bio": "כתב ופרשן חדשות 12 לענייני הדרום",
+  "popularity": "Telegram 62.1K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "almogboker78"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/UEytmy745Cfbqc09Rrc4s1SqEn12HRvWQuDF1gpTtN4k7sXS64J4Pp43v8skTM9CI-EFhKSt1_BJ9fddub0NGYfNXxJIA6pEnT_2Sami4_WtDJcxnXdg-G_xig9dMKKoqOCApyGM5DtM7Pgpn6Q6El7qwqWsEx1bSvh8X8fyEbKRzd6_oFRJL2H18D1Bmwh-Q8EUrXiW3PBNygL9Qf9em_e186WHgrEhiRDTQSZq8nJGvTs8DWrVju75cG3v5ylPyj2ORM0FTbLB8NrB_CS4yhudMvdXeU3UrL4x5oNivEMbEBQ9LzdavV-8Xuee-sQv9VxUgDUzE-iiUG7VJZVECQ.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 5,
+  "name": "דפנה ליאל",
+  "kind": "person",
+  "bio": "כתבת פוליטית בחדשות 12",
+  "popularity": "טלגרם 58.3K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "lieldaphna"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/DnRmvuTqiGTrhRBpm8oQstKsh0rNYTlxoWo89UQFJhMcwpZg7jyAF_CBCyeJbcuLMz2jM2HC1eH4eB1r7-almn15031DeIx_zzkeqGCEReibMV-cQOXK4XoyWG-Z3bXp7oMGDINrqlF1WVlvFYpAVh5wfKu3hWoyCKmJx0Ok0YRUopLUK3rpanRM18Z10SGBhUFbveiTC4VUsvXusAd_rDvS_-_-lg2ltQ03bPW2hdy6I5Snv4NzF2DvdCgDvV3HyDOsLeE71yLxTVGa_xB0sV5thBXjmIj8gqd2RZID7xSD9xTYVHjQTRedPKme4O8FvsXoqQShrP03jD2mPu5aoQg.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 6,
+  "name": "מוריה אסרף ודורון קדוש",
+  "kind": "person",
+  "bio": "ערוץ משותף של כתבת מדינית וכתב צבאי לענייני ביטחון ומדיניות",
+  "popularity": "Telegram 47.5K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "moriahdoron"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/SxgI4d5wNa7SqmlyJV5yJT3cwx77LB9AGQgi7Q8LvX6WgjbgS0ASxmPtbUGOY9yq5SHt_2b0X1XGrztrt3yxKhayZGNBi-UQMV4WkHK8ChUy-kZuJ4x2gcg8wDEx7p_4mpdkO3LSfGSXSotY5saYlHl4lwG44sTv--vws2JD9fT7aqZFVXFTDThmY9vNgC3a6uILcgyNjsPrXwWg3tlFnx8wJTBzOuEp5rkDDK500bQTA6KkmrEJL-bhPht0Ap3xU5S0XVIklWm5l8Gb3IB1YvQ3DgyMVBCA4WW6u3ZBkCfG2YY5azJlre5CeLGDc6NaVjbysJ83I0e-0Bgc8elBHA.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 7,
+  "name": "ירון אברהם",
+  "kind": "person",
+  "bio": "הכתב המדיני של חדשות 12; ערוץ '12 פינת 99' המשותף עם יניר קוזין",
+  "popularity": "טלגרם 45.9K (משותף)",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "yaronyanir1299"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/BZZwBuB5twpdtQ3VwMh7uvbWMP6QQmfzr9BF-4yDmzZi5dm_eDEcCnCfj1Xy9PKX0rWJdD05wFDhp_mWORcA9yQCXWJtxVG0sRW3JZXI1KM8sBJSATwsw5O2qzBgqkDjZeQpZ8SfyTTPsTNGaVg--GM42_C5BgaNyKMkMIa3aPDm03szUUp8Mv7svuRP1Cg3J-IjuPZ5Q-Qr6n9QKwok57NOhMVo1itR0OmJDCQIszGogZpzpBQBRg3TyS3BEzJIkkh-pNtgMo2mOLjBwiKayV3zCVE-R_G39RbKln5pl5B0CN1neQBvPhDlvhfP_Mm8WRWaeJ4kHrHM65J7yKzaMg.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 8,
+  "name": "הלל ביטון רוזן",
+  "kind": "person",
+  "bio": "כתב צבא וביטחון בערוץ 14",
+  "popularity": "Telegram 35.1K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "hallelbittonrosen"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/elAyCELQhvhatEUHhVV5UAtXpBikEGOBumZ_ceDp5bEncAVYSIHuwqMIkc04Ir4aaa1TNt28SptJX165R3gJaaTiU55EvzAKTEa2VXZggxzgaARCIft3rtmNHBcZtF0-iuMhn-zA0fzUeZSKdCBBL27oXBaUcMfY7Bl6RhbXZIYfZ82hYGPYEC58RIpUjyGpU1LaniEV5_MjjyGz-yQq3iIkAJzTR-dL6M-v0Pru4xehTHCimDaaN5HDVnxf1h3ZnF4U2rxSGgYAMry0PL6fRGw8xwivdPL_Z_AdB4zGAueBJAjrVuF0YB9P55cpdt65jjZk9GuvgJ4CKp83fq6QcA.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 9,
+  "name": "בן כספית",
+  "kind": "person",
+  "bio": "עיתונאי ופרשן פוליטי, כותב טורים וסופר",
+  "popularity": "Telegram 29.2K, Podcast, 904 episodes",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "ben_caspit"
+   },
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/178d72a7-a889-4132-8008-a5cc014ed109/b15d993c-3f65-4b21-bdde-b1ab00a9d2d4/4adb2a1a-5b13-4a60-8293-b1ab00aa746c/podcast.rss"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/EFA4NBE29yoADu6dtX8ztpf24TXdYavUlISdh9-cveno2XDiN3FNLeIG2ro7d8jhc3LED2xy7w4A7ocVTlZJvicB5zqMwcWYN9ns7CXcGKUhW1LxMhDtJVg5KiM3N4yhJyu7oGVzPS_OOm3sBu4vwvZAnzqETro2koTURNWE5_pbQSQkPpF1-uvGlZnNrv4hAxJV_6p7aVcP6J3Kjay2smoVi0CQL3kIyf7ezCXkDmCU34VZs18GEyF6JMYWFdANiKA4H9ECG6T_0UqGaEZogtWQArqkZevvJUrrREmUTmkJ_yN3jtg1lNyPonkB05H1cBYdxs1gUiHnOO-s6AH__Q.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 10,
+  "name": "מוטי קסטל",
+  "kind": "person",
+  "bio": "פרשן ומגיש בערוץ 14",
+  "popularity": "טלגרם 29K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "kastelmoti14"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/hn3KdzGLsK_IP5KIDG5hkIuZcZ_LoST9o-jzSJYBoq2nI2W1Y_5oKB8bZouIoIoXaXyK93ucfedgAqzanz9FxDimatHZmqmoxoUr0DJRGgVjzaX3jgBddHysyEN83mc4FpNNGhqPplQB6vwViBE866STy1cXVXyauSTCtm4-Q7P3N7Mb82r-zL7ibIE7y2AdQfXypYtgLfucXvIe0_DUcxL8Nw3KKW6zdh5hSCu2mfrAG4y71xWiR32HJcU__uwwpv74661VD4NSNgVixtQuUOwC3gT2BHvjdhQQHnbIA71T7pdlRHT88mZtzckI06EZvxoSDbbaA4q8K-Fzm_4tHg.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 11,
+  "name": "אבישי גרינצייג",
+  "kind": "person",
+  "bio": "עיתונאי ופרשן פוליטי, מעדכן בטלגרם מהכנסת והממשלה",
+  "popularity": "טלגרם 28.4K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "grinzaig"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/bbAUw5CA24CrANCtfc8lN6G64vHTDfaIWoMV2mE_7181aInTFdoppNeldDIvBFAtfA9-yYOmyeuj-EqUaZMPyBNzk0MJ2KG6tSYrhFjIVhgyZ7HvxCfVfThoqxkro0_1lq4iQxsHjLo-3jRZRLUmjg4s8zzuzPDp5x7r7QxiLB4PrnDArVAXWWlTYe2cJWtCPThT6vUQZgaejT6LNIG0KcrnAWTz7hk4VkCy8f4BGv3icFBN7oDmiwCFEA1yyY87PJdbXZYit9q9CzufhX4iVotS66L2R6Kb3kqW5QiQ-FzHgTHp_z_QKBkzwuEiye3PLkPRN4OVtA2r0WKyH5BMLw.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 12,
+  "name": "מיכאל שמש",
+  "kind": "person",
+  "bio": "פרשן פוליטי בחדשות 13",
+  "popularity": "Telegram 27.9K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "michaelshemesh"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/ezGfqfi8mBHUjKXOg-LzDmqy6SM6I_EStwbuAQu8EReQXmlCFpuyZQxyUEPjsjoKhbk4dNSTS3GkAZOl7P6X0kb3IzI1tIcFrXkmc92xz9zVUQmhoL5iLdKUB0tLsApQcQt7CyRAmDokDmndD2mQ0oygOxZalqJKPlKXvXQu5TVmF8_h3G1VvRNsQ6rjhWvMJjbRAbAh3VVO1knhrfZVBVPI6I61-oHkFuFEnjpgRRkF2YxOFra8-aFNtvH5kZ20YzMq4gfpahzEDaM3tvMqtYvR-u5YKfLUSkShZtSkqp96oofySxXwx6US8nbnyjoNpup7OboMfmoLZa1kDsLE6w.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 13,
+  "name": "עמיחי שטיין",
+  "kind": "person",
+  "bio": "כתב לענייני דיפלומטיה ב-i24NEWS",
+  "popularity": "טלגרם 22.4K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "us2020us"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/ayilyD-lRqM0WVZC8Bqd7q_ks_K4YQwin_tSqKzQQoR8uML-BZv5JZ0lbPLaYmavDvzm1M9HcnWj0EXUGXP4z-RviTgRFed_u_wC4p8xZgkTA4KjhVgWy2_3bb6Z5D928ubdG5KNGSpys-bJj18sLUCqPLDvq0LlI_HRfA1UF_pGZrnNxega3-XKphS7vCyBOk_xPNy86bQ0kdOD0lrqPWtC_ltqPEY8BDno_3S2EuuU0OhTF0ptGJ4VO7sGvYWCsCam_Bb-31AOUXN8OsE0iuffkdToQGtQFOY74eSYCsvmPzgne05EJsHtEBouMyvLHsqLqgiDiOZEZX-GE6jyAw.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 14,
+  "name": "נועם אמיר",
+  "kind": "person",
+  "bio": "פרשן צבאי בערוץ 14",
+  "popularity": "Telegram 20.6K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "noamamir"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/eCIq88sJj8ViZu8fKrDw84vAL1dJeeo-SomsHA_ymRVmvxvEjXlVSmmM6wUZ6W8dgf8tkHBHmM_ND8GYUru8FqLZzm0b7jqrjXr4eN_Cs8O1mjAJJSigzUKSjj0H-hc-TXOMFkb2nfaBUWcauYz-dJoQs3GsRG-O7_A1PRrAYy9F2z1PoIR1ZcLnnAo6aMV18vJQAHYfJ0XVl3Rb3YlPCAtjJN6fkSY6MqbyL2rFJSyPGbKOTcOPOh1fHoMEfhZNmeEBdewbriEPbhMXGDA8-6Eg2Lh36YfiyjTf5Hzb_Z6NRTHHBxAIJlsIF0i7XeZDob0HFe3s_s8XssuPPqu7wg.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 15,
+  "name": "אמיר בוחבוט",
+  "kind": "person",
+  "bio": "פרשן צבאי וביטחוני (וואלה)",
+  "popularity": "טלגרם 18.5K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "amirbohbot"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/pptjooMQ47rFqUQDQ_ewfX2lsYQbxT6Ykp0JORc_eLRUyCvwCDVC6JGKgf7ePznLRaKv_XaUgWPlEACkm-iryjUc-hP86MjubIwq5xDHx7ceeVlUmR1NWd2d24JbH_4v707949TE8YP5yhnF53nFheIYLDRbYZDvYm-3J_TWvHHVrO97PLBpcF44FYVYTGN6K4BTdxsWZP8S1LoqHZ8BdJ08B5NrYenvVFZsgSiayttMODPYDuE4aUtY1MBy299vgHy3K3yHfGxC4FSUAxfWnuLPSPzfDhtEoipKO4PMUtAEAGEOFTNdwr-UQjENzBKbpB1BhmgeqaIYlkXqFEj1gw.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 16,
+  "name": "ברק בטש",
+  "kind": "person",
+  "bio": "כתב מדיני בטלוויזיה",
+  "popularity": "טלגרם 14.2K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "barak_betesh"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/HttQds3jUaAFMSNXR4qRSMwmctMTr7i_0MgJpfrU5YFKLb4uU0wZiWvAaaxnkeeThL56bCrTDSdnF2YlWnOhggONmRtV1PsPITHPyQV91n1GZxYF48xucNVCRrnmJk1TyyoD3VZ64EngnsFr4Devd6kBW_TJ-5yRYE_a7f_wI77-atPwPt08iHLBcZdsXtw0ypCll_vdHMXeBi00ltLxGloDp2wKutSGvHuADe7iDkt8MpLejPEuGM_0yBtSqSKo3z668dGGunnZaH5JWODNneqCfFpD8Kl8ceGTaBUkE6TMeuKptc1_JX_wSvjq-CDJB8BeJr8uPCAsYmoR6_mmHQ.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 17,
+  "name": "אלי ציפורי",
+  "kind": "person",
+  "bio": "עיתונאי משפט ופרשן, מבקר מערכת אכיפת החוק",
+  "popularity": "טלגרם 13.2K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "eli_tsipori"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/qeH_4JOewx78TqbQ-lxkO2gD_9wNS3JSOmA9-GHjRW_1NAmzM7T1eeeYnAorA5n8shIeUIM1bLVeOLDUL-vWZtqFGMdzIjsKad8SlLUQrPSRjPx02TJKWMwkPlprokDTheSOaHWKmMxJ6zgNwL0LFMoYm0VJ24PwL1fCz5VhbVC_Uy4euuu1531fTx-RzPLWOk-g1HZvsSWicqwxyWodVMRdOP4BBCXmI65Rp9V9JzQcm19dECw3etbzoFo7o4U10fdJLlXgCq5XGNOvBW9FUveM0uY3_-GnfDv53mZQ3eKY_p3OdACJI8H9fZobhOLEFvIhDlwBEeWWWp0km9KWzw.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 18,
+  "name": "אריאל כהנא",
+  "kind": "person",
+  "bio": "עורך וכתב מדיני של JNS ישראל",
+  "popularity": "טלגרם 10.8K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "ariel_kahana"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/QRJ68YekD1fedbjzN0H41Qh3Td43utrBt2rvu9tmrMi6Ew9_Rth2I1OLmt3PUmTU0kqhaqoRESAgXCfFsKU87F7VpdUhjyN-3QVA8I6ek-DeC1dX_5KWgSAq1ZQPpeN0XQnWlmAj9mpcVZ1NHUOJA1lp-uP6uRFGkHVV9wN1h5aJFv3CzEDk2WO5k5WSXFkCmylpo7fLHnsBeyQWcXFMB2L6eC2m8SSaNEtz2peIbkR7EYS4EAzQRbe8bxWQxkgb0gaOvLPa6TVGVeHdh8jZxkoGlAv12EqxeesIv9YVRfnOzK6YhDW-lsDN4NdbivTUx3E1A62nxYnygTNuw00utw.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 19,
+  "name": "יואלי ברים",
+  "kind": "person",
+  "bio": "כתב החרדים של חדשות 13",
+  "popularity": "טלגרם 3.17K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "yoeli_brimm"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/Pf9qRt5JdJWjTLYBHr9Go9emLZBMoXnoatiF2B1funurjigyKcpjBp5N22O20oIcdvS2KjMD8y0cYkp2EoufAMfg9Wxnr_E-NkDKkI5jOPcP-OiB-GCj3A-t9ePu8xFjv-Ik59serkiWq8Wuev4FMM2_3mSOHzwEwFfR4KmCylnRJdBX8W7o0FQblE0K2TvSvP4Uc8cRiLFlcBPfI6GRgCW892JcyrfqHXzmbq5hsvyBAiMu4cFKml-u9eNk9d3tZLMpA3lmnZZ7TK9ktr3bOIw66-EKlg5PcrOzLZSv-LB0cW9kukRxSbiFayF3WD-EfxidCzcfhk8L3LKgrL5W9g.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 20,
+  "name": "עמיאל ירחי",
+  "kind": "person",
+  "bio": "כתב הכנסת של i24NEWS",
+  "popularity": "טלגרם 2.36K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "amielyarchi"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/H-P92HnBKRFheq4-RICwVKOm6ObMscaf048KdcyLIffGQ0SR5O6iF9u4bam74GQHX9HsITba8Com8GVHRau9pxzoScU8ztVeW-jfkMEyht6bn_R5d6s7Xr9NA4ypGnIna66ruBtG1DCkrel9_VFM1Kdko8TQjHjTTpm-0NzPBeApR-zbXTbOo06bxn_aKHAWGGlcTjCKvHQBE6NnTTWMhi6xDY4agS1OqIzKwkojJqw0PeNDvlYij9t1kUftVqCuCldcQwmjYaJgtlqbg1CJCyWeRocMqpKfgL3l9XkEpkaz7e2qxr-hQeozmXQqOt2_S-PTm9LfKmyR36p4PZ1WfA.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 21,
+  "name": "נדב אלימלך",
+  "kind": "person",
+  "bio": "כתב פוליטי ב-i24NEWS",
+  "popularity": "טלגרם 2.18K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "nadavelimelech"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/SY2dIcArKKrxQHut8oQuIX7Or8UUxOuLtFgY12T8dG2FHRotu3BIwdcbscgNvwxk2qwybJj8pzPkAbBrZVVSSSuW3afTApa9AfePb1kO7ROxzu_ggUHHqHAcB46R5xyR2aQmsxBKk3gEUNSiEIMRluxW_CdVJp6VYdxdamdJNxO1LXNU8fh1Uq9vDu7RAheAErmQSAfXvoqSIKDo_e2waaX02df36w6fmFga5xT00hE-_7ypcu2EL3Uj6R14ZFVcEl0wMofkxUTYX6cmE9we_lrxv0XzYzPo8jffVJjs3kVppzhcis8duN2vjbu4FYDrkdGTTxzuHct1vppMcjvhuw.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 22,
+  "name": "דורון קדוש",
+  "kind": "person",
+  "bio": "הכתב הצבאי של גלי צה\"ל",
+  "popularity": "Telegram 1.94K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "doron_kadosh"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/nPt_JSwrBN_RDD3dl_KgKkaWq1ZPGf53SmqC9puxMKC4lkFw0jEOIP845--i_gpCq4QKhKBAWjcxqWk8IoJwWgP8Kh4Y8iL49TV8uOrYm3GieQ95N-xPspGf3mCxoB1xvAO0P2PQjND5hjp-p6GW243dHChrrJ5klPt7vEZK1NUaDMaZlO54o1oOGreN1dVqfBL0SzrNv3IFeRlvb_JtEQK7H-eEkXTUDL7oS9Teptou1ALgznafGE_cLHNiKmhftkRk8gx3DXCIOoaS6N0lIDNHvVIj8Ei0PeGO7QM8irHZSIsLvtTkalBr2OI8LeKIueKh5kC0wgu6TYTV_3a0uw.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 24,
+  "name": "סיון רהב מאיר",
+  "kind": "person",
+  "bio": "עיתונאית, מרצה וכותבת על יהדות ואקטואליה",
+  "popularity": "Telegram 1.7K, Podcast, 100 episodes",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "sivanrahavmeir"
+   },
+   {
+    "type": "podcast",
+    "feed": "https://feed.podbean.com/pentateuch/feed.xml"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/WjmbvFxzIxAKlNfSo8YdB-JUEneotTRzODE4sgRshXA2yIAiomO2CBhBuCNmzr7PPQ9XGBI0HViJu6gB1iW45t194lSDppRJo6MAz6v8AWCGhXI6Plc3nn_wsPTXEZ4Imd7IlMDYB80wo56yJAOQNLP1dWEmNtdeyLGQQQATj0xTZ778pyMCYr_4EtIJBTVOvyBkSP1qMpMEqw5Piae3dY0ZXpS4RW_Bl4S9CeJzi8iAu2Rkw6DcN_Uq_mKfI_DalfxazCMm2wyzvdRg_rtKaFFsknzgDy_6Kk_OWElDN0gJfoDXg_YfZftqykH4wB8aSdzTXgHg1i8E50Lb9tzW0Q.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 25,
+  "name": "אראל סג\"ל",
+  "kind": "person",
+  "bio": "עיתונאי, מגיש ופרשן ימני ב-103FM ובערוץ 14",
+  "popularity": "Podcast, 950 episodes",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/178d72a7-a889-4132-8008-a5cc014ed109/70b9dbd1-1145-4daa-ad6d-b1ab00ab51df/d7f009d3-e14c-46d1-a4f8-b1ab00abb1c6/podcast.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/03/26/1d/03261d7d-fad0-f0ae-ab9c-9c1c463da2e7/mza_10382663576293138878.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 26,
+  "name": "גדי טאוב",
+  "kind": "person",
+  "bio": "סופר, היסטוריון ופובליציסט, מגיש \"שומר סף\"",
+  "popularity": "Podcast, 300 episodes",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://feeds.captivate.fm/shomersaf/"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/90/69/c5/9069c551-1b0a-ed8b-5d24-034c8334b342/mza_6676313363999730418.png/600x600bb.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 27,
+  "name": "חיים לוינסון",
+  "kind": "person",
+  "bio": "עיתונאי הארץ, מגיש פודקאסט אקטואליה יומי",
+  "popularity": "Podcast, 62 episodes",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://anchor.fm/s/1173f6c14/podcast/rss"
+   },
+   {
+    "type": "telegram",
+    "username": "chaimlevinsonnews"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/c2/bc/32/c2bc3297-1662-5f4f-f541-b0952d0bef50/mza_4615472938103912178.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 28,
+  "name": "גיא פלג",
+  "kind": "person",
+  "bio": "הכתב המשפטי של חדשות 12",
+  "popularity": "Podcast, 28 episodes",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://anchor.fm/s/11411b4c0/podcast/rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/29/4a/ae/294aaea4-86f7-5c69-7a82-52dd9d6740c2/mza_6031094498825956027.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 29,
+  "name": "נדב פרי",
+  "kind": "person",
+  "bio": "עיתונאי ומגיש, מראיין בפודקאסט יומי פופולרי",
+  "popularity": "Podcast, 463 episodes",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://anchor.fm/s/10ea64dc0/podcast/rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts126/v4/f9/b1/ab/f9b1ab9d-a409-228b-d392-e94879f0af62/mza_11013189669932657595.jpeg/600x600bb.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 30,
+  "name": "שלומי אלדר",
+  "kind": "person",
+  "bio": "עיתונאי ופרשן לענייני ערבים ועזה",
+  "popularity": "Podcast, 14 episodes",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://feeds.transistor.fm/6-29"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/bd/60/12/bd601284-b7bc-805a-9c79-c8df8a685300/mza_3345646676066514962.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "journalists",
+  "rank": 31,
+  "name": "אסף ליברמן",
+  "kind": "person",
+  "bio": "מגיש ועיתונאי בכאן, מארח את '1+1'",
+  "popularity": "פודקאסט '1+1 אסף ליברמן מארח One Plus One with Asaf Liberman', 194 פרקים",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/23f697a0-7e6a-4e96-a223-a82c00962b12/043b3115-028f-4b5a-8564-a919008d59d3/e263331f-16d3-4f3d-bddb-a919008d59d3/podcast.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/6e/9c/82/6e9c82b3-9e4f-9de4-7caa-be7ba2df4368/mza_12934642632632735294.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "music",
+  "rank": 1,
+  "name": "נועם בתן",
+  "kind": "person",
+  "bio": "זמר ויוצר, מהקולות הבולטים של הפופ הישראלי החדש",
+  "popularity": "YouTube 97.6K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCsiCi_sCRrRxP6WgJqvb4VA",
+    "url": "https://www.youtube.com/@NoamBettan"
+   }
+  ],
+  "avatar": null
+ },
+ {
+  "cat": "music",
+  "rank": 2,
+  "name": "עומר אדם",
+  "kind": "person",
+  "bio": "כוכב פופ-מזרחי שממלא אצטדיונים ומוביל את המצעדים",
+  "popularity": "YouTube 1.41M",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCo4y7A6EF2tZ1Q2Oxx64HNQ",
+    "url": "https://www.youtube.com/@OmerAdamOfficial"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/CCbifSldIveKVwpAlRO981BjW_7_I8YXn7tMJAdxDvSBV5Z4QBK6kcObnQJmTLm9rlD8ffMn_g=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 3,
+  "name": "סטטיק ובן אל",
+  "kind": "band",
+  "bio": "צמד פופ והיפ-הופ עם להיטים קליטים ומיליוני צפיות",
+  "popularity": "YouTube 1.09M",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCvLswWFz2WGhdJ9cBftmhcA",
+    "url": "https://www.youtube.com/@StaticBenEl"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/k-jHWkh8Mf5xYO7Y8ZN8vBgScq80stvgzEgT476cArKgNZOcicVlKg2mnbZrWT9IBi7hZkwHxg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 4,
+  "name": "עדן בן זקן",
+  "kind": "person",
+  "bio": "זמרת מזרחית-פופ מהקולות הבולטים של הדור",
+  "popularity": "YouTube 889K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCt927ZDEsYMJL_8PXqMiVhg",
+    "url": "https://www.youtube.com/@EdenBenZakenOfficial"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/CXjQIKqqNaPYxMAonDf4ehVr4Lx3GV3mLUQ46EWg3W9Hl75ABc0O5pjf_bcWClxtx0aY-M3meQ=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 5,
+  "name": "נועה קירל",
+  "kind": "person",
+  "bio": "כוכבת פופ ונציגת ישראל באירוויזיון, משלבת עברית ואנגלית",
+  "popularity": "YouTube 801K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC7sHZrh1-mdwyBLq52m1MSw",
+    "url": "https://www.youtube.com/@NoaKirelOfficial"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/oQFOYQpUQBKuBwe5J2aU6sDfRtLbFrUtxpEb_PHs_qt6Af9V1NYwU25m4kM82qLmZ28EQeIQcw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 6,
+  "name": "איתי לוי",
+  "kind": "person",
+  "bio": "זמר מזרחי-פופ עם שירי מסיבות ובלדות מצליחים",
+  "popularity": "YouTube 579K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCKw5dh0Q1Y_SvsW4nXnLjcg",
+    "url": "https://www.youtube.com/@LevitayOfficial"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/aXJLT8jIOddOROn3000E1n4uV7cyRUk7vcDCCb0r5QOQhAE9dhbmNQO1QA_OU3mY1y22H_awHw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 7,
+  "name": "עדן חסון",
+  "kind": "person",
+  "bio": "זמר-יוצר מהמצליחים בפופ הישראלי של השנים האחרונות",
+  "popularity": "YouTube 522K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCFmc1S3LEovsxhK73yi6_gg",
+    "url": "https://www.youtube.com/@edenhason"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/lBc0_9-O97806JARqAg5_Zfuv44k5z_96S_qGrq2vuDbEPxmpRwM-NDLSnLcrW1hyMHqhqYsqg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 8,
+  "name": "שרית חדד",
+  "kind": "person",
+  "bio": "מלכת הזמר המזרחי, עשרות שנים בצמרת",
+  "popularity": "YouTube 515K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC0m-czKbg-tL7J61RDdU1rg",
+    "url": "https://www.youtube.com/@SaritHadadOfficial"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/pWUdpKiU8qODhAXdqqB77Xt8sIFl-gjotgIcb8ZnYZPVVmv0T67B_qlZcV-YADWTIVXUg585Ew=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 9,
+  "name": "דודו אהרון",
+  "kind": "person",
+  "bio": "זמר מזרחי ותיק עם קהל רחב ושירי חפלות",
+  "popularity": "YouTube 484K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCcds3S_2CEXAmkJnt89YYww",
+    "url": "https://www.youtube.com/@DuduAharonOfficiaI"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/QgR9BNo1UzAYqgVLVO4zhZSIQulYiyFV-Mm9kG7Pa3J36oi55kPa20P51fVvcI7AMkNH4BA4=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 10,
+  "name": "משה פרץ",
+  "kind": "person",
+  "bio": "זמר ויוצר מזרחי-פופ, לשעבר שופט בתוכניות מוזיקה",
+  "popularity": "YouTube 467K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC0ebT4a-IyuY61X8py3nzsg",
+    "url": "https://www.youtube.com/@MoshePerezOfficial"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/8nU3zwFuRObDIZnsGtiPdwSMqVkRDc_0mwDjURYEdmB9mvB8EH0P_PhqQrcAP7selWFwk11L=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 11,
+  "name": "פאר טסי",
+  "kind": "person",
+  "bio": "זמר מזרחי-פופ עם להיטי רדיו ומסיבות",
+  "popularity": "YouTube 440K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCSx_QCA0BUAholvQs8xk4Ww",
+    "url": "https://www.youtube.com/@PeerTasiOfficial"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/lhpIpWrbBRDXpR_7MUGoD3wj2-SdtTC2kXbbB2SOgIbZwDd_t-VW0m4uTbKsfNUu30gN7jeyqw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 12,
+  "name": "אושר כהן",
+  "kind": "person",
+  "bio": "זמר צעיר מהשמות החמים בפופ המזרחי",
+  "popularity": "YouTube 373K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCEvY_JhVK0Z32GAo6uG-_YA",
+    "url": "https://www.youtube.com/@OfficialOsherCohen"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/_5JTmeFVkQ2c8ltaqy0uHuj8ZZPVmmMc_m7hyhCrrSfaEnK9ri_W3NT28qrvV42xolwB_vTEBg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 13,
+  "name": "חנן בן ארי",
+  "kind": "person",
+  "bio": "זמר-יוצר המשלב יהדות, רוק ופופ",
+  "popularity": "YouTube 366K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCVOwOs8Cn4Uv0Hc2foG9YCQ",
+    "url": "https://www.youtube.com/@HananBenAriOfficial"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/JyuNPo8Nh_1GzQIJvFGAkzEpEpt0m0K9B83P0Lf2xKwAQtNcuVeMe-u9iRL7GLUW3XPA9DxDRsc=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 14,
+  "name": "ישי ריבו",
+  "kind": "person",
+  "bio": "זמר-יוצר דתי שהשירים שלו חוצים מגזרים",
+  "popularity": "YouTube 359K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCHwxQ7twj_VWIPMcJ3Zdyqg",
+    "url": "https://www.youtube.com/@IshayRiboOfficial"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/YKyQ8xzpfJT4VX-d3Tjd3jlVjNtzWfB7LyEugdV5P0bi2kwGYiIIvBpqR_GE2819dPVypwQ_UA=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 15,
+  "name": "אגם בוחבוט",
+  "kind": "person",
+  "bio": "זמרת פופ צעירה עם קהל גדול ברשת",
+  "popularity": "YouTube 334K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC9TW96-3a8_scwVJjo9_PbA",
+    "url": "https://www.youtube.com/@AgamBuhbutOfficial"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/WcFmHvZUcRGysC1MTaieGoYUK0bva_5i30c9xpOdZ6LpcRT9Qhyd3RGEXzNFkH-_rMrQuXF7mg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 16,
+  "name": "עידן רייכל",
+  "kind": "person",
+  "bio": "מוזיקאי ומלחין, שילוב של מוזיקת עולם ופופ ישראלי",
+  "popularity": "YouTube 293K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCGwuWQ_oCQfQ4lPASPbCvYg",
+    "url": "https://www.youtube.com/@idanraichelofficial"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/4DxKuXz-ul1VAekrOns9OXpyd_m1ezLUTw9CQfuf6K_Dg03eUZac-zBpYrnt5u-xvawrZk0y=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 17,
+  "name": "אודיה",
+  "kind": "person",
+  "bio": "זמרת-יוצרת עם בלדות מרגשות ולהיטי רדיו",
+  "popularity": "YouTube 269K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCKTbyJY0d-WRwFrXjBtETQQ",
+    "url": "https://www.youtube.com/@OdeyaOfficial"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/SMXO9PXQ-dHX8cdweH0BXbC6WsRANg2a9c83upm0N670zXzQRD-to_9ksZLXrosv7cUATHJL4g=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 18,
+  "name": "שלמה ארצי",
+  "kind": "person",
+  "bio": "מגדולי הרוק והפופ הישראלי לאורך עשורים",
+  "popularity": "YouTube 257K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCQHzG2gtNfXp4yo6_I46eCw",
+    "url": "https://www.youtube.com/@OwnerArtziOfficial"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_k7Ic0zGT4aPUe7gv6qyUzXrD9Ww2yCJMXjP4aqJ5KkAA=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 19,
+  "name": "נסרין קדרי",
+  "kind": "person",
+  "bio": "זמרת בעברית ובערבית, קול עוצמתי ממזרח ומערב",
+  "popularity": "YouTube 245K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCW6SyipF7hjxy0EPwEyLaXw",
+    "url": "https://www.youtube.com/@NasreenQadri"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/_o2l3l-mbIZjguKat_wMw8RWjoZQy8jq_HZm6-bvBWXDSIZ7BIKCdDrnoSAl6hGLfI27c7qZ=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "music",
+  "rank": 20,
+  "name": "טונה",
+  "kind": "person",
+  "bio": "ראפר ויוצר מהבולטים בהיפ-הופ הישראלי",
+  "popularity": "YouTube 155K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCLCxf465pPOvPkEBJhN0ddg",
+    "url": "https://www.youtube.com/@TunaOfficial"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_nABTZCkA_DZSsAf1jFv_lVu-J_96w8_riHWGTsVba_9O8=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "nature",
+  "rank": 1,
+  "name": "רשות הטבע והגנים",
+  "kind": "org",
+  "bio": "הגוף הממלכתי ששומר על שמורות הטבע והגנים הלאומיים, עם סרטוני מסלולים ופריחה",
+  "popularity": "YouTube 11.1K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCtaKhRXQzCtUNuFum0garZw",
+    "url": "https://www.youtube.com/@parks_il"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_kMay5FUHOv7nw7mtrqQwA3hMWSkDPrDcWbxejI72ck_fo=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "nature",
+  "rank": 2,
+  "name": "קק\"ל - קרן קיימת לישראל",
+  "kind": "org",
+  "bio": "יערות, חניונים ומסלולי טיול של קק\"ל ברחבי הארץ",
+  "popularity": "YouTube 5.2K + Telegram 2.9K (+ YouTube עולמי 9.2K)",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCUW8aDhkUkI8irMjnJXBvdw",
+    "url": "https://www.youtube.com/@KKLJNFISRAEL"
+   },
+   {
+    "type": "telegram",
+    "username": "kkl_jnf"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/TJD2TE0f-aaoLtt7DhrAsAc3fGu4cfVXAB8cIuHFl3lnEdgPQJ0k4C5uNP7eyIQrFHzFpMnKtg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "nature",
+  "rank": 3,
+  "name": "ynet חופש",
+  "kind": "outlet",
+  "bio": "מדור הטיולים והחופשות של ynet: מסלולים, אטרקציות ויעדים בארץ",
+  "popularity": "RSS (מדור באתר החדשות הנקרא בישראל)",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.ynet.co.il/Integration/StoryRss598.xml"
+   }
+  ],
+  "avatar": "https://www.ynet.co.il/images/og/logo/www.ynet.co.il_new.png"
+ },
+ {
+  "cat": "nature",
+  "rank": 4,
+  "name": "החברה להגנת הטבע",
+  "kind": "org",
+  "bio": "הארגון הירוק הוותיק: סיורים, שמירת טבע ומאבקים סביבתיים",
+  "popularity": "YouTube 2.0K + אתר עם RSS",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC5UzgJv_NSU_lm7_uEJQDdg",
+    "url": "https://www.youtube.com/@TevaIsrael"
+   },
+   {
+    "type": "rss",
+    "url": "https://www.teva.org.il/feed/"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/_-KfsioDeLFhhhg9WR-JhAHSwZ7mI7tlrDkg2zE-5D1uUqToCxVn2HDH42w0y3WUDG7GnU0a7w=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "nature",
+  "rank": 5,
+  "name": "מטיילים בארץ",
+  "kind": "show",
+  "bio": "ערוץ מסלולי טיול בישראל: מעיינות, נחלים ומסלולים למשפחות",
+  "popularity": "YouTube 118K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCd8BaV8V19N9F-xIaaQpv5g",
+    "url": "https://www.youtube.com/@metaylim"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/oLTl6CvqsdWljR9Bw5X3B_DVrllZUB4lixgGCwcjrYn55nmsAsEP_vDipoI-C803jhkz4tLI=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "nature",
+  "rank": 6,
+  "name": "Visit Israel - משרד התיירות",
+  "kind": "org",
+  "bio": "הערוץ הרשמי של משרד התיירות: נופים, ערים ואתרים בישראל",
+  "popularity": "YouTube 72.3K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UClnfG0wryFSVWcmkQ_VCFTw",
+    "url": "https://www.youtube.com/@goisraelofficial"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_lq_TR4uJUs0L8lPES-hmPRNO7GqvTEiwktHln74ZMmwg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "nature",
+  "rank": 7,
+  "name": "מחתרת מזג אוויר Weather2day",
+  "kind": "outlet",
+  "bio": "עדכוני מזג אוויר, גשם ושלג בזמן אמת מקהילת Weather2day",
+  "popularity": "Telegram 13.2K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "weather2day"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/E2mz0D1NtR4XNdPQXjpM9TBmQ3nqlVpzKa7Ys_i5axiyxh5O_HyRlJKfQwiyh4LpNfOoejAGDjGt0FCAWn_DRJpOBZb2zyiFOHyCI4XMcNIB0-L1VWj9FDlhmgDZ92QZ3w5L59lo1xJYZZwkwLPZXR_DDHE0dx-Jzi0szdC22zTOsc8b2jpYJ1grtkyeHGRRZc6cvQgJMq_ViN1mP9hVqbWErcRrj0hA5DnYk6OW3_fQg170zz5bNqkQQ5ZTHXYAvN7jNAek0E9eGwOZPPNzYqF4vRk1CwKh4W9TiNEWNS06_p4vB-arbJJG6ktLDxsLfp5AiCMVuYcVCc04ueXCqg.jpg"
+ },
+ {
+  "cat": "nature",
+  "rank": 8,
+  "name": "Relaxing WALKER",
+  "kind": "show",
+  "bio": "סיורי הליכה מצולמים ברחובות, בשווקים ובנופים של ישראל",
+  "popularity": "YouTube 419K (קהל בינלאומי בעיקר)",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCskFSpDpXyqQNnacB1u4k_g",
+    "url": "https://www.youtube.com/@relaxing.walker"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/HrJd7GUunH3X0mQ0ZKITXK6cf8vaxUQeVUCoJDJHHznxZ1ie_qiQVHjUdoW8JXSv7VIp9qvrAg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "nature",
+  "rank": 9,
+  "name": "אריאל רון",
+  "kind": "person",
+  "bio": "צלם וטייל ישראלי שמשתף נופים, מסעות ותחרויות צילום",
+  "popularity": "YouTube 35.4K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCf2lMqw1Y2KktYcgkX9-xYw",
+    "url": "https://www.youtube.com/@arielron12"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/Xg9-YQloTpWIUs1pk2A6S4J_BR7fnZPixHkJ-DCveK8-ZpSNuJDsCprj9KIWai33LZjgdZLwFQ=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "nature",
+  "rank": 10,
+  "name": "למטייל",
+  "kind": "org",
+  "bio": "רשת ציוד הטיולים וקהילת המטיילים, עם טיפים ומסלולים",
+  "popularity": "YouTube 14.8K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCPXByMh-zrYrdCf3qCiKm4g",
+    "url": "https://www.youtube.com/@lametayel"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/-truwjvy2dHrmXsKPtgU_aCPwREHLwcOmsGmR42Zlb4T5b3JtklJqP8f8fuRXFk_zclQVCsAtw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "nature",
+  "rank": 11,
+  "name": "ישראל ב-360",
+  "kind": "show",
+  "bio": "צילומי 360 מעלות של אתרים ונופים ברחבי הארץ",
+  "popularity": "YouTube 9.1K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC8O3UyaOyvUD1bU5rtwgXCA",
+    "url": "https://www.youtube.com/@Israel360"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_lfvS-YFlaqVCU6qAf9r7fr203Ttw4mHKZZL4gHBziVB94=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "nature",
+  "rank": 12,
+  "name": "ערוץ הטיולים",
+  "kind": "show",
+  "bio": "סרטוני טיולים ומסלולים בישראל",
+  "popularity": "YouTube 8.8K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCydYLwPtXqWssYw1-EZoitA",
+    "url": "https://www.youtube.com/@Israelitravelchannel"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/QIGCgNKcdCJFP7hc2UQDgc0r4EZE4X78iTBu3PCbO6tVac3ItE3D79wZfJEkagQoZniE-t2r4A=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "nature",
+  "rank": 13,
+  "name": "זווית - סוכנות ידיעות למדע ולסביבה",
+  "kind": "outlet",
+  "bio": "סוכנות הידיעות של החברה להגנת הטבע: טבע, סביבה ואקלים",
+  "popularity": "RSS",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.zavit.org.il/feed/"
+   }
+  ],
+  "avatar": ""
+ },
+ {
+  "cat": "nature",
+  "rank": 14,
+  "name": "השירות המטאורולוגי",
+  "kind": "org",
+  "bio": "השירות הממלכתי לתחזיות ולהתרעות מזג אוויר",
+  "popularity": "YouTube 1.0K (המותג מוכר מאוד, הערוץ קטן)",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC4gs_uZrEOF3aItzslOYBfA",
+    "url": "https://www.youtube.com/@IMS-1937"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_knp_Hr-lHOyUD7MJPvAZMuFTK6UGibtTN1gvpE88mLBQ=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "nature",
+  "rank": 15,
+  "name": "Walking Around Israel",
+  "kind": "show",
+  "bio": "הליכות מצולמות בערים, בחופים ובשבילים בישראל",
+  "popularity": "YouTube 8.6K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCe2z_yHZVodl5K0HJaaxAWg",
+    "url": "https://www.youtube.com/@WalkingAroundIsrael"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/wG_iRS-DHedHHVUkdwyC71IqW2VKKTPk17fdXxAfI8XvjOc2iEI2fyqd0Kkuo4oShEoykyEugQ=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "nature",
+  "rank": 16,
+  "name": "אתר הצפרות הישראלי",
+  "kind": "org",
+  "bio": "פורטל הצפרות: נדידת ציפורים ותצפיות ברחבי הארץ",
+  "popularity": "YouTube 2.5K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCq1Yeqim67psu7BG5jeWoXw",
+    "url": "https://www.youtube.com/@israelbirdingportal"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_k-kDfM0BK6rGUCfPeVU1_QgF4_4MryKyR464MTfVRRxw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "nature",
+  "rank": 17,
+  "name": "ספארי רמת גן",
+  "kind": "org",
+  "bio": "הגן הזואולוגי והספארי ברמת גן: בעלי חיים ושימור",
+  "popularity": "YouTube 285 (הערוץ הישן 1.3K לא פעיל מאז 2022)",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCWPqXtqt_879-7CqD_7_e3A",
+    "url": "https://www.youtube.com/@safarizoo_ramatgan"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/zpuy9fxhYH9WrVfItd7x7HAw1pDe1VsM33uXI7BnuElFpJ8hrIVBjB5z7BBMJOywc830VJwDgX8=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "nature",
+  "rank": 18,
+  "name": "ישראל חיות וטבע",
+  "kind": "show",
+  "bio": "סרטונים של בעלי חיים ונופי טבע בישראל",
+  "popularity": "YouTube 1.3K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCYPAQesK_SBftyeLVsSZGNA",
+    "url": "https://www.youtube.com/@israelanimalsandnature"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/LTqZuD1aMCgnYPbgMvsXqHjfRQOSVzd_zvnvwGvcLp8ApW2EM700spiF3TvI0NpyUfffmSmM1w=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "nature",
+  "rank": 19,
+  "name": "צרים על ציפורים",
+  "kind": "show",
+  "bio": "פודקאסט על ציפורי ישראל ועל צפרות, עם רן רגב",
+  "popularity": "פודקאסט (iTunes IL)",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://anchor.fm/s/10c939934/podcast/rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/56/ee/12/56ee1236-6d88-898b-a1c3-b8f78fc2abc5/mza_1746959373147998563.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "nature",
+  "rank": 20,
+  "name": "4X4 שבילים",
+  "kind": "show",
+  "bio": "הפודקאסט הישראלי לג'יפאות ולטיולי שטח",
+  "popularity": "פודקאסט (iTunes IL, 80 פרקים)",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://rss.buzzsprout.com/2170731.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/04/62/20/046220aa-e890-893e-3029-2c76fe7eb4b9/mza_6521429007231837762.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "news",
+  "rank": 1,
+  "name": "חדשות 12 (N12)",
+  "kind": "outlet",
+  "bio": "חטיבת החדשות של קשת 12 ואתר החדשות N12",
+  "popularity": "Telegram 2.31K, website RSS",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://rcs.mako.co.il/rss/31750a2610f26110VgnVCM1000005201000aRCRD.xml"
+   },
+   {
+    "type": "telegram",
+    "username": "N12_News"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/fA2YMmWYxY412DjqWrmj-W5DuVGlMElfRKvSzizMbEbnlI_VBoNEMOjq_3bWpsrWa4QTEvnu3_6f2m1jGIrllqnDXpO8B0wB0IHkWQ1ERGq8JTbvB9sB6P09-LOibIHDY4vM22CgcVnXXiS8SiQe8-QncV8lsBebkYoWPhX-UAzYqHFLy6UeDT2M2Gtmd26eZVSCA697PUGq7SApYXyAzbfeKGAUwUZtM6mL9RQ-JU0qGrQ3W5ceZKVcDd5GHvhniTClaAWD3bu3pD-gW5EhDszYKTKphLL_IsemQG8qWbR9dwesRepjTEl3OFNSkAiv_ON1IemgelHQiw1enmC82A.jpg"
+ },
+ {
+  "cat": "news",
+  "rank": 2,
+  "name": "ynet",
+  "kind": "outlet",
+  "bio": "אתר החדשות של ידיעות אחרונות, מהנצפים בישראל",
+  "popularity": "Telegram 112K, website RSS",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.ynet.co.il/Integration/StoryRss2.xml"
+   },
+   {
+    "type": "telegram",
+    "username": "ynetalerts"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/HybaKor1qPvb-AHfZgGU6FgPP7Rt-_-fz744lgBogTX6bb0xJ9yEmD5umxC1r3iVU3wsLN3xEoJStuBdHIufGLWi7NNBzZeLiPurNiNvbz4sX_VHWUPrn4CnCaWRt07_IvXzIE0U8P21uP25Zzy-48xyHqCHXh2KxLdwFltm3jzwwbEEJcK24jxCX_UXKjwX4q5zb6nh80-Epwz6lTod1ZRTb8E94IXzZtTZCHjwknO7ZnzxJBglf2mkkxynRND_eZL7tJcMgHpDASHsrj6Etx_mjaJau3vGVcDKig3-GhT2wzQI3To9mss8BD5vKslUKgvNTKPO2D7hC2MUPQNgJg.jpg"
+ },
+ {
+  "cat": "news",
+  "rank": 3,
+  "name": "כאן חדשות",
+  "kind": "outlet",
+  "bio": "חטיבת החדשות של תאגיד השידור הציבורי כאן 11",
+  "popularity": "YouTube 810K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC_HwfTAcjBESKZRJq6BTCpg",
+    "url": "https://www.youtube.com/@KAN11NEWS"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/l5uMWqCiVYSoj4-inYiYpTU8X6FER1jxTtNHDUp8R5rHBj2A4R1CLAJVdqnlDV5BNNG5X5saDnY=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "news",
+  "rank": 4,
+  "name": "חדשות 13",
+  "kind": "outlet",
+  "bio": "חטיבת החדשות של רשת 13",
+  "popularity": "YouTube 278K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCvQmPpU20hw1Trss_CVwaew",
+    "url": "https://www.youtube.com/@News13"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/J44yG4Aqpj-BIvnuoocQiPfCUBtxMohgm5bkuC4WFqQkEGBmULmfrRkeTvl2PlbwOEDKSpod=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "news",
+  "rank": 5,
+  "name": "עכשיו 14",
+  "kind": "outlet",
+  "bio": "ערוץ 14, ערוץ חדשות ואקטואליה בסגנון ימני",
+  "popularity": "website RSS, 10 items",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCKEImtWikw9usC1pl_9m1nQ",
+    "url": "https://www.youtube.com/@c14news"
+   },
+   {
+    "type": "rss",
+    "url": "https://www.c14.co.il/feed/"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/5TXwxOVdEpllfLtiaT64K2zPDuVqBrKl6U-rHX-aN5M82QugJ9WJigbXGm4oOBANPGozbk_ZnsE=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "news",
+  "rank": 6,
+  "name": "אבו עלי אקספרס",
+  "kind": "outlet",
+  "bio": "ערוץ טלגרם מוביל לסיקור ביטחוני וערבי בזמן אמת",
+  "popularity": "Telegram 574K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "abualiexpress"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/JT9jdg8TLS8m2cS95GSjnVbJj8maGbE-kunUfV8Z-5nXt2FHNC91vDKo23AgM04n7oPSmBLW_tz5xiOnr7VnRMT3zJXS_fCtjnhaBeQg4lu3vEo8gIG48Qn6U-56Y05XJT7kti39oxwsSBDQrBoNDt35H9urCRbJhN3VDWgT3M3Kl9rYxXMh22Ai9QI1Z05MKa-pAtwEJlLDVkgRGnfRxWZuUYjPyeUuy8oFxi_RB3-B4cSXDELBJBaJ5nDOWIMBTE2jkVNDm8XBxNyOlMCkPYllfqjhHiX_wg9yCnB3pW0F7gtY9-28uRM8Bfw2N304f4PhfsQ7AHwxnhZh2XyboA.jpg"
+ },
+ {
+  "cat": "news",
+  "rank": 7,
+  "name": "ישראל היום",
+  "kind": "outlet",
+  "bio": "העיתון היומי הנפוץ בישראל ואתר החדשות שלו",
+  "popularity": "Telegram 52.1K, website RSS",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.israelhayom.co.il/rss.xml"
+   },
+   {
+    "type": "telegram",
+    "username": "israelhayomofficial"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/vZF7GHRsHtTkbYdEYUnd6FmMJLlrjy1yoTNQ_e2k6i3q72frFij1R41fZfqvhOlKAeYKp3QkDPwp06WNZbM1WfBbgMMNRnNYXRABazWPVnC11yL-njCutAXaY8mojXNfwkKPDIeKoa34rsq8ROOrZN6z9TE6ohC4QwkAFsR2SSVRE1ike1kXOsk7WTmDPi6KDxdiG58xwgyuus7m01ii-Scl-T41zcb_vbt-ei9MMR8lT3jLxZvzu6wBjYoFsssn_uS1mzTKRPksT2bXSthENGOJQ3I9s0eB7qUJJxbDMY3GbGY4a5YR0IrMRa0jlUpBnoeOnmCZPuxJBft6hK8TxQ.jpg"
+ },
+ {
+  "cat": "news",
+  "rank": 8,
+  "name": "חדשות ישראל בטלגרם",
+  "kind": "outlet",
+  "bio": "ערוץ מבזקים ביטחוני ופוליטי פופולרי בטלגרם",
+  "popularity": "Telegram 126K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "firstreportsnews"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/KxEj2gWbkkI9y3Ngh24B5DbTjt0K85_X6k6f6Golyj7Zey4CyzpZZIkvjbw0BZ5uGweqzmwtd5wTlVDuePLYlVgskDaK6jlJddwCUxMRAd3I_Idif-O6Sh8-DbRP_st9TwDmQo5WZEu3xl6_JKUkIqml8K4Swb3MgNi8ptIxGXfhzYF9O9lQ6vsgtkn2c8PwhxOA3ttgv7cYx8h_VJqAp3lIEfrL-pyxDLW69zlaGG2dPrDp0iIMhF9PF6LgGyEuwkF1FGvgZ_T1JVchx8W9EvQlNas8Fd3kN4AT1C0Ne5FEJXyMNRzw3jE9xFHipACCFpT-HnCBnHbk0A9bN_Vmng.jpg"
+ },
+ {
+  "cat": "news",
+  "rank": 9,
+  "name": "i24NEWS",
+  "kind": "outlet",
+  "bio": "ערוץ חדשות בינלאומי ישראלי, המהדורה בעברית",
+  "popularity": "website RSS, 50 items",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCisowXt5wZkp2sR3rFh9lnQ",
+    "url": "https://www.youtube.com/@i24NEWS_HE"
+   },
+   {
+    "type": "rss",
+    "url": "https://www.i24news.tv/he/rss"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/08IXrmdls8QPuubo_NsXCq-k4gr8IZzDI0D69yBAaHmnXGuWQ_73AFW_UQpDeBuTAYFrQgSrwTQ=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "news",
+  "rank": 10,
+  "name": "מעריב",
+  "kind": "outlet",
+  "bio": "עיתון ואתר חדשות ותיק עם מבזקים ופרשנות",
+  "popularity": "Telegram 1.67K, website RSS",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.maariv.co.il/Rss/RssChadashot"
+   },
+   {
+    "type": "telegram",
+    "username": "maarivnews"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/ZGU9UAMWPaODmtOdyFF8nKuHMZPN01h9cDrv-lPtACF8ObSJ3oA2PxdqwPxjvfVHq6FdKHDVoOsDMgCL9W3xNHAg3scuuhzG5zgCFz6bQBOUcPIlrHhwotS8c-Yxvq6YSN31ns9lx4EWRAllFRdFo7HBFtnNE5m9CoxJ-3_LdH3FYHyQDSJHMDNuw-bqAG8cNJrSsQTYv3AmBsR8PGNkvcbg-koC6a_9BwZTqfrP-kgmZC1RyT0FBPl9J8U3BeFcNrTWKTc0gEl9M6OT1Xy_cSpf61XivMb4mV5gYbcqdDvXVPi0KWDtsI0HEl1Cj5t2TS-HNxUZJzmMbU4NydZxfQ.jpg"
+ },
+ {
+  "cat": "news",
+  "rank": 11,
+  "name": "וואלה חדשות",
+  "kind": "outlet",
+  "bio": "פורטל החדשות של וואלה",
+  "popularity": "YouTube 8.01K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UConF7EQiw1TV-_9nMYy8lgw",
+    "url": "https://www.youtube.com/@walla"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/42eOYIyB4NJqGjC5N-g4k4T3_OD8L-_LAIHXaSNy8AbRQiZqlgWvs8nD1-9_ulSYRALEUMjoTw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "news",
+  "rank": 12,
+  "name": "הארץ",
+  "kind": "outlet",
+  "bio": "עיתון איכות ליברלי עם תחקירים ומאמרי דעה",
+  "popularity": "website RSS, 100 items",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.haaretz.co.il/srv/htz---all-articles"
+   },
+   {
+    "type": "youtube",
+    "channel_id": "UCOzH-2D7ToBOhcKeYLB339g",
+    "url": "https://www.youtube.com/@haaretzcoil"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_nP9IBJqcEFO9alXUMwxgfPQMmpUBq3Iyfr1ZkZX8Cl1wU=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "news",
+  "rank": 13,
+  "name": "ערוץ 7",
+  "kind": "outlet",
+  "bio": "אתר וערוץ חדשות של הציבור הדתי-לאומי",
+  "popularity": "YouTube 71.7K, website RSS",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.inn.co.il/Rss.aspx"
+   },
+   {
+    "type": "youtube",
+    "channel_id": "UCdURFUatW3GUF_0k1F0tcxA",
+    "url": "https://www.youtube.com/@Arutz_Sheva"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/WUADuPGkkPwWA6yCH2nyWfo-3X34h6O-cMTA39dGp4_fmB-FKOt3GwlE2n_IU0Y7HIK-XaWk=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "news",
+  "rank": 14,
+  "name": "כיכר השבת",
+  "kind": "outlet",
+  "bio": "אתר החדשות הגדול של הציבור החרדי",
+  "popularity": "YouTube 13.1K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCKK1JzwJzAVVJToQ4ezjDtg",
+    "url": "https://www.youtube.com/@kikarhashabat"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/cIkS6a9s1jbSNbO0gIT5veXwjLBErIbIrUAHMhNZlyvkIfejQ5vkG62FHPJzuJKO9gVuD9iE3SY=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "news",
+  "rank": 15,
+  "name": "סרוגים",
+  "kind": "outlet",
+  "bio": "אתר חדשות ותוכן לציבור הדתי-לאומי",
+  "popularity": "YouTube 12K, website RSS",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.srugim.co.il/feed"
+   },
+   {
+    "type": "youtube",
+    "channel_id": "UCT_fHXxrIlPq6UEz4b64J6g",
+    "url": "https://www.youtube.com/@SrugimNews"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/RsFNt7LeaDgySRPxt9LpyQY8L60CFOG7oX053YpNa9Qx1Lwp8KbmhtNiP7aP2h7cCnc-Iniazks=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "news",
+  "rank": 16,
+  "name": "כלכליסט",
+  "kind": "outlet",
+  "bio": "עיתון הכלכלה של ידיעות אחרונות",
+  "popularity": "Telegram 30.1K, YouTube 115K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "calcalist"
+   },
+   {
+    "type": "youtube",
+    "channel_id": "UCnl6VjqWdAIqbuhPb7XR7LA",
+    "url": "https://www.youtube.com/@Calcalist"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/qTXyKYsLWrzyuUkGJLNoR8EHXrtwaW4HFhcQAkSlLxDUXPlFqJA37UcDjRRtxXnDgyjYAcK_76zoFGYMnbtl2zGcSBtCOoT20WEHrpSc_6S1IUsoHgfl2s34yEQ9GkN8YHiG8WvJpM8Ao2w1HG_t_ylgjw1oYAwiqECCyPwNLYnzIcsB9uQzbJ5SbosLKYwzdALOA3tGX1GfyNrqP1REfEKPQGeDQwV7oFw4yoee4ljbmr5i19GAVGWgCSCvdWQrCRKB0fYA78debRfBoWbu5IPY9Hmmp0fMMUaB9riXxCTPWnvi_CpN4OIIgPpjgfQ8k2WwiEC19s_QT6T5hH9k9w.jpg"
+ },
+ {
+  "cat": "news",
+  "rank": 17,
+  "name": "גלובס",
+  "kind": "outlet",
+  "bio": "עיתון הכלכלה והעסקים הוותיק",
+  "popularity": "Telegram 10.9K, website RSS",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=1725"
+   },
+   {
+    "type": "telegram",
+    "username": "globesnews"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/I6i17sLg6dgzXTK8Uvu8lPd_DLhEUweBniGlQ8qjtVmxTwFynakYy9-hzLpWGeSOvD1BU4fcKL_CklAGCgE0csXFlj22fE_nZ5wApRYRsrt72CRyUWh-QDnL4deQ9NBmQBX_sYb1EuP9-xxzfpRhDfWnVj_fN5dtsunLEkYwXciHzFReQnjZ4Pdb66UQh3gXio4BL961_VHcfTRcv7u8ae8BCuq75ffp9max-FMX-2A6TsCyxowmWq-cZpQFLtU1FNd945IndiPwqUD8IZ4KxLh-L0GxUqaAI36U81vnxUmRIyIkg6h7ggfraKKhoQJ-xecPlytL8ohXj13AteT8ag.jpg"
+ },
+ {
+  "cat": "news",
+  "rank": 18,
+  "name": "בחדרי חרדים",
+  "kind": "outlet",
+  "bio": "אתר חדשות חרדי ותיק",
+  "popularity": "website RSS, 113 items",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.bhol.co.il/rss"
+   }
+  ],
+  "avatar": null
+ },
+ {
+  "cat": "news",
+  "rank": 19,
+  "name": "TheMarker",
+  "kind": "outlet",
+  "bio": "אתר הכלכלה והעסקים של קבוצת הארץ",
+  "popularity": "Telegram 9.2K, website RSS",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.themarker.com/srv/tm-all-articles"
+   },
+   {
+    "type": "telegram",
+    "username": "themarkeronline"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/fHsag6Z-zi_Ymmh-EZl7UGc1lVowv6JLuhRAKgj2hVPbESemUoalVmHbIy70TOkahvCA18tV0dV56C8_q9gBV8tGUFf9lBb-vMqj_rOWpnXeMJgapPWasFbRebejplsUpSEpRJMbmnlORwf27MvfB4B647h7u0DhAIeJy-TAlDAVtsPk-jloSiVThGivFAsTuQxR8k2QflWATM92cXuZOo6huzs-qgjzLNjjhNuZ77canQDnGmNWKK71h9pKIXwmfTkAQcsMWLWFaSnSRtK6Tb6UafWNvKXFtmFZ9khsZMq0EMkPg-YflL9whnWBgmCe5b2ls02VWZVz-BZBd6iowA.jpg"
+ },
+ {
+  "cat": "news",
+  "rank": 20,
+  "name": "רוטר",
+  "kind": "outlet",
+  "bio": "פורום סקופים ומבזקים ותיק ופופולרי",
+  "popularity": "Telegram 7.59K, website RSS",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://rotter.net/rss/rotternews.xml"
+   },
+   {
+    "type": "telegram",
+    "username": "rotternews"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/Jq4dzLN4Zhh-lUXkNbV0np54CKLxGpGxQw2AcL4PZGnjwO5Ju4hjyrEBnCfTZ9Ii6yG3nJ0nM_gZOkYOw02dp-0Rr_One6i_Z2uoRnmt7bA7JtcWFxoHK8HN29ZKElcmvG_KW78o2Drvj3g4wbSviZCIYG5kkNP32Ta-9hFZQie_mLiRkws9TV-bmxjL1fGBKScGPBRhjmWgPf53o8Wx1JtNuAS1xqkiy1oBPCS6WJc8aB8HfDwJVGWeo71O0uokfnjVUtMQWa9zE4Zsk4XMZSSKVljYF_UQMcHrZJLkj_n6vpZDf0hZnbDSCyaRyRuEBa6f-yO00UN6LKw89AZkQQ.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 1,
+  "name": "אחד ביום",
+  "kind": "show",
+  "bio": "פודקאסט החדשות היומי של N12: אלעד שמחיוף וסיפור אחד מעומק החדשות בכל יום",
+  "popularity": "Apple Podcasts IL #1 (2026-12-09); 1394 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/2ee97a4e-8795-4260-9648-accf00a38c6a/ac2da21e-2193-4683-bcb5-accf011076ad/409bad89-c4c2-46cb-b69b-accf01152781/podcast.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts124/v4/40/14/7f/40147f80-8870-68d4-20a0-40b1a57b98ce/mza_1843607712595016551.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 2,
+  "name": "השבוע – פודקאסט הארץ",
+  "kind": "show",
+  "bio": "ליאור קודנר ועיתונאי הארץ על הנושאים שבמרכז סדר היום, פעמיים בשבוע",
+  "popularity": "Apple Podcasts IL #2 (2026-12-09); 100 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/397b9456-4f75-4509-acff-ac0600b4a6a4/fdef9415-eb17-45d7-85fd-ac08009235b2/4c9f1a8f-8a0e-4f10-b01f-ac08009235b7/podcast.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/a4/d8/d9/a4d8d907-2cdd-8598-dc49-3dca5eb42c48/mza_9757300629596409593.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 3,
+  "name": "הקרנף – עם יואב רבינוביץ׳",
+  "kind": "show",
+  "bio": "יואב רבינוביץ׳ בפודקאסט אקטואליה יומי עם דעה עוקצנית על מה שקרה בישראל",
+  "popularity": "Apple Podcasts IL #3 (2026-12-09); 516 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://feeds.megaphone.fm/POLTD2316968013"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/a0/86/7b/a0867bea-243b-73b2-6d6e-84d914e2fd53/mza_1284694200303686972.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 4,
+  "name": "הפודיום",
+  "kind": "show",
+  "bio": "אורן יוסיפוביץ׳ על ספורט, ועל כל מה שמעניין כמעט כמו ספורט",
+  "popularity": "Apple Podcasts IL #4 (2026-12-09); 2015 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://feeds.megaphone.fm/POLTD9711993371"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/15/ec/90/15ec90cb-80d3-9721-9996-08ccae3f7155/mza_11204214469672240189.png/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 5,
+  "name": "בוקר חדש – eco99fm",
+  "kind": "show",
+  "bio": "תוכנית הבוקר של eco99fm עם טל ברמן, תם אהרון ואביה פרחי",
+  "popularity": "Apple Podcasts IL #5 (2026-12-09); 975 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://rss.buzzsprout.com/2186489.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/97/9a/13/979a1319-a1f7-70f0-1b38-8deab1971b16/mza_17757147646166440161.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 6,
+  "name": "שיר אחד",
+  "kind": "show",
+  "bio": "בכל פרק הסיפור שמאחורי שיר ישראלי אחד, מפי היוצרים והמבצעים (כאן)",
+  "popularity": "Apple Podcasts IL #6 (2026-12-09); 136 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/23f697a0-7e6a-4e96-a223-a82c00962b12/acf55018-3331-41be-9c34-a919008d593c/bd9198c9-39cc-41f7-8612-a919008d593c/podcast.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts113/v4/80/b3/e2/80b3e2cd-198b-5865-a387-6c5c8a05ba00/mza_1629586208693358523.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 7,
+  "name": "תרגעו",
+  "kind": "show",
+  "bio": "בר הפשוטע ושיר הדס מאיר בשיחות חופשיות על החיים, התרבות והרכילות",
+  "popularity": "Apple Podcasts IL #7 (2026-12-09); 130 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://feeds.megaphone.fm/POLTD1402661471"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/7b/0c/5e/7b0c5eee-ca23-1de5-da52-b2014a1912d2/mza_12443385518912743133.jpeg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 8,
+  "name": "שולחן 4",
+  "kind": "show",
+  "bio": "יזמי טק ישראלים יושבים לשיחה על הייטק, כסף והחיים",
+  "popularity": "Apple Podcasts IL #9 (2026-12-09); 88 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://anchor.fm/s/1047a9180/podcast/rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/85/72/e5/8572e5d5-436a-8828-e722-d67db46b8f81/mza_4977448199397169417.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 9,
+  "name": "מפלגת המחשבות",
+  "kind": "show",
+  "bio": "הרעיונות הגדולים שמניעים את הפוליטיקה הישראלית, מבית אבי חי",
+  "popularity": "Apple Podcasts IL #10 (2026-12-09); 183 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://rss.buzzsprout.com/1740993.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/a9/b4/54/a9b45486-1aba-8176-77af-ca50d7d8660f/mza_5893513791444786470.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 10,
+  "name": "קיקטוק",
+  "kind": "show",
+  "bio": "רועי זריהן וגילי ורמוט מנתחים את הכדורגל הישראלי והעולמי (אול אין)",
+  "popularity": "Apple Podcasts IL #11 (2026-12-09); 339 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://anchor.fm/s/10ea649d8/podcast/rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/42/b6/8e/42b68e68-40cd-d003-47bd-05e4525fe1d4/mza_14109049358353984350.png/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 11,
+  "name": "פודקאסט רצח",
+  "kind": "show",
+  "bio": "מאיה גזית ושי מגל מספרים על רוצחים סדרתיים מכל העולם",
+  "popularity": "Apple Podcasts IL #12 (2026-12-09); 54 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://anchor.fm/s/96515a90/podcast/rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts122/v4/6c/fa/35/6cfa357f-ac80-f91c-cda7-812bfc916ede/mza_15270476402207431339.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 12,
+  "name": "למי אכפת",
+  "kind": "show",
+  "bio": "אלי סטין ועינת הולנד מדברות על החיים, הזוגיות וכל מה שבאמצע",
+  "popularity": "Apple Podcasts IL #13 (2026-12-09); 83 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://feeds.megaphone.fm/POLTD2511095846"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/89/55/31/895531b2-4d31-015a-1c3f-fcb5172ef328/mza_16783932184145363393.jpeg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 13,
+  "name": "איך לעשות דברים",
+  "kind": "show",
+  "bio": "שיר ראובן לומדת בכל פרק מאורח אחר איך לעשות משהו (כאן)",
+  "popularity": "Apple Podcasts IL #14 (2026-12-09); 57 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/23f697a0-7e6a-4e96-a223-a82c00962b12/3517d295-90e8-402c-8427-b1d7009673de/2d82c4ea-e957-40ac-b9f9-b1d7009a3e97/podcast.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/0e/c5/e0/0ec5e0ff-8464-a362-a448-2b99c28a1b3b/mza_6148533378926919466.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 14,
+  "name": "האינטרסנטים",
+  "kind": "show",
+  "bio": "סמי פרץ ואיתן אבריאל מ-TheMarker מפענחים את האינטרסים שמאחורי כלכלת השבוע",
+  "popularity": "Apple Podcasts IL #15 (2026-12-09); 100 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/397b9456-4f75-4509-acff-ac0600b4a6a4/161f6359-650a-4e72-9090-ac07017cc8e0/f4c15dc2-8e2b-4391-b534-ac07017cc8f8/podcast.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/07/b7/04/07b70453-7b3b-8541-777e-4a4c57af23c2/mza_4205213924129249441.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 15,
+  "name": "גיקונומי",
+  "kind": "show",
+  "bio": "ראם שרמן ודורון ניר משוחחים מדי שבוע עם אורח מעניין על החיים עצמם",
+  "popularity": "Apple Podcasts IL #16 (2026-12-09); 999 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://feed.podbean.com/geekonomy/feed.xml"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts125/v4/20/a5/ba/20a5ba27-76cf-1723-c152-c1bad503295a/mza_8981528332580889852.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 16,
+  "name": "חיות כיס",
+  "kind": "show",
+  "bio": "כלכלה בשפה של בני אדם: שאול אמסטרדמסקי, צליל אברהם ואלון אמיצי (כאן)",
+  "popularity": "Apple Podcasts IL #17 (2026-12-09); 508 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/23f697a0-7e6a-4e96-a223-a82c00962b12/dbe32976-5401-4c93-87ed-a919008d58ae/1ea69f94-8d46-4ff2-aaca-a919008d58b8/podcast.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/2c/6a/19/2c6a19f4-0bbc-4dfb-f9d7-be6ad9954cf9/mza_13219943273970302781.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 17,
+  "name": "לוינסון על הבוקר",
+  "kind": "show",
+  "bio": "חיים לוינסון בטור קולי של שמונה דקות על מה שכולם מדברים עליו",
+  "popularity": "Apple Podcasts IL #18 (2026-12-09); 62 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://anchor.fm/s/1173f6c14/podcast/rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/c2/bc/32/c2bc3297-1662-5f4f-f541-b0952d0bef50/mza_4615472938103912178.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 18,
+  "name": "בזמן שעבדתם",
+  "kind": "show",
+  "bio": "דני פלד ודרור גלוברמן על חדשות המדיה, הטק והדיגיטל של השבוע",
+  "popularity": "Apple Podcasts IL #19 (2026-12-09); 320 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/2ee97a4e-8795-4260-9648-accf00a38c6a/a5d4b51f-5b9e-43db-84da-ace100c04108/0ab18f83-1327-4f4e-9d7a-ace100c0411f/podcast.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts125/v4/46/f5/4f/46f54fd2-e35a-fe6e-6883-8346ddda870c/mza_15525569366496721909.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 19,
+  "name": "התשובה עם דורון פישלר",
+  "kind": "show",
+  "bio": "דורון פישלר עונה על השאלות הקטנות, הגדולות והמוזרות של המאזינים",
+  "popularity": "Apple Podcasts IL #20 (2026-12-09); 177 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.spreaker.com/show/4228834/episodes/feed"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/7a/e4/66/7ae4662b-b749-dad3-3e8c-d7d821c32fbf/mza_5412864947793903811.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "podcasts",
+  "rank": 20,
+  "name": "עושים היסטוריה",
+  "kind": "show",
+  "bio": "ערן ניצן במסע אל הרגעים והדמויות שעיצבו את ההיסטוריה",
+  "popularity": "Apple Podcasts IL #31 (2026-12-09); 288 episodes in feed",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.spreaker.com/show/4227531/episodes/feed"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/45/61/9c/45619cdf-5610-94b2-68ae-54eea66c2a3d/mza_14823628610635834406.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "politics",
+  "rank": 1,
+  "name": "בנימין נתניהו",
+  "kind": "person",
+  "bio": "ראש הממשלה ויו\"ר הליכוד",
+  "popularity": "Telegram 59K, YouTube 85.5K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "bnetanyahu"
+   },
+   {
+    "type": "youtube",
+    "channel_id": "UCzuhZvXZVi7KQAPbOQfBIgw",
+    "url": "https://www.youtube.com/@Netanyahu"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/cBMGj7itNKhhfxckY0AHM0n4Qo-Kj7SPQb4omK39ZU0hoKCduidF-xpYqACoeUiAxVwRhwzcKmmFdn_HAKSLpNo8u4yZ5srGasanpTtMNXg0u4bTC1woUwg-Qu_lIGAiKbetjHZDiOQxr-r0zhwYnrQD1X6SrqAiLjZzzJdhqa1pjjFp6Bl-C81ByHmKdID6e7Z_Df3wUjxsfWsQUrg2Orh65wwQWWZvYWhpaZQiahacn-2GQB5JOkspiUvjuGaT6u6r8Eb-AaLDqhgH5up0IAydRVkPToCqV3dRQWeMnveYqkRh0x8BSV5kdqC3DRrg8tM9fGjr35tF_tQ-5Rt5WQ.jpg"
+ },
+ {
+  "cat": "politics",
+  "rank": 2,
+  "name": "משרד ראש הממשלה",
+  "kind": "org",
+  "bio": "הערוץ הרשמי של לשכת ראש הממשלה: הצהרות, נאומים וביקורים",
+  "popularity": "YouTube 477K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC4XJnRPZjXhgvVMhXKNSJvQ",
+    "url": "https://www.youtube.com/@IsraeliPM"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/j9popU06chuVMAu1g6dw_1ukCw0yhh19ImwcC_89WnYJufkkdrCh9uZ0ecMpehDs1bBZI4kSZA=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 3,
+  "name": "ערוץ כנסת 99",
+  "kind": "outlet",
+  "bio": "שידורי מליאת הכנסת, הוועדות והראיונות עם חברי הכנסת",
+  "popularity": "YouTube 106K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCpjNXONNE-JUz7QACB1Cgcw",
+    "url": "https://www.youtube.com/@KnessetTV"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/6uAYFbGxtzG8DmKvq6d3couV0DeISIp5UVc8rFnAz_azMrO-xhHPio9xiQYE4yJ4-zkANygr=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 4,
+  "name": "נפתלי בנט",
+  "kind": "person",
+  "bio": "ראש הממשלה לשעבר, מוביל מפלגה חדשה לקראת הבחירות",
+  "popularity": "YouTube 102K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC4x7LYSzgGH-TMKc9J8pwgQ",
+    "url": "https://www.youtube.com/@naftalibennettIL"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/p_M7dZ8O-89A77qFa_V9gXG04Yf5BHXiJZBs3C9TORtjkwJyNJBp7cd4hyAEgFwNl5IfHJPL=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 5,
+  "name": "איתמר בן גביר",
+  "kind": "person",
+  "bio": "יו\"ר עוצמה יהודית והשר לביטחון לאומי",
+  "popularity": "Telegram 27.2K, YouTube (עוצמה יהודית) 41.2K",
+  "sources": [
+   {
+    "type": "telegram",
+    "username": "benGvir"
+   },
+   {
+    "type": "youtube",
+    "channel_id": "UCPB05dcSp3spmQVw2kzEeeA",
+    "url": "https://www.youtube.com/@otzma100"
+   }
+  ],
+  "avatar": "https://cdn4.telesco.pe/file/VfMD0bsIpBzS2HXqkGEit7qIngXqI1a2u9czwiclFvyEJuEJFKgpZ6Jr3YH34r-3e25gXNLTZMvDLhxnmOUanGyDz9Ik8bYRlTWyXR2_vQ7E5q96bGH8YPlh1w2jt0KsNAPSKVi9v-LcEnblwlaOPeH4GSU8N1A6xvUU_7D3P1Jl89XFdsez1On4ep7yiyetummbRiiGCHZlVH_tb-b75pdg0Jey4vId-pke0d3lKGsN7G_PycZBUpgyl64BLY9bCo1GOy7sYqHqyrdhi3VnAr3B7SamT0B9xJwxUf5zFoaIHlU3swJa8LX4RijRmDQl6y8hLs-7I65kLYpicGPynw.jpg"
+ },
+ {
+  "cat": "politics",
+  "rank": 6,
+  "name": "משרד החוץ",
+  "kind": "org",
+  "bio": "ערוץ משרד החוץ: הסברה, מדיניות חוץ ודיפלומטיה",
+  "popularity": "YouTube 99.7K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC6zZ6ROUfiMqSRrsMQamlhA",
+    "url": "https://www.youtube.com/@IsraelMFA"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_l87oV08yeJdxOFIDHD14qxU1An1hl-Rwi187afzwuPGB4=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 7,
+  "name": "משה פייגלין",
+  "kind": "person",
+  "bio": "יו\"ר מפלגת זהות, ימין ליברטריאני",
+  "popularity": "YouTube 44.9K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCOZL13F5YxiMtzUTer8zPYA",
+    "url": "https://www.youtube.com/@moshe_feiglin"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/_s3crX0o9TBOitHEBqYrs9HtNANwR3kVW24ryPKFE-PicfvdETh0MGg3DyqkcFt23ZsmLzGs6w=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 8,
+  "name": "יאיר לפיד",
+  "kind": "person",
+  "bio": "יו\"ר יש עתיד וראש האופוזיציה",
+  "popularity": "YouTube 14.3K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCGaxHoA164ZtteUDLsVOJBQ",
+    "url": "https://www.youtube.com/@lapidteam"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/lwXH3MX7DcQbXwaZK10KLFXhgPbRu6z2j9s3aFLBM_-2sjE8G3Nrb6yhjtE0zBMHpbzu1vGL4Q=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 9,
+  "name": "משרד הביטחון",
+  "kind": "org",
+  "bio": "הערוץ הרשמי של משרד הביטחון",
+  "popularity": "YouTube 17.8K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCrx5c6Aq8O4_7SwlwaJxpFg",
+    "url": "https://www.youtube.com/@IsraelMoDonline"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_mohByd5WM9QvPhw5Osc0ERS91PfyKksvFV46jWlqf9d-I=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 10,
+  "name": "בני גנץ",
+  "kind": "person",
+  "bio": "יו\"ר כחול לבן, רמטכ\"ל ושר ביטחון לשעבר",
+  "popularity": "YouTube 12.5K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCwf8d-hDrt3OXBoSMQuc4kQ",
+    "url": "https://www.youtube.com/@-bennygantz"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/y9P6RDm2s_8hgYbIhN2BOyHN7yPVMtMEoAuBuOaJ-va2i8AjjC6AqtnyB9-eR1sNtjMWggQHvA=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 11,
+  "name": "הציונות הדתית",
+  "kind": "org",
+  "bio": "מפלגת הציונות הדתית בראשות בצלאל סמוטריץ'",
+  "popularity": "YouTube 9.17K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC1QHfeNY0Z2pLsHZBg4SH_w",
+    "url": "https://www.youtube.com/@zionutdatit"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/AM63WzuaJWdJpVL6ONbFF5P7S_uJCrc6G4G7dA9zHJ_jrVxrf5hlqvEN6D64JYxpn09CpV6-=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 12,
+  "name": "גדולי הדור – דגל התורה",
+  "kind": "org",
+  "bio": "ערוץ תנועת דגל התורה, הסיעה הליטאית ביהדות התורה",
+  "popularity": "YouTube 9.38K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCsNW1mClzuTUnSFknlAhrTg",
+    "url": "https://www.youtube.com/@GedoleiHaDor"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/r5rCzrD-RY26HVon2NPYB4PWMjr86_KHS9_5mFE5hm-Wn9giZZ2uEd01eIej69sKiaoazEi-gw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 13,
+  "name": "הדמוקרטים – יאיר גולן",
+  "kind": "org",
+  "bio": "מפלגת השמאל-מרכז בראשות יאיר גולן",
+  "popularity": "YouTube 7.42K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCByElalkPOnXBHVzuLJyAVg",
+    "url": "https://www.youtube.com/@DemocratsParty"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/06nCF1woVBr_PAfPOIjUG8qJ9ScLJiWzCcWLrUWqD2N-kcaVfRSwhSTvemr75PO6VaqcihmMzQ=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 14,
+  "name": "תנועת ש\"ס",
+  "kind": "org",
+  "bio": "המפלגה הספרדית-חרדית בראשות אריה דרעי",
+  "popularity": "YouTube 7.02K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCUsm3mupc70LDwb_eLM6iFQ",
+    "url": "https://www.youtube.com/@%D7%AA%D7%A0%D7%95%D7%A2%D7%AA%D7%A9%D7%A1"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/YlYz6e2pxupeg-8VtktEh5_3CHO22LB3EcsYigyf5g_arw9C-zusS7v1so7HB3aFouBexgd17t4=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 15,
+  "name": "יצחק הרצוג",
+  "kind": "person",
+  "bio": "נשיא המדינה",
+  "popularity": "YouTube 5.89K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC-DCYZ6AI2uQalpVk56Plqw",
+    "url": "https://www.youtube.com/@Isaac_Herzog"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/2DcO1rr_ExkYmPJwuUGAuduugHZ0BTolOMR8OdJOBI2SzLJDcsN91DBWsyKwPwbcbRYfcN_cGw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 16,
+  "name": "ישר! עם איזנקוט",
+  "kind": "org",
+  "bio": "המפלגה של גדי איזנקוט, רמטכ\"ל לשעבר",
+  "popularity": "YouTube 4.75K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCS9CGzUJqGktE3-cYzcojpg",
+    "url": "https://www.youtube.com/@%D7%99%D7%A9%D7%A8_%D7%A2%D7%9D_%D7%90%D7%99%D7%96%D7%A0%D7%A7%D7%95%D7%98"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/bBSE7II7Wx0Myt2BV11HmUT6cRW93a6NUnI9wcknzIGWbBIEkxAbcbjMP3wfOWQHWhNOudPY=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 17,
+  "name": "אביגדור ליברמן",
+  "kind": "person",
+  "bio": "יו\"ר ישראל ביתנו",
+  "popularity": "YouTube 4.08K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCXlgsb8j1pRJfBY1GAsiyvg",
+    "url": "https://www.youtube.com/@AvigdorLibermanIL"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/1REDACTEDdrivexxxxxxxxxxxxxxx0009_hrtHQsUrIpYImZG9w0EdMYT6p_hMwSZBvMVX4LBgs=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 18,
+  "name": "יועז הנדל",
+  "kind": "person",
+  "bio": "יו\"ר המילואימניקים, שר תקשורת לשעבר",
+  "popularity": "YouTube 3.55K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC9Jk_zAXIl77kC4DPXfXh7w",
+    "url": "https://www.youtube.com/@yoazh"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/_-tWv4w1K_7-dRfxlDPLr9cBTohZ1OYc9IGP0NKbacY6Swgo2y_vAsIOZ7HkHpKiv_o4SP81jg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 19,
+  "name": "מדינת ישראל",
+  "kind": "org",
+  "bio": "הערוץ הרשמי של מדינת ישראל להסברה בעולם",
+  "popularity": "YouTube 226K (קהל בעיקר בחו\"ל)",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCt6Fq64J2rTswe4uhZtxNtg",
+    "url": "https://www.youtube.com/@Israel"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_kEOJ9u7hEXJh0ZFoc0np74GnF5XtKbVeJjxDEfb3XT9tI=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "politics",
+  "rank": 20,
+  "name": "חד\"ש",
+  "kind": "org",
+  "bio": "החזית הדמוקרטית לשלום ולשוויון, מפלגה ערבית-יהודית",
+  "popularity": "YouTube 61",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCVJu74jLH8StGpwcTxwnpHg",
+    "url": "https://www.youtube.com/@HadashFront"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/W3jrn8w8D5blXMttad7AfML5d-sVAI5gnjVwbvg7G-UcDJF4DLDrx9a5JPLTjGSN4PTWq_EB=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "science",
+  "rank": 1,
+  "name": "כאן חינוכית",
+  "kind": "org",
+  "bio": "הערוץ החינוכי של תאגיד השידור: סדרות לילדים ולנוער ותוכן לימודי",
+  "popularity": "YouTube 1.01M subscribers",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC_fUfLFo31WTFZPxgr1EcLA",
+    "url": "https://www.youtube.com/@KANKIDS"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/2ar8IuWjF20rEq8qEGf96FXLeDgRp4hrYT1BC6MS77f4aeehTO60Ec3im9_8E5v7yy9J8tRHH9c=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "science",
+  "rank": 2,
+  "name": "אלון גרעיני",
+  "kind": "person",
+  "bio": "יוטיובר טכנולוגיה: סקירות סמארטפונים, גאדג'טים והשקות חדשות",
+  "popularity": "174K מנויים ביוטיוב, ערוץ הטק העברי הגדול שמצאתי; סרטון אחרון היום",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCRy2RDrQqWmSaW9oN0XvgVA",
+    "url": "https://www.youtube.com/@GariniAlon"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/06FtUWgxHbYOoGhEtro1XYGGy-gIb97kSGFzUcSOElMLRWxL1VcNwkMbZBV-gukzwdeikwDhLg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "science",
+  "rank": 3,
+  "name": "ים אוליסקר",
+  "kind": "person",
+  "bio": "סוקר טלפונים וגאדג'טים בעברית, עם השוואות והמלצות קנייה",
+  "popularity": "114K מנויים ביוטיוב; סרטון אחרון היום",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCsQjijhBfiG8RaK2Ep8tEdw",
+    "url": "https://www.youtube.com/@YamOlisker"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/mkkPLAyo47wmbNuCx1ORyMCle3Eitrp9mYuZcdmgc9HBTAhVEjsgb4fuDJSt88HBevdwJYq32Tw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "science",
+  "rank": 4,
+  "name": "CopterDeal",
+  "kind": "show",
+  "bio": "ערוץ ישראלי לרחפנים, טלפונים סיניים וגאדג'טים במחיר שווה",
+  "popularity": "83.8K מנויים ביוטיוב; סרטון אחרון היום",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCa3CTPhyGlCa5b7bqcK0JgA",
+    "url": "https://www.youtube.com/@CopterDeal"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_mYqA4F1ILFz3AHsvPpMei3VYwjuU-w4YL10WJCkDRn6A=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "science",
+  "rank": 5,
+  "name": "HardwareX",
+  "kind": "show",
+  "bio": "ערוץ חומרה בעברית: מעבדים, כרטיסי מסך, קירור ובניית מחשבים",
+  "popularity": "68.3K מנויים ביוטיוב; סרטון אחרון אתמול",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC0gZ2-X8N6LvYae1DubqMcQ",
+    "url": "https://www.youtube.com/@HardwareX"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_nJkKhgNabkx4tsNeKCwRgRMokktDlepLCErf1er5_Tmg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "science",
+  "rank": 6,
+  "name": "מכון דוידסון לחינוך מדעי",
+  "kind": "org",
+  "bio": "סרטוני מדע קצרים ונגישים מזרוע החינוך של מכון ויצמן",
+  "popularity": "YouTube 49.4K subscribers",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCP926AKuhsPeSAnqf8avq7w",
+    "url": "https://www.youtube.com/@davidsonweb"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/3jTXWG5VE-6P7wtawbjsyh_E3q1rebHQCNjNsoFHd8jgZPnyRoUIXH54TeDG_3RAhTl94r1U_hg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "science",
+  "rank": 7,
+  "name": "אור קורם",
+  "kind": "person",
+  "bio": "טיפים לאייפון ולמוצרי אפל, קצר ופרקטי",
+  "popularity": "46.7K מנויים ביוטיוב; סרטון אחרון לפני שבוע",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC2Yy4gf1PNkgqHGGY8JiDmg",
+    "url": "https://www.youtube.com/@OrKorem"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/BH54Db4Az8cwFci4C97aIHoJq45XjaaNkD5O-Qt0F07k1YB8FWjvFoNkRQfI4RMvdGL-wO-N=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "science",
+  "rank": 8,
+  "name": "הילה הדרכת מחשבים",
+  "kind": "person",
+  "bio": "טיפים ומדריכי מחשב, וואטסאפ ותוכנות בעברית פשוטה",
+  "popularity": "YouTube 38.7K subscribers",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC71I-IoBcCtIiBUo5vW3CYA",
+    "url": "https://www.youtube.com/@Hillacomputers"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_k26FP1rSLrnfVhc5gyGI7XriLzA4D61vIb-w1m8me6eF4=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "science",
+  "rank": 9,
+  "name": "בר שאלתיאל",
+  "kind": "person",
+  "bio": "בינה מלאכותית בגובה העיניים: כלי AI, סוכנים ומדריכים בעברית",
+  "popularity": "14.6K מנויים ביוטיוב; סרטון אחרון ב-5 בדצמבר",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCDm80mJqJRrSvu4zM71lIUw",
+    "url": "https://www.youtube.com/@ברשאלתיאל-בינהמלאכותית"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/H44yUdldT5HFYryCphJ0TA8YFlK8MC6iV6PpDw-d-reAdHcG8iXxQqf-EnAW3S-_ZoEovUop=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "science",
+  "rank": 10,
+  "name": "בינטק - הנרי",
+  "kind": "person",
+  "bio": "מדריכים וקורסים חינמיים בעברית לכלי בינה מלאכותית כמו ChatGPT",
+  "popularity": "11.7K מנויים ביוטיוב; סרטון אחרון היום",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCA4LQVMTiRVXfQLf-6LzIdA",
+    "url": "https://www.youtube.com/@AIWithHenry"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/pM--xpm7GbtB0flHu3sKXnPpmApFoobqxD5hLoWA1yBskbNQB5b8H0ZziPwoGrULFWssv5mn3_g=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "science",
+  "rank": 11,
+  "name": "מכון ויצמן למדע",
+  "kind": "org",
+  "bio": "מחקר מדעי פורץ דרך ממכון ויצמן ברחובות",
+  "popularity": "YouTube 10.5K subscribers",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCmch4I_DXyRMH7ypNWYHfUw",
+    "url": "https://www.youtube.com/@WeizmannInstitute"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_mubLEixnN9ndmB1Xw-ew3JP9bb4utvsIzUTGzJtCceK88=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "science",
+  "rank": 12,
+  "name": "הידען",
+  "kind": "outlet",
+  "bio": "אתר חדשות המדע הוותיק בעברית: חלל, ביולוגיה, סביבה וטכנולוגיה",
+  "popularity": "YouTube 10K subscribers; site RSS 50 items",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.hayadan.org.il/feed"
+   },
+   {
+    "type": "youtube",
+    "channel_id": "UCwGnfq9Dk9rrUCqR7zDgusw",
+    "url": "https://www.youtube.com/@%D7%94-%D7%99%D7%93%D7%A2%D7%9F"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/0aKJZI1KrHtU5iRojxPaeEAL7PT5Vus9yV1cAY7SWitrKDGUzslMVLYBgy4wqzvOWn-npeY9=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "science",
+  "rank": 13,
+  "name": "ynet דיגיטל",
+  "kind": "outlet",
+  "bio": "מדור הטכנולוגיה של אתר החדשות הגדול בישראל: גאדג'טים, AI, סייבר ורשתות",
+  "popularity": "מדור הדיגיטל של ynet, האתר הנצפה בישראל; פיד RSS עם 30 כתבות, האחרונה מהיום",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.ynet.co.il/Integration/StoryRss544.xml"
+   }
+  ],
+  "avatar": "https://www.ynet.co.il/images/og/logo/www.ynet.co.il_new.png"
+ },
+ {
+  "cat": "science",
+  "rank": 14,
+  "name": "גיקטיים",
+  "kind": "outlet",
+  "bio": "אתר חדשות הטכנולוגיה והסטארטאפים המוביל בעברית",
+  "popularity": "אתר הטק הייעודי הגדול בישראל; פיד RSS עם 30 כתבות, האחרונה מהיום",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.geektime.co.il/feed/"
+   }
+  ],
+  "avatar": "https://cdn.geektime.co.il/wp-content/uploads/2022/07/favicon-gt-1657181594-42x42.png"
+ },
+ {
+  "cat": "science",
+  "rank": 15,
+  "name": "פשוט AI",
+  "kind": "show",
+  "bio": "פודקאסט של בני פרבר שמסביר את עולם הבינה המלאכותית במילים פשוטות",
+  "popularity": "מקום 2 במצעד פודקאסטי הטכנולוגיה של אפל בישראל; 195 פרקים",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://anchor.fm/s/dd127d10/podcast/rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts116/v4/7c/56/5c/7c565c36-98cc-390b-b9f3-e61ce038641b/mza_6242471151528778909.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "science",
+  "rank": 16,
+  "name": "Startup for Startup",
+  "kind": "show",
+  "bio": "הפודקאסט של monday.com על בניית חברות, מוצר וניהול בהייטק",
+  "popularity": "מקום 3 במצעד פודקאסטי הטכנולוגיה של אפל בישראל; 436 פרקים",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/5065d512-1eb7-465b-8dd5-aab100df53d1/a4e98e7b-23d2-43d1-8c4a-aaf60091bfa0/ca90681b-3bb0-4e4c-a0e7-aaf60091bfae/podcast.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/d0/ac/e1/d0ace158-c594-900a-d131-37d479ba9210/mza_16405936655359844391.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "science",
+  "rank": 17,
+  "name": "רברס עם פלטפורמה",
+  "kind": "show",
+  "bio": "פודקאסט המפתחים הוותיק בישראל: הנדסת תוכנה, ארכיטקטורה ותרבות פיתוח",
+  "popularity": "768 פרקים, הוותיק מבין פודקאסטי הטק בעברית; מקום 22 במצעד הטכנולוגיה של אפל בישראל",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.reversim.com/podcast.xml"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/26/e5/13/26e51302-b768-e2c4-728d-e8ebf305b219/mza_5236885604898727493.png/600x600bb.jpg"
+ },
+ {
+  "cat": "science",
+  "rank": 18,
+  "name": "גלובס טכנולוגיה",
+  "kind": "outlet",
+  "bio": "מדור הטכנולוגיה וההייטק של העיתון הכלכלי גלובס",
+  "popularity": "מדור טק של עיתון כלכלי מוביל; פיד RSS עם 15 כתבות, האחרונה מהיום",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=594"
+   }
+  ],
+  "avatar": "https://images.globes.co.il/rss/Globes_logo_RSS_HEB.png"
+ },
+ {
+  "cat": "science",
+  "rank": 19,
+  "name": "30 דקות או פחות",
+  "kind": "show",
+  "bio": "אביב פרנקל מארח יזמים ומנכ\"לים מההייטק לשיחות על הצלחות וכישלונות",
+  "popularity": "מקום 5 במצעד פודקאסטי הטכנולוגיה של אפל בישראל; 529 פרקים",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://anchor.fm/s/9ed2e94/podcast/rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/41/be/d8/41bed864-02fa-4cd4-b38d-3f96e2a2cbc9/mza_14868452672525485561.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "science",
+  "rank": 20,
+  "name": "צרות בהייטק",
+  "kind": "show",
+  "bio": "ערן יעקובוביץ וארבל זינגר על החיים, הקריירה והבעיות בתעשיית ההייטק",
+  "popularity": "מקום 6 במצעד פודקאסטי הטכנולוגיה של אפל בישראל; 103 פרקים",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://anchor.fm/s/114dc6508/podcast/rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/0b/32/e0/0b32e0a0-54b9-6bc2-0e70-f18346685132/mza_3369508797878213318.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "science",
+  "rank": 21,
+  "name": "עושים תוכנה",
+  "kind": "show",
+  "bio": "פודקאסט על פיתוח תוכנה וקריירה בהייטק מרשת עושים היסטוריה",
+  "popularity": "מקום 9 במצעד פודקאסטי הטכנולוגיה של אפל בישראל; 206 פרקים",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://www.spreaker.com/show/4221323/episodes/feed"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/37/27/57/37275728-3c3f-efae-4358-8686f821c83f/mza_14084071357932658044.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "science",
+  "rank": 22,
+  "name": "מפתחים מחוץ לקופסה",
+  "kind": "show",
+  "bio": "שחר פולק ודותן טליתמן מדברים על פיתוח, טכנולוגיה וקריירה של מפתחים",
+  "popularity": "מקום 13 במצעד פודקאסטי הטכנולוגיה של אפל בישראל; 193 פרקים",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://rss.buzzsprout.com/1887121.rss"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/ec/29/ab/ec29ab34-714b-7efa-34f9-5af05f9802f6/mza_7605124635753041817.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "science",
+  "rank": 23,
+  "name": "Hard Reset",
+  "kind": "show",
+  "bio": "יובל קוגן וליאור שרמן על הנדסת חומרה, שבבים ומוליכים למחצה",
+  "popularity": "מקום 10 במצעד פודקאסטי הטכנולוגיה של אפל בישראל; 112 פרקים",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://feeds.transistor.fm/hard-reset"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/c9/75/f9/c975f90c-c759-96f3-e3dd-08c3dbac35bc/mza_4948467020332181430.jpg/600x600bb.jpg"
+ },
+ {
+  "cat": "science",
+  "rank": 24,
+  "name": "גאדג'טי",
+  "kind": "outlet",
+  "bio": "אתר וערוץ חדשות גאדג'טים, סמארטפונים ובינה מלאכותית",
+  "popularity": "10.5K מנויים ביוטיוב; סרטון אחרון אתמול",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCGSY-0vDmQw4KvgGg1fQPTw",
+    "url": "https://www.youtube.com/@gadgetytv"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_kjRxjXToI_QAuqiGBdJfcGXxIm5GnzVtNP4U2eKdziiF8=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 1,
+  "name": "ספורט 5",
+  "kind": "outlet",
+  "bio": "ערוץ הספורט הוותיק: שידורים, תקצירים ותוכניות",
+  "popularity": "YouTube 57.8K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCyXf5cz6E9IIL40aivg7tOw",
+    "url": "https://www.youtube.com/@SPORT5_IL"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/XlTtQR5svGHVjKLz6Mno-XQ0W44jSdAq-_-3f-EwKmYN7YNY3w1eCs5yFdxSgZaq1St8w3YPwU4=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 2,
+  "name": "ONE",
+  "kind": "outlet",
+  "bio": "אתר הספורט המוביל בישראל: חדשות, וידאו ופודקאסטים",
+  "popularity": "YouTube 208K + RSS וידאו",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCgbHJENV6UgIZl1Rp_GXCfw",
+    "url": "https://www.youtube.com/@one-1004"
+   },
+   {
+    "type": "podcast",
+    "feed": "https://sites.one.co.il/RSS/Video/iTunes"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/snyioe4JVfjVvYuOa_A1FUZTFLwQ8oGc4zeq-KyhPDX_qQ-YK9Xysagy5ohq-o0GoIdh9lcF=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 3,
+  "name": "ynet ספורט",
+  "kind": "outlet",
+  "bio": "מדור הספורט של ynet: כדורגל, כדורסל וספורט עולמי",
+  "popularity": "RSS (מדור באתר החדשות הנקרא בישראל)",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.ynet.co.il/Integration/StoryRss3.xml"
+   }
+  ],
+  "avatar": "https://www.ynet.co.il/images/og/logo/www.ynet.co.il_new.png"
+ },
+ {
+  "cat": "sport",
+  "rank": 4,
+  "name": "וואלה ספורט",
+  "kind": "outlet",
+  "bio": "חדשות הספורט של וואלה",
+  "popularity": "RSS",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://rss.walla.co.il/feed/3"
+   }
+  ],
+  "avatar": "https://images.wcdn.co.il/f_auto,q_auto,w_1200,t_54/3/6/9/0/3690041-46.jpg"
+ },
+ {
+  "cat": "sport",
+  "rank": 5,
+  "name": "ספורט 1",
+  "kind": "outlet",
+  "bio": "ערוץ הספורט של צ'רלטון: תוכניות, פודקאסטים ושידורים",
+  "popularity": "YouTube 8.4K + פודקאסט רביבו ושכנר",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC_wkUEeEC4HlcfI5xanWjBQ",
+    "url": "https://www.youtube.com/@sport1sport2"
+   },
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/178d72a7-a889-4132-8008-a5cc014ed109/6f713878-8b29-4375-a13e-b20400e8074c/bbb42025-8cba-4a4c-8fa1-b20400e83842/podcast.rss"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/EB9eMX1wFBHzaOWMVh6WJwhMYRpeOvKPRXdqVISJi4ATVj207PDWQ_6V2tQYMXP7UM5War7QNw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 6,
+  "name": "מכבי חיפה",
+  "kind": "org",
+  "bio": "מועדון הכדורגל מכבי חיפה, הערוץ הרשמי",
+  "popularity": "YouTube 75K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCDZGX5VO_QP03nhbru4PsiA",
+    "url": "https://www.youtube.com/@mhfootballclub"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/RckGG8Bni2HAoWYpyWjLzy20k4R9fgTN9aJOWBsHkdRN6XgD2CwkvXEY4iKwmiYgsxvtHM1pStg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 7,
+  "name": "מכבי תל אביב כדורגל",
+  "kind": "org",
+  "bio": "מועדון הכדורגל מכבי תל אביב, הערוץ הרשמי",
+  "popularity": "YouTube 55.1K + פודקאסט ONE",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC-oWQqnf8B8a_TsmVi0mTUg",
+    "url": "https://www.youtube.com/@MaccabiTLVFC"
+   },
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/ae6ed7c5-9419-4a64-8b67-ae6e00cf868a/28b20abd-bcea-4f64-b948-ae7400daa4b8/9b9bec0e-f1aa-4686-94d8-ae7400db13d5/podcast.rss"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/oA6ca0YEcRMWCh3scODxdwAaboYtkHu2OIbfwOl6yMYXxTEY87VvZVlukvlwd-GSNLcBA-VlJ_M=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 8,
+  "name": "מכבי תל אביב כדורסל",
+  "kind": "org",
+  "bio": "מועדון הכדורסל מכבי תל אביב, הערוץ הרשמי",
+  "popularity": "YouTube 53.1K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCqxNoI856R_vgs7aQolQhlg",
+    "url": "https://www.youtube.com/@maccabitelaviv"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/1__2lZZ8c-lrRLjpCEu11IZ3nLXdSq8y4tgidlXJsfTQVkI8j5A-wV_V8wVhVuChEhOoWsMc_Q=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 9,
+  "name": "מנהלת הליגות לכדורגל (ליגת העל)",
+  "kind": "org",
+  "bio": "מנהלת ליגת העל והלאומית: תקצירים ושערים מכל מחזור",
+  "popularity": "YouTube 92.7K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCxjaVFauWASy0CuJfHKZeiw",
+    "url": "https://www.youtube.com/@Ipflofficial"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/myl-HILU3y-5m13hHLOktpiGe6m6FchJCjpa9EdTaQrR1Vfp2uyUyGFpbcHEeKR01NsJuds1kg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 10,
+  "name": "ההתאחדות לכדורגל - נבחרת ישראל",
+  "kind": "org",
+  "bio": "ההתאחדות לכדורגל ונבחרות ישראל, הערוץ הרשמי",
+  "popularity": "YouTube 41.5K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC-5AVLhL2v04-lfbVzejRZQ",
+    "url": "https://www.youtube.com/@israel_football_association"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/qa_qJESvidOC0ebvW02fUps_AC57QZ5V_AnbJz2nEcjjpVypWIylYeUL9_WNRkn7s5aBlIoW=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 11,
+  "name": "בית\"ר ירושלים",
+  "kind": "org",
+  "bio": "מועדון הכדורגל בית\"ר ירושלים, הערוץ הרשמי",
+  "popularity": "YouTube 25.3K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCToau-kYgLcgL0TSijqGs9A",
+    "url": "https://www.youtube.com/@fcbj1936"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/eUGpKiqenFDj_j_ZjajH5PCxpIv0_155yy6pl9e7wrPbk7JO5N8peNIB1FcP6TaKt5AqW8vu9l0=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 12,
+  "name": "הפועל באר שבע",
+  "kind": "org",
+  "bio": "מועדון הכדורגל הפועל באר שבע",
+  "popularity": "YouTube 6.5K + פודקאסט ONE",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCNm-8pzv9gl5N7ioPXfU8_A",
+    "url": "https://www.youtube.com/@officehb7"
+   },
+   {
+    "type": "podcast",
+    "feed": "https://www.omnycontent.com/d/playlist/ae6ed7c5-9419-4a64-8b67-ae6e00cf868a/8c8fadb1-badb-4c72-a65c-ae7600d360f3/e2c7dbde-e692-41f4-adcb-ae7600d3a085/podcast.rss"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_n9JvS7ybsdooLmIW5omLVHr20yi7sXprfTE7sexB5ZEA=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 13,
+  "name": "הפודיום",
+  "kind": "show",
+  "bio": "רשת פודקאסטים הספורט הגדולה בישראל, כדורגל וכדורסל",
+  "popularity": "YouTube 13.5K + פודקאסט (2,000 פרקים)",
+  "sources": [
+   {
+    "type": "podcast",
+    "feed": "https://feeds.megaphone.fm/POLTD9711993371"
+   },
+   {
+    "type": "youtube",
+    "channel_id": "UC0IoT4smcAoZdfLPR5_0p7w",
+    "url": "https://www.youtube.com/@hapodium_podcast"
+   }
+  ],
+  "avatar": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/15/ec/90/15ec90cb-80d3-9721-9996-08ccae3f7155/mza_11204214469672240189.png/600x600bb.jpg"
+ },
+ {
+  "cat": "sport",
+  "rank": 14,
+  "name": "ספורט באיכות גבוהה",
+  "kind": "show",
+  "bio": "ערוץ ניתוחי ספורט בעברית: NBA, ישראלים בחו\"ל ונבחרת ישראל",
+  "popularity": "YouTube 148K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCQDaEuX375Wfhz5Q3JGHu5w",
+    "url": "https://www.youtube.com/@PiniBarel"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/U3nyjFd5cgFx54kHHz1hka_z5BjvvGUWfuFy-N4Issn2VLUqTvQ9UwaeBLgxzPs_v9cPkbwfTwM=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 15,
+  "name": "מנהלת ליגת העל בכדורסל",
+  "kind": "org",
+  "bio": "ליגת ווינר סל: תקצירים ורגעים מכל מחזור",
+  "popularity": "YouTube 26.4K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCNWMa_pdt1GIWH_zwbTldEQ",
+    "url": "https://www.youtube.com/@WInnerleague"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/kW_ax8l-OUTdYpqZLCzj__hqPbGGcAfJ0qNF_Uf8H9AjIll_OAe2BlxkltXGwV3QjfPgUlU18wc=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 16,
+  "name": "הפועל תל אביב כדורגל",
+  "kind": "org",
+  "bio": "מועדון הכדורגל הפועל תל אביב, הערוץ הרשמי",
+  "popularity": "YouTube 11.9K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCWUw3MyL0wErNjk54vBY8Lw",
+    "url": "https://www.youtube.com/@HapoelTelAvivFC"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/b11FbP4lZGr2P2PVkP6CGBaofbL7DtdyusyvbFGRiGZ8JZeONmTppTh0_di5PVPZUWf4IUjM=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 17,
+  "name": "ספורט 107.5 רדיו חיפה",
+  "kind": "outlet",
+  "bio": "תוכניות הספורט של רדיו חיפה, בעיקר כדורגל צפוני",
+  "popularity": "YouTube 22.3K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCl2waBIRVA-w8n5tL0TZnIQ",
+    "url": "https://www.youtube.com/@sport107.5fm"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/QElzWmAfAxSxL1eIYM-kGCJu1V-ExZK4Lsat4Qw80YQH_VxQEFxbEZ4PK5siI_a2W3KrtNpt2Q=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 18,
+  "name": "הפועל ירושלים כדורסל",
+  "kind": "org",
+  "bio": "מועדון הכדורסל הפועל ירושלים, הערוץ הרשמי",
+  "popularity": "YouTube 6.5K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCM2ng9CAAebh7NIK_CmcsxA",
+    "url": "https://www.youtube.com/@HapoelJerusalem"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/7J55JSIgQHHrLm3BFbNKzgpEQc9VGFMCY5NEoOv8M0bLx9Yulk3dTZDCWaGawFNuVj7U941j5A=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 19,
+  "name": "הפועל תל אביב כדורסל",
+  "kind": "org",
+  "bio": "מועדון הכדורסל הפועל תל אביב, הערוץ הרשמי",
+  "popularity": "YouTube 5.4K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC_NezmJH4nzURv6TSvOarEA",
+    "url": "https://www.youtube.com/@HapoelTLVBC"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/E2xW15oWso2zlqsQsaVwLQ3_zGrj2aApfxAM5pSY8Q6RXlAgKET6RgR9uWtRuvOxRIwL7t8Bkbs=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "sport",
+  "rank": 20,
+  "name": "הארץ ספורט",
+  "kind": "outlet",
+  "bio": "מדור הספורט של עיתון הארץ",
+  "popularity": "RSS",
+  "sources": [
+   {
+    "type": "rss",
+    "url": "https://www.haaretz.co.il/srv/sport"
+   }
+  ],
+  "avatar": ""
+ },
+ {
+  "cat": "torah",
+  "rank": 1,
+  "name": "הידברות",
+  "kind": "org",
+  "bio": "ערוץ התוכן היהודי הגדול: שיעורים, הרצאות ותוכניות",
+  "popularity": "YouTube 373K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCzqiIOm_TUH0lG3pwlbMkyA",
+    "url": "https://www.youtube.com/@TVhidabroot"
+   },
+   {
+    "type": "rss",
+    "url": "https://www.hidabroot.org/rss"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_kdm_rBgQIfLEzAArdfmr3qMVDrNpwxja9ISA5mZ8afxQ=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 2,
+  "name": "ענפים",
+  "kind": "outlet",
+  "bio": "קטעי שיעורים והרצאות קצרים של רבנים ומרצים",
+  "popularity": "YouTube 194K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCP8gwVljbOwSfO-Qs8zR7VA",
+    "url": "https://www.youtube.com/@anafeam"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/f0AN3zhTykswx3W5Wyr1TAAw4hRo86m5IiaDEHOl4dPS7UrZFucAX_KaSr5FS4VGg8T80DJT=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 3,
+  "name": "הרב זמיר כהן",
+  "kind": "person",
+  "bio": "ראש ארגון הידברות, מרצה לאמונה ומדע",
+  "popularity": "YouTube 136K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCQDDeGFnMl4Wj7QogO_5Gvg",
+    "url": "https://www.youtube.com/@HaravZamirCohen"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/V0iA70l4c-eq20i9AiOvJgFhngNBDtKLq_7AQesAYKddOB0OEJIKdjmvoxESeHbBBgsBhWvJ5w=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 4,
+  "name": "הרב מאיר אליהו",
+  "kind": "person",
+  "bio": "דיין ומרצה פופולרי לשיעורי אמונה ומוסר",
+  "popularity": "YouTube 101K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCLlBotitx4zAGffm_Wdh7Bg",
+    "url": "https://www.youtube.com/@ravmeireliyahu"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_kEwSwkN9N95ePG-wSR058b8dKaeMyRkmP0ZelowTkVRng=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 5,
+  "name": "הרב יוסף מזרחי",
+  "kind": "person",
+  "bio": "מרצה לקירוב בעברית ובאנגלית",
+  "popularity": "YouTube 87.9K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCY_RXl0nXVp4w3VpEwsNhUg",
+    "url": "https://www.youtube.com/@RabbiYosefMizrachi"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/fbBDgvQzl6Qpk3KPe4n9E8tCQh_w84ELZWgTUZ36kuK-suDFrqX509d0818xORBtDF6ubQfz=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 6,
+  "name": "הרב רונן שאולוב",
+  "kind": "person",
+  "bio": "שיעורי קבלה, אמונה ופרשת שבוע",
+  "popularity": "YouTube 78.3K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCytyrwflcmNtHUpRbL1FIGw",
+    "url": "https://www.youtube.com/@ravronen"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/8w_TkGREUpM7gank0I0HurtVn9Wzi8UWj2KrY1C44xnvGHUnA0DK2-lmmY3M20qi4P0Jc0XY=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 7,
+  "name": "הרב שלום ארוש",
+  "kind": "person",
+  "bio": "רב ברסלב, מחבר 'בגן האמונה'",
+  "popularity": "YouTube 76.6K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCSzgpXBkBeQEI7gE_KoTMhQ",
+    "url": "https://www.youtube.com/@RavArush"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/0nzImd3oE-J2XTRzwJCsh9apzyZ08_DCnzYlDodiG9BZSDNhLo2S8HmPDjjSVwhOAkRl-dhZwg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 8,
+  "name": "הרב יצחק פנגר",
+  "kind": "person",
+  "bio": "מרצה לזוגיות, אמונה וחיזוק",
+  "popularity": "YouTube 57.9K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC-YZn7tIQ4nkBwXkC0QA9Fg",
+    "url": "https://www.youtube.com/@RabbiFanger"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/_aI_2Zn7wvBLLVI7TEtqhBTz3SpB-8gUVoiUKBSCoMrJHLw9XJK6EoetpjrdoSi8uEXLO-XKBgU=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 9,
+  "name": "הרב שניאור אשכנזי",
+  "kind": "person",
+  "bio": "שליח חב\"ד ומרצה לחסידות ומשמעות",
+  "popularity": "YouTube 57.6K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC1BIlJW-jVw_EUnj0p-LIgQ",
+    "url": "https://www.youtube.com/@rabbishneorashkenazi"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/umKOrRiqtmpgrT7fdDQiGQ1kMT_JVU80_m1iWRJQRBA99ayeeGvMdvdwiuOYAAuc2Tvhsb4yjw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 10,
+  "name": "הרב יגאל כהן",
+  "kind": "person",
+  "bio": "מרצה לקירוב, הומור וסיפורים",
+  "popularity": "YouTube 57K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCJj9rLYpGAVZm8ZJHB46Tmw",
+    "url": "https://www.youtube.com/@Rabbi_Igal_Cohen_Official"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ZuAui_vNgr8CNZxrk-3BRzlKzT8EuMi7vMEmvv5om_c3YKD2TAZjwtCshgMwcFhNIipz5Zaeolc=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 11,
+  "name": "הרב חן שאולוב",
+  "kind": "person",
+  "bio": "שיעורי 'משפטיו לנגדי' באמונה והשגחה",
+  "popularity": "YouTube 51.4K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCp9sPENMxjMUsVOTeDzMxYA",
+    "url": "https://www.youtube.com/@Rav_Hen_Shaulov"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/Rj_OvJ4DMaflE99pdpdiZauI6NIG6zhPj6eOxrNqYaQCpPsMmUr7RUI6nzcpcF64e-qmehH9mQ=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 12,
+  "name": "ערוץ מאיר",
+  "kind": "outlet",
+  "bio": "ערוץ מכון מאיר: שיעורים ותוכניות מהציונות הדתית",
+  "popularity": "YouTube 41.3K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCEAZVyOtukIOH4BJ3gHKdng",
+    "url": "https://www.youtube.com/@Meir4All"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/O-Dx2JmST1byxtrjNlpI5257AA4ABeCh5LjUa5to57AnuN9SYXs9FAiomO02IwDd1iBkh3FFKQ=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 13,
+  "name": "הרב אייל עמרמי",
+  "kind": "person",
+  "bio": "מרצה לחיזוק, חינוך וזוגיות",
+  "popularity": "YouTube 39.8K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCVKdoE8HkZpgsxEzIebsbiQ",
+    "url": "https://www.youtube.com/@RabbiEyalAmrami"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/4mPqhhIH7qR2vm0qxKz7OcRS33aCT_j3oln36b9LiYY1VLqGnp6rNGm0t7EfmGJArzBqhLVHu6c=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 14,
+  "name": "ברסלב ישראל",
+  "kind": "org",
+  "bio": "ערוץ האמונה של חסידות ברסלב",
+  "popularity": "YouTube 34K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCiT3ZG3I4jMx9EVI6Gp5jFg",
+    "url": "https://www.youtube.com/@BreslevIsrael"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/oid8n3HX_yllTYB7ZsqeaKhZDGVCgVXwLWYqfGsCAiXTemYGDUY3WZWLwHDYE_IeCiswGu8M_A=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 15,
+  "name": "הלוויין של מרן",
+  "kind": "outlet",
+  "bio": "שידורי שיעורי הראשון לציון הרב יצחק יוסף ובית מרן",
+  "popularity": "YouTube 21.3K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCWST0XCpm732TKZbAp8vE2Q",
+    "url": "https://www.youtube.com/@Maran_1"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/ytc/AIdro_lZ0IUA2v7b1cc5FFCf0baQ3OjjOmG6UEMK6lQrWTc0O9c=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 16,
+  "name": "דרשו",
+  "kind": "org",
+  "bio": "ארגון לימוד התורה והמבחנים בהלכה ובש\"ס",
+  "popularity": "YouTube 19.7K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCvN2Sx3pTOFBdi3RXOo8S1Q",
+    "url": "https://www.youtube.com/@Dirshu."
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/UxJYthdlAQWcR2-pc4pLi5WPXIFO2y_zwFt2tW8aMnjiyUWSmhBvShQ3osVGk0PxCX7ZmSlUgw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 17,
+  "name": "הרב אליהו עמר",
+  "kind": "person",
+  "bio": "שיעורי אמונה ופרשה בסגנון ספרדי",
+  "popularity": "YouTube 16.6K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCgZq8-7qvN9BgUm16CcELZw",
+    "url": "https://www.youtube.com/@Rabbi-Eliyahu-Amar"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/LUiHRKkpZVKlUUX9NP_LN1GDu5cuCdaiaE8-drJ-tMC6nL1SkZxeJ0hQv9KsSKixLDwsz-1atg=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 18,
+  "name": "הרב אמנון יצחק – שופר",
+  "kind": "person",
+  "bio": "מחזיר בתשובה ותיק, הערוץ הרשמי של שופר",
+  "popularity": "YouTube 13.7K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCWhpaPTM8butPDcahewZ-1w",
+    "url": "https://www.youtube.com/@rabbi-amnon-official"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/gbx-F3BbwlAKbQ0HgoSAUDl1ygPDI2hGf9cQmOH-fKY13-J20mmjeZefYrTgr2vV0mb_n4Uv6jw=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 19,
+  "name": "לקוח לדוגמה",
+  "kind": "outlet",
+  "bio": "רדיו חרדי-ספרדי: שיעורים, תוכניות ודברי תורה",
+  "popularity": "YouTube 12.6K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UCK_gGpOaavwBZ9I4rmWs_QQ",
+    "url": "https://www.youtube.com/@channelkolbarama"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/qE4uMoDCbhJ0efGdBeo5UUKrTe0K4X86Ad7vpygb-ZpE5H5hq26VURPXVvoL58XjqXg6cHHJLA=s900-c-k-c0x00ffffff-no-rj"
+ },
+ {
+  "cat": "torah",
+  "rank": 20,
+  "name": "בית חב\"ד",
+  "kind": "org",
+  "bio": "ערוץ בתי חב\"ד בישראל: שיעורים וסיפורי חסידות",
+  "popularity": "YouTube 4.99K",
+  "sources": [
+   {
+    "type": "youtube",
+    "channel_id": "UC6EBNXOZqrwNYluzxR5BSBw",
+    "url": "https://www.youtube.com/@BeitChabadisrael"
+   }
+  ],
+  "avatar": "https://yt3.googleusercontent.com/WJa7DyCXK-cnDMFLOb4HOlfAQcZ_0BHFTiBCU4Su4vQ9oq8h7rNCQmbw2c8tvwvEDMnlS0A4XQ=s900-c-k-c0x00ffffff-no-rj"
+ }
+]

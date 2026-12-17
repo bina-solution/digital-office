@@ -143,6 +143,31 @@ class Where(unittest.TestCase):
         self.assertNotIn("curl local", ops.steps_for(numbered, {}, {"mail": [("vps1", "mailview")]}))
         self.assertNotIn("+ here", ops.steps_for(numbered, {}, {"mail": [("vps1", "mailview")]}))
 
+    def test_a_linked_app_is_the_companys_never_a_client_that_sorts_first(self):
+        # msg 2951 (2026-12-03): on the HP, mail.send went to examplef — a client's office — because its file
+        # sorts first. The herd's rule (scripts/herd_home.py) names the company's own office, and only it.
+        with tempfile.TemporaryDirectory() as root:
+            reg = os.path.join(root, ".generated", "registry")
+            os.makedirs(reg)
+            for office in ("examplef", "examplen", "vps1"):
+                with open(os.path.join(reg, f"remote.{office}.mailview.json"), "w", encoding="utf-8") as f:
+                    f.write('{"app": "mail", "alias": "mailview", "link_port": 9003}')
+            with open(os.path.join(reg, "remote.exampleu.loans.json"), "w", encoding="utf-8") as f:
+                f.write('{"app": "loans", "alias": "loans", "link_port": 9002}')   # a client's own app: its only copy
+            os.makedirs(os.path.join(root, "scripts"))
+            with open(os.path.join(HERE, "..", "..", "scripts", "herd_home.py"), encoding="utf-8") as src, \
+                    open(os.path.join(root, "scripts", "herd_home.py"), "w", encoding="utf-8") as dst:
+                dst.write(src.read())
+            os.makedirs(os.path.join(root, "apps", "computers"))
+            with open(os.path.join(root, "apps", "computers", "herd.yaml"), "w", encoding="utf-8") as f:
+                f.write("offices:\n  hp-laptop:\n    label: HP\n  vps1:\n    label: vps1\napps:\n  mail: vps1\n")
+            with open(os.path.join(root, ".env"), "w", encoding="utf-8") as f:
+                f.write("DGO_OFFICE_ID=hp-laptop\n")
+            with patch.object(ops, "ROOT", root), patch.dict(os.environ, {"DGO_OFFICE_ID": ""}):
+                linked = ops.linked_apps()
+        self.assertEqual(linked, {"mail": [("vps1", "mailview")], "loans": [("exampleu", "loans")]})
+        self.assertEqual(ops.where({"app": "mail"}, {}, linked), "via vps1 (mailview)")
+
     def test_an_operative_that_cannot_run_here_has_no_broken_steps(self):
         op = {"id": "mail.inbox", "title": "t", "app": "mail", "steps": "linked: `./dgo remote <office> <alias> /x`",
               "check": "c"}

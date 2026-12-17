@@ -18,7 +18,7 @@ func TestOnAPhoneWithNoCheckoutDgoSaysWhereTheOfficeRuns(t *testing.T) {
 	}
 	got := noCheckout("android", err)
 	for _, want := range []string{err.Error(), "Linux development environment", "clone the office's repository",
-		"./bbox install debian", "linux/arm64"} {
+		"./dgo install debian", "linux/arm64"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("android: %q lacks %q", got, want)
 		}
@@ -26,23 +26,23 @@ func TestOnAPhoneWithNoCheckoutDgoSaysWhereTheOfficeRuns(t *testing.T) {
 }
 
 // The engine slice owns exactly `dgo engine doctor` and `dgo engine plan`, on every OS. Every other
-// `engine` verb — start, stop, status, shell, forwards (engine.sh's, on a Mac) — is handed to bbox
-// exactly as before: through bbox.cmd on Windows, bash bbox elsewhere. DGO_ENGINE=bbox hands the two
-// back too, so the old path stays one switch away.
-func TestOnlyEngineDoctorAndPlanAreNativeEverythingElseStaysBboxs(t *testing.T) {
+// `engine` verb — start, stop, status, shell, forwards (engine.sh's, on a Mac) — is handed to the bash
+// dispatcher: through dgo.cmd on Windows, bash dgo elsewhere (cli-104; bbox and bbox.cmd before it). DGO_ENGINE=bash
+// hands the two back too, and so does its former value, so the old path stays one switch away.
+func TestOnlyEngineDoctorAndPlanAreNativeEverythingElseStaysTheDispatchers(t *testing.T) {
 	root := checkout(t)
-	toBbox := func(goos string, args []string) {
+	toDgo := func(goos string, args []string) {
 		t.Helper()
 		inv, err := plan(root, args, goos)
 		if err != nil || inv.native != nil {
-			t.Fatalf("%s %v must go to bbox: %+v, %v", goos, args, inv, err)
+			t.Fatalf("%s %v must go to the bash dispatcher: %+v, %v", goos, args, inv, err)
 		}
 		rest := strings.Join(args, " ")
 		if goos == "windows" {
-			if inv.argv[0] != "cmd" || filepath.Base(inv.argv[2]) != "bbox.cmd" || strings.Join(inv.argv[3:], " ") != rest {
+			if inv.argv[0] != "cmd" || filepath.Base(inv.argv[2]) != "dgo.cmd" || strings.Join(inv.argv[3:], " ") != rest {
 				t.Fatalf("windows %v: %v", args, inv.argv)
 			}
-		} else if inv.argv[0] != "bash" || filepath.Base(inv.argv[1]) != "bbox" || strings.Join(inv.argv[2:], " ") != rest {
+		} else if inv.argv[0] != "bash" || filepath.Base(inv.argv[1]) != "dgo" || strings.Join(inv.argv[2:], " ") != rest {
 			t.Fatalf("%s %v: %v", goos, args, inv.argv)
 		}
 	}
@@ -54,17 +54,19 @@ func TestOnlyEngineDoctorAndPlanAreNativeEverythingElseStaysBboxs(t *testing.T) 
 		}
 		for _, args := range [][]string{{"engine"}, {"engine", "start"}, {"engine", "stop"}, {"engine", "status"},
 			{"engine", "shell"}, {"engine", "socket"}, {"engine", "forwards", "--apply"}, {"engine", "doctor", "--json"}} {
-			toBbox(goos, args)
+			toDgo(goos, args)
 		}
 	}
-	t.Setenv("DGO_ENGINE", "bbox")
-	for _, goos := range []string{"linux", "darwin", "windows"} {
-		toBbox(goos, []string{"engine", "doctor"})
+	for _, back := range []string{"bash", "bbox"} {
+		t.Setenv("DGO_ENGINE", back)
+		for _, goos := range []string{"linux", "darwin", "windows"} {
+			toDgo(goos, []string{"engine", "doctor"})
+		}
 	}
 }
 
 // `engine` is a verb of the core, so no app may take the name — `dgo engine doctor` would shadow an
-// app's own hook of that name. Asked of the real tree, the way bbox resolves a token: id or cli.alias.
+// app's own hook of that name. Asked of the real tree, the way dgo resolves a token: id or cli.alias.
 func TestNoAppIsCalledEngine(t *testing.T) {
 	cwd, _ := os.Getwd()
 	root, err := findRoot(cwd)

@@ -11,7 +11,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py desk.py history.py ./
+COPY app.py desk.py history.py prune.py ./
 COPY static/ ./static/
 
 EXPOSE 8080

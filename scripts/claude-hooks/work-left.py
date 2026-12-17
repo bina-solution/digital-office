@@ -74,6 +74,9 @@ import sys
 import time
 
 TIMEOUT = 10
+# On Windows a console program (cmd, wsl, git) started from a process that has no console opens a window of its own —
+# an empty Windows Terminal on the owner's screen (DGO-3149): every program this hook starts is started with none.
+HIDDEN = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
 
 
 # The message below must survive a Windows console on the ANSI codepage (cp1255 on a Hebrew
@@ -92,7 +95,7 @@ def git(*a):
     """git output, or None if git is absent/failed. Never raises."""
     try:
         r = subprocess.run(("git",) + a, capture_output=True, text=True, timeout=TIMEOUT,
-                           cwd=os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+                           cwd=os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), **HIDDEN)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
@@ -123,6 +126,15 @@ def unpushed(branch):
         if repo not in behind or int(n) < behind[repo][1]:
             behind[repo] = (rem, int(n))
     return [b for b in behind.values() if b[1] > 0]
+
+
+def undelivered_line(n, branch, rem):
+    """The finding for commits the office has not yet delivered. It never tells a session to `git push`: on this
+    office `origin` is the PUBLIC repository, and delivery is the office's own (the conductor's push through the
+    git door, or follow's push_branch, which then records refs/remotes/origin/BRANCH). A session that pushes
+    there sends work to the wrong place (the 04:29Z probe, 2026-12-15)."""
+    return ("%d commit(s) on %s are not yet delivered (not on '%s'). Delivery is the office's own, through its "
+            "git door; a session does not push them." % (n, branch, rem))
 
 
 # the agents' hand-offs and this hook's own state are the office's private context (DGO-2683), never .claude/
@@ -176,16 +188,42 @@ def _save(path, doc):
             pass
 
 
+def guest_env(limit):
+    """The environment of one `dgo` call that this side gives up on after `limit` s."""
+    # the guest ends the command a little before this side gives up, so a call that runs out frees its ssh session in
+    # the Mac's engine instead of holding it (BBOX_GUEST_TIMEOUT, packaging/macos/engine.sh guest_shell, DGO-1783);
+    # and the CLI's own Plane read stops before it too (PLANE_READ_DEADLINE, which hooks/tasks carries into the
+    # container): a read this side has given up on kept Plane building pages for nobody until the CLI's 120 s, and
+    # a `list` in a hurry reads only what changed, leaving its whole read to a caller with time (DGO-3095). From
+    # Windows the call is dgo.cmd → wsl.exe, which takes into WSL only the variables WSLENV names
+    wslenv = [v for v in (os.environ.get("WSLENV") or "").split(":") if v and v.split("/")[0] != "PLANE_READ_DEADLINE"]
+    return {**os.environ, "BBOX_GUEST_TIMEOUT": str(max(1, int(limit) - 5)),
+            "PLANE_READ_DEADLINE": str(max(1, int(limit) - 4)), "WSLENV": ":".join(wslenv + ["PLANE_READ_DEADLINE"])}
+
+
 def tasks(root, timeout, *args):
     """The rows of `dgo project-pln tasks <args> --json` — the office's own verb, wherever Plane runs."""
     # by its full path: cmd does not always search the current directory (NoDefaultCurrentDirectoryInExePath)
     cmd = (["cmd", "/c", os.path.join(root, "dgo.cmd")] if os.name == "nt" else [os.path.join(root, "dgo")]) + \
           ["project-pln", "tasks"] + list(args) + ["--json"]
-    # the guest ends the command a little before this side gives up, so a call that runs out frees its ssh session in
-    # the Mac's engine instead of holding it (BBOX_GUEST_TIMEOUT, packaging/macos/engine.sh guest_shell, DGO-1783)
-    env = {**os.environ, "BBOX_GUEST_TIMEOUT": str(max(1, int(timeout) - 5))}
+    env = guest_env(timeout)
+    # `list` asks for no `module`, which nothing here reads: filling it asks each of DGO's ~205 modules for its items,
+    # ~4 min of a full core in Plane on every stop past PLANE_TTL (DGO-3095). A CLI from before the flag (another
+    # office's, through `via`) refuses it by name, on stderr, with a non-zero exit — only then once more without it,
+    # in what is left of the same `timeout` (the stop's own limit holds), and never after a timeout.
+    if args and args[0] == "list":
+        t0 = time.monotonic()
+        r = subprocess.run(cmd[:-1] + ["--no-modules", "--json"], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=timeout, cwd=root, env=env, **HIDDEN)
+        if not (r.returncode and "unknown flag --no-modules" in (r.stderr or "")):
+            out = r.stdout
+            return json.loads(out[out.index("{"):out.rindex("}") + 1])["tasks"]
+        timeout = timeout - (time.monotonic() - t0)
+        if timeout < 2:
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        env = guest_env(timeout)
     out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                         timeout=timeout, cwd=root, env=env).stdout
+                         timeout=timeout, cwd=root, env=env, **HIDDEN).stdout
     return json.loads(out[out.index("{"):out.rindex("}") + 1])["tasks"]
 
 
@@ -299,7 +337,12 @@ def kick_stops(root, cache):
     os.write(fd, token.encode())
     os.close(fd)
     try:
-        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        # A console with no window, not none at all (DGO-3149): a refresher started DETACHED_PROCESS has no console, so
+        # every console program it runs — cmd for dgo.cmd, wsl, git — gets a new console of its own, which Windows 11
+        # opens as a Windows Terminal window: an empty black «C:\WINDOWS\system32\cmd.exe» on the owner's screen at every
+        # stop past STOPS_TTL, standing there for as long as the call took. CREATE_NO_WINDOW gives it a console nobody
+        # sees, and every program it runs takes that one.
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "--refresh-stops"], cwd=root,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          env=dict(os.environ, CLAUDE_PROJECT_DIR=root, WORK_LEFT_LOCK=token),
@@ -624,8 +667,7 @@ def main():
 
     work = []
     for rem, n in unpushed(branch):
-        work.append("%d commit(s) on %s are not on '%s' - push before finishing: "
-                    "git push %s %s" % (n, branch, rem, rem, branch))
+        work.append(undelivered_line(n, branch, rem))
 
     staged = git("diff", "--cached", "--name-only")
     if staged:

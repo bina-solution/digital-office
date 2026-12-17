@@ -50,6 +50,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -229,3 +231,37 @@ html[data-card] .xn::before,html[data-card] .xn::after{position:fixed}
 /* the sign-in card's other ways (code.go, DGO-2632): a link, and «שליחה שוב» — a button that reads as a link */
 .xn-sub a,.xn-sub button{color:var(--accent-d);font-weight:700}
 .xn-sub button{background:none;border:0;padding:0;font:inherit;cursor:pointer}
+/* the account and the office's people (account.go, DGO-2843): the wide card, its sections, a list of rows with their
+   own small actions, a word of success beside the alert's word of failure */
+.xn-card.xn-wide{width:min(720px,100%);text-align:start}
+.xn-back{font-size:12.5px;font-weight:700;color:var(--muted)}
+.xn-back a{color:var(--accent-d);text-decoration:none}
+.xn-sec{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+.xn-sec h2{font-size:14px}
+.xn-done{margin:14px 0 0;padding:9px 12px;border-radius:8px;border:1px solid var(--ok);background:var(--ok-soft);color:var(--ink);font-size:13px}
+.xn-list{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
+.xn-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--line);
+  border-radius:10px;background:var(--surface-2);font-size:13px;color:var(--ink)}
+.xn-list form{margin:0}
+.xn-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.xn-tag{padding:2px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--muted);white-space:nowrap}
+.xn-tag.ok{background:var(--ok-soft);border-color:var(--ok);color:var(--ink)}
+.xn-small{padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;
+  font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap}
+.xn-small:hover{background:var(--surface-2)}
+.xn-small.danger{color:var(--danger);border-color:var(--danger-soft)}
+.xn-mut{color:var(--muted)}
+.xn-row{margin-top:12px}
+.xn-link{margin-top:14px}
+.xn-link input{font-size:13px}
+@media (max-width:560px){.xn-list li{flex-direction:column;align-items:stretch}.xn-acts{justify-content:flex-start}}
+/* a thumb, not a cursor (msg 2253, as app-management's 141d47f59): on a phone the sign-in's «כניסה» was 41px
+   tall, the eye 36×36 and «כניסה עם קוד במייל» 18px (measured at 375, 2026-12-11) — every control 44 */
+@media (pointer:coarse){
+  /* a link styled .btn (the problem page's) centres its words as a button does */
+  .btn,.xn-small{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+  /* the field is 46: the 44px eye sits inside its border and corner, the typing 6px clear of it */
+  .xn-field input{min-height:46px}.xn-pw-eye input{padding-right:52px}
+  .xn-reveal{width:44px;height:44px;right:1px}
+  /* a link inside a sentence takes a thumb's height without opening its line (padding, given back by the margin) */
+  .xn-sub a,.xn-sub button{padding-block:13px;margin-block:-13px}}

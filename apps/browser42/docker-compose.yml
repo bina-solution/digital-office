@@ -18,6 +18,11 @@ services:
     # it is still the process the watchdogs kill the cloakserve child under, and its exit still
     # ends the container (docker-init exits with it).
     init: true
+    # A stop ends Chrome the way that keeps its cookies (start-browser.sh §0): up to BROWSER42_STOP_GRACE_S (120 s;
+    # ~50 s measured at load 62) before a SIGKILL. Docker's default 10 s cut that short — every recreate, `docker stop`
+    # (hooks/logins, browser42-state.sh) and restart SIGKILLed Chrome and dropped its last cookies (DGO-2825). The
+    # margin is for what follows Chrome's grace: its helpers, cloakserve, Xvnc.
+    stop_grace_period: 180s
     environment:
       VNC_PASSWORD: ${BROWSER42_VNC_PASSWORD:-}
       BROWSER42_MAX_TABS: ${BROWSER42_MAX_TABS:-6}   # group-manager's refusal cap (hooks run here)
@@ -46,10 +51,16 @@ services:
       # gracefully and stays down until the next use. 0 = never. `dgo b42 sleep after N` overrides
       # at runtime (data/browser42/settings.json).
       BROWSER42_IDLE_SLEEP_S: ${BROWSER42_IDLE_SLEEP_S:-120}
+      # The exec guard (exec-guard.py, msg 2975): an exec'd grep/find/du/tail… older than this is ended. 0 = off.
+      BROWSER42_EXEC_MAX_S: ${BROWSER42_EXEC_MAX_S:-120}
       # The human hand-off (handoff.py, :8767 behind Caddy's /handoff/*): its link is a CONSOLE deep
       # link derived from what the office declares, the way a project-pln work item's link is.
       CONSOLE_BASE_URL: ${CONSOLE_BASE_URL:-}
       AUTH_PROTOCOL: ${AUTH_PROTOCOL:-http}
+      # …and where his phone opens it when this office's console is a `.localhost` name: the hub's /go/ address
+      # (handoff.py handoff_link, msg 2334, DGO-2694)
+      CONSOLE_PUBLIC_URL: ${CONSOLE_PUBLIC_URL:-}
+      DGO_OFFICE_ID: ${DGO_OFFICE_ID:-}
       # The hand-off route refuses a request that does not carry this token (Caddy adds it on
       # /handoff/*), on browser42's network as well. Same token Caddy holds.
       BROWSER42_MCP_TOKEN: ${BROWSER42_MCP_TOKEN:-}
@@ -280,6 +291,10 @@ services:
       NOTIFICATIONS_URL: http://notifications:8977
       CONSOLE_BASE_URL: ${CONSOLE_BASE_URL:-}
       AUTH_PROTOCOL: ${AUTH_PROTOCOL:-http}
+      # …and where his phone opens it when this office's console is a `.localhost` name: the hub's /go/ address
+      # (handoff.py handoff_link, msg 2334, DGO-2694)
+      CONSOLE_PUBLIC_URL: ${CONSOLE_PUBLIC_URL:-}
+      DGO_OFFICE_ID: ${DGO_OFFICE_ID:-}
     volumes:
     - ../../data/browser42:/data
     - ./task-watchdog.py:/task-watchdog.py:ro
@@ -343,6 +358,10 @@ services:
       NOTIFICATIONS_URL: http://notifications:8977
       CONSOLE_BASE_URL: ${CONSOLE_BASE_URL:-}
       AUTH_PROTOCOL: ${AUTH_PROTOCOL:-http}
+      # …and where his phone opens it when this office's console is a `.localhost` name: the hub's /go/ address
+      # (handoff.py handoff_link, msg 2334, DGO-2694)
+      CONSOLE_PUBLIC_URL: ${CONSOLE_PUBLIC_URL:-}
+      DGO_OFFICE_ID: ${DGO_OFFICE_ID:-}
     volumes:
     - ../../data/browser42:/data
     - ./group-manager.py:/group-manager.py:ro

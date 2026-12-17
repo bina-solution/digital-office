@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: prune [--apply] [--json] — the declared cleanup: what it would remove and keep (a dry run), or --apply does it:  ./dgo machine prune
+# Stopped containers, the build cache and every image no container uses — each app's newest rollback tag kept (DGO-2874).
+# Pipes platform-base/machine/prune.py into the machine container: no address, no key, no rebuild.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T machine python - "$@" < "$(npath "${REPO_ROOT}")/platform-base/machine/prune.py"

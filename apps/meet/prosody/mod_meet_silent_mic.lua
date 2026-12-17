@@ -75,7 +75,7 @@ local SENDER = "פגישות לשכה";
 -- 3. heard, then silent
 local GONE = "⚠️ הקול שלך לא מגיע לפגישה — המיקרופון לא מושתק, אבל כבר %d שניות לא מגיע ממנו שום קול.";
 local GONE_RECORDED = "⚠️ הקול שלך לא מגיע לפגישה ולא להקלטה — המיקרופון לא מושתק, אבל כבר %d שניות לא מגיע ממנו שום קול.";
-local HOW = " באנדרואיד זה קורה כשההתראות של אפליקציית Jitsi כבויות ועוברים לאפליקציה אחרת: חזור ל-Jitsi, הפעל לה התראות (הגדרות ← אפליקציות ← Jitsi Meet ← התראות), צא מהפגישה והיכנס שוב."
+local HOW = " באנדרואיד זה קורה כשההתראות של יישום Jitsi כבויות ועוברים ליישום אחר: חזור ל-Jitsi, הפעל לו התראות (הגדרות ← אפליקציות ← Jitsi Meet ← התראות), צא מהפגישה והיכנס שוב."
     .. " · ⚠️ Your voice stopped reaching the meeting %d s ago although the microphone is not muted. On Android: return to Jitsi, allow its notifications (Settings → Apps → Jitsi Meet → Notifications), leave and rejoin.";
 local BACK = "✅ הקול שלך מגיע שוב לפגישה. · ✅ Your voice reaches the meeting again.";
 local OTHERS = "⚠️ הקול של %s לא מגיע לפגישה כבר %d שניות, אף שהמיקרופון לא מושתק — כדאי לומר ל-%s בקול. · ⚠️ %s's voice has not reached the meeting for %d s although the microphone is not muted — say so aloud.";

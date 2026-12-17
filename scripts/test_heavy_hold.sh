@@ -37,7 +37,10 @@ cleanup() {
   rm -rf "${TMP}"
 }
 trap cleanup EXIT
-unset BBOX_HEAVY_HELD BBOX_HEAVY_FD BBOX_HEAVY_PID BBOX_HEAVY HEAVY_HOLD_WHILE HEAVY_HOLD_MAX_S HEAVY_HOLD_POLL_S
+unset DGO_HEAVY_HELD DGO_HEAVY_FD DGO_HEAVY_PID DGO_HEAVY HEAVY_HOLD_WHILE HEAVY_HOLD_MAX_S HEAVY_HOLD_POLL_S
+for s in HEAVY HEAVY_HELD HEAVY_FD HEAVY_PID HEAVY_WAIT HEAVY_FIRST HEAVY_CPUS; do
+  unset "BBOX_${s}"     # …and under the former names, which lib.sh would move in (cli-105c, until cli-108)
+done
 export HEAVY_LOCKS="${TMP}/data/.locks" HEAVY_HOLD_SAY_S=1
 mkdir -p "${TMP}/proc"
 printf 'MemAvailable:   %d kB\n' $(( 12000 * 1024 )) > "${TMP}/proc/meminfo"
@@ -47,7 +50,7 @@ A() { HEAVY_HOLD_PIDFILE="${TMP}/a.pid" bash "${HH}" "$@"; }
 B() { HEAVY_HOLD_PIDFILE="${TMP}/b.pid" bash "${HH}" "$@"; }
 # heavy_admit itself, from another process tree, answering at once: «admitted», or the reason it died
 admit() {
-  env -u BBOX_HEAVY_HELD -u BBOX_HEAVY_FD BBOX_HEAVY_WAIT=0 bash -c "
+  env -u DGO_HEAVY_HELD -u DGO_HEAVY_FD DGO_HEAVY_WAIT=0 bash -c "
     . '${ROOT}/scripts/lib.sh' >/dev/null 2>&1; REPO_ROOT='${TMP}'
     ( heavy_admit 'a dgo job' 0 ) >/dev/null 2>&1 && echo admitted || ( heavy_admit 'a dgo job' 0 ) 2>&1 | tail -1" 2>/dev/null
 }
@@ -145,8 +148,8 @@ sleep 2
 [ "$(A status)" = free ] && [ "$(holders K2)" = 0 ] && ok "a start killed while it waited holds nothing once the slot frees" \
   || no "after the killed start: status $(A status), $(holders K2) holder(s)"
 
-# 13. a caller already inside a heavy job (BBOX_HEAVY_HELD=1) passes through and starts no holder
-BBOX_HEAVY_HELD=1 A start "${RUN}-N nested" 5 2>/dev/null; rc=$?
+# 13. a caller already inside a heavy job (DGO_HEAVY_HELD=1) passes through and starts no holder
+DGO_HEAVY_HELD=1 A start "${RUN}-N nested" 5 2>/dev/null; rc=$?
 [ "${rc}" = 0 ] && [ "$(holders N)" = 0 ] && [ "$(A status)" = free ] && ok "a nested caller passes through" \
   || no "nested: rc ${rc}, $(holders N) holder(s)"
 

@@ -100,6 +100,9 @@ def test_the_owner_of_a_forward_auth_office_is_found_by_the_admins_group():
     assert who(pairs, {"username": "akadmin", "email": "", "uid": "", "groups": "people"}) == ""
     # the link's door names a person and no group; a name still matches as before
     assert who(pairs, {"username": "akadmin", "email": "", "uid": ""}) == "owner@example.com"
+    # a declared name is exact: a person who renames themselves `Akadmin` at the provider is not the owner (DGO-3333)
+    assert who(pairs, {"username": "AKADMIN", "email": "", "uid": ""}) == ""
+    assert who(pairs, {"username": "x", "email": "CI@example.com", "uid": ""}) == ""
 
 
 def test_names_come_before_groups_and_groups_count_only_on_forward_auth():
@@ -130,6 +133,184 @@ def test_a_map_entry_may_name_only_a_group_and_an_old_map_still_loads():
                                 {"plane": "old@example.com", "authentik": ["akadmin"], "groups": []}]
     finally:
         os.unlink(f.name)
+
+
+def test_everyone_names_the_workspace_only_when_the_map_says_true():
+    # DGO-3333: `sso.everyone` → the map carries `everyone: true` and the workspace; anything else is off.
+    import json
+    import tempfile
+    m = load()
+    for doc, want in (({"everyone": True, "workspace": "bina"}, "bina"), ({"everyone": "yes", "workspace": "bina"}, ""),
+                      ({"workspace": "bina"}, ""), ({"everyone": True}, "")):
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump({"users": [{"plane": "owner@example.com", "groups": ["admins"]}], **doc}, f)
+        try:
+            m.MAP_FILE = f.name
+            m._mapping.cache = None
+            m._mapping()
+            assert m._mapping.everyone == want, (doc, m._mapping.everyone)
+        finally:
+            os.unlink(f.name)
+
+
+def test_no_own_account_when_everyone_is_off_or_there_is_no_uid_or_username():
+    # All answer before Plane's models are asked: a door identity (a name, no uid) never makes an account.
+    m = load()
+    m._mapping.everyone = ""
+    assert m._own_account({"username": "galit", "email": "g@example.com", "uid": "u2"}) is None
+    m._mapping.everyone = "bina"
+    assert m._own_account({"username": "galit", "email": "g@example.com", "uid": ""}) is None
+    assert m._own_account({"username": "", "email": "g@example.com", "uid": "u2"}) is None
+    assert m._own_account({"username": "..", "email": "g@example.com", "uid": "u2"}) is None
+    assert m._own_account({"username": "galit", "uid": ""}) is None
+
+
+def test_an_own_accounts_address_is_never_the_providers_email():
+    # forward-auth lets a person set their own e-mail with no proof: the address is built from Plane's own host.
+    m = load()
+    assert m.HOST and "@" not in m.HOST
+
+
+def test_an_own_account_is_named_by_the_uid_and_never_by_the_email():
+    # forward-auth lets a person set their own e-mail with no proof: the account follows the uid, whatever the e-mail.
+    m = load()
+    name = m.own_username("x1Y2-z3")
+    assert name == m.own_username("x1Y2-z3") and name != m.own_username("x1Y2-z4")
+    assert name.startswith(m.OWN_PREFIX) and len(name) == len(m.OWN_PREFIX) + 40
+    int(name[len(m.OWN_PREFIX):][:15], 16)                       # the advisory lock's key fits a bigint
+
+
+class _Vault:
+    """The credential plane as `_link_secret` asks it: the dgo_link list (with `updated_at`, when the secret last
+    changed — DGO-3549), then one instance's secret. Counts the secret reads — the grant log's entries, what stbl-306
+    counts — apart from the list reads, which are no grant."""
+
+    def __init__(self, token):
+        self.token, self.reads, self.lists, self.stamp = token, 0, 0, 100
+
+    def repair(self, token):
+        self.token, self.stamp = token, self.stamp + 1
+
+    def urlopen(self, url, timeout=None):
+        import io
+        import json
+        if "/secret" in url:
+            self.reads += 1
+            body = {"secret": {"token": self.token}}
+        else:
+            self.lists += 1
+            body = {"instances": [{"id": "dgo_link-vps1", "updated_at": self.stamp}]}
+        return io.BytesIO(json.dumps(body).encode())
+
+
+def _with_vault(token):
+    """The module, its vault a _Vault and its clock one the test moves; nothing outside the module is touched."""
+    import urllib.error
+    import urllib.parse
+    m, vault, clock = load(), _Vault(token), [1_000_000.0]
+    m.urllib = types.SimpleNamespace(request=types.SimpleNamespace(urlopen=vault.urlopen),
+                                     parse=urllib.parse, error=urllib.error)
+    m.time = types.SimpleNamespace(time=lambda: clock[0])
+    m.log = lambda *a: None
+    return m, vault, clock
+
+
+def _signed(m, secret, at, office="vps1", user="azaria"):
+    import hashlib
+    import hmac
+    mac = hmac.new(secret.encode(), f"v1\n{office}\n{user}\n{int(at)}".encode(), hashlib.sha256).hexdigest()
+    return types.SimpleNamespace(META={m.DOOR_HEADER: f"v1 {office} {user} {int(at)} {mac}"})
+
+
+def test_a_link_secret_is_held_until_the_vault_says_it_changed():
+    # DGO-3549: at 60 s this app read the vault 58 times an hour for vps1 alone, nothing having changed (stbl-306: the
+    # vault ≤ 1 read a minute at rest). The list (no grant) is asked at most once a minute and says when the secret
+    # last changed; the secret is read only then — so a re-paired link is checked against its new secret within a
+    # minute, and forged headers cost no grant at all.
+    m, vault, clock = _with_vault("old")
+    door = lambda secret: m._door_identity(_signed(m, secret, clock[0]))
+    assert door("old") == ("vps1", "azaria") and vault.reads == 1
+    for _ in range(60):                                           # an hour of calls, a minute apart: no read
+        clock[0] += m.SIG_RECHECK
+        assert door("old") == ("vps1", "azaria")
+    assert vault.reads == 1 and vault.lists <= 61
+    for _ in range(5):                                            # forged: refused, and no grant
+        assert door("forged") is None
+    clock[0] += m.SIG_RECHECK
+    assert door("forged") is None and vault.reads == 1
+    vault.repair("new")                                           # the pair re-paired
+    assert door("new") is None and vault.reads == 1               # the minute since the last look is not up
+    clock[0] += m.SIG_RECHECK
+    assert door("new") == ("vps1", "azaria") and vault.reads == 2
+    assert door("old") is None                                    # the replaced secret verifies no more
+
+
+def test_a_vault_that_does_not_answer_a_forged_headers_reread_keeps_the_secret():
+    # the second reader (DGO-3520): a forged header picks the moment of the re-read; a slow vault then must not
+    # blank the real link's secret for a minute
+    m, vault, clock = _with_vault("real")
+    door = lambda secret: m._door_identity(_signed(m, secret, clock[0]))
+    assert door("real") == ("vps1", "azaria")
+    clock[0] += m.SIG_RECHECK
+
+    def down(url, timeout=None):
+        raise OSError("timed out")
+    m.urllib.request.urlopen = down
+    assert door("forged") is None
+    m.urllib.request.urlopen = vault.urlopen
+    assert door("real") == ("vps1", "azaria") and vault.reads == 1
+
+
+def test_a_vault_that_failed_keeps_a_replaced_secret_no_longer_than_a_minute_after_it_answers():
+    # the second reader's second pass (DGO-3520): a vault error must not give a REPLACED secret a new lease of life
+    m, vault, clock = _with_vault("old")
+    door = lambda secret: m._door_identity(_signed(m, secret, clock[0]))
+    assert door("old") == ("vps1", "azaria") and vault.reads == 1
+    vault.repair("new")                                           # re-paired
+    clock[0] += m.SIG_RECHECK
+
+    def down(url, timeout=None):
+        raise OSError("timed out")
+    m.urllib.request.urlopen = down
+    assert door("forged") is None                                 # a look at the list, on a slow vault
+    m.urllib.request.urlopen = vault.urlopen
+    clock[0] += m.SIG_RECHECK                                     # a minute since the failure: the list again
+    assert door("old") is None and vault.reads == 2               # the replaced secret is read anew and refused
+    assert door("new") == ("vps1", "azaria") and vault.reads == 2
+
+
+def test_a_vault_whose_list_has_no_updated_at_is_read_at_each_check():
+    # a vault from before DGO-3549 lists no `updated_at`: the secret is read at each check, a minute apart, as before
+    m, vault, clock = _with_vault("t")
+    plain = vault.urlopen
+
+    def unstamped(url, timeout=None):
+        import io
+        import json
+        if "/secret" in url:
+            return plain(url, timeout)
+        return io.BytesIO(json.dumps({"instances": [{"id": "dgo_link-vps1"}]}).encode())
+    m.urllib.request.urlopen = unstamped
+    for _ in range(3):
+        assert m._link_secret("vps1") == "t"
+        clock[0] += m.SIG_RECHECK
+    assert vault.reads == 3
+
+
+def test_an_office_with_no_link_secret_is_asked_again_after_a_minute():
+    # a link paired a minute after a first request is not refused for the hour a found token is kept
+    m, vault, clock = _with_vault("")
+    assert m._link_secret("vps1") == "" and m._link_secret("vps1") == "" and vault.reads == 1
+    vault.token = "paired"
+    clock[0] += m.SIG_RECHECK
+    assert m._link_secret("vps1") == "paired" and vault.reads == 2
+
+
+def test_a_hebrew_display_name_survives_the_header():
+    # http.client reads header bytes as Latin-1; forward-auth writes UTF-8 — «שלום» came back as «×©×...».
+    m = load()
+    assert m._utf8("שלום".encode("utf-8").decode("latin-1")) == "שלום"
+    assert m._utf8("Willy") == "Willy" and m._utf8("") == ""
 
 
 if __name__ == "__main__":

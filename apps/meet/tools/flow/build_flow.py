@@ -3,6 +3,14 @@
 and that, until now, nothing in the repo wrote (issues/a-meetings-flow-has-a-page-but-no-pipeline.yaml).
 
     build_flow.py RECORDING.mp4 ANALYSIS.json [--he HE.json] [--whisper WHISPER.json]
+                  [--main he|whisper] [--video media/NAME.mp4]
+
+--main whisper makes the Whisper transcript the page's lines (an office whose first transcription language is
+English: Meetings › Settings, MEET_TRANSCRIPTION=en,…); the default, he, is as it always was. --video names a video
+inside the flow folder (a screen rebuilt from the apps' logs when the recording has no picture, MEET-53) as the
+page's player; the recording itself stays linked in the meeting's documents. The analysis may also carry "screens"
+([{s, e, label, detail}] — the page's «מה על המסך» lane), "parallel" ([{s, e, who, label, detail}] — what else ran
+beside the meeting, one «במקביל · <who>» lane per device or source) and "frames" ([{t, f}] — files in frames/f/).
 
 RECORDING is the meeting's recording on the recordings volume (<root>/<session>/<room>_<time>.mp4). The folder is
 written beside it: <root>/<session>/flow/{flow.json, data.js}, each whole (a temp file, then rename), so the page never
@@ -123,12 +131,16 @@ def main(argv):
     args, opts = [], {}
     it = iter(argv)
     for a in it:
-        if a in ("--he", "--whisper"):
+        if a in ("--he", "--whisper", "--main", "--video"):
             opts[a[2:]] = next(it, None)
         else:
             args.append(a)
-    if len(args) != 2 or None in opts.values():
-        die("usage: build_flow.py RECORDING.mp4 ANALYSIS.json [--he HE.json] [--whisper WHISPER.json]")
+    if len(args) != 2 or None in opts.values() or opts.get("main", "he") not in ("he", "whisper"):
+        die("usage: build_flow.py RECORDING.mp4 ANALYSIS.json [--he HE.json] [--whisper WHISPER.json] "
+            "[--main he|whisper] [--video media/NAME.mp4]")
+    video = opts.get("video")
+    if video is not None and not re.fullmatch(r"media/[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(mp4|webm)", video):
+        die("--video: a file in the flow folder's media/ (media/<name>.mp4)")
     rec, an = os.path.abspath(args[0]), load(args[1], "analysis")    # the folder it is named in, never a link's target
     m = STAMP.match(os.path.basename(rec))
     if not m or not os.path.isfile(rec):
@@ -151,7 +163,8 @@ def main(argv):
     # that is the line that used to make every speaker «שלמה».
     speaker = str(an.get("speaker") or (an.get("who") or ["משתתף"])[0])
     names = {str(k): str(v) for k, v in (an.get("names") or {}).items() if str(v).strip()}
-    lines = he or wh
+    main_whisper = opts.get("main") == "whisper" and bool(wh)
+    lines = (wh if main_whisper else he) or he or wh
     labels = []
     for line in lines:
         label = line[3] or speaker
@@ -198,20 +211,49 @@ def main(argv):
     # the analysis knows who was IN the room; the transcript knows who was HEARD. The page wants
     # both, in the transcript's order first (it is the new fact).
     people = people + [str(w) for w in an.get("who") or [] if str(w) not in people] or [speaker]
+    # what was on the screen, when the recording could not show it (MEET-53): lanes the page already draws
+    screens = []
+    for i, x in enumerate(an.get("screens") or []):
+        try:
+            screens.append({"s": round(float(x["s"]), 2), "e": round(float(x["e"]), 2), "label": str(x["label"]),
+                            "detail": str(x.get("detail") or ""), "kind": str(x.get("kind") or "screen")})
+        except (KeyError, TypeError, ValueError):
+            die(f"analysis.screens[{i}]: needs s, e, label")
+    # …and what else ran beside it on the office's other records (other devices, apps, agents): «במקביל · <who>»
+    parallel = []
+    for i, x in enumerate(an.get("parallel") or []):
+        try:
+            s = round(float(x["s"]), 2)
+            parallel.append({"s": s, "e": round(float(x.get("e", s)), 2), "who": str(x["who"]), "label": str(x["label"]),
+                             "detail": str(x.get("detail") or "")})
+        except (KeyError, TypeError, ValueError):
+            die(f"analysis.parallel[{i}]: needs s, who, label")
+    frames = []
+    for i, x in enumerate(an.get("frames") or []):
+        f = str((x or {}).get("f") or "")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(png|jpg|jpeg|webp)", f):
+            die(f"analysis.frames[{i}].f: a file name in frames/f/")
+        try:
+            frames.append({"t": round(float(x["t"]), 2), "f": f})
+        except (KeyError, TypeError, ValueError):
+            die(f"analysis.frames[{i}]: needs t")
+    if video is not None:
+        docs.append({"title": "ההקלטה המקורית (בלי תמונה) · the original recording",
+                     "href": f"../../recordings/{session}/{os.path.basename(rec)}"})
     title = str(an.get("title") or room)
-    used = ("he", "he") if he else ("whisper", "whisper")    # the one the lines came from
+    used = ("whisper", "whisper") if main_whisper or not he else ("he", "he")    # the one the lines came from
     m = load(opts[used[0]], used[1]).get("model") if opts.get(used[0]) else None
     model = str(m.get("name") or "") if isinstance(m, dict) else str(m or "")    # apitools-asr: {name, revision, …}
     data = {
         "meeting": {"id": room, "title": title, "duration": dur,
                     "subtitle": f"{started} · {', '.join(people[:8])}",
-                    "transcript_label": "תמלול מכונה במשרד (" + ("ivrit.ai" if he else "Whisper") + ", לא נבדק)",
+                    "transcript_label": "תמלול מכונה במשרד (" + ("Whisper" if used[0] == "whisper" else "ivrit.ai") + ", לא נבדק)",
                     "facts": [["סיכום", str(an.get("summary") or "")]] + ([["מודל התמלול", model]] if model else []),
                     "docs": docs},
         "colors": colors,
-        "video": {"src": f"../../recordings/{session}/{os.path.basename(rec)}", "offset": 0, "duration": dur},
+        "video": {"src": video or f"../../recordings/{session}/{os.path.basename(rec)}", "offset": 0, "duration": dur},
         "audio": [{"id": "meet", "label": "הקלטת הפגישה", "src": None, "offset": 0, "duration": dur}],
-        "frames": [], "screens": [], "floor": [], "presence": [], "turns": turns, "tail": tail, "captions": [],
+        "frames": frames, "screens": screens, "parallel": parallel, "floor": [], "presence": [], "turns": turns, "tail": tail, "captions": [],
         "topics": topics, "decisions": items(an.get("decisions"), "decisions", "D"), "tasks": tasks,
         "questions": questions, "likes": [], "insights": [], "moments": [],
         "people": people,

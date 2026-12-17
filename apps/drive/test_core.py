@@ -33,6 +33,11 @@ sys.modules["psycopg2"].pool = sys.modules["psycopg2.pool"]
 import media      # noqa: E402
 import uploads    # noqa: E402
 
+# the machine's own free disk is not what these checks are about: create() refuses a session the free disk cannot hold
+# with DISK_MARGIN (512 MB) to spare, and the Dell's runner had less than that during a proof — «אין מספיק מקום פנוי
+# בשרת לקובץ הזה» on every session there (217's proof, 2026-12-03).
+uploads.shutil.disk_usage = lambda p: type("U", (), {"free": uploads.DISK_MARGIN + (1 << 40)})()
+
 FAILS = []
 
 
@@ -57,8 +62,14 @@ check("svg downloads (it can carry script)", h["Content-Disposition"].startswith
 h = media.serve_headers("x.pdf", "application/pdf")
 check("pdf inline, and its CSP lets Chrome's viewer start", h["Content-Disposition"].startswith("inline") and "sandbox" not in h["Content-Security-Policy"])
 h = media.serve_headers("x.mp4", "video/mp4", etag="abc")
-check("video inline, sandboxed, nosniff, etag", h["Content-Disposition"].startswith("inline") and "sandbox" in h["Content-Security-Policy"]
+# NOT sandboxed: Chrome's own media player refuses a sandboxed document, so a shared video showed the owner's phone a
+# black frame at 0:00 (DGO-3027, 12-07; media.py's _NO_SANDBOX). It can run nothing; nosniff and the CSP still hold.
+check("video inline, not sandboxed (Chrome's player), nosniff, etag",
+      h["Content-Disposition"].startswith("inline") and "sandbox" not in h["Content-Security-Policy"]
+      and h["Content-Security-Policy"].startswith("default-src 'none'")
       and h["X-Content-Type-Options"] == "nosniff" and h["ETag"] == '"abc"')
+h = media.serve_headers("x.svg", "image/svg+xml", want="inline")
+check("svg keeps its sandbox (it can carry script)", "sandbox" in h["Content-Security-Policy"])
 h = media.serve_headers("דוח.pdf", "application/pdf", "attachment")
 check("a Hebrew name survives in filename*", "filename*=UTF-8''%D7%93" in h["Content-Disposition"] and h["Content-Disposition"].startswith("attachment"))
 

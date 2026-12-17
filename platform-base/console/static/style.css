@@ -72,6 +72,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -234,6 +236,22 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font
    taller on the two whose app puts a two-line chip in it (the Drive's account, the computer
    picker) — the whole page jumped by a few pixels on the way in and out of them. */
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;height:62px;box-sizing:border-box;padding:0 22px;border-bottom:1px solid var(--line);background:var(--surface)}
+/* the window's title bar (DGO-3149, wco.js): in the Digital Office app the window's own buttons stand over this bar's
+   top — it keeps clear of them and is where the window is held; whatever can be pressed on it stays a press */
+.wco .topbar{app-region:drag;padding-left:calc(22px + var(--wco-l));padding-right:calc(22px + var(--wco-r))}
+.wco .topbar :is(button,a,input,select,textarea,label,summary,[role="button"],[tabindex]){app-region:no-drag}
+/* …and so is whatever else can be pressed where the window is held: full screen's way out, a sheet's search, a menu
+   that opens under the band — anything of the page drawn there (the second reader) */
+.wco :is(button,a,input,select,textarea,label,summary,[role="button"]){app-region:no-drag}
+/* …and a window narrower than the desk is a window, not a phone: a phone's app has no top bar (below, DGO-1883), but
+   a window snapped to half the screen still has its three buttons and must still be held. So in the app the page
+   starts under a band as high as the buttons, the window's handle (first in the page's order: whatever is drawn after
+   it and can be pressed stays a press) */
+@media (max-width:1023.98px){
+  html.wco body{box-sizing:border-box;padding-top:var(--wco-h)}
+  html.wco #app{height:calc(100dvh - var(--wco-h))}
+  html.wco body::before{content:"";position:fixed;top:0;left:0;right:0;height:var(--wco-h);app-region:drag;z-index:1}
+}
 .topbar h1{font-size:18px;margin:0}
 /* a linked office's tile: the office, beside the title — ink on the page, so it is not a state colour */
 .topbar h1{display:flex;align-items:center;gap:9px;min-width:0}
@@ -265,7 +283,10 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font
 .pill.warn{background:var(--warn-soft);color:var(--warn)}
 /* waits for a PERSON (the product's legend: violet) — amber is something running */
 .pill.need{background:color-mix(in srgb, var(--violet) 12%, var(--surface));color:var(--violet)}
-.content{flex:1;overflow:auto;padding:22px}
+/* the one scroller of the shell: a pull at its top stays in it — never the phone's page refresh — and no side bar, as
+   the mocks (DGO-2834, digital-office/sim/shell-scroll-mock.src.html) */
+.content{flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;padding:22px}
+.content::-webkit-scrollbar{display:none}
 
 /* the launcher block (.hero/.kpi/.kcard/.grid/.card/.sectlbl) went with the "לוח בקרה" screen */
 
@@ -377,6 +398,20 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font
 .pal-t{font-weight:700;font-size:14px}
 .pal-d{color:var(--muted);font-size:12px;margin-inline-start:auto;text-align:end;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
 .pal-empty{padding:20px;text-align:center;color:var(--muted)}
+/* A kind's other copies on its one row (app.js searchRows `also`; msg 918, DGO-1883): a chip per computer or business,
+   its office's colour as a dot — the desk's stack, laid on the search's row. The row wraps them under its name. */
+.pal-item{flex-wrap:wrap;row-gap:8px}
+.pal-t{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}   /* the chips wrap, not the name's line */
+.pal-cps{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;padding-inline-start:36px}
+.pal-cp{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border:1px solid var(--line);
+  border-radius:var(--radius-pill);background:var(--surface);color:var(--ink);font:inherit;font-size:12px;cursor:pointer}
+.pal-cp::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.pal-cp.is-here::before{background:var(--accent)}
+.pal-cp[data-office-hue]::before{background:var(--office-hue)}
+.pal-cp.is-off{color:var(--muted)}
+.pal-cp.is-off::before{opacity:.45}
+.pal-cp:hover{background:var(--surface-2)}
+.pal-cp:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 /* ── a REMOTE app: ONE mark, every surface of the shell ─────────────────────────────────────────
    An app that runs on a LINKED office (context/private/docs/dgo-remote-apps.md §4) is not copied, installed or
@@ -575,7 +610,9 @@ html[data-card] .xn::before,html[data-card] .xn::after{position:fixed}
 /* the home has nothing open to enlarge */
 html.at-home #focusBtn{display:none}
 /* the home's title: the office's mark and name */
-.vt-brand{display:inline-flex;align-items:center;gap:9px;min-width:0}
+.vt-brand{display:inline-flex;align-items:center;gap:9px;min-width:0;max-width:100%}
+/* whose DGO it is (app.js dgoLine, DGO-3330): a name up to the record's 60 characters ends in «…», never past the bar */
+.vt-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* a wider screen — a tablet here, the desk's «בית» on a computer (desktop.css): the groups are cards, two to a row
    where two fit, and the machines and offices are a band under them */
 @media (min-width:641px){
@@ -607,6 +644,9 @@ html.at-home #focusBtn{display:none}
 /* the office's mark leads the top bar's title on the home screen (DGO-1892), as everywhere its name is written (DGO-1846) */
 .topbar h1 .vt-home-logo{display:inline-block;width:1.2em;height:1.2em;flex:none}
 .topbar h1 .vt-home-logo svg{width:100%;height:100%}
+/* inside a bar the mark has no ground (DGO-2994, msg 3889): the line and the screen in the bar's words' ink, the mint kept */
+.topbar h1 .vt-home-logo .t{fill:none}
+.topbar h1 .vt-home-logo .m{fill:currentColor}
 /* the account menu (DGO-1621): who is signed in, and the way out — one small object beside what opened it */
 .me-menu{position:fixed;z-index:70;min-width:220px;max-width:calc(100vw - 16px);box-sizing:border-box;padding:6px;
   background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-lg)}
@@ -701,6 +741,45 @@ html.in-desk.bare .embed{inset:0}
 }
 @media (max-width:1023.98px) and (prefers-reduced-motion:reduce){ .bottomnav{transition:none} }
 
+/* FULL SCREEN AS A PIXEL'S IMMERSIVE MODE (app.js navPeek, DGO-1883): the handle is gone with the chrome, and a swipe up
+   from the foot (.nav-foot, 14px over the app) shows it for a moment — over the app, on no ground of its own. */
+.nav-foot{display:none}
+@media (max-width:1023.98px){
+  html.bare:not(.in-desk):not(.home-bar):not(.nav-peek) .nav-foot{display:block;position:fixed;inset-inline:0;inset-block-end:0;
+    z-index:61;height:calc(14px + env(safe-area-inset-bottom,0px))}
+  html.bare.nav-peek:not(.in-desk):not(.home-bar) .nav-pill{display:flex;position:fixed;inset-block-end:0;inset-inline:0;z-index:61;
+    height:calc(22px + env(safe-area-inset-bottom,0px));padding:0 0 env(safe-area-inset-bottom,0px);margin:0;border:0;
+    align-items:center;justify-content:center;background:transparent;cursor:pointer;-webkit-tap-highlight-color:transparent;
+    animation:nav-peek-in var(--dur-base) var(--ease-standard)}
+}
+@keyframes nav-peek-in{from{opacity:0;transform:translateY(100%)}}
+@media (max-width:1023.98px) and (prefers-reduced-motion:reduce){ html.bare.nav-peek .nav-pill{animation:none} }
+
+/* THE APP UNDER THE FINGER (app.js navFollow; the approved simulation's quick switch and bottom zone, DGO-1883): while a
+   finger drags the phone's handle the app is a card — rounded, lifted — and the app that way along the handle is a card
+   beside it, its icon on its colour as an older card in the recents. Let go, both fly on or back on the shell's own
+   curve; the card of the app that came in holds its place until that app's first load. About the top corner, as the
+   recents' card scales it (.embedwrap.sw-pic), so up and hold hands the app over where it stands. */
+@media (max-width:1023.98px){
+  html.nav-drag .embedwrap,.embedwrap.nav-fly{transform-origin:0 0;z-index:59}
+  html.nav-drag .embedwrap .embed,.embedwrap.nav-fly .embed{border-radius:28px;overflow:hidden;box-shadow:var(--elev-4)}
+  .embedwrap.nav-fly{transition:transform var(--dur-base) var(--ease-standard)}
+  .embedwrap.nav-gone{opacity:0;transition:transform var(--dur-base) var(--ease-standard),opacity var(--dur-base) var(--ease-standard)}
+  .nav-peer{position:fixed;z-index:60;border-radius:28px;background:var(--surface);color:var(--ink);box-shadow:var(--elev-4);
+    transform-origin:0 0;pointer-events:none;overflow:hidden}
+  .nav-peer-in{position:absolute;inset-block:0;width:44%;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:16px}
+  .nav-peer[data-edge="start"] .nav-peer-in{inset-inline-start:0}
+  .nav-peer[data-edge="end"] .nav-peer-in{inset-inline-end:0}
+  .nav-peer.nav-fly{transition:transform var(--dur-base) var(--ease-standard),border-radius var(--dur-base) var(--ease-standard)}
+  .nav-peer.nav-fly .nav-peer-in{width:100%;transition:width var(--dur-base) var(--ease-standard)}
+  .nav-peer.is-in{border-radius:0;box-shadow:none}
+  .nav-peer.is-out{opacity:0;transition:opacity var(--dur-fast) var(--ease-standard)}
+  .nav-peer .lt-ic{width:96px;height:96px;border-radius:50%}
+  .nav-peer .lt-ic>.ic-svg{width:44px;height:44px}
+  .nav-peer b{max-width:88%;font-size:18px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+
 /* NO TOP BAR ON A PHONE, as on a Pixel (msg 2255: «בלי הניווט התחתון המכוער הזה והקו העליון המיותר», DGO-1883; the
    approved simulation, msg 2199): an app has the whole screen above its handle — its own header is its top, the phone's
    back and the handle take you out — and the home's top is its At a Glance: the office's name with the search and the
@@ -724,7 +803,9 @@ html.in-desk.bare .embed{inset:0}
   html.at-home:not(.in-desk):not(.bare) .vt-date{display:block;font-size:22px;line-height:28px;font-weight:500;color:var(--ink)}
   html.at-home:not(.in-desk):not(.bare) .vt-brand{gap:6px;font-size:14px;line-height:20px;font-weight:400;color:var(--muted)}
   html.at-home:not(.in-desk):not(.bare) .topbar h1 .vt-home-logo{width:16px;height:16px}
-  html.at-home:not(.in-desk):not(.bare) #content>.lh{display:none}
+  /* the home's sections give way only where the launcher is drawn beside them: an office's page (renderOffice) is
+     `at-home` too and IS its `.lh` — hidden, the phone showed «המחשב הלבן» with its title and nothing under it (DGO-2771) */
+  html.at-home:not(.in-desk):not(.bare) #content>.lh:has(~.ph){display:none}
   html.at-home:not(.in-desk):not(.bare) .ph{display:flex;flex-direction:column;gap:24px;position:fixed;z-index:2;
     inset-inline:0;margin-inline:auto;width:min(100% - 28px,520px);inset-block-end:calc(var(--hbar-at) + 58px + 24px)}
   .ph-grid,.ph-dock,.pd-sug,.pd-all{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 4px}
@@ -743,7 +824,8 @@ html.in-desk.bare .embed{inset:0}
   html.drawer-on .pd-sheet{transform:none}
   .pd-search{display:flex;align-items:center;gap:12px;width:100%;height:56px;margin:0 0 20px;padding:0 8px;border:0;
     border-radius:var(--radius-pill);background:var(--surface-2);color:var(--muted);font:inherit;font-size:16px;cursor:pointer}
-  .pd-mark{width:40px;height:40px;flex:none}
+  .pd-mark{width:32px;height:32px;flex:none;margin-inline-start:6px;color:var(--olive-d)}   /* an icon of the bar (msg 3957) */
+  .pd-mark .t{fill:none}.pd-mark .m{fill:currentColor}
   .pd-search:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   .pd-sug{padding-bottom:18px;margin-bottom:20px;border-bottom:1px solid var(--line);grid-template-columns:repeat(5,minmax(0,1fr))}
   .pd-sug .lt-nm{max-width:calc(100% + 8px)}   /* five to a row: a name may lean into the gap, as the simulation's do */
@@ -913,7 +995,11 @@ html.in-desk.bare .embed{inset:0}
 }
 .hb-ask{flex:1;min-width:0;align-self:stretch;display:flex;align-items:center;gap:10px;padding-inline:4px 8px;
   color:var(--muted);text-decoration:none;border-radius:var(--radius-pill);-webkit-tap-highlight-color:transparent}
-.hb-mark{width:42px;height:42px;flex:none}
+/* the mark in the bar is one of its icons (DGO-2994, msgs 3889, 3957 «זה קצת מגושם»): no ground, the size of the
+   bar's 24px icons (the glyph is 75% of its box), in their ink, the mint kept — a square block at the bar's rounded
+   end weighed more than everything else on the screen */
+.hb-mark{width:32px;height:32px;flex:none;margin-inline-start:6px;color:var(--olive-d)}
+.hb-mark .t{fill:none}.hb-mark .m{fill:currentColor}
 .hb-hint{min-width:0;font-size:16px;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hb-act{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:50%;color:var(--olive-d);
   background:transparent;-webkit-tap-highlight-color:transparent;transition:transform var(--dur-fast) var(--ease-standard)}

@@ -32,7 +32,7 @@ wait_n8n_rest(){ local t="${1:-60}" i; for i in $(seq 1 "$t"); do docker exec "$
 #     (check|apply|confirm) — never copied, never re-implemented here — and this script REFUSES to
 #     report a finished install when it is absent: a server office without it is exactly the exposure
 #     the item names. A laptop, a phone and a WSL VM hold private addresses only and skip both — the
-#     owner's «very light» core (2026-11-01). BBOX_HOST_SERVER=1|0 overrides the test.
+#     owner's «very light» core (2026-11-01). DGO_HOST_SERVER=1|0 overrides the test.
 # The Ubuntu 26.04 AppArmor condition that hangs every postgres-backed app (DGO-1604) is named by
 # `dgo run` itself, before it starts anything — one implementation, at the door every install walks
 # through, so it is not repeated here.
@@ -49,7 +49,7 @@ server_office_declare(){  # apps a SERVER office needs declare it themselves: <a
   if [ -n "${addrs}" ]; then
     say "${c1}this machine answers on a public address (${addrs}) — a server office${c0}"
   else
-    say "${c1}BBOX_HOST_SERVER=${BBOX_HOST_SERVER:-} declares this a server office (no public address was read here)${c0}"
+    say "${c1}DGO_HOST_SERVER=${DGO_HOST_SERVER:-} declares this a server office (no public address was read here)${c0}"
   fi
   # NO APP IS NAMED HERE. Gate G31: layer-0 tooling carries no app's knowledge. An app a server office
   # needs ships `hooks/server-office` in its OWN folder (the security app: DGO-1556; the port-80 answer:
@@ -94,7 +94,7 @@ server_host_baseline(){  # LAST: after the stack answers, so the revert window i
     1|3) : ;;   # 1 = drift, 3 = ok but an earlier revert is still armed: both are an `apply` away
     2) say "${cr}✗ host-baseline refused this host:${c0}"
        printf '%s\n' "${out}" | tail -3 | sed 's/^/    /'
-       say "  This install read ${addrs:-BBOX_HOST_SERVER=${BBOX_HOST_SERVER:-}} as this host's public"
+       say "  This install read ${addrs:-DGO_HOST_SERVER=${DGO_HOST_SERVER:-}} as this host's public"
        say "  address; the script reads the default route's interface and disagrees. A disagreement about"
        say "  WHICH interface is the internet is not something to average out."
        say "  Nothing else is missing — only the host's own posture. Cured, re-run 'dgo onboarding'."
@@ -139,7 +139,7 @@ docker info >/dev/null 2>&1 || { echo "docker daemon not reachable — start Doc
 if [ ! -f "${REPO_ROOT}/.env" ]; then
   # …but never over data, and said HERE: `dgo run` refuses it too, but its failure is only a warning below, and a
   # server office would first declare its apps and apply its host baseline (the fourth reader, DGO-1782)
-  _held=0; office_holds_data || _held=$?   # the form that survives `set -e`, as in bbox
+  _held=0; office_holds_data || _held=$?   # the form that survives `set -e`, as in dgo
   if [ "${_held}" != 1 ]; then
     echo "no .env, and this checkout's office ($(office_project)) $([ "${_held}" = 0 ] && echo "already has containers, volumes or stores in data/ — its .env is missing, not new: restore it (a backup's .env, or the office's vault)" || echo "may have data — the engine did not say"). Nothing is generated over it."
     exit 1
@@ -160,8 +160,28 @@ ensure_network   # scripts/lib.sh — one implementation, shared with `dgo run`
 #    One mechanism, no duplication; generous timeout for a cold first boot.
 server_office_declare   # every app a server needs declares itself (hooks/server-office)
 say "bringing up the stack (cold/first-run boot — authentik migrations + blueprint restore can take a few min)…"
-BBOX_WAIT_TIMEOUT="${BBOX_WAIT_TIMEOUT:-600}" bash "${REPO_ROOT}/dgo" run \
+DGO_WAIT_TIMEOUT="${DGO_WAIT_TIMEOUT:-600}" bash "${REPO_ROOT}/dgo" run \
   || say "${cy}⚠ bring-up reported issues — continuing; check 'dgo status' / 'dgo logs authentik-bootstrap'${c0}"
+
+# an office that runs no n8n (the core, a phone, a client office without it) has nothing below to wait for: the waits
+# of 80 × 3 s, 30 × 3 s and 3 × 5 s, and a verify, used to run against a container that does not exist — near six
+# minutes and a «could not reach n8n» for an install that was fine (DGO-1990, DGO-1984 line 7). Whether it runs n8n is
+# the office's own list of enabled apps (reconcile.py enabled-apps, as run_app_hooks reads it), never whether the
+# container exists: a bring-up that failed before making it is a failure, said, not «done» (the second reader). A
+# list that cannot be read changes nothing: the waits below, as before. The host's posture still comes last.
+_apps_rc=0
+_apps="$( cd "${REPO_ROOT}" && python3 platform/manager/reconcile.py enabled-apps 2>/dev/null )" || _apps_rc=$?
+if [ "${_apps_rc}" = 0 ] && ! printf '%s\n' "${_apps}" | awk '$2 == "n8n" {f=1} END {exit !f}'; then
+  say "${cg}onboarding done${c0} — this office runs no n8n: nothing to wait for. 'dgo status' shows what runs."
+  server_host_baseline
+  exit 0
+fi
+if [ "${_apps_rc}" = 0 ] && ! docker inspect "${N8N}" >/dev/null 2>&1; then
+  say "${cr}⚠ NOT READY — n8n is enabled here, but the bring-up did not create ${N8N}.${c0}"
+  say "See 'dgo status', and what 'dgo run' said above."
+  server_host_baseline
+  exit 1
+fi
 
 # 3) wait for n8n REST to actually serve (not just container health) — `dgo run` above may have
 #    restarted n8n internally while restoring its blueprint, so this is the real readiness gate.

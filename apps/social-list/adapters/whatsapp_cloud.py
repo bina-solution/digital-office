@@ -44,7 +44,7 @@ class WhatsAppCloudAdapter(SocialAdapter):
         app_id = self.secret.get("app_id")
         if not app_id:
             raise self.refuse("profile.update.avatar",
-                              why="להעלאת תמונת פרופיל דרך ה-API נדרש מזהה האפליקציה (app_id) של Meta")
+                              why="להעלאת תמונת פרופיל דרך ה-API נדרש מזהה היישום (app_id) של Meta")
         sess = call("POST", f"{GRAPH}/{app_id}/uploads", "וואטסאפ", headers=self._h(),
                     params={"file_length": len(data), "file_type": mime})
         up = call("POST", f"{GRAPH}/{sess['id']}", "וואטסאפ",

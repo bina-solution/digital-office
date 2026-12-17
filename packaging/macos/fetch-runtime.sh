@@ -35,7 +35,7 @@ case "${1:-}" in
   *) die "unknown argument: $1" ;;
 esac
 
-[ "$(uname -s)" = Darwin ] || die "this is the macOS runtime; on Linux/WSL use bbox install debian|windows"
+[ "$(uname -s)" = Darwin ] || die "this is the macOS runtime; on Linux/WSL use dgo install debian|windows"
 command -v curl >/dev/null || die "curl not found"
 
 case "$(uname -m)" in
@@ -45,7 +45,7 @@ case "$(uname -m)" in
 esac
 [ "${WANT_SHA}" != "__unpinned__" ] || die "no pinned checksum for $(uname -m) — add it from https://github.com/lima-vm/lima/releases/download/v${LIMA_VERSION}/SHA256SUMS"
 
-# Already landed and still what we pinned? Then this is a no-op — `bbox` calls this on every
+# Already landed and still what we pinned? Then this is a no-op — `dgo` calls this on every
 # Darwin invocation, so it has to be cheap. `limactl --version` proves the binary runs (Gatekeeper
 # quarantine, a wrong arch, or a half-extracted tree would all fail here rather than later).
 if [ -x "${LIMACTL}" ] && "${LIMACTL}" --version 2>/dev/null | grep -q "${LIMA_VERSION}"; then
@@ -71,7 +71,7 @@ rm -rf "${DEST}.part"; mkdir -p "${DEST}.part"
 tar -xzf "${TGZ}" -C "${DEST}.part"
 [ -x "${DEST}.part/bin/limactl" ] || die "limactl missing from the tarball"
 # Downloaded via curl, not a browser, so there is normally no quarantine attribute — but clear it
-# if one exists, or macOS will refuse to run the binaries and the first `bbox run` dies opaquely.
+# if one exists, or macOS will refuse to run the binaries and the first `dgo run` dies opaquely.
 xattr -dr com.apple.quarantine "${DEST}.part" 2>/dev/null || true
 rm -rf "${DEST}"; mv "${DEST}.part" "${DEST}"
 

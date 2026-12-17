@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: self-update — this app's own door for «recreate me, from outside myself» (compose_self_helper)
 # self-update — this app's own door for "recreate ME, from outside myself".
 #
 # Contract (scripts/lib.sh, `compose_self_helper`): an app whose container runs compose inside

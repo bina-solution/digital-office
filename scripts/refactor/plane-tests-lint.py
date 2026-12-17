@@ -70,7 +70,7 @@ at all (it asked for a service on the loopback, and a container with no network 
 `run-gates.py --live` — `dgo baseline`'s live lane — runs the gate this way.
 
 SEVERAL AT A TIME (`G72_JOBS=<n>`, DGO-2123). Run one after another, the 457 tests took 996 s of the version's
-proof — 61% of every gates job (measured on the Dell, 2026-11-19: research_notes/CICD 2026-11/tables.md §8), mostly
+proof — 61% of every gates job (measured on the Dell, 2026-11-19: context/private/docs/CICD 2026-11/tables.md §8), mostly
 an interpreter starting 457 times. With G72_JOBS above 1 the tests run that many at a time, a DIRECTORY's tests always
 one after another in one worker (tests beside one plane share its fixtures, files and ports far more often than two
 apps' tests do). A test that FAILS beside the others is run again ALONE: its verdict is that run's, and when it passes
@@ -82,6 +82,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import importlib.util
 import json
 import os
 import pathlib
@@ -112,12 +113,29 @@ def trace_slug(rel: str) -> str:
     return rel.replace("/", "__")
 
 
+def record_verdicts(results: dict, repo: pathlib.Path, trace_dir: str) -> pathlib.Path:
+    """Every test's verdict and seconds, beside the record: {test: [verdict, seconds]}. The selector's shadow reads the
+    reds here (scripts/ci/g72-shadow.sh): the slow lane's log shows a failing gate's last eight lines, and this gate
+    names its last five failures, so a run with fifteen reds showed four (the Dell's probe of 2026-12-10)."""
+    out = pathlib.Path(trace_dir) / "results.json"
+    out.write_text(json.dumps({t.relative_to(repo).as_posix(): [v[0], round(v[2], 1)] for t, v in results.items()},
+                              indent=0, sort_keys=True) + "\n", encoding="utf-8")
+    return out
+
+
 def record_reads(results: dict, repo: pathlib.Path, trace_dir: str) -> pathlib.Path | None:
     """Turns the traces of the tests that PASSED into one record, in the shape of the Go track's (internal/ci GoInputs):
-    {"module": "g72", "head", "env", "packages": {test: {"head", "files", "dirs", "absent"}}}. A folder listed, or the
-    fixed part of a pattern globbed, is a listing; a file opened or a module imported under the checkout is a file; the
-    test itself is always one of its own files. A test with no trace (no Python ran, a process killed) is left out:
-    the record does not hold it, and it runs."""
+    {"module": "g72", "head", "env", "packages": {test: {"head", "files", "dirs", "absent"}}, "unheld": {test: why}}.
+    A folder listed, or the fixed part of a pattern globbed, is a listing; a file opened, a module imported (its
+    source, when Python read the cached .pyc) or a file whose existence was asked (os.stat) under the checkout is a
+    file; a path asked that was not there is absent (the test runs once something appears under it); a folder whose
+    existence alone was asked is a listing, unless something it read lies in it; the test itself is always one of its
+    own files. A test with no trace (no Python ran) is left out: the record does not hold it, and it runs. So is one
+    with a trace that is not whole (a process killed before its exit handlers, a file that cannot be read, a Python it
+    started that left none, a Python before 3.11), and one that started a program the tracer cannot follow (bash,
+    node, git — not a Python that inherits it) in the checkout, with the checkout in its arguments or in what the
+    test set in its environment, or below a Python it handed the checkout: what that program read is nowhere, and it
+    runs ("unheld", with why)."""
     root = os.path.realpath(repo)
     try:
         head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True,
@@ -135,7 +153,33 @@ def record_reads(results: dict, repo: pathlib.Path, trace_dir: str) -> pathlib.P
             return pathlib.PurePath(os.path.relpath(real, root)).as_posix()
         return None
 
-    packages = {}
+    def source(p: str) -> str:
+        """A module's .pyc under __pycache__ is its source's read: git sees the source change, never the cache."""
+        if f"{os.sep}__pycache__{os.sep}" in p and p.endswith(".pyc"):
+            try:
+                return importlib.util.source_from_cache(p)
+            except ValueError:
+                pass
+        return p
+
+    def blind(sp: dict) -> str | None:
+        """Why an untraced child makes its test unheld: its folder in the checkout, or the checkout named in an argument
+        or in what the test set in its environment (absolutely — relative names are the folder's); a start the tracer
+        could not read at all."""
+        argv = [a for a in sp.get("argv") or [] if isinstance(a, str)]
+        name = os.path.basename(argv[0]) if argv else "a program"
+        if sp.get("unknown"):
+            return name + " (its start could not be read)"
+        if sp.get("traced"):
+            return None
+        if inside(sp.get("cwd") or "/") is None and not named(argv + (sp.get("env") or [])):
+            return None
+        return "started " + name + " in the checkout"
+
+    def named(values: list) -> bool:
+        return any(isinstance(a, str) and (root in a or str(repo) in a) for a in values)
+
+    packages, unheld = {}, {}
     folder = pathlib.Path(trace_dir)
     for test, (verdict, _said, _took) in results.items():
         if verdict != "PASS" or test.suffix != ".py":  # a shell or node test's own reads are seen by no audit hook
@@ -144,12 +188,19 @@ def record_reads(results: dict, repo: pathlib.Path, trace_dir: str) -> pathlib.P
         traces = sorted(folder.glob(trace_slug(rel) + ".*.json"))
         if not traces:
             continue
-        files, dirs = {rel}, set()
+        files, dirs, absent, asked, why = {rel}, set(), set(), set(), set()
+        spawned = []
         for tr in traces:
             try:
                 doc = json.loads(tr.read_text(encoding="utf-8"))
             except (OSError, ValueError):
+                why.add("a trace that cannot be read")
                 continue
+            if doc.get("incomplete"):
+                why.add("a process of it ended without its exit handlers")
+                continue
+            if doc.get("existence") is False:
+                why.add("a Python before 3.11, whose existence checks the tracer does not see")
             cwd = doc.get("cwd") or str(repo)
             for p, event in (doc.get("seen") or {}).items():
                 if event == "glob.glob":  # the fixed part of the pattern is listed: the matches are a listing of it
@@ -158,18 +209,42 @@ def record_reads(results: dict, repo: pathlib.Path, trace_dir: str) -> pathlib.P
                     if where:
                         dirs.add(where)
                     continue
-                where = inside(p)
+                where = inside(source(p))
                 if where is None:
                     continue
-                (dirs if event in ("os.listdir", "os.scandir") or os.path.isdir(p) else files).add(where)
+                if event == "absent":
+                    absent.add(where)
+                elif event == "statdir":
+                    asked.add(where)
+                else:
+                    (dirs if event in ("os.listdir", "os.scandir") or os.path.isdir(p) else files).add(where)
             for m in doc.get("modules") or []:
                 where = inside(m)
                 if where:
                     files.add(where)
-        packages[rel] = {"head": head, "files": sorted(files), "dirs": sorted(dirs), "absent": []}
+            spawned += [sp for sp in doc.get("spawned") or [] if isinstance(sp, dict)]
+        why.update(filter(None, (blind(sp) for sp in spawned)))
+        # every Python it started that would trace itself left a file (one is the test's own): one that left none ran
+        # without the tracer (another sitecustomize, a python2) and read what nobody saw
+        if len(traces) < 1 + sum(1 for sp in spawned if sp.get("traced")):
+            why.add("a Python it started left no trace")
+        # a traced child handed the checkout (env=) passes it down unseen: its own untraced children are not followed
+        if any(sp.get("traced") and named(sp.get("env") or []) for sp in spawned) \
+                and any(not sp.get("traced") for sp in spawned):
+            why.add("a Python it started was handed the checkout, and a program the tracer cannot follow ran")
+        if why:
+            unheld[rel] = "; ".join(sorted(why))
+            continue
+        # a folder asked only whether it is there is a listing (it runs when the folder empties) — unless something read
+        # lies in it, which says it is there: every resolve() asks each folder of its path, the checkout's top among them
+        dirs |= {d for d in asked if not any(x == d or x.startswith(d + "/") or d == "." for x in files | dirs)}
+        # a path that is a file or a listing too (a module found there) is not also an absence
+        packages[rel] = {"head": head, "files": sorted(files), "dirs": sorted(dirs),
+                         "absent": sorted(a for a in absent - files - dirs if a != ".")}
     out = folder / "record.json"
     out.write_text(json.dumps({"module": "g72", "head": head, "env": os.environ.get("G72_TRACE_ENV", ""),
-                               "packages": packages}, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+                               "packages": packages, "unheld": unheld}, indent=1, sort_keys=True) + "\n",
+                   encoding="utf-8")
     return out
 
 
@@ -230,6 +305,25 @@ def skipped_whole(returncode: int, out: str, whole: str) -> tuple[str, str] | No
     return (missing.group(1).split(".")[0] if missing else ""), f"every case skipped itself: {said[:100]}"
 
 
+#: How long one test file may run. A file that needs more may SAY so with a line `G72_TIMEOUT_S = <seconds>`, and G72
+#: honours it up to G72_TIMEOUT_MAX_S, so a hang is still caught. scripts/test_follow_suite.py ran its two halves
+#: under its OWN 1200 s ceiling (1b9a66017), and G72's flat 900 s killed it first on two hosted runs on 2026-12-10
+#: (48490122654, 48515234004): two budgets for one file, and the gate's was the smaller (DGO-3095 cell 9.9). Its
+#: halves now share the budget it declares here, less a minute: one number for the file.
+G72_TIMEOUT_S = 900
+G72_TIMEOUT_MAX_S = 1800
+_DECLARED_TIMEOUT = re.compile(r"^G72_TIMEOUT_S\s*=\s*(\d+)\s*(?:#.*)?$", re.M)
+
+
+def budget(test: pathlib.Path) -> int:
+    """The seconds this test file may run: its own declared G72_TIMEOUT_S, capped, else the gate's 900."""
+    try:
+        m = _DECLARED_TIMEOUT.search(test.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return G72_TIMEOUT_S
+    return min(int(m.group(1)), G72_TIMEOUT_MAX_S) if m else G72_TIMEOUT_S
+
+
 def run(test: pathlib.Path, repo: pathlib.Path) -> tuple[str, str]:
     """("PASS" | "FAIL" | "NOT RUN", what it said / what it needs)."""
     cmd, missing = runner(test)
@@ -243,11 +337,12 @@ def run(test: pathlib.Path, repo: pathlib.Path) -> tuple[str, str]:
     if trace_dir and test.suffix == ".py":
         env["PYTHONPATH"] = os.pathsep.join([str(TRACER)] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
         env["DGO_CI_TRACE"] = os.path.join(trace_dir, trace_slug(test.relative_to(repo).as_posix()))
+    limit = budget(test)
     try:
-        r = subprocess.run(cmd + [str(test.relative_to(repo))], cwd=repo, env=env, timeout=900,
+        r = subprocess.run(cmd + [str(test.relative_to(repo))], cwd=repo, env=env, timeout=limit,
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
     except subprocess.TimeoutExpired:
-        return "FAIL", "still running after 900 s"
+        return "FAIL", f"still running after {limit} s"
     out = (r.stdout or "") + (r.stderr or "")
     whole = ([ln.strip() for ln in out.splitlines() if ln.strip()] or [f"exit {r.returncode}"])[-1]
     last = whole[:110]
@@ -646,9 +741,9 @@ def run_in_image(test: pathlib.Path, repo: pathlib.Path, built: dict[str, str], 
                             "-e", "COLUMNS=400",
                             "--entrypoint", "python3", image, "-c", IN_IMAGE,
                             test.relative_to(repo / ctx).as_posix(), how],
-                           input=tars[ctx], timeout=900, capture_output=True)
+                           input=tars[ctx], timeout=budget(test), capture_output=True)
     except subprocess.TimeoutExpired:
-        return "FAIL", f"in its image ({image}): still running after 900 s"
+        return "FAIL", f"in its image ({image}): still running after {budget(test)} s"
     said, noise = ((x or b"").decode("utf-8", "replace") for x in (r.stdout, r.stderr))
     # a test that passed is quoted by what it SAID: a fake peer's dropped connection on stderr is not its verdict
     return verdict_in_image(r.returncode, said if r.returncode == 0 and said.strip() else said + noise, image)
@@ -752,10 +847,12 @@ def check(repo: pathlib.Path, strict: bool, in_images: bool = False, jobs: int |
         for line in failed[-5:]:
             print(line)
     if os.environ.get("G72_TRACE_DIR") and not in_images:
+        record_verdicts(results, repo, os.environ["G72_TRACE_DIR"])
         rec = record_reads(results, repo, os.environ["G72_TRACE_DIR"])
         if rec is not None:
-            held_tests = len(json.loads(rec.read_text(encoding="utf-8"))["packages"])
-            print(f"\n  what {held_tests} passing test(s) read is recorded in {rec} (wci-204)")
+            doc = json.loads(rec.read_text(encoding="utf-8"))
+            print(f"\n  what {len(doc['packages'])} passing test(s) read is recorded in {rec} (wci-204); "
+                  f"{len(doc['unheld'])} not held (a program the tracer cannot follow, a trace not whole)")
     print(f"\nG72 {'FAIL' if bad else 'PASS'} — {counts['PASS']} ran and passed"
           + (f" ({len(alone)} only alone)" if alone else "") + f", {counts['FAIL']} failed, "
           f"{counts['NOT RUN']} could NOT be run on this machine"
@@ -1000,7 +1097,7 @@ def self_test() -> int:
         mask("Authorization: ApiKey abc123") == "Authorization: «…»",
         mask("POSTGRES_PASSWORD=Xy7&kLm9;Qw") == "POSTGRES_PASSWORD=«…»",
         mask("expected 94ffa5224e1c0d3b5a6f7e8d9c0b1a2f3e4d5c6b here") == "expected 94ffa5224… here",
-        mask("mail to dana@example.co.il, call 054-1234567") == "mail to «…», call «…»",
+        mask("mail to person23@example.com, call 054-1234567") == "mail to «…», call «…»",
         all(mask(s) == s for s in (name, "/home/runner/work/digital-office/digital-office/.env", "KeyError: 'x'",
                                    "FAILED apps/x/test_token.py::test_token_is_read - assert 1 == 2", "no such key: office_name",
                                    "keys=3", "basic authentication failed", rule, "apps/project-pln/plans/v040b.yaml",
@@ -1033,27 +1130,75 @@ def self_test() -> int:
         unlike("in /tmp/tmpab12/x after 3 s") == unlike("in /tmp/tmpzz99/x after 14 s"),
     ]
     ok = ok and all(reasons)
-    # what a passing test read, recorded (wci-204): a file opened and a module imported under the checkout are files, a
-    # folder listed and a pattern's fixed folder are listings, the test is one of its own files; what lies outside the
-    # checkout, a failing test and a test with no trace are not recorded
+    # what a passing test read, recorded (wci-204): a file opened, a module imported (its source, for a cached .pyc) and
+    # a file whose existence was asked under the checkout are files, a path asked that was not there is absent, a folder
+    # listed, a pattern's fixed folder and a folder only asked whether it is there are listings — unless something read
+    # lies in it — and the test is one of its own files; what lies outside the checkout, a failing test and a test with
+    # no trace are not recorded — nor one whose untraced child (bash, node) ran in the checkout or was handed a path of
+    # it (an argument, its environment, a traced child handed it), nor one with a trace that is not whole (a killed
+    # process, a broken file, a start not read, a traced child with no file, a Python before 3.11); a child elsewhere
+    # and a traced Python child leave a test held; every verdict is kept beside it
     recorded = []
     with tempfile.TemporaryDirectory() as tdir:
-        fake, failing, silent = (REPO / "apps" / "zz-none" / n for n in ("test_fake.py", "test_red.py", "test_quiet.py"))
-        for t in (fake, failing):
-            (pathlib.Path(tdir) / (trace_slug(t.relative_to(REPO).as_posix()) + ".1.json")).write_text(json.dumps({
+        names = ("test_fake.py", "test_red.py", "test_quiet.py", "test_blind.py", "test_named.py", "test_env.py",
+                 "test_odd.py", "test_gone.py", "test_broken.py", "test_lost.py", "test_old.py", "test_handed.py")
+        (fake, failing, silent, blind, named, given, odd, gone, broken, lost, old,
+         handed) = (REPO / "apps" / "zz-none" / n for n in names)
+        children = {fake: [{"argv": ["git", "init", "x"], "cwd": tdir, "traced": False},
+                           {"argv": [sys.executable, "x.py"], "cwd": str(REPO), "traced": True}],
+                    failing: [], blind: [{"argv": ["bash", "scripts/x.sh"], "cwd": str(REPO), "traced": False}],
+                    named: [{"argv": ["/usr/bin/node", str(REPO / "apps" / "x" / "t.mjs")], "cwd": tdir,
+                             "traced": False}],
+                    given: [{"argv": ["sh", "-c", "true"], "cwd": tdir, "env": [str(REPO / "bin")], "traced": False}],
+                    odd: [{"argv": ["x"], "cwd": "", "traced": False, "unknown": True}],
+                    lost: [{"argv": [sys.executable, "x.py"], "cwd": tdir, "traced": True}],
+                    old: [],
+                    handed: [{"argv": [sys.executable, "x.py"], "cwd": tdir, "env": [str(REPO)], "traced": True},
+                             {"argv": ["git", "init", "x"], "cwd": tdir, "traced": False}]}
+        for t, spawned in children.items():
+            (pathlib.Path(tdir) / (trace_slug(t.relative_to(REPO).as_posix()) + ".1.2.json")).write_text(json.dumps({
                 "cwd": str(REPO), "modules": [str(REPO / "scripts" / "refactor" / "plane-tests-lint.py")],
                 "seen": {str(REPO / "scripts" / "refactor" / "GATES.md"): "open", str(REPO / "apps"): "os.scandir",
-                         "platform-base/*/app.json": "glob.glob", str(pathlib.Path(tdir) / "elsewhere.txt"): "open"}}),
-                encoding="utf-8")
-        out = record_reads({fake: ("PASS", "", 0.0), failing: ("FAIL", "", 0.0), silent: ("PASS", "", 0.0)}, REPO, tdir)
+                         "platform-base/*/app.json": "glob.glob", str(pathlib.Path(tdir) / "elsewhere.txt"): "open",
+                         str(REPO / "scripts" / "ci" / "gates.sh"): "stat",
+                         str(REPO / "apps" / "zz-none" / "conftest.py"): "absent",
+                         str(REPO / "apps" / "zz-none" / "sub"): "statdir", str(REPO / "scripts" / "ci"): "statdir",
+                         str(REPO): "statdir",
+                         str(REPO / "scripts" / "refactor" / "__pycache__" / "x.cpython-312.pyc"): "open"},
+                "spawned": spawned, "existence": t != old}), encoding="utf-8")
+        for t in (fake, handed):  # the file of the traced Python each started (lost's never wrote one)
+            (pathlib.Path(tdir) / (trace_slug(t.relative_to(REPO).as_posix()) + ".3.4.json")).write_text(
+                json.dumps({"cwd": tdir, "seen": {}, "spawned": [], "modules": [], "existence": True}), encoding="utf-8")
+        for t, text in ((gone, json.dumps({"incomplete": True})), (broken, "{\"seen\": {")):
+            (pathlib.Path(tdir) / (trace_slug(t.relative_to(REPO).as_posix()) + ".1.2.json")).write_text(
+                text, encoding="utf-8")
+        verdicts = {t: ("PASS", "", 0.0) for t in (fake, silent, blind, named, given, odd, gone, broken, lost, old,
+                                                    handed)}
+        verdicts[failing] = ("FAIL", "", 2.3)
+        out = record_reads(verdicts, REPO, tdir)
         doc = json.loads(out.read_text(encoding="utf-8")) if out else {}
         got_pkgs = doc.get("packages") or {}
         entry = got_pkgs.get("apps/zz-none/test_fake.py") or {}
+        said = json.loads(record_verdicts(verdicts, REPO, tdir).read_text(encoding="utf-8"))
         recorded = [
             out is not None and re.fullmatch(r"[0-9a-f]{40}", doc.get("head", "")) is not None,
-            sorted(got_pkgs) == ["apps/zz-none/test_fake.py"],  # the red test and the silent one are not held
-            entry.get("files") == ["apps/zz-none/test_fake.py", "scripts/refactor/GATES.md", "scripts/refactor/plane-tests-lint.py"],
-            entry.get("dirs") == ["apps", "platform-base"],
+            sorted(got_pkgs) == ["apps/zz-none/test_fake.py"],  # the red test, the silent one, the unheld six are not
+            entry.get("files") == ["apps/zz-none/test_fake.py", "scripts/ci/gates.sh", "scripts/refactor/GATES.md",
+                                   "scripts/refactor/plane-tests-lint.py", "scripts/refactor/x.py"],
+            entry.get("dirs") == ["apps", "apps/zz-none/sub", "platform-base"],  # scripts/ci and the top: read in them
+            entry.get("absent") == ["apps/zz-none/conftest.py"],
+            doc.get("unheld") == {"apps/zz-none/test_blind.py": "started bash in the checkout",
+                                  "apps/zz-none/test_named.py": "started node in the checkout",
+                                  "apps/zz-none/test_env.py": "started sh in the checkout",
+                                  "apps/zz-none/test_odd.py": "x (its start could not be read)",
+                                  "apps/zz-none/test_gone.py": "a process of it ended without its exit handlers",
+                                  "apps/zz-none/test_broken.py": "a trace that cannot be read",
+                                  "apps/zz-none/test_lost.py": "a Python it started left no trace",
+                                  "apps/zz-none/test_old.py": "a Python before 3.11, whose existence checks the "
+                                                              "tracer does not see",
+                                  "apps/zz-none/test_handed.py": "a Python it started was handed the checkout, and a "
+                                                                 "program the tracer cannot follow ran"},
+            said.get("apps/zz-none/test_red.py") == ["FAIL", 2.3] and len(said) == 12,
         ]
     ok = ok and all(recorded)
     print(f"  the reads of a passing test, recorded: {sum(recorded)}/{len(recorded)}"

@@ -55,6 +55,8 @@ const NOTIFY = 'http://notifications:8977/api/notifications';
 // ONE IS SAID AS ONE (DGO-526) — see the note in raphaelMachine00001; a Code node cannot import.
 const num = n => Number(n).toLocaleString('he-IL');
 const one = (n, single, many) => (Number(n) === 1 ? single : num(n) + ' ' + many);
+// the English twin's (DGO-3313): the notice carries title_en/body_en beside the Hebrew
+const oneEn = (n, single, many) => (Number(n) === 1 ? single : Number(n).toLocaleString('en-US') + ' ' + many);
 let inv;
 try {
   inv = await this.helpers.httpRequest({ method: 'GET', url: INV, json: true, timeout: 180000 });
@@ -72,7 +74,8 @@ if (atRisk.length) {
     await this.helpers.httpRequest({
       method: 'POST', url: NOTIFY, json: true, timeout: 20000,
       body: { source: 'raphael', source_id: 'scan-data-at-risk',
-        title: 'רפאל: ' + one(atRisk.length, 'נפח נתונים אחד בסיכון', 'נפחי נתונים בסיכון'), body: names.join(', '), level: 'warn' },
+        title: 'רפאל: ' + one(atRisk.length, 'נפח נתונים אחד בסיכון', 'נפחי נתונים בסיכון'), body: names.join(', '), level: 'warn',
+        title_en: 'Raphael: ' + oneEn(atRisk.length, 'one data volume at risk', 'data volumes at risk'), body_en: names.join(', ') },
     });
   } catch (e) { /* the notice is best-effort; the finding is still returned */ }
 }

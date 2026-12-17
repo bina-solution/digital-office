@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:"/>
+<title>הלשכה הדיגיטלית</title>
+<link rel="stylesheet" href="shell.css"/>
+</head>
+<body>
+<!-- WHAT THE OFFICE USES (DGO-2799): on Windows the office's use is charged to a row of Windows' own («VmmemWSL»),
+     and the app's row shows the app alone — the owner, at Task Manager: «כל השימוש במשאבים יוצג תחת היישום».
+     Windows moves that row for nobody, so the app says it here: the machine as Windows counts it, and the office's
+     own account by app, measured when this window asks (it can take a minute; the last one is shown meanwhile). -->
+<main class="usage">
+  <h1 id="title"></h1>
+  <p class="vm" id="vm" hidden><strong id="vmText"></strong><span id="vmNote"></span></p>
+  <div id="totals" hidden>
+    <div class="tot"><span id="lMem"></span><div class="track"><div class="fill" id="bMem"></div></div><span class="n" id="nMem"></span></div>
+    <div class="tot"><span id="lCpu"></span><div class="track"><div class="fill" id="bCpu"></div></div><span class="n" id="nCpu"></span></div>
+    <div class="tot" id="rSwap"><span id="lSwap"></span><div class="track"><div class="fill" id="bSwap"></div></div><span class="n" id="nSwap"></span></div>
+    <h2 id="byApp"></h2>
+    <div id="apps"></div>
+  </div>
+  <p class="meta" id="state" role="status"></p>
+  <button class="btn" id="again" type="button"></button>
+</main>
+<script src="i18n.js"></script>
+<script src="usage.js"></script>
+</body>
+</html>

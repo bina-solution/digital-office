@@ -1,0 +1,10 @@
+{
+  "about": "Who the office's sign-in opens mail as the MAIN account (office_identity.py beside this file, DGO-3561, msg 4823): the account the shared pointer names, with the whole account bar and the settings, as before. Each entry maps office users (`office`: a username, e-mail or uid the provider answers) and, on a forward-auth office only, groups (`groups`) to `mail: main`. Names are asked before groups. The group `people` never maps. Anyone not named here opens their OWN mailbox, made on their first open at <sign-in name>@MAIL_DOMAIN — never the main account.",
+  "users": [
+    {
+      "office": ["akadmin"],
+      "groups": ["admins", "authentik-admins"],
+      "mail": "main"
+    }
+  ]
+}

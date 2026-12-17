@@ -59,50 +59,21 @@ func TestSyncIdentityKeepsTheFilesLineEndings(t *testing.T) {
 	}
 }
 
-// DGO-630: a route that writes no `auth` is behind the sign-in (the routers' default) — and gets its
-// provider and its host variable, as one that writes `auth: sso` does; `auth: none` stays open.
-func TestARouteWithNoAuthGetsItsProvider(t *testing.T) {
-	for _, c := range []struct {
-		auth string
-		want int
-	}{{"auth: sso\n", 1}, {"", 1}, {"auth: none\n", 0}} {
-		raw := "layer: 3\nrouting:\n- host: notes\n  port: 80\n" + indent(c.auth) +
-			"  sso: {slug: notes, display_name: Notes, base_url_env: NOTES_BASE_URL, default_host: notes.localhost}\n"
-		v, err := yamlish.Unmarshal([]byte(raw))
-		if err != nil {
-			t.Fatal(err)
-		}
-		cat := &Catalog{Order: []string{"notes"}, Apps: map[string]*App{"notes": {ID: "notes", Layer: 3, doc: v.(*yamlish.Map)}}}
-		repo := t.TempDir()
-		got, err := ssoProviders(repo, cat, cat.Order, &dotenv{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		hosts, err := publishedHosts(cat, cat.Order)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(got) != c.want || hosts.Len() != c.want {
-			t.Errorf("%q: %d provider(s) and %d host variable(s), want %d of each", c.auth, len(got), hosts.Len(), c.want)
-		}
-	}
-}
-
-// DGO-629: compose-files' own overlays that are not UTF-8 are written again, as missing ones are —
+// DGO-629: compose-files' own overlay that is not UTF-8 is written again, as a missing one is —
 // instead of stopping compose-files (and with it every compose call), or handing compose a broken file.
-func TestOverlaysThatAreNotUTF8AreWrittenAgain(t *testing.T) {
+func TestAnOverlayThatIsNotUTF8IsWrittenAgain(t *testing.T) {
 	repo := t.TempDir()
 	put(t, repo, ".generated/cpu-budget.yml", "services:\n  traefik: {cpus: 1}\n  gone: {cpus: 1}\n")
 	put(t, repo, ".generated/cpu-budget.effective.yml", "old \xff\n")
-	put(t, repo, ".generated/authentik-bootstrap.override.yml", "old \xff\n")
-	f, err := effectiveCPUBudget(repo, map[string]bool{"traefik": true}, nil)
+	// the compiled set as compose_files() reads it since a9b42eda7: the included files' service lines, as text
+	put(t, repo, ".generated/compose.yml", "include:\n  - apps/traefik.yml\n")
+	put(t, repo, "apps/traefik.yml", "services:\n  traefik:\n    image: traefik\n")
+	f, err := effectiveCPUBudget(repo)
 	if err != nil {
 		t.Fatalf("effectiveCPUBudget stopped: %v", err)
 	}
-	b := bootstrapOverlay(repo, map[string]bool{"authentik-bootstrap": true}, nil)
 	for _, c := range []struct{ got, want, holds string }{
 		{f, ".generated/cpu-budget.effective.yml", "Dropped — no such service in the compiled set any more: gone"},
-		{b, ".generated/authentik-bootstrap.override.yml", "bbox.bootstrap-inputs: "},
 	} {
 		body, err := os.ReadFile(filepath.Join(repo, c.want))
 		if err != nil {

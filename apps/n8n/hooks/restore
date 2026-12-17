@@ -66,10 +66,10 @@ PX "create database \"${PGD}\" owner \"${PGU}\";" >/dev/null || { echo "[n8n/res
 # `ON_ERROR_STOP=0 || true` manages to report success over a failed restore.
 docker exec -i -e PGPASSWORD="${PGP}" "${PG_CONTAINER}" \
   pg_restore -h 127.0.0.1 -U "${PGU}" -d "${PGD}" --no-owner --no-acl < "${IN}/n8n.dump" \
-  2> "${BBOX_TMP}/n8n-restore.err" || true
-if [ -s "${BBOX_TMP}/n8n-restore.err" ]; then
-  echo "[n8n/restore] pg_restore diagnostics ($(grep -c . "${BBOX_TMP}/n8n-restore.err") lines, last 5):" >&2
-  tail -5 "${BBOX_TMP}/n8n-restore.err" >&2
+  2> "${DGO_TMP}/n8n-restore.err" || true
+if [ -s "${DGO_TMP}/n8n-restore.err" ]; then
+  echo "[n8n/restore] pg_restore diagnostics ($(grep -c . "${DGO_TMP}/n8n-restore.err") lines, last 5):" >&2
+  tail -5 "${DGO_TMP}/n8n-restore.err" >&2
 fi
 
 # ── 4. read the facts back ──────────────────────────────────────────────────────────────────────

@@ -24,7 +24,9 @@
 param([string]$Distro = 'Ubuntu', [int]$MinFreeGB = 20, [switch]$Run, [string]$Why = '')
 
 $ErrorActionPreference = 'Stop'
-$Power = Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'data\power'
+# the office's folder, which after `dgo home move` is NOT the folder these scripts stay in (office-repo.ps1, DGO-2019)
+. (Join-Path $PSScriptRoot 'office-repo.ps1')
+$Power = Join-Path (Get-OfficeRepoFrom -ScriptPath $PSCommandPath) 'data\power'
 if (-not (Test-Path -LiteralPath $Power)) { return }
 $state = Join-Path $Power 'fstrim.json'
 $req   = Join-Path $Power 'fstrim.request'

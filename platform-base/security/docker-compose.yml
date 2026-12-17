@@ -32,6 +32,9 @@ services:
     restart: unless-stopped
     environment:
       - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+      # the office's domain: while closed, port 80 opens by itself only if the edge answers console.<it> with the
+      # 308 and nothing else (app.py closed_open_ports, DGO-3523)
+      - DEPLOYMENT_DOMAIN=${DEPLOYMENT_DOMAIN:-}
       - DGO_OFFICE_ID=${DGO_OFFICE_ID:-}
       # the two logs this app reads, by the names the compiler gives their containers; the sign-in
       # service's is the one DGO_IDENTITY names (app.py), unless SECURITY_AUTH_CONTAINER says otherwise
@@ -102,6 +105,11 @@ services:
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 3
       start_period: 20s
+    # THE CPU FLOOR (gate G65, DGO-2886): scaled to 0.25 of a core on the HP, the kernel held it back in 20% of its
+    # periods (cpu.stat over 60 s, 2026-12-05) — and an answer from memory (16 ms) took 0.6 s whenever it met the
+    # background reading of the host overview. Said per office (SECURITY_CPU_FLOOR in .env — the HP says 0.5; 0 = the
+    # scaled cap stands); an `x-` field, so nothing is re-created.
+    x-cpu-floor: ${SECURITY_CPU_FLOOR:-0}
     deploy:
       resources:
         limits:

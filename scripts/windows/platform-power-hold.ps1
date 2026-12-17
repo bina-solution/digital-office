@@ -39,8 +39,12 @@ $ErrorActionPreference = 'Continue'
 function Resolve-Repo {
     param([string]$Given)
     if ($Given -and (Test-Path $Given)) { return $Given }
-    # scripts\windows\platform-power-hold.ps1 -> scripts\windows -> scripts -> <repo>
-    try { return (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) } catch { return '' }
+    # scripts\windows\platform-power-hold.ps1 -> scripts\windows -> scripts -> <repo>, unless the office MOVED off C:
+    # and the copy these tasks stay in carries the mark (office-repo.ps1, DGO-2019)
+    try {
+        . (Join-Path $PSScriptRoot 'office-repo.ps1')
+        return (Get-OfficeRepoFrom -ScriptPath $PSCommandPath)
+    } catch { return '' }
 }
 
 function Write-Atomic {

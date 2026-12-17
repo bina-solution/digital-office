@@ -49,7 +49,7 @@ channels:
   - {id: press,     kind: listing, he: "עיתונות",   en: "Press"}
   - {id: luma,      kind: listing, he: "אירועים (Luma)", en: "Luma"}
   - {id: youtube-live, kind: social, he: "שידור חי ביוטיוב", en: "YouTube Live", platform: youtube}
-  - {id: app-store, kind: website, he: "חנות האפליקציות", en: "App store"}
+  - {id: app-store, kind: website, he: "חנות היישומים", en: "App store"}
   - {id: print,     kind: print,   he: "דפוס",      en: "Print"}
   - {id: signage,   kind: print,   he: "שילוט",     en: "Signage"}
   - {id: invoice,   kind: print,   he: "חשבוניות",  en: "Invoices"}

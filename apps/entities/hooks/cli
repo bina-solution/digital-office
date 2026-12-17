@@ -10,5 +10,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 . "${REPO_ROOT}/scripts/lib.sh"
 
-running "entities-${DN}" || die "[entities] «ישויות» does not run on this office — \`dgo app enable entities\`"
+if ! running "entities-${DN}"; then
+  # its verbs are read without it: help needs no container (scripts/test_dgo_app_help.py runs where none is)
+  case "${1:-}" in help|-h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+  die "[entities] «ישויות» does not run on this office — \`dgo app enable entities\`"
+fi
 dcx exec -T entities python3 /app/cli.py "$@"

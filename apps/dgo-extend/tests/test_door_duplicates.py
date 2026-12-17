@@ -1,6 +1,6 @@
 """test_door_duplicates.py — the same door rule twice is one door, not a clash (DGO-653, linkproxy.build_multi).
 
-The HP's whole delivery plan was refused as «פורט … מבוקש גם עבור X וגם עבור X — דלת אחת, אפליקציה אחת»: two
+The HP's whole delivery plan was refused as «פורט … מבוקש גם עבור X וגם עבור X — דלת אחת, יישום אחד»: two
 IDENTICAL rows of one office and app. Held here, with plans other offices ship (`shipped`), which join this office's
 own rules and go through the same clash check:
   * the same rule from two plans → one rule, no refusal, and the drop is said with both sources;

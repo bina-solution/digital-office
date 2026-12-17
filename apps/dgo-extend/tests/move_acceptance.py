@@ -155,13 +155,13 @@ def main() -> int:
     ap.add_argument("--fail-after", default="transfer",
                     help="השלב שאחריו נכשל בכוונה (transfer; stop = בלי לכתוב דבר ליעד)")
     ap.add_argument("--allow-stopped", action="store_true",
-                    help="האפליקציה אינה רצה כרגע — הבדיקה היא שהמצב לא השתנה, לא שהיא חזרה לרוץ")
+                    help="היישום אינו רץ כרגע — הבדיקה היא שהמצב לא השתנה, לא שהוא חזר לרוץ")
     ap.add_argument("--allow-disabled", action="store_true",
-                    help="העבר אפליקציה שאינה מופעלת כאן (בודק את נתיב שחזור הנתונים בלי להעיר אפליקציה)")
+                    help="העבר יישום שאינו מופעל כאן (בודק את נתיב שחזור הנתונים בלי להעיר יישום)")
     ap.add_argument("--allow-mismatch", action="store_true",
                     help="עקיפה מודעת של בדיקת אותו-קומיט/עץ-נקי (לבדיקת ה-rollback מול יעד בקומיט אחר)")
     ap.add_argument("--home-repo", default="",
-                    help="נתיב ה-checkout במכונה שמריצה את הלשכה הזאת (ברירת מחדל: מהאפליקציה עצמה)")
+                    help="נתיב ה-checkout במכונה שמריצה את הלשכה הזאת (ברירת מחדל: מהיישום עצמו)")
     ap.add_argument("--yes", action="store_true", help="אשר שינוי הצהרה")
     args = ap.parse_args()
     if not args.yes:
@@ -184,9 +184,9 @@ def main() -> int:
         print(f"   {v}: {h[:12]}")
     services_home = services_running(LOCAL, HOME_REPO, args.app)
     if args.allow_stopped:
-        print(f"   (האפליקציה אינה רצה כרגע: {services_home or 'אף שירות'})")
+        print(f"   (היישום אינו רץ כרגע: {services_home or 'אף שירות'})")
     else:
-        check("האפליקציה רצה כאן", bool(services_home), f"שירותים: {services_home}")
+        check("היישום רץ כאן", bool(services_home), f"שירותים: {services_home}")
     # The declaration BEFORE anything: the rollback must reproduce it EXACTLY, not approximate it. An
     # app the declaration already named (or did not) is a statement about that office, and the test
     # asserting "not present" would pass a rollback that quietly changed it.
@@ -211,7 +211,7 @@ def main() -> int:
     check("הנתונים כאן לא נפגעו בגלגול", all(after_rb[v] == before[v] for v in vols),
           ", ".join(f"{v}:{after_rb[v][:8]}" for v in vols))
     home_again = services_running(LOCAL, HOME_REPO, args.app)
-    check("מצב האפליקציה כאן לא השתנה" if args.allow_stopped else "האפליקציה חזרה לפעול כאן",
+    check("מצב היישום כאן לא השתנה" if args.allow_stopped else "היישום חזר לפעול כאן",
           sorted(home_again) == sorted(services_home), f"{home_again}")
 
     if args.rollback_only:
@@ -230,8 +230,8 @@ def main() -> int:
         check(f"שלב {step} עבר", (job.get("steps") or {}).get(step, {}).get("status") == "ok")
 
     remote_services = services_running(office["machine"], office["path"], args.app)
-    check("האפליקציה רצה בלשכה המרוחקת", bool(remote_services), f"{remote_services}")
-    check("היא אינה רצה יותר כאן", not services_running(LOCAL, HOME_REPO, args.app))
+    check("היישום רץ בלשכה המרוחקת", bool(remote_services), f"{remote_services}")
+    check("הוא אינו רץ יותר כאן", not services_running(LOCAL, HOME_REPO, args.app))
 
     print("── אימות הנתונים ביעד (לא דרך דיווח ההעברה)")
     project = sh(office["machine"],

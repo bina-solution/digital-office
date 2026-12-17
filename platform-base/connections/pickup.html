@@ -4,7 +4,190 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <meta name="referrer" content="no-referrer"/>
 <meta name="robots" content="noindex"/>
-<title>סודות · הדבקת סוד</title>
+<!-- the office's language (context/dgo/platform-language.md): `L(he, en)` and the data-lang-* pairs, before any
+     script that calls them; gate G27 keeps this copy of platform-base/bina-ui/bina-lang.js byte-identical -->
+<script>/* @bina-lang:start */
+/* bina-lang.js — the office's language, in the browser.
+ *
+ * WHY THIS EXISTS
+ * The office is bilingual by construction: every manifest carries `title`/`summary` as `{he, en}`,
+ * and every screen was written in Hebrew only. Nothing ever asked WHICH language to show, so a
+ * second language was impossible in practice — the shell, the rail and each app UI each hardcoded
+ * Hebrew, and there was no single place that could answer "what language is this office in".
+ *
+ * The office's answer is one variable (`language:` in platform.state.yaml, compiled to
+ * .generated/registry/locale.json) and one switcher (the console's top bar). This file is how a
+ * PAGE learns that variable and swaps its own strings. It is deliberately tiny and dependency-free,
+ * because it is bundled into every surface — the console's own shell and every app it frames.
+ *
+ * HOW A PAGE GETS ITS LANGUAGE (first hit wins)
+ *   1. `?lang=xx`           — explicit, and what a link or a screenshot link can pin.
+ *   2. `<meta name="bina-lang" content="xx">` — what the CONSOLE injects into every app it proxies
+ *      under /a/<alias>/. It is the reason a framed app needs no fetch, no cookie and no CORS: the
+ *      shell already knows the office's language, and it says so in the document it hands over.
+ *   3. `localStorage["bina.lang"]` — a per-browser memory, so an app opened on its OWN host
+ *      (`computers.localhost`) still remembers the last switch instead of snapping back.
+ *   4. the document's own `<html lang>` — the value the app was compiled with.
+ *   5. `he` — the office's original language and the only one every screen was written in first.
+ *
+ * HOW A STRING GETS TRANSLATED
+ *   · Markup: put both languages on the element and the runtime keeps it right, forever —
+ *         <h1 data-lang-he="מחשבים" data-lang-en="Computers">מחשבים</h1>
+ *     Any attribute can be translated instead of the text, with data-lang-attr="title|placeholder|
+ *     aria-label|…". The Hebrew stays visible in the file as the source text, so a translator reads
+ *     the page it is translating rather than a key.
+ *   · Script: `L("מחשבים", "Computers")` for one-off strings, `BinaLang.pick(he, en)` verbatim.
+ *   Both are the same function; `L` is the shorthand because it appears hundreds of times.
+ *
+ * An element added by ANY renderer is translated without that renderer knowing about languages: a
+ * MutationObserver picks up new nodes and applies the attributes to them. That is deliberate — the
+ * alternative is calling apply() after every innerHTML assignment in every app, and the one place
+ * somebody forgets is a screen that stays Hebrew in an English office.
+ */
+(function (global) {
+  "use strict";
+
+  /* The languages this office has. Extending the office means a row here and a row in
+     reconcile.LANGUAGES — the two lists are the artifact and its compiler, not two opinions. */
+  var DIRS = { he: "rtl", en: "ltr" };
+  var ORDER = ["he", "en"];
+  var DEFAULT_LANG = "he";
+  var STORE_KEY = "bina.lang";
+
+  function known(code) {
+    return typeof code === "string" && code && DIRS.hasOwnProperty(code.toLowerCase())
+      ? code.toLowerCase() : "";
+  }
+
+  function fromQuery() {
+    try {
+      return known(new URLSearchParams(global.location.search).get("lang"));
+    } catch (e) { return ""; }
+  }
+
+  function fromMeta() {
+    var m = document.querySelector('meta[name="bina-lang"]');
+    return m ? known(m.getAttribute("content")) : "";
+  }
+
+  function fromStore() {
+    try { return known(global.localStorage.getItem(STORE_KEY)); } catch (e) { return ""; }
+  }
+
+  function fromDocument() {
+    return known(document.documentElement.getAttribute("lang"));
+  }
+
+  var lang = fromQuery() || fromMeta() || fromStore() || fromDocument() || DEFAULT_LANG;
+  var listeners = [];
+
+  function pick(he, en) {
+    /* The whole translation API in one expression. `en` may be omitted, and then Hebrew serves both
+       — a name that is the same in both languages should not have to be written twice. */
+    return lang === "en" ? (en == null || en === "" ? he : en) : he;
+  }
+
+  function value(el, code) {
+    var v = el.getAttribute("data-lang-" + code);
+    return v == null ? "" : v;
+  }
+
+  function applyOne(el) {
+    var he = value(el, "he"), en = value(el, "en");
+    if (!he && !en) return;
+    var out = pick(he || en, en || he);
+    var attr = el.getAttribute("data-lang-attr");
+    if (attr) {
+      /* one or more attributes, space-separated: a control whose `title` and `aria-label` say the same
+         words carries one pair for both (DGO-3313) */
+      var names = attr.split(/\s+/);
+      for (var n = 0; n < names.length; n++) {
+        if (names[n] && el.getAttribute(names[n]) !== out) el.setAttribute(names[n], out);
+      }
+    } else if (el.textContent !== out) {
+      el.textContent = out;
+    }
+  }
+
+  function apply(root) {
+    root = root || document;
+    // A DOCUMENT IS NOT AN ELEMENT, and this guard used to skip it: `document.nodeType` is 9, so
+    // `apply(document)` — the call this file makes on load — did nothing at all. Static markup
+    // carrying `data-lang-he/en` was therefore never translated, and only elements a renderer added
+    // LATER were (the MutationObserver passes elements). The symptom is the one this whole feature
+    // exists to remove: a page whose JS-built strings are English and whose own buttons are Hebrew —
+    // measured on the live server for `sites` and `domains` (2026-10-11), and it is why the first
+    // browser screenshot showed "New site"/"Adopt an existing site" in Hebrew under an English header.
+    if (root.nodeType === 9) root = root.documentElement || document.body;
+    if (!root || root.nodeType !== 1) return;
+    if (root.hasAttribute("data-lang-he") || root.hasAttribute("data-lang-en")) applyOne(root);
+    if (root.querySelectorAll) {
+      var list = root.querySelectorAll("[data-lang-he],[data-lang-en]");
+      for (var i = 0; i < list.length; i++) applyOne(list[i]);
+    }
+  }
+
+  function direction() {
+    document.documentElement.setAttribute("lang", lang);
+    document.documentElement.setAttribute("dir", DIRS[lang]);
+  }
+
+  function set(code, opts) {
+    var next = known(code);
+    if (!next) return false;
+    if ((opts && opts.store) !== false) {
+      try { global.localStorage.setItem(STORE_KEY, next); } catch (e) { /* private mode: fine */ }
+    }
+    if (next === lang) { direction(); apply(document); return false; }
+    lang = next;
+    direction();
+    apply(document);
+    for (var i = 0; i < listeners.length; i++) {
+      try { listeners[i](lang, DIRS[lang]); } catch (e) { /* a listener may not break the switch */ }
+    }
+    return true;
+  }
+
+  direction();
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { apply(document); });
+  } else {
+    apply(document);
+  }
+
+  /* New nodes, translated as they arrive. `apply` is idempotent and cheap (it only walks elements
+     that carry the attributes), and the observer is attached once for the whole document. */
+  if (global.MutationObserver) {
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var added = muts[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          if (added[j].nodeType === 1) apply(added[j]);
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  global.BinaLang = {
+    /* read */
+    get lang() { return lang; },
+    get dir() { return DIRS[lang]; },
+    ORDER: ORDER,
+    DIRS: DIRS,
+    pick: pick,
+    /* write (view only — the OFFICE's language is written by the console, through `dgo lang`) */
+    set: set,
+    apply: apply,
+    /* called after a switch, for a renderer that builds its own markup without the attributes */
+    onChange: function (fn) { listeners.push(fn); }
+  };
+  /* The shorthand. Every UI string in the office compares two languages and takes one; spelling
+     `BinaLang.pick` at each of ~600 sites would be noise around the thing being translated. */
+  global.L = pick;
+})(window);
+/* @bina-lang:end */</script>
+<title data-lang-he="סודות · הדבקת סוד" data-lang-en="Secrets · Paste a secret">סודות · הדבקת סוד</title>
 <!-- A PICKUP (DGO-2757, msg 2609): one slot's page — open, paste, save. Served by the vault (app.py «A PICKUP»), which
      writes the office's palette into the line below from its own screen's block, so this page names no colour. -->
 <style>
@@ -13,7 +196,7 @@
 /*TOKENS*/
 *{box-sizing:border-box}
 html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:16px;line-height:1.5;direction:rtl;
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:16px;line-height:1.5;
   -webkit-font-smoothing:antialiased;min-height:100vh}
 .wrap{max-width:460px;margin:0 auto;padding:20px 16px 40px}
 .brand{display:flex;align-items:center;gap:10px;margin-bottom:18px}
@@ -43,21 +226,23 @@ input:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px var(--a
 </style>
 <body>
 <main class="wrap">
-  <div class="brand"><span class="mk" aria-hidden="true">🔑</span><b>סודות</b></div>
+  <div class="brand"><span class="mk" aria-hidden="true">🔑</span><b data-lang-he="סודות" data-lang-en="Secrets">סודות</b></div>
   <section class="card" id="form" hidden>
-    <p class="ask">הלשכה מבקשת סוד:</p>
+    <p class="ask" data-lang-he="הלשכה מבקשת סוד:" data-lang-en="The office asks for a secret:">הלשכה מבקשת סוד:</p>
     <h1 id="label"></h1>
-    <label for="value">מדביקים כאן ושומרים</label>
+    <label for="value" data-lang-he="מדביקים כאן ושומרים" data-lang-en="Paste it here and save">מדביקים כאן ושומרים</label>
     <div class="field">
       <input id="value" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
              inputmode="text" aria-describedby="note"/>
-      <button class="eye" id="eye" type="button" aria-pressed="false">הצג</button>
+      <button class="eye" id="eye" type="button" aria-pressed="false" data-lang-he="הצג" data-lang-en="Show">הצג</button>
     </div>
-    <button class="save" id="save" type="button" disabled>שמירה</button>
-    <p class="note" id="note">נשמר רק בסודות של הלשכה. לא מוצג שוב, ואף סוכן לא רואה אותו: הוא נמסר רק לשירות שמשתמש בו.</p>
+    <button class="save" id="save" type="button" disabled data-lang-he="שמירה" data-lang-en="Save">שמירה</button>
+    <p class="note" id="note" data-lang-he="נשמר רק בסודות של הלשכה. לא מוצג שוב, ואף סוכן לא רואה אותו: הוא נמסר רק לשירות שמשתמש בו."
+       data-lang-en="Saved only in the office's secrets. It is not shown again, and Azaria never sees it: it is handed only to the service that uses it.">נשמר רק בסודות של הלשכה. לא מוצג שוב, ואף סוכן לא רואה אותו: הוא נמסר רק לשירות שמשתמש בו.</p>
     <p class="until" id="until"></p>
   </section>
-  <div class="msg ok" id="done" hidden><b>נשמר ✓</b>הסוד בסודות של הלשכה, והעבודה ממשיכה לבד. אפשר לסגור את הדף.</div>
+  <div class="msg ok" id="done" hidden><b data-lang-he="נשמר ✓" data-lang-en="Saved ✓">נשמר ✓</b><span data-lang-he="הסוד בסודות של הלשכה, והעבודה ממשיכה לבד. אפשר לסגור את הדף."
+       data-lang-en="The secret is in the office's secrets, and the work goes on by itself. You can close this page.">הסוד בסודות של הלשכה, והעבודה ממשיכה לבד. אפשר לסגור את הדף.</span></div>
   <div class="msg bad" id="err" hidden></div>
 </main>
 <script>
@@ -65,25 +250,29 @@ const S = /*STATE*/;
 const $ = (id) => document.getElementById(id);
 function fail(text) { const e = $("err"); e.textContent = text; e.hidden = false; }
 if (S.ok) {
-  $("label").textContent = S.label || "";
-  if (S.expires_at) $("until").textContent = "הקישור בתוקף עד " + new Date(S.expires_at * 1000).toLocaleString("he-IL",
-    {dateStyle: "short", timeStyle: "short"}) + ", ולשמירה אחת.";
+  // the row's name in the office's language: `label_en` is its provider's English name (app.py «A PICKUP»)
+  $("label").textContent = L(S.label || "", S.label_en || S.label || "");
+  if (S.expires_at) {
+    const when = new Date(S.expires_at * 1000).toLocaleString(L("he-IL", "en-US"), {dateStyle: "short", timeStyle: "short"});
+    $("until").textContent = L("הקישור בתוקף עד " + when + ", ולשמירה אחת.", "The link is valid until " + when + ", for one save.");
+  }
   $("form").hidden = false;
   $("value").focus();
 } else {
-  fail("הקישור הזה כבר לא פעיל: כבר שמרו בו, או שעבר הזמן שלו. אפשר לבקש מהלשכה קישור חדש.");
+  fail(L("הקישור הזה כבר לא פעיל: כבר שמרו בו, או שעבר הזמן שלו. אפשר לבקש מהלשכה קישור חדש.",
+         "This link is no longer active: it was already used, or its time ran out. You can ask the office for a new link."));
 }
 $("value").addEventListener("input", () => { $("save").disabled = !$("value").value.trim(); $("err").hidden = true; });
 $("eye").addEventListener("click", () => {
   const shown = $("value").type === "text";
   $("value").type = shown ? "password" : "text";
-  $("eye").textContent = shown ? "הצג" : "הסתר";
+  $("eye").textContent = shown ? L("הצג", "Show") : L("הסתר", "Hide");
   $("eye").setAttribute("aria-pressed", String(!shown));
 });
 $("save").addEventListener("click", async () => {
   const value = $("value").value.trim();
   if (!value) return;
-  $("save").disabled = true; $("save").textContent = "שומר…"; $("err").hidden = true;
+  $("save").disabled = true; $("save").textContent = L("שומר…", "Saving…"); $("err").hidden = true;
   try {
     const r = await fetch(location.pathname, {method: "POST", credentials: "same-origin", cache: "no-store",
       headers: {"content-type": "application/json", "accept": "application/json"}, body: JSON.stringify({value})});
@@ -93,11 +282,15 @@ $("save").addEventListener("click", async () => {
       return;
     }
     if (r.status === 410) { $("form").hidden = true; $("value").value = ""; }
-    fail(a.error || "הסוד לא נשמר. אפשר לנסות שוב.");
+    // the service's own sentence in the office's language (`error_en` beside `error`); a Hebrew one in an English
+    // office gives way to this page's own words
+    const why = ((window.BinaLang || {}).lang) === "en" ? (a.error_en || (/\p{Script=Hebrew}/u.test(a.error || "") ? "" : a.error)) : a.error;
+    fail(why || L("הסוד לא נשמר. אפשר לנסות שוב.", "The secret was not saved. You can try again."));
   } catch (e) {
-    fail("אין חיבור ללשכה כרגע, והסוד לא נשמר. אפשר לנסות שוב.");
+    fail(L("אין חיבור ללשכה כרגע, והסוד לא נשמר. אפשר לנסות שוב.",
+           "There is no connection to the office right now, and the secret was not saved. You can try again."));
   }
-  $("save").disabled = false; $("save").textContent = "שמירה";
+  $("save").disabled = false; $("save").textContent = L("שמירה", "Save");
 });
 </script>
 </body>

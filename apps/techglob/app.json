@@ -1,0 +1,79 @@
+{
+  "id": "techglob",
+  "title": {
+    "he": "טכנוגלוב",
+    "en": "techglob"
+  },
+  "layer": 3,
+  "kind": "service",
+  "page": "services",
+  "version": "0.1.0",
+  "summary": {
+    "he": "אתר חדשות הטכנולוגיה של בינה סולושנס: מזרימת חדשות, לפחות 10 כתבות ביום בעברית, במילים שלנו ועם כל המקורות",
+    "en": "BINA Solutions' Hebrew technology news site: from NewsFlow, at least 10 articles a day in our own words, each with every source"
+  },
+  "capabilities": [],
+  "use": [
+    {
+      "capability": "news-feed",
+      "strength": "requires",
+      "after": false,
+      "dependency": "weak"
+    },
+    {
+      "capability": "computers",
+      "strength": "requires",
+      "after": false,
+      "dependency": "weak"
+    }
+  ],
+  "connections": [
+    {
+      "id": "deepseek-key",
+      "required": false,
+      "note": "the desk's writer: one DeepSeek call per article (pipeline.py, DGO-2820)"
+    },
+    {
+      "id": "computers-exec-token",
+      "required": false,
+      "note": "the site's files to vps1's folder of it, and vps1's sites sync, through computers (deliver.py, DGO-2820)"
+    }
+  ],
+  "broker": {
+    "service": "techglob",
+    "blank_env": [
+      "COMPUTERS_EXEC_TOKEN",
+      "DEEPSEEK_API_KEY"
+    ],
+    "entrypoint": [
+      "sh",
+      "/inject.sh",
+      "python3",
+      "/app/server.py"
+    ]
+  },
+  "compose": "docker-compose.yml",
+  "agent": {
+    "context": "AGENT.md",
+    "order": 32
+  },
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://techglob:8973/healthz",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "paths": [
+      "data/techglob/state"
+    ],
+    "on_uninstall": "keep",
+    "note": "The desk's record: every article with its sources, every URL used and every run (techglob.db), and the rendered site as it was last delivered (site/, pushed.json)."
+  },
+  "resources": {
+    "cpus": "0.25",
+    "memory": "192M"
+  }
+}

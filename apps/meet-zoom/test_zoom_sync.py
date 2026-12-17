@@ -26,7 +26,7 @@ def rf(kind, rtype, size, status="completed", name=None):
             "download_url": "https://files.zoom.test/%s" % (name or (kind + "-" + rtype))}
 
 
-def meeting(uuid, start, files, topic="פגישה עם ספק", host="avi@exampleu.test"):
+def meeting(uuid, start, files, topic="פגישה עם ספק", host="shmulik@exampleu.test"):
     return {"uuid": uuid, "id": 9000 + len(uuid), "topic": topic, "start_time": start, "duration": 42, "host_email": host,
             "recording_files": files}
 
@@ -80,12 +80,18 @@ class Base(unittest.TestCase):
         self.ledger = sync.Ledger(os.path.join(self.tmp.name, "data"), clock=lambda: self.now[0])
         self.events = []
         self.today = date(2026, 11, 24)
+        # the machine's own free disk is not what these tests are about: the sync keeps DISK_RESERVE (2 GB) free and
+        # refuses a download below it, and the Dell's runner had less than that during a proof — every recording was
+        # refused there, «not enough values to unpack» (209's proof, 2026-12-03). The test of that rule sets its own.
+        self._disk_usage = sync.shutil.disk_usage
+        sync.shutil.disk_usage = lambda p: type("U", (), {"free": sync.DISK_RESERVE + (1 << 40)})()
 
     def tearDown(self):
+        sync.shutil.disk_usage = self._disk_usage
         self.tmp.cleanup()
 
     def poll(self, **kw):
-        return sync.poll(self.z, self.ledger, "avi@exampleu.test", today=self.today,
+        return sync.poll(self.z, self.ledger, "shmulik@exampleu.test", today=self.today,
                          publish=lambda kind, data: self.events.append((kind, data)), **kw)
 
     def full(self, uuid="u/1+a==", start="2026-11-24T08:00:00Z"):
@@ -119,7 +125,7 @@ class ZoomClient(Base):
         self.full()
         self.z.token()
         self.fake.expire_next = 1
-        got = self.z.recordings("avi@exampleu.test", date(2026, 11, 1), self.today)
+        got = self.z.recordings("shmulik@exampleu.test", date(2026, 11, 1), self.today)
         self.assertEqual(len(got), 1)
         self.assertEqual(self.fake.tokens, 2)
 
@@ -137,12 +143,12 @@ class ZoomClient(Base):
     def test_recordings_are_asked_a_month_at_a_time_page_by_page_once_each(self):
         for i, day in enumerate(("2026-10-05", "2026-10-20", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-23")):
             self.fake.meetings.append(meeting("u%d" % i, day + "T10:00:00Z", [rf("M4A", "audio_only", 1)]))
-        got = self.z.recordings("avi@exampleu.test", date(2026, 10, 1), self.today)
+        got = self.z.recordings("shmulik@exampleu.test", date(2026, 10, 1), self.today)
         self.assertEqual([m["uuid"] for m in got], ["u0", "u1", "u2", "u3", "u4", "u5"])
         lists = [c for c in self.fake.calls if c[1].endswith("/recordings")]
         # 1.10–30.10 holds two meetings (one page of two); 31.10–24.11 holds four (two pages): three asks, no more
         self.assertEqual(len(lists), 3, "a window of 30 days at most, and a page at a time")
-        self.assertIn("avi@exampleu.test", lists[0][1])
+        self.assertIn("shmulik@exampleu.test", lists[0][1])
 
     def test_the_video_is_the_shared_screen_with_the_speaker_and_only_finished_files_count(self):
         m = meeting("u", "2026-11-24T08:00:00Z", [rf("MP4", "gallery_view", 50), rf("MP4", "shared_screen_with_speaker_view", 10),

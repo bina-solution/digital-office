@@ -49,6 +49,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -350,7 +352,7 @@ body.dr .scrim{ display:block; } body.dr .drawer{ transform:none; }
     </section>
     <section class="card chat" id="group" hidden>
       <h3><span>הקבוצה <small id="group-sum">ההודעות האחרונות</small></span>
-        <a class="btn" id="group-open" target="_blank" rel="noopener" title="פותח את הקבוצה באפליקציית טלגרם">פתח בטלגרם</a></h3>
+        <a class="btn" id="group-open" target="_blank" rel="noopener" title="פותח את הקבוצה ביישום טלגרם">פתח בטלגרם</a></h3>
       <ul class="msgs" id="msgs"></ul>
     </section>
     <section class="card today">
@@ -553,7 +555,7 @@ function open(id){
     <div class="why">${esc(c.why && c.state !== "half" ? c.why : c.note)}</div>
     <div class="acts">
       ${String(c.link || "").startsWith("/a/")
-        ? `<a class="btn act" target="_top" href="/#/m${esc(c.link.slice(2))}" title="פותח את המחשב באפליקציית המחשבים">פתח במחשבים של ${esc(home.name)}</a>` : ""}
+        ? `<a class="btn act" target="_top" href="/#/m${esc(c.link.slice(2))}" title="פותח את המחשב ביישום המחשבים">פתח במחשבים של ${esc(home.name)}</a>` : ""}
       <button class="btn" id="close" title="סוגר את הפרטים">סגור</button></div>`;
   document.body.classList.add("dr");
   $("#close").onclick = shut;

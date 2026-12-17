@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: push-app — the rapid per-app deploy behind dgo n8n push <app> (--wf <id> for one workflow)
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 
@@ -149,7 +150,7 @@ ensure_api_key() {
     API_KEY="$(docker exec -e OE="${OE}" -e OP="${OP}" "${N8N_CONTAINER}" node -e '
       const http=require("http");
       function req(p,m,b,c){return new Promise((res,rej)=>{const d=b?JSON.stringify(b):null;
-        const r=http.request({host:"127.0.0.1",port:5678,path:p,method:m,headers:{"Content-Type":"application/json","browser-id":"bbox",...(d?{"Content-Length":Buffer.byteLength(d)}:{}),...(c?{Cookie:c}:{})}},x=>{let s="";x.on("data",q=>s+=q).on("end",()=>res({st:x.statusCode,body:s,sc:x.headers["set-cookie"]}))});
+        const r=http.request({host:"127.0.0.1",port:5678,path:p,method:m,headers:{"Content-Type":"application/json","browser-id":"dgo",...(d?{"Content-Length":Buffer.byteLength(d)}:{}),...(c?{Cookie:c}:{})}},x=>{let s="";x.on("data",q=>s+=q).on("end",()=>res({st:x.statusCode,body:s,sc:x.headers["set-cookie"]}))});
         r.on("error",rej); if(d)r.write(d); r.end();});}
       (async()=>{
         const lg=await req("/rest/login","POST",{emailOrLdapLoginId:process.env.OE,password:process.env.OP});
@@ -171,7 +172,7 @@ ensure_api_key() {
         tries.push([...SIX,"execution:read","execution:list"], SIX);
         let key="", errs=[];
         for(const scopes of tries){
-          const r=await req("/rest/api-keys","POST",{label:"bbox-n8n",expiresAt:null,scopes},cookie);
+          const r=await req("/rest/api-keys","POST",{label:"dgo-n8n",expiresAt:null,scopes},cookie);
           key=grab(r);
           if(key) break;
           errs.push("HTTP "+r.st+" ["+scopes.length+" scopes] "+String(r.body).slice(0,80));
@@ -185,7 +186,7 @@ ensure_api_key() {
     else
       printf '\nN8N_API_KEY=%s\n' "${API_KEY}" >> "${REPO_ROOT}/.env"
     fi
-    log "API key minted (label bbox-n8n, full access) and saved to .env."
+    log "API key minted (label dgo-n8n, full access) and saved to .env."
   fi
 }
 ensure_api_key

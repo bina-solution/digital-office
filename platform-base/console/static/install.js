@@ -114,15 +114,29 @@ const BINA_ICONS = {
   // the drawer were one screen. Keyed to app.json icon:"video" (meet) and icon:"phone" (android-emulator).
   video:     '<path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
   phone:     '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+  // one icon per app on the home (msg 2253, DGO-2693; the picture he was sent in msg 2325): each was shared by two or
+  // three tiles — message (טלגרם, עזריה בקבוצה), browser (דפדפן הלשכה), link (אינטרניק), key (גרסאות), building (הרחבת
+  // הלשכה), video (מצלמות)
+  send:      '<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/>',
+  users:     '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  compass:   '<circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"/>',
+  landmark:  '<line x1="3" x2="21" y1="22" y2="22"/><line x1="6" x2="6" y1="18" y2="11"/><line x1="10" x2="10" y1="18" y2="11"/><line x1="14" x2="14" y1="18" y2="11"/><line x1="18" x2="18" y1="18" y2="11"/><polygon points="12 2 20 7 4 7"/>',
+  copy:      '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  network:   '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
+  camera:    '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
 };
 /* @bina-icons:end */
 /* @bina-said:start */
-var binaSaid = (status) => (!status ? "אין תשובה מהשירות"
-  : status < 300 ? "התשובה אינה מה שהמסך ציפה לו — רענן את הדף"
-  : status === 401 ? "הכניסה פגה — רענן את הדף" : status === 403 ? "אין הרשאה לפעולה הזאת"
-  : status === 404 ? "השירות לא מכיר את הבקשה הזאת"
-  : status > 501 && status < 505 ? "השירות אינו זמין כרגע" : status >= 500 ? "השירות נתקל בשגיאה"
-  : "הבקשה נדחתה");
+// (in the office's language: the page's `L` from the bina-lang runtime when it has one, else the Hebrew — DGO-3313)
+var binaSaid = (status) => ((L) => (!status ? L("אין תשובה מהשירות", "The service did not answer")
+  : status < 300 ? L("התשובה אינה מה שהמסך ציפה לו — רענן את הדף", "The response wasn't what this page expected — refresh the page")
+  : status === 401 ? L("הכניסה פגה — רענן את הדף", "Your sign-in expired — refresh the page")
+  : status === 403 ? L("אין הרשאה לפעולה הזאת", "You don't have permission to do this")
+  : status === 404 ? L("השירות לא מכיר את הבקשה הזאת", "The service doesn't recognize this request")
+  : status > 501 && status < 505 ? L("השירות אינו זמין כרגע", "The service is not available right now")
+  : status >= 500 ? L("השירות נתקל בשגיאה", "The service ran into an error")
+  : L("הבקשה נדחתה", "The request was refused")))(
+    (typeof window !== "undefined" && typeof window.L === "function") ? window.L : (he) => he);
 // a request that could not even be sent answers like one that was refused, with status 0
 var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: async () => "" });
 /* @bina-said:end */
@@ -155,13 +169,13 @@ async function said(r) {
 // ── the steps ────────────────────────────────────────────────────────────────────────────────────
 const TERMS = `
 <h3>1. מהי הלשכה הדיגיטלית</h3>
-<p>הלשכה הדיגיטלית היא תוכנה שמותקנת על המחשב שלכם ומריצה אפליקציות עסקיות — מסמכים, דואר, אוטומציות וסוכן בינה מלאכותית — בתוך הלשכה שלכם, על המכונה שלכם.</p>
+<p>הלשכה הדיגיטלית היא תוכנה שמותקנת על המחשב שלכם ומריצה יישומים עסקיים — מסמכים, דואר, אוטומציות וסוכן בינה מלאכותית — בתוך הלשכה שלכם, על המכונה שלכם.</p>
 <h3>2. הנתונים שלכם</h3>
 <p>הנתונים נשמרים במחשב שבו הלשכה מותקנת. הלשכה אינה מעבירה נתונים לשום מקום אלא כשאתם מחברים חשבון או שירות חיצוני בעצמכם (למשל חשבון דואר), ואז לפי תנאיו של אותו שירות.</p>
-<h3>3. אפליקציות ורכיבים</h3>
-<p>כל אפליקציה שתבחרו להתקין מורדת ומופעלת כפי שהיא. רכיבי קוד פתוח שהלשכה משתמשת בהם כפופים לרישיונותיהם. אתם אחראים למה שאתם מריצים בלשכה ולמי שאתם נותנים גישה אליה.</p>
+<h3>3. יישומים ורכיבים</h3>
+<p>כל יישום שתבחרו להתקין מורד ומופעל כפי שהוא. רכיבי קוד פתוח שהלשכה משתמשת בהם כפופים לרישיונותיהם. אתם אחראים למה שאתם מריצים בלשכה ולמי שאתם נותנים גישה אליה.</p>
 <h3>4. עדכונים</h3>
-<p>הלשכה עשויה לעדכן את עצמה ואת האפליקציות המותקנות כדי לתקן ולשפר. עדכון אינו משנה את הנתונים שלכם ואינו מתקין אפליקציה שלא בחרתם.</p>
+<p>הלשכה עשויה לעדכן את עצמה ואת היישומים המותקנים כדי לתקן ולשפר. עדכון אינו משנה את הנתונים שלכם ואינו מתקין יישום שלא בחרתם.</p>
 <h3>5. אחריות</h3>
 <p>התוכנה מסופקת כמות שהיא. אין אחריות לכך שתתאים לכל מטרה או שתפעל ללא הפרעה, ואין אחריות לנזק שנגרם מהשימוש בה, ככל שהדין מתיר זאת.</p>
 <h3>6. פרטיות</h3>
@@ -171,15 +185,15 @@ const TERMS = `
 function view(step) {
   if (step === 0) return `
 <h2>ברוכים הבאים ללשכה הדיגיטלית</h2>
-<p>הלשכה מותקנת על המחשב הזה. בשלבים הבאים תאשרו את תנאי השימוש, תיתנו ללשכה שם וסימן, ותבחרו אילו אפליקציות להתקין.</p>
-<p class="sub">שום דבר לא מותקן בלי בחירה שלכם. אפשר לשנות כל בחירה לפני לחיצה על «התקנה», ולהוסיף אפליקציות אחר כך ממסך האפליקציות.</p>`;
+<p>הלשכה מותקנת על המחשב הזה. בשלבים הבאים תאשרו את תנאי השימוש, תיתנו ללשכה שם וסימן, ותבחרו אילו יישומים להתקין.</p>
+<p class="sub">שום דבר לא מותקן בלי בחירה שלכם. אפשר לשנות כל בחירה לפני לחיצה על «התקנה», ולהוסיף יישומים אחר כך ממסך היישומים.</p>`;
   if (step === 1) return `
 <h2>תנאי שימוש</h2>
 <div class="terms" id="terms">${TERMS}</div>
 <label class="check"><input type="checkbox" id="accept" ${st.terms ? "checked" : ""}/> קראתי ואני מקבל/ת את תנאי השימוש</label>`;
   if (step === 2) return `
 <h2>הלשכה הזאת</h2>
-<p class="sub">כשכמה לשכות מקושרות, כל אפליקציה נושאת את הסימן של הלשכה שלה — חיה וצבע — כדי שיֵדעו ממבט אחד של מי היא.</p>
+<p class="sub">כשכמה לשכות מקושרות, כל יישום נושא את הסימן של הלשכה שלו — חיה וצבע — כדי שיֵדעו ממבט אחד של מי הוא.</p>
 <div class="field"><label for="oname">שם הלשכה</label><input type="text" id="oname" maxlength="60" placeholder="למשל: המשרד בחיפה" value="${esc(st.name)}"/></div>
 <div class="field"><label>חיה</label><div class="picks" id="animals">${ANIMALS.map(([id, he]) =>
     `<button type="button" class="pick" data-animal="${id}" aria-pressed="${st.animal === id}">${icon(id)}<span>${he}</span></button>`).join("")}</div></div>
@@ -192,18 +206,18 @@ function view(step) {
 }
 
 function appsView() {
-  if (st.appsError) return `<h2>אפליקציות</h2><p class="bad">${esc(st.appsError)}</p><button type="button" class="btn ghost sm" id="retryApps">נסו שוב</button>`;
-  if (!st.apps) return `<h2>אפליקציות</h2><p class="sub">טוען את רשימת האפליקציות…</p>`;
+  if (st.appsError) return `<h2>יישומים</h2><p class="bad">${esc(st.appsError)}</p><button type="button" class="btn ghost sm" id="retryApps">נסו שוב</button>`;
+  if (!st.apps) return `<h2>יישומים</h2><p class="sub">טוען את רשימת היישומים…</p>`;
   const rows = st.apps.map(a => {
     const had = a.installed || a.enabled;
     const on = had || st.chosen.has(a.id);
     return `<label class="app"><input type="checkbox" data-app="${esc(a.id)}" ${on ? "checked" : ""} ${had ? "disabled" : ""}/>` +
-      `<span><span class="name">${icon(a.icon)}${esc(a.name)}${had ? ' <span class="pill ok">כבר מותקנת</span>' : ""}</span>` +
+      `<span><span class="name">${icon(a.icon)}${esc(a.name)}${had ? ' <span class="pill ok">כבר מותקן</span>' : ""}</span>` +
       `<span class="sum">${esc(a.summary)}</span></span></label>`;
   }).join("");
-  return `<h2>אילו אפליקציות להתקין?</h2>
-<p class="sub">מסומנת רק אפליקציית הבינה — כדי להתחיל לעבוד עם AI מהר. השאר לבחירתכם, עכשיו או אחר כך. תלויות (למשל אוטומציות למסמכים נכנסים) מגיעות מעצמן.</p>
-<div class="apps">${rows || '<p class="sub">אין אפליקציות להתקנה בחבילה הזאת.</p>'}</div>
+  return `<h2>אילו יישומים להתקין?</h2>
+<p class="sub">מסומן רק יישום הבינה — כדי להתחיל לעבוד עם AI מהר. השאר לבחירתכם, עכשיו או אחר כך. תלויות (למשל אוטומציות למסמכים נכנסים) מגיעות מעצמן.</p>
+<div class="apps">${rows || '<p class="sub">אין יישומים להתקנה בחבילה הזאת.</p>'}</div>
 <div class="count">נבחרו ${st.chosen.size} להתקנה</div>`;
 }
 
@@ -211,12 +225,17 @@ function installView() {
   const ids = [...st.chosen];
   const rows = ids.map(id => {
     const a = st.apps.find(x => x.id === id) || { name: id, icon: "app" };
-    const r = st.results[id] || { st: "", text: "ממתינה" };
+    const r = st.results[id] || { st: "", text: "ממתין" };
     return `<div class="app"><span class="st ${r.st}">${esc(r.text)}</span><span><span class="name">${icon(a.icon)}${esc(a.name)}</span></span></div>`;
   }).join("");
-  if (st.done) return `<h2>הלשכה מוכנה</h2><p>${esc(st.name || "הלשכה")} הותקנה. ${ids.length ? "האפליקציות שבחרתם:" : "לא נבחרו אפליקציות — אפשר להוסיף ממסך האפליקציות."}</p><div class="apps">${rows}</div>`;
+  // an app that did not install is said in the heading, not under «ready» (DGO-2097, DGO-1984 line 15): the office is
+  // up and the rest works, and the one row that failed says why below
+  // an app the herd runs elsewhere is reached through the link, not missing: never counted here (the second reader)
+  const failed = ids.filter(id => { const r = st.results[id] || {}; return r.st === "bad" && !r.herd; }).length;
+  if (st.done && failed) return `<h2>הלשכה הותקנה — ${failed === 1 ? "יישום אחד לא הותקן" : `${failed} יישומים לא הותקנו`}</h2><p>${esc(st.name || "הלשכה")} פועלת. מה שלא הותקן מסומן למטה עם הסיבה, ואפשר להתקין אותו שוב ממסך היישומים.</p><div class="apps">${rows}</div>`;
+  if (st.done) return `<h2>הלשכה מוכנה</h2><p>${esc(st.name || "הלשכה")} הותקנה. ${ids.length ? "היישומים שבחרתם:" : "לא נבחרו יישומים — אפשר להוסיף ממסך היישומים."}</p><div class="apps">${rows}</div>`;
   if (st.error) return `<h2>ההתקנה לא הושלמה</h2><p class="bad">${esc(st.error)}</p><div class="apps">${rows}</div>`;
-  return `<h2>מתקינה…</h2><p class="sub">כל אפליקציה מופעלת בתורה. אפשר להשאיר את החלון פתוח; התקנה ארוכה ממשיכה גם אם נסגר.</p><div class="apps">${rows}</div>`;
+  return `<h2>מתקינה…</h2><p class="sub">כל יישום מופעל בתורו. אפשר להשאיר את החלון פתוח; התקנה ארוכה ממשיכה גם אם נסגר.</p><div class="apps">${rows}</div>`;
 }
 
 // ── drawing ──────────────────────────────────────────────────────────────────────────────────────
@@ -232,7 +251,7 @@ function render() {
   note.textContent = ""; note.className = "wiz-note";
   if (st.step === 1) { next.textContent = "הבא"; next.disabled = !st.terms; if (!st.terms) note.textContent = "סמנו שקראתם את התנאים כדי להמשיך"; }
   else if (st.step === 2) { next.textContent = "הבא"; next.disabled = false; }
-  else if (st.step === 3) { next.textContent = st.chosen.size ? `התקנה (${st.chosen.size})` : "המשך בלי אפליקציות"; next.disabled = !st.apps; }
+  else if (st.step === 3) { next.textContent = st.chosen.size ? `התקנה (${st.chosen.size})` : "המשך בלי יישומים"; next.disabled = !st.apps; }
   else if (st.step === 4) {
     if (st.done) { next.textContent = "אל הלשכה"; next.disabled = false; }
     else if (st.error) { next.textContent = "נסו שוב"; next.disabled = false; back.hidden = false; }
@@ -251,7 +270,7 @@ function wire() {
   document.querySelectorAll("[data-app]").forEach(c => c.onchange = () => {
     if (c.checked) st.chosen.add(c.dataset.app); else st.chosen.delete(c.dataset.app);
     $(".count").textContent = `נבחרו ${st.chosen.size} להתקנה`;
-    $("#next").textContent = st.chosen.size ? `התקנה (${st.chosen.size})` : "המשך בלי אפליקציות";
+    $("#next").textContent = st.chosen.size ? `התקנה (${st.chosen.size})` : "המשך בלי יישומים";
   });
   const retry = $("#retryApps");
   if (retry) retry.onclick = () => { st.appsError = ""; st.apps = null; render(); loadApps(); };
@@ -259,8 +278,8 @@ function wire() {
 
 async function loadApps() {
   let r;
-  try { r = await fetch(API + "/apps"); } catch (e) { st.appsError = "מסך האפליקציות אינו זמין כרגע."; render(); return; }
-  if (!r.ok) { st.appsError = "רשימת האפליקציות לא נטענה: " + await said(r); render(); return; }
+  try { r = await fetch(API + "/apps"); } catch (e) { st.appsError = "מסך היישומים אינו זמין כרגע."; render(); return; }
+  if (!r.ok) { st.appsError = "רשימת היישומים לא נטענה: " + await said(r); render(); return; }
   const d = await r.json().catch(() => null);
   const apps = (d && Array.isArray(d.apps)) ? d.apps : [];
   // what a person may choose: the installable layer — never the core (it IS the office) and never a
@@ -283,7 +302,7 @@ async function followJob(id) {
     if (r.status === 202) { st.results[id] = { st: "", text: "מתקינה… " + esc(body.step || "") }; render(); continue; }
     return { ok: r.ok && body.ok !== false, body };
   }
-  return { ok: false, body: { error: "ההתקנה עדיין רצה ברקע — בדקו במסך האפליקציות" } };
+  return { ok: false, body: { error: "ההתקנה עדיין רצה ברקע — בדקו במסך היישומים" } };
 }
 
 async function install() {
@@ -308,8 +327,8 @@ async function install() {
     if (e && e.status === 202) { const f = await followJob(id); ok = f.ok; body = f.body; }
     // an app the herd runs on another office (DGO-579) is said in the office's words, with where it runs
     const herd = e && e.status === 409 && body && body.herd;
-    st.results[id] = ok ? { st: "ok", text: "הותקנה" }
-      : herd ? { st: "bad", text: `בעדר היא רצה ב-${herd.label || herd.home} ומגיעה לכאן דרך הקישור — עותק שני מפעילים ממסך האפליקציות` }
+    st.results[id] = ok ? { st: "ok", text: "הותקן" }
+      : herd ? { st: "bad", herd: true, text: `בעדר הוא רץ ב-${herd.label || herd.home} ומגיע לכאן דרך הקישור — עותק שני מפעילים ממסך היישומים` }
       : { st: "bad", text: (body && body.error) || binaSaid(e ? e.status : 0) };
     render();
   }

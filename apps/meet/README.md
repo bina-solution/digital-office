@@ -123,6 +123,22 @@ The owner, 2026-10-21: «every time something it saved, so it would create a pla
    console), and says «בתמלול…» while a recent one has none yet. meet-start reads the items from
    Plane (project MEET, `external_source: meet-recording`) once a minute.
 
+### Which languages, in which order: «פגישות › הגדרות» (2026-11-21)
+
+The owner: «ברירת מחדל התמלול בלשכה הזאת יהיה באנגלית ואז גם בעברית … צריך שיהיה אפשר לנהל את זה ביישום פגישות >
+הגדרות». The passes above are the office's: an ordered list of one or two languages — `en` (Whisper, English), `he`
+(ivrit.ai, Hebrew), `auto` (Whisper, each stretch as spoken); two of one model cannot both run (the workflow keeps one
+memory slot per model). The FIRST is the meeting's transcript: its MEET item waits for it and shows it first, and the
+meeting page's first processing is made of it; the second is sent with it and put into the item when it comes
+(`התמלול בעברית עוד בהכנה` / `the Whisper transcript is still being made` until then). Where it comes from, first match:
+the screen's choice (`/flow/?v=settings`, POST `flow/api/settings` — a signed-in person, `X-Meet-Flow: 1`), kept in the
+office's store (Drive `/פגישות/.meet-flow/settings.json`); the office's `.env` `MEET_TRANSCRIPTION` (e.g. `en,he`);
+else ivrit then Whisper as spoken — every office's order before the setting, so an office that sets nothing is not
+switched. meet-start's machines' door carries it to the workflow (`GET /api/recordings` → `transcription.passes`); a
+workflow from before reads none of it. It applies to recordings sent after the change; items already written stay.
+The live captions (`jibri/watch.py`, `MEET_LIVE_CAPTIONS_LANGUAGE=auto`) follow the first language once the office has
+chosen one, unless the screen says «כפי שנאמר». Tests: `start/test_transcription_settings.py`.
+
 ### Where it runs, and what starts it (DGO-907)
 
 The owner asked (2026-10-21) where the automations run, believing it was on the HP. They run
@@ -300,6 +316,21 @@ warning then info; `cpu.max 200000 100000`, weight 942, `memory.low` 1.25 G afte
 gets `<room>_<time>.capture.json` beside its video (wall vs recorded seconds, lost seconds, min
 pace, throttled periods, the events). `./dgo meet verify` now fails when the recorder's cap is
 under 1.5 CPUs, when the watchdog is not running, or when jicofo counts no recorder.
+
+**The picture** (MEET-53, EXF-641, 2026-11-21). On 2026-11-20 two people at one laptop went through the
+cap calculator for 72 minutes in a recorded meeting with its microphone only: no camera, nobody pressed
+«Share screen» (jicofo: `audio=[…], video=[]` to the end). The recording is a purple «AA» circle on
+black, and nothing said so — the screen was rebuilt afterwards from the edge's access log and the app's
+saved versions (the meeting's page, «שחזור המסך»; EXF-653 makes that automatic). Two guards now:
+- `prosody/mod_meet_no_picture.lua` — every 10 s, for each recorded room, it reads each person's
+  SourceInfo: when NOBODY has an unmuted camera or shared screen for `MEET_NO_PICTURE_SECONDS` (60),
+  every person gets a room message (a pop-up on the page and in the phone apps) with the fix, and again
+  every `MEET_NO_PICTURE_REPEAT_SECONDS` (300) while it stays empty; «✅» when a picture appears. A
+  client that writes no SourceInfo counts as showing one. 0 = off.
+- `web/plugin.head.html`, «THE NO-PICTURE BANNER» — recorded, joined, and no unmuted video track from
+  anyone for 45 s: an amber banner (under the red microphone one) with «Share screen» (the toolbar's own
+  button, so the browser's picker opens) and «Camera»; closed, it returns after 5 minutes. Never on the
+  recorder's page.
 
 ### Live captions, measured
 
@@ -588,6 +619,17 @@ fills it. So, every time:
 
 Closing a meeting's decisions/questions in bulk: `tools/flow/close_items.py` (meet-start's own
 change_item; not while the page is in use).
+
+**The meeting approves its own items (DGO-2865, 2026-12-04).** The owner, on nty101's page on Examplen's office: «למה זה
+מראה שהכל אצל דוגמה ממתין לאישור ? אמרנו דברים ברורים». Measured then: an item with no stored state reads «ממתין לאישור»,
+and only a click per item stored one — the steps above carried the tasks, never the decisions (vps1: 311 decisions in
+29 of 30 meetings), and a moved meeting leaves its approvals behind (`tools/move`). Now every office's meet-start
+(`approve_flows`, every minute) has each page whose `data.js` has stood 10 minutes approve what nobody touched: a
+decision «אושרה», a task ONE item in that office's own Plane MEET through the button's own `approve_task` (never
+twice; Plane failing → asked again next minute; an office with no Plane leaves its tasks). The 10 minutes let step 5's
+own links land first. A person's reject, edit or reopen stands; a question stays an open question (it is not counted
+as waiting). At once, for one meeting: `./dgo meet approve <room>` (`dgo via <office> meet approve <room>` on
+another), which approves a reopened or edited item too. Tests: `start/test_flow_approve.py`.
 
 **The word, and what comes after step 6 (DGO-1847).** «קדימה <word>» names a meeting: `./dgo meet kadima <word>`
 (`tools/flow/kadima.py resolve`) finds it among this office's meetings and recordings (room, prefix, title; newest

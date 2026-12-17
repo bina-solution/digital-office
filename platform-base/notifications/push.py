@@ -306,18 +306,52 @@ def api_test():
                          (p, ep) if ep else (p,)).fetchall()
         if not rows:
             return jsonify(error="no_device", message="אין מכשיר רשום — אפשר קודם"), 404
-        msg = message("בדיקה — התראות המשרד", "כך תיראה התראה חמורה מהמשרד בטלפון הזה.", "", "office-test", "error")
+        if office_lang() == "en":
+            msg = message("Test — the office's notices", "This is how a severe notice from the office looks on this phone.",
+                          "", "office-test", "error", lang="en")
+        else:
+            msg = message("בדיקה — התראות המשרד", "כך תיראה התראה חמורה מהמשרד בטלפון הזה.", "", "office-test", "error")
         res = [send(c, r, msg, "office-test", urgency="normal") for r in rows]
     return jsonify(sent=res.count("ok"), gone=res.count("gone"), failed=len(res) - res.count("ok") - res.count("gone"))
 
 
 # ── the message and one send ─────────────────────────────────────────────────────────────────────
-def message(title, body, url, tag, level, nid=None, quiet=False):
+# ── the office's language (DGO-3313) ──────────────────────────────────────────────────────────────────────────
+# A phone is rung in the office's language: its ONE fact, compiled into .generated/registry/locale.json (`active`)
+# and mounted read-only (docker-compose.yml). Read at most every 5 s; no file, or one that does not read, is Hebrew.
+_lang_seen = {"at": 0.0, "lang": "he"}
+
+
+def office_lang():
+    if time.time() - _lang_seen["at"] < 5:
+        return _lang_seen["lang"]
+    lang = "he"
+    try:
+        with open(os.environ.get("NOTIFICATIONS_LOCALE", "/registry/locale.json"), encoding="utf-8") as f:
+            if (json.load(f) or {}).get("active") == "en":
+                lang = "en"
+    except (OSError, ValueError, AttributeError):
+        pass
+    _lang_seen.update(at=time.time(), lang=lang)
+    return lang
+
+
+def in_language(title, body, meta, lang):
+    """A notice's words in `lang`: its English twin (meta.en, app.py) in an English office, each word that has
+    one; the Hebrew otherwise."""
+    en = (meta or {}).get("en") if isinstance(meta, dict) else None
+    if lang != "en" or not isinstance(en, dict):
+        return title, body
+    return (en.get("title") or title), (en.get("body") or body)
+
+
+def message(title, body, url, tag, level, nid=None, quiet=False, lang="he"):
     """Declarative Web Push form ({web_push: 8030, notification: {…}}): an iPhone on iOS 18.4+ shows it by
     itself; sw.js shows the same fields everywhere else. Encrypted end to end, under the 4 KB limit."""
+    fallback = "A notice from the office" if lang == "en" else "התראה מהמשרד"
     d = {"web_push": 8030,
-         "notification": {"title": (title or "התראה מהמשרד")[:120], "body": (body or "")[:300], "navigate": url or "",
-                          "tag": tag, "silent": bool(quiet), "lang": "he", "dir": "auto"},
+         "notification": {"title": (title or fallback)[:120], "body": (body or "")[:300], "navigate": url or "",
+                          "tag": tag, "silent": bool(quiet), "lang": "en" if lang == "en" else "he", "dir": "auto"},
          "level": level, "id": nid}
     return json.dumps(d, ensure_ascii=False, separators=(",", ":"))
 
@@ -421,8 +455,10 @@ def notice_written(nid, source, source_id, title, body, level, link, meta, creat
             else:
                 c.execute("INSERT OR REPLACE INTO push_rung(source, source_id, at, level) VALUES(?,?,?,?)",
                           (source, sid, now, level or "error"))
+        lang = office_lang()
+        title, body = in_language(title, body, meta, lang)
         _Q.put({"what": what, "nid": nid, "source": source, "source_id": sid, "title": title, "body": body,
-                "level": bucket(level), "link": link or "", "to": sorted(_to(meta))})
+                "level": bucket(level), "link": link or "", "to": sorted(_to(meta)), "lang": lang})
         _ensure_worker()
     except Exception as e:  # noqa: BLE001 — a notice is stored whatever happens to its push
         log.warning("push: could not queue notice %s: %s", nid, type(e).__name__)
@@ -468,9 +504,14 @@ def deliver(job):
             if _storm["told"]:
                 return {}
             _storm["told"] = True
-            job = dict(job, title="עוד התראות חמורות במשרד", body="יש עוד התראות — פתח את מרכז ההתראות.", link="")
+            if job.get("lang") == "en":
+                job = dict(job, title="More severe notices in the office",
+                           body="There are more notices — open the notifications center.", link="")
+            else:
+                job = dict(job, title="עוד התראות חמורות במשרד", body="יש עוד התראות — פתח את מרכז ההתראות.", link="")
             tag = "notice-storm"
-    data = message(job["title"], job["body"], job["link"], tag, job["level"], job["nid"], quiet=quiet)
+    data = message(job["title"], job["body"], job["link"], tag, job["level"], job["nid"], quiet=quiet,
+                   lang=job.get("lang", "he"))
     out = {}
     with _db() as c:
         rows = c.execute("SELECT * FROM push_devices").fetchall()

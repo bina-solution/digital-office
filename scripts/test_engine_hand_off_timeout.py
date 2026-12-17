@@ -6,7 +6,7 @@
 On a Mac every call into the engine is `engine.sh exec` → `limactl shell`, and sshd keeps that session's slot while
 the GUEST command runs; a timeout on the Mac's side only abandoned it. Measured 2026-11-10 at load 20–30: abandoned
 calls held the guest's sessions until it refused every new one («Session open refused by peer»), for every lane.
-What is asked: bbox_agent._engine_cmd puts `timeout -k 5 T` in front of the guest command when given a limit (and
+What is asked: dgo_agent._engine_cmd puts `timeout -k 5 T` in front of the guest command when given a limit (and
 nothing elsewhere: on Linux, WSL, or already inside the guest the command is unchanged); _engine_run waits T plus a
 grace, and a guest that ended the command (124, 137) is one sentence — not a traceback, not a TimeoutExpired;
 remote.py's _docker hands its limit to the guest the same way. Nothing is killed as a process group: engine.sh exec
@@ -21,7 +21,7 @@ import importlib.util
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from bbox_agent import client  # noqa: E402
+from dgo_agent import client  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("remote_under_test", HERE / "remote.py")
 remote = importlib.util.module_from_spec(_spec)
@@ -135,7 +135,7 @@ class Remote(unittest.TestCase):
         self.assertEqual((kw["timeout"], kw["input"]), (7 + client.GUEST_GRACE, "x"))
 
 
-class BboxCallers(unittest.TestCase):
+class DgoCallers(unittest.TestCase):
     """The callers on a Mac's host that run `./dgo …` with a limit of their own hand the limit to the guest in
     BBOX_GUEST_TIMEOUT (engine.sh guest_shell), a little under theirs; with no limit they set nothing."""
 
@@ -151,12 +151,12 @@ class BboxCallers(unittest.TestCase):
         return seen
 
     def test_over_computer_probe(self):
-        from bbox_agent import over_computer
-        env = self.capture(over_computer, lambda: over_computer._bbox(["computers", "list"], timeout=60))
+        from dgo_agent import over_computer
+        env = self.capture(over_computer, lambda: over_computer._dgo(["computers", "list"], timeout=60))
         self.assertEqual(env[0]["BBOX_GUEST_TIMEOUT"], "55")
         os.environ["BBOX_GUEST_TIMEOUT"] = "7"                          # inherited: a long session must not carry it
         try:
-            env = self.capture(over_computer, lambda: over_computer._bbox(["x"], capture=False))
+            env = self.capture(over_computer, lambda: over_computer._dgo(["x"], capture=False))
         finally:
             del os.environ["BBOX_GUEST_TIMEOUT"]
         self.assertNotIn("BBOX_GUEST_TIMEOUT", env[0])

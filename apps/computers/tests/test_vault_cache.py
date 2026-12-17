@@ -3,7 +3,8 @@
 
 Measured on the HP, 2026-11-24: with nobody at work, «מחשבים» read the vault's list 294 times and machines' secrets
 188 times in 30 minutes — a linked office's dashboard asks this app for the fleet and each machine's status all day,
-and every vault read decrypts the whole vault. Now the list and each secret are kept VAULT_TTL seconds; a route that
+and every vault read decrypts the whole vault. Now the list is kept VAULT_TTL seconds and each secret
+COMPUTERS_SECRET_TTL (3600; 2026-12-12: at 30 s the status polls still asked each machine's secret every ~33 s); a route that
 ACTS on a machine reads them now; a vault that did not answer is never kept; a write here forgets them; a machine
 that refuses its key forgets its secret. The vault is stood in for; no network.
 
@@ -131,6 +132,17 @@ def main() -> int:
             app.ssh_run = real_run
         app.secret_for(ROWS[0])
         check(READS["secret"] == 2, "a machine that refuses its key: its secret is read again on the next try")
+
+        app.secret_for(ROWS[0])
+        real_probe = app.probe_computer
+        app.probe_computer = lambda rec, sec, max_age=0: {"state": "ok"}
+        try:
+            app.api_computer_status("computer_ssh-a", fresh=1)
+        finally:
+            app.probe_computer = real_probe
+        check(READS["secret"] == 3, "«בדוק מחדש» (status ?fresh=1) reads the secret now: an address changed elsewhere")
+        if not os.environ.get("COMPUTERS_SECRET_TTL"):
+            check(app._SECRET_TTL == 3600, "a secret is kept an hour by default (DGO-3520: 8 machines × 12 an hour at 300 s)")
     finally:
         app.requests.get = real_get
     print(f"{'OK' if not FAIL else 'FAILED'}: {len(FAIL)} failure(s)")

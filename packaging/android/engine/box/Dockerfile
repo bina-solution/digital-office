@@ -15,6 +15,6 @@ RUN apt-get update -qq \
        qemu-user-static qemu-utils cloud-guest-utils fdisk e2fsprogs util-linux \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=engine /usr/local/bin/ /usr/local/bin/
-# where the compose package puts them, which is where scripts/lib.sh looks (BBOX_COMPOSE)
+# where the compose package puts them, which is where scripts/lib.sh looks (DGO_COMPOSE)
 COPY --from=cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/libexec/docker/cli-plugins/docker-buildx
 COPY --from=cli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/libexec/docker/cli-plugins/docker-compose

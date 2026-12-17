@@ -37,7 +37,8 @@ MARK = "/* office: mobile-fit"
 # the compiled selectors (as Tailwind writes them) that mobile.css's rules depend on
 ANCHORS = [r".z-\[27\]{", r".min-h-10{", r".shrink-0{", r".w-\[364px\]{", r".w-\[554px\]{", r".w-\[574px\]{",
            r".justify-end{", r".max-w-\[25rem\]{", r".text-left{", r".my-auto{", r".text-11{", r".text-placeholder{",
-           r".vertical-scrollbar{"]
+           r".vertical-scrollbar{", r".z-\[21\]{", r".p-\[8px\]{", r".pb-2{", r".box-border{",
+           r":where(.group\/sticky)"]
 
 
 def main() -> int:

@@ -1,7 +1,7 @@
 # Operating `apitools` — כלי מסמכים (documents, OCR, and the office's Hebrew speech-to-text)
 
 Three capabilities live here. `ocr` and `ledger` serve the document pipeline; `speech` is the
-office's transcriber, running on this machine — no cloud, no key. Two models (DGO-955): `ivrit`
+office's transcriber — no cloud, no key. Two models (DGO-955): `ivrit`
 (the default, ivrit.ai's Hebrew Whisper) and `whisper` (OpenAI's own, for English or `language=auto`,
 each stretch as spoken); a job names one (`-F model=whisper`), and one is in memory at a time.
 

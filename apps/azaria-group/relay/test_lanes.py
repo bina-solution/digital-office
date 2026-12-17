@@ -5,14 +5,57 @@ Each case is a part of the stall measured on 2026-11-27 (DGO-2620): 65 requests 
 import json
 import os
 import sys
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tests_offline  # noqa: E402,F401 — first: no test reaches a real door, vault, bot or settings file (DGO-3338)
 import desk    # noqa: E402
 import lanes   # noqa: E402
 
-GROUP = -1001234567895
+GROUP = -1001234567890
 T0 = desk.parse_at("2026-11-27T10:00:00Z")
+
+
+def _parse_iso(v):
+    import datetime as _d
+    return _d.datetime.strptime(str(v), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=_d.timezone.utc).timestamp()
+
+
+class TheBriefSaysTheMessageMayBeStale(unittest.TestCase):
+    """msg 4102: «לא אתה עובד על דברים ישנים התקדמנו מלא מאז» — a lane that answers a three-hour-old request as it was
+    written brings him back to a world the office left."""
+
+    def test_the_worker_is_told_the_age_and_the_moving_office(self):
+        rec = {"message_id": 4102, "at": "2026-12-10T10:47:02Z", "text": "למה זה ככה ?", "items": ["DGO-3211"]}
+        def parse_at(v):
+            import datetime as _d
+            return _d.datetime.strptime(v, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=_d.timezone.utc).timestamp()
+        text = lanes.brief("lane-2", "", rec, "Bina Solutions Main", parse_at(rec["at"]) + 3 * 3600, parse_at, "m")
+        self.assertIn("BEFORE YOU START", text)
+        self.assertIn("already left", text)
+
+
+class HisOwnMessageNeverQueuesBehindTheDesk(unittest.TestCase):
+    """The owner, msg 4004: «לא אמור להיות תור... תמיד שאני כותב זה צריך לעצור סשן ולענות». Of the requests a free
+    lane may take, one of HIS is taken before any other — the desk's own older work does not stand in front of him."""
+
+    def test_his_message_is_offered_before_the_desks_older_work(self):
+        import time as _t
+        now = _t.time()
+        records = [
+            {"chat_id": -1, "message_id": 1, "at": _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(now - 90000)),
+             "state": "backlog", "sender_id": 42},
+            {"chat_id": -1, "message_id": 2, "at": _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(now - 7200)),
+             "state": "backlog", "sender_id": 999},
+        ]
+        old = lanes._OWNER_IDS
+        lanes._OWNER_IDS = {"999"}
+        try:
+            got = lanes.candidates(records, set(), {}, now, {"backlog"}, _parse_iso)
+        finally:
+            lanes._OWNER_IDS = old
+        self.assertEqual(got[0]["message_id"], 2)          # his, though the other is a day older
 
 
 class FakeRedis:
@@ -33,6 +76,11 @@ class FakeRedis:
             return h.get(a[2])
         if verb == "EXPIRE":
             return 1
+        if verb == "SET":                       # a plain key, by its name (the group's chosen model, route.GROUP_MODEL)
+            self.h[key] = {"": a[2]}
+            return "OK"
+        if verb == "GET":
+            return (self.h.get(key) or {}).get("")
         raise AssertionError("unexpected redis command %r" % (a,))
 
 
@@ -102,12 +150,27 @@ class LanesTest(unittest.TestCase):
     def tick(self, ln, recs):
         return ln.tick(self.r, recs, "Bina Solutions Main", desk.OPEN, desk.parse_at)
 
-    def test_the_owners_four_by_default_newest_model_of_each(self):
-        self.assertEqual([f for _, f in lanes.plan(None)], ["opus", "opus", "sonnet", "sonnet"])
+    def test_the_owners_four_by_default_and_they_name_no_model(self):
+        # msg 3429: a lane is a POSITION, not a model family — four by default, and every one of them starts on the
+        # provider's own default, so changing the provider changes nothing here
+        self.assertEqual(lanes.plan(None), [("lane-1", ""), ("lane-2", ""), ("lane-3", ""), ("lane-4", "")])
         self.assertEqual(lanes.plan(""), [])
-        self.assertEqual([f for _, f in lanes.plan("opus, gpt, sonnet")], ["opus", "sonnet"])
+        self.assertEqual(lanes.plan("0"), [])
+        self.assertEqual(lanes.plan(2), [("lane-1", ""), ("lane-2", "")])
+        self.assertEqual(lanes.plan("3"), [("lane-1", ""), ("lane-2", ""), ("lane-3", "")])
+
+    def test_a_lane_may_name_a_model_of_any_provider_and_a_skip_never_happens(self):
+        # the family list this replaced DROPPED anything that was not Claude: «opus, gpt, sonnet» became two lanes
+        # and the third vanished. A lane's word is now a model, and the door decides whether it has it.
+        self.assertEqual([m for _, m in lanes.plan("opus, gpt, sonnet")], ["opus", "gpt", "sonnet"])
+        self.assertEqual([m for _, m in lanes.plan("deepseek-v3, opus")], ["deepseek-v3", "opus"])
+        self.assertEqual([n for n, _ in lanes.plan([{"model": "x"}, {"name": "lane-b", "model": "y"}])],
+                         ["lane-1", "lane-b"])
         self.assertEqual(lanes.model_of("sonnet", CATALOG), "claude-sonnet-5-5")
-        self.assertEqual(lanes.model_of("opus", CATALOG), "claude-opus-5-5")
+        self.assertEqual(lanes.model_of("opus", CATALOG), "claude-opus-5-5")     # a word still picks the newest
+        self.assertEqual(lanes.model_of("claude-sonnet-5-5", CATALOG), "claude-sonnet-5-5")   # exact wins
+        self.assertEqual(lanes.model_of("deepseek-v3", CATALOG), "")            # the door does not have it
+        self.assertEqual(lanes.model_of("", CATALOG), "")                       # none named: the provider's default
 
     def test_a_promise_does_not_keep_a_request_out_of_a_lane(self):
         # msg 825 carried 41 promises, the newest in force — and that was exactly what kept it from ever being worked
@@ -122,8 +185,8 @@ class LanesTest(unittest.TestCase):
         sid, text, settings, marker = self.door.started[0]
         self.assertIn("msg 825", text)
         self.assertIn(marker, text)
-        self.assertEqual(settings, {"model": "claude-opus-5-5", "mode": "bypassPermissions"})
-        self.assertEqual(self.door.started[1][2]["model"], "claude-opus-5-5")
+        self.assertEqual(settings, {"mode": "bypassPermissions"})   # no model: the provider's own default
+        self.assertNotIn("model", self.door.started[1][2])
 
     def test_oldest_first_and_never_two_lanes_on_one_request(self):
         recs = [rec(n, "2026-11-%02dT10:00:00Z" % d) for n, d in ((1, 20), (2, 9), (3, 15), (4, 26), (5, 1))]
@@ -220,7 +283,8 @@ class LanesTest(unittest.TestCase):
     def test_a_door_that_cannot_cancel_touches_nothing(self):
         recs = [rec(1, "2026-11-01T10:00:00Z")]
         ln = lanes.Lanes("opus", start=self.door.start, send=self.door.send, busy=self.door.busy, adopt=lambda s: "",
-                         catalog=lambda: CATALOG, clock=self.clock, log=lambda m: None, waiting=self.door.waiting)
+                         catalog=lambda: CATALOG, clock=self.clock, log=lambda m: None, waiting=self.door.waiting,
+                         mem=lambda: 4000)
         self.tick(ln, recs)
         sid = self.door.started[0][0]
         self.door.asks[sid] = "permission prompt"
@@ -253,7 +317,7 @@ class LanesTest(unittest.TestCase):
         """Lanes over a door that refuses a cancel as the office's Claude does: HTTP 409 «waiting», nothing pressed."""
         return lanes.Lanes(spec, start=self.door.start, send=self.door.send, busy=self.door.busy, adopt=lambda s: "",
                            catalog=lambda: CATALOG, clock=self.clock, log=lambda m: None, waiting=self.door.waiting,
-                           cancel=cancel or refuse_409)
+                           cancel=cancel or refuse_409, mem=lambda: 4000)
 
     def test_a_freed_lanes_session_left_at_a_prompt_is_not_given_the_next_request(self):
         recs = [rec(1, "2026-11-01T10:00:00Z")]
@@ -322,7 +386,7 @@ class LanesTest(unittest.TestCase):
         recs = [rec(1, "2026-11-01T10:00:00Z")]
         ln = lanes.Lanes("opus,opus", start=self.door.start, send=self.door.send, busy=self.door.busy,
                          adopt=lambda s: "", catalog=lambda: CATALOG, clock=self.clock, log=lambda m: None,
-                         waiting=self.door.waiting, cancel=self.door.cancel)
+                         waiting=self.door.waiting, cancel=self.door.cancel, mem=lambda: 4000)
         self.tick(ln, recs)
         self.assertEqual(ln.held(self.r)["lane-1"]["key"], "%s:1" % GROUP)
         self.stop_all(ln, recs)                # cancelled on lane-1, given back — and lane-1 takes it again
@@ -351,6 +415,187 @@ class LanesTest(unittest.TestCase):
         self.tick(ln, recs)                    # rested enough: msg 1 again
         self.assertEqual(self.door.given(), ["1", "2", "1"])
         self.assertEqual(len(self.door.started), 1, "all on the lane's one session")
+
+    def test_a_turn_its_provider_refused_rests_nothing_and_no_lane_takes_while_it_refuses(self):
+        # 2026-12-13 (DGO-3337): DeepSeek's balance at 0; 21 lane turns ended at once on its 402, and each rested an
+        # owner's request for 6–22 h — the requests outlived the top-up. A refused turn never read its request.
+        recs = [rec(1, "2026-11-01T10:00:00Z"), rec(2, "2026-11-02T10:00:00Z")]
+        down = {"deepseek-official"}
+        said = []
+        ln = lanes.Lanes("1", start=self.door.start, send=self.door.send, busy=self.door.busy, adopt=lambda s: "",
+                         catalog=lambda: CATALOG, mem=lambda: 4000, mode="bypassPermissions", clock=self.clock,
+                         log=said.append, waiting=self.door.waiting, cancel=self.door.cancel,
+                         refused=lambda sid: "deepseek-official" if "deepseek-official" in down else "",
+                         down=lambda pid: pid in down)
+        self.tick(ln, recs)
+        self.assertEqual(self.door.given(), ["1"])
+        self.door.running.clear()              # its turn refused (402): ended at once, msg 1 still open
+        self.t[0] += 600
+        line = self.tick(ln, recs)
+        self.assertEqual(self.r.cmd("HGETALL", lanes.REST) or [], [], "a refused turn rests nothing")
+        self.assertTrue(any("refused the turn" in s and "does not rest" in s for s in said), said)
+        self.assertEqual(self.door.given(), ["1"], "while it refuses, no lane takes one — not even msg 2")
+        self.assertIn("2 request(s) wait: deepseek-official refuses the office", line)
+        self.t[0] += 600
+        self.tick(ln, recs)
+        self.assertEqual(self.door.given(), ["1"])
+        down.clear()                           # topped up: the provider answers
+        self.t[0] += 600
+        self.tick(ln, recs)
+        self.assertEqual(self.door.given(), ["1", "1"], "the tick after it answers takes msg 1 again — it never rested")
+
+    def test_a_lane_whose_refused_session_went_takes_work_again(self):
+        # msg 4714: the group's door moved from DeepSeek to Claude; the lanes' refusal marks named DeepSeek, which still
+        # refused — and held the lanes on a provider they no longer used
+        recs = [rec(1, "2026-11-01T10:00:00Z")]
+        down = {"deepseek-official"}
+        ln = lanes.Lanes("1", start=self.door.start, send=self.door.send, busy=self.door.busy, adopt=lambda s: "",
+                         catalog=lambda: CATALOG, mem=lambda: 4000, mode="bypassPermissions", clock=self.clock,
+                         log=lambda m: None, waiting=self.door.waiting, cancel=self.door.cancel,
+                         refused=lambda sid: "deepseek-official" if sid == "local_0001" else "",
+                         down=lambda pid: pid in down)
+        self.tick(ln, recs)
+        self.door.running.clear()              # refused (402)
+        self.t[0] += 600
+        self.tick(ln, recs)
+        self.assertEqual(self.door.given(), ["1"], "held while the provider refuses, inside the hold")
+        self.assertEqual(json.loads(self.r.cmd("HGET", lanes.LANES, "lane-1"))["session"], "",
+                         "the refused session is dropped at once: the next try opens a new one, through the door then")
+        self.t[0] += lanes.REFUSED_HOLD_S      # the door moved meanwhile (msg 4714); DeepSeek still refuses
+        self.tick(ln, recs)
+        self.assertEqual(self.door.given(), ["1", "1"], "after the hold: one try, on a new session — no code clears it by hand")
+        self.assertEqual(len(self.door.started), 2, "on a session of its own")
+
+    def grouped(self, pick):
+        """One lane, no model named, the group's model as relay_group.group_pick gives it → the line, the settings."""
+        ln = make(self.door, self.clock, spec="1")
+        ln.group = pick
+        line = self.tick(ln, [rec(1, "2026-11-01T10:00:00Z")])
+        return line, self.door.started[0][2]
+
+    def test_a_lane_with_no_model_opens_its_session_on_the_groups_chosen_model(self):
+        # DGO-3338 (msg 4718): «הגדר מודל אופוס» decided his messages, while the lanes took the door's default engine
+        _, got = self.grouped(lambda: ("opus", {"model": "claude-opus-5-5"}, ""))
+        self.assertEqual(got, {"model": "claude-opus-5-5", "mode": "bypassPermissions"})
+
+    def test_on_the_harness_the_lane_names_the_provider_too(self):
+        # «הגדר מודל deepseek»: the harness session is selected onto it once opened (relay_group.start_session)
+        _, got = self.grouped(lambda: ("dsp", {"provider": "deepseek-official", "model": "deepseek-v4-pro"}, ""))
+        self.assertEqual(got, {"provider": "deepseek-official", "model": "deepseek-v4-pro", "mode": "bypassPermissions"})
+
+    def test_a_group_model_this_door_lacks_is_said_and_the_lane_opens_on_its_default(self):
+        line, got = self.grouped(lambda: ("gemini", {}, "not a model of this door"))
+        self.assertNotIn("model", got)
+        self.assertIn("the group's model «gemini» is not a model of this door", line)
+
+    def test_an_empty_model_list_is_said_as_such_and_the_lane_waits(self):
+        # 12-14 00:17: the door's list came back empty and the lane said «opus» is not a model of it — a false cause.
+        # And it is no reason to run on another model (msg 4613): the lane waits for the next window (the reader)
+        ln = make(self.door, self.clock, spec="1")
+        ln.group = lambda: ("opus", {}, "not checked: the Claude app's model list came back empty")
+        line = self.tick(ln, [rec(1, "2026-11-01T10:00:00Z")])
+        self.assertEqual(self.door.started, [], "no session on another model")
+        self.assertIn("«opus» is not checked: the Claude app's model list came back empty — waits", line)
+        self.assertNotIn("not a model of this door", line)
+
+    def test_a_reader_that_broke_is_said_and_the_lane_waits(self):
+        def broke():
+            raise ConnectionError("the agent door: HTTP 502")
+        ln = make(self.door, self.clock, spec="1")
+        ln.group = broke
+        line = self.tick(ln, [rec(1, "2026-11-01T10:00:00Z")])
+        self.assertEqual(self.door.started, [])
+        self.assertIn("is not read (the agent door: HTTP 502) — waits for the next window", line)
+
+    def test_a_session_on_an_old_model_is_never_given_a_request(self):
+        # his model moved (opus → sonnet) while a lane's session from before idles: the next request opens a new one
+        recs = [rec(1, "2026-11-01T10:00:00Z"), rec(2, "2026-11-02T10:00:00Z")]
+        ln = make(self.door, self.clock, spec="1")
+        ln.group = lambda: ("opus", {"model": "claude-opus-5-5"}, "")
+        self.tick(ln, recs)
+        self.door.running.clear()                       # its turn ended; msg 1 rests unfinished, msg 2 waits
+        self.t[0] += 600
+        ln.group = lambda: ("sonnet", {"model": "claude-sonnet-5-5"}, "")
+        self.tick(ln, recs)
+        self.assertEqual([(s, st.get("model")) for s, _, st, _ in self.door.started],
+                         [("local_0001", "claude-opus-5-5"), ("local_0002", "claude-sonnet-5-5")])
+        self.assertEqual(self.door.given(), ["1", "2"], "the second request in a new session, never sent to the old")
+
+    def test_off_or_no_choice_leaves_the_providers_own_default(self):
+        for pick in (lambda: ("", {}, ""), None):
+            with self.subTest(pick=pick):
+                self.r, self.door = FakeRedis(), Door()
+                _, got = self.grouped(pick)
+                self.assertNotIn("model", got)
+
+    def test_the_groups_pick_is_the_one_setting_on_the_doors_engine(self):
+        # relay_group.group_pick: `azaria.model` read back from the store, resolved in the door's catalog
+        import relay_group      # noqa: PLC0415
+        import route            # noqa: PLC0415
+        from test_desk import own_settings      # noqa: PLC0415
+        doc = {"default": {"provider": "dgo-ollama-local", "model": "qwen3.5:2b"},
+               "groups": [{"id": "deepseek-official", "name": "DeepSeek",
+                           "models": [{"id": "deepseek-flash"}, {"id": "deepseek-v4-pro"}]}],
+               "models": [{"id": "claude-opus-5-5"}, {"id": "claude-sonnet-5-5"}]}
+        asked = []
+
+        def door_json(method, path, body, tp, timeout=60, door=None):
+            asked.append(path)
+            return doc if path.startswith("/v1/models") else {}
+        saved, env = relay_group.door_json, os.environ.get("RELAY_ENGINE")
+        relay_group.door_json = door_json
+        self.addCleanup(setattr, relay_group, "door_json", saved)
+        self.addCleanup(route._CACHE.update, doc=None, at=0.0)
+        route._CACHE.update(doc=None, at=0.0)
+        try:
+            own_settings(self, "אופוס")
+            os.environ["RELAY_ENGINE"] = "claude"
+            self.assertEqual(relay_group.group_pick(""), ("opus", {"model": "claude-opus-5-5"}, ""))
+            route.set_group_model("deepseek")
+            os.environ["RELAY_ENGINE"] = "azaria"
+            # the HP's HEBREW_MODELS maps the Latin «deepseek» to «ds» (its own words for a model, msg 4613/3350):
+            # the setting keeps «ds», and the pick is the same deepseek-official/deepseek-flash
+            self.assertEqual(relay_group.group_pick(""),
+                             ("ds", {"provider": "deepseek-official", "model": "deepseek-flash"}, ""))
+            route.set_group_model("off")
+            self.assertEqual(relay_group.group_pick(""), ("", {}, ""), "«off»: Azaria's own default")
+        finally:
+            os.environ.pop("RELAY_ENGINE", None) if env is None else os.environ.__setitem__("RELAY_ENGINE", env)
+        self.assertIn("/v1/models", asked)
+
+    def test_only_the_lane_whose_provider_refused_waits_the_others_go_on(self):
+        # the second reader: lanes may run on different providers — one refusing must not hold the rest
+        recs = [rec(1, "2026-11-01T10:00:00Z"), rec(2, "2026-11-02T10:00:00Z")]
+        ln = lanes.Lanes("2", start=self.door.start, send=self.door.send, busy=self.door.busy, adopt=lambda s: "",
+                         catalog=lambda: CATALOG, mem=lambda: 4000, mode="bypassPermissions", clock=self.clock,
+                         log=lambda m: None, waiting=self.door.waiting, cancel=self.door.cancel,
+                         refused=lambda sid: "deepseek-official" if sid == "local_0001" else "",
+                         down=lambda pid: pid == "deepseek-official")
+        self.tick(ln, recs)                    # lane-1 → msg 1 (one new session a window)
+        self.t[0] += 600
+        self.tick(ln, recs)                    # lane-2 → msg 2
+        self.assertEqual([s for s, *_ in self.door.started], ["local_0001", "local_0002"])
+        self.door.running.clear()              # lane-1's turn refused (402); lane-2's an ordinary unfinished turn
+        self.t[0] += 600
+        self.tick(ln, recs)
+        rested = [k for k in (self.r.cmd("HGETALL", lanes.REST) or [])[0::2]]
+        self.assertEqual([str(k).split(":")[-1] for k in rested], ["2"], "only the ordinary turn rests")
+        self.assertEqual(self.door.sent[-1][0], "local_0002", "the lane on the other provider takes msg 1")
+        self.assertIn("msg 1", self.door.sent[-1][1])
+
+    def test_a_turn_that_cannot_say_its_provider_still_counts_as_a_try(self):
+        recs = [rec(1, "2026-11-01T10:00:00Z")]
+        def broken(_sid):
+            raise ConnectionError("the door did not answer")
+        ln = lanes.Lanes("opus", start=self.door.start, send=self.door.send, busy=self.door.busy, adopt=lambda s: "",
+                         catalog=lambda: CATALOG, mem=lambda: 4000, mode="bypassPermissions", clock=self.clock,
+                         log=lambda m: None, waiting=self.door.waiting, cancel=self.door.cancel,
+                         refused=broken, down=lambda pid: True)
+        self.tick(ln, recs)
+        self.door.running.clear()
+        self.t[0] += 600
+        self.tick(ln, recs)
+        self.assertNotEqual(self.r.cmd("HGETALL", lanes.REST) or [], [], "unknown: it rests, as before")
 
     def test_no_promise_keeps_a_request_out_of_the_lanes_whatever_it_names(self):
         # msg 2575 (DGO-2737): a person's step among the work is recorded, not a reason to stop the rest. The marker
@@ -387,10 +632,23 @@ class LanesTest(unittest.TestCase):
                            "x")
         rule3 = next(line for line in text.splitlines() if line.startswith("3. "))
         self.assertIn("desk promise 7", rule3)
+        self.assertIn("desk promise 7 --by lane-1", rule3)   # DGO-2685: the lane's own promise says it is the lane's
         self.assertIn("you do not make a payment", rule3)
         self.assertIn("the step does not take it out of the lanes", rule3)
         self.assertNotIn("a person's hand", text)
         self.assertNotIn("end your turn", rule3)
+
+    def test_the_brief_blocks_a_request_whose_only_step_left_is_his(self):
+        # DGO-3556, msg 4675: every part live, Willi's sign-in the one step left — recorded as a promise, the request
+        # stayed in the lanes and a new lane opened on «7 promise(s)»; `block` (DGO-3246) takes it out
+        text = lanes.brief("lane-2", "opus", rec(9, "2026-11-01T10:00:00Z"), "Bina Solutions Main", T0, desk.parse_at,
+                           "x")
+        rule3 = next(line for line in text.splitlines() if line.startswith("3. "))
+        self.assertIn("When that step is ALL that is left", rule3)
+        self.assertIn("desk block 9 \"<the step, its link>\" --proof", rule3)
+        self.assertIn("pinned message", rule3)
+        self.assertLess(rule3.index("desk promise 9"), rule3.index("desk block 9"),
+                        "a step among other work is still a promise; block only once it is all that is left")
 
     def test_no_lane_below_the_memory_floor_and_it_is_said(self):
         ln = make(self.door, self.clock, mem=lambda: 400)
@@ -400,6 +658,107 @@ class LanesTest(unittest.TestCase):
         self.assertIn("400 MB available", ln.last["waiting"])
         self.tick(make(self.door, self.clock, mem=lambda: 600), [rec(1, "2026-11-01T10:00:00Z")])
         self.assertEqual(len(self.door.started), 1, "600 MB is enough: only a crash guard, no capacity rule")
+
+    def test_a_lane_opens_only_one_session_above_the_memory_guard(self):
+        # the HP, 2026-12-17: the guard acts at ~360 MB and a session takes up to 330 — 600 MB passed the old fixed
+        # floor and took the machine under the guard, which ended Claude Desktop with every session (DGO-3587)
+        def lanes_at(mem, floor):
+            ln = make(self.door, self.clock, mem=lambda: mem)
+            ln.floor = lambda: floor
+            return ln
+        said = self.tick(lanes_at(600, 360), [rec(1, "2026-11-01T10:00:00Z")])
+        self.assertEqual(self.door.started, [])
+        self.assertIn("a new lane session needs %d" % (360 + lanes.SESSION_MB), said)
+        self.assertIn("the memory guard acts at 360", said)
+        self.tick(lanes_at(800, 360), [rec(1, "2026-11-01T10:00:00Z")])
+        self.assertEqual(len(self.door.started), 1, "800 MB leaves the guard untouched after one more session")
+        self.tick(lanes_at(600, -1), [rec(2, "2026-11-01T10:00:00Z")])
+        self.assertEqual(len(self.door.started), 2, "a guard nobody can read stops nothing: the fixed floor holds")
+
+    def test_sessions_started_together_each_need_their_room_above_the_guard(self):
+        # a session just started has not yet taken its memory, and MemAvailable still reads as before it: at 800 MB the
+        # first fits above a 360 MB guard, a second one seconds later would not (360 + 2 × 330); FRESH_S later the
+        # room is read afresh
+        ln = make(self.door, self.clock, mem=lambda: 800)
+        ln.floor = lambda: 360
+        self.tick(ln, [rec(1, "2026-11-01T10:00:00Z")])
+        self.assertEqual(len(self.door.started), 1)
+        self.t[0] += 5
+        said = self.tick(ln, [rec(1, "2026-11-01T10:00:00Z"), rec(2, "2026-11-01T10:00:01Z")])
+        self.assertEqual(len(self.door.started), 1, said)
+        self.assertIn("needs %d" % (360 + 2 * lanes.SESSION_MB), said)
+        self.t[0] += lanes.FRESH_S
+        self.tick(ln, [rec(1, "2026-11-01T10:00:00Z"), rec(2, "2026-11-01T10:00:01Z")])
+        self.assertEqual(len(self.door.started), 2)
+
+    def test_the_guard_floor_is_read_as_earlyoom_reads_it(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".meminfo", delete=False) as f:
+            f.write("MemTotal: 8136704 kB\nMemAvailable: 1036288 kB\nAnonPages: 6340608 kB\n")
+        try:
+            self.assertEqual(lanes.guard_floor_mb(f.name, percent=5), 360)   # 5 % of 7,376,896 kB, in MiB
+            self.assertEqual(lanes.guard_floor_mb(f.name, percent=0), -1)
+            self.assertEqual(lanes.guard_floor_mb(f.name, percent="1e400"), -1)
+            self.assertEqual(lanes.guard_floor_mb("/nonexistent/meminfo"), -1)
+        finally:
+            os.unlink(f.name)
+
+    def test_on_a_vm_office_the_hosts_free_memory_is_the_floor_and_an_unknown_host_starts_no_lane(self):
+        # DGO-3169, the desk 2026-12-10: the VM had 2.6 GB available, Windows 472–609 MB free and a pagefile growing on C:
+        def with_host(answer):
+            ln = make(self.door, self.clock, mem=lambda: 2600)
+            ln.host, ln.host_min_mb = (lambda: answer), 1500
+            return ln
+        ln = with_host((540, ""))
+        said = self.tick(ln, [rec(1, "2026-11-01T10:00:00Z")])
+        self.assertEqual(self.door.started, [], "2.6 GB in the VM does not start a lane on a host with 540 MB free")
+        self.assertIn("the host under the VM has 540 MB free", said)
+        self.assertIn("needs 1500", ln.last["waiting"])
+        ln = with_host((None, "machine has no fresh fact of the host under this wsl VM"))
+        said = self.tick(ln, [rec(1, "2026-11-01T10:00:00Z")])
+        self.assertEqual(self.door.started, [], "a host that is not known is never guessed at")
+        self.assertIn("the host's memory is not known — machine has no fresh fact", said)
+        self.tick(with_host((-1, "")), [rec(1, "2026-11-01T10:00:00Z")])
+        self.assertEqual(len(self.door.started), 1, "an office with no VM under it: its own MemAvailable, as before")
+        self.tick(with_host((1800, "")), [rec(2, "2026-11-01T10:05:00Z")])
+        self.assertEqual(len(self.door.started), 2, "a host with 1.8 GB free takes a lane")
+
+    def test_host_free_mb_reads_machines_fact_and_says_when_it_cannot(self):
+        class R:
+            def __init__(self, doc):
+                self.body = json.dumps(doc).encode("utf-8")
+
+            def read(self):
+                return self.body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        asked = []
+
+        def machine(doc):
+            def urlopen(url, timeout=None):
+                asked.append(url)
+                if isinstance(doc, Exception):
+                    raise doc
+                return R(doc)
+            return urlopen
+        fact = {"os": "windows", "mem_total": 16805117952, "mem_free": 566231040, "age_s": 81, "short": True}
+        self.assertEqual(lanes.host_free_mb("http://machine:8080/", machine({"engine_vm": "wsl", "host": fact})),
+                         (540, ""))
+        self.assertEqual(asked[-1], "http://machine:8080/api/power")
+        hmb, why = lanes.host_free_mb(urlopen=machine({"engine_vm": "wsl", "host_os": "", "host": None}))
+        self.assertEqual((hmb, why), (None, "machine has no fresh fact of the host under this wsl VM"),
+                         "a stale fact on WSL (machine says host: null) is unknown, not «no host»")
+        hmb, why = lanes.host_free_mb(urlopen=machine(OSError("connection refused")))
+        self.assertIsNone(hmb)
+        self.assertIn("machine did not answer", why)
+        self.assertEqual(lanes.host_free_mb(urlopen=machine({"engine_vm": "", "host_os": "", "host": None})), (-1, ""),
+                         "bare Linux: nothing under it")
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "relay_group.py"), encoding="utf-8").read()
+        self.assertIn("host=lambda: lanes.host_free_mb(", src, "the relay's lanes ask the host")
 
     def test_a_lane_is_the_next_requests_after_its_time(self):
         recs = [rec(1, "2026-11-01T10:00:00Z"), rec(2, "2026-11-02T10:00:00Z")]
@@ -436,6 +795,69 @@ class LanesTest(unittest.TestCase):
             __import__("time").strftime("%Y-%m-%dT%H:%M:%SZ", __import__("time").gmtime(self.t[0] - 2 * 3600))
         self.tick(ln, recs)                    # he said «זה לא עובד» (the record moved): taken again
         self.assertEqual(len(self.door.given()), n + 1)
+
+    def test_after_three_tries_only_a_stamped_promise_not_a_lanes_moves_it(self):
+        # DGO-2685: a new promise re-arms a parked request — unless it is a lane's (or the answerer's) own, the loop
+        # the item's reader found; an unstamped promise moves nothing, as before
+        import time as _t
+        recs = [rec(1, "2026-11-01T10:00:00Z")]
+        ln = make(self.door, self.clock, spec="opus")
+        for _ in range(3):
+            self.tick(ln, recs)
+            self.door.running.clear()
+            self.t[0] += lanes.GRACE_S + 60
+            self.tick(ln, recs)                # its worker stopped: rests
+            self.t[0] += lanes.COOL_S
+        n = len(self.door.given())
+        just = _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(self.t[0] - 60))
+        for by, taken in ((None, False), ("lane-1", False), ("Lane-2", False), ("desk", False),
+                          ("worker local_abc", True)):
+            with self.subTest(by=by):
+                p = {"what": "the next step", "at": just, "due": just, "kept": False}
+                if by:
+                    p["by"] = by
+                recs[0]["promises"] = [p]
+                self.tick(ln, recs)
+                self.assertEqual(len(self.door.given()) > n, taken)
+        # …and no loop: the re-armed round ends unfinished too, its rest begins after the promise, so it waits again
+        m = len(self.door.given())
+        self.door.running.clear()
+        self.t[0] += lanes.GRACE_S + 60
+        self.tick(ln, recs)                    # that worker stopped: rests, `last` now later than the promise
+        self.t[0] += 60
+        self.tick(ln, recs)
+        self.assertEqual(len(self.door.given()), m, "the same promise does not re-arm it twice")
+
+    def test_a_request_no_worker_finished_is_never_abandoned(self):
+        """msg 2917, measured on the HP 2026-12-03: 83 requests open, 0 eligible for a lane, and 47 of them held by
+        nothing but «gave up after three tries» — three of four lanes empty while the owner waited. The wait stays
+        (a worker that stopped three times without moving it should not burn a fourth round at once) but it is a
+        wait: it doubles, it is capped, and the request comes back to a lane by itself with no new word from him."""
+        recs = [rec(1, "2026-11-01T10:00:00Z")]
+        ln = make(self.door, self.clock, spec="opus")
+        for i in range(3):
+            self.tick(ln, recs)
+            self.door.running.clear()
+            self.t[0] += lanes.GRACE_S + 60
+            self.tick(ln, recs)                 # its worker stopped: rests
+            if i < 2:
+                self.t[0] += self.rest_now()         # that rest run out, so the next round is really round i+2
+        n = len(self.door.given())
+        rest = lanes.rest_of(self.r.h[lanes.REST]["%s:1" % GROUP])
+        self.assertGreater(rest[0] - self.t[0], lanes.COOL_S, "the fourth round waits longer than the third")
+        self.assertLessEqual(rest[0] - self.t[0], lanes.REST_MAX_S, "and never longer than the cap")
+        self.t[0] += lanes.REST_MAX_S               # however long it took, nothing here is for ever
+        self.tick(ln, recs)
+        self.assertEqual(len(self.door.given()), n + 1, "the request comes back to a lane by itself")
+
+    def rest_now(self):
+        """How much of its rest a request still has (the test advances exactly that, no more)."""
+        return max(0.0, lanes.rest_of(self.r.h[lanes.REST]["%s:1" % GROUP])[0] - self.t[0]) + 1
+    def test_rest_seconds_doubles_and_stops_at_the_cap(self):
+        self.assertEqual(lanes.rest_seconds(1, lanes.COOL_S), lanes.COOL_S)
+        self.assertEqual(lanes.rest_seconds(3, lanes.COOL_S), 2 * lanes.COOL_S)
+        self.assertEqual(lanes.rest_seconds(4, lanes.COOL_S), 4 * lanes.COOL_S)
+        self.assertEqual(lanes.rest_seconds(40, lanes.COOL_S), lanes.REST_MAX_S)
 
     def test_a_request_the_answerer_just_touched_is_left_to_it(self):
         import time as _t
@@ -475,6 +897,34 @@ class LanesTest(unittest.TestCase):
         ln.tick(self.r, recs, "g", desk.OPEN, desk.parse_at)   # time up while pending: msg 1 rests, a new start
         self.assertEqual(len(door.started), 2)
 
+    def test_agent_refused_reads_the_workers_own_last_turn(self):
+        import tempfile
+        import relay_group
+        import dropped
+        row = {"model": {"provider": "deepseek-official", "model": "deepseek-flash"}}
+        refused = [{"type": "turn.start", "at": "2026-12-13T18:11:00Z"},
+                   {"type": "turn.end", "at": "2026-12-13T18:11:05Z", "reason": {"kind": "error", "error": {
+                       "status": 402, "message": "Insufficient Balance"}}}]
+        ordinary = [{"type": "turn.end", "at": "2026-12-13T18:11:05Z", "reason": {"kind": "end_turn"}}]
+
+        def door(evs, fail=False):
+            def call(method, path, body, tp, timeout=60, door=None):
+                if fail:
+                    raise ConnectionError("the agent door: HTTP 502")
+                return {"events": evs} if "/messages" in path else row
+            return call
+        rec_file = os.path.join(tempfile.mkdtemp(), "dropped.json")
+        with unittest.mock.patch.dict(os.environ, {"DROPPED_FILE": rec_file}), \
+                unittest.mock.patch.object(relay_group, "log", lambda m: None):
+            with unittest.mock.patch.object(relay_group, "door_json", door(refused)):
+                self.assertEqual(relay_group.agent_refused("s1", ""), "deepseek-official")
+                self.assertTrue(dropped.is_down("deepseek-official"), "its first refusal is recorded")
+                self.assertEqual(relay_group.agent_refused("s1", ""), "deepseek-official", "read again: still refused")
+            with unittest.mock.patch.object(relay_group, "door_json", door(ordinary)):
+                self.assertEqual(relay_group.agent_refused("s2", ""), "", "an ordinary end, the provider down or not")
+            with unittest.mock.patch.object(relay_group, "door_json", door(refused, fail=True)):
+                self.assertEqual(relay_group.agent_refused("s3", ""), "", "a door that cannot say: the try counts")
+
     def test_the_answerers_sweep_skips_what_a_lane_carries(self):
         import relay_group
         recs = [rec(1, "2026-11-01T10:00:00Z"), rec(2, "2026-11-02T10:00:00Z")]
@@ -483,11 +933,148 @@ class LanesTest(unittest.TestCase):
         with unittest.mock.patch.object(relay_group.desk, "prune", lambda r, t: 0), \
                 unittest.mock.patch.object(relay_group.desk, "all_records", lambda r: recs), \
                 unittest.mock.patch.object(relay_group, "agent_busy", lambda s, p: False), \
-                unittest.mock.patch.object(relay_group, "tell_agent", lambda s, text, p: told.append(text)):
+                unittest.mock.patch.object(relay_group, "tell_agent", lambda s, text, p, group=False: told.append(text)):
             said, handed = relay_group.sweep(None, "local_x", "", 0, held)
         self.assertTrue(handed, said)
         self.assertIn("msg 2", told[0])
         self.assertNotIn("msg 1 ", told[0])
+
+    def examplen(self):
+        """msg 2683's case: eight of his messages under DGO-1802, each answered with the same status by its own session."""
+        recs = [rec(n, "2026-11-20T%02d:00:00Z" % h) for n, h in ((2546, 9), (2555, 10), (2559, 11), (2564, 12))]
+        for r in recs:
+            r["items"] = ["DGO-1802"]
+        return recs + [rec(2600, "2026-11-20T13:00:00Z")]
+
+    def test_one_lane_per_item_and_it_is_told_the_items_other_messages(self):
+        recs = self.examplen()
+        ln = make(self.door, self.clock)
+        for _ in range(4):                     # four free lanes, four windows
+            self.tick(ln, recs)
+            self.t[0] += 600
+        self.assertEqual(self.door.given(), ["2546", "2600"], "the item's oldest message only, and the other item")
+        text = self.door.started[0][1]
+        self.assertIn("3 more open message(s)", text)
+        for n in (2555, 2559, 2564):
+            self.assertIn("- msg %d " % n, text)
+        self.assertIn("desk answer <each>", text)
+        self.assertNotIn("more open message", self.door.started[1][1], "an item with one message: no such line")
+
+    def test_an_older_message_of_an_item_a_lane_carries_is_not_taken(self):
+        recs = self.examplen()
+        held = {"%s:2559" % GROUP}             # a lane took 2559 before 2546 came back from its rest
+        got = lanes.candidates(recs, held, {}, T0 + 86400, desk.OPEN, desk.parse_at)
+        self.assertEqual([r["message_id"] for r in got], [2600])
+
+    def test_when_the_items_lane_is_done_its_next_open_message_gets_one_lane(self):
+        recs = self.examplen()
+        ln = make(self.door, self.clock, spec="opus")
+        self.tick(ln, recs)
+        recs[0]["state"] = "done"              # 2546 done; 2555 was not closed with it
+        self.door.running.clear()
+        self.t[0] += lanes.GRACE_S + 60
+        self.tick(ln, recs)
+        self.assertEqual(self.door.given(), ["2546", "2555"])
+        self.assertIn("2 more open message(s)", self.door.sent[-1][1])
+
+    def test_a_request_with_no_item_is_its_own(self):
+        a, b = rec(1, "2026-11-01T10:00:00Z"), rec(2, "2026-11-02T10:00:00Z")
+        a["items"], b["items"] = [], []
+        got = lanes.candidates([a, b], set(), {}, T0, desk.OPEN, desk.parse_at)
+        self.assertEqual([r["message_id"] for r in got], [1, 2])
+        self.assertEqual(lanes.siblings(a, [a, b], desk.OPEN), [])
+
+    def test_an_item_a_request_only_touched_never_joins_it_to_that_items_lane(self):
+        """DGO-3363: DGO-3299 and DGO-3317, touched by four open requests (4661, 4665, 4673, 4716), held them behind one
+        lane, and a lane carrying one was told of the others as «the same item»."""
+        a, b = rec(4661, "2026-11-20T10:00:00Z"), rec(4673, "2026-11-20T11:00:00Z")
+        a["items"], a["holder"] = ["DGO-3317", "DGO-3299"], "DGO-3317"
+        b["items"], b["holder"] = ["DGO-3320", "DGO-3299"], "DGO-3320"
+        got = lanes.candidates([a, b], set(), {}, T0 + 86400, desk.OPEN, desk.parse_at)
+        self.assertEqual([r["message_id"] for r in got], [4661, 4673], "two holders, two lanes")
+        held = {"%s:4661" % GROUP}
+        got = lanes.candidates([a, b], held, {}, T0 + 86400, desk.OPEN, desk.parse_at)
+        self.assertEqual([r["message_id"] for r in got], [4673], "a lane on 4661 holds no item 4673 only touched")
+        self.assertEqual(lanes.siblings(a, [a, b], desk.OPEN), [])
+        text = lanes.brief("lane-1", "opus", a, "Bina Solutions Main", T0, desk.parse_at, "m")
+        self.assertIn("Items: DGO-3317 holds it; it touched DGO-3299 —", text)
+        one = dict(a, items=["DGO-3317, DGO-3299,"])  # an old entry of two, as one word: no phantom item (the reader)
+        self.assertIn("Items: DGO-3317 holds it; it touched DGO-3299 —", lanes.brief(
+            "lane-1", "opus", one, "Bina Solutions Main", T0, desk.parse_at, "m"))
+        del a["holder"], b["holder"]           # taken before the holder existed: every item joins, as before
+        got = lanes.candidates([a, b], set(), {}, T0 + 86400, desk.OPEN, desk.parse_at)
+        self.assertEqual([r["message_id"] for r in got], [4661])
+        self.assertIn("Items: DGO-3299, DGO-3317 —", lanes.brief("lane-1", "opus", a, "Bina Solutions Main", T0,
+                                                                 desk.parse_at, "m"))
+
+    def test_a_resting_request_rests_its_item(self):
+        """DGO-2718, 2026-12-02: its eight messages came to lane-2 as 2727, 2737 and 2753 within an hour, each turn on
+        the same blocker, because a rest held one message and the next lane took the item through the next one."""
+        recs, t = self.examplen(), T0 + 86400
+        rest = {"%s:2546" % GROUP: json.dumps({"until": t + 3600, "tries": 1, "last": t - 600})}
+        got = lanes.candidates(recs, set(), rest, t, desk.OPEN, desk.parse_at)
+        self.assertEqual([r["message_id"] for r in got], [2600], "2555, 2559 and 2564 rest with 2546's item")
+
+    def test_a_message_of_a_resting_item_that_moved_since_is_taken(self):
+        recs, t = self.examplen(), T0 + 86400
+        rest = {"%s:2546" % GROUP: json.dumps({"until": t + 3600, "tries": 1, "last": t - 3600})}
+        recs[2]["updated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t - 2400))   # his correction, after the rest
+        got = lanes.candidates(recs, set(), rest, t, desk.OPEN, desk.parse_at)
+        self.assertEqual([r["message_id"] for r in got], [2559, 2600])
+
+    def test_a_routed_request_is_held_out_of_the_lanes_until_released(self):
+        """route.hold (DGO-2753): a request routed to the model he chose is that session's — no lane takes it until
+        the route ends, release gives it back at once, and no try is counted for it."""
+        r, t = FakeRedis(), T0 + 86400
+        recs, key = [rec(2562, "2026-11-27T08:00:00Z")], "%s:2562" % GROUP
+        lanes.hold(r, key, t + 7200, clock=lambda: t)
+        until, tries, _ = lanes.rest_of(r.h[lanes.REST][key])
+        self.assertEqual((until, tries), (t + 7200, 0))
+        self.assertEqual(lanes.candidates(recs, set(), r.h[lanes.REST], t + 60, desk.OPEN, desk.parse_at), [])
+        lanes.hold(r, key, t + 120, clock=lambda: t + 120)                    # route.release: until = now
+        got = lanes.candidates(recs, set(), r.h[lanes.REST], t + 121, desk.OPEN, desk.parse_at)
+        self.assertEqual([x["message_id"] for x in got], [2562])
+
+    def test_a_hold_outlives_the_holding_sessions_own_desk_take(self):
+        """The second reader, 2026-12-03: the route's session runs `desk take N DGO-…` (its brief's rule 3), which moves
+        the record — a hold that a move voided gave the request to a lane 32 minutes later, beside the session."""
+        r, t = FakeRedis(), T0 + 86400
+        recs, key = [rec(2562, "2026-11-27T08:00:00Z")], "%s:2562" % GROUP
+        lanes.hold(r, key, t + 3 * 3600, clock=lambda: t)
+        recs[0]["updated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t + 60))   # the session's desk take
+        for later in (20 * 60, 32 * 60, 2 * 3600):
+            got = lanes.candidates(recs, set(), r.h[lanes.REST], t + later, desk.OPEN, desk.parse_at)
+            self.assertEqual(got, [], "held at +%d min" % (later // 60))
+        self.assertFalse(lanes.held_by_route(json.dumps({"until": t, "tries": 1, "last": t})), "a worker's rest")
+
+
+class ARequestCostIsTheDeltaOfItsLaneSession(unittest.TestCase):
+    """DGO-3507, msg 5002: cost per request. A lane keeps one session; the request's cost is the session's costMeter
+    delta between taking it and leaving it (costs.py)."""
+
+    def test_the_base_is_noted_when_a_lane_takes_the_request_and_closed_when_it_leaves(self):
+        import costs
+        t = [T0]
+        door, r = Door(), FakeRedis()
+        spent = {"local_0001": 1.0}
+        ln = lanes.Lanes("1", start=door.start, send=door.send, busy=door.busy, adopt=lambda s: "",
+                         catalog=lambda: CATALOG, mem=lambda: 4000, mode="bypassPermissions", clock=lambda: t[0],
+                         log=lambda m: None, waiting=door.waiting, cancel=door.cancel, cost=lambda s: spent.get(s))
+        recs = [rec(1, "2026-11-01T10:00:00Z"), rec(2, "2026-11-02T10:00:00Z"), rec(3, "2026-11-03T10:00:00Z")]
+        ln.tick(r, recs, "Bina Surface", desk.OPEN, desk.parse_at)
+        key1 = "%s:1" % GROUP
+        self.assertEqual(costs.entries(r, key1)[0]["base"], 1.0)
+        spent["local_0001"] = 1.6                 # it worked: the session spent 0.6 on msg 1
+        recs[0]["state"] = "done"
+        door.running.clear()
+        t[0] += 600
+        ln.tick(r, recs, "Bina Surface", desk.OPEN, desk.parse_at)     # takes msg 2 on the same session
+        self.assertEqual(costs.total(r, key1, lambda s: 9.0), 0.6)     # frozen: later spend is not msg 1's
+        key2 = "%s:2" % GROUP
+        row = costs.entries(r, key2)[0]
+        self.assertEqual(row["base"], 1.6)
+        self.assertNotIn("until", row)
+        self.assertAlmostEqual(costs.total(r, key2, lambda s: 2.1), 0.5)
 
 
 import unittest.mock  # noqa: E402

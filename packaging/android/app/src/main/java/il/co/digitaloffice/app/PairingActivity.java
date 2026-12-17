@@ -48,7 +48,7 @@ public class PairingActivity extends Activity {
         root.addView(title);
         TextView why = text(14, false);
         why.setText("הטלפון יכול להריץ את המכונה של הלשכה בווירטואליזציה של החומרה (AVF) — מהר פי כמה מההדמיה. "
-                + "Android נותן את זה לאפליקציה רק עם שתי הרשאות, שהיא נותנת לעצמה דרך «ניפוי באגים אלחוטי» של הטלפון — בלי מחשב. "
+                + "Android נותן את זה ליישום רק עם שתי הרשאות, שהוא נותן לעצמו דרך «ניפוי באגים אלחוטי» של הטלפון — בלי מחשב. "
                 + "הטלפון שומר אותן: זה נעשה פעם אחת.");
         root.addView(why);
         steps = text(15, false);
@@ -124,7 +124,7 @@ public class PairingActivity extends Activity {
                     + (wifi ? "✓" : "✗") + " הטלפון מחובר ל-Wi-Fi" + (wifi ? "" : " — ניפוי באגים אלחוטי עובד רק ב-Wi-Fi") + "\n"
                     + (!Pairing.pairAt.isEmpty() ? "✓ חלון «התאמה עם קוד» פתוח (" + Pairing.pairAt + ")" : "… מחכה לחלון «התאמה עם קוד»") + "\n"
                     + (!Pairing.connectAt.isEmpty() ? "✓ ניפוי באגים אלחוטי פעיל (" + Pairing.connectAt + ")" : "… מחכה ש«ניפוי באגים אלחוטי» יופעל") + "\n"
-                    + (granted ? "✓ לאפליקציה יש את שתי הרשאות המכונה" : "✗ ההרשאות עוד לא ניתנו");
+                    + (granted ? "✓ ליישום יש את שתי הרשאות המכונה" : "✗ ההרשאות עוד לא ניתנו");
             steps.setText(s);
             String st = Pairing.state;
             result.setText(!st.isEmpty() ? st : Pairing.said);

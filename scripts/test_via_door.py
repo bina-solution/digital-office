@@ -121,8 +121,8 @@ check("a verb off the door's own list never costs a call to the door: straight t
       d.calls == [] and s.asked == 1 and rc == 0, (d.calls, s.asked))
 
 d, s = Door(), Shell()
-rc, out, err = run(["vps1", "status"], d, s, env={"BBOX_VIA_DOOR": "off"})
-check("BBOX_VIA_DOOR=off: the door is not asked", d.calls == [] and s.asked == 1, d.calls)
+rc, out, err = run(["vps1", "status"], d, s, env={"DGO_VIA_DOOR": "off"})
+check("DGO_VIA_DOOR=off: the door is not asked", d.calls == [] and s.asked == 1, d.calls)
 tmp = Path(os.environ.get("TMPDIR", "/tmp")) / "via-door-put.txt"
 tmp.write_text("x")
 d, s = Door(), Shell()

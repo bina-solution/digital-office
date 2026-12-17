@@ -188,6 +188,10 @@ class Target:
             self.alias[key] = key
             for a in (o or {}).get("aliases") or []:
                 self.alias[a] = key
+        # a place named by an office's alias is that office: the HP became `white-laptop` with `hp-laptop` among its
+        # aliases (msg 3674), and every app still placed on `hp-laptop` was told to MOVE off the HP it runs on
+        self.apps = {app: self.alias.get(want, want) for app, want in self.apps.items()}
+        self.per_office = {app: {self.alias.get(o, o) for o in on} for app, on in self.per_office.items()}
         # a client's office is a herd of its own (herd.yaml `clients`, DGO-1840): what it runs is the client's, never a
         # place of ours — it was read as one, and the page told us to move Exampleu's apps, its drive and n8n among them,
         # onto our HP, and counted them as runs-twice and missing on vps1 (msg 947). Matched whatever the case, as
@@ -346,16 +350,31 @@ def follow_of(o: dict, now: float, declared: str = "") -> dict:
     return {"ok": True, "line": f"follow           {last}"}
 
 
+def group_of(o: dict) -> dict | None:
+    """{ok, line} for the office's group (azaria-group's own grade, DGO-2514), or None when the office has none."""
+    g = o.get("azaria_group")
+    if not isinstance(g, dict):
+        return None
+    if g.get("error"):
+        return {"ok": False, "line": f"GROUP UNREAD     {g['error']}"}
+    grade, title = g.get("grade") or "?", g.get("title") or "?"
+    problems = "; ".join(str(p.get("text") if isinstance(p, dict) else p) for p in (g.get("problems") or []))
+    if grade == "ok":
+        return {"ok": True, "line": f"group            ok — {title}"}
+    return {"ok": False, "line": f"GROUP {grade.upper():<10} {title}" + (f" — {problems}" if problems else "")}
+
+
 def compare(bundle: dict, target: Target, namer: Namer) -> dict:
     offices = {}
     now = _epoch(bundle.get("read_at")) or time.time()
     for oid, o in (bundle.get("offices") or {}).items():
         key = target.office(oid)
         if o.get("error"):
-            offices[key] = {"office": oid, "error": o["error"]}
+            offices[key] = {"office": oid, "error": o["error"], "group": group_of(o)}
             continue
         offices[key] = read_office(oid, o, namer)
         offices[key]["follow"] = follow_of(o, now, str((target.offices.get(key) or {}).get("follow") or ""))
+        offices[key]["group"] = group_of(o)
         if key.casefold() in target.clients and key not in target.offices:
             offices[key]["client"] = str(target.clients[key.casefold()].get("herd") or key)
     runs_on: dict = defaultdict(list)                  # app → offices where it runs
@@ -416,7 +435,10 @@ def render(res: dict, target: Target, bundle: dict) -> str:
     for key in order:
         r = res["offices"].get(key)
         o = target.offices.get(key) or {}
-        title = f"{o.get('label') or key} ({r['office'] if r else key})"
+        lab = o.get("label")
+        if isinstance(lab, dict):           # {he, en} (the owner's Hebrew names, msg 2808): this page is in English
+            lab = lab.get("en") or lab.get("he")
+        title = f"{lab or key} ({r['office'] if r else key})"
         role = ((o.get("role") or {}).get("en")) or "not in the target"
         lines.append("")
         lines.append(f"== {title} — {role}")
@@ -425,6 +447,8 @@ def render(res: dict, target: Target, bundle: dict) -> str:
             continue
         if r.get("error"):
             lines.append(f"   not read: {r['error']}")
+            if r.get("group"):
+                lines.append("   " + r["group"]["line"])
             continue
         rep = r["report"]
         if r.get("client"):
@@ -432,6 +456,8 @@ def render(res: dict, target: Target, bundle: dict) -> str:
         lines.append(f"   {r['running']} running / {r['containers']} containers · {r['volumes']} volumes {gb(r['data'])}"
                      + (f" · the office is compose project '{r['own']}'" if r["own"] else ""))
         lines.append("   " + r["follow"]["line"])
+        if r.get("group"):
+            lines.append("   " + r["group"]["line"])
         if r.get("client"):
             runs = sorted(app for app, a in (r.get("apps") or {}).items() if a["running"])
             lines.append("   runs           " + (", ".join(runs) or "nothing"))

@@ -5,7 +5,7 @@ package main
 // WHY: the owner, 2026-11-26 (group msg 1980): «כמו הסטאנדארט בעולם … התחברות עם קוד במייל או בטלגרם». A person
 // whose account holds an address signs in without a password: the address the office already knows receives six
 // digits, and the browser that types them is signed in. Nobody's password is typed by anyone for it (the accounts of
-// msg 1980 — his, Ron's, Noa's — sign in this way or choose their own).
+// msg 1980 — his, Adel's, Examplen's — sign in this way or choose their own).
 //
 // THE SHAPE (the door code's, device.go, with a mailbox in the middle):
 //
@@ -27,7 +27,11 @@ package main
 // FORWARD_AUTH_CODE_SMTP + FORWARD_AUTH_CODE_FROM) — the office's own mail server, which relays for the containers of
 // its network (PERMIT_DOCKER). A base service names no app (G9): without the mail app the two values are empty, and
 // a sender the world cannot answer (no-reply@localhost, a laptop's office) keeps it off too. Off means no link on the
-// sign-in card and /code answers 404. Telegram is the next road (the owner's «או בטלגרם»), through the office's bot.
+// sign-in card and /code answers 404.
+//
+// THE TELEGRAM ROAD (the owner's «או בטלגרם»; code_telegram.go): the same codes, the same store and limits, another
+// way to the person — the account's own Telegram chat, held in this service's own store beside the codes, and the
+// office's bot writes it. Either road on = the card's link and /code; the password form never changes.
 
 import (
 	"crypto/hmac"
@@ -88,15 +92,32 @@ type mailCodes struct {
 	// asks counts the requests for a code per address — every one is counted, as the password form counts a
 	// failure: five, then a minute, growing to an hour. Its own limiter: asking never touches the password's.
 	asks *limiter
+	// THE TELEGRAM ROAD (code_telegram.go). tg is the telegram app's sender, kept only when the office switched the
+	// road on (withTelegram); empty = no Telegram. links is each account's chat, beside this file. tgSend hands the
+	// app a code (tgSendHTTP); tgAsk asks it the bot's @name for the card (tgBotHTTP), off the request (botName).
+	tg      string
+	links   *tgLinks
+	tgSend  func(url string, chat int64, code string) error
+	tgAsk   func(url string) string
+	botMu   sync.Mutex
+	bot     string
+	botAt   time.Time
+	botBusy bool
 }
 
 func newMailCodes(path, relay, from string) *mailCodes {
 	return &mailCodes{path: path, relay: strings.TrimSpace(relay), from: strings.TrimSpace(from), send: smtpSend,
-		asks: newLimiter()}
+		asks: newLimiter(), links: &tgLinks{path: linksPath(path)}, tgSend: tgSendHTTP, tgAsk: tgBotHTTP}
 }
 
-// on: a relay, and a sender address a mailbox out there can be sent from.
-func (m *mailCodes) on() bool { return m != nil && m.relay != "" && mailable(m.from) }
+// mailOn: a relay, and a sender address a mailbox out there can be sent from.
+func (m *mailCodes) mailOn() bool { return m != nil && m.relay != "" && mailable(m.from) }
+
+// tgOn: the telegram app's sender, and the office's yes for it.
+func (m *mailCodes) tgOn() bool { return m != nil && m.tg != "" }
+
+// on: either road — the card's link and /code.
+func (m *mailCodes) on() bool { return m.mailOn() || m.tgOn() }
 
 // mailable is an address mail can reach: a domain with a dot that is not one of the names kept for no one
 // (localhost, .local, .invalid, .test, .example, example.com/net/org) — the placeholders accounts carry
@@ -294,7 +315,7 @@ func smtpSend(relay, from, to, subject, body string) error {
 	_, _ = rand.Read(id)
 	enc := base64.StdEncoding.EncodeToString([]byte(body))
 	var b strings.Builder
-	b.WriteString("From: " + mime.BEncoding.Encode("utf-8", "הלשכה הדיגיטלית") + " <" + from + ">\r\n")
+	b.WriteString("From: " + mime.BEncoding.Encode("utf-8", say("הלשכה הדיגיטלית")) + " <" + from + ">\r\n")
 	b.WriteString("To: <" + to + ">\r\n")
 	b.WriteString("Subject: " + mime.BEncoding.Encode("utf-8", subject) + "\r\n")
 	b.WriteString("Date: " + time.Now().UTC().Format(time.RFC1123Z) + "\r\n")
@@ -316,8 +337,10 @@ func smtpSend(relay, from, to, subject, body string) error {
 }
 
 // account is the user a typed name or address stands for: the name as it is, the name in any case, or the ONE
-// account whose email it is — and only an account with an address mail can reach. nil otherwise.
-func (s *server) codeAccount(typed string) *user {
+// account whose email it is — and, for the mail road, only an account with an address mail can reach (the Telegram
+// road asks the account's link after the answer; spending asks no road: only an account sent a code holds one). nil
+// otherwise.
+func (s *server) codeAccount(typed, via string) *user {
 	typed = strings.TrimSpace(typed)
 	if typed == "" || len(typed) > 254 {
 		return nil
@@ -338,7 +361,7 @@ func (s *server) codeAccount(typed string) *user {
 	}
 	// an account with no usable password (users.go `unusable`: a migrated service account) is refused here as the
 	// password form refuses it — a code is another way into an account that signs in, never a way into one that does not
-	if u == nil || u.unusable || !mailable(u.Email) {
+	if u == nil || u.unusable || via == "mail" && !mailable(u.Email) {
 		return nil
 	}
 	return u
@@ -350,6 +373,27 @@ type codeForm struct {
 	User     string // what the person typed — carried to the second step as typed, never the account it found
 	Sent     bool
 	Error    string
+	Via      string // "mail" or "telegram": the road the person chose (the card's button), carried to «שליחה שוב»
+	MailOn   bool
+	TgOn     bool
+	Bot      string // the bot's @name, for «פתחו את הבוט ולחצו Start»
+}
+
+// card fills what the card shows from the roads that are on — never from whether an account matched.
+func (s *server) card(f codeForm) codeForm {
+	f.MailOn, f.TgOn = s.codes.mailOn(), s.codes.tgOn()
+	if f.TgOn {
+		f.Bot = s.codes.botName()
+	}
+	return f
+}
+
+// road is the road a code goes by: the one asked for when it is on, else the one that is.
+func (s *server) road(asked string) string {
+	if asked == "telegram" && s.codes.tgOn() || !s.codes.mailOn() {
+		return "telegram"
+	}
+	return "mail"
 }
 
 func (s *server) codeHandler(w http.ResponseWriter, r *http.Request) {
@@ -370,7 +414,7 @@ func (s *server) codeHandler(w http.ResponseWriter, r *http.Request) {
 		if !okState(st) {
 			st = ""
 		}
-		renderPage(w, http.StatusOK, "code", codeForm{ReturnTo: rd, State: st})
+		renderPage(w, http.StatusOK, "code", s.card(codeForm{ReturnTo: rd, State: st}))
 	case http.MethodPost:
 		s.doCode(w, r)
 	default:
@@ -381,11 +425,12 @@ func (s *server) codeHandler(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) doCode(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		renderPage(w, http.StatusBadRequest, "code", codeForm{Error: "הבקשה לא נקראה."})
+		renderPage(w, http.StatusBadRequest, "code", s.card(codeForm{Error: "הבקשה לא נקראה."}))
 		return
 	}
 	f := codeForm{ReturnTo: r.PostFormValue("rd"), State: r.PostFormValue(stateParam),
-		User: strings.TrimSpace(r.PostFormValue("user"))}
+		User: strings.TrimSpace(r.PostFormValue("user")), Via: s.road(r.PostFormValue("via"))}
+	f = s.card(f)
 	if !s.okReturnTo(f.ReturnTo) {
 		f.ReturnTo = ""
 	}
@@ -409,10 +454,9 @@ func (s *server) doCode(w http.ResponseWriter, r *http.Request) {
 			s.limit.release(keys...)
 		}
 	}()
-	u := s.codeAccount(f.User)
-
-	// the first step: a code to the account's own address, and the same card whatever was found
+	// the first step: a code to the account's own address or Telegram, and the same card whatever was found
 	if r.PostFormValue("code") == "" {
+		u := s.codeAccount(f.User, f.Via)
 		judged = false // asking for a code is not a sign-in either way (limit.go release); the minute is mint's
 		// …but every ask is counted per address on its own limiter: one address cannot mail every account
 		ask := "ask:" + clientKey(clientIP(r))
@@ -428,10 +472,19 @@ func (s *server) doCode(w http.ResponseWriter, r *http.Request) {
 		if u != nil {
 			// minted AND mailed after the answer: before it, a matched account and a stranger do the same work
 			// (none), so neither the page nor its time says whether an account matched
-			to, name, ip := u.Email, u.Name, clientIP(r)
+			to, name, uid, ip, via := u.Email, u.Name, u.UID, clientIP(r), f.Via
 			s.codes.wg.Add(1)
 			go func() {
 				defer s.codes.wg.Done()
+				var chat int64
+				if via == "telegram" {
+					// the account's own chat, from this service's own store (code_telegram.go) — never from what was
+					// typed, never from another app's records; none linked, nothing is minted
+					if chat = s.codes.links.chat(name, uid); chat == 0 {
+						log.Printf("forward-auth: sign-in code not sent, no Telegram is linked to the account: user=%q ip=%q", name, ip)
+						return
+					}
+				}
 				code, err := s.codes.mint(name, now)
 				switch {
 				case errors.Is(err, errCodeTooSoon):
@@ -444,9 +497,17 @@ func (s *server) doCode(w http.ResponseWriter, r *http.Request) {
 					log.Printf("forward-auth: sign-in code not kept: %v", err)
 					return
 				}
-				err = s.codes.send(s.codes.relay, s.codes.from, to, "קוד כניסה ללשכה: "+code,
-					"קוד הכניסה שלך ללשכה: "+code+"\n\nהוא תקף 10 דקות, לכניסה אחת.\n"+
-						"אם לא ביקשת קוד, אפשר להתעלם מההודעה — בלי הקוד אי אפשר להיכנס.\n")
+				if via == "telegram" {
+					if err := s.codes.tgSend(s.codes.tg, chat, code); err != nil {
+						log.Printf("forward-auth: sign-in code not sent by Telegram: user=%q: %v", name, err)
+						return
+					}
+					log.Printf("forward-auth: sign-in code sent by Telegram: user=%q ip=%q", name, ip)
+					return
+				}
+				err = s.codes.send(s.codes.relay, s.codes.from, to, say("קוד כניסה ללשכה: ")+code,
+					say("קוד הכניסה שלך ללשכה: ")+code+say("\n\nהוא תקף 10 דקות, לכניסה אחת.\n"+
+						"אם לא ביקשת קוד, אפשר להתעלם מההודעה — בלי הקוד אי אפשר להיכנס.\n"))
 				if err != nil {
 					log.Printf("forward-auth: sign-in code not mailed: user=%q: %v", name, err)
 					return
@@ -459,6 +520,7 @@ func (s *server) doCode(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// the second step: the code
+	u := s.codeAccount(f.User, "")
 	if u == nil || !s.codes.spend(u.Name, r.PostFormValue("code"), now) {
 		log.Printf("forward-auth: sign-in by code failed: user=%q ip=%q", s.logName(f.User), clientIP(r))
 		f.Sent, f.Error = true, "הקוד שגוי או שפג תוקפו."
@@ -466,6 +528,30 @@ func (s *server) doCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ok = true
+	if secondStep[strings.ToLower(u.Name)] {
+		// a code is the first step, as a password is: an account with a second step goes on to it (second.go) — and
+		// with no book to ask, nobody named there is signed in on a code alone
+		if s.secondBook == nil {
+			secondUnavailable(w, errors.New("an account with a second step, and no second-step file"))
+			return
+		}
+		// …and only to a step that is set up: a code and a first enrolment would be ONE factor — whoever holds the
+		// mailbox or the Telegram would enrol their own authenticator (the second reader's second round). The step is
+		// set up after the password, as it always was.
+		on, err := s.secondBook.enrolled(u.Name)
+		if err != nil {
+			secondUnavailable(w, err)
+			return
+		}
+		if !on {
+			log.Printf("forward-auth: code accepted, the second step is not set up — the password first: user=%q ip=%q", u.Name, clientIP(r))
+			f.Sent, f.Error = false, "לחשבון הזה יש שלב שני שעוד לא הוגדר. היכנסו פעם אחת עם הסיסמה כדי להגדיר אותו."
+			renderPage(w, http.StatusForbidden, "code", f)
+			return
+		}
+		s.stepAfter(w, r, s.secondBook, u, f.ReturnTo, f.State, now, "code accepted")
+		return
+	}
 	log.Printf("forward-auth: signed in by code: user=%q ip=%q", u.Name, clientIP(r))
 	s.sign.set(w, u.Name, s.secureCookie, s.cookieDomain)
 	s.setDevice(w, time.Now())

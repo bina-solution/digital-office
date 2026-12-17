@@ -44,6 +44,16 @@ notes:
     scope: office
     title: "מה זה 'בריא' — קו הבסיס של הלשכה"
 
+  - to: "Office/עזריה — המסמך האחד.md"
+    from: context/dgo/azaria.md
+    scope: office
+    title: "עזריה — המסמך האחד: הרתמה, הקבוצה, כל ספק והגרסה"
+
+  - to: "Office/מתאם יישומי הדסקטופ.md"
+    from: context/dgo/desktop-app-adapter.md
+    scope: office
+    title: "מתאם יישומי הדסקטופ — CLI ו-API ליישום שיש לו רק חלון"
+
   - to: "Office/השירותים, הדומיינים והפורטים.md"
     from: context/dgo/deployment-context.txt
     scope: office
@@ -57,27 +67,27 @@ notes:
   - to: "Architecture/דפוס המנוע והפרופילים.md"
     from: context/dgo/app-engine-pattern.md
     scope: office
-    title: "הדפוס שכל אפליקציה מממשת — מנוע, פרופיל, איגוד"
+    title: "הדפוס שכל יישום מממש — מנוע, פרופיל, איגוד"
 
   - to: "Architecture/אפליקציה ראשונה.md"
     from: context/dgo/build-your-first-app.md
     scope: office
-    title: "איך בונים אפליקציה של הלשכה"
+    title: "איך בונים יישום של הלשכה"
 
   - to: "Architecture/מופעים של אפליקציה.md"
     from: context/private/docs/app-instances.md
     scope: office
-    title: "מופעים — יותר מעותק אחד של אפליקציה בלשכה (כמה «קלוד דסקטופ», כל אחד בחשבון משלו)"
+    title: "מופעים — יותר מעותק אחד של יישום בלשכה (כמה «קלוד דסקטופ», כל אחד בחשבון משלו)"
 
   - to: "Architecture/המידע של כל אפליקציה בתיקייה data.md"
     from: context/private/docs/data-home.md
     scope: office
-    title: "המידע של כל אפליקציה ב-data/<app> של תיקיית הלשכה — התקן, המדידה של כל האפליקציות, וההעברה"
+    title: "המידע של כל יישום ב-data/<app> של תיקיית הלשכה — התקן, המדידה של כל היישומים, וההעברה"
 
   - to: "Architecture/חוזה השירות.md"
     from: context/dgo/platform-service-contract.md
     scope: office
-    title: "חוזה השירות — איך אפליקציות מדברות זו עם זו"
+    title: "חוזה השירות — איך יישומים מדברים זה עם זה"
 
   - to: "Architecture/הקונטקסט של הסוכן.md"
     from: context/dgo/azaria-context-architecture.md
@@ -113,7 +123,7 @@ notes:
   - to: "Office/קטלוג האפליקציות.md"
     from: context/private/docs/app-catalog.md
     scope: office
-    title: "קטלוג האפליקציות — איך אפליקציה עוברת בין לשכות"
+    title: "קטלוג היישומים — איך יישום עובר בין לשכות"
 
   - to: "Architecture/מפת הארכיטקטורה.md"
     from: context/private/docs/architecture-map.md
@@ -125,16 +135,44 @@ notes:
     scope: office
     title: "חוזה הסוכן — מה סוכן בלשכה עושה ומקבל"
 
+  # [2026-12-09] written on hp-dgo, met by this gate at the 0.4.0 fast lane (DGO-3095): the desk works against
+  # agent.v1 and never against a provider — the owner's msg 3429, and the first thing a provider swap must not move
+  - to: "Architecture/הדסק על agent.v1.md"
+    from: context/dgo/desk-on-the-agent-contract.md
+    scope: office
+    title: "הדסק עובד מול agent.v1 — ולא מול ספק"
+
   - to: "Architecture/ערכת העיצוב.md"
     from: context/dgo/bina-ui-recipe.md
     scope: office
     title: "ערכת העיצוב של הלשכה (Olive Grove)"
 
+  - to: "Office/פרוטוקול השבת של כל לשכה.md"
+    from: context/dgo/shabbat-protocol.md
+    scope: office
+    title: "פרוטוקול השבת — כל לשכה עובדת לבד יום בשבוע ומשאירה את עצמה טובה יותר"
+
+  - to: "Office/משרת קיים ללשכה.md"
+    from: context/dgo/vps-to-dgo.md
+    scope: office
+    title: "משרת קיים ללשכה — כל מה שרץ עליו מקבל יישום"
+
 # ── the business's own offices — never on a client's machine ──────────────────────────────────────
 herd_docs:
+  # the accounts contract names the business's clients and where each stands — the herd's, never a client's (DGO-3520)
+  - to: "Herd/חשבונות הלשכה בכל יישום.md"
+    from: context/dgo/office-accounts.md
+    title: "חשבונות הלשכה בכל יישום — חוזה אחד"
+  # both name the business's clients (Kol Barama and Examplen; the client offices) — the herd's, never a client's (DGO-3520)
+  - to: "Herd/שתי לשכות על שרת אחד.md"
+    from: context/dgo/offices-on-one-server.md
+    title: "שתי לשכות — או N — על שרת אחד"
+  - to: "Herd/הרעיון בעמוד אחד.md"
+    from: context/dgo/the-idea.md
+    title: "הרעיון — DGO, הלשכה הדיגיטלית, בעמוד אחד"
   - to: "Herd/העדר — מה רץ על כל מחשב.md"
     from: context/private/docs/dgo-herd.md
-    title: "העדר: אפליקציה אחת לכל מחשב"
+    title: "העדר: יישום אחד לכל מחשב"
   - to: "Herd/קדימה — הנוהל.md"
     from: context/private/docs/kadima.md
     title: "«קדימה»: שישה שלבים, לכל אחד בעלים ושעון"
@@ -148,6 +186,11 @@ herd_docs:
     from: context/private/docs/herd-from-anywhere.md
     title: "לעבוד על העדר מכל מקום"
 # ── the business as one thing: these describe the offices together ──
+  # [2026-12-09] the names of the herd's own offices, and the standard for them (msg 3674, DGO-3095)
+  - to: "Herd/שמות העדרים.md"
+    from: context/dgo/herd-naming.md
+    scope: herd
+    title: "שמות העדרים — מה נקרא איך, ואיפה"
   - to: "Herd/איך מובילים את הלשכה — העדר.md"
     from: context/private/docs/take-the-lead.md
     scope: herd
@@ -159,7 +202,7 @@ herd_docs:
   - to: "Herd/העברת לשכה בין מחשבים.md"
     from: context/dgo/moving-an-office.md
     scope: herd
-    title: "העברת אפליקציה ולשכה שלמה בין מחשבים"
+    title: "העברת יישום ולשכה שלמה בין מחשבים"
   # herd, not office: its examples are the business's own customers and machines (Example, Examplex, «on the HP»)
   - to: "Herd/זהות, ישויות ומסמכים.md"
     from: context/private/docs/business-domains.md
@@ -169,7 +212,7 @@ herd_docs:
   - to: "Herd/המשרד המרכזי של כל אפליקציה.md"
     from: context/private/docs/herd-data-central.md
     scope: herd
-    title: "לאן המידע של כל אפליקציה מגיע — המשרד המרכזי וסנכרון חד־כיווני"
+    title: "לאן המידע של כל יישום מגיע — המשרד המרכזי וסנכרון חד־כיווני"
   # herd: the week of every office of the business, and how the office releases its next version alone
   - to: "Herd/פרוטוקול שבת.md"
     from: context/private/docs/shabbat-protocol.md
@@ -188,6 +231,8 @@ generated: [index, inventory, apps, diagrams]
 # An exclusion with a `why` is a decision; a document nobody declared is a gate failure. That is the
 # whole point of the division.
 excluded:
+  - path: context/private/docs/README.md
+    why: "the folder's own index of its documents; the vault writes its own index (generated: index)"
   - path: context/dgo/research
     why: "research drafts; their conclusions live in the docs that cite them"
   - path: context/private/docs/research
@@ -198,6 +243,8 @@ excluded:
     why: "superseded docs, kept for the record"
   - path: context/dgo/diagrams
     why: "SVG topology pictures; the archify app renders the live ones"
+  - path: context/dgo/skills
+    why: "the agents' skills (DGO-3117): Claude Code and Azaria read them from the checkout; instructions, not notes"
   - path: context/private/docs/diagrams
     why: "SVG topology pictures; the archify app renders the live ones"
   - path: context/dgo/seo
@@ -404,7 +451,7 @@ excluded:
     why: "one component's design note"
   - path: context/dgo/automation-iac.md
     why: "one component's design note"
-  - path: context/private/docs/bbox-verification-loops.md
+  - path: context/private/docs/dgo-verification-loops.md
     why: "a verification cookbook for the repo's own work"
   - path: context/dgo/browser-session-connection.md
     why: "browser internals"
@@ -418,6 +465,9 @@ excluded:
     why: "an operational detail of driving a page"
   - path: context/private/docs/fleet-colours-and-animals.md
     why: "a naming convention"
+  # [2026-12-09] hp-dgo's fast lane (DGO-3095): scenarios for whoever VERIFIES the deployment, not the office's facts
+  - path: context/private/docs/bbox-verification-loops.md
+    why: "a verification catalog — the stateful scenarios dgo must survive, read in the repo by whoever tests it"
   - path: context/private/docs/sites-content-mapping.md
     why: "website content"
   - path: context/private/docs/symlinked-repo-root-empty-bind-mount.md

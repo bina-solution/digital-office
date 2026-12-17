@@ -226,7 +226,7 @@ gateway instead of a peer container. Native→container (rare) goes through trae
 ports.
 
 **What does not change at all:** `platform.state.yaml`, the app.json contract, the capability
-graph and strengths, blueprints/hooks, `bbox` verbs, the console, baseline. An app that stays on
+graph and strengths, blueprints/hooks, `dgo` verbs, the console, baseline. An app that stays on
 compose cannot tell anything happened.
 
 ---

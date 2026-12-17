@@ -89,7 +89,7 @@ case "${VERB}" in
     # a read that misses its time shows the last one kept with its age, and exits 3 — never silence, never an old
     # reading passed off as now. Nothing live and nothing kept: «לא נמדד», exit 1.
     SECONDS=0
-    cache="${TMPDIR:-/tmp}/bbox-link-status-$(id -u 2>/dev/null)-$(printf '%s' "${REPO_ROOT}" | cksum | cut -d' ' -f1)"
+    cache="${TMPDIR:-/tmp}/dgo-link-status-$(id -u 2>/dev/null)-$(printf '%s' "${REPO_ROOT}" | cksum | cut -d' ' -f1)"
     good() { python3 -c 'import json, sys
 d = json.loads(sys.stdin.read())
 sys.exit(0 if isinstance(d, dict) and "home" in d and isinstance(d.get("items"), list) else 1)' 2>/dev/null; }
@@ -274,6 +274,9 @@ for it in (d.get("items") or []):
                 c.get("via"), "dialed" if c.get("dialed") else "accepted", c.get("rtt_ms") or 0, c.get("heard_s"))
         else:
             path = "%s%s" % (c.get("state"), (" - " + c["error"]) if c.get("error") else "")
+            if c.get("park_s"):
+                # its peer measured absent, the pair waits at the hub longer at a time, and is met there the moment it comes
+                path += " (waits at the hub %dm at a time)" % round(c["park_s"] / 60)
         print("  %-10s carry: %s" % ("", path))
 '
     rc=$?

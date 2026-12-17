@@ -106,12 +106,45 @@ def load(raw: str):
 BOT_STALE_S = 180     # the bot's reader writes its state after every poll (≤ 35 s) and every slice of a wait (60 s)
 
 
+def bot_error_he(error) -> str:
+    """The bot reader's refusal (relay/botsource.py) in the owner's words, by what it is — each says what to do; one
+    this does not know is said as before."""
+    e = str(error or "")
+    if "holds no bot token" in e:
+        return "אין ללשכה טוקן של בוט — מדביקים אותו בכרטיס «להפעיל את עזריה בקבוצה» בראש המסך"
+    if "does not know this bot's token" in e:
+        return "טלגרם לא מכיר את הטוקן של הבוט — צריך את הטוקן הנוכחי שלו מ-@BotFather"
+    if "another reader holds" in e:
+        return "הבוט כבר נקרא במקום אחר (webhook או לשכה אחרת) — טלגרם מוסר הודעות של בוט לקורא אחד בלבד"
+    if "did not answer" in e:
+        return "טלגרם לא ענה לבוט — מנסים שוב"
+    return "הבוט לא נשמע: טלגרם לא מוסר לו הודעות"
+
+
+def stuck_lines(dk: dict) -> tuple:
+    """(English, Hebrew): the desk's requests «working» with nothing new for over a day (relay_group.stuck), by name —
+    «msg 3412 (3.2 d, DGO-3061)» — and how many more."""
+    named = [s for s in (dk.get("stuck_named") or []) if isinstance(s, dict)]
+    more = max(0, int(dk.get("stuck") or 0) - len(named))
+
+    def one(s):
+        items = ", ".join(str(i) for i in (s.get("items") or [])[:2])
+        return "msg %s (%s d%s)" % (s.get("msg"), s.get("days"), ", " + items if items else "")
+    en = "desk: %s «working» with nothing new for over a day: %s%s" % (
+        dk.get("stuck"), "; ".join(one(s) for s in named), " · and %d more" % more if more else "")
+    he = "דלפק: %s בקשות «בעבודה» בלי שום דבר חדש יותר מיום: %s%s" % (
+        dk.get("stuck"), "; ".join(one(s) for s in named), " · ועוד %d" % more if more else "")
+    return en, he
+
+
 def grade(relay, account, now: float, account_known: bool = True, bot=None, bot_matters: bool = False,
-          mode: str = "all"):
+          mode: str = "all", idle=None):
     """→ (code, title, lines, facts). code 0 / 1 / 2 as the module says; `facts` is the --json body. With
     `account_known` False the account is not graded (this office has no telegram app to ask). With `bot_matters` the
     group is heard through the office's own bot (relay/botsource.py, azg-201): its reader's state `bot` is graded
-    instead of the account — and «every message» (`mode` all) needs a bot that hears every message."""
+    instead of the account — and «every message» (`mode` all) needs a bot that hears every message. `idle` is the
+    relay's own word on why it does not run (relay/run.py tell_idle: {why, he}, fresher than its status): said as
+    that, never «not running here» (DGO-2790), and the bot is then only who it is — no group to sit in yet."""
     lines, worst = [], 0
     # `he`: the same lines in the screen's words, for the owner's screen (msg 2253) — the CLI keeps its own
     facts = {"relay": relay, "account": None, "bot": bot, "problems": [], "he": []}
@@ -126,8 +159,19 @@ def grade(relay, account, now: float, account_known: bool = True, bot=None, bot_
 
     if bot_matters:
         if not bot:
-            problem(2, "the office's bot is not read (its reader wrote no state — is azaria-group-relay running?)",
-                    "הבוט של הלשכה לא נקרא — הקורא שלו לא כתב מצב")
+            if not idle:                    # idle: the relay's own reason, below, is why the reader does not run
+                problem(2, "the office's bot is not read (its reader wrote no state — is azaria-group-relay running?)",
+                        "הבוט של הלשכה לא נקרא — הקורא שלו לא כתב מצב")
+        elif idle:
+            # the setup's look at the bot (botsource.peek): who it is, and a refusal — nothing of a group not chosen yet
+            if bot.get("error"):
+                problem(2, "the bot: %s" % str(bot.get("error"))[:200], bot_error_he(bot.get("error")))
+            elif bot.get("bot"):
+                n = len(bot.get("chats") or [])
+                lines.append("bot: @%s · in %d groups" % (bot["bot"], n))
+                # a count of one is said as one (G89's rule; the owner's screen read «בקבוצות: 1», msg 2959)
+                he.append("בוט: @%s · %s" % (bot["bot"], "עוד לא נוסף לקבוצה" if not n else "בקבוצה אחת" if n == 1
+                                              else "ב-%d קבוצות" % n))
         else:
             if now < parse(bot.get("conflict_until")):
                 # another reader holds the bot: said as that, whatever the age (the reader waits it out — the second
@@ -140,7 +184,7 @@ def grade(relay, account, now: float, account_known: bool = True, bot=None, bot_
                         "הקורא של הבוט כתב לאחרונה לפני %s (נעצר?)" % ago_he(now - parse(bot.get("at"))))
             elif bot.get("error"):
                 # no token, a token Telegram does not know, Telegram away: nothing reaches the relay
-                problem(2, "the bot is not heard: %s" % str(bot.get("error"))[:200], "הבוט לא נשמע: טלגרם לא מוסר לו הודעות")
+                problem(2, "the bot is not heard: %s" % str(bot.get("error"))[:200], bot_error_he(bot.get("error")))
             member = str(bot.get("member") or "")
             if member in ("left", "kicked"):
                 problem(2, "the bot is not in the group (%s) — add it again" % member,
@@ -154,6 +198,10 @@ def grade(relay, account, now: float, account_known: bool = True, bot=None, bot_
             lines.append("bot: @%s · %s · last poll %s"
                          % (bot.get("bot") or "?", bot.get("member") or "membership unknown",
                             ago(now - parse(bot.get("polled_at"))) + " ago" if bot.get("polled_at") else "—"))
+            # WHICH platform, and WHICH account (the owner, msg 2184: «שיהיה ברור באיזה פלטפורמה הוא משתמש ואיזה
+            # חשבון … כי כרגע זה לא כזה ברור מה הולך»). One line, said in both languages the screen keeps.
+            lines.append("platform: Telegram · speaks as @%s (the office's bot)" % (bot.get("bot") or "?"))
+            he.append("פלטפורמה: טלגרם · חשבון: @%s (הבוט של הלשכה)" % (bot.get("bot") or "?"))
             he.append("בוט: @%s · %s · בדק הודעות %s"
                       % (bot.get("bot") or "?", MEMBER_HE.get(str(bot.get("member") or ""), "מקומו בקבוצה לא ידוע"),
                          "לפני " + ago_he(now - parse(bot.get("polled_at"))) if bot.get("polled_at") else "—"))
@@ -161,7 +209,7 @@ def grade(relay, account, now: float, account_known: bool = True, bot=None, bot_
         lines.append("account: not graded here (no telegram app answered — the group is heard by its bot)")
         he.append("החשבון: לא נבדק כאן — הקבוצה נשמעת דרך הבוט")
     elif account is None:
-        problem(1, "the telegram app did not answer `status` (is it enabled and up?)", "אפליקציית הטלגרם לא ענתה")
+        problem(1, "the telegram app did not answer `status` (is it enabled and up?)", "יישום הטלגרם לא ענה")
     else:
         acc = account.get("data") if isinstance(account.get("data"), dict) else account
         connected = bool(acc.get("connected"))
@@ -179,10 +227,14 @@ def grade(relay, account, now: float, account_known: bool = True, bot=None, bot_
         flow = acc.get("flow") if isinstance(acc.get("flow"), dict) else {}
         if flow.get("error"):
             problem(1, "the app does not write the office's stream (%s) — the relay hears nothing"
-                    % str(flow.get("error"))[:160], "האפליקציה לא כותבת לזרם של הלשכה — המאזין לא שומע כלום")
+                    % str(flow.get("error"))[:160], "היישום לא כותב לזרם של הלשכה — המאזין לא שומע כלום")
 
     title = "?"
-    if relay is None:
+    if idle:
+        title = (relay or {}).get("chat") or (relay or {}).get("chat_id") or "?"
+        problem(2, "the relay does not run: %s" % str(idle.get("why") or "")[:200],
+                "המאזין עוד לא מקשיב: %s" % str(idle.get("he") or idle.get("why") or "")[:200])
+    elif relay is None:
         problem(2, "no relay status: the group's relay is not running here, or runs code older than DGO-2501",
                 "אין מצב מהמאזין — הוא לא רץ כאן")
     else:
@@ -236,6 +288,13 @@ def grade(relay, account, now: float, account_known: bool = True, bot=None, bot_
                     % (ref.get("msg"), ago(long_), ref.get("rounds"), (ref.get("why") or "")[:160]))
             text_he = ("השיחה שעונה לא לוקחת את הודעה %s כבר %s (%s ניסיונות): %s"
                        % (ref.get("msg"), ago_he(long_), ref.get("rounds"), why_he(ref.get("why"))))
+            try:
+                behind = int(ref.get("waiting") or 1) - 1    # the relay reads on: the rest wait WITH it (DGO-2805)
+            except (TypeError, ValueError):
+                behind = 0
+            if behind > 0:
+                text += " — %d more wait with it, and go together" % behind
+                text_he += " · עוד %d מחכות איתה, ויימסרו יחד" % behind
             if long_ >= REFUSING_S:
                 problem(1, text, text_he)
             else:
@@ -256,6 +315,12 @@ def grade(relay, account, now: float, account_known: bool = True, bot=None, bot_
                             dk.get("oldest_days"), dk.get("done_unconfirmed", "?")))
             he.append("דלפק: %s פתוחות · %s בלי מענה · %s הבטחות באיחור · %s לביצוע עכשיו · הוותיקה בת %s ימים"
                       % (dk.get("open"), dk.get("unanswered"), dk.get("overdue"), dk.get("due_now"), dk.get("oldest_days")))
+            if dk.get("stuck"):
+                # named, not graded (DGO-3094 fix 3): a request «working» with nothing new for a day is the owner's
+                # ask left standing — which one, how long, under which item, so whoever reads the status can take it
+                en_, he_ = stuck_lines(dk)
+                lines.append(en_)
+                he.append(he_)
         else:
             lines.append("desk: not counted yet (the relay counts it every sweep window, 10 min)")
             he.append("דלפק: עוד לא נספר (נספר כל 10 דקות)")

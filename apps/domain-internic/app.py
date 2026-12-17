@@ -17,7 +17,9 @@ The ops (domain-provider.v1) — every answer is {"ok":…, …}:
   GET  /api/domains            the account's domains, read off the panel
   GET  /api/zones/{domain}     one zone, read off the panel's own editor
   GET  /api/write-state        which writes the office may do here, before anything is clicked
-  POST /api/records            {action, domain, type, name, value, ttl, consented_by?} — one record
+  POST /api/records            {action, domain, type, name, value, ttl, consented_by?} — one record; a create
+                               the browser cannot do now is kept and finished when it answers («kept»)
+  GET  /api/kept               the creates kept until the browser answers (DGO-3209)
   POST /api/run                {operation, params} — a registrar operation of the portal script
   POST /api/selftest           the zone editor against the fixture panel, through the real browser
 
@@ -33,6 +35,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -237,6 +240,9 @@ def write_record(body: dict) -> dict:
            # update: which record of that name and type, by its value now, when the zone holds more than one
            "from": body.get("from")}
     res = portal.run_write(PORTAL, action, rec, None, bool(consented_by))
+    if action in KEPT_ACTIONS and browser_unavailable(res):
+        # a kept write tried again and the browser still away: no event, the list keeps it (retry_kept)
+        return res if body.get("_kept") else keep(body, res)
     # only a write that CHANGED the zone and whose guard RAN vouches for the writer: a record that was
     # already there proves nothing, and an "unavailable" guard showed nothing (DGO-1032's third reader)
     if res.get("ok") and not res.get("unchanged") and consented_by and res.get("guard") == "checked" \
@@ -251,6 +257,113 @@ def write_record(body: dict) -> dict:
         FLOW.publish(f"record.{action}_failed", f"{rec['type']} {rec['name']} ב-{domain}: {res.get('error') or res.get('state')}",
                      {"domain": domain, "state": res.get("state"), "saved": res.get("saved")}, LINK)
     return res
+
+
+# ── a create the browser cannot do now is this app's to keep (DGO-3209) ─────────────────────────────────────────
+# The office has one browser, and while its machine is loaded it does not answer: on 2026-12-10 six rounds found it
+# «not connected → starved → DevTools 502» at HP load 23–45, the caller heard «failed» and had to try again by hand,
+# and knesset.cloud stayed on InterNIC's parking page meanwhile (issues/a-dns-record-at-internic-waits-on-…). Now
+# such a create is KEPT here with its body and its consent, answered «kept», and finished by this app when the
+# browser answers — its record.* event in the flow as any write's. A retried create writes no second row: the
+# writer reads the zone first and answers «unchanged» for the same record, «conflict» for a clash. An UPDATE is
+# never kept: it needs a person's consent every time (portal.CONSENT_EVERY_TIME), and a change to what serves
+# traffic landing hours after that consent is not what was consented. One uvicorn process runs this app (Dockerfile:
+# no --workers), so one loop retries, and the browser's own lock (browser_session.driving) puts it in line with any
+# caller's write.
+KEPT_ACTIONS = {"create"}
+KEPT_FILE = Path(os.environ.get("DOMAINS_STATE_DIR", "/data")) / "kept-writes.json"
+KEPT_RETRY_S = int(os.environ.get("DOMAINS_KEPT_RETRY_S", "60"))
+KEPT_MAX_S = 24 * 3600
+_KEPT_LOCK = threading.Lock()
+
+
+def browser_unavailable(res: dict) -> bool:
+    """The browser was not there to do it — a SessionError of state unknown_error or timeout, as connect_check
+    reads it («browser_unavailable») — and nothing was saved: a write that may have happened is never kept."""
+    return not res.get("ok") and res.get("state") in ("unknown_error", "timeout") and not res.get("saved")
+
+
+def kept() -> list[dict]:
+    try:
+        rows = json.loads(KEPT_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return rows if isinstance(rows, list) else []
+
+
+def _save_kept(rows: list[dict]) -> None:
+    KEPT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = KEPT_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(KEPT_FILE)
+
+
+def keep(body: dict, res: dict) -> dict:
+    row = {"id": f"w{time.time_ns()}", "at": int(time.time()), "tries": 0,
+           "body": {k: v for k, v in body.items() if k != "_kept"}, "why": res.get("error") or res.get("state")}
+    with _KEPT_LOCK:
+        _save_kept(kept() + [row])
+    b = row["body"]
+    FLOW.publish(f"record.{b.get('action') or 'create'}_kept",
+                 f"{(b.get('type') or 'A').upper()} {b.get('name') or '@'} ב-{_norm(b.get('domain') or '')}: הדפדפן אינו "
+                 f"זמין — נשמרה, ותיכתב כשיענה", {"kept": row["id"], "why": row["why"]}, LINK)
+    return {**res, "ok": False, "state": "kept", "kept": row["id"], "was": res.get("error"),
+            "error": "הדפדפן של הלשכה אינו זמין עכשיו — הרשומה נשמרה כאן ותיכתב כשהוא יענה (record.created בזרימה)"}
+
+
+def retry_kept() -> dict:
+    """One round over the kept writes, oldest first. A browser still away ends the round, the write kept for the
+    next one; a write done or refused for any other reason leaves the list (write_record published its event);
+    one kept past KEPT_MAX_S leaves it as failed, said in the flow."""
+    done = []
+    with _KEPT_LOCK:
+        rows = kept()
+    for row in rows:
+        if time.time() - row.get("at", 0) > KEPT_MAX_S:
+            b = row.get("body") or {}
+            FLOW.publish(f"record.{b.get('action') or 'create'}_failed",
+                         f"{(b.get('type') or 'A').upper()} {b.get('name') or '@'} ב-{_norm(b.get('domain') or '')}: "
+                         f"הדפדפן לא ענה יממה — לא נכתבה", {"kept": row["id"], "state": "expired"}, LINK)
+            done.append(row["id"])
+            continue
+        res = _safe(write_record, {**(row.get("body") or {}), "_kept": row["id"]})
+        if browser_unavailable(res):
+            with _KEPT_LOCK:
+                now = kept()
+                for r in now:
+                    if r.get("id") == row["id"]:
+                        r["tries"] = int(r.get("tries") or 0) + 1
+                        r["last"] = int(time.time())
+                _save_kept(now)
+            break
+        done.append(row["id"])
+    if done:
+        with _KEPT_LOCK:
+            _save_kept([r for r in kept() if r.get("id") not in done])
+    return {"ok": True, "done": done, "kept": len(kept())}
+
+
+def _kept_loop() -> None:
+    while True:
+        time.sleep(KEPT_RETRY_S)
+        try:
+            if kept():
+                retry_kept()
+        except Exception:                               # the loop outlives any one round
+            log.exception("kept writes: a round failed")
+
+
+@app.on_event("startup")
+def _start_kept_loop() -> None:
+    threading.Thread(target=_kept_loop, name="kept-writes", daemon=True).start()
+
+
+@app.get("/api/kept")
+def api_kept():
+    """The creates kept until the browser answers (DGO-3209): when, how many tries, why."""
+    return {"ok": True, "kept": [{k: r.get(k) for k in ("id", "at", "tries", "last", "why")} |
+                                 {"record": {k: (r.get("body") or {}).get(k) for k in ("domain", "type", "name", "value")}}
+                                 for r in kept()]}
 
 
 LOOPBACK = {"127.0.0.1", "::1"}

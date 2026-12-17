@@ -102,12 +102,23 @@ RESTIC_IMAGE = os.environ.get("DATA_RESTIC_IMAGE") or (
 SELF = os.environ.get("DATA_REPO_SELF") or \
     f"data-management-{os.environ.get('DEPLOYMENT_NAME') or 'bina-deployment'}:8080"
 NETWORK = os.environ.get("DATA_RUN_NETWORK") or os.environ.get("BBOX_SHARED_NETWORK") or "traefik-network"  # DGO-2368
+# restic's own cache (index, snapshots, tree packs; never file data), kept across nights in this app's declared volume
+# `restic-cache` (docker-compose.yml, app.json data.volumes + data.cache): compose's `<project>_restic-cache`, so the
+# inventory reads it as this app's and the off-server copy leaves it out. restic keys it by repository id inside, so
+# targets never mix. Without it (`--no-cache`, 870f6882e) every night re-fetched each parent tree over HTTP: on the HP,
+# 2026-12-10, a backup ran 5 h 28 min and uploaded nothing in its last hour — 3,043 GETs of the same two tree packs, 0
+# data writes (DGO-3095 cell 9.1).
+def cache_volume() -> str:
+    import inventory as INV          # as live_databases' caller does: inventory is imported where it is used
+    return os.environ.get("DATA_RESTIC_CACHE") or f"{INV.project_name()}_restic-cache"
 # The name THIS office has on its links (`DGO_OFFICE_ID`), which the store's door writes as the asker
 # (x-dgo-office) and the proof must name. It is not DEPLOYMENT_NAME: the MacBook is `local` to compose
 # and `macbook` to every link. Without a declared id the run's own office name is used.
 LINK_OFFICE = os.environ.get("DGO_OFFICE_ID") or ""
 VAULT = (os.environ.get("CONNECTIONS_URL") or "http://connections:8990").rstrip("/")
 MIN_FREE = int(os.environ.get("DATA_RUN_MIN_FREE") or 2 * 1024 ** 3)
+#: the machine app reads the Windows drive under a WSL guest (its /api/storage `windows`, DGO-2922)
+MACHINE = (os.environ.get("DATA_MACHINE_URL") or "http://machine:8080").rstrip("/")
 MIN_INTERVAL = float(os.environ.get("DATA_RUN_MIN_INTERVAL") or 3600)
 # a first backup of a large office over a slow uplink takes long; past this a hung step is stopped
 RUN_TIMEOUT = float(os.environ.get("DATA_RUN_TIMEOUT") or 24 * 3600)
@@ -268,7 +279,9 @@ printf %s "$k" > /run/k/key
 k=
 export RESTIC_REPOSITORY RESTIC_PASSWORD_FILE=/run/k/key
 rc=0
-restic --no-cache cat config >/dev/null 2>/run/k/err || rc=$?
+# --no-lock: opening only reads the config, and a lock taken here is refused by the very stale exclusive lock the
+# `unlock` below exists to clear — one check cut off by a crash (12-07 12:04 UTC) failed every night after it
+restic --no-cache --no-lock cat config >/dev/null 2>/run/k/err || rc=$?
 if [ "$rc" -eq 10 ]; then
   restic --no-cache -q init >/dev/null
   echo '{"step":"init","ok":true}'
@@ -282,14 +295,17 @@ fi
 restic --no-cache -q unlock
 echo '{"step":"unlock","ok":true}'
 mkdir -p /backup/files
-restic --no-cache -q backup --limit-upload "$limit" --read-concurrency 1 /backup/office /backup/files --host "$1" --tag "office=$1" --tag "run=$2" --json $x
+# the backup and the forget walk the parent's trees: they use the cache (--cache-dir=/cache, cache_volume(); a flag, so
+# the helper's one environment variable stays GOMAXPROCS, and ONE word, so the subcommand stays the first word that is
+# not a flag); the check keeps --no-cache, as it makes a fresh one anyway
+restic -q --cache-dir=/cache backup --limit-upload "$limit" --read-concurrency 1 /backup/office /backup/files --host "$1" --tag "office=$1" --tag "run=$2" --json $x
 frc=0
 case "$4" in
   forget|prune)
     p=
     [ "$4" = prune ] && p=--prune
     # this office's snapshots only, grouped by host and path: never by tags, which carry each run's own id
-    restic --no-cache -q forget --host "$1" --group-by host,paths $5 $p >/run/k/err 2>&1 || frc=$?
+    restic -q --cache-dir=/cache forget --host "$1" --group-by host,paths $5 $p >/run/k/err 2>&1 || frc=$?
     if [ "$frc" -ne 0 ]; then head -c 400 /run/k/err >&2; fi
     echo "{\"step\":\"forget\",\"ok\":$([ "$frc" -eq 0 ] && echo true || echo false),\"prune\":$([ -n "$p" ] && echo true || echo false)}"
     ;;
@@ -359,6 +375,7 @@ def helper_argv(name: str, staging: pathlib.Path, office: str, run_id: str, subs
             "--cpus", f"{cpus:g}", "-e", f"GOMAXPROCS={gomaxprocs(cpus)}",
             "--memory", "1g", "--pids-limit", "256", "--log-driver", "none",
             "--tmpfs", "/run/k:size=1m,mode=0700",
+            "-v", f"{cache_volume()}:/cache",
             "-v", f"{staging}:/backup/office:ro", *mounts,
             "--entrypoint", "/bin/sh", RESTIC_IMAGE, "-c", HELPER, "restic-run", office, run_id, subset,
             keep, keep_flags(), str(limit_kib)]
@@ -690,6 +707,21 @@ def archiver_export(repo: pathlib.Path):
     return export
 
 
+def host_drive_free(fetch=None) -> int | None:
+    """Free bytes on the Windows drive that holds this WSL guest's disk, as the machine app measures it; None off WSL,
+    or when the machine app does not answer — then the archive root's own check is all there is, as before."""
+    try:
+        if fetch is None:
+            with urllib.request.urlopen(MACHINE + "/api/storage", timeout=15) as r:
+                doc = json.loads(r.read().decode("utf-8"))
+        else:
+            doc = fetch()
+        win = (doc or {}).get("windows") if isinstance(doc, dict) else None
+        return int(win["free"]) if isinstance(win, dict) and win.get("free") is not None else None
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        return None
+
+
 def estimate(log) -> int | None:
     """What a first export will stage, in bytes, asked before anything is made. It stages the hooks' dumps (and the
     secrets and declarations, a few KB): FILES IN PLACE leaves every volume and folder where it lies for restic, and
@@ -851,6 +883,20 @@ def run(target: str, office: str, archive_root: pathlib.Path, state_dir: pathlib
                    "no estimate of this first export")
             raise Refused(f"{free / 1e9:.1f} GB free on the archive root, {need / 1e9:.1f} GB needed "
                           f"({why}, and {MIN_FREE / 1e9:.1f} GB to spare)")
+        # …and the drive UNDER it: on WSL the guest's disk is a file on Windows' C:, and the guest's own free space
+        # (865 GB on the HP) says nothing of it. 2026-12-11: the night's run added 14.1 GB to a repository on this
+        # machine and C: went from 11 GB free to 0 — the next run would have written into a full drive (DGO-2922).
+        host_free = host_drive_free()
+        # what the repository grows by lands here only when the repository is HERE (a folder, or the drive-local
+        # files app); a herd store or Google Drive takes it elsewhere, and only the staging is this disk's (the reader)
+        local_repo = "remote" not in spec and (bool(spec.get("path"))
+                                               or str(spec.get("connection_id") or "").startswith("drive_local"))
+        host_need = need + (int(prev.get("added") or 0) if local_repo else 0)
+        if host_free is not None and host_free < host_need:
+            raise Refused(f"{host_free / 1e9:.1f} GB free on the Windows drive under this machine's disk, "
+                          f"{host_need / 1e9:.1f} GB needed (the export"
+                          f"{', what the last run added to its repository here' if local_repo else ''}, and "
+                          f"{MIN_FREE / 1e9:.1f} GB to spare) — free the drive first")
         remote = Remote(spec, LINK_OFFICE or office) if "remote" in spec else None
         if remote:
             # asked over the link before anything is made: whether it admits this office, and whether

@@ -15,10 +15,25 @@ fetch, nothing that search engines cannot read):
 
     <span data-da-attr-data-to-value="content.website.units" data-to-value="…">   ANY other attribute
 
+    <script type="application/ld+json"
+            data-da-json="WebSite.name=identity.product.name; Organization.sameAs=identity.product.profiles">
+      {…}</script>                                               FIELDS of the structured data
+
 The last four are texts a visitor reads (or hears) as much as a heading: a contact form's «שם» and
 «אימייל», a menu button's «תפריט», the number a counter widget counts up to (it lives in
 `data-to-value`; the element's own text is only where the animation starts). A text that lives only
 in an attribute was otherwise the one text on a page that could not come from digital assets.
+
+`data-da-json` is what Google reads for the site's name, logo, founder and profiles (DGO-3314): each
+`<Type>.<field>[.<field>…]=<slot>` sets that field of every node whose `@type` is Type (the top object,
+a top-level list, or `@graph`); the page's own JSON stays the value until the slot has one. A list
+slot fills a list field one line per item (`sameAs`, `alternateName`) and a text field with its first
+line; a file slot gives its URL.
+
+A page says its language (`<html lang>`), and a text goes only where it can be read: a slot whose
+`lang` is set reaches pages of that language, and a text in Hebrew letters never reaches a page in
+another language. Measured before this rule (2026-12-13): the English pages of digital-office.co.il
+carry the Hebrew pages' attributes, and the active bundle would have written Hebrew into 45 of them.
 
 `scan(html)` lists what a page already maps (key, attribute, current value) and — just as useful —
 what it does NOT map yet: every heading, paragraph, button, image and meta description, so the owner
@@ -46,7 +61,8 @@ ATTRS = {"data-da": "text", "data-da-src": "src", "data-da-href": "href",
          "data-da-content": "content", "data-da-alt": "alt", "data-da-placeholder": "placeholder",
          "data-da-title": "title", "data-da-aria-label": "aria-label"}
 ATTR_PREFIX = "data-da-attr-"
-VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param",
+JSON_ATTR = "data-da-json"
+VOID ={"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param",
         "source", "track", "wbr"}
 CANDIDATES = {"h1", "h2", "h3", "p", "button", "title", "img", "a", "li", "figcaption", "blockquote"}
 
@@ -114,6 +130,99 @@ def _mapping(attrs: dict) -> list[tuple[str, str]]:
     return out
 
 
+def _json_pairs(spec: str) -> list[tuple[str, str]]:
+    """`WebSite.name=identity.product.name; Organization.logo=…` → [(path, key), …]."""
+    out = []
+    for part in (spec or "").split(";"):
+        path, eq, key = part.partition("=")
+        if eq and "." in path.strip() and key.strip():         # `Type.field`: a type alone names no field
+            out.append((path.strip(), key.strip()))
+    return out
+
+
+def _json_nodes(doc, typ: str) -> list[dict]:
+    """The nodes of a JSON-LD document whose `@type` is `typ` (a string or one of a list)."""
+    if isinstance(doc, list):
+        pool = doc
+    elif isinstance(doc, dict):
+        pool = [doc] + list(doc.get("@graph") or [])
+    else:                                                         # a bare value ("x", 42) has no nodes
+        return []
+    out = []
+    for n in pool:
+        t = n.get("@type") if isinstance(n, dict) else None
+        if t == typ or (isinstance(t, list) and typ in t):
+            out.append(n)
+    return out
+
+
+def _json_get(doc, path: str):
+    typ, _, rest = path.partition(".")
+    for node in _json_nodes(doc, typ):
+        cur = node
+        for f in rest.split("."):
+            cur = cur.get(f) if isinstance(cur, dict) else None
+        if cur is not None:
+            return cur
+    return None
+
+
+LIST_FIELDS = {"sameAs", "alternateName"}           # a field the page lacks yet that schema.org lists by nature
+
+
+def _json_value(entry: dict, path: str, current, file_url):
+    """What a slot puts into a JSON field: a file's URL, a list slot's lines as a list (or its first
+    line where the field holds one value), a text as it is."""
+    if entry.get("url"):
+        return file_url(entry) if file_url else entry["url"]
+    t = entry.get("text")
+    if t is None:
+        return None
+    lines = [ln.strip() for ln in t.split("\n") if ln.strip()]
+    if isinstance(current, list) or (current is None and path.rsplit(".", 1)[-1] in LIST_FIELDS):
+        return lines
+    if entry.get("kind") == "list":
+        return lines[0] if lines else ""
+    return t
+
+
+def _json_set(doc, path: str, value) -> bool:
+    """Set `path` on every node of its type; True when anything changed."""
+    typ, _, rest = path.partition(".")
+    fields = rest.split(".")
+    changed = False
+    for node in _json_nodes(doc, typ):
+        cur = node
+        for f in fields[:-1]:
+            if not isinstance(cur.get(f), dict):
+                cur[f] = {}
+            cur = cur[f]
+        if cur.get(fields[-1]) != value:
+            cur[fields[-1]] = value
+            changed = True
+    return changed
+
+
+HEBREW = re.compile(r"[֐-׿יִ-ﭏ]")        # the letters and their presentation forms
+
+
+def page_lang(text: str) -> str:
+    """The page's language, from `<html lang>` (its primary subtag), or "" when it says none. The attribute by its
+    whole name: `data-lang=` or `xml:lang=` before it is not the page's language."""
+    m = re.search(r"<html\b[^>]*?(?<![\w:-])lang\s*=\s*[\"']?([A-Za-z]{2,3})", text[:4096], re.I)
+    return m.group(1).lower() if m else ""
+
+
+def fits(entry: dict, lang: str) -> bool:
+    """Whether a slot's TEXT may go into a page in `lang` (a file fits every page)."""
+    if not lang or entry.get("text") is None or entry.get("url"):
+        return True
+    own = (entry.get("lang") or "").split("-")[0].lower()
+    if own:
+        return own == lang
+    return lang in ("he", "yi") or not HEBREW.search(entry["text"])
+
+
 def scan(text: str) -> dict:
     mapped, candidates = [], []
     for el in _elements(text):
@@ -122,6 +231,16 @@ def scan(text: str) -> dict:
         for (attr, key), (_, what) in zip(keys, pairs):
             cur = _plain(el["text"]) if what == "text" else el["attrs"].get(what, "")
             mapped.append({"key": key, "what": what, "tag": el["tag"], "current": (cur or "")[:200]})
+        if el["attrs"].get(JSON_ATTR):
+            try:
+                doc = json.loads(el["text"])
+            except ValueError:
+                doc = None
+            for path, key in _json_pairs(el["attrs"][JSON_ATTR]):
+                cur = _json_get(doc, path)
+                cur = "\n".join(map(str, cur)) if isinstance(cur, list) else ("" if cur is None else str(cur))
+                mapped.append({"key": key, "what": "json:" + path, "tag": el["tag"], "current": cur[:200]})
+            continue
         if keys or el["tag"] not in CANDIDATES:
             continue
         if el["tag"] == "img":
@@ -135,7 +254,7 @@ def scan(text: str) -> dict:
     for el in _elements(text):                          # the meta description, if unmapped
         a = el["attrs"]
         if el["tag"] == "meta" and (a.get("name") == "description" or a.get("property") in
-                                    ("og:title", "og:description", "og:image")) and not a.get("data-da-content"):
+                                    ("og:title", "og:description", "og:image", "og:site_name")) and not a.get("data-da-content"):
             candidates.append({"tag": "meta", "what": "content", "name": a.get("name") or a.get("property"),
                                "current": (a.get("content") or "")[:160]})
     return {"mapped": mapped, "unmapped": candidates,
@@ -181,22 +300,69 @@ def _text_html(entry: dict) -> str:
     return out
 
 
-def apply(text: str, bundle: dict, file_url=None) -> tuple[str, dict]:
+def _apply_json(el: dict, slots: dict, file_url, lang: str, used: set, missing: set, changed: list,
+                skipped: list, base_url: str = ""):
+    """The new inner text of a `data-da-json` element, or None when nothing in it changes. A file's
+    URL is made absolute against `base_url` (the page's own address) when one is given: structured
+    data is read away from the page, and Google wants a logo's full address."""
+    try:
+        doc = json.loads(el["text"])
+    except ValueError:
+        skipped.append({"key": el["attrs"][JSON_ATTR][:80], "what": "json", "why": "the element is not JSON"})
+        return None
+    hit = False
+    for path, key in _json_pairs(el["attrs"][JSON_ATTR]):
+        used.add(key)
+        entry = slots.get(key)
+        if not entry:
+            missing.add(key)
+            continue
+        if not fits(entry, lang):
+            skipped.append({"key": key, "what": "json:" + path, "why": "lang"})
+            continue
+        value = _json_value(entry, path, _json_get(doc, path), file_url)
+        if entry.get("url") and base_url and isinstance(value, str):
+            from urllib.parse import urljoin
+            value = urljoin(base_url, value)
+        if value is not None and _json_set(doc, path, value):
+            changed.append({"key": key, "what": "json:" + path})
+            hit = True
+    if not hit:
+        return None
+    pretty = "\n" in el["text"].strip()
+    out = json.dumps(doc, ensure_ascii=False, indent=2 if pretty else None,
+                     separators=None if pretty else (",", ":"))
+    return out.replace("</", "<\\/")
+
+
+def apply(text: str, bundle: dict, file_url=None, lang: str | None = None,
+          base_url: str = "") -> tuple[str, dict]:
     """Rewrite every mapped value. `file_url(entry)` decides the URL a file gets on the site (a
-    copied local path, or the bundle's own URL). Returns (new_html, report)."""
+    copied local path, or the bundle's own URL); `lang` is the page's language (default: its
+    `<html lang>`), and a text that does not fit it is left as the page has it (`skipped`);
+    `base_url`, the page's own address, makes a file's URL in structured data absolute.
+    Returns (new_html, report)."""
     slots = (bundle or {}).get("slots") or {}
+    lang = page_lang(text) if lang is None else (lang or "").split("-")[0].lower()
     edits = []                                           # (start, end, replacement)
-    changed, missing = [], set()
+    changed, missing, skipped = [], set(), []
     used = set()
     for el in _elements(text):
         raw = el["raw"]
         new_raw = raw
+        if el["attrs"].get(JSON_ATTR) and el["inner_end"] is not None:
+            new_inner = _apply_json(el, slots, file_url, lang, used, missing, changed, skipped, base_url)
+            if new_inner is not None:
+                edits.append((el["inner_start"], el["inner_end"], new_inner))
         for attr, what in _mapping(el["attrs"]):
             key = el["attrs"].get(attr)
             used.add(key)
             entry = slots.get(key)
             if not entry:
                 missing.add(key)
+                continue
+            if not fits(entry, lang):
+                skipped.append({"key": key, "what": what, "why": "lang"})
                 continue
             if what == "text":
                 if el["inner_end"] is None:
@@ -226,7 +392,7 @@ def apply(text: str, bundle: dict, file_url=None) -> tuple[str, dict]:
     for start, end, rep in sorted(edits, key=lambda e: e[0], reverse=True):
         text = text[:start] + rep + text[end:]
     return text, {"changed": changed, "missing": sorted(missing),
-                  "unused": sorted(set(slots) - used)}
+                  "unused": sorted(set(slots) - used), "skipped": skipped}
 
 
 # ── command line: scan a page, or apply a bundle to a folder of pages ────────────────────────────

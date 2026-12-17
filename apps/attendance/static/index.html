@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>נוכחות</title>
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <h1>נוכחות</h1>
+    <span class="sub">שעון שעות העבודה של הלשכה</span>
+  </div>
+  <div class="pick">
+    <label>מציג <select id="who" aria-label="מי מוצג"></select></label>
+    <label>חודש <input id="month" type="month" aria-label="חודש"></label>
+  </div>
+</header>
+<nav class="tabs" id="tabs" aria-label="מסכי נוכחות">
+  <a href="#today" data-tab="today">היום</a>
+  <a href="#journal" data-tab="journal">יומן</a>
+  <a href="#calendar" data-tab="calendar">לוח שנה</a>
+  <a href="#reports" data-tab="reports">דוחות</a>
+  <a href="#people" data-tab="people">אנשים</a>
+</nav>
+<main id="view" aria-live="polite"></main>
+<div id="msg" class="msg" hidden></div>
+<script src="./app.js"></script>
+</body>
+</html>

@@ -86,13 +86,26 @@
 		# phone: measured 2026-10-14 on DGO-575, the injected <script> tag was served while the phone
 		# still ran the page from before it. `no-cache` means REVALIDATE, never "don't store": with
 		# Last-Modified the answer is a 304, and no fix depends on a human reloading by hand.
-		header Cache-Control "no-cache"
+		# …and only the page (DGO-2825). Everything it loads — noVNC's ~85 modules, styles and images — was a trip to
+		# this office over the link on EVERY open: measured 2026-12-03 from the phone profile through the public console,
+		# 89 files in six waves, 5-6 s before the screen could connect. They are kept now: a reopen within 10 minutes asks
+		# for none of them, and a later one uses its copy at once and refreshes it behind the screen. The page names
+		# browser42's own modules with a version (start-browser.sh `stamped`), so a fix to one is fetched by its new address;
+		# a file that changes under the same name (noVNC after an image rebuild, card.css) arrives one open later.
+		# `header_down`: on what the viewer's server answered, never on the gate's own answers (a sign-in redirect).
+		@page path /vnc.html
+		@files not path /vnc.html
 		# `route` keeps the order as written: the mark below is set only once the gate has let the request
 		# through, so the card (handle_errors, below) answers for the browser and never for the gate — a
 		# provider that cannot be reached keeps its own refusal.
 		route {
 			vars b42_screen yes
-			reverse_proxy {$BROWSER42_UPSTREAM}:6080
+			reverse_proxy @page {$BROWSER42_UPSTREAM}:6080 {
+				header_down Cache-Control "no-cache"
+			}
+			reverse_proxy @files {$BROWSER42_UPSTREAM}:6080 {
+				header_down Cache-Control "max-age=600, stale-while-revalidate=604800"
+			}
 		}
 	}
 	# noVNC opens its websocket back to /websockify on the same origin. This is a keyboard and a

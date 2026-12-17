@@ -38,6 +38,8 @@ import time
 import urllib.error
 import urllib.request
 
+import language
+
 API = "https://api.telegram.org/bot"
 #: the app's own flow.v1 stream (platform-base/redis/flowpub.py's contract) — the relay reads the group here
 STREAM = "dgo:flow:azaria-group"
@@ -49,17 +51,26 @@ POLL_S = 20
 CONFLICT_FIRST_S = 30
 CONFLICT_MAX_S = 1800
 TOKEN_AGAIN_S = 600
+PEEK_TOKEN_S = 60            # the setup's look (peek) asks the vault again this often once it holds a token
 SLICE_S = 60                 # a wait is cut in slices this long, the state rewritten after each (the grader's clock)
 #: a bot token pasted into the group never reaches every agent (the telegram app's own mask, apps/telegram/app.py)
 TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_-])(\d{6,12}:[A-Za-z0-9_-]{30,})(?![A-Za-z0-9_-])")
-TOKEN_SAID = "[טוקן של בוט — הוסתר]"
 TEXT_MAX = 4000
 #: the text's bytes as JSON writes them: an event over flowpub's DATA_MAX (16384) loses its data to a note, and the
 #: relay drops it — 4000 emoji are 16000 bytes, a newline is two (the second reader). 12000 leaves room for the rest.
 TEXT_BYTES = 12000
-#: what a person calls each kind of attachment (the telegram app's words, so the relay's line reads the same)
-MEDIA_LABEL = {"photo": "תמונה", "video": "וידאו", "voice": "הודעה קולית", "audio": "שמע", "sticker": "מדבקה",
-               "gif": "GIF", "document": "קובץ", "geo": "מיקום", "contact": "איש קשר", "poll": "סקר"}
+#: what the reader writes into a message's event, in the DGO's language (DGO-3486, msg 4834): the token's mask, what a
+#: person calls each kind of attachment (the telegram app's words, so the relay's line reads the same), the edit's mark,
+#: and the vault's name as its screen shows it (platform-base/connections/app.json)
+WORDS = {
+    "he": {"token": "[טוקן של בוט — הוסתר]", "edited": " · נערכה", "vault": "סודות", "media": "מדיה",
+           "kinds": {"photo": "תמונה", "video": "וידאו", "voice": "הודעה קולית", "audio": "שמע", "sticker": "מדבקה",
+                     "gif": "GIF", "document": "קובץ", "geo": "מיקום", "contact": "איש קשר", "poll": "סקר"}},
+    "en": {"token": "[a bot token — hidden]", "edited": " · edited", "vault": "Secrets", "media": "media",
+           "kinds": {"photo": "photo", "video": "video", "voice": "voice message", "audio": "audio",
+                     "sticker": "sticker", "gif": "GIF", "document": "file", "geo": "location", "contact": "contact",
+                     "poll": "poll"}},
+}
 #: the Bot API's field for each kind, in the order Telegram's own clients show them
 MEDIA_FIELD = (("photo", "photo"), ("animation", "gif"), ("sticker", "sticker"), ("voice", "voice"),
                ("video_note", "video"), ("video", "video"), ("audio", "audio"), ("document", "document"),
@@ -109,7 +120,8 @@ def media_of(msg: dict):
             continue
         if isinstance(m, list):                    # a photo comes in sizes: the largest is the photo
             m = m[-1] if m else {}
-        out = {"kind": kind, "label": MEDIA_LABEL.get(kind, "מדיה")}
+        w = language.words(WORDS)
+        out = {"kind": kind, "label": w["kinds"].get(kind, w["media"])}
         if isinstance(m, dict):
             if m.get("file_name"):
                 out["name"] = str(m["file_name"])[:200]
@@ -153,8 +165,8 @@ def keep_file(r, msg: dict) -> bool:
 def event_of(msg: dict, edited: bool = False):
     """(type, title, data) of one message of the group, as the account's stream says it (apps/telegram/app.py
     on_message / on_edit), or None for a message with nothing a person said (a service line: someone joined, a pin)."""
-    chat = msg.get("chat") or {}
-    text = TOKEN_RE.sub(TOKEN_SAID, str(msg.get("text") or msg.get("caption") or ""))[:TEXT_MAX]
+    chat, w = msg.get("chat") or {}, language.words(WORDS)
+    text = TOKEN_RE.sub(w["token"], str(msg.get("text") or msg.get("caption") or ""))[:TEXT_MAX]
     while len(json.dumps(text, ensure_ascii=False).encode("utf-8")) > TEXT_BYTES:
         text = text[:len(text) * 9 // 10]
     media = media_of(msg)
@@ -163,12 +175,17 @@ def event_of(msg: dict, edited: bool = False):
     sender = msg.get("sender_chat") or msg.get("from") or {}       # an anonymous admin speaks as the group
     data = {"chat_id": chat.get("id"), "chat": chat.get("title") or "", "message_id": msg.get("message_id"),
             "sender": who(sender), "sender_id": sender.get("id"), "out": False, "text": text, "media": media}
+    if msg.get("album"):
+        # ONE message with three photos is an album: Telegram sends it as three updates sharing a media_group_id —
+        # grouped by `_merge_albums` before this, so the stream carries one event that says all of them (msg 3381,
+        # DGO-2945: the owner's three photos woke Azaria three times, in three sessions, with three answers)
+        data["album"] = msg["album"]
     if not edited:
         rep = msg.get("reply_to_message") or {}
         # in a group with topics every message «replies» to its topic's first line — that is not a reply to anyone
         data["reply_to"] = rep.get("message_id") if rep and "forum_topic_created" not in rep else None
     line = (text.replace("\n", " ") + (" [%s]" % media["label"] if media else "")).strip()
-    title = "«%s» · %s%s: %s" % (data["chat"], data["sender"], " · נערכה" if edited else "", line[:160])
+    title = "«%s» · %s%s: %s" % (data["chat"], data["sender"], w["edited"] if edited else "", line[:160])
     return ("message.edited" if edited else "message.new"), title, data
 
 
@@ -186,6 +203,35 @@ def update_of(kind: str, body: dict) -> dict:
             "user_id": ((body.get("new_chat_member") or {}).get("user") or {}).get("id"),
             "old": (body.get("old_chat_member") or {}).get("status"),
             "new": (body.get("new_chat_member") or {}).get("status")}
+
+
+def line_chats() -> set:
+    """The chats of the office's OTHER lines with this bot — `AZG_LINE_CHATS`, comma-separated ids (the examplef
+    office's: Alaan's group). A message there is not the office's group, so it is not handed to Azaria's session;
+    it IS one of the few updates something else in the office waits for (the line that records Alaan's answers on
+    their items, DGO-7), and ONE reader per bot means that line cannot poll for it. So its messages go on the stream
+    as `bot.update` — the same event a tap travels as (`update_of`), which is what a consumer of another chat reads.
+    Declared in the relay's compose (`AZG_LINE_CHATS`), empty in an office that has no such line: then the office's
+    stream carries no other chat's words at all."""
+    return {c.strip() for c in (os.environ.get("AZG_LINE_CHATS") or "").split(",") if c.strip()}
+
+
+def line_event(msg: dict):
+    """(type, title, data) of one message of a LINE chat — the few fields its consumer acts on (chat, message, who,
+    the words, what it replies to), never Telegram's file ids. None for a message with nothing a person typed."""
+    chat = msg.get("chat") or {}
+    text = TOKEN_RE.sub(language.words(WORDS)["token"], str(msg.get("text") or msg.get("caption") or ""))[:TEXT_MAX]
+    while len(json.dumps(text, ensure_ascii=False).encode("utf-8")) > TEXT_BYTES:
+        text = text[:len(text) * 9 // 10]
+    if not text.strip():
+        return None
+    frm = msg.get("from") or msg.get("sender_chat") or {}
+    rep = msg.get("reply_to_message") or {}
+    data = {"kind": "message", "chat_id": chat.get("id"), "chat": chat.get("title") or "",
+            "message_id": msg.get("message_id"), "from": {"id": frm.get("id"), "name": who(frm), "is_bot": frm.get("is_bot")},
+            "text": text, "reply_to": rep.get("message_id"), "date": msg.get("date")}
+    title = "message · «%s» · %s: %s" % (data["chat"], data["from"]["name"], text.replace("\n", " ")[:120])
+    return "bot.update", title, data
 
 
 def publish(r, type_: str, title: str, data: dict) -> str:
@@ -283,9 +329,10 @@ class BotSource:
         self.conflict_until = float(kept.get("until") or 0)
         self.conflict_wait = max(CONFLICT_FIRST_S, min(CONFLICT_MAX_S, float(kept.get("wait") or CONFLICT_FIRST_S)))
         self.conflict_at = float(kept.get("at") or 0)           # the last 409
+        self.peeking = False                                    # the setup's look (peek): takes and writes nothing
         self.state = {"bot": "", "id": None, "reads_all": None, "member": "", "polled_at": "", "error": "",
                       "conflict_until": iso(self.conflict_until) if self.conflict_until > clock() else "",
-                      "published": 0, "chats": [], "chat_id": self.chat_id, "at": ""}
+                      "published": 0, "line_published": 0, "chats": [], "chat_id": self.chat_id, "at": ""}
 
     # ── the wire ────────────────────────────────────────────────────────────────────────────────────────────
     def call(self, method: str, payload: dict, timeout: float = 15):
@@ -327,8 +374,8 @@ class BotSource:
             return False
         if not tok:
             self.token, self.me = "", {}
-            self.say_error("the vault holds no bot token for this office (a «telegram_bot» row in «סודות»), "
-                           "and .env declares none (AZARIA_GROUP_BOT_TOKEN)")
+            self.say_error("the vault holds no bot token for this office (a «telegram_bot» row in «%s»), "
+                           "and .env declares none (AZARIA_GROUP_BOT_TOKEN)" % language.words(WORDS)["vault"])
             return False
         if tok != self.token:
             self.token, self.me = tok, {}
@@ -349,6 +396,7 @@ class BotSource:
                 return True
             self.say_error("Telegram did not answer (%s)" % type(e).__name__)
             return False
+        self.same_bot()
         member = self.state.get("member") or ""
         if self.chat_id:
             try:
@@ -362,6 +410,28 @@ class BotSource:
         self.set_member(member)
         self.state.update(bot=self.me.get("username") or "", id=self.me.get("id"), error="")
         return True
+
+    def same_bot(self) -> None:
+        """Another bot behind the token («להחליף טוקן» on the setup card, DGO-2790): the groups it was seen in were the
+        other bot's, and so is the offset — update ids are counted per bot, so an offset past the new bot's ids confirms
+        every update before it is read, the group deaf with no error (the second reader). The offset's bot is kept
+        beside it (<offset>.bot); a different one starts from 0. The setup's look (peek) takes no update and writes
+        nothing: only its groups are cleared."""
+        bid = int(self.me.get("id") or 0)
+        if not bid:
+            return
+        if self.state.get("id") and int(self.state["id"]) != bid:
+            self.state["chats"] = []
+        if self.peeking:
+            return
+        was = int(_read_number(self.offset_path + ".bot"))
+        if was and was != bid:
+            log("another bot behind the token (%s, was %s): its updates from its own start" % (bid, was))
+            self.offset = 0
+            _write_number(self.offset_path, 0)
+            self.state["chats"] = []
+        if was != bid:
+            _write_number(self.offset_path + ".bot", bid)
 
     def set_member(self, member: str) -> None:
         """How the bot sits in the group — and so whether it hears every message: an admin is handed all of them; a
@@ -405,6 +475,13 @@ class BotSource:
                 self.moved(chat.get("id"))
                 return "moved"
             if not self.ours(chat):
+                # another chat this office keeps a LINE with (AZG_LINE_CHATS, line_chats): its words are that line's,
+                # never the group's — published for the line's own consumer, and nothing else here acts on them
+                if str(chat.get("id")) in line_chats():
+                    ev = line_event(msg)
+                    if ev:
+                        publish(r, *ev)
+                        self.state["line_published"] = self.state.get("line_published", 0) + 1
                 return ""                                # another chat's words never go on the office's stream
             learned = False
             if not self.chat_id and chat.get("id"):
@@ -457,6 +534,30 @@ class BotSource:
         self.state["chat_id"] = self.chat_id
 
     # ── the poll ────────────────────────────────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _merge_albums(ups: list) -> list:
+        """The batch with each album's members folded into its first update (`message.album`), the rest dropped.
+
+        Telegram has no «message with three photos»: an album (media group) is separate updates that share one
+        `media_group_id`. The door was handed three and opened three sessions (msg 3381, DGO-2945). The album's own
+        first message stays the event — its `message_id`, its `media` — and `album` lists every member's, so the line
+        sent to the agent names each file and its own `./dgo telegram media` command."""
+        out, by_group = [], {}
+        for u in ups:
+            msg = u.get("message") or {}
+            gid = msg.get("media_group_id")
+            if not gid:
+                out.append(u)
+                continue
+            first = by_group.get(gid)
+            if first is None:
+                msg["album"] = [{"message_id": msg.get("message_id"), "media": media_of(msg)}]
+                by_group[gid] = u
+                out.append(u)
+            else:
+                first["message"]["album"].append({"message_id": msg.get("message_id"), "media": media_of(msg)})
+        return out
+
     def poll_once(self) -> str:
         """One long poll → "ok", "moved" (the batch stopped at the group's new id), "idle" (nothing to poll with),
         "conflict" (another reader: waited out), "error"."""
@@ -494,14 +595,71 @@ class BotSource:
             self.conflict_at = self.clock()
             self.keep_conflict()
         self.conflict_until = 0.0
-        for u in ups:
+        # an album's members ride on its first update, so the offset must pass every update of the batch — the ones
+        # folded away included — or they are asked for again and published twice
+        last_id = max((int(u.get("update_id", 0)) for u in ups), default=0)
+        for u in self._merge_albums(ups):
             if self.r is None:
                 self.r = self.redis_fn()
             said = self.handle(self.r, u)                 # raises when redis refuses: the offset stays before it
-            self.offset = max(self.offset, int(u.get("update_id", 0)) + 1)
+            self.offset = max(self.offset, last_id + 1) if self._folded_album(u, ups) else \
+                max(self.offset, int(u.get("update_id", 0)) + 1)
             _write_number(self.offset_path, self.offset)
             if said == "moved":
                 return "moved"                            # the rest is asked for again under the new id
+        return "ok"
+
+    @staticmethod
+    def _folded_album(u: dict, ups: list) -> bool:
+        """Whether this update stood for an album whose later members were dropped (their ids must be passed too)."""
+        gid = (u.get("message") or {}).get("media_group_id")
+        return bool(gid) and sum(1 for x in ups if (x.get("message") or {}).get("media_group_id") == gid) > 1
+
+    def peek(self) -> str:
+        """While the office has chosen no group yet (run.py, DGO-2790): who the bot is, and the groups it was added to —
+        the setup card offers them — WITHOUT taking an update. No offset is sent, so Telegram keeps every update for the
+        reader that starts once the group is chosen (the first «שלום» said in the group during the setup is answered,
+        never swallowed by it), and nothing goes on the stream (a look repeated every few seconds would publish the
+        same addition each time). The token is asked again every look while there is none — the card's «שמור» is
+        seen within one look — and every PEEK_TOKEN_S while there is one. A 409 this bot's reader waits out is waited
+        out here too. → "ok", "idle" (no token, or one Telegram refuses), "conflict", "error"."""
+        self.peeking = True
+        now = self.clock()
+        if now < self.conflict_until:
+            return "conflict"
+        if not self.token or not self.me or now - self.token_at > PEEK_TOKEN_S:
+            if not self.hello():
+                return "idle"
+        try:
+            ups = self.call("getUpdates", {"timeout": 0, "allowed_updates": ALLOWED}) or []
+        except TgError as e:
+            if e.code in (401, 404):
+                self.me = {}                              # revoked meanwhile: asked for again at the next look
+            # 409 here is a webhook (a new poll always wins over an older one): the bot is used somewhere else
+            self.say_error("another reader holds this bot (a webhook, or another office's poll) — one reader per bot: "
+                           "%s" % e if e.code == 409 else "Telegram refused getUpdates (%s)" % e)
+            return "error"
+        except NET as e:
+            self.say_error("Telegram did not answer the poll (%s)" % type(e).__name__)
+            return "error"
+        # each look sees the same held updates again: the groups are rebuilt from them, in order (an addition, then a
+        # removal, is a group the bot is no longer in), on top of what earlier looks saw (a day's updates expire)
+        groups = {str(c.get("id")): c for c in reversed(self.state["chats"])}
+        for u in ups:
+            body = u.get("my_chat_member") or u.get("message") or u.get("edited_message") or {}
+            chat = body.get("chat") or {}
+            if (chat.get("type") or "") not in ("group", "supergroup"):
+                continue
+            status = str(((u.get("my_chat_member") or {}).get("new_chat_member") or {}).get("status") or "")
+            key = str(chat.get("id"))
+            if status in ("left", "kicked"):
+                groups.pop(key, None)
+                continue
+            was = groups.pop(key, {})
+            groups[key] = {"id": chat.get("id"), "title": chat.get("title") or "",
+                           "status": status or was.get("status") or "", "at": iso(self.clock())}
+        self.state["chats"] = list(reversed(list(groups.values())))[:20]
+        self.state.update(polled_at=iso(self.clock()), error="", peek=True)
         return "ok"
 
     def keep_conflict(self) -> None:

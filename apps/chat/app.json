@@ -5,6 +5,10 @@
     "en": "Chat"
   },
   "layer": 3,
+  "accounts": {
+    "users": "own",
+    "why": "An office account enters chat through the office's sign-in, but nothing makes it its own chat profile (chat_profiles, acted as by its profile key); a bridge from the office's uid to a profile would close it."
+  },
   "kind": "adapter",
   "page": "base",
   "version": "0.7.4",

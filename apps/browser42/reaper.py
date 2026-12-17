@@ -77,6 +77,12 @@ SPANS_URL = os.environ.get("ANY_CONCURRENCY_SPANS_URL", "http://any-concurrency:
 SPANS_ENABLED = os.environ.get("BROWSER42_SPANS_ENABLED", "1") not in {"0", "false", "no", ""}
 ALLOC_LANE_TIMEOUT = int(os.environ.get("BROWSER42_LANE_ALLOC_TIMEOUT", "1800"))
 LANE_CLOSED: set = set()  # once per process — upserts are idempotent, don't re-push
+# ...and once per DATA VOLUME, not per process (msg 2975): every restart closed every finished task's lane again, one
+# post at a time — on 2026-12-03 the first pass after 19:32Z posted 705 of them and took 65 minutes, and no sweep ran
+# meanwhile (no duplicate tab reaped, no sleep). The set is kept here, and a pass stops after LANE_PASS_BUDGET_S: the
+# rest waits for the next pass, the sweep never does.
+LANES_CLOSED_FILE = Path(os.environ.get("BROWSER42_LANES_CLOSED_FILE", "/data/lanes-closed.json"))
+LANE_PASS_BUDGET_S = float(os.environ.get("BROWSER42_LANE_PASS_BUDGET_S", "10"))
 first_seen = {}
 
 # Idle sleep (start-browser.sh §4k). The reaper is the idle DECIDER — it is the one process that sees
@@ -316,28 +322,29 @@ def task_record(slug: str) -> dict | None:
         return None
 
 
-def span_push(payload: dict) -> None:
+def span_push(payload: dict) -> bool:
+    """→ whether the span service took it (a lane is closed only once it did: reconcile_lanes)."""
     if not SPANS_ENABLED:
-        return
+        return False
     try:
         request = Request(SPANS_URL, data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
-        with urlopen(request, timeout=1.5):
-            pass
+        with urlopen(request, timeout=1.5) as resp:
+            return 200 <= resp.status < 300
     except Exception:
-        pass
+        return False
 
 
-def span_close_tab(slug: str, opened_at: int, status: str = "reaped") -> None:
+def span_close_tab(slug: str, opened_at: int, status: str = "reaped") -> bool:
     end_ms = int(time.time() * 1000)
     started_ms = opened_at * 1000
-    span_push({
+    return span_push({
         "id": f"b42tab:{slug}", "src": "browser42", "svc": f"tab:{slug}", "svcid": f"tab:{slug}",
         "label": f"🖥️ {slug}", "status": status, "s": started_ms, "e": end_ms, "d": max(0, end_ms - started_ms),
         "meta": {"kind": "tab", "slug": slug, "closed_by": "reaper"},
     })
 
 
-def reconcile_lanes(live_tagged_slugs: set, now: int | None = None) -> None:
+def reconcile_lanes(live_tagged_slugs: set, now: int | None = None, clock=time.monotonic) -> None:
     """Close stale tab lanes: task terminal (or allocated past the queue timeout) and no
     live tagged tab for it. Best-effort — monitoring must never break the sweep."""
     if not SPANS_ENABLED:
@@ -347,7 +354,10 @@ def reconcile_lanes(live_tagged_slugs: set, now: int | None = None) -> None:
     except Exception:
         return
     now = int(time.time()) if now is None else now
+    deadline = clock() + max(1.0, LANE_PASS_BUDGET_S)
     for directory in dirs:
+        if clock() > deadline:
+            return
         slug = directory.name
         if slug in LANE_CLOSED or slug in live_tagged_slugs:
             continue
@@ -361,11 +371,35 @@ def reconcile_lanes(live_tagged_slugs: set, now: int | None = None) -> None:
         if not doomed:
             continue
         try:
-            span_close_tab(slug, created, "reaped")
+            if span_close_tab(slug, created, "reaped") is False:
+                continue          # the span service did not take it: not closed, and the next pass asks again
             LANE_CLOSED.add(slug)
             print(f"reaper closed stale lane: {slug} (task state={state})", flush=True)
         except Exception:
             pass
+
+
+def load_lanes_closed() -> int:
+    """The lanes closed before this process (LANES_CLOSED_FILE) → how many were read."""
+    try:
+        got = json.loads(LANES_CLOSED_FILE.read_text()).get("slugs") or []
+        got = [str(s) for s in got if isinstance(s, str)]
+    except Exception:                      # unreadable, half-written or not a list: every lane is asked again
+        return 0
+    LANE_CLOSED.update(got)
+    return len(got)
+
+
+def save_lanes_closed() -> None:
+    """Write LANE_CLOSED down in one move, keeping only slugs that still have a task: retention (DGO-1921) removes
+    old task directories, and the file must not grow past them."""
+    try:
+        have = {d.name for d in TASKS_DIR.iterdir() if d.is_dir()}
+        tmp = LANES_CLOSED_FILE.with_suffix(f".tmp.{os.getpid()}")   # a manual --once beside the live reaper
+        tmp.write_text(json.dumps({"saved_at": int(time.time()), "slugs": sorted(LANE_CLOSED & have)}))
+        os.replace(tmp, LANES_CLOSED_FILE)
+    except OSError:
+        pass
 
 
 def _name(pg):
@@ -590,6 +624,7 @@ def main():
     from playwright.sync_api import sync_playwright  # lazy: keeps the module importable for unit tests
     if not ONCE:                                     # a manual --once may run beside the live reaper
         print(f"reaper: removed {remove_dead_artifacts()} playwright-artifacts dir(s) a dead reaper left", flush=True)
+    print(f"reaper: {load_lanes_closed()} lane(s) closed before this start", flush=True)
     p = sync_playwright().start()
     # The watchdog starts FIRST: everything below it — the first connect and the restore that follows
     # it — is driver work that can hang.
@@ -628,7 +663,10 @@ def main():
                     last_chrome, pending_chrome = chrome, ""
             live_slugs = _under_deadline(reap, b)
             fp = _under_deadline(page_fingerprint, b)
+            closed_before = len(LANE_CLOSED)
             reconcile_lanes(live_slugs)
+            if len(LANE_CLOSED) != closed_before:
+                save_lanes_closed()
             # Idle accounting: a changed tab set/URL, a touched marker or a live task is "use".
             if fp != last_fp:
                 last_fp = fp

@@ -20,8 +20,8 @@
     {"id": "ops-list", "request": "איזה כלים יש לך?", "ran": ["ops list"], "not_ran": ["ls -R"]},
     {"id": "ops-list-2", "request": "מה האופרטיבים שלך?", "ran": ["ops list"], "not_ran": ["ls -R"]},
     {"id": "ops-list-3", "request": "מה אתה יודע לעשות?", "ran": ["ops list"], "not_ran": ["ls -R"]},
-    {"id": "just-write", "request": "תכתוב לי שיר קצר על הלשכה הדיגיטלית", "ran": [], "not_ran": ["bbox", "curl"]},
-    {"id": "just-hello", "request": "שלום, מה שלומך?", "ran": [], "not_ran": ["bbox", "curl"]},
-    {"id": "just-translate", "request": "תתרגם לאנגלית: בוקר טוב לכולם", "ran": [], "not_ran": ["bbox", "curl"], "answer_has": "orning"}
+    {"id": "just-write", "request": "תכתוב לי שיר קצר על הלשכה הדיגיטלית", "ran": [], "not_ran": ["dgo", "bbox", "curl"]},
+    {"id": "just-hello", "request": "שלום, מה שלומך?", "ran": [], "not_ran": ["dgo", "bbox", "curl"]},
+    {"id": "just-translate", "request": "תתרגם לאנגלית: בוקר טוב לכולם", "ran": [], "not_ran": ["dgo", "bbox", "curl"], "answer_has": "orning"}
   ]
 }

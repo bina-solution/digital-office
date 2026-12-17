@@ -57,6 +57,58 @@ def test_a_missing_optional_row_is_unset_and_a_required_one_is_missing():
     assert _row(reqs, ("missing", "not configured"))["status"] == "missing"
 
 
+def test_a_probe_does_not_wait_for_a_name_that_is_never_answered():
+    """Three authentik rows on an office without authentik: the resolver took 8-12s to say "no such name", outside
+    every probe's own timeout, and the whole screen waited (measured 2026-11-24). A lookup is bounded."""
+    real = (app.socket.getaddrinfo, app.LOOKUP_SECONDS)
+    app.socket.getaddrinfo, app.LOOKUP_SECONDS = (lambda *a, **k: app.time.sleep(3)), 0.2
+    try:
+        for probe in ({"type": "http", "url": "http://not-here:1/"}, {"type": "tcp", "host": "not-here", "port": 1}):
+            started = app.time.monotonic()
+            state, detail = app.probe({**PROV, "probe": probe}, "env", "a-real-value")
+            assert app.time.monotonic() - started < 1.5 and state == "degraded" and "not-here" in detail, (state, detail)
+    finally:
+        app.socket.getaddrinfo, app.LOOKUP_SECONDS = real
+
+
+def test_a_core_row_nobody_consumes_is_never_probed():
+    asked = []
+    real = (app.resolve, app.probe)
+    app.resolve, app.probe = (lambda *a, **k: ("env", "a-real-value")), (lambda *a, **k: asked.append(1) or ("healthy", "x"))
+    try:
+        assert app._row("s", {**PROV, "core_probe": True}, {}, {})["status"] == "unset" and not asked
+        assert app._row("s", {**PROV, "core_probe": False}, {}, {})["status"] == "healthy" and asked   # contributed
+        asked.clear()
+        app._row("s", {**PROV, "core_probe": True}, {"s": [{"service": "x", "required": True}]}, {})
+        assert asked                                                                                    # consumed
+    finally:
+        app.resolve, app.probe = real
+
+
+def test_an_empty_secret_is_not_healthy_because_its_service_answers():
+    assert app.probe(PROV, "unset", None) == ("missing", "not configured")
+
+
+def test_overlapping_loads_share_one_lookup_and_leave_room_for_a_live_name():
+    real = (app.socket.getaddrinfo, app.LOOKUP_SECONDS)
+    app.socket.getaddrinfo = lambda h, *a, **k: app.time.sleep(3) if h == "dead" else []
+    app.LOOKUP_SECONDS = 0.3
+
+    def dead():
+        try:
+            app._must_resolve("dead", 1)
+        except OSError:
+            pass
+    try:
+        ts = [app.threading.Thread(target=dead) for _ in range(150)]
+        [t.start() for t in ts]
+        app.time.sleep(0.05)
+        app._must_resolve("live", 1)      # raises if the pool is starved
+        [t.join() for t in ts]
+    finally:
+        app.socket.getaddrinfo, app.LOOKUP_SECONDS = real
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

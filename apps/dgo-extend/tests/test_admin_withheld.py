@@ -71,7 +71,7 @@ REAL_REGISTRY = {"apps": REGISTRY["apps"] + [
     {"app": "office-routes", "alias": "office-routes", "name": "דרכים", "port": 8996},
     {"app": "bina-claude", "alias": "bina-claude", "name": "Claude", "port": 3900},
     {"app": "browser42", "alias": "browser42", "name": "דפדפן", "port": 9222},
-    {"app": "app-management", "alias": "app-management", "name": "אפליקציות", "port": 8980}]}
+    {"app": "app-management", "alias": "app-management", "name": "יישומים", "port": 8980}]}
 
 
 def setup(me: str, serve: dict, herd: str | None = HERD, my_key: str | None = None, records: dict = RECORDS,
@@ -282,6 +282,23 @@ def main() -> int:
             if opener != "vps1":
                 check({"connections", "app-management"} <= w,
                       f"{door} withholds the vault and app management from {opener}: {sorted(w)}")
+
+    # THE REAL HERD FILE (msgs 2813, 2881): what an office of the herd gives the hub BY NAME is what a public server
+    # may hold. Never the vault, root commands on the machines (computers), a terminal, app management, the backups or
+    # the routes — read-only surfaces only (security, whose guard_write refuses a linked office; the Dell's whole
+    # machine is a known exception, the owner's own: msg 825, «המחשב הזה» of the Dell from the hub)
+    import give
+    real = give.load_herd(REPO / "apps" / "computers" / "herd.yaml")
+    never = {"connections", "computers", "claude-terminal", "terminal", "app-management", "data-management",
+             "office-routes", "portainer", "redisinsight", "n8n"}
+    to_hub = {o: {str(a) for a in ((g or {}).get("vps1") or []) if isinstance(a, str)}
+              for o, g in ((real.get("give") or {}).items())}
+    check(bool(real) and not any(to_hub[o] & never for o in to_hub),
+          f"no office of the herd gives the hub an exec or write surface by name: "
+          f"{ {o: sorted(a & never) for o, a in to_hub.items() if a & never} }")
+    check("security" in to_hub.get("hp-laptop", set()) and "security" in to_hub.get("macbook", set())
+          and "machine" not in to_hub.get("hp-laptop", set()) | to_hub.get("macbook", set()),
+          f"the HP and the MacBook give the hub security's reads, and not machine: {to_hub}")
 
     for f in FAIL:
         print("FAIL:", f)

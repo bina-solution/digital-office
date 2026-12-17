@@ -12,8 +12,8 @@ by hand (issues/the-shell-test-suites-of-scripts-run-in-no-ci-lane-the-takes-own
 Each works in a temp directory of its own and needs bash, git and tar alone: no root, no engine, no network. Measured
 on the Mac on 2026-11-20 (bash 3.2): 20, 39 and 30 checks, in 16, 7 and 1 s.
 
-The other shell suites of scripts/ have runners already: test_bbox_run_contract.py, test_ccr_pull.py and
-test_heavy_suites.py run six of them, and test_follow_suite.py runs test_follow.sh. test_bbox_plane_lock.sh is the
+The other shell suites of scripts/ have runners already: test_dgo_run_contract.py, test_ccr_pull.py and
+test_heavy_suites.py run six of them, and test_follow_suite.py runs test_follow.sh. test_dgo_plane_lock.sh is the
 Mac's own: it tests the Mac hand-off's BSD lockf and says SKIP anywhere else.
 """
 from __future__ import annotations

@@ -21,7 +21,8 @@ What it does, and when
   of the file the address resolves to, the way `serve()` resolves it), the new ones, and the ones that left the
   sitemap or whose file is gone (an engine must hear about a page that went too). Nothing changed → nothing sent.
   The fingerprint is of the CACHED file: a change that reaches a page only at serving time (an asset bundle of
-  `digital-assets`) is announced with the next sync of the site, not before.
+  `digital-assets`) leaves it as it was, so whoever made that change names the addresses — `submit(site,
+  urls=[…])`, which «חיפוש ושיתוף» calls after a word is saved to «זהות» (presence.py, DGO-3589).
 * **when** — the scheduler's public pass (`scheduler.public_pass`, every five minutes) after the edge is published,
   and `POST /api/sites/<id>/indexnow` (`{"all": true}` sends every address). A pass that finds the cache as it was
   at the last look does no work. The pass sends at most once per site every `MIN_SECONDS` (`all` sends now); after
@@ -287,19 +288,22 @@ def _key_answers(location: str, key: str) -> bool:
         return False
 
 
-def submit(site: dict, force: bool = False, now: float | None = None) -> dict:
-    """Send the site's changed addresses (every address with `force`) — or say why nothing was sent."""
+def submit(site: dict, force: bool = False, now: float | None = None, urls: list[str] | None = None) -> dict:
+    """Send the site's changed addresses (every address with `force`; exactly `urls`, now, when given — a word
+    changed in «זהות» changes what a page says, not its cached file) — or say why nothing was sent."""
     with _lock:
-        return _submit(site, force, time.time() if now is None else now)
+        return _submit(site, force, time.time() if now is None else now, urls)
 
 
-def _submit(site: dict, force: bool, now: float) -> dict:
+def _submit(site: dict, force: bool, now: float, only: list[str] | None = None) -> dict:
     sid = site["id"]
     reason = why_not(site)
     if reason:
         return {"ok": True, "sent": 0, "skipped": reason}
     st = state(sid)
     synced = float(public.meta(sid).get("at") or 0)
+    if only is not None:
+        return _submit_only(site, st, [u for u in dict.fromkeys(only) if _rel_of(site, u)], now)
     if not force:
         if st.get("retry_at") and now < float(st["retry_at"]):
             return {"ok": True, "sent": 0, "skipped": "ממתין לניסיון חוזר"}
@@ -318,8 +322,32 @@ def _submit(site: dict, force: bool, now: float) -> dict:
         _write_state(sid, {**st, "synced": synced, "sent": prints, "retry_at": 0})
         return {"ok": True, "sent": 0, "skipped": "אין כתובת שהשתנתה" if prints or sent
                 else "ה-sitemap לא מונה אף כתובת https בדומיין שהאתר מוגש בו"}
+    results = _send(site, urls)
+    ok = all(r["status"] in (200, 202) for r in results)
+    # what the engine accepted is recorded per batch: a refusal of one host does not re-send another's
+    for r in results:
+        if r["status"] in (200, 202):
+            for u in r["rows"]:
+                if u in prints:
+                    sent[u] = prints[u]
+                else:
+                    sent.pop(u, None)
+    last = {"at": now, "count": sum(r["count"] for r in results if r["status"] in (200, 202)), "ok": ok,
+            "results": [{k: v for k, v in r.items() if k != "rows"} for r in results]}
+    unreachable = any(r["status"] == "key-unreachable" for r in results)
+    if ok:
+        _write_state(sid, {**state(sid), "at": now, "synced": synced, "sent": prints, "retry_at": 0, "last": last})
+    else:
+        _write_state(sid, {**state(sid), "at": now, "sent": sent, "retry_at": now + RETRY_SECONDS, "last": last})
+    return {"ok": ok, "sent": last["count"], "results": last["results"],
+            **({"skipped": "קובץ המפתח לא נענה בכתובת הציבורית — האתר לא מוגש מכאן לעולם"} if unreachable else {})}
+
+
+def _send(site: dict, urls: list[str]) -> list[dict]:
+    """POST `urls` to the engine: one POST per (host, entry path) — a key file under `/blog/` vouches only for
+    addresses under `/blog/` — after that key file answered at its public address."""
+    sid = site["id"]
     key = _ensure_key(sid)
-    # One POST per (host, entry path): a key file under `/blog/` vouches only for addresses under `/blog/`.
     groups: dict = {}
     for u in urls:
         where = _rel_of(site, u)
@@ -345,22 +373,31 @@ def _submit(site: dict, force: bool, now: float) -> dict:
                 log.warning("indexnow %s: %s", sid, type(e).__name__)
             # 200 and 202 are both «received» (202: the key is still being checked)
             results.append({"host": host, "count": len(batch), "status": code, "rows": batch})
+    return results
+
+
+def _submit_only(site: dict, st: dict, urls: list[str], now: float) -> dict:
+    """Exactly these addresses, now, with no wait between sends — the owner just saved them. What the engine
+    accepted is recorded with its file's fingerprint, so the scheduler's pass does not send it twice; what it refused
+    is recorded as NOT sent and the pass is told to try again after RETRY_SECONDS (`record` says so on the site's
+    events), so a refusal is retried even when no file of the site changed."""
+    if not urls:
+        return {"ok": True, "sent": 0, "skipped": "אף כתובת אינה של האתר בדומיין שהוא מוגש בו"}
+    results = _send(site, urls)
     ok = all(r["status"] in (200, 202) for r in results)
-    # what the engine accepted is recorded per batch: a refusal of one host does not re-send another's
+    prints = fingerprints(site)
+    sent = dict(st.get("sent") or {})
     for r in results:
         if r["status"] in (200, 202):
-            for u in r["rows"]:
-                if u in prints:
-                    sent[u] = prints[u]
-                else:
-                    sent.pop(u, None)
+            sent.update({u: prints[u] for u in r["rows"] if u in prints})
+        elif r["status"] != "key-unreachable":
+            sent.update({u: "" for u in r["rows"] if u in prints})     # "" ≠ any fingerprint: the pass re-sends it
     last = {"at": now, "count": sum(r["count"] for r in results if r["status"] in (200, 202)), "ok": ok,
             "results": [{k: v for k, v in r.items() if k != "rows"} for r in results]}
+    retry = {} if ok or all(r["status"] == "key-unreachable" for r in results if r["status"] not in (200, 202)) \
+        else {"retry_at": now + RETRY_SECONDS}
+    _write_state(site["id"], {**state(site["id"]), "sent": sent, "last": last, **retry})
     unreachable = any(r["status"] == "key-unreachable" for r in results)
-    if ok:
-        _write_state(sid, {**state(sid), "at": now, "synced": synced, "sent": prints, "retry_at": 0, "last": last})
-    else:
-        _write_state(sid, {**state(sid), "at": now, "sent": sent, "retry_at": now + RETRY_SECONDS, "last": last})
     return {"ok": ok, "sent": last["count"], "results": last["results"],
             **({"skipped": "קובץ המפתח לא נענה בכתובת הציבורית — האתר לא מוגש מכאן לעולם"} if unreachable else {})}
 

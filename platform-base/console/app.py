@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 from urllib.parse import urljoin, urlparse, urlunparse
 
@@ -25,6 +26,23 @@ CONNECTIONS_URL = os.getenv("CONNECTIONS_URL", "http://connections:8990")
 # APITOOLS_URL lived here for the /api/business proxy — the old install screen's business-identity
 # step. Both are gone (core-003): the shell no longer dials the ledger at all.
 _AUTH = ("X-authentik-username", "X-authentik-email", "X-authentik-name", "X-authentik-groups")
+
+
+def _identity() -> dict:
+    """The sign-in headers, each as forward-auth wrote it. It writes them as UTF-8, and WSGI hands a header over
+    decoded as latin-1: a Hebrew display name reached the shell's «מחובר/ת בתור» as «×©×××…» (DGO-2833, on Examplex,
+    where the names are Hebrew). Re-read as UTF-8 — the repair apps/examplex and apps/meet already make; a value that
+    is not UTF-8 stays as it came."""
+    out = {}
+    for k in _AUTH:
+        raw = request.headers.get(k)
+        if raw:
+            try:
+                raw = raw.encode("latin-1").decode("utf-8")
+            except (UnicodeEncodeError, UnicodeDecodeError):
+                pass
+        out[k.replace("X-authentik-", "")] = raw
+    return out
 # content-encoding: `requests` auto-decompresses the body, so forwarding the app's original
 # Content-Encoding (gzip/br) makes the browser try to decode already-plain bytes ->
 # ERR_CONTENT_DECODING_FAILED (blank embed). content-length is recomputed by Flask.
@@ -171,12 +189,15 @@ def _admins_path(path, method):
     return path == "/api/language" and method not in ("GET", "HEAD")
 
 
-def _not_for_you(title="האפליקציה הזאת"):
+def _not_for_you(title=None):
     """The answer to a signed-in person who is not an admin at an admins' door: the card to a page, the sentence as
-    JSON to a call. 403, never a hint of what the app holds."""
-    text = "רק מנהלי הלשכה נכנסים לכאן: זה פותח את המחשבים והסודות של הלשכה. אם זה נחוץ לך, פנו לבעל הלשכה."
+    JSON to a call. 403, never a hint of what the app holds. In the office's language (DGO-3313)."""
+    title = title or _say("היישום הזה", "This app")
+    text = _say("רק מנהלי הלשכה נכנסים לכאן: זה פותח את המחשבים והסודות של הלשכה. אם זה נחוץ לך, פנו לבעל הלשכה.",
+                "Only the office's admins come in here: it opens the office's computers and secrets. "
+                "If you need it, ask the office's owner.")
     if "text/html" in (request.headers.get("Accept") or "").lower():
-        return Response(_card(title, "למנהלי הלשכה בלבד", f"<p>{text}</p>"), status=403,
+        return Response(_card(title, _say("למנהלי הלשכה בלבד", "For the office's admins only"), f"<p>{text}</p>"), status=403,
                         content_type="text/html; charset=utf-8")
     return jsonify(error="admins_only", message=text), 403
 
@@ -184,16 +205,57 @@ def _not_for_you(title="האפליקציה הזאת"):
 @app.before_request
 def _admins_doors():
     if _admins_path(request.path, request.method) and not _is_admin():
-        return _not_for_you("הדלת הזאת")
+        return _not_for_you(_say("הדלת הזאת", "This door"))
     return None
 
 
 @app.get("/api/me")
 def me():
-    u = {k.replace("X-authentik-", ""): request.headers.get(k) for k in _AUTH}
+    u = _identity()
     return jsonify(user=u.get("username") or "אורח", email=u.get("email"),
                    name=u.get("name") or u.get("username") or "אורח",
                    groups=(u.get("groups") or "").split("|") if u.get("groups") else [])
+
+
+@app.get("/api/members")
+def api_members():
+    """«חברי הלשכה» (DGO-3010, bs115): who is signed in, what their role opens, and what is waiting in the office.
+
+    The console holds exactly ONE identity — the request's own sign-in headers — and that is a fact about the
+    platform, not an omission: the office's whole people list is the sign-in app's own page (`/members`, admins
+    only, DGO-2843), the users file behind it belongs to that app, and no app may read another's store. So this
+    endpoint answers what the console can PROVE and names where the rest lives, instead of inventing a list it
+    cannot vouch for. `queue` is the office's unread notices, read the same way the phone's shade reads them.
+    """
+    u = _identity()
+    signed_in = bool(u.get("username"))
+    admin = _is_admin()
+    try:
+        r = requests.get(LINKS_NOTIFY_URL, params={"unread": "1", "limit": "20"}, timeout=3)
+        rows = r.json().get("notifications") if r.ok else None
+    except (requests.RequestException, ValueError, AttributeError):
+        rows = None
+    queue = ([{k: n.get(k) for k in ("id", "source", "level", "title", "created_at", "link")}
+              for n in rows if isinstance(n, dict)] if isinstance(rows, list) else None)
+    return jsonify(
+        me={"name": (u.get("name") or u.get("username") or ""), "username": u.get("username") or "",
+            "email": u.get("email") or "", "initials": ((u.get("name") or u.get("username") or "?").strip()[:1])},
+        signed_in=signed_in,
+        role="admin" if admin else ("member" if signed_in else "guest"),
+        # what the role OPENS, as this app enforces it (app.py `_admins_path`) — not a wish list
+        doors=[{"id": "connections", "name": "המפתחות והחיבורים של הלשכה", "admin": True,
+                "open": admin, "why": "כל מפתח של הלשכה, לכל אפליקציה"},
+               {"id": "service-accounts", "name": "הוספה והסרה של חשבונות לשירותי הפלטפורמה", "admin": True,
+                "open": admin, "why": "כתיבה לחשבונות של שירות (קריאה פתוחה לכולם)"},
+               {"id": "language", "name": "שפת הלשכה", "admin": True,
+                "open": admin, "why": "משנה את שפת הממשק לכל הלשכה"},
+               {"id": "apps", "name": "כל אפליקציה של הלשכה", "admin": False,
+                "open": signed_in, "why": "מי שמחובר ללשכה רואה כל אפליקציה שלה"}],
+        # the people list is the sign-in app's; the console says so instead of drawing an empty table
+        people={"where": "signin", "path": "/members", "admin": True,
+                "why": "רשימת האנשים, התפקידים וההזמנות היא של אפליקציית הכניסה; רק מנהלי הלשכה רואים אותה"},
+        queue=queue,
+    )
 
 
 @app.get("/api/signout")
@@ -230,6 +292,32 @@ GENERATED = os.getenv("GENERATED_REGISTRY", "/app/generated")
 PEERS_DIR = os.getenv("CONSOLE_PEERS_DIR", "/app/peers.d")
 
 
+# ── the compiled registry, parsed ONCE per change ──────────────────────────────────────────────────────────────
+# MEASURED 2026-12-06 (msg 3059, «זה איטי מידיי … חייב לייעֵל הכל מהשורש»): `/api/modules` answered in 1.23 s and
+# `/api/version` asked the same question on every poll — and the whole of it was `yaml.safe_load` of the 93 KB
+# `console.modules.yaml` (1.60 s of the 1.8 s the tiles took; every other step was 0–27 ms). PyYAML's pure-Python
+# loader is what the image ships by default and it is 8× slower than libyaml's (`CSafeLoader`: 0.18 s on the same
+# file, same answer). Both are fixed here: the parse uses libyaml when the image has it, and its result is kept by
+# the file's own mtime — the registry is a COMPILED artifact that changes only when the office renders a new one.
+# What is judged per call (a link's verdict, the herd) stays per call: `_judged` runs on every request as before.
+_YAML_BY_MTIME: dict = {}
+
+
+def _yaml_cached(path):
+    """The file's own parse, kept until its mtime moves — `None` when it is not there."""
+    try:
+        stamp = os.stat(path).st_mtime
+    except OSError:
+        return None
+    hit = _YAML_BY_MTIME.get(path)
+    if hit and hit[0] == stamp:
+        return hit[1]
+    with open(path, encoding="utf-8") as f:
+        val = yaml.load(f, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+    _YAML_BY_MTIME[path] = (stamp, val)
+    return val
+
+
 def _peer_entries():
     """Every published remote placement, oldest name first. A malformed or half-written file is
     skipped rather than allowed to empty the rail."""
@@ -263,7 +351,7 @@ def _peer_module(entry):
     own record carries the office), and the shell reads exactly those fields: `remoteInfo()` in
     `static/app.js` returns None for any module without a `remote` object, so a peer tile that
     arrives here WITHOUT it renders as a plain local tile — the app looks installed on this machine,
-    with no corner mark, no office name and no `<office> לא זמינה כרגע`. That is the one thing the
+    with no corner mark, no office name and no `<office> — אין חיבור כרגע`. That is the one thing the
     placement feature exists to say, so the block is rebuilt here from the record's own fields rather
     than assumed to be inside `module`.
 
@@ -373,7 +461,7 @@ def _peers_stamp():
 def _own_views():
     """The console's built-in, non-embedded views — it legitimately owns these."""
     try:
-        return [m for m in (yaml.safe_load(open(os.path.join(ROOT, "modules.yaml"))) or [])
+        return [m for m in (_yaml_cached(os.path.join(ROOT, "modules.yaml")) or [])
                 if not m.get("embed")]
     except OSError:
         return []
@@ -382,8 +470,9 @@ def _own_views():
 def _modules():
     peers = [_peer_module(e) for e in _peer_entries()]
     gen = os.path.join(GENERATED, "console.modules.yaml")
-    if os.path.exists(gen):
-        tiles = yaml.safe_load(open(gen, encoding="utf-8")) or []
+    parsed = _yaml_cached(gen)
+    if parsed is not None:
+        tiles = parsed or []
         # Suppression is by ID ONLY. It used to also be by `embed`, and that single word deleted the
         # one case the whole feature exists for: a remote tile's `embed` is its DOOR on this office
         # (`/a/<alias>/`, served by dgo-extend), so it is identical to a local app of the same alias
@@ -396,7 +485,7 @@ def _modules():
         remote = [m for m in peers if m.get("id") not in known]
         # merge by the authored `order` so the shell's own views keep their positions
         return sorted(_judged(tiles + remote) + _own_views(), key=lambda m: m.get("order", 999))
-    return yaml.safe_load(open(os.path.join(ROOT, "modules.yaml"))) or []
+    return _yaml_cached(os.path.join(ROOT, "modules.yaml")) or []
 
 
 #: What a tile carries for THIS server only: `door`, how it reaches a remote app (an internal address
@@ -566,7 +655,7 @@ def handoffs():
 # every frame (`X-Frame-Options: DENY`, forward-auth renderLogin), on purpose. Followed to the end,
 # the chain judged THE SIGN-IN PAGE: Meet, Plane and Obsidian were all "refused" on Exampleu's office
 # (measured 2026-11-09), while each answers a signed-in browser with no framing header at all. A
-# desktop window of Meet was emptied into the «נפתחת בלשונית נפרדת» card, and the next open of it went
+# desktop window of Meet was emptied into the «נפתח בלשונית נפרדת» card, and the next open of it went
 # straight to a new tab — «פגישות נפתחת לפעמים רק בחוץ». So a redirect is followed only while it stays
 # on the asked origin (an app's own `/` → `/signin`); one that leaves it is the door the person's
 # browser passes with its own session, and the verdict is "unknown". It also keeps this fetcher on the
@@ -755,7 +844,15 @@ _PICKUP_TOKEN = re.compile(r"[A-Za-z0-9_-]{40,64}")
 def pickup(tok):
     if not _PICKUP_TOKEN.fullmatch(tok or ""):
         return jsonify(error="not_found"), 404
-    return _proxy(f"{CONNECTIONS_URL}/pickup/{tok}")
+    resp = _proxy(f"{CONNECTIONS_URL}/pickup/{tok}")
+    # The page a person opens from the link — on a phone, with no console around it — speaks the office's
+    # language as every framed page does (DGO-3313): its <html lang dir> and the bina-lang meta its runtime
+    # reads first. It was handed over as it came, so an English office's link opened in Hebrew. A JSON answer
+    # (a save, a «gone») is passed on untouched.
+    if isinstance(resp, Response) and "text/html" in (resp.headers.get("Content-Type") or ""):
+        doc = _locale()
+        resp.set_data(_inject_lang(_apply_html_lang(resp.get_data(as_text=True), doc), doc))
+    return resp
 
 
 # ── platform services (drive/mail) — the connection (account) plane ───────────────
@@ -804,13 +901,15 @@ def svc_meta(service, what):
 # is NOT a fresh office: the shell is never held hostage by a wizard because a service is restarting.
 APP_MANAGEMENT_URL = os.getenv("APP_MANAGEMENT_URL", "http://app-management:8080").rstrip("/")
 OFFICE_TTL_S = float(os.getenv("CONSOLE_OFFICE_TTL_S", "10"))
-_OFFICE = {"at": 0.0, "asked": False, "rec": None}
+#: one fact, one place. Every read of this cache is `.get`: a cache that was replaced whole and so was
+#: never told is a cache with no answer yet, not a KeyError (2026-12-07, gates-hosted run 47698733316).
+_OFFICE = {"at": 0.0, "asked": False, "rec": None, "installed": False}
 
 
 def _office_record(fresh=False):
     """`{office, installed}` from the control plane, or None when it could not be asked."""
     now = time.time()
-    if not fresh and _OFFICE["asked"] and now - _OFFICE["at"] < OFFICE_TTL_S:
+    if not fresh and _OFFICE.get("asked") and now - _OFFICE.get("at", 0.0) < OFFICE_TTL_S:
         return _OFFICE["rec"]
     rec = None
     try:
@@ -820,6 +919,8 @@ def _office_record(fresh=False):
     except (requests.RequestException, ValueError):
         rec = None
     _OFFICE.update(at=now, asked=True, rec=rec if isinstance(rec, dict) else None)
+    if (_OFFICE.get("rec") or {}).get("installed"):
+        _OFFICE["installed"] = True
     return _OFFICE["rec"]
 
 
@@ -828,7 +929,12 @@ def _first_run():
 
     A FRESH answer is remembered for nothing: the one visitor of a fresh office is the person in the
     wizard, and the entry right after its last step must see the record it just wrote — not a
-    ten-second-old "not yet" that hands them the wizard again. An installed office is remembered."""
+    ten-second-old "not yet" that hands them the wizard again. An installed office is remembered —
+    for good, once the plane has said so: the wizard's signature is never taken back, and asking again
+    every ten seconds made the home's first byte wait on it (1.5 s on the HP, 2026-12-04: the plane
+    answers by shelling the whole compiler)."""
+    if _OFFICE.get("installed") or (_OFFICE.get("rec") or {}).get("installed"):
+        return False
     rec = _office_record()
     if rec is not None and not rec.get("installed"):
         rec = _office_record(fresh=True)
@@ -848,6 +954,42 @@ def api_office():
     if rec is None:
         return jsonify(office={}, installed=None), 200
     return jsonify(office=rec.get("office") or {}, installed=bool(rec.get("installed")))
+
+
+# ── the business's names, for the home line (DGO-3330) ───────────────────────────────────────────
+# The home names whose DGO it is (static/app.js dgoNames): a company's by its business, as the app serving brand.v1
+# («זהות») defines it. BRAND_URL is compiled in from that app's own declaration (reconcile.py, as PLATFORM_SERVICES), so
+# this file names no app (G9). Read here, not by the browser: that app is its admins' (`people: admins`), while the
+# business's name is every member's to see. Off the boot path (the shell asks once the home is drawn), and remembered a
+# minute. `brand` is the names it holds; null when it was asked and did not answer, so the shell keeps the name it last
+# read; {} when no app serves it here.
+BRAND_URL = os.getenv("BRAND_URL", "").rstrip("/")
+BRAND_TTL_S = 60.0
+_BRAND = {"at": 0.0, "names": None}
+
+
+def _brand_names():
+    if not BRAND_URL:
+        return {}
+    now = time.time()
+    if _BRAND.get("at") and now - _BRAND["at"] < BRAND_TTL_S:
+        return _BRAND.get("names")
+    names = None
+    try:
+        r = requests.get(f"{BRAND_URL}/api/brand", timeout=2)
+        brand = r.json().get("brand") if r.ok else None
+        if isinstance(brand, dict):
+            names = {k: brand[k].strip() for k in ("name", "name_en")
+                     if isinstance(brand.get(k), str) and brand[k].strip()}
+    except (requests.RequestException, ValueError, AttributeError):
+        names = None
+    _BRAND.update(at=now, names=names)
+    return names
+
+
+@app.get("/api/brand-names")
+def api_brand_names():
+    return jsonify(brand=_brand_names())
 
 
 SHADE_NOTES = 5
@@ -1005,6 +1147,54 @@ def _inject_lang(html, doc=None):
     return meta + html
 
 
+_HTML_ATTR = re.compile(r"""(\s%s\s*=\s*)("[^"]*"|'[^']*'|[^\s>]+)""")
+
+
+def _apply_html_lang(html, doc=None):
+    """`<html lang dir>` on a framed page, server-side — DGO-971's missing slice, and the half a `<meta>`
+    cannot do: the DIRECTION is the layout, and a page that flips its direction after a fetch paints one
+    whole frame wrong.
+
+    Only `lang` and `dir` are written; every other attribute the page carries stays where it was. The
+    branch's version replaced the whole `<html>` tag, which dropped a page's other attributes — here the
+    attributes are the page's own and this only edits the two tokens it is entitled to.
+
+    A document with no `<html>` element (a fragment) is returned as it is: there is nothing to declare a
+    language on, and inventing a tag around a fragment changes what the page is.
+    """
+    doc = doc or _locale()
+    m = _HTML_OPEN.search(html)
+    if not m:
+        return html
+    tag = m.group(0)
+    for name, value in (("lang", doc["active"]), ("dir", doc["dir"])):
+        pattern = re.compile(_HTML_ATTR.pattern % name, re.I)
+        if pattern.search(tag):
+            tag = pattern.sub(lambda mm, v=value: f'{mm.group(1)}"{v}"', tag, count=1)
+        else:
+            tag = tag[:-1] + f' {name}="{value}">'          # `_HTML_OPEN` ends at a `>`: put it back
+    return html[:m.start()] + tag + html[m.end():]
+
+
+def _framed_language(door=None):
+    """The language a framed page is shown in: the language of the OFFICE IT COMES FROM when its tile
+    declares one (DGO-3003), else this office's own.
+
+    The code is read off the compiled tile and its direction out of the compiled `available` list — the
+    same document a switcher renders — so nothing here holds a second vocabulary and this office never
+    invents a direction for somebody else's language.
+    """
+    doc = _locale()
+    code = str((door or {}).get("language") or "").strip().lower()
+    if code and code != doc["active"]:
+        for lang in (doc.get("available") or []):
+            if isinstance(lang, dict) and lang.get("code") == code and lang.get("dir") in ("rtl", "ltr"):
+                # the pair this page needs and nothing else: `_lang_meta` and `_apply_html_lang` read
+                # `active` and `dir`, and a half-document must not look like a whole one.
+                return {"active": code, "dir": lang["dir"]}
+    return doc
+
+
 @app.get("/api/language")
 def language():
     """The office's language, and every language this platform has a dictionary for."""
@@ -1100,6 +1290,9 @@ def _doors_of(tiles):
             "from": [str(u) for u in (d.get("from") or []) if u],
             "office": str(label or t["remote"].get("office") or ""), "name": str(t.get("name") or t["id"]),
             "oid": str(t["remote"].get("office") or ""),
+            # the OFFICE's own language, when its tile declares one (DGO-3003): the page framed from it
+            # is shown in that language, not in this office's.
+            "language": str(t["remote"].get("language") or ""),
         }
     return doors
 
@@ -1144,24 +1337,56 @@ def _external_redirect(name: str):
 
 
 #: The hops that WRITE the sign-in headers: traefik (forward-auth, every person's request) and the link's
-#: door (the mapped user of a linked office). By container name of THIS deployment, re-read once a minute.
-_SIGNIN_HOPS = {"at": 0.0, "addrs": set()}
+#: door (the mapped user of a linked office). By container name of THIS deployment, re-read OFF the request once
+#: a set is known. A name this office does not run (dgo-net and dgo-link where DGO Extend is off) fails only when
+#: the host's resolver gives up: ~3.7 s a try, two tries a name, so 15 s, and every request proxied in that moment
+#: waited for it (Examplen's office, 2026-11-30, DGO-2761: /a/incoming/ 3 ms direct, 15 s through here once a minute,
+#: the worker in poll() on 127.0.0.11:53 for `dgo-net-examplen`/`dgo-link-examplen`). Re-read at 45 s, so with a refresh
+#: of up to 15 s an address is still believed at most about a minute after it was read, as before. A request waits
+#: only when nothing is known (the first read, or one that found no hop): it has nothing else to answer with, and
+#: an empty set would drop every person's headers. `busy` is when a refresh began; one older than a minute is
+#: given up on, so a lookup that never returns cannot stop the refreshing.
+_SIGNIN_HOPS = {"at": 0.0, "addrs": set(), "busy": 0.0}
+_SIGNIN_HOPS_LOCK = threading.Lock()
+
+
+def _read_signin_hops():
+    import socket
+    dn = os.getenv("DEPLOYMENT_NAME") or "bina-deployment"
+    addrs = set()
+    try:
+        for name in (f"traefik-{dn}", f"dgo-net-{dn}", f"dgo-link-{dn}"):
+            try:
+                addrs |= {str(i[4][0]) for i in socket.getaddrinfo(name, None, proto=socket.IPPROTO_TCP)}
+            except OSError:
+                continue
+        _SIGNIN_HOPS.update(at=time.time(), addrs=addrs)
+    finally:
+        _SIGNIN_HOPS["busy"] = 0.0
+    return addrs
+
+
+def _signin_hops_fresh():
+    at = _SIGNIN_HOPS["at"]
+    return bool(at) and time.time() - at < (45 if _SIGNIN_HOPS["addrs"] else 15)
 
 
 def _signin_hops():
-    import socket
-    now = time.time()
-    if _SIGNIN_HOPS["at"] and now - _SIGNIN_HOPS["at"] < (60 if _SIGNIN_HOPS["addrs"] else 15):
+    if _signin_hops_fresh():
         return _SIGNIN_HOPS["addrs"]
-    dn = os.getenv("DEPLOYMENT_NAME") or "bina-deployment"
-    addrs = set()
-    for name in (f"traefik-{dn}", f"dgo-net-{dn}", f"dgo-link-{dn}"):
-        try:
-            addrs |= {str(i[4][0]) for i in socket.getaddrinfo(name, None, proto=socket.IPPROTO_TCP)}
-        except OSError:
-            continue
-    _SIGNIN_HOPS.update(at=now, addrs=addrs)
-    return addrs
+    with _SIGNIN_HOPS_LOCK:
+        if _signin_hops_fresh():
+            return _SIGNIN_HOPS["addrs"]
+        if not _SIGNIN_HOPS["addrs"]:
+            return _read_signin_hops()
+        if time.time() - _SIGNIN_HOPS["busy"] < 60:
+            return _SIGNIN_HOPS["addrs"]
+        _SIGNIN_HOPS["busy"] = time.time()
+    try:
+        threading.Thread(target=_read_signin_hops, daemon=True, name="signin-hops").start()
+    except RuntimeError:
+        _SIGNIN_HOPS["busy"] = 0.0
+    return _SIGNIN_HOPS["addrs"]
 
 
 #: A WSGI environ key only this process can set: a network request reaches the WSGI environ as REMOTE_ADDR,
@@ -1240,7 +1465,7 @@ def _icon(name):
             f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{m.group(1)}</svg>') if m else ""
 
 
-def _card(title, sub, body_html, again=0, raw=""):
+def _card(title, sub, body_html, again=0, raw="", mark="alert"):
     """What a tile shows when its app has no screen to show: THE card — the one the shell draws for
     an app it cannot frame (app.js: externalNotice), by the shell's own rules, palette and icon —
     in Hebrew, INSIDE the frame; never a JSON error, a blank page, or an engine's own sentence in
@@ -1249,24 +1474,49 @@ def _card(title, sub, body_html, again=0, raw=""):
     there. `again` is how often (seconds) the card asks for the app again by itself, so it becomes
     the app the moment there is one — a card that has to be noticed and reloaded is a dead end with
     a sentence on it. `data-card` says, to whatever reads the page rather than looks at it (the live
-    UI map), that this is a card and not the app's screen."""
+    UI map), that this is a card and not the app's screen. Its words and its `lang`/`dir` are the
+    office's language (DGO-3313: an English office read «היישום לא ענה» on its tile). `mark` is its
+    glyph: `alert` for what went wrong, `refresh` for an app being started, `clock` for one held off —
+    and a card that is a state passing by (not `alert`) is said to a screen reader as it comes."""
     from html import escape
-    said = f"<details><summary>מה שהיא אמרה</summary><pre>{escape(raw)}</pre></details>" if raw else ""
+    doc = _locale()
+    said = f"<details><summary>{_say('מה שהיא אמרה', 'What it said')}</summary><pre>{escape(raw)}</pre></details>" if raw else ""
+    live = ' role="status" aria-live="polite"' if mark != "alert" else ""
     return (
-        '<!doctype html><html lang="he" dir="rtl" data-card><head><meta charset="utf-8">'
+        f'<!doctype html><html lang="{doc["active"]}" dir="{doc["dir"]}" data-card><head><meta charset="utf-8">'
         + (f'<meta http-equiv="refresh" content="{int(again)}">' if again else "") +
         f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{escape(title)}</title>'
         f'<style>{_static_block("style.css", "palette")}{_static_block("style.css", "card")}</style></head>'
-        f'<body><div class="xn"><div class="xn-card"><span class="xn-ic">{_icon("alert")}</span>'
+        f'<body><div class="xn"{live}><div class="xn-card"><span class="xn-ic">{_icon(mark)}</span>'
         f'<h2>{escape(title)}</h2><div class="xn-sub">{escape(sub)}</div>{body_html}{said}</div></div></body></html>')
 
 
-#: What the link's door said about an app (`X-Dgo-Door`), in this console's words. `unreachable`
-#: has none here on purpose: that is the link itself, and the link's own measured sentence is used.
+def _say(he, en):
+    """The words a server writes onto a screen, in the office's language (DGO-3313; `_locale()`):
+    English in an English office, Hebrew in every other — the same rule as `L(he, en)` in a page."""
+    return en if _locale().get("active") == "en" else he
+
+
+#: What the link's door said about an app (`X-Dgo-Door`), in this console's words (Hebrew, English).
+#: `unreachable` has none here on purpose: that is the link itself, and the link's own measured sentence is used.
 _DOOR_SAID = {
-    "app-down": "הלשכה ענתה, אבל האפליקציה הזאת לא עונה בה כרגע — היא כבויה או מופעלת מחדש.",
-    "no-app": "הלשכה ענתה, אבל היא לא נותנת את האפליקציה הזאת ללשכה הזו.",
+    "app-down": ("הלשכה ענתה, אבל היישום הזה לא עונה בה כרגע — הוא כבוי או מופעל מחדש.",
+                 "The office answered, but this app does not answer there right now — it is off or restarting."),
+    "no-app": ("הלשכה ענתה, אבל היא לא נותנת את היישום הזה ללשכה הזו.",
+               "The office answered, but it does not give this app to this office."),
+    # the door asked its own control plane to start the app (DGO-3573): it was off there and is starting, or a
+    # hand stopped it there for a while
+    "app-waking": ("הלשכה ענתה: היישום הזה היה כבוי בה, ועכשיו הוא נדלק.",
+                   "The office answered: this app was off there, and it is starting now."),
+    "app-held": ("הלשכה ענתה: היישום הזה נעצר בה ביד, ויחזור לפעול כשהעצירה תיגמר.",
+                 "The office answered: this app was stopped there by hand, and starts again when the stop ends."),
 }
+
+
+def _door_said(said, default=""):
+    """`_DOOR_SAID` in the office's language; `default` when the door's word is not one of them."""
+    pair = _DOOR_SAID.get(said)
+    return _say(*pair) if pair else default
 
 
 def _remote_said(door, said=""):
@@ -1274,19 +1524,26 @@ def _remote_said(door, said=""):
     answered), it is the link's own for the hop it measured down, and only when it measured none,
     the three things it could be."""
     return (said or (_link_verdicts().get(door.get("oid") or "") or {}).get("why")
-            or "הלשכה לא ענתה כרגע — היא מכובה, מנותקת, או שהקישור אליה נפל.")
+            or _say("הלשכה לא ענתה כרגע — היא מכובה, מנותקת, או שהקישור אליה נפל.",
+                    "The office did not answer right now — it is off, disconnected, or the link to it dropped."))
 
 
-def _remote_asleep(door, said="", raw=""):
+def _remote_asleep(door, said="", raw="", waking=False):
     """A linked office that did not answer — or answered that it does not serve this app ("the app is
-    broken" sends the owner to the wrong office's logs) — as the card a tile shows."""
+    broken" sends the owner to the wrong office's logs) — as the card a tile shows. `waking`: its door
+    is starting the app (DGO-3573), so the card says «מדליק…» and asks again every few seconds."""
     from html import escape
     office = door.get("office") or ""
     return _card(door.get("name") or "",
-                 f"{office} · האפליקציה לא זמינה" if said else f"{office} לא זמינה כרגע",
-                 f'<p>האפליקציה הזאת רצה בלשכת <b>{escape(office)}</b> ומגיעה לכאן דרך '
-                 f'הקישור בין הלשכות. {escape(_remote_said(door, said))}</p>'
-                 '<p>המסך הזה בודק שוב בעצמו, והאפליקציה תיפתח כאן ברגע שתהיה זמינה.</p>', again=15, raw=raw)
+                 _say(f"{office} · מדליק…", f"{office} · starting…") if waking
+                 else _say(f"{office} · היישום לא זמין", f"{office} · the app is not available") if said
+                 else _say(f"{office} — אין חיבור כרגע", f"{office} — no connection right now"),
+                 _say(f'<p>היישום הזה רץ בלשכת <b>{escape(office)}</b> ומגיע לכאן דרך הקישור בין הלשכות. ',
+                      f'<p>This app runs in the office <b>{escape(office)}</b> and reaches here over the link between the offices. ')
+                 + f'{escape(_remote_said(door, said))}</p>'
+                 + _say('<p>המסך הזה בודק שוב בעצמו, והיישום ייפתח כאן ברגע שיהיה זמין.</p>',
+                        '<p>This screen checks again by itself, and the app opens here the moment it is available.</p>'),
+                 again=4 if waking else 15, raw=raw, mark="refresh" if waking else "alert")
 
 
 def _remote_refusal(door, said, status, page):
@@ -1296,9 +1553,10 @@ def _remote_refusal(door, said, status, page):
     the person looking at it was "the answer is not JSON" (the Mac office asleep, 2026-10-07).
     `code` is the door's own word; an app's own answer is never touched — only the link's."""
     if page:
-        return Response(_remote_asleep(door, _DOOR_SAID.get(said, "")), status=status,
+        return Response(_remote_asleep(door, _door_said(said), waking=said == "app-waking"), status=status,
                         content_type="text/html; charset=utf-8")
-    text = f'האפליקציה רצה בלשכת {door.get("office") or ""}. {_remote_said(door, _DOOR_SAID.get(said, ""))}'
+    office = door.get("office") or ""
+    text = _say(f"היישום רץ בלשכת {office}. ", f"The app runs in the office {office}. ") + _remote_said(door, _door_said(said))
     return jsonify(error=text, message=text, code=said or "unreachable", office=door.get("oid") or ""), status
 
 
@@ -1309,14 +1567,58 @@ def _app_no_screen(name, status=None, raw=""):
     `dsh web authentication required; reopen the URL printed by dsh web.`, and that line WAS the
     tile (measured 2026-10-06). What the app said stays one click away, as it said it."""
     from html import escape
-    title = next((m.get("name") for m in _modules() if m.get("id") == name), None) or name
+    mod = next((m for m in _modules() if m.get("id") == name), None) or {}
+    title = _say(mod.get("name"), mod.get("name_en") or mod.get("name")) or name
     if status is None:
-        return _card(title, "האפליקציה לא ענתה",
-                     "<p>האפליקציה לא ענתה כרגע — היא מופעלת מחדש או כבויה. כדאי לנסות שוב בעוד רגע.</p>")
-    why = {401: "היא לא זיהתה את הכניסה שלך.", 403: "לחשבון הזה אין הרשאה אליה.",
-           404: "המסך הזה לא קיים בה."}.get(status, "היא נתקלה בתקלה.")
-    return _card(title, "אין לה מסך להציג", f"<p>האפליקציה ענתה, אבל בלי מסך להציג. {escape(why)}</p>",
+        return _card(title, _say("היישום לא ענה", "The app did not answer"),
+                     _say("<p>היישום לא ענה כרגע — הוא מופעל מחדש או כבוי. כדאי לנסות שוב בעוד רגע.</p>",
+                          "<p>The app did not answer right now — it is restarting or off. Try again in a moment.</p>"))
+    why = {401: ("הוא לא זיהה את הכניסה שלך.", "It did not recognise your sign-in."),
+           403: ("לחשבון הזה אין הרשאה אליו.", "This account has no access to it."),
+           404: ("המסך הזה לא קיים בו.", "This screen does not exist in it.")}.get(
+               status, ("הוא נתקל בתקלה.", "It ran into a fault."))
+    return _card(title, _say("אין לו מסך להציג", "It has no screen to show"),
+                 _say(f"<p>היישום ענה, אבל בלי מסך להציג. {escape(why[0])}</p>",
+                      f"<p>The app answered, but with no screen to show. {escape(why[1])}</p>"),
                  raw=f"{status} {(raw or '').strip()[:400]}".strip())
+
+
+def _wake_local(name):
+    """Ask this office's control plane to start an app whose tile did not answer (DGO-3573). Its answer —
+    `state`: running · starting · held (with `hold`: who, why, until when) · missing · unhealthy · failed ·
+    off — or {} when it did not answer. It decides what starts; the console asks and says."""
+    try:
+        r = requests.post(f"{APP_MANAGEMENT_URL}/api/apps/{name}/wake", json={"by": "console"}, timeout=(3, 15))
+        doc = r.json()
+    except (requests.RequestException, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _app_waking(name, said):
+    """The card of an app of THIS office that did not answer, once its control plane was asked to start it:
+    «מדליק…», asking again every few seconds until the app is the page — or, for one stopped by hand, who
+    stopped it, why and until when. None when there is no more to say than «לא ענה» (switched off, its
+    container missing, the start failed, no answer)."""
+    from html import escape
+    state, hold = said.get("state"), said.get("hold") or {}
+    mod = next((m for m in _modules() if m.get("id") == name), None) or {}
+    title = _say(mod.get("name"), mod.get("name_en") or mod.get("name")) or name
+    if state == "starting":        # started now, or still booting: «running» and not answering is «לא ענה», as it is
+        return _card(title, _say("מדליק…", "Starting…"),
+                     _say("<p>היישום היה כבוי, ועכשיו הוא נדלק. המסך הזה ייפתח בו לבד ברגע שיהיה מוכן.</p>",
+                          "<p>The app was off, and it is starting now. This screen opens it by itself the moment "
+                          "it is ready.</p>"), again=3, mark="refresh")
+    if state == "held" and hold:
+        by, why = escape(str(hold.get("by") or "")), escape(str(hold.get("why") or ""))
+        at, until = escape(str(hold.get("at_text") or "")), escape(str(hold.get("until_text") or ""))
+        return _card(title, _say("נעצר ביד", "Stopped by hand"),
+                     _say(f"<p>{by} עצר אותו ב־{at}: {why}.</p>"
+                          f"<p>הוא יחזור לפעול מעצמו ב־{until}, והמסך הזה ייפתח בו.</p>",
+                          f"<p>{by} stopped it at {at}: {why}.</p>"
+                          f"<p>It starts again by itself at {until}, and this screen opens it.</p>"),
+                     again=60, mark="clock")
+    return None
 
 
 def _inject_base(html, base):
@@ -1376,9 +1678,30 @@ APP_EMBED_CSS = {
 def _rewrite_abs(html, name):
     """Rewrite root-absolute asset/link refs (href="/x" src="/x" action="/x") to the proxied
     path. A <base> only rebases *relative* URLs; root-absolute ones would otherwise escape to
-    console.localhost/x. Skips protocol-relative (//) and already-proxied (/a/<name>/) URLs."""
+    console.localhost/x. Skips protocol-relative (//) URLs, and the CONSOLE's own addresses an app
+    links to: any app's mount (/a/<alias>/ — its own, already proxied, or another app's) and the
+    console's routes (/#/, /#/m/<id>, /#/o/<office>). Rewritten, they were the app's own page:
+    Internic's «תצוגת הדפדפן» (href="/a/browser42/" target="_top") became
+    /a/domain-internic/a/browser42/, and the press put Internic itself over the whole console, with
+    no way back in the Digital Office app (DGO-3149); ci-runner's /#/m/concurrency, dashboard's
+    computers link, dgo-extend's, meet-zoom's and azaria-group's were the same. Every such link in
+    the office's pages means the console (DGO-3149: all nine, read).
+
+    A LINKED office's page (`<alias>.<office>`) means ITS office: its /a/<x>/ is that office's app here,
+    /a/<x>.<office>/, and its /#/m/<x> that office's tile, /#/m/<x>.<office> — left alone, the Mac's
+    «מחשבים» seen through vps1 opened vps1's own (the second reader). A linked office's CONSOLE
+    (`console-home.<office>`) is a console: every address in it is its own — its routes and its apps,
+    which it proxies itself — so all of it stays inside its mount, as before."""
     import re
-    pat = re.compile(r'((?:href|src|action)=)(["\'])/(?!/|a/' + re.escape(name) + r'/)')
+    if name.startswith("console-home."):
+        return re.sub(r'((?:href|src|action)=)(["\'])/(?!/)', lambda m: f'{m.group(1)}{m.group(2)}/a/{name}/', html)
+    if "." in name:
+        office = name.split(".", 1)[1]
+        html = re.sub(r'((?:href|src|action)=)(["\'])/a/([a-z0-9-]+)(?=[/?#"\'])',
+                      lambda m: f'{m.group(1)}{m.group(2)}/a/{m.group(3)}.{office}', html)
+        html = re.sub(r'((?:href|src|action)=)(["\'])/#/m/([a-z0-9-]+)(?=[/?"\'])',
+                      lambda m: f'{m.group(1)}{m.group(2)}/#/m/{m.group(3)}.{office}', html)
+    pat = re.compile(r'((?:href|src|action)=)(["\'])/(?!/|a/|#/)')
     return pat.sub(lambda m: f'{m.group(1)}{m.group(2)}/a/{name}/', html)
 
 
@@ -1464,6 +1787,16 @@ def app_proxy(name, sub):
         if door:
             return _remote_refusal(door, "", 502, asked_for_a_page)
         if asked_for_a_page:
+            # …an app of THIS office that does not answer is asked to start (DGO-3573, msg 5440: «פותחים את זה, זה
+            # אמור להידלק, להיפתח»): Examplex's «קלוד דסקטופ» was stopped by hand and its tile said «לא ענה» for two
+            # days. Its control plane starts it when it is switched on and not held off by hand, and the tile says
+            # «מדליק…» until the app is the page.
+            said = _wake_local(name)
+            woke = _app_waking(name, said)
+            if woke:
+                return Response(woke, status=503, content_type="text/html; charset=utf-8",
+                                headers={"Retry-After": "60" if said.get("state") == "held" else "3",
+                                         "Cache-Control": "no-store"})
             return Response(_app_no_screen(name), status=502, content_type="text/html; charset=utf-8")
         return jsonify(error="app_unreachable", app=name, message=str(e)), 502
     out = {k: v for k, v in r.headers.items() if k.lower() not in _HOP}
@@ -1515,7 +1848,8 @@ def app_proxy(name, sub):
         r.close()
         return _remote_refusal(door, said, r.status_code, asked_for_a_page)
     if door and not final and asked_for_a_page and r.status_code >= 400 and "text/html" not in ct:
-        return Response(_remote_asleep(door, "הלשכה ענתה, אבל האפליקציה הזאת לא זמינה בה כרגע.",
+        return Response(_remote_asleep(door, _say("הלשכה ענתה, אבל היישום הזה לא זמין בה כרגע.",
+                                                  "The office answered, but this app is not available there right now."),
                                        raw=str(r.status_code)),
                         status=r.status_code, content_type="text/html; charset=utf-8")
     if not door and not final and asked_for_a_page and r.status_code >= 400 and "text/html" not in ct:
@@ -1533,7 +1867,9 @@ def app_proxy(name, sub):
     if "text/html" in ct:
         html = _rewrite_abs(r.content.decode("utf-8", "replace"), name)
         html = _inject_base(html, f"/a/{name}/")
-        html = _inject_lang(html)            # the office's language (DGO-971)
+        _doc = _framed_language(door)        # the app's OWN office language, else this office's (DGO-3003)
+        html = _apply_html_lang(html, _doc)  # lang/dir on <html>, so the direction is right in the first frame
+        html = _inject_lang(html, _doc)      # the office's language (DGO-971)
         _hi = html.lower().find("</head>")   # case-insensitive: injecting before <!DOCTYPE> forces quirks mode
         _css = EMBED_CSS + APP_EMBED_CSS.get(name, "")
         html = (html[:_hi] + _css + html[_hi:]) if _hi >= 0 else _css + html
@@ -1682,13 +2018,18 @@ def go(ref):
     # several linked offices run what the link asks for, and this one does not: the choice, each its own link
     picks = "".join(f'<li><a href="{escape(c["go"], quote=True)}" target="_top" dir="ltr">{escape(c["tile"])}</a></li>'
                     for c in hit.get("choices") or [])
-    page = _card("הקישור לא נפתח" if not picks else "באיזו לשכה?",
-                 "אין כאן מה שהקישור הזה מבקש" if not picks else "הקישור מתאים לכמה לשכות",
+    page = _card(_say("הקישור לא נפתח", "The link did not open") if not picks else _say("באיזו לשכה?", "In which office?"),
+                 _say("אין כאן מה שהקישור הזה מבקש", "What this link asks for is not here") if not picks
+                 else _say("הקישור מתאים לכמה לשכות", "The link fits several offices"),
                  f'<p>{escape(hit.get("why") or "")}</p>' + (f"<ul>{picks}</ul>" if picks else "")
-                 + f'<p>הקישור שנפתח: <code dir="ltr">/go/{escape(ref)}</code></p>'
-                 '<p>קישור של הלשכה נראה כך: <code dir="ltr">/go/DGO-1433</code> למשימה, '
-                 '<code dir="ltr">/go/meet/&lt;חדר&gt;</code> לפגישה, '
-                 '<code dir="ltr">/go/&lt;אפליקציה&gt;.&lt;לשכה&gt;</code> לאפליקציה.</p>')
+                 + _say(f'<p>הקישור שנפתח: <code dir="ltr">/go/{escape(ref)}</code></p>',
+                        f'<p>The link opened: <code dir="ltr">/go/{escape(ref)}</code></p>')
+                 + _say('<p>קישור של הלשכה נראה כך: <code dir="ltr">/go/DGO-1433</code> למשימה, '
+                        '<code dir="ltr">/go/meet/&lt;חדר&gt;</code> לפגישה, '
+                        '<code dir="ltr">/go/&lt;יישום&gt;.&lt;לשכה&gt;</code> ליישום.</p>',
+                        '<p>An office link looks like this: <code dir="ltr">/go/DGO-1433</code> for a task, '
+                        '<code dir="ltr">/go/meet/&lt;room&gt;</code> for a meeting, '
+                        '<code dir="ltr">/go/&lt;app&gt;.&lt;office&gt;</code> for an app.</p>'))
     return Response(page, status=300 if picks else 404, content_type="text/html; charset=utf-8",
                     headers={"Cache-Control": "no-store"})
 
@@ -1715,20 +2056,20 @@ def _judge_page(status, headers, body):
     low = head.lower()
     ctype = str((headers or {}).get("Content-Type") or "")
     if 300 <= int(status or 0) < 400:
-        return False, f"האפליקציה ענתה הפניה ({status} אל {(headers or {}).get('Location') or '?'}) — הפניה אינה המסך"
+        return False, f"היישום ענה הפניה ({status} אל {(headers or {}).get('Location') or '?'}) — הפניה אינה המסך"
     said = (headers or {}).get("X-Dgo-Door")
     if said:
-        return False, f"דלת הקישור ענתה במקום האפליקציה ({status}, {said}): " + _DOOR_SAID.get(said, "הלשכה לא ענתה דרך הקישור.")
+        return False, f"דלת הקישור ענתה במקום היישום ({status}, {said}): " + (_DOOR_SAID.get(said) or ("הלשכה לא ענתה דרך הקישור.",))[0]
     if int(status or 0) != 200:
-        return False, f"האפליקציה ענתה {status} ולא את המסך"
+        return False, f"היישום ענה {status} ולא את המסך"
     if "text/html" not in ctype.lower():
         return False, f"התשובה אינה דף ({ctype or 'בלי סוג'})"
     if "data-card" in low[:600]:
-        return False, "הקונסול הציג את הכרטיס שלו — לאפליקציה אין מסך להציג כרגע"
+        return False, "הקונסול הציג את הכרטיס שלו — ליישום אין מסך להציג כרגע"
     if '"unknown_app"' in low or "unknown_app" in low[:200]:
-        return False, "הקונסול לא מכיר את האפליקציה (unknown_app)"
+        return False, "הקונסול לא מכיר את היישום (unknown_app)"
     if "/if/flow/" in low or "ak-flow" in low or "<ak-" in low:
-        return False, "נפתח דף התחברות ולא האפליקציה"
+        return False, "נפתח דף התחברות ולא היישום"
     m = _re.search(r"<title[^>]*>([^<]{0,120})", head, _re.I)
     title = (m.group(1).strip() if m else "") or "בלי כותרת"
     return True, f"200 · דף ({len(body or b'')} בתים) · «{title}»"
@@ -1775,7 +2116,7 @@ def _frame_answer(tile, inner, user):
     except (OSError, ValueError, TypeError):
         port = 0
     if not port:
-        return False, f"לא נמצאה הדלת של {office} לאפליקציה הזאת בלשכה הזאת", f"{tid} (דלת)"
+        return False, f"לא נמצאה הדלת של {office} ליישום הזה בלשכה הזאת", f"{tid} (דלת)"
     base = f"http://{tid}:{port}"            # the tile's own name — the network alias the link's door answers on
     asked = path
     # inside a recheck pass, the door's cookies are kept for the pass (_PASS_JARS): signed in once per door and person
@@ -1890,11 +2231,17 @@ def _links_notice(row, ok, said):
     True only when the notifications app took it: a refusal or a stopped app is said again on the next pass."""
     link = row.get("link") or row.get("path")
     body = f"הקישור {link} " + ("נפתח שוב." if ok else f"הפסיק להיפתח: {said}. הוא ייבדק שוב בעוד רבע שעה.")
+    # its English twin (DGO-3313; the board keeps it in meta.en): the checker's reason only where it is not Hebrew
+    # (_judge_page says it in Hebrew; the Hebrew notice keeps it, the English one says the link stopped)
+    reason = "" if any("א" <= ch <= "ת" for ch in str(said or "")) else str(said or "")
+    body_en = f"The link {link} " + ("opens again." if ok else
+                                     f"stopped opening{': ' + reason if reason else ''}. It will be checked again in a quarter of an hour.")
     try:
         r = requests.post(LINKS_NOTIFY_URL, json={
             "source": "links", "source_id": row.get("path"), "level": "info" if ok else "error",
             "title": "קישור שנשלח חזר להיפתח" if ok else "קישור שנשלח הפסיק להיפתח", "body": body,
-            "link": row.get("path")}, timeout=10)
+            "title_en": "A link that was sent opens again" if ok else "A link that was sent stopped opening",
+            "body_en": body_en, "link": row.get("path")}, timeout=10)
     except requests.RequestException as e:
         app.logger.warning("links recheck: the notice for %s was not written (%s)", row.get("path"), type(e).__name__)
         return False
@@ -1988,7 +2335,29 @@ def spa(p):
     resp = send_from_directory(STATIC, p) if os.path.isfile(full) \
         else send_from_directory(STATIC, "index.html")
     resp.headers["Cache-Control"] = "no-cache"
+    # A URL that names the file's own content (`?v=`, stamped into the shell's pages at the image's build by
+    # stamp_assets.py) never changes, so the browser keeps it a year and a warm load asks for none of them. Each was a
+    # revalidation through the door: 13 per load, 160–440 ms each and 7.7 s at load 70 (DGO-3095 cell 5.8). Any other
+    # v, or none — the checkout's own shell, a page from before a deploy — is revalidated as before.
+    v = request.args.get("v")
+    if v and os.path.isfile(full) and v == asset_version(full):
+        resp.headers["Cache-Control"] = "private, max-age=31536000, immutable"   # private: a signed-in asset
     return resp
+
+
+_ASSET_V = {}
+
+
+def asset_version(full):
+    """The version a URL of this file carries: the first 12 hex digits of its content's sha256 — what stamp_assets.py
+    writes, and what the Go twin computes (static.go assetVersion). Kept per FILE (device, inode, mtime, size), not per
+    spelling of its path (`./app.js`, `././app.js`, … are one entry): hashed once a file, bounded by static/."""
+    st = os.stat(full)
+    key = (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
+    if key not in _ASSET_V:
+        with open(full, "rb") as fh:
+            _ASSET_V[key] = hashlib.sha256(fh.read()).hexdigest()[:12]
+    return _ASSET_V[key]
 
 
 if __name__ == "__main__":

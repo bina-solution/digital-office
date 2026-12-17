@@ -86,6 +86,34 @@
       "default": "everyone",
       "description": "Who of the office's signed-in people opens this app (DGO-1755). `everyone` (the default): every person who signs in. `admins`: the office's admins only — an app that is root on the office (a terminal, its apps, its connections and keys, its automations, its security, its links, an agent with full access) or that acts as the owner's own accounts. Both compilers put `authentik-admins@file` (forward-auth's /auth/traefik/admins) on every signed-in route of an `admins` app, and the console's door refuses it to anyone else; a person the owner invited (group `people`) is never an admin."
     },
+    "accounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["users"],
+      "description": "Whose accounts this app's people are (DGO-3333, the owner's msg 4696: «כמעט כל יישום צריך להגיע תמיד עם כל החשבונות שקיימים בלשכה»; the contract: context/dgo/office-accounts.md). Left out, the app keeps no users of its own. An app that keeps its own users (a user table, its own sign-in form) says so here, and gate G135 (accounts-contract-lint) enumerates every app that does, by its bridge on disk and by its engine, and fails one that is not declared.",
+      "properties": {
+        "users": {
+          "type": "string",
+          "enum": ["office", "bridge", "own"],
+          "description": "`office`: the app keeps no users of its own — its person is the office's account (the identity header), or it has no people. `bridge`: it keeps its own users, and every office account opens it as one of them through its bridge (`bridge`, `test`): the declared main account, or its own account made on first open. `own`: it keeps its own users and the office's accounts do not reach it yet — a gap G135 lists, with `why`."
+        },
+        "bridge": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The bridge's code, relative to the app's directory (e.g. `office-identity/office-identity.js`). Required for `bridge`; G135 fails when it does not exist."
+        },
+        "test": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The bridge's tests, relative to the app's directory. Required for `bridge`; G135 fails when it does not exist."
+        },
+        "why": {
+          "type": "string",
+          "minLength": 20,
+          "description": "For `own`: why the office's accounts do not reach it yet, and what would bridge it, in one sentence."
+        }
+      }
+    },
     "core": {
       "type": "boolean",
       "default": false,
@@ -500,6 +528,31 @@
                 "enum": [true, false, "center"],
                 "default": false,
                 "description": "true = the app asks for a place in the console's bar on a phone; the compiler carries it into console.modules.yaml (`tab: true`), and the console shows the declared apps there, in their order. \"center\" = the bar's raised middle button, the office's main action (DGO-1892, msg 1009: «יותר כמו examplex בניווט הראשי והכפתור באמצע יהיה של הקלטה»): one app stands there and a tap opens its `go` route (`#/m/<id>/go`), which the app answers by doing its main action. Declared by the app, never named by the console (DGO-1800)."
+              },
+              "clipboard": {
+                "type": "string",
+                "enum": ["read"],
+                "description": "\"read\" = the app's page reads the person's clipboard: a desktop app the office streams (Claude Desktop, the office browser — Selkies) takes a paste, text or a picture, that way (DGO-3149). The compiler carries it into console.modules.yaml; the console lets only such an app's frame ask (the frame's `allow`), and the Digital Office app grants it only inside the console. Any other app's page cannot read the clipboard without the person's paste."
+              },
+              "frame": {
+                "type": "object",
+                "description": "A desktop app the office streams (Selkies: Claude Desktop) draws its own window bar, so its desk window draws none while the stream is drawn (DGO-3149, the owner: «יישום … שיש לו ניהול חלונות משל עצמו … לא מקבל עוד אחד»). As a Windows app answers WM_NCHITTEST, the app says where its caption is and where its own minimize, maximize and close buttons are, in its display's pixels. The desk then moves its window from that caption (a double press maximizes it; a click still reaches the app) and the app's buttons act on the desk window, not on the app's window inside its display. Until the stream is drawn, and on a touch screen, the desk keeps its own bar. The compiler carries it into console.modules.yaml; static/own-frame.js reads it. Without `close` it is no declaration.",
+                "required": ["caption", "buttons"],
+                "additionalProperties": false,
+                "properties": {
+                  "caption": {"type": "integer", "minimum": 1, "maximum": 200, "description": "The caption's height from the app's top edge, in its pixels."},
+                  "buttons": {
+                    "type": "object",
+                    "required": ["close"],
+                    "additionalProperties": false,
+                    "description": "Each button's [from, to] column across the caption: from the app's left edge, or from its right edge when `from` is negative ([-41, 0] = the last 41 pixels).",
+                    "properties": {
+                      "min": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
+                      "max": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
+                      "close": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2}
+                    }
+                  }
+                }
               },
               "external": {
                 "type": "boolean",
@@ -981,7 +1034,7 @@
     "cli": {
       "type": "object",
       "additionalProperties": false,
-      "description": "How this app appears in the bbox CLI. The CLI dispatches `bbox <id-or-alias> <verb>` to <root>/<id>/hooks/<verb> generically, so an app's command surface is the set of files in its hooks/ directory and NOTHING is declared in bbox. Before this existed, dgo carried a `case` block per app plus its verbs in the help heredoc, so adding an app meant editing the CLI — the exact coupling gate G31 forbids everywhere else. The rule every verb keeps (the grammar, --json, exit codes 0/1/2/3, help, secrets, writes) and its API twin: context/dgo/app-cli-api-standard.md.",
+      "description": "How this app appears in the dgo CLI. The CLI dispatches `dgo <id-or-alias> <verb>` to <root>/<id>/hooks/<verb> generically, so an app's command surface is the set of files in its hooks/ directory and NOTHING is declared in dgo. Before this existed, dgo carried a `case` block per app plus its verbs in the help heredoc, so adding an app meant editing the CLI — the exact coupling gate G31 forbids everywhere else. The rule every verb keeps (the grammar, --json, exit codes 0/1/2/3, help, secrets, writes) and its API twin: context/dgo/app-cli-api-standard.md.",
       "properties": {
         "alias": {
           "type": "string",
@@ -1094,7 +1147,7 @@
           "verb": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,40}$",
-            "description": "The CLI verb that runs this op: a file of the app's hooks/ by its base name (`bbox <app> <verb>`), or any name when the app declares `cli.fallback`. Both compilers hold the name. DGO-1246's gate holds the file, on a whole checkout: validate also runs on trees that carry a manifest without its hooks."
+            "description": "The CLI verb that runs this op: a file of the app's hooks/ by its base name (`dgo <app> <verb>`), or any name when the app declares `cli.fallback`. Both compilers hold the name. DGO-1246's gate holds the file, on a whole checkout: validate also runs on trees that carry a manifest without its hooks."
           },
           "ui": {
             "type": "string",
@@ -1155,6 +1208,28 @@
         "headless_app": {
           "type": "string",
           "description": "The id of the app that carries the headless side, when it is an app of its own (cad's is cad-api): G108 then reads the CLI, the API and the event stream there too."
+        },
+        "signin": {
+          "type": "string",
+          "description": "The CLI's sign-in family for this wrap (the owner's standard, msg 3410, DGO-2951): `login status`, `login <mail>`, `login code <code>`, `login cancel` over the adapter's /v1/login doors — context/dgo/app-cli-api-standard.md §6. Write 'none: <why>' when the vendor's client has no sign-in to drive (a local tool with no account): G108 then owes no login verb, and refuses the claim without a reason. The family itself is one script, scripts/login-family.sh; the app's hooks/login is one line into it."
+        },
+        "doors": {
+          "type": "object",
+          "description": "How each CLI verb of this app reaches the vendor's client: its doors on the ladder of context/dgo/desktop-app-adapter.md §2 (DGO-3304, gate G133). One entry per verb of hooks/ (the platform's lifecycle hooks excepted): `via` lists the doors it uses — vendor, files, entry (the URL scheme through the single-instance socket, D-Bus), atspi, cdp, pixels — or headless (the wrap's headless side, not the window) or office (the office's own state: the container, the adapter's health). `hot` is true for a verb on the path of a person's message. A verb that uses pixels says `hot`, and a hot one says `why`: pixels are never on the hot path without a written reason.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["via"],
+            "properties": {
+              "via": {
+                "type": "array",
+                "minItems": 1,
+                "items": {"enum": ["vendor", "files", "entry", "atspi", "cdp", "pixels", "headless", "office"]}
+              },
+              "hot": {"type": "boolean"},
+              "why": {"type": "string"}
+            }
+          }
         }
       }
     },
@@ -1170,7 +1245,7 @@
       "type": "string",
       "enum": ["any-time", "when-idle"],
       "default": "any-time",
-      "description": "When the office may recreate or restart this app's RUNNING containers (DGO-2129). when-idle: it hosts work a recreate would kill (Claude Desktop's agent sessions). An up/create/restart then brings the rest of the office up first, and this app's services (and the services that need them) after it, only once its own hooks/busy says it is idle (exit 1; exit 0 and a line while busy; a hook that cannot answer is taken as busy). A busy app is held, said and noted in data/.held/, and follow brings it up at a quiet cycle. The go is BBOX_RECREATE_BUSY=1 only; a command that names a held service exits 75. Around a recreate, the app's hooks/before-recreate (a failure leaves it as it runs) and hooks/after-recreate (told the services that changed, in DGO_RECREATE_SERVICES) run, when it has them. An instance inherits it (lib.sh compose_when_idle_split)."
+      "description": "When the office may recreate or restart this app's RUNNING containers (DGO-2129). when-idle: it hosts work a recreate would kill (Claude Desktop's agent sessions). An up/create/restart then brings the rest of the office up first, and this app's services (and the services that need them) after it, only once its own hooks/busy says it is idle (exit 1; exit 0 and a line while busy; a hook that cannot answer is taken as busy). A busy app is held, said and noted in data/.held/, and follow brings it up at a quiet cycle. The go is DGO_RECREATE_BUSY=1 only; a command that names a held service exits 75. Around a recreate, the app's hooks/before-recreate (a failure leaves it as it runs) and hooks/after-recreate (told the services that changed, in DGO_RECREATE_SERVICES) run, when it has them. An instance inherits it (lib.sh compose_when_idle_split)."
     },
     "multi_instance": {
       "type": "boolean",

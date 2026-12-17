@@ -32,9 +32,17 @@
  * touches. The index is built from the compiler's structured twin (`agent-context.json`); when that
  * cannot be read the whole briefs are given, as before, so nothing is ever lost. `mode: 'full'`
  * keeps the old behaviour on purpose.
+ *
+ * One row, one file, one section — and a preset may hold more than one row (DGO-3117: Azaria starts with
+ * the office's memory index as Claude does, so a second row reads MEMORY.md whole). A row names its own
+ * section (`config.section`, always `bina:<name>`: a name outside the namespace is refused and the row
+ * registers nothing, so it can never shadow a harness section or the first row) and its `config.order`;
+ * a relative `config.path` is read from the office checkout ($DSH_OFFICE_ROOT); `config.lead` is a line
+ * put before the file's text, verbatim (where the files an index names live).
  */
 import { readFileSync, existsSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
+import { isAbsolute } from 'node:path'
 
 export const name = '@bina/dsh-office-context'
 export const inject = ['systemPrompt']
@@ -52,13 +60,26 @@ const RELATIVE_PATH = '.generated/registry/agent-context.md'
  * space, and `DSH_OFFICE_ROOT` carries it.
  */
 function resolvePath(config) {
-  if (typeof config.path === 'string' && config.path.length > 0) return config.path
   const root = process.env.DSH_OFFICE_ROOT
+  if (typeof config.path === 'string' && config.path.length > 0) {
+    return isAbsolute(config.path) || !root ? config.path : `${root.replace(/\/+$/, '')}/${config.path}`
+  }
   return root ? `${root.replace(/\/+$/, '')}/${RELATIVE_PATH}` : undefined
+}
+
+/** A row's own section name: `bina:<name>`, or the default when it names none. A row that names one names its
+ *  OWN: the default's name, a name outside the namespace or not a word is refused (undefined). */
+export function sectionOf(config = {}) {
+  if (config.section === undefined) return SECTION_NAME
+  const s = config.section
+  return typeof s === 'string' && s !== SECTION_NAME && /^bina:[a-z0-9][a-z0-9-]*$/.test(s) ? s : undefined
 }
 
 /** The checkout the brief paths are relative to: the file's own `.generated/registry/` parent. */
 const rootOf = (file) => file.replace(/\/?\.generated\/registry\/[^/]*$/, '') || '.'
+
+/** The section's text per file (and mode), shared by every session's instance of this row: see `apply`. */
+const rendered = new Map()
 
 /** What an app is FOR, in one line: the first sentence of the brief's first paragraph of prose (the
  *  briefs wrap at ~100 columns, so a line is not a sentence), without emphasis, cut at a word. */
@@ -93,7 +114,7 @@ function briefPath(root, app) {
 export function renderIndex(doc, root) {
   const apps = Array.isArray(doc && doc.apps) ? doc.apps : []
   const lines = [
-    '# אפליקציות הלשכה — מה מותקן (אינדקס)',
+    '# יישומי הלשכה — מה מותקן (אינדקס)',
     '',
     'The apps installed in this office, compiled from app.json + platform.state.yaml: an app that is not',
     'listed here is NOT installed — do not invent it. Each line says what the app is for and where it',
@@ -120,6 +141,8 @@ export function renderIndex(doc, root) {
 export function apply(ctx, config = {}) {
   const file = resolvePath(config)
   const full = config.mode === 'full'
+  const name = sectionOf(config)
+  const lead = typeof config.lead === 'string' && config.lead.length > 0 ? `${config.lead}\n\n` : ''
   let reported = ''
 
   // Log only when the READING CHANGES — every turn would flood the container log, and a silent
@@ -128,6 +151,16 @@ export function apply(ctx, config = {}) {
     if (line === reported) return
     reported = line
     process.stderr.write(`office-context: ${line}\n`)
+  }
+
+  if (name === undefined) {
+    report(`section ${JSON.stringify(String(config.section))} refused: a row names its own section, bina:<name> — this row adds nothing`)
+    return
+  }
+  const order = config.order === undefined ? SECTION_ORDER : Number(config.order)
+  if (!Number.isFinite(order)) {
+    report(`${name}: order ${JSON.stringify(String(config.order))} is not a number — this row adds nothing`)
+    return
   }
 
   const read = () => {
@@ -139,18 +172,18 @@ export function apply(ctx, config = {}) {
       const twin = file.replace(/\.md$/, '.json')
       try {
         const body = renderIndex(JSON.parse(readFileSync(twin, 'utf8')), rootOf(file))
-        report(`${SECTION_NAME}: an index of ${body.split('\n- ').length - 1} app(s), ${body.length} characters, from ${twin}`)
-        return body
+        report(`${name}: an index of ${body.split('\n- ').length - 1} app(s), ${body.length} characters, from ${twin}`)
+        return lead + body
       } catch (error) {
-        report(`${SECTION_NAME}: no index (${twin}: ${error?.code ?? error?.message}) — the whole briefs instead`)
+        report(`${name}: no index (${twin}: ${error?.code ?? error?.message}) — the whole briefs instead`)
       }
     }
     try {
       const body = readFileSync(file, 'utf8')
-      report(`${SECTION_NAME}: ${body.length} bytes from ${file}`)
-      return body
+      report(`${name}: ${body.length} bytes from ${file}`)
+      return body.length ? lead + body : ''
     } catch (error) {
-      report(`${SECTION_NAME}: cannot read ${file} (${error?.code ?? error?.message}) — section stays empty`)
+      report(`${name}: cannot read ${file} (${error?.code ?? error?.message}) — section stays empty`)
       return ''
     }
   }
@@ -161,30 +194,33 @@ export function apply(ctx, config = {}) {
   // on a bad one — and it ran on every prompt assembly; one I/O error in it changed a brief's path, so the
   // system prompt itself changed between two turns of the owner's conversation (8,997 → 8,979 characters).
   // A re-read that finds nothing keeps the last text: an unreadable disk never empties the section.
+  // ONE render for every conversation: the preset's plugins are built anew for each new session, so a render kept
+  // per instance was paid again by the first turn of every new conversation (~210 ms of the harness's one thread,
+  // CPU profile 2026-11-30) — it is kept per file, in this module.
   const recheckMs = config.recheckMs ?? 60_000
   const dateOf = async () => (await Promise.all([file.replace(/\.md$/, '.json'), file]
     .map((f) => stat(f).then((s) => s.mtimeMs, () => -1)))).join('|')
-  let kept, date = '', looked = 0
+  const key = `${file}|${full ? 'full' : 'index'}|${lead}`
   const text = () => {
-    if (kept === undefined) {
-      kept = read()
-      looked = Date.now()
-      if (file !== undefined) void dateOf().then((d) => { date = d })
-    } else if (file !== undefined && Date.now() - looked >= recheckMs) {
-      looked = Date.now()
+    let r = rendered.get(key)
+    if (r === undefined) {
+      rendered.set(key, r = { kept: read(), date: '', looked: Date.now() })
+      if (file !== undefined) void dateOf().then((d) => { r.date = d })
+    } else if (file !== undefined && Date.now() - r.looked >= recheckMs) {
+      r.looked = Date.now()
       void dateOf().then((d) => {
-        if (d === date) return
-        date = d
-        kept = read() || kept
+        if (d === r.date) return
+        r.date = d
+        r.kept = read() || r.kept
       })
     }
-    return kept
+    return r.kept
   }
   text()
 
   ctx.effect(() => ctx.systemPrompt.section({
-    name: SECTION_NAME,
-    order: SECTION_ORDER,
+    name,
+    order,
     interpolate: false,
     text,
   }), 'office-context.section()')

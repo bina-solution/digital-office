@@ -653,7 +653,7 @@ func TestAContainerThatDoesNotAnswerIsSaidSo(t *testing.T) {
 	}
 }
 
-// TestTheRollbackHandsEveryRouteToTheContainer: BBOX_CONTROL_PLANE=container — the native routes and
+// TestTheRollbackHandsEveryRouteToTheContainer: DGO_CONTROL_PLANE=container — the native routes and
 // the link refusals included; this process then answers nothing of its own but its boundary.
 func TestTheRollbackHandsEveryRouteToTheContainer(t *testing.T) {
 	h := &heard{}
@@ -674,7 +674,7 @@ func TestTheRollbackHandsEveryRouteToTheContainer(t *testing.T) {
 // TestThroughTheProcessAnswersAreTheContainers puts app.py behind this process as its container, live,
 // and asks both the same requests: through the process an answer is the container's own, byte for
 // byte — for every route it hands on, for what its readers cannot vouch for, and under
-// BBOX_CONTROL_PLANE=container for every route at all; and a native answer is the same answer too.
+// DGO_CONTROL_PLANE=container for every route at all; and a native answer is the same answer too.
 func TestThroughTheProcessAnswersAreTheContainers(t *testing.T) {
 	repo := fixture(t, office)
 	write(t, repo, map[string]string{"platform.state.yaml": "schema_version: 1\napps:\n  traefik: { enabled: true }\n  drive: { state: enabled }\n"})
@@ -905,20 +905,20 @@ func TestWhatTheProcessIsGivenIsChecked(t *testing.T) {
 	quiet := log.New(io.Discard, "", 0)
 	for _, plane := range []string{"", "native", "container"} {
 		if _, err := newServer(".", "http://app-management:8080", plane, quiet); err != nil {
-			t.Errorf("BBOX_CONTROL_PLANE=%q: %v", plane, err)
+			t.Errorf("DGO_CONTROL_PLANE=%q: %v", plane, err)
 		}
 	}
 	if _, err := newServer(".", "http://app-management:8080", "contianer", quiet); err == nil {
-		t.Error("a misspelt BBOX_CONTROL_PLANE must be refused")
+		t.Error("a misspelt DGO_CONTROL_PLANE must be refused")
 	}
 	// outside a checkout (dgo hands be-child an empty root there) only the rollback has nothing to read
 	for _, plane := range []string{"", "native"} {
 		if _, err := newServer("", "http://app-management:8080", plane, quiet); err == nil || !strings.Contains(err.Error(), "not inside a DGO checkout") {
-			t.Errorf("no checkout, BBOX_CONTROL_PLANE=%q: %v; want a refusal", plane, err)
+			t.Errorf("no checkout, DGO_CONTROL_PLANE=%q: %v; want a refusal", plane, err)
 		}
 	}
 	if _, err := newServer("", "http://app-management:8080", "container", quiet); err != nil {
-		t.Errorf("no checkout, BBOX_CONTROL_PLANE=container: %v", err)
+		t.Errorf("no checkout, DGO_CONTROL_PLANE=container: %v", err)
 	}
 	for _, u := range []string{"app-management:8080", "ftp://app-management", "http://"} {
 		if _, err := newServer(".", u, "", quiet); err == nil {

@@ -9,7 +9,7 @@
  * asked it 3 s and 5.5 s later; a host whose sign-in had run out framed the identity provider's login page, which
  * refuses to be framed. Now the host is asked FIRST on a real domain too. What is provable without a browser is the
  * DECISION, so `domainOpen` is read out of app.js and every path is walked with stand-ins for what it calls:
- *   known → the frame at once; asks → the «מתחברת…» card, a hidden sign-in, asked again → the frame;
+ *   known → the frame at once; asks → the «מתחבר…» card, a hidden sign-in, asked again → the frame;
  *   still asks → the top-level trip; the trip spent → the «נדרשת כניסה» card; an older edge (no answer) → the frame
  *   as before; the person who moved on → nothing drawn over where they went.
  * And the wiring: route() sends a real domain's own-host tile to it, before any frame is shown.
@@ -114,7 +114,7 @@ check("desktop: a new run first, then an office measured off gets its card; «נ
       && /const anyway = !!w\.ext\.anyway; w\.ext\.anyway = false;/.test(win), null);
 check("desktop: never over guardFrame's «refused» card", /&& !w\.ext\.refused && !!w\.frame/.test(win), null);
 check("desktop: the frame is left alone when it already shows the app",
-      /if \(was \|\| w\.frame\.getAttribute\("src"\) !== extSrc\(w\)\) w\.frame\.src = extSrc\(w\);/.test(win), null);
+      /if \(was \|\| w\.frame\.getAttribute\("src"\) !== extSrc\(w\)\) aimFrame\(w\.frame, extSrc\(w\)\);/.test(win), null);
 check("desktop: opening, every later ask, and the return to the tab all route a real domain's window here",
       /const md = realDomainTile\(w\);[^\n]*\n\s*if \(md\) openWinOnDomain\(w, md, true\)/.test(desk)
       && /async function askOwnHost\(w, opening\) \{\s*const md = realDomainTile\(w\);\s*if \(md\) return openWinOnDomain\(w, md, opening\);/.test(desk)

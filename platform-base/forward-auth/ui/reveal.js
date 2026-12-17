@@ -15,16 +15,19 @@
   var SHUT = '<svg' + A + '><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>' +
              '<path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>' +
              '<path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="m2 2 20 20"/></svg>';
+  // the eye's words in the page's language (lang.go sets <html lang> from the office's, DGO-3313)
+  var SAY = document.documentElement.lang === "en" ? { show: "Show password", hide: "Hide password" }
+                                                   : { show: "הצגת הסיסמה", hide: "הסתרת הסיסמה" };
   var fields = document.querySelectorAll('.xn-pw > input[type="password"]');
   for (var i = 0; i < fields.length; i++) (function (input) {
     var eye = document.createElement("button");
     eye.type = "button";
     eye.className = "xn-reveal";
-    eye.setAttribute("aria-label", "הצגת הסיסמה");
+    eye.setAttribute("aria-label", SAY.show);
     function show(on) {
       input.type = on ? "text" : "password";
       eye.setAttribute("aria-pressed", on ? "true" : "false");
-      eye.title = on ? "הסתרת הסיסמה" : "הצגת הסיסמה";
+      eye.title = on ? SAY.hide : SAY.show;
       eye.innerHTML = on ? SHUT : EYE;
     }
     show(false);

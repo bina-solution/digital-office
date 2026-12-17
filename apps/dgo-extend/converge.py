@@ -80,13 +80,13 @@ STEP_TITLES = {
     "engine": "מנוע Docker",
     "env": "הגדרות (.env)",
     "login": "פרטי כניסה",
-    "state": "האפליקציות",
+    "state": "היישומים",
     "run": "הפעלה (dgo run)",
     "accounts": "כתובות החשבונות",
     "link": "מנהרות וקישורים",
     "unlink": "ביטול קישור",
     "health": "בריאות",
-    "publish": "פרסום האפליקציות",
+    "publish": "פרסום היישומים",
 }
 DOCKER_MAJOR = "28"
 
@@ -164,7 +164,7 @@ def machine_record(machine: str) -> dict:
     r = _http("GET", f"{COMPUTERS_URL}/api/computers/{machine}/status?fresh=1", timeout=40)
     if r.get("_status"):
         raise StepFailed(r.get("error") or "המחשב אינו ברשימת המחשבים של הלשכה",
-                         "הוסף אותו באפליקציית מחשבים.")
+                         "הוסף אותו ביישום מחשבים.")
     return r
 
 
@@ -380,8 +380,8 @@ def step_dns(office: dict, ctx: dict, emit) -> dict:
         if dom == d.get("name") or dom.endswith("." + (d.get("name") or "")):
             holder = d.get("zone_holder") or {}
             break
-    need = [f"{n}  A  {ip}" for n in wrong] + [f"*.{dom}  A  {ip}  (מומלץ — כל אפליקציה מקבלת כתובת)"]
-    how = (holder or {}).get("how") or "הדומיין אינו מנוהל באפליקציית דומיינים"
+    need = [f"{n}  A  {ip}" for n in wrong] + [f"*.{dom}  A  {ip}  (מומלץ — כל יישום מקבל כתובת)"]
+    how = (holder or {}).get("how") or "הדומיין אינו מנוהל ביישום דומיינים"
     act = (holder or {}).get("action") or "הוסף את הרשומות אצל מי שמחזיק את ה־DNS של הדומיין."
     raise StepFailed(f"ה־DNS של {dom} אינו מצביע על המחשב ({ip})",
                      f"{how}. {act}",
@@ -396,7 +396,7 @@ def _auth_header(office: dict) -> str:
         return ""
     tok = vault_secret(acct).get("token")
     if not tok:
-        raise StepFailed("לחשבון ה־git שנבחר אין טוקן בכספת", "בחר חשבון אחר באפליקציית git.")
+        raise StepFailed("לחשבון ה־git שנבחר אין טוקן בכספת", "בחר חשבון אחר ביישום git.")
     basic = base64.b64encode(f"x-access-token:{tok}".encode()).decode()
     return f"-c http.extraHeader={q('Authorization: Basic ' + basic)}"
 
@@ -789,7 +789,7 @@ def _offsite_key(office: dict) -> tuple[str, str]:
         got = {"_status": 0, "error": str(e)}            # unreachable: an answer of its own, never «missing»
     if "_status" in got and got["_status"] != 404:
         # the vault did not answer — that is not «the key is gone», and nothing may be made on it
-        raise StepFailed("הכספת לא ענתה — מפתח הגיבוי לא נקרא", "ודא שאפליקציית החיבורים רצה, והרץ שוב.",
+        raise StepFailed("הכספת לא ענתה — מפתח הגיבוי לא נקרא", "ודא שיישום החיבורים רץ, והרץ שוב.",
                          f"connections {got.get('_status')}: {str(got.get('error') or '')[:200]}")
     key = (got.get("secret") or {}).get("key") or ""
     if not key:
@@ -808,7 +808,7 @@ def _offsite_key(office: dict) -> tuple[str, str]:
                    "account_hint": "a restore of this office's off-server backups needs it",
                    "secret": {"key": key}})
         if r.get("_status") and r["_status"] != 409:
-            raise StepFailed("לא ניתן לשמור את מפתח הגיבוי בכספת", "ודא שאפליקציית החיבורים רצה.",
+            raise StepFailed("לא ניתן לשמור את מפתח הגיבוי בכספת", "ודא שיישום החיבורים רץ.",
                              f"connections {r.get('_status')}")
         key = (vault_secret(iid) or {}).get("key") or ""   # read back: what is stored is what encrypts
         if not key:
@@ -1105,7 +1105,7 @@ def code_script(p: str, repo: str, branch: str, commit: str, auth: str = "",
     return f"""
 export GIT_TERMINAL_PROMPT=0
 if ! command -v git >/dev/null; then apt-get update -q && apt-get install -y -q git; fi
-# bbox's compiler (platform/manager/reconcile.py) needs python3 + PyYAML on the machine itself
+# dgo's compiler (platform/manager/reconcile.py) needs python3 + PyYAML on the machine itself
 python3 -c 'import yaml' 2>/dev/null || {{ apt-get update -q && apt-get install -y -q python3 python3-yaml; }}
 P={q(p)}
 fresh=0
@@ -1203,8 +1203,10 @@ def step_engine(office: dict, ctx: dict, emit) -> dict:
         raise StepFailed(f"על המחשב מותקן Docker {have}; הלשכה צריכה Docker {DOCKER_MAJOR}.x",
                          "Docker 29 שובר את הניתוב בשקט. סמן 'להחליף את Docker' בהגדרות הלשכה — "
                          "הקונטיינרים יעצרו לרגע, ה־volumes נשמרים.")
-    script = f"cd {q(office['path'])}\nBBOX_REPLACE_DOCKER={1 if replace else 0} bash debian-install.sh\n" \
-             f"docker version --format 'DOCKER={{{{.Server.Version}}}}'\n"
+    r = 1 if replace else 0
+    # that office's debian-install.sh may be older than this tree: both names, until cli-108 (DGO-2484)
+    script = (f"cd {q(office['path'])}\nDGO_REPLACE_DOCKER={r} BBOX_REPLACE_DOCKER={r} bash debian-install.sh\n"  # until cli-108
+              f"docker version --format 'DOCKER={{{{.Server.Version}}}}'\n")
     start_detached(office, "engine", script)
     tail = wait_detached(office, "engine", emit, limit=1800)
     m = re.search(r"DOCKER=(\S+)", tail)
@@ -1397,6 +1399,33 @@ if add:
                 % datetime.date.today().isoformat())
         f.write('\n'.join(add) + '\n')
 print('ADDED=' + ','.join(a.split('=', 1)[0] for a in add))
+# A CONVERGED OFFICE FOLLOWS NOTHING (DGO-3540). It runs the declared commit, checked out detached (step_code), and a
+# new version reaches it by its declaration. The public release's template says DGO_BRANCH=main and DGO_FOLLOW=main —
+# an office installed from it by hand follows the release by itself (public-export.py PUBLIC_FOLLOW) — and a follow
+# cycle on a detached checkout only tells the owner, every cycle, that the office is not on its branch; `main` as its
+# branch would hold its own sessions to the public line. So DGO_FOLLOW is emptied, and DGO_BRANCH where it is the
+# template's `main` (a branch of the office's own stays), and said: the declaration, not the template, decides what
+# this machine runs. Only where the checkout IS detached, read from git's own HEAD file (no git binary, no
+# safe.directory to refuse): an env step run on its own over an office on its branch changes nothing (the reader).
+def head_detached():
+    git = '.git'
+    try:
+        if os.path.isfile(git):   # a worktree: `gitdir: <path>`
+            git = open(git).read().split(':', 1)[1].strip()
+        head = open(os.path.join(git, 'HEAD')).read().strip()
+        return bool(head) and not head.startswith('ref:')
+    except (OSError, IndexError):
+        return False
+unfollowed, lines = [], open('.env').read().split('\n')
+for i, ln in enumerate(lines if head_detached() else []):
+    m = re.match(r'^(DGO_FOLLOW|DGO_BRANCH)=(.*)$', ln)
+    v = m.group(2).split(' #')[0].strip().strip("'\"") if m else ''
+    if v and (m.group(1) == 'DGO_FOLLOW' or v == 'main'):
+        unfollowed.append(m.group(1) + '=' + v)
+        lines[i] = m.group(1) + '='
+if unfollowed:
+    open('.env', 'w').write('\n'.join(lines))
+print('UNFOLLOWED=' + ','.join(unfollowed))
 # …and every own secret of the office, from the one table (scripts/env-secrets.py, DGO-1220): the template
 # carries them all EMPTY, so the keys just added arrive empty. --if-fresh asks this machine's volumes itself:
 # with no data it fills every key; with data only an EMPTY key whose own app keeps no data yet (an app
@@ -1588,7 +1617,7 @@ def step_env(office: dict, ctx: dict, emit) -> dict:
         emit(f"הדומיין הוחלף מ־{old} ל־{office['domain']} ב־{len(renamed)} מפתחות "
              f"(העותק הקודם נשמר במחשב כ־.env.before-rename-*)")
     if kept:
-        emit("כתובות הכניסה של החשבונות נשארו על הדומיין הקודם (הן שמות המשתמש בתוך האפליקציות): " + ", ".join(kept))
+        emit("כתובות הכניסה של החשבונות נשארו על הדומיין הקודם (הן שמות המשתמש בתוך היישומים): " + ", ".join(kept))
     if f.get("DOMAIN") != office["domain"]:
         raise StepFailed(f"ה־.env על המחשב מוגדר לדומיין {f.get('DOMAIN')!r}, ההצהרה אומרת "
                          f"{office['domain']!r}" + (f" (והדומיין הקודם בהצהרה הוא {old!r})" if old else ""),
@@ -1604,6 +1633,8 @@ def step_env(office: dict, ctx: dict, emit) -> dict:
     added = [k for k in (f.get("ADDED") or "").split(",") if k]
     norm = [k for k in (f.get("NORMALIZED") or "").split(",") if k]
     minted = [k for k in (f.get("MINTED") or "").split(",") if k]
+    if f.get("UNFOLLOWED"):
+        emit(f"רוקן ב־.env: {f['UNFOLLOWED']} — הלשכה רצה על הגרסה המוצהרת (detached), ולא עוקבת אחרי קו בעצמה")
     if norm:
         emit("הומר לערך מפורש: " + ", ".join(norm) + f" = {office['domain']}")
     if minted:
@@ -1723,7 +1754,7 @@ def step_accounts(office: dict, ctx: dict, emit) -> dict:
     login = {"summary": "", "warnings": []}
     try:
         if changed:
-            emit("── הפעלה מחדש, כדי שהאפליקציות יקבלו את הכתובות שעברו")
+            emit("── הפעלה מחדש, כדי שהיישומים יקבלו את הכתובות שעברו")
             step_run(office, ctx, emit)
         if done:
             # forgotten only once the containers took the moved keys (or nothing needed taking)
@@ -1911,7 +1942,7 @@ def step_state(office: dict, ctx: dict, emit) -> dict:
               .replace("__SERVE__", SERVE_WRITER.replace("__SERVE__", _serve_b64(office, emit))))
     b64 = base64.b64encode(script.encode()).decode()
     out = must(office["machine"], f"echo {b64} | base64 -d | bash", 300,
-               "כתיבת מצב האפליקציות נכשלה")
+               "כתיבת מצב היישומים נכשלה")
     f = parse_facts(out)
     on = [a for a in (f.get("ON") or "").split(",") if a]
     off = [a for a in (f.get("OFF") or "").split(",") if a]
@@ -1929,13 +1960,13 @@ def step_state(office: dict, ctx: dict, emit) -> dict:
     missing = [a for a in declared if apps.get(a) in (True, "enabled") and a not in on]
     warn = [warn_repaired] if warn_repaired else []
     if missing:
-        warn.append("אפליקציות מוצהרות שאינן מוכרות בגרסה הזו: " + ", ".join(missing))
+        warn.append("יישומים מוצהרים שאינם מוכרים בגרסה הזו: " + ", ".join(missing))
     if stopped:
         emit("הופסקו קונטיינרים: " + ", ".join(stopped))
     served = (f.get("SERVE") or "").strip()
     if served:
         emit(f"ב-state של הלשכה המרוחקת: serve = {served}")
-    return {"summary": f"{len(on)} אפליקציות מופעלות" + (f" · {len(off)} כובו" if off else "")
+    return {"summary": f"{len(on)} יישומים מופעלים" + (f" · {len(off)} כובו" if off else "")
                        + (f" · {len(stopped)} קונטיינרים הופסקו" if stopped else ""),
             "enabled": on, "disabled_undeclared": off, "stopped": stopped, "warnings": warn,
             "serve": served}
@@ -1943,14 +1974,15 @@ def step_state(office: dict, ctx: dict, emit) -> dict:
 
 def step_run(office: dict, ctx: dict, emit) -> dict:
     # Headroom for a small remote machine, the same knob onboarding, baseline and CI already export
-    # (`bbox`'s own comment). Measured 2026-10-01 on vps1 (2 cores): a recreated authentik bootstrap
+    # (`dgo`'s own comment). Measured 2026-10-01 on vps1 (2 cores): a recreated authentik bootstrap
     # needs ~6–8 minutes, so the 300 s default failed the step — and skipped `link` and `health` —
     # over a stack that came up whole two minutes later. The office's own value still wins.
     # A declaration that goes back ON PURPOSE (source.allow_rollback) says so to the machine's own
     # ledger too; otherwise dcx refuses every build of the older tree the code step just checked out
     # (DGO-1016, G90), and the office would be left with a checkout that is not what runs.
-    back = "BBOX_ALLOW_ROLLBACK=1 " if (office.get("source") or {}).get("allow_rollback") else ""
-    # BBOX_RUN_FATAL_EXIT=0: this step reads the run's WHOLE log below and names the fix (a refused deploy →
+    # sent with the run below in the form THAT office's release reads — a newer one moves it (lib.sh): until cli-108
+    back = "BBOX_ALLOW_ROLLBACK=1 " if (office.get("source") or {}).get("allow_rollback") else ""   # until cli-108
+    # DGO_RUN_FATAL_EXIT=0: this step reads the run's WHOLE log below and names the fix (a refused deploy →
     # source.allow_rollback); a run that ended «NOT up» with exit 3 (DGO-995) would make wait_detached raise first,
     # with only the log's tail — so it asks for the run's old ending, and judges it here.
     start_detached(office, "run",
@@ -1974,7 +2006,7 @@ def step_run(office: dict, ctx: dict, emit) -> dict:
                          "(source.allow_rollback).", "\n".join(fails)[-1500:])
     if fails:
         raise StepFailed("ההרצה נעצרה על שגיאת Docker — הלשכה לא הורמה במלואה",
-                         "השגיאות למטה. תקן את ההצהרה (למשל אפליקציה שאי אפשר להרים במכונה הזו) והרץ שוב.",
+                         "השגיאות למטה. תקן את ההצהרה (למשל יישום שאי אפשר להרים במכונה הזו) והרץ שוב.",
                          "\n".join(fails)[-1500:])
     return {"summary": "dgo run הסתיים בהצלחה"}
 
@@ -1989,7 +2021,7 @@ echo "bad=$(grep -E 'unhealthy|Restarting' /tmp/.dgo-extend-ps | cut -d'|' -f1 |
 # the office's compose project as compose reads it: the containers above can all be healthy while every
 # `dc` fails (rel10 on examplef: one app's manifest named no compose file), and then nothing can be run,
 # rebuilt or onboarded. Stderr is kept in memory (a fixed file in /tmp is another user's, or stale), and
-# the line kept is compose's — or dc's own error — never compose's warnings or bbox's notices. It must
+# the line kept is compose's — or dc's own error — never compose's warnings or dgo's notices. It must
 # never carry a value: an env file it cannot parse is named by file and line only, and any quoted text
 # holding `=` is blanked (compose quotes a malformed `.env` line whole). A valid project with NO services
 # is compose reading nothing at all (no compiled files) — said too.
@@ -2097,7 +2129,7 @@ def step_health(office: dict, ctx: dict, emit) -> dict:
         hcode_http, horigin = _probe_http(host)
         if isinstance(hcode_http, int) and (hcode_http < 400 or horigin == "app"):
             http_only.append(f"{host} ({hcode_http} על http"
-                             + ("" if hcode_http < 400 else ", מהאפליקציה") + ")")
+                             + ("" if hcode_http < 400 else ", מהיישום") + ")")
             continue
         dead.append(f"{host} → {hcode}"
                     + (" (נדחה בשכבת הזהות)" if origin == "identity" else ""))
@@ -2109,9 +2141,9 @@ def step_health(office: dict, ctx: dict, emit) -> dict:
     # (DGO-6, 2026-09-30). A warning here means something is WRONG; these say what was measured.
     notes = []
     if app_answered:
-        notes.append("האפליקציה עצמה ענתה 4xx בשער שלה: " + ", ".join(app_answered))
+        notes.append("היישום עצמו ענה 4xx בשער שלו: " + ", ".join(app_answered))
     if http_only:
-        notes.append("עונה רק ב-http (אין ראוטר TLS בתוויות האפליקציה): " + ", ".join(http_only))
+        notes.append("עונה רק ב-http (אין ראוטר TLS בתוויות היישום): " + ", ".join(http_only))
     if off_by_declaration:
         notes.append("כבויה בהצהרה (TRAEFIK_API_DASHBOARD): " + ", ".join(off_by_declaration))
     ctx["hosts"] = {"declared": declared_hosts, "dead": dead, "http_only": http_only,
@@ -2138,7 +2170,7 @@ def step_health(office: dict, ctx: dict, emit) -> dict:
     expected = len(declared_hosts) - len(off_by_declaration)
     answering = expected - len(dead)
     hosts_line = (f" · {answering}/{expected} כתובות עונות"
-                  + (f" ({len(http_only)} רק ב-http · {len(app_answered)} 4xx מהאפליקציה"
+                  + (f" ({len(http_only)} רק ב-http · {len(app_answered)} 4xx מהיישום"
                      + (f" · {len(off_by_declaration)} כבויה בהצהרה" if off_by_declaration else "")
                      + ")" if (http_only or app_answered or off_by_declaration) else "")
                   if declared_hosts else "")
@@ -2314,13 +2346,13 @@ def _remote_registry(office: dict) -> tuple[list, dict]:
     out = must(office["machine"],
                f"cat {p}/.generated/registry/console.modules.yaml 2>/dev/null; echo '@@BASES@@'; "
                f"cat {p}/.generated/registry/console.app_bases.json 2>/dev/null", 60,
-               "לא ניתן לקרוא את רישום האפליקציות של הלשכה המרוחקת")
+               "לא ניתן לקרוא את רישום היישומים של הלשכה המרוחקת")
     mods_txt, _, bases_txt = out.partition("@@BASES@@")
     try:
         mods = yaml.safe_load(mods_txt) or []
         bases = json.loads(bases_txt or "{}")
     except (yaml.YAMLError, ValueError) as e:
-        raise StepFailed("רישום האפליקציות של הלשכה המרוחקת אינו קריא",
+        raise StepFailed("רישום היישומים של הלשכה המרוחקת אינו קריא",
                          "הרץ converge שוב — הוא נכתב בשלב ההרצה.", f"{type(e).__name__}: {e}")
     return mods, bases
 
@@ -2328,7 +2360,7 @@ def _remote_registry(office: dict) -> tuple[list, dict]:
 def _local(command: str, timeout: int = 120, what: str = "") -> str:
     """Run a command on the machine that runs THIS office (a converge repairs the home side too)."""
     if not HOME_REPO:
-        raise StepFailed("DGO_HOME_REPO אינו מוגדר", "bbox מגדיר אותו; הרץ מחדש בלשכה.")
+        raise StepFailed("DGO_HOME_REPO אינו מוגדר", "dgo מגדיר אותו; הרץ מחדש בלשכה.")
     return must(LOCAL_MACHINE, f"cd {q(HOME_REPO)} && {command}", timeout, what)
 
 
@@ -2410,7 +2442,7 @@ def step_publish(office: dict, ctx: dict, emit) -> dict:
         gone = peers.clear_office(oid, set())
         cleared = exec_on(office["machine"],
                           f"rm -f {q(office['path'])}/{PEER_CONFIG} && echo removed", 30)
-        return {"summary": "אין אפליקציות מוצהרות ללשכה הזו" +
+        return {"summary": "אין יישומים מוצהרים ללשכה הזו" +
                            (f" · הוסרו {len(gone)}" if gone else ""),
                 "removed": gone, "remote": "removed" if cleared.get("code") == 0 else "absent"}
 
@@ -2420,14 +2452,14 @@ def step_publish(office: dict, ctx: dict, emit) -> dict:
     for app_id in placement:
         m = next((x for x in modules if (x or {}).get("id") == app_id), None)
         if not m:
-            raise StepFailed(f"„{app_id}” אינה מוּפצת בלשכה המרוחקת",
-                             "היא מוצהרת כ־placement אבל אינה מופעלת שם. הוסף אותה לרשימת "
-                             "האפליקציות של הלשכה והרץ שוב.")
+            raise StepFailed(f"„{app_id}” אינו מוּפץ בלשכה המרוחקת",
+                             "הוא מוצהר כ־placement אבל אינו מופעל שם. הוסף אותו לרשימת "
+                             "היישומים של הלשכה והרץ שוב.")
         alias = (m.get("embed") or "").strip("/").split("/")[-1]
         base = ((bases.get(alias) or {}).get("default") or "").strip()
         if not alias or not base:
             raise StepFailed(f"ל„{app_id}” אין כתובת פנימית בלשכה המרוחקת",
-                             "האפליקציה צריכה להצהיר routing[].module.url כדי שאפשר יהיה לנתב אליה.")
+                             "היישום צריך להצהיר routing[].module.url כדי שאפשר יהיה לנתב אליו.")
         entries.append({"alias": alias, "url": base})
         published.append({"app": app_id, "alias": alias, "url": base,
                           "peer": peers.peer_url(office, alias)})
@@ -2467,7 +2499,7 @@ def step_publish(office: dict, ctx: dict, emit) -> dict:
         if not (isinstance(code, int) and code < 400):
             wait.append(f"{e['alias']}: {code} {why}".strip())
     if wait:
-        raise StepFailed("הדלת לאפליקציה המרוחקת אינה עונה",
+        raise StepFailed("הדלת ליישום המרוחק אינה עונה",
                          "בדוק ש־peer." + office["domain"] + " פותר למחשב ושה־DNS wildcard קיים.",
                          "\n".join(wait))
     return {"summary": " · ".join(f"{e['app']} → {e['peer']}" for e in published),
@@ -2868,7 +2900,7 @@ def _home_office() -> dict:
         # here, where the sentence can say what to run.
         # `mint`, by name: the bare verb only PRINTS an identity, and there is none to print.
         raise StepFailed("אין זהות ללשכה הזאת — הקישור לא יכול להיווצר",
-                         "הרץ `dgo link identity mint` על המכונה שמריצה את האפליקציה.")
+                         "הרץ `dgo link identity mint` על המכונה שמריצה את היישום.")
     doc["identity"] = pub
     # Written only when something CHANGED: this runs on every catalog fetch and every projection pass,
     # and an unconditional rewrite was the open window the record was lost through.
@@ -3009,16 +3041,28 @@ def _set_home_serve(serve: dict) -> dict:
     return doc["serve"]
 
 
-def set_home_label(label: str) -> str:
+_UNSET = object()
+
+
+def set_home_label(label: str, over=_UNSET) -> str:
     """How THIS office names itself to the offices it is linked to.
 
     It reaches the far console (the tile a served app produces says which office it belongs to, and
     that sentence is the only "the remote is asleep" signal the owner gets), so it has to be a name a
     person recognizes — "MacBook", not "local".
+
+    `over` is given when a PERSON renames the office (the link screen): the herd file's {he, en} for it at that
+    moment, or None when it gave none, kept as `label_over`. An office of the herd is called what the herd file
+    calls it unless it was renamed over that very name (app._home_label), so herd.yaml changing the name after the
+    rename makes the file's name stand again — no clocks. A name no person chose here (a declaration's) is unmarked.
     """
     with _HOME_LOCK:
         doc = _read_home()
         doc["label"] = str(label).strip()
+        if over is _UNSET:
+            doc.pop("label_over", None)
+        else:
+            doc["label_over"] = over
         doc.setdefault("id", "local")
         _write_home(doc)
         return doc["label"]
@@ -3287,7 +3331,7 @@ def _remote_identity_seed(office: dict, oid: str, emit) -> dict:
                  60, f"אימות הזהות ב-{office['id']} נכשל")
     name = _fact_line(check, "SEED")
     if not name:
-        emit(f"אזהרה: הזהות הועתקה ל-{office['id']} אך האפליקציה אינה קוראת אותה")
+        emit(f"אזהרה: הזהות הועתקה ל-{office['id']} אך היישום אינו קורא אותה")
         return {"ok": False, "reason": "the far app cannot read the seeded identity", "volume": volume}
     return {"ok": name == oid, "volume": volume, "office": name}
 
@@ -3344,7 +3388,7 @@ def _remote_label(office: dict, emit) -> dict:
     """Tell the far office its NAME (the declaration's `label`), and only when it differs.
 
     The label travels in its catalog, and the peer's console prints it on every tile it shows of that
-    office ("<office> לא זמינה כרגע", the corner mark's tooltip). A far end that was never told keeps
+    office ("<office> — אין חיבור כרגע", the corner mark's tooltip). A far end that was never told keeps
     the default — "הלשכה הזאת", "this office" — so the MacBook listed vps1's fourteen apps as its own
     (measured 2026-10-02). No restart: the label is read from the home record per request.
     """
@@ -3384,7 +3428,20 @@ def _remote_down(office: dict) -> None:
 
 
 
-def _dial_address(host: str) -> str:
+# host → (time.monotonic() of the asking, the host's answer, "" for none): `_dial_address`'s ask of the HOST, kept for a
+# caller that builds the same list again and again (`host_ttl`). Each ask is one root SSH sign-in on the host (the
+# computers app's exec). Measured 2026-12-08 05:00 → 12-09 13:23 on the HP (DGO-3095): the containers had no outside
+# DNS after the boot, so the plane's builder (app._dial_endpoint, every PROJECTION_SECONDS) asked the host for six
+# peers' names on every pass — ~800 root sign-ins an hour for 32 hours, 5 journal lines each, the journal vacuumed
+# away its own history. A failure is kept too, for a minute: it is what repeats, and what must not hide a recovery.
+_HOST_ANSWERS: dict[str, tuple[float, str]] = {}
+#: an address is kept `host_ttl`; a failure (no answer from the channel, or none from the host's resolver) at most this
+#: long, whatever the TTL (the second reading, DGO-3095: a channel down for two seconds must not read «cannot resolve»
+#: for fifteen minutes)
+_HOST_RETRY_S = 60.0
+
+
+def _dial_address(host: str, host_ttl: float = 0) -> str:
     """The address WireGuard DIALS, resolved where DNS actually answers.
 
     `wg-quick` resolves the Endpoint itself, on the machine that runs it — and this platform's
@@ -3392,6 +3449,12 @@ def _dial_address(host: str) -> str:
     2026-10-01: both `dgo-extend` and `dgo-net` answer `gaierror` for the office's own domain while the
     host resolves it). Writing the address we resolved keeps a tunnel from depending on which resolver
     the applier happens to have.
+
+    `host_ttl` > 0: the host's address for the name is reused for that many seconds — for a caller that
+    runs on a timer. Anything else (the host could not be asked, or its answer is no address) is kept
+    _HOST_RETRY_S at most, so a host or a channel that recovers is asked again within a minute; inside
+    that minute the kept failure is told as «cannot resolve». 0 (a step a person started) always asks
+    afresh. The container's own resolver is always asked first, every time: it costs no sign-in.
     """
     h = (host or "").split(":")[0].strip()
     if not h or re.match(r"^\d+\.\d+\.\d+\.\d+$", h):
@@ -3400,8 +3463,20 @@ def _dial_address(host: str) -> str:
         return socket.gethostbyname(h)
     except OSError:
         pass
-    out = must(LOCAL_MACHINE, f"getent hosts {q(h)} 2>/dev/null | head -1 | awk '{{print $1}}'", 30)
-    ip = (out or "").strip().splitlines()[0].strip() if (out or "").strip() else ""
+    now, kept = time.monotonic(), _HOST_ANSWERS.get(h)
+    if host_ttl > 0 and kept and now - kept[0] < (host_ttl if re.match(r"^\d+\.\d+\.\d+\.\d+$", kept[1])
+                                                  else min(host_ttl, _HOST_RETRY_S)):
+        ip = kept[1]
+    else:
+        try:
+            out = must(LOCAL_MACHINE, f"getent hosts {q(h)} 2>/dev/null | head -1 | awk '{{print $1}}'", 30)
+        except Exception:
+            if host_ttl > 0:
+                _HOST_ANSWERS[h] = (now, "")
+            raise
+        ip = (out or "").strip().splitlines()[0].strip() if (out or "").strip() else ""
+        if host_ttl > 0:
+            _HOST_ANSWERS[h] = (now, ip)
     if not re.match(r"^\d+\.\d+\.\d+\.\d+$", ip):
         raise StepFailed(f"לא ניתן לפתור את {h} לכתובת",
                          "בדוק את ה-DNS, או כתוב כתובת IP ב-tunnel.endpoint של ההצהרה.")
@@ -3570,7 +3645,7 @@ def step_link(office: dict, ctx: dict, emit) -> dict:
                          "הצהר על tunnel.slot פנוי ללשכה הזאת (1–254) והרץ שוב.")
     declared_endpoint = (office.get("tunnel") or {}).get("endpoint") or office.get("domain") or ""
     # The address to DIAL comes from the fleet first: `computers` already knows where that machine is
-    # (`host: 93.184.216.1`), it is the same fact the SSH connection uses, and it does not depend on a
+    # (`host: 93.184.216.2`), it is the same fact the SSH connection uses, and it does not depend on a
     # resolver inside a container (the platform's containers cannot resolve public names — measured).
     try:
         peer_endpoint = (machine_record(office["machine"]).get("host") or "").strip()
@@ -4091,7 +4166,7 @@ def _remote_delivery(office: dict, home: dict, direction: str, slot: int, emit) 
     doors = _remote_doors(office, plan, emit)
     rules = plan.get("rules") or []
     if not rules:
-        emit(f"אספקה ב-{office['id']}: אין אפליקציות לצרוך — תוכנית ריקה נכתבה")
+        emit(f"אספקה ב-{office['id']}: אין יישומים לצרוך — תוכנית ריקה נכתבה")
         return {"ok": True, "rules": 0, "doors": {}, "machine_doors": doors}
     want = [[int(r["port"]), "/healthz" if r["app"] == "dgo-extend" else "/"]
             for r in rules if not str(r.get("bind") or "").startswith("unix:")]

@@ -25,7 +25,7 @@ export const sibling = (app: string): string | null => {
   return root === null ? null : `${root}/a/${app}`;
 };
 export const SIBLINGS_NOTE =
-  'מחוץ למעטפת הקונסול אין גישה לאפליקציות הדרייב והמייל — שמות, בריאות חיבורים ורשימות אינם נקראים.';
+  'מחוץ למעטפת הקונסול אין גישה ליישומי הדרייב והמייל — שמות, בריאות חיבורים ורשימות אינם נקראים.';
 
 /** the mail app's rule editor (N1: the organizer JSON is the ONE store of label rules) */
 export const mailOrganizerUrl = (): string | null => {
@@ -154,7 +154,7 @@ export function driveFolders(connId: string, refresh = false): Promise<Folder[]>
 }
 export async function driveCreateFolder(connId: string, name: string, parent = ''): Promise<Folder> {
   const base = sibling('drive');
-  if (!base) throw new Error('אפליקציית הדרייב אינה נגישה מחוץ לקונסול');
+  if (!base) throw new Error('יישום הדרייב אינו נגיש מחוץ לקונסול');
   const r = await sfetch<{ folder: Folder }>(`${base}/api/folders?connection_id=${encodeURIComponent(connId)}`, {
     method: 'POST', body: JSON.stringify({ name, parent }),
   });
@@ -187,7 +187,7 @@ export function organizerLabelMap(refresh = false): Promise<Map<string, string>>
 }
 export async function mailCreateLabel(connId: string, name: string): Promise<void> {
   const base = sibling('mailview');
-  if (!base) throw new Error('אפליקציית המייל אינה נגישה מחוץ לקונסול');
+  if (!base) throw new Error('יישום המייל אינו נגיש מחוץ לקונסול');
   await sfetch(`${base}/api/labels?connection_id=${encodeURIComponent(connId)}`, {
     method: 'POST', body: JSON.stringify({ name, connection_id: connId }),
   });

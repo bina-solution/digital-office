@@ -6,6 +6,7 @@
   },
   "layer": 3,
   "people": "admins",
+  "accounts": { "users": "bridge", "bridge": "office-identity/office-identity.js", "test": "test_office_identity.mjs" },
   "kind": "service",
   "page": "base",
   "version": "2.17.0",
@@ -69,6 +70,13 @@
       "strength": "wants",
       "after": false,
       "dependency": "weak"
+    },
+    {
+      "capability": "identity",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak",
+      "reason": "office-identity/office-identity.js asks the office's provider who a browser is and reads the X-authentik-* family from its answer, to open the editor signed in (msg 2811, DGO-2632). Weak and unordered: without a provider n8n's own sign-in stands, and n8n's start never waits for one."
     }
   ],
   "connections": [
@@ -178,7 +186,7 @@
         "embed": false,
         "external": true,
         "name": "אוטומציות",
-        "desc": "מנוע האוטומציה והתהליכים: האוטומציות של האפליקציות, הרצות ועריכה",
+        "desc": "מנוע האוטומציה והתהליכים: האוטומציות של היישומים, הרצות ועריכה",
         "order": 210
       }
     }

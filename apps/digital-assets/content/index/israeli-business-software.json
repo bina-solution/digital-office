@@ -50,7 +50,7 @@
    "name_en": "Wix.com",
    "url": "https://www.wix.com/",
    "category": "ecommerce-sites",
-   "summary_he": "פלטפורמה לבניית אתרים, חנויות מקוונות ועסקים דיגיטליים עם כלי בינה מלאכותית; בבעלותה גם Base44 לבניית אפליקציות.",
+   "summary_he": "פלטפורמה לבניית אתרים, חנויות מקוונות ועסקים דיגיטליים עם כלי בינה מלאכותית; בבעלותה גם Base44 לבניית יישומים.",
    "why_israeli": "Principal executive offices at 5 Yunitsman St., Tel Aviv (cover page of its Form 20-F FY2025, opened); files 20-F as a foreign private issuer.",
    "sources": [
     {
@@ -167,7 +167,7 @@
    "name_en": "Grow (formerly Meshulam)",
    "url": "https://grow.business/",
    "category": "payments-clearing",
-   "summary_he": "חברת סליקה ובנקאות לעסקים קטנים: סליקת אשראי, Bit, Apple Pay וגוגל פיי, קישורי תשלום וחשבוניות באפליקציה.",
+   "summary_he": "חברת סליקה ובנקאות לעסקים קטנים: סליקת אשראי, Bit, Apple Pay וגוגל פיי, קישורי תשלום וחשבוניות ביישום.",
    "why_israeli": "Operating company named in the footer: גרואו פיימנטס בע״מ (ח.פ 500000146), holding an Israel Securities Authority payment-company licence; Hebrew-language site.",
    "sources": [
     {
@@ -683,7 +683,7 @@
    "name_en": "COMAX",
    "url": "https://comaxerp.com/",
    "category": "erp",
-   "summary_he": "מערכת ERP וקופות חכמות לעסקים קמעונאיים וסיטונאיים, כולל קופה ניידת ואפליקציית סוכני מכירות.",
+   "summary_he": "מערכת ERP וקופות חכמות לעסקים קמעונאיים וסיטונאיים, כולל קופה ניידת ויישום סוכני מכירות.",
    "why_israeli": "Address Metzada 7, Bnei Brak in the footer (homepage, opened); Hebrew site with 10-year-plus Israeli customers.",
    "sources": [
     {
@@ -730,7 +730,7 @@
    "name_en": "Synel",
    "url": "https://www.synel.co.il/",
    "category": "payroll-hr",
-   "summary_he": "מערכות נוכחות, שכר ובקרת כניסה לארגונים, כולל שעוני נוכחות, אפליקציה ותוכנת שכר.",
+   "summary_he": "מערכות נוכחות, שכר ובקרת כניסה לארגונים, כולל שעוני נוכחות, יישום ותוכנת שכר.",
    "why_israeli": "Hebrew RTL site of an Israeli vendor with Israeli customers (Super-Pharm testimonial, 'over 30 years'); no HQ address on the page.",
    "sources": [
     {
@@ -841,7 +841,7 @@
    "name_en": "Base44 (Wix)",
    "url": "https://base44.com/",
    "category": "ai-tools",
-   "summary_he": "פלטפורמת בינה מלאכותית שבונה אפליקציות ואתרים מתיאור בטקסט; נרכשה על ידי Wix ב-2025 ופועלת כמוצר נפרד.",
+   "summary_he": "פלטפורמת בינה מלאכותית שבונה יישומים ואתרים מתיאור בטקסט; נרכשה על ידי Wix ב-2025 ופועלת כמוצר נפרד.",
    "why_israeli": "Globes headline 'Wix acquires Israeli vibe coding co Base44' (seen in search results); founder Maor Owner; owned by Tel Aviv-based Wix (homepage footer: © 2026 Wix.com Ltd.).",
    "sources": [
     {
@@ -942,7 +942,7 @@
    "name_en": "Connecteam",
    "url": "https://connecteam.com/",
    "category": "work-management",
-   "summary_he": "אפליקציה לניהול עובדי שטח וקו חזית: משמרות, שעון נוכחות, משימות, צ'אט והדרכות, עם מסלול חינם לעסקים קטנים.",
+   "summary_he": "יישום לניהול עובדי שטח וקו חזית: משמרות, שעון נוכחות, משימות, צ'אט והדרכות, עם מסלול חינם לעסקים קטנים.",
    "why_israeli": "StartUpIM and job-board profiles (search results, not opened) list Tel Aviv, founded 2014/2015; the homepage itself names no location.",
    "sources": [
     {
@@ -1330,7 +1330,7 @@
    "name_en": "Similarweb",
    "url": "https://www.similarweb.com/",
    "category": "marketing-messaging",
-   "summary_he": "פלטפורמת נתוני תעבורה ושיווק דיגיטלי המאפשרת לעסקים לעקוב אחרי אתרים, אפליקציות ומתחרים.",
+   "summary_he": "פלטפורמת נתוני תעבורה ושיווק דיגיטלי המאפשרת לעסקים לעקוב אחרי אתרים, יישומים ומתחרים.",
    "why_israeli": "Wikipedia (opened): founded 2007 in Tel Aviv by Or Offer; offices in New York, Givatayim and London; NYSE-listed Similarweb Ltd.",
    "sources": [
     {
@@ -1833,7 +1833,7 @@
    "name_en": "Arbox",
    "url": "https://www.arboxapp.com/",
    "category": "vertical",
-   "summary_he": "פלטפורמה לניהול מכוני כושר וסטודיו: מנויים, שיעורים, נוכחות ותשלומים, עם אפליקציה נפרדת לחברי המועדון.",
+   "summary_he": "פלטפורמה לניהול מכוני כושר וסטודיו: מנויים, שיעורים, נוכחות ותשלומים, עם יישום נפרד לחברי המועדון.",
    "why_israeli": "Search result excerpts: Bnei Brak-based startup founded 2015 by Alen Debensason and Ran Lev; Calcalist reported a $2M seed (2020). Homepage footer: '© 2023 Arbox Ltd.'",
    "sources": [
     {
@@ -1969,7 +1969,7 @@
    "name_en": "AppsFlyer",
    "url": "https://www.appsflyer.com/",
    "category": "marketing-messaging",
-   "summary_he": "פלטפורמת מדידה ושיוך שיווקי לאפליקציות, המאפשרת למפרסמים לדעת אילו קמפיינים מביאים משתמשים.",
+   "summary_he": "פלטפורמת מדידה ושיוך שיווקי ליישומים, המאפשרת למפרסמים לדעת אילו קמפיינים מביאים משתמשים.",
    "why_israeli": "Wikipedia (opened): 'founded in Israel in 2011 by Oren Kaniel and Reshef Mann'; HQ San Francisco; homepage legal name 'AppsFlyer Ltd'.",
    "sources": [
     {
@@ -2816,7 +2816,7 @@
    "name_en": "Bit (Bank Hapoalim)",
    "url": "https://play.google.com/store/apps/details?id=com.bnhp.payments.paymentsapp&hl=en",
    "category": "payments-clearing",
-   "summary_he": "אפליקציית תשלומים והעברות כסף של בנק הפועלים. גם עצמאים ובעלי עסקים קטנים משתמשים בה לקבלת תשלומים, ובמאי 2026 עלתה העמלה על קבלות שנתיות שמעל 25,000 ש״ח.",
+   "summary_he": "יישום תשלומים והעברות כסף של בנק הפועלים. גם עצמאים ובעלי עסקים קטנים משתמשים בו לקבלת תשלומים, ובמאי 2026 עלתה העמלה על קבלות שנתיות שמעל 25,000 ש״ח.",
    "why_israeli": "Walla Finance (page updated 2026-04-05) calls it the BIT payment app of Bank Hapoalim; the Google Play listing (opened) is published by 'BankHapoalim' and is Hebrew-named. The bitpay.co.il domain only redirect-looped in a plain fetch, so the opened Play listing is used as the official page.",
    "sources": [
     {
@@ -3160,7 +3160,7 @@
    "name_en": "Mishloha",
    "url": "https://www.mishloha.co.il/",
    "category": "restaurants-hospitality",
-   "summary_he": "פלטפורמת הזמנת משלוחי אוכל ומרקט עם ארנק דיגיטלי וצבירת קרדיט, ואפליקציית ניהול הזמנות למסעדות.",
+   "summary_he": "פלטפורמת הזמנת משלוחי אוכל ומרקט עם ארנק דיגיטלי וצבירת קרדיט, ויישום ניהול הזמנות למסעדות.",
    "why_israeli": "Hebrew site (opened in a browser) claiming restaurants 'from Kiryat Shmona to Eilat'; Hebrew Google Play listings by 'Mishloha - Food Delivery'; a ZoomInfo profile seen in a search result lists an Israeli company with 51-200 employees.",
    "sources": [
     {
@@ -3295,7 +3295,7 @@
    "name_en": "OK2GO",
    "url": "https://ok2go.co.il/",
    "category": "payroll-hr",
-   "summary_he": "מערכות לדיווח נוכחות עובדים עם אפליקציה, שעון ומודולים לאיכון עובדי שטח, ניהול פרויקטים, משימות וטפסים.",
+   "summary_he": "מערכות לדיווח נוכחות עובדים עם יישום, שעון ומודולים לאיכון עובדי שטח, ניהול פרויקטים, משימות וטפסים.",
    "why_israeli": "Hebrew site on a .co.il domain (opened in a browser) with accessibility tooling in Hebrew; the Google Play app has a Hebrew name and is published by OK2GO.",
    "sources": [
     {
@@ -3417,7 +3417,7 @@
    "name_en": "Dibs",
    "url": "https://dibs-app.com/",
    "category": "scheduling-booking",
-   "summary_he": "אפליקציה ומערכת לניהול עסק קטן: יומן תורים שבו הלקוחות קובעים בעצמם, יחד עם חשבוניות וסליקה. מציעה ניסיון חינם של 14 יום.",
+   "summary_he": "יישום ומערכת לניהול עסק קטן: יומן תורים שבו הלקוחות קובעים בעצמם, יחד עם חשבוניות וסליקה. מציעה ניסיון חינם של 14 יום.",
    "why_israeli": "Hebrew site (opened in a browser) and a Hebrew-named Google Play listing by 'Dibs Management'; the product bundles invoices and card clearing for businesses. No company address or .il domain was seen, so the Israeli link rests on the Hebrew-only product.",
    "sources": [
     {

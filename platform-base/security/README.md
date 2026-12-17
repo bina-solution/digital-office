@@ -111,9 +111,12 @@ Exampleu's code runs there as written; the line took it by applying its diff, th
    without a way back in for a new address (a paired control group, or a country let through; `no_way_back: true`
    says it is meant). A confirmed closing **lapses** — the fence comes down and the sign-in stands alone, with a
    notice — when nobody could pass it any more. A trial that ended opens the office in the store too, so nothing
-   speaks of a closed office that is open. Port 80 is **closed** by default as in Exampleu's office: certificates
-   do not renew while closed (the closing's event and the certificate warning say so); `SECURITY_CLOSED_OPEN_PORTS=80`
-   is for an office whose port 80 only redirects — elsewhere port 80 serves the apps. IPv6 neighbour discovery passes.
+   speaks of a closed office that is open. Port 80 opens **by measure** (DGO-3523): every 5 minutes while closed,
+   the edge is asked `console.<domain>` on port 80, and only https-redirect's 308 to the same host opens it — for
+   IPv4 only (docker hands an IPv6 client to traefik as a private address, which the `.localhost` routers trust).
+   So a closed office's new app gets its certificate and the old ones renew; anywhere else port 80 serves the apps
+   and stays shut (the closing's event and the certificate warning say why, as measured). `SECURITY_CLOSED_OPEN_PORTS`
+   set wins (both families); `none` keeps everything shut. IPv6 neighbour discovery passes.
 5. **Personal data stays in**: what leaves the office of the account is counted (above): no account name, no
    address, no city. Its clock is `SECURITY_DIGEST_TZ`, else the office's `TZ` when it names a place, else
    Asia/Jerusalem (the HP's TZ is UTC). With no bot, the slot is asked every 30 minutes, not every minute.

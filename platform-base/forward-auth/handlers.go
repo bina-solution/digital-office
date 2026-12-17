@@ -59,6 +59,16 @@ type server struct {
 	codes *mailCodes
 	// uses writes a person's use of a host once a minute (usage.go, v040-117)
 	uses useNotes
+	// localKeys is the keys of the apps on the office's own computer (localkey.go, DGO-2793), answered on a second
+	// listener only; nil — no FORWARD_AUTH_LOCAL_LISTEN — and that door does not exist.
+	localKeys *localKeys
+	localUsed localUsed
+	// secondBook is the second step's file (second.go), read by the account page (account.go) to say whether the
+	// person's second step is enrolled, and by the code road (code.go) to take an account on to its step; nil in a test
+	// that builds no book.
+	secondBook *secondBook
+	// accountsToken is the accounts app's proof for GET /api/accounts (accounts_api.go, DGO-2632); empty: no such door.
+	accountsToken []byte
 }
 
 // store is the users as they stand now: the file re-read when it changed, or the fixed set a test
@@ -83,7 +93,13 @@ func (s *server) sessionIn(r *http.Request, users *userStore) (*session, error) 
 	if err == nil || s.legacy == nil {
 		return sess, err
 	}
-	return s.legacy.read(r, now, s.legacyKey, users)
+	sess, err = s.legacy.read(r, now, s.legacyKey, users)
+	// an authentik session carries no minting time: after a sign-out of this person (logout, «sign out every other
+	// browser», a password changed — account.go, DGO-2843) none of theirs is taken any more
+	if err == nil && !s.sign.revokedBefore(sess.User.Name).IsZero() {
+		return nil, errBadCookie
+	}
+	return sess, err
 }
 
 // ── the header contract ──────────────────────────────────────────────────────────────────────────
@@ -201,9 +217,9 @@ func (s *server) refuseAdmins(w http.ResponseWriter, r *http.Request, name strin
 	log.Printf("forward-auth: refused user=%q host=%q: an app of the office's admins (people: admins)",
 		s.logName(name), r.Header.Get("X-Forwarded-Host"))
 	renderProblem(w, http.StatusForbidden, problem{
-		Title: "האפליקציה הזאת למנהלי הלשכה בלבד", Sub: "אין לך גישה אליה",
-		Text: "האפליקציה הזאת פותחת את המחשבים, החיבורים והמפתחות של הלשכה, ולכן רק מנהלי הלשכה נכנסים אליה. " +
-			"אם היא נחוצה לך, פנו לבעל הלשכה.",
+		Title: "היישום הזה למנהלי הלשכה בלבד", Sub: "אין לך גישה אליו",
+		Text: "היישום הזה פותח את המחשבים, החיבורים והמפתחות של הלשכה, ולכן רק מנהלי הלשכה נכנסים אליו. " +
+			"אם הוא נחוץ לך, פנו לבעל הלשכה.",
 		Base: s.external,
 	})
 }
@@ -531,12 +547,14 @@ type loginForm struct {
 	ReturnTo string
 	State    string
 	Error    string
-	CodeOn   bool // the card offers «כניסה עם קוד במייל» (code.go)
+	CodeOn   bool // the card offers «כניסה עם קוד במייל / בטלגרם» (code.go), naming the roads that are on
+	CodeMail bool
+	CodeTg   bool
 }
 
 func (s *server) renderLogin(w http.ResponseWriter, status int, f loginForm) {
 	// The one screen an anonymous caller reaches: never framed, never kept by a shared proxy (renderPage).
-	f.CodeOn = s.codes.on()
+	f.CodeOn, f.CodeMail, f.CodeTg = s.codes.on(), s.codes.mailOn(), s.codes.tgOn()
 	renderPage(w, status, "login", f)
 }
 
@@ -760,10 +778,15 @@ func (s *server) routes() *http.ServeMux {
 	m.HandleFunc("/enter", s.enter)                  // a sign-in link signs this browser in as the office's agent (enter.go)
 	m.HandleFunc("/code", s.codeHandler)             // a code mailed to the account's own address signs it in (code.go)
 	m.HandleFunc("/logout", s.logout)
+	m.HandleFunc(accountPath, s.account)    // the person's own account (account.go, DGO-2843)
+	m.HandleFunc(membersPath, s.members)    // the office's people, for its admins (account.go, DGO-2843)
 	m.HandleFunc("/ui/page.css", serveUI)   // the pages' look (ui.go)
 	m.HandleFunc("/ui/return.js", serveUI)  // the sign-in form keeps a deep link's `#…` (ui/return.js, DGO-569)
 	m.HandleFunc("/ui/reveal.js", serveUI)  // every password field shows and hides (ui/reveal.js, DGO-2632)
+	m.HandleFunc("/ui/account.js", serveUI) // the account and members pages' touches (ui/account.js, DGO-2843)
 	m.HandleFunc("/bina-wall.svg", serveUI) // the logo wall, at the path THE card asks for on every surface
+	// the same people as JSON, for «חשבונות» only, on the office's network (accounts_api.go, DGO-2632)
+	m.HandleFunc(accountsAPIPath, s.accountsAPI)
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {
 			http.Redirect(w, r, s.external+"/login", http.StatusFound)

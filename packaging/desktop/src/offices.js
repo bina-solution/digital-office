@@ -55,14 +55,19 @@ function scopeOf(origin) {
   const u = new URL(origin);
   const host = u.hostname.toLowerCase();
   const domain = host.startsWith('console.') ? host.slice('console.'.length) : host;
-  return { origin: u.origin, protocol: u.protocol, host, domain, ip: isIp(domain) };
+  return { origin: u.origin, protocol: u.protocol, host, domain, ip: isIp(domain), port: u.port };
 }
 
-/** Whether a URL is the office's own: its console, or any app under its domain, on the office's own scheme. */
+/**
+ * Whether a URL is the office's own: its console, or any app under its domain, on the office's own scheme and its
+ * own port. Another port is another program — on this computer any program may listen at http://x.localhost:3000,
+ * and it must not keep the office's view, its permissions or its sign-in (DGO-2843, the review's M2).
+ */
 function inScope(url, scope) {
   let u;
   try { u = new URL(url); } catch { return false; }
   if (u.protocol !== scope.protocol) return false;
+  if (u.port !== (scope.port !== undefined ? scope.port : new URL(scope.origin).port)) return false;
   const host = u.hostname.toLowerCase();
   if (scope.ip) return u.origin === scope.origin;
   return host === scope.domain || host.endsWith(`.${scope.domain}`);
@@ -70,15 +75,64 @@ function inScope(url, scope) {
 
 /**
  * What a page may be granted (Electron's permission names). Camera, microphone and screen sharing: only the
- * office's meetings (meet.<domain>), which are Jitsi. Notifications, the clipboard and full screen: any page of the
- * office. Everything else — reading the clipboard (no office page does), location, MIDI, USB, HID, serial, window
- * management … — nobody.
+ * office's meetings (meet.<domain>), which are Jitsi. Notifications, the clipboard — writing it and reading it — and
+ * full screen: any page of the office. Everything else — location, MIDI, USB, HID, serial, window management … —
+ * nobody.
+ *
+ * Reading the clipboard is a paste into an app the office streams (DGO-3149, the owner: «לא הצלחתי להדביק מהלוח בתוך
+ * הקלוד דסקטופ בתוך הלשכה … וגם הדבקת תמונות»): a desktop app that runs in the office (Claude Desktop, the office's
+ * browser) is drawn by Selkies, whose Ctrl+V reads the person's clipboard (navigator.clipboard.read — text and
+ * images) and hands it to the app; denied, the paste arrives empty. Granted, a page reads the clipboard with no press
+ * of the person's — a copied password, a code — so it is granted on the console's own address alone, and only while
+ * the window's page (`topUrl`) is the console itself: there the console decides which app's frame may ask at all — an
+ * app that declares `clipboard: "read"` (its frame's `allow`, app.js frameAllow) — and a page under /a/ shown on its
+ * own (a published site, a linked office's app, a window of its own) is never let read. Not every host under the
+ * domain either, which for a company's office is its public site too (the second reader).
  */
-function mayGrant(permission, requestingUrl, scope) {
+function mayGrant(permission, requestingUrl, scope, topUrl) {
   if (!inScope(requestingUrl, scope)) return false;
   const host = new URL(requestingUrl).hostname.toLowerCase();
   if (permission === 'media' || permission === 'display-capture') return host.startsWith('meet.');
+  if (permission === 'clipboard-read') {
+    return new URL(requestingUrl).origin === scope.origin && !!topUrl && isConsoleOwn(topUrl, scope.origin);
+  }
   return ['notifications', 'clipboard-sanitized-write', 'fullscreen', 'pointerLock'].includes(permission);
+}
+
+/**
+ * Whether a page is the console's own — any address of its origin (its screens /#/m/…, its /api/signout, its sign-in)
+ * but an app's page under /a/<alias>/. An app's page (there, or on the app's own host) is not: a frame inside the
+ * console that sends the whole window there would replace the console with it (DGO-3149).
+ */
+function isConsoleOwn(url, origin) {
+  try {
+    const u = new URL(url);
+    return u.origin === new URL(origin).origin && !/^\/a\//.test(u.pathname);
+  } catch { return false; }
+}
+
+/**
+ * The screen a dgo:// link may open: a path of the console's own origin («/», «/#/m/indox»), as a whole address — or
+ * null for anything else: a whole address, another host (meet.*, n8n.*), «//host», a backslash a URL parser turns
+ * into a slash, a control character.
+ */
+function consoleScreen(p, origin) {
+  const path = p == null || p === '' ? '/' : String(p);
+  if (!/^\/(?![/\\])/.test(path) || /[\\\u0000-\u001f]/.test(path) || path.length > 2000) return null;
+  let at;
+  try { at = new URL(path, origin); } catch { return null; }
+  return at.origin === new URL(origin).origin ? at.href : null;
+}
+
+/**
+ * Whether what is typed into an office travels in clear: plain http to anything but this computer's own loopback —
+ * a LAN office (DGO-2843, the review's M3). The line above its sign-in says so.
+ */
+function insecureOrigin(origin) {
+  try {
+    const u = new URL(origin);
+    return u.protocol === 'http:' && !isLocalHost(u.hostname.toLowerCase());
+  } catch { return false; }
 }
 
 /** Where a link that leaves the office may go: the system's browser or mail, never a file or a program. */
@@ -91,6 +145,29 @@ function labelOf(origin) {
   const { domain } = scopeOf(origin);
   if (isLocalHost(domain)) return { local: true, label: 'localhost' };
   return { local: false, label: isIp(domain) ? domain : domain.split('.')[0] };
+}
+
+/**
+ * Where an office is, as a person reads it: its own domain — the console's name without «console.» — with its port
+ * when it has one (acme.digital-office.co.il, localhost:8081). «This computer» is not said here: only main.js knows
+ * which origin that is.
+ */
+function whereOf(origin) {
+  const u = new URL(origin);
+  return scopeOf(origin).domain + (u.port ? `:${u.port}` : '');
+}
+
+/**
+ * Whether a page is the office's sign-in: one of the sign-in service's own pages (platform-base/forward-auth: /login,
+ * /code, /second, /setup, /invite, /logout, /door, /enter, /access/request) on a host of the office that is not its
+ * console, at the office's own port (another port is another office). The page names no office, so there the app
+ * does (main.js, the strip above it — DGO-2791).
+ */
+const SIGN_IN_PATH = /^\/(login|code|second|setup|invite|logout|door|enter|access\/request)\/?$/;
+function isSignIn(url, scope) {
+  if (!inScope(url, scope)) return false;
+  const u = new URL(url);
+  return u.hostname.toLowerCase() !== scope.host && u.port === new URL(scope.origin).port && SIGN_IN_PATH.test(u.pathname);
 }
 
 /**
@@ -128,5 +205,5 @@ function readProbe(origin, answer) {
 
 module.exports = {
   candidates, isOfficeOrigin, scopeOf, inScope, mayGrant, mayOpenOutside, labelOf, partitionFor, PROBE_PATH, readProbe,
-  isPrivateHost,
+  isPrivateHost, whereOf, isSignIn, consoleScreen, insecureOrigin, isConsoleOwn,
 };

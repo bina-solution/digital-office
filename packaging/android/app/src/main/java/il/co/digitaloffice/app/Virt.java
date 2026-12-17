@@ -93,7 +93,7 @@ final class Virt {
         Check avf;
         boolean feature = c.getPackageManager().hasSystemFeature(FEATURE);
         if (Build.VERSION.SDK_INT < 35) {
-            avf = new Check(false, "Android " + Build.VERSION.RELEASE + ": מכונה וירטואלית לאפליקציה דורשת Android 15 ומעלה");
+            avf = new Check(false, "Android " + Build.VERSION.RELEASE + ": מכונה וירטואלית ליישום דורשת Android 15 ומעלה");
         } else if (!feature) {
             avf = new Check(false, "הטלפון הזה (" + Build.MANUFACTURER + " " + Build.MODEL + ") לא כולל את מסגרת הווירטואליזציה של Android (AVF)");
         } else {
@@ -119,8 +119,8 @@ final class Virt {
 
         boolean manage = c.checkSelfPermission(MANAGE) == PackageManager.PERMISSION_GRANTED;
         boolean custom = c.checkSelfPermission(CUSTOM) == PackageManager.PERMISSION_GRANTED;
-        Check granted = manage && custom ? new Check(true, "לאפליקציה יש את שתי הרשאות המכונה")
-                : new Check(false, "לאפליקציה חסרות הרשאות המכונה — ניתנות פעם אחת, דרך «ניפוי באגים אלחוטי»");
+        Check granted = manage && custom ? new Check(true, "ליישום יש את שתי הרשאות המכונה")
+                : new Check(false, "ליישום חסרות הרשאות המכונה — ניתנות פעם אחת, דרך «ניפוי באגים אלחוטי»");
 
         Check boots;
         String last = read(bootResult(c));

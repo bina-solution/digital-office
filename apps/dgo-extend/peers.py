@@ -80,7 +80,7 @@ def home_label() -> str:
 
     `converge.set_home_label` is the only writer (`dgo link label`, and the office record), and this
     is its read side for the peer record below: the record is the tile the owner sees, and the tile's
-    sentence is `<office> לא זמינה כרגע` — which is worth nothing if `<office>` is a machine id like
+    sentence is `<office> — אין חיבור כרגע` — which is worth nothing if `<office>` is a machine id like
     `local`. An office that never named itself falls back to its id rather than to an empty string.
     """
     try:

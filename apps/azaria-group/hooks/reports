@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#: reports — the scheduled reports: which, at what hour, how often (one section of `settings`; a change is `set reports.<id>.<key>=<value>`):  ./dgo azaria-group reports
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T azaria-group python - reports "$@" < "$(npath "${REPO_ROOT}")/apps/azaria-group/cli.py"

@@ -38,7 +38,7 @@ func repoRoot(t *testing.T) string {
 		}
 		parent := filepath.Dir(d)
 		if parent == d {
-			unprovable(t, "not inside a checkout (no platform/manager/reconcile.py + bbox above here)")
+			unprovable(t, "not inside a checkout (no platform/manager/reconcile.py + dgo above here)")
 		}
 		d = parent
 	}

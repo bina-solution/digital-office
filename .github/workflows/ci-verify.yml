@@ -111,7 +111,7 @@ jobs:
           . ./scripts/lib.sh && ensure_network   # one implementation (scripts/lib.sh)
           # A cold CI runner builds every first-party image, so give `dgo run --wait` a generous
           # ceiling (same gate local uses, just more headroom).
-          export BBOX_WAIT_TIMEOUT=600
+          export DGO_WAIT_TIMEOUT=600
           # Phase 1 — the identity service ALONE, so every gated host has its sign-in before the rest
           # comes up: the one ci-env.sh wrote, which follows the state this lane runs (r030-005).
           # forward-auth is one Go binary with no migrations. authentik + redis get uncontended cores
@@ -506,7 +506,7 @@ jobs:
       # never ran it. Hermetic: its own vault in a temporary directory.
       - name: connections — the vault's key is replaced without losing a byte, and a wrong key never wipes it
         run: bash scripts/ci/pip-ensure.sh flask cryptography && python3 platform-base/connections/test_vault_keys.py
-      # G16 — the STATUS contract. Every consumer (store UI, bbox, alerting) branches on
+      # G16 — the STATUS contract. Every consumer (store UI, dgo, alerting) branches on
       # `conditions[].reason`, so those strings are an API. The cases that matter most are the ones
       # a live stack cannot be made to show on demand — an expired OAuth grant, a vanished docker
       # socket, a deployment that never converged — so they are proven here instead of eyeballed.
@@ -676,7 +676,7 @@ jobs:
       # writes a filename — ITSELF declares a `hooks/update` — was a COMMAND SUBSTITUTION: every
       # `dgo help` ran it («./bbox: line 478: hooks/update: No such file or directory», measured
       # 2026-10-24), and an app's own hooks/update is exactly what that sentence is about. It reads
-      # `bbox`, the shell files of `scripts/`, and under `platform-base/` and `apps/` every `*.sh`
+      # `dgo`, the shell files of `scripts/`, and under `platform-base/` and `apps/` every `*.sh`
       # AND every file with no extension whose shebang names a shell — 206 files on 2026-10-25, up
       # from 100, the 106 new ones being where the defect was born (`apps/n8n/hooks/pull` returned
       # two findings the older scope never looked at). It reports an unescaped backtick or `$(` in
@@ -758,6 +758,43 @@ jobs:
       # writes `traefik-network` as a docker NAME reaches the other stack's network there. Stage 1: listed, not failed.
       - name: G120 — the shared network's docker name comes from one place
         run: python3 scripts/refactor/shared-network-name-lint.py --self-test && python3 scripts/refactor/shared-network-name-lint.py
+      # G131 — a route the relay calls on an agent door is one the door's sources name (DGO-2905: `GET /v1/opening`
+      # answered 404 on bina-claude and the first words were skipped in silence). Static, office-free.
+      - name: G131 — a door the relay calls a route on answers it
+        run: python3 scripts/refactor/agent-door-routes-lint.py --self-test && python3 scripts/refactor/agent-door-routes-lint.py
+      # G132 — a control a thumb must hit is 44 px where the pointer is coarse (msg 2253). Warning-only for now.
+      - name: G132 — a control a thumb must hit is 44 px where the pointer is coarse
+        run: python3 scripts/refactor/coarse-target-lint.py --self-test && python3 scripts/refactor/coarse-target-lint.py
+      # G133 — every desktop app declares its door per verb (wraps.doors), and no hot-path verb uses pixels without a
+      # reason (DGO-3304, desktop-app-adapter.md §1). Static, office-free. Stage 2 since meet-zoom declared its doors
+      # (the list was empty): a finding fails.
+      - name: G133 — every desktop app declares its door per verb
+        run: python3 scripts/refactor/desktop-doors-lint.py --self-test && python3 scripts/refactor/desktop-doors-lint.py --strict
+      # G134 — a service this repo builds answers its health at /healthz (the daily run 2026-12-14, slice 8.9). The 15 that
+      # ask elsewhere are a baseline that may only fall. Static, office-free.
+      - name: G134 — a first-party healthcheck asks /healthz
+        run: python3 scripts/refactor/health-path-lint.py --self-test && python3 scripts/refactor/health-path-lint.py
+      # G135 — every app that keeps its own users declares whose accounts they are (DGO-3333, msg 4696). A bridge on disk
+      # or a multi-user engine fails at once; a user table in an app's own source warns until every app answers (stage 1).
+      - name: G135 — an app with users of its own declares its accounts
+        run: python3 scripts/refactor/accounts-contract-lint.py --self-test && python3 scripts/refactor/accounts-contract-lint.py
+      # G136 — what the relay says in the group comes from the DGO's language (DGO-3486, msg 4834). The fixed Hebrew
+      # literals each relay file still holds are a baseline that may only fall. Static, office-free.
+      - name: G136 — the relay's fixed Hebrew only goes down
+        run: python3 scripts/refactor/relay-language-lint.py --self-test && python3 scripts/refactor/relay-language-lint.py
+      # G137 — a provider the office adds is called by name in the group (DGO-3551, msg 5344: «היי גלם» went to Opus).
+      # Each row of bina-ds's providers sheet has a name heard by sound, or a Hebrew word in the relay. Static, office-free.
+      - name: G137 — every provider row can be called by name in Hebrew
+        run: python3 scripts/refactor/provider-spoken-lint.py --self-test && python3 scripts/refactor/provider-spoken-lint.py
+      # G138 — an app switched on that is stopped starts when it is opened (DGO-3573, msg 5440: Examplex's «קלוד דסקטופ»,
+      # stopped by hand, said «לא ענתה» for two days). Every address an app's routers answer has a twin on the waker.
+      # Static (the compiler in-process), office-free; `--live` (the live lane) names an app stopped with nobody named.
+      - name: G138 — every app's address wakes it when it is stopped
+        run: python3 scripts/refactor/stopped-app-lint.py --self-test && python3 scripts/refactor/stopped-app-lint.py
+      # G139 — a tracked page links only to what a clone carries (DGO-3541): context/private is untracked since
+      # DGO-2906, so a link into it is dead in every clone. Static, office-free; a baseline that only falls.
+      - name: G139 — no new link into context/private
+        run: python3 scripts/refactor/private-link-lint.py --self-test && python3 scripts/refactor/private-link-lint.py
       # G18 — a healthcheck must probe the APP, not itself. chat probed a
       # node:22-slim image with `curl`, which that image does not have, so every check died with
       # "exec: curl: executable file not found" and the container reported unhealthy forever while
@@ -863,8 +900,8 @@ jobs:
       - name: 'G122: nothing tracked that .gitignore names (tracked-ignored-lint)'
         run: python3 scripts/refactor/tracked-ignored-lint.py --self-test && python3 scripts/refactor/tracked-ignored-lint.py
       # G127 — the command is `dgo` (msg 2207, DGO-2484 cli-101): every use of `bbox` as the CLI only falls.
-      - name: 'G127: no new use of the old name as the CLI (bbox-caller-lint)'
-        run: python3 scripts/refactor/bbox-caller-lint.py --self-test && python3 scripts/refactor/bbox-caller-lint.py
+      - name: 'G127: no new use of the old name as the CLI (dgo-caller-lint)'
+        run: python3 scripts/refactor/dgo-caller-lint.py --self-test && python3 scripts/refactor/dgo-caller-lint.py
       # G27 — apps BUNDLE a copy of the design system rather than link it, because an app has to stay
       # independently installable. The price of that decision is drift, and it was already being paid:
       # bina-ui.css and the mailview copy carried two different dark palettes for the same token, so

@@ -8,7 +8,7 @@
   "kind": "service",
   "version": "0.1.0",
   "summary": {
-    "he": "אפליקציית דוגמה של צד שלישי — עמוד סטטי קטן",
+    "he": "יישום דוגמה של צד שלישי — עמוד סטטי קטן",
     "en": "A third-party sample app — one tiny static page"
   },
   "capabilities": [],
@@ -32,7 +32,7 @@
         "alias": "hello-bina",
         "id": "hello-bina",
         "name": "שלום לשכה",
-        "desc": "אפליקציית דוגמה שהותקנה מקטלוג חיצוני",
+        "desc": "יישום דוגמה שהותקן מקטלוג חיצוני",
         "order": 80,
         "url": "http://hello-bina:80",
         "url_env": "HELLO_BINA_URL"

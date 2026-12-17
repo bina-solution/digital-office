@@ -15,7 +15,7 @@ services:
     # paths in a compose file resolve against the file's own directory, so carrying the old depth
     # over pointed at apps/.env: `compose config` fails outright when the file is missing, and the
     # container that does start has none of the secrets. Verified with
-    #   "${BBOX_COMPOSE}" -f apps/apitools/feature-validation/docker-compose.yml config
+    #   "${DGO_COMPOSE}" -f apps/apitools/feature-validation/docker-compose.yml config
     # which renders the values only the repo-root .env can supply.
     env_file:
     - ../../../.env

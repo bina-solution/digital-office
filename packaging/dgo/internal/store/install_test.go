@@ -245,7 +245,7 @@ func TestTheLockIsDeterministicAndTheDryRunWritesNothingElse(t *testing.T) {
 func TestInstallWithoutDryRunDoesNotPretend(t *testing.T) {
 	t.Parallel()
 	var out, errb bytes.Buffer
-	if code := indexVerb(repoRoot(t), []string{"install", "--index", "x", "--root", "y", "a"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "bbox app install") {
+	if code := indexVerb(repoRoot(t), []string{"install", "--index", "x", "--root", "y", "a"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "dgo app install") {
 		t.Fatalf("exit %d, stderr %q", code, errb.String())
 	}
 }

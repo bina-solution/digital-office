@@ -14,6 +14,8 @@ if (!block || !claudeIdLine) { console.error("FAIL could not find the sign-in he
 let failed = 0;
 const check = (ok, what, got) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok ? "" : ` — got ${got}`}`); if (!ok) failed += 1; };
 
+// `L`: the page's language runtime (index.html), as a Hebrew office — the checks read Hebrew words
+const HE = (he) => he;
 function helpers(href) {
   const u = new URL(href);
   const location = { pathname: u.pathname, origin: u.origin, hostname: u.hostname, host: u.host, protocol: u.protocol };
@@ -23,8 +25,8 @@ function helpers(href) {
   const ic = () => "";
   const window = { top: 1 };
   // eslint-disable-next-line no-new-func
-  return new Function("location", "sibling", "esc", "ic", "window",
-    `${claudeIdLine}${block}\nreturn { inConsole, claudeScreen, signinBtn };`)(location, sibling, esc, ic, window);
+  return new Function("location", "sibling", "esc", "ic", "window", "L",
+    `${claudeIdLine}${block}\nreturn { inConsole, claudeScreen, signinBtn };`)(location, sibling, esc, ic, window, HE);
 }
 
 const inside = helpers("https://console.bina-solutions.digital-office.co.il/a/bina/");
@@ -49,7 +51,7 @@ const pick = (re, what) => { const m = re.exec(src); if (!m) { console.error(`FA
 const lineSrc = [
   pick(/\n  const installClaude = [^\n]*\n/, "installClaude"),
   pick(/\n  function claudeState\(c\) \{[\s\S]*?\n  \}\n/, "claudeState"),
-  pick(/\n  const CLAUDE_WORD = [^\n]*\n/, "CLAUDE_WORD"),
+  pick(/\n  const CLAUDE_WORD = [\s\S]*?\};\n/, "CLAUDE_WORD"),
   pick(/\n  const claudeFix = [\s\S]*?\n  \};\n/, "claudeFix"),
   pick(/\n  const outTarget = [^\n]*\n/, "outTarget"),
   pick(/\n  const claudeLine = [\s\S]*?\n  \};\n/, "claudeLine"),
@@ -64,15 +66,15 @@ function line(models, app) {
   const st = { models };
   const claudeApp = (id) => ((models && models.claudes) || []).find((c) => c.id === id) || null;
   // eslint-disable-next-line no-new-func
-  return new Function("location", "sibling", "esc", "ic", "window", "st", "claudeApp",
-    `${claudeIdLine}${block}${lineSrc}\nreturn claudeLine(${JSON.stringify(app)});`)(location, sibling, esc, ic, window, st, claudeApp);
+  return new Function("location", "sibling", "esc", "ic", "window", "st", "claudeApp", "L",
+    `${claudeIdLine}${block}${lineSrc}\nreturn claudeLine(${JSON.stringify(app)});`)(location, sibling, esc, ic, window, st, claudeApp, HE);
 }
 const out = { id: "bina-claude-2", installed: true, signed_in: false };
 const down = { id: "bina-claude-2", installed: false, declared: true };
 check(/data-act="signin"/.test(line({ claudes: [out] }, "bina-claude-2")), "composer: a signed-out app offers «התחברות כאן» inside Azaria", line({ claudes: [out] }, "bina-claude-2"));
 check(!/data-act="signin"/.test(line(null, "bina-claude-2")) && /בודק/.test(line(null, "bina-claude-2")),
   "composer: before the screen has heard, no sign-in (a signed-in app would be framed)", line(null, "bina-claude-2"));
-check(!/data-act="signin"/.test(line({ claudes: [down] }, "bina-claude-2")) && /במסך האפליקציות/.test(line({ claudes: [down] }, "bina-claude-2")),
+check(!/data-act="signin"/.test(line({ claudes: [down] }, "bina-claude-2")) && /במסך היישומים/.test(line({ claudes: [down] }, "bina-claude-2")),
   "composer: a stopped app gets its own fix, not a sign-in frame", line({ claudes: [down] }, "bina-claude-2"));
 
 if (failed) { console.error(`${failed} check(s) failed`); process.exit(1); }

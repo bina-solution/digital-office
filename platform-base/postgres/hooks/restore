@@ -49,7 +49,7 @@ IN="${1:?usage: restore <indir> <mode>}"
 DB="$(archive_require supabase-db)"
 [ -n "${DB}" ] || { echo "[postgres/restore] no supabase-db container running" >&2; exit 1; }
 U=supabase_admin
-ERR="${BBOX_TMP}/supabase-restore.err"; : > "${ERR}"
+ERR="${DGO_TMP}/supabase-restore.err"; : > "${ERR}"
 
 MERGE="${DGO_RESTORE_MERGE:-}"
 case "${MERGE}" in
@@ -81,7 +81,7 @@ pr() {  # pr <file> <pg_restore args...>
 RESULTS=""
 if [ -n "${MERGE}" ]; then
   [ -f "${IN}/supabase-public.dump" ] || { echo "[postgres/restore] merge: no supabase-public.dump in ${IN}" >&2; exit 1; }
-  RESULTS="${BBOX_TMP}/supabase-merge.$$"; : > "${RESULTS}"
+  RESULTS="${DGO_TMP}/supabase-merge.$$"; : > "${RESULTS}"
   python3 -I "$(npath "${SCRIPT_DIR}/../merge.py")" "${DB}" "${U}" "$(npath "${IN}/supabase-public.dump")" "${MERGE}" \
     "${DGO_RESTORE_MERGE_TABLES:-}" "${RESULTS}"
   MERGE_RC=$?

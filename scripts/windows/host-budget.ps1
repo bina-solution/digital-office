@@ -1,5 +1,14 @@
-# host-budget.ps1 - the HP's memory split, as the owner set it: Windows runs the OS alone (<= 3 GB), the office gets
-# 12 GB (<= 6 routine, 6 always for progress). DGO-2621 / DGO-2620.
+# host-budget.ps1 - the HP's memory split: the office's VM may take 8 GB, and Windows keeps the rest for itself and the
+# Claude sessions that run on it. DGO-2621 / DGO-2620 set 12 GB; DGO-3095 (2026-12-09) set 8, why below.
+#
+# WHY 8, NOT 12 (DGO-3095, measured on the HP): the owner's split of 2026-11-27 gave Windows "the OS alone (<= 3 GB)" and
+# the office 12. Windows does not run alone: the office's own work is driven from Claude sessions on Windows (claude.exe,
+# 7 processes and 1.9 GB on 2026-12-09), and with them Windows held 6.6 GB of 16.0. With the VM allowed 12 GB, Windows
+# was left 402-779 MB on 12-06/07; on 12-07 14:04 the VM froze (11 h 44 min hung), and on 12-08 00:35-01:47 Windows ran
+# out of commit (stack overruns, OutOfMemoryException, claude.exe crashed c00000fd). 8 GB keeps the VM's worst case
+# (~8.3 GB with its own overhead) beside Windows' measured 6.6 GB with ~1 GB to spare, and the commit charge ~5 GB under
+# its limit. The office's own resident set at rest was 5.7 GB (AnonPages) on 12-09: it fits, and a burst above the cap
+# goes to the VM's swap (slower), never to Windows' last page (a frozen machine).
 #
 # WHY THIS EXISTS
 #   The owner, 2026-11-27, with a photo of Task Manager at 98%: «על הhp עצמו לא אמור לרוץ כלום תעבור תנקה ... כדי שאם
@@ -9,7 +18,7 @@
 #   and a SQL Server writer nobody in the office uses, and Claude's Cowork VM service.
 #
 # WHAT IT DOES (-Apply), every change recorded for -Undo in %LOCALAPPDATA%\platform-os\host-budget.json:
-#   1. .wslconfig: [wsl2] memory=12GB; [experimental] autoMemoryReclaim=dropcache (`gradual` breaks dockerd run as a WSL
+#   1. .wslconfig: [wsl2] memory=8GB; [experimental] autoMemoryReclaim=dropcache (`gradual` breaks dockerd run as a WSL
 #      service: context/private/notes/DGO-2145/wsl-disk-research.md). The file before the first change is kept beside it. It
 #      applies at WSL's next start (a restart of the machine, or `wsl --shutdown`) - never forced here.
 #   2. Autostart: every Run entry (user and machine) but the KEEP list is switched off the way Settings > Startup does
@@ -28,7 +37,7 @@ $ErrorActionPreference = 'Continue'
 $KEEP = 'SecurityHealth|RtkAudUService|Platform-OS'            # what Windows itself and the office need at start
 $SERVICES = @('postgresql-x64-17', 'SQLWriter', 'CoworkVMService')
 $STOP = @('copyq', 'CopilotApp', 'CopilotAppHost', 'PhoneExperienceHost', 'figma_agent', 'OneDrive', 'opera', 'Docker Desktop')
-$WSL_MEMORY = '12GB'
+$WSL_MEMORY = '8GB'
 $dir = Join-Path $env:LOCALAPPDATA 'platform-os'
 $record = Join-Path $dir 'host-budget.json'
 $aside = Join-Path $dir 'startup-disabled'
@@ -59,6 +68,13 @@ if (Test-Path $wc) {
     $text = Get-Content $wc -Raw
     $new = $text -replace '(?m)^\s*memory\s*=.*$', "memory=$WSL_MEMORY" -replace '(?m)^\s*autoMemoryReclaim\s*=.*$', 'autoMemoryReclaim=dropcache'
     if ($new -notmatch '(?m)^memory=') { $new = $new -replace '(?m)^\[wsl2\]\s*$', "[wsl2]`r`nmemory=$WSL_MEMORY" }
+    # ...and the reclaim it promises below, when the file has none: the HP's .wslconfig (2026-12-09) had `memory=8GB` and
+    # no autoMemoryReclaim line, because the -replace above only REWRITES a line that exists. So pages the VM freed were
+    # never handed back, and Windows sat at 375-1,100 MB while the VM held 9 GB (the run DGO-3095, S1).
+    if ($new -notmatch '(?m)^\s*autoMemoryReclaim\s*=') {
+        if ($new -match '(?m)^\[experimental\]\s*$') { $new = $new -replace '(?m)^\[experimental\]\s*$', "[experimental]`r`nautoMemoryReclaim=dropcache" }
+        else { $new = $new.TrimEnd() + "`r`n`r`n[experimental]`r`nautoMemoryReclaim=dropcache`r`n" }
+    }
     if ($new -ne $text) {
         $bak = "$wc.host-budget-backup"
         if (-not (Test-Path $bak)) { Copy-Item $wc $bak }
@@ -89,7 +105,10 @@ foreach ($sf in @([Environment]::GetFolderPath('Startup'), [Environment]::GetFol
     }
 }
 # 2c. Scheduled tasks outside Windows' own and the office's
-Get-ScheduledTask | Where-Object { $_.State -ne 'Disabled' -and $_.TaskPath -notlike '\Microsoft\*' -and $_.TaskName -notmatch $KEEP } | ForEach-Object {
+# the office's own tasks live in «\Digital Office\» under plain names (Keepalive, Boot, Health, Shutdown): kept by their
+# FOLDER — by name alone the next -Apply would have switched the office's own keepalive off (DGO-2843)
+$OFFICE_TASKS = '\Digital Office\'
+Get-ScheduledTask | Where-Object { $_.State -ne 'Disabled' -and $_.TaskPath -notlike '\Microsoft\*' -and $_.TaskPath -ne $OFFICE_TASKS -and $_.TaskName -notmatch $KEEP } | ForEach-Object {
     $t = $_
     if ($do) { try { Disable-ScheduledTask -TaskPath $t.TaskPath -TaskName $t.TaskName -ErrorAction Stop | Out-Null }
                catch { "  needs admin  task $($t.TaskName)"; return } }

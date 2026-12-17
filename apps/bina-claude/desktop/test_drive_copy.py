@@ -36,7 +36,7 @@ class FakeApp:
         self.composer, self.answers_from, self.never, self.late = composer, answers_from, never, late
         self.clipboard, self.keys, self.copies, self.now, self.selected = b"owner's clipboard", [], 0, 0.0, False
 
-    def press(self, *keys):
+    def press(self, *keys, settle=0.3):
         self.keys.extend(keys)
         for k in keys:
             if k == "ctrl+a":
@@ -50,7 +50,7 @@ class FakeApp:
                 self.copies += 1
                 if not self.never and self.copies >= self.answers_from and self.composer:
                     self.clipboard = self.composer.encode()
-        self.now += 0.3
+        self.now += settle
 
     def clip_set(self, data):
         self.clipboard = data
@@ -135,6 +135,91 @@ class ReadBack(unittest.TestCase):
         app = FakeApp(composer=TEXT + " ועוד מילה", answers_from=1)
         wire(app)
         self.assertIn("did not give the text back", drive.fill(TEXT, True))
+
+    def test_this_drivers_own_unsent_text_does_not_block_its_retry(self):
+        # 2026-11-25: msg 3862 was pasted, its read-back failed, and every retry was refused for two hours
+        drive.forget_left()
+        app = FakeApp(never=True)
+        wire(app)
+        self.assertIn("not in the composer", drive.fill(TEXT, False, "local_a"))
+        app.never = False
+        self.assertIsNone(drive.fill(TEXT, False, "local_a"), "the retry takes its own leftover")
+        self.assertEqual(app.composer, TEXT, "once, not twice")
+
+    def test_this_drivers_leftover_is_replaced_by_the_next_text(self):
+        drive.forget_left()
+        app = FakeApp(never=True)
+        wire(app)
+        drive.fill(TEXT, False, "local_a")
+        app.never = False
+        self.assertIsNone(drive.fill("הודעה אחרת", False, "local_a"))
+        self.assertEqual(app.composer, "הודעה אחרת")
+
+    def test_a_leftover_the_owner_edited_is_his(self):
+        drive.forget_left()
+        app = FakeApp(never=True)
+        wire(app)
+        drive.fill(TEXT, False, "local_a")
+        app.never = False
+        app.composer += " שלו"
+        self.assertIn("not empty", drive.fill("הודעה אחרת", False, "local_a"))
+        self.assertEqual(app.composer, TEXT + " שלו")
+
+    def test_a_leftover_is_known_only_in_its_own_session_and_until_return(self):
+        drive.forget_left()
+        drive.note_left("local_a", TEXT)
+        self.assertEqual(drive.left_text("local_a"), TEXT)
+        self.assertEqual(drive.left_text("local_b"), "")
+        app = FakeApp()
+        wire(app)
+        drive.enter()
+        self.assertEqual(drive.left_text("local_a"), "", "after Return nothing is ever replaced")
+
+    def _send(self, grow=False, st="idle", arrives=False):
+        """send() past its page and composer, with a fake clock: what it answers about a Return."""
+        import contextlib, io, json
+        drive.forget_left()
+        path = os.path.join(tempfile.mkdtemp(), "t.jsonl")
+        Path(path).write_text("x\n", encoding="utf-8")
+        clock = [drive.started]
+        def tick(n):
+            clock[0] += n
+            if grow:
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write("y\n")
+        keep = {k: getattr(drive, k) for k in ("records", "not_idle", "delivered_link", "not_shown", "fill", "enter", "status", "said", "transcript", "time")}
+        drive.time = types.SimpleNamespace(sleep=tick, monotonic=lambda: clock[0], time=lambda: 0)
+        drive.records, drive.not_idle, drive.delivered_link = (lambda: {"local_a": {"cliSessionId": "a"}}), (lambda *a, **k: None), (lambda u, want=None: True)
+        drive.not_shown, drive.fill, drive.enter = (lambda *a: None), (lambda *a: None), (lambda sid=None: None)
+        drive.status, drive.said, drive.transcript = (lambda s: (st, None)), (lambda *a: arrives), (lambda r: path)
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                drive.send("local_a", TEXT)
+        finally:
+            for k, v in keep.items():
+                setattr(drive, k, v)
+        return json.loads(buf.getvalue())
+
+    def test_a_return_that_sent_nothing_may_be_sent_again(self):
+        r = self._send()
+        self.assertEqual(r["code"], "not-sent")
+        for words in ("not-confirmed", "Return pressed"):       # what the relay takes as delivered (relay_group.py)
+            self.assertNotIn(words, r["error"])
+        self.assertEqual(drive.left_text("local_a"), TEXT, "what may still stand in the composer is ours")
+        drive.forget_left()
+
+    def test_a_return_that_may_have_sent_is_never_sent_again(self):
+        self.assertEqual(self._send(st="busy")["code"], "not-confirmed", "a turn began")
+        self.assertEqual(self._send(grow=True)["code"], "not-confirmed", "something was written")
+        self.assertEqual(self._send(st=None)["code"], "not-confirmed", "no process: nothing to judge by")
+        self.assertTrue(self._send(arrives=True)["ok"])
+
+    def test_a_message_the_app_wrapped_as_a_paste_is_the_message(self):
+        wrapped = '\n\n<pasted_content id="1be0">\n' + TEXT + '\n</pasted_content id="1be0">\n'
+        for r in ({"type": "queue-operation", "content": wrapped}, {"type": "user", "message": {"content": wrapped}}):
+            self.assertEqual(drive.words(drive.text_of(r)), drive.words(TEXT))
+        self.assertEqual(drive.text_of({"type": "queue-operation"}), "", "a dequeue carries no text")
 
 
 if __name__ == "__main__":

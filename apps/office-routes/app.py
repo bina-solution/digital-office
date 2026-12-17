@@ -515,6 +515,14 @@ def index() -> FileResponse:
     return FileResponse(os.path.join(os.path.dirname(__file__), "static", "index.html"))
 
 
+@app.get("/check/{address:path}")
+def check_screen(address: str) -> FileResponse:
+    """`/check/<host:port>` is this screen's own address for one question (gate G83): a link opens the app on
+    that address, and the page knocks it once. Without this route a shared link would be a 404 — the screen
+    exists in the address, so the server must answer with it."""
+    return FileResponse(os.path.join(os.path.dirname(__file__), "static", "index.html"))
+
+
 @app.get("/a/office-routes")
 def index_trailing() -> RedirectResponse:
     """A browser that typed the console's own path without its slash ends up in the same place."""

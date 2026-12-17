@@ -4,8 +4,8 @@
 // remember a number failed twice, and agent.v1 cannot reach a desktop turn once it runs, so the cap holds where turns
 // START through this adapter: a turn asked for while N run — a new session's first message, or a message to a session
 // that is idle — waits in a line here, the sender is told so (`queued`, its place, and `qid`, the line's id for it),
-// and the line starts it when a turn ends. N is the office's: BINA_CLAUDE_MAX_TURNS, 4 when it says nothing, 0 for no
-// cap.
+// and the line starts it when a turn ends. N is the office's: BINA_CLAUDE_MAX_TURNS, DEFAULT_CAP (8) when it says
+// nothing, 0 for no cap.
 //
 // The line is on disk (one JSON file in the adapter's state): an adapter restart keeps it — and beside it, for a day,
 // what became of what left it: the session each promise it started became, and what it gave up on (by qid), so a
@@ -13,16 +13,27 @@
 // the middle of one never starts it again: it is reported «may have been delivered» instead (a drive goes on inside
 // the app's container after the adapter dies). A start that pressed nothing stays in line and is tried again — 3 s,
 // doubling, at most a minute apart — and never holds the line behind it; the app being away or another drive clears
-// by itself, so such a start is never dropped. One refused for the owner's own work in the app (a draft in that box,
+// by itself, so such a start is never dropped for that — only by the line's age limit (DEFAULT_MAX_AGE_MIN), as anything
+// that waited too long, unless its sender asked to keep it. One refused for the owner's own work in the app (a draft in that box,
 // another page up) is given up after OWNER_TRIES, reported «not sent»: trying it again pulls his screen. A start that
 // may have been delivered leaves the line and is reported to its sender, never sent twice. What the line does not do:
 // stop a turn that runs, or hold a turn started on the app's own screen (the owner's typing, a session's own side
 // sessions) — those are counted, never queued.
+//
+// THE CAP IS THE WORKERS' (DGO-3169, the owner's msg 4004: «לא אמור להיות תור … רק סשנים שעזריה בקבוצה מריץ לאורך
+// זמן»). A turn the owner asks for — his console's Claude chat (agent.v1 `lane: "owner"`), his group (`lane: "group"`)
+// — never waits for the cap: measured 2026-12-10, his new chat said «בתור ל-Claude · מקום 2» while 6 turns ran of 4.
+// His turns are not counted either (`own`: who asked for a session's last turn, kept on disk a day), so N bounds only
+// the long-running workers. What the cap was for, the HP's memory, is kept by the floor (`room`): below it a worker's
+// turn waits in the line, never his.
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
-export const DEFAULT_CAP = 4;
+// the office's number when BINA_CLAUDE_MAX_TURNS says nothing usable: the one docker-compose.yml sets and every copy
+// runs (8 — the desk's four lanes, its answerer, the Shabbat manager and a spare, DGO-2623), so the code, app.json's
+// `limits.concurrency` and the compose file say one number (DGO-3341: they said 4, 4 and 8, and 8 ran)
+export const DEFAULT_CAP = 8;
 // A start refused for the owner's own work in the app — a draft in that session's box, another page up — is given up
 // after this many tries, reported «not sent»: each try follows the session's link and reads its box, which would
 // pull the owner's screen about every minute for as long as he works.
@@ -37,15 +48,33 @@ export function capOf(raw, log = () => {}) {
   return DEFAULT_CAP;
 }
 
-// Whether a NEW turn may start now. `queued` counts the waiting turns that could start now: one of those is never
-// jumped — a free slot belongs to the turn that has waited longest.
-export function mayStart({ cap, active, queued }) {
-  if (!cap) return true;
+// Whether a NEW turn may start now. `active` counts the workers' turns that run (the owner's and hung ones are not
+// counted: server.mjs); `queued` the waiting turns that could start now: one of those is never jumped — a free slot
+// belongs to the turn that has waited longest.
+// THE OWNER'S TURN NEVER WAITS (`owner`, DGO-3169): his group's (agent.v1 `lane: "group"`, DGO-3141 — measured
+// 2026-12-09 20:16Z: his «/sonnet היי» 6th of 8 behind workers) and his console's (`lane: "owner"`) start whatever
+// the count. DGO-3141 let them one over the cap; msg 4004 says no limit for him at all.
+export function mayStart({ cap, active, queued, owner = false }) {
+  if (!cap || owner) return true;
   return queued === 0 && active < cap;
 }
 
 // When a start that pressed nothing is tried again: 3 s, 6 s, 12 s … at most a minute after its last try.
 export const backoff = (tries) => Math.min(60000, 3000 * 2 ** Math.max(0, tries - 1));
+
+// NOTHING WAITS IN THE LINE FOR HOURS (DGO-3159, the owner's msg 3980: «אתה שולח הודעות לסשנים לא נכונים»). Measured
+// 2026-12-10 02:55: 13 items waited, the oldest 499 min — messages to sessions that had moved on or been ended for
+// memory, and lane starts that never began. Delivered that late, a message reaches a session that no longer needs it:
+// the wrong session. An item older than the line's limit leaves it, never driven, and its sender is told «stale» —
+// nothing was sent. BINA_CLAUDE_LINE_MAX_AGE_MIN: whole minutes (30), «0» keeps everything as before.
+export const DEFAULT_MAX_AGE_MIN = 30;
+export function maxAgeOf(raw, log = () => {}) {
+  const v = raw === undefined || raw === null ? "" : String(raw).trim();
+  if (v === "") return DEFAULT_MAX_AGE_MIN * 60000;
+  if (/^\d{1,5}$/.test(v)) return Number(v) * 60000;
+  log(`[bina-claude] BINA_CLAUDE_LINE_MAX_AGE_MIN=${JSON.stringify(v)} is not whole minutes: ${DEFAULT_MAX_AGE_MIN} it is`);
+  return DEFAULT_MAX_AGE_MIN * 60000;
+}
 
 // The line. `start(item)` starts one turn (it throws what the driver threw); `retryable(error)` says a failure pressed
 // nothing (the item stays, backed off — unless `owners(error)`: the owner's own work refused it, given up after
@@ -59,12 +88,14 @@ export const backoff = (tries) => Math.min(60000, 3000 * 2 ** Math.max(0, tries 
 // ends by itself, so the item is neither backed off nor counted; the next look tries again (the adapter also looks the
 // moment a drive ends). Backed off, such an item lost every race to the senders that reach the hand directly: msg 2243's
 // test waited eight tries (minutes) behind back-to-back drives.
+// `room()`: whether the machine has the memory for a worker's turn now (DGO-3169) — the owner's never asks it.
 export function createTurnQueue({ file, cap, active, start, retryable = () => false, owners = () => false, held = () => false,
-                                  failed = () => {}, ready = () => true, blocked = () => {}, log = console.error,
-                                  every = 3000, now = () => Date.now() }) {
+                                  failed = () => {}, ready = () => true, blocked = () => {}, room = () => true,
+                                  log = console.error, every = 3000, now = () => Date.now(), maxAge = 0 }) {
   let items = null;            // read from disk on first use
   let kept = {};               // promise (pending id) → { id: the session the line started it as, at }
   let gone = [];               // [{ target, qid, code, maybe, at }]: what the line gave up on
+  let mine = {};               // app session → when the owner asked for its last turn (`own`): not counted, never yields
   let busy = false;
   let timer = null;
   const DAY = 86400000;
@@ -72,12 +103,13 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
   function save(next = items) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ v: 1, items: next, kept, failed: gone }), { mode: 0o600 });
+    fs.writeFileSync(tmp, JSON.stringify({ v: 1, items: next, kept, failed: gone, owner: mine }), { mode: 0o600 });
     fs.renameSync(tmp, file);
   }
   function prune() {
     const t = now();
     for (const [k, v] of Object.entries(kept)) if (!v || t - v.at > DAY) delete kept[k];
+    for (const [k, at] of Object.entries(mine)) if (!(t - at < DAY)) delete mine[k];
     gone = gone.filter((x) => t - x.at < DAY).slice(-2000);   // a pruned one would read as «sent»: keep a day's worth
   }
   const trySave = () => { try { save(); } catch (e) { log(`[bina-claude] the line could not be written (${e.code || e.message})`); } };
@@ -102,6 +134,8 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
       ? raw.items.filter((i) => i && i.qid && i.kind && i.target && typeof i.text === "string") : [];
     kept = raw && raw.kept && typeof raw.kept === "object" && !Array.isArray(raw.kept) ? raw.kept : {};
     gone = raw && Array.isArray(raw.failed) ? raw.failed.filter((x) => x && x.target && x.qid && x.code && x.at) : [];
+    mine = raw && raw.owner && typeof raw.owner === "object" && !Array.isArray(raw.owner) ? raw.owner : {};
+    for (const i of all) if (i.group) { i.owner = true; delete i.group; }   // the group's mark before DGO-3169: his
     prune();
     const lost = all.filter((i) => i.sent);
     items = all.filter((i) => !i.sent);
@@ -117,13 +151,17 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
   // app's session `target`. The same words for the same target while they still wait are one message (a retry whose
   // answer never came back, or the same message sent again by someone who could not see it waits): its place and id.
   // The line is written BEFORE the answer says «queued»: a write that fails queues nothing (the caller sees why).
+  // `owner`: the owner asked for it (mayStart) — it goes before the workers' turns, and the cap never holds it: it
+  // waits only for the hand or its own session.
   // → { place, qid }
-  function enqueue(kind, target, text) {
+  // `keep`: its sender says it waits as long as it takes (a wake): the age limit passes it by (dropStale).
+  function enqueue(kind, target, text, owner = false, keep = false) {
     load();
     const t = now();
     let i = items.findIndex((x) => x.kind === kind && x.target === target && x.text === text);
     if (i < 0) {
-      const next = [...items, { qid: crypto.randomUUID(), kind, target, text, at: t }];
+      const next = [...items, { qid: crypto.randomUUID(), kind, target, text, at: t, ...(owner ? { owner: true } : {}),
+                                ...(keep ? { keep: true } : {}) }];
       save(next);
       items = next;
       i = items.length - 1;
@@ -161,32 +199,65 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
   const failedFor = (target) => { load(); const t = now(); return gone.filter((x) => x.target === target && t - x.at < DAY).map(({ qid, code, maybe, at }) => ({ qid, code, maybe, at })); };
   // the words a promise's start typed, when it may have been delivered (never part of what a reader is told)
   const typedFor = (target) => { load(); const t = now(); const x = gone.find((g) => g.target === target && g.maybe && typeof g.typed === "string" && t - g.at < DAY); return x ? x.typed : null; };
+  // Who asked for a session's last turn (DGO-3169): set by each delivery — the owner's makes the turn his, anyone
+  // else's a worker's again — and kept on disk a day, so a restart never counts his running turn, or lets it yield.
+  function own(session, owner) {
+    load();
+    if (!owner && !Object.hasOwn(mine, session)) return;
+    if (owner) mine[session] = now(); else delete mine[session];
+    trySave();
+  }
+  const owned = (session) => { load(); return Object.hasOwn(mine, session) && now() - mine[session] < DAY; };
   // What could start now, in order: an item ready and not backed off, and never ahead of an earlier one for its own
   // session (or promise) — one session's messages go in the order they came. One backed off, or one whose session is
-  // in its own turn, lets the others pass — and a newcomer too.
+  // in its own turn, lets the others pass — and a newcomer too. The owner's turns come first (mayStart), each still
+  // after an earlier one of its own session.
   function startable() {
     const t = now(), held = new Set(), out = [];
     for (const x of load()) {
       if (!held.has(x.target) && !(x.after > t) && ready(x)) out.push(x);
       held.add(x.target);
     }
-    return out;
+    return [...out.filter((x) => x.owner), ...out.filter((x) => !x.owner)];
   }
-  const allows = () => !cap || mayStart({ cap, active: active(), queued: startable().length });
+  // the owner's newcomer never waits for the count or the memory; a worker's waits for both, and for every turn that
+  // could start now
+  const allows = (owner = false) => owner || (room() && mayStart({ cap, active: cap ? active() : 0,
+                                                                   queued: cap ? startable().length : 0 }));
+
+  // What waited past the line's limit leaves it, never driven, and its sender is told «stale» (DEFAULT_MAX_AGE_MIN says
+  // why). One being started now (`sent`) is the start's own, never touched here, and one its sender asked to `keep`
+  // (a wake) waits as long as it takes. Age counts from enqueue: a message held behind its own session's long turn
+  // goes stale too — its sender is told, and sends it again if it still holds.
+  function dropStale() {
+    if (!maxAge) return;
+    const t = now(), old = items.filter((x) => !x.sent && !x.keep && t - x.at > maxAge);
+    if (!old.length) return;
+    items = items.filter((x) => !old.includes(x));
+    trySave();
+    const lim = Math.round(maxAge / 60000);
+    for (const x of old) {
+      const min = Math.round((t - x.at) / 60000);
+      log(`[bina-claude] ${x.kind} ${x.target} waited ${min} min in the line, past its ${lim}-min limit: given back to its sender, nothing sent`);
+      report(x, "stale", `not sent: it waited ${min} min in the line (the limit is ${lim}) — that late it would reach a session that has moved on`);
+    }
+  }
 
   // One turn at most per tick, and never two ticks at once: a start is visible to `active()` only after it began.
   async function tick() {
     load();
+    dropStale();
     if (busy || !items.length) return null;
-    if (cap && active() >= cap) {
+    const stuck = () => {
       try { blocked(); } catch (e) { log(`[bina-claude] the line's blocked hook failed: ${e.message}`); }
       return null;
-    }
+    };
+    // counted at every look, as before: the count is also where a delivered turn is seen running (server.mjs)
+    const running = cap ? active() : 0;
     const [head] = startable();
-    if (!head) {                                       // all wait on their sessions: one may be a dead process's file
-      try { blocked(); } catch (e) { log(`[bina-claude] the line's blocked hook failed: ${e.message}`); }
-      return null;
-    }
+    // none ready — all wait on their sessions: one may be a dead process's file — or a worker's turn at the cap, or
+    // below the memory floor (the owner's come first, and wait for neither)
+    if (!head || (!head.owner && (!room() || !mayStart({ cap, active: running, queued: 0 })))) return stuck();
     const t = now();
     busy = true;
     try {
@@ -225,7 +296,7 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
   }
 
   return {
-    enqueue, place, placeOf, count, qids, keep, keptOf, promiseOf, noteFailed, failedFor, typedFor, allows, tick,
+    enqueue, place, placeOf, count, qids, keep, keptOf, promiseOf, noteFailed, failedFor, typedFor, allows, tick, own, owned,
     length: () => load().length,
     // always, even with no cap: a line kept on disk under an earlier cap still starts
     start() {

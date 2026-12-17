@@ -98,14 +98,22 @@ services:
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 3
       start_period: 15s
+    # THE CPU FLOOR (gate G65, DGO-2818): scaled to 0.18 of a core on the HP, the kernel held it back in 38.1% of its
+    # periods (343 s in 17 minutes; cpu.stat, 2026-12-03) — `dgo computers list` took 12.2 s, 5.6 s once it was not
+    # held. Held at its whole cap of 0.3 it was still throttled in 32.0% (150 s, same evening): one core. The floor is
+    # said per office (COMPUTERS_CPU_FLOOR in .env — the HP says 1; 0 = the scaled cap stands).
+    x-cpu-floor: ${COMPUTERS_CPU_FLOOR:-0}
     deploy:
       resources:
         limits:
-          # One SSH round trip per machine per 20s (the probe cache), and a command run only when
-          # the owner asks for one. The ceiling is set by the slowest remote, not by concurrency:
-          # `ssh` waits on the network, which is why 0.3 CPU is generous rather than tight.
-          cpus: '0.3'
-          memory: 160M
+          # One SSH round trip per machine per 20s (the probe cache), and a command run whenever an agent or the
+          # owner asks for one. It was 0.3 on the reasoning that `ssh` only waits on the network; measured, an
+          # office that reaches eight others runs an `ssh` and a python for each, every 20 s, beside the commands.
+          cpus: '1.0'
+          # 256M since DGO-2816: at 160M the HP's app sat at 154 MB (98 MB thirty-five seconds after its start) and
+          # the kernel killed it twice in one evening, each time under ONE remote command — the caller got rc=137
+          # and no word (2026-12-03 19:27 and 19:49). An office that reaches eight others probes eight.
+          memory: 256M
         reservations:
           cpus: '0.02'
           memory: 32M

@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const OFFICE = process.env.BBOX_REPO_HOST || "/workspace/office";
+export const OFFICE = process.env.BBOX_REPO_HOST || "/workspace/office";   // the checkout, read once here (G127)
 const TEMPLATE = "bina-claude";
 
 export const APP_ID = process.env.DGO_INSTANCE_ID || TEMPLATE;

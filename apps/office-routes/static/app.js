@@ -12,12 +12,16 @@
 "use strict";
 
 /* @bina-said:start */
-var binaSaid = (status) => (!status ? "אין תשובה מהשירות"
-  : status < 300 ? "התשובה אינה מה שהמסך ציפה לו — רענן את הדף"
-  : status === 401 ? "הכניסה פגה — רענן את הדף" : status === 403 ? "אין הרשאה לפעולה הזאת"
-  : status === 404 ? "השירות לא מכיר את הבקשה הזאת"
-  : status > 501 && status < 505 ? "השירות אינו זמין כרגע" : status >= 500 ? "השירות נתקל בשגיאה"
-  : "הבקשה נדחתה");
+// (in the office's language: the page's `L` from the bina-lang runtime when it has one, else the Hebrew — DGO-3313)
+var binaSaid = (status) => ((L) => (!status ? L("אין תשובה מהשירות", "The service did not answer")
+  : status < 300 ? L("התשובה אינה מה שהמסך ציפה לו — רענן את הדף", "The response wasn't what this page expected — refresh the page")
+  : status === 401 ? L("הכניסה פגה — רענן את הדף", "Your sign-in expired — refresh the page")
+  : status === 403 ? L("אין הרשאה לפעולה הזאת", "You don't have permission to do this")
+  : status === 404 ? L("השירות לא מכיר את הבקשה הזאת", "The service doesn't recognize this request")
+  : status > 501 && status < 505 ? L("השירות אינו זמין כרגע", "The service is not available right now")
+  : status >= 500 ? L("השירות נתקל בשגיאה", "The service ran into an error")
+  : L("הבקשה נדחתה", "The request was refused")))(
+    (typeof window !== "undefined" && typeof window.L === "function") ? window.L : (he) => he);
 // a request that could not even be sent answers like one that was refused, with status 0
 var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: async () => "" });
 /* @bina-said:end */
@@ -26,6 +30,8 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
 var binaAsk, binaTell;
 (function () {
   var doc = document;
+  // the office's language (DGO-3313): the page's `L` from the bina-lang runtime when it has one, else the Hebrew
+  function L(he, en) { try { return typeof window.L === "function" ? window.L(he, en) : he; } catch (e) { return he; } }
   var CSS = ".bask{position:fixed;inset:0;z-index:2147483000;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:16px;background:var(--scrim)}"
     + ".bask-card{display:flex;flex-direction:column;width:min(440px,100%);max-height:100%;overflow:auto;box-sizing:border-box;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow-lg);font:14px/1.5 var(--font,system-ui,sans-serif);text-align:start;outline:0}"
     + ".bask-card h2{margin:0 0 8px;font-size:16px;font-weight:800;line-height:1.35}"
@@ -35,6 +41,7 @@ var binaAsk, binaTell;
     + ".bask-facts{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0 0;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:9px}"
     + ".bask-facts dt{color:var(--muted);font-size:11px;font-weight:600;line-height:1.7}"
     + ".bask-facts dd{margin:0;font-size:12.5px;font-weight:600;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:right}"
+    + ".bask-card[dir=ltr] .bask-facts dd{text-align:left}"   // an English office's card (not `start`: with plaintext each value would pick its own side)
     + ".bask-field{display:grid;gap:5px;margin-top:10px;font-size:12px;font-weight:600;color:var(--muted)}"
     + ".bask-field input{font:inherit;font-size:13px;font-weight:400;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink)}"
     + ".bask-said{margin-top:10px;padding:8px 12px;border-radius:9px;border-inline-start:4px solid var(--red);background:color-mix(in srgb,var(--red) 14%,var(--surface));font-size:12.5px;overflow-wrap:anywhere}"
@@ -74,7 +81,7 @@ var binaAsk, binaTell;
       var scrim = el("div", "bask"), card = el("div", "bask-card"), read = el("div", "bask-read"), said = el("div", "bask-said");
       card.setAttribute("role", "alertdialog");
       card.setAttribute("aria-modal", "true");
-      card.setAttribute("dir", "rtl");
+      card.setAttribute("dir", (doc.documentElement && doc.documentElement.getAttribute("dir")) || "rtl");   // the page's
       card.setAttribute("tabindex", "-1");
       said.setAttribute("role", "alert");
       card.appendChild(el("h2", "", q.title));
@@ -93,8 +100,8 @@ var binaAsk, binaTell;
         lab.appendChild(field);
         card.appendChild(lab);
       }
-      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || "ביטול"),
-          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || "אישור");
+      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || L("ביטול", "Cancel")),
+          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || L("אישור", "OK"));
       no.setAttribute("type", "button");
       yes.setAttribute("type", "button");
       acts.appendChild(no);
@@ -104,7 +111,9 @@ var binaAsk, binaTell;
       scrim.appendChild(card);
       doc.body.appendChild(scrim);
 
-      function fit() { if (must) yes.disabled = field.value.trim() !== must; }
+      // (without case: a phone writes «Delete all» where the label shows «delete all»; Hebrew has none — a caller
+      // whose service compares exactly sends its own word, not the typed one)
+      function fit() { if (must) yes.disabled = field.value.trim().toLowerCase() !== String(must).toLowerCase(); }
       function home() { (field || (q.danger ? no : yes)).focus(); }
       function done(v) {
         doc.removeEventListener("keydown", key, true);
@@ -118,14 +127,14 @@ var binaAsk, binaTell;
         var v = field ? field.value : true;
         if (!q.run) return done(v);
         yes.disabled = no.disabled = true;                // in flight: busy, and there is nothing left to cancel
-        yes.textContent = "מבצע…";
+        yes.textContent = L("מבצע…", "Working…");
         said.textContent = "";
         card.focus();
         Promise.resolve(v).then(q.run).then(function () { done(v); }, function (e) {
-          yes.textContent = q.ok || "אישור";
+          yes.textContent = q.ok || L("אישור", "OK");
           yes.disabled = no.disabled = false;
           fit();
-          said.textContent = (e && e.message) || "הפעולה נכשלה";
+          said.textContent = (e && e.message) || L("הפעולה נכשלה", "The action failed");
           home();
         });
       }
@@ -267,7 +276,7 @@ function lanCard(r, view) {
     <div class="card">
       <h3><span>ברשת המקומית</span>${state}</h3>
       <div class="why">${r.open
-        ? "מכשיר באותה רשת פותח את הקונסולה בכתובת הזו, וכל אפליקציה מבעד לקונסול. הכניסה של הלשכה נשארת השער היחיד."
+        ? "מכשיר באותה רשת פותח את הקונסולה בכתובת הזו, וכל יישום מבעד לקונסול. הכניסה של הלשכה נשארת השער היחיד."
         : "כל עוד הנתיב סגור, שום מכשיר שאינו המכונה אינו יכול לפתוח את הלשכה — אין כלל בקצה, אין ספק זהות ואין פתח בחומה."}</div>
       ${declared ? `<div class="addr">${esc(declared)}${r.port ? ":" + esc(String(r.port)) : ""}</div>` : ""}
       <div class="row">
@@ -283,6 +292,27 @@ function lanCard(r, view) {
     </div>`;
 }
 
+/* ── the address is the state (gate G83) ────────────────────────────────────────────────────────────────
+   The one thing worth sending from this screen is a question about an address — «does this address answer
+   as OUR office?» — so it is a PLACE: `/check/<host:port>` under the app's mount, which the console mirrors
+   (`#/m/office-routes/check/192.168.1.2:8080`). Opening it types the address in and knocks, once, read-only
+   (`api/probe` — the same measurement the «בדוק» button makes), and pressing «בדוק» writes the address back. */
+const MOUNT = (() => {
+  try {
+    const p = new URL(document.baseURI || location.href).pathname;
+    return p.endsWith("/") ? p : p.replace(/[^/]*$/, "");
+  } catch (e) { return "/"; }
+})();
+function routeOf() {
+  const tail = location.pathname.indexOf(MOUNT) === 0 ? location.pathname.slice(MOUNT.length) : "";
+  const m = decodeURIComponent(tail).match(/^check\/([^/]+)\/?$/);
+  return m ? m[1] : "";
+}
+function goCheck(address, push) {
+  const want = MOUNT + (address ? "check/" + encodeURIComponent(address) : "");
+  if (location.pathname !== want) history[push ? "pushState" : "replaceState"](null, "", want);
+}
+
 function render() {
   const view = S.view || { routes: [], suggested: [] };
   const local = view.routes.find((r) => r.kind === "localhost") || {};
@@ -296,7 +326,7 @@ function render() {
     ${lanCard(lan, view)}`;
   $("history").innerHTML = `
     <h3>מה קרה כאן</h3>
-    <div class="why">כל ניסיון — פתיחה, סגירה או סירוב — נרשם באפליקציה עצמה, ואינו נמחק.</div>
+    <div class="why">כל ניסיון — פתיחה, סגירה או סירוב — נרשם ביישום עצמו, ואינו נמחק.</div>
     ${(view.history || []).length
       ? `<div class="row" style="flex-direction:column;align-items:stretch">${(view.history || []).map((e) => `
           <div class="ev ${e.result === "ok" ? "ok" : e.result === "refused" ? "bad" : ""}">
@@ -322,9 +352,10 @@ function knockReading(address, r) {
   return `בכתובת ${address} ענה משהו על פורט 80 — אפשר לפתוח. השער נשאר הכניסה של הלשכה.`;
 }
 
-async function checkAddress() {
+async function checkAddress(fromLink) {
   const address = (($("addr") || {}).value || "").trim();
   if (!address) { binaTell("צריך כתובת", "bad"); return; }
+  goCheck(address, !fromLink);
   const out = $("probeOut");
   out.textContent = "בודק…";
   let r;
@@ -361,7 +392,7 @@ async function askOpen() {
   const ok = await binaAsk({
     title: "לפתוח את הנתיב?",
     ok: "פתח את הנתיב",
-    body: "הלשכה תענה בכתובת " + address + " — הקונסול, כל האפליקציות והכניסה.\n"
+    body: "הלשכה תענה בכתובת " + address + " — הקונסול, כל היישומים והכניסה.\n"
         + "מה זה פותח: כל מכשיר ברשת שבה המכונה נמצאת יגיע לעמוד הכניסה של הלשכה. הכניסה עצמה "
         + "נשארת השער — בלי משתמש ומפתח אין כניסה לשום מסך.\n"
         + "ומה נדרש בצד המכונה: כלל ב-Windows Firewall ל-TCP 80, מוגבל לרשתות של המכונה עצמה. "
@@ -410,4 +441,11 @@ async function load(spin = true) {
   render();
 }
 
-load();
+load().then(() => {
+  // a link that names an address opens this screen on it, and says what it answers — the same knock the button makes
+  const asked = routeOf();
+  if (!asked) return;
+  const box = $("addr");
+  if (box) box.value = asked;
+  checkAddress(true);
+});

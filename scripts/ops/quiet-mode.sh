@@ -92,7 +92,17 @@ STATE_DIR="$SCRIPT_DIR/.quiet-mode-state"
 SAVED="$STATE_DIR/pre-quiet-dispositions.txt"
 mkdir -p "$STATE_DIR"
 
-export DOCKER_HOST="${DOCKER_HOST:-unix:///run/bbox-docker.sock}"
+# The host's own socket only where it exists: inside a container (where the office's agents run) that path is absent,
+# and pointing at it made every `docker ps` fail silently — status read «running_containers=0» for browser42 while six
+# ran (DGO-3324, measured 2026-12-13). A count docker did not answer is «?» and said, never 0 (running_count); `off`
+# still restores the dispositions with the daemon down, which is when it is needed.
+# The sockets are read from scripts/lib.sh's one definition, so the CLI rename (cli-108) changes them there and here at
+# once — the former one first while it is a socket, as lib.sh's dgo_default_sock chooses (containers mount it).
+_lib="${REPO_ROOT}/scripts/lib.sh"
+for _sock in $( { grep -E '^DGO_FORMER_SOCK=/' "${_lib}"; grep -E '^DGO_PROJECT_SOCK=/' "${_lib}"; } 2>/dev/null \
+                | sed 's/^[^=]*=\([^ ]*\).*/\1/'); do
+  [ -n "${DOCKER_HOST:-}" ] || { [ -S "${_sock}" ] && export DOCKER_HOST="unix://${_sock}"; }
+done
 
 # The discretionary set. Keep this list short and keep the justification above it honest — an app
 # added here without checking the document path is a throughput outage waiting to happen.
@@ -120,12 +130,16 @@ body = m.group(1)
 if re.search(r'enabled:\s*true', body):  print('enabled')
 elif re.search(r'enabled:\s*false', body): print('disabled')
 elif re.search(r'state:\s*disabled', body): print('disabled')
+elif re.search(r'state:\s*enabled', body):  print('enabled')   # the reconciler's own form (browser42, DGO-3324)
 else: print('unknown')
 PYEOF
 }
 
 running_count() {
-  docker ps --format '{{.Names}}' 2>/dev/null | grep -cE "^$1" || true
+  local names
+  names=$(timeout 10 docker ps --format '{{.Names}}' 2>/dev/null) \
+    || { echo "quiet-mode: docker did not answer (DOCKER_HOST=${DOCKER_HOST:-default}) — $1 not counted" >&2; echo "?"; return; }
+  grep -cE "^$1" <<<"$names" || true
 }
 
 rule
@@ -148,7 +162,7 @@ case "$ACTION" in
       d=$(dispo_of "$app")
       n=$(running_count "$app")
       flag=""
-      [ "$d" = "disabled" ] && [ "$n" -gt 0 ] && flag="   <-- DRIFT: declared disabled, $n running"
+      [ "$d" = "disabled" ] && [ "$n" != "?" ] && [ "$n" -gt 0 ] && flag="   <-- DRIFT: declared disabled, $n running"
       printf '  %-12s declared=%-9s running_containers=%-3s%s\n' "$app" "$d" "$n" "$flag"
     done
     say

@@ -155,23 +155,25 @@ func richer(a, b *envelope) bool {
 	return a.name > b.name
 }
 
-// profile is what ensure_perf_profile makes of .env and the selector's answer: the profile `bbox run`
-// applies, whether .env already names it, and what bbox says about it, in its own words.
+// profile is what ensure_perf_profile makes of .env and the selector's answer: the profile `dgo run`
+// applies, whether .env already names it, and what dgo says about it, in its own words.
 type profile struct {
 	name      string
 	set       bool
-	generated bool // set by the .env ci-env.sh generates, which bbox run writes first
+	generated bool // set by the .env ci-env.sh generates, which dgo run writes first
+	fill      bool // not set, and .env holds the empty line .env.ex carries: the answer fills it, nothing is appended
 	said      []string
 }
 
 // pickProfile is ensure_perf_profile. A profile .env names is kept — said once when this machine
-// would be sized otherwise; with none, the selector's answer is what bbox appends to .env.
+// would be sized otherwise; with none, the selector's answer is what dgo appends to .env — or, when
+// .env holds an empty `PERFORMANCE_PROFILE=` line, what it writes into that line (05544ff86).
 //
-// With none AND no answer, bbox falls back to the floor and says so — "profile selector unavailable —
+// With none AND no answer, dgo falls back to the floor and says so — "profile selector unavailable —
 // falling back to the floor profile (ci-small)." — then sizes to it as to any answer. Until DGO-605
-// (292a6767) it never got there: the failed `prof="$(python3 …select-profile.py)"` ended bbox run under
+// (292a6767) it never got there: the failed `prof="$(python3 …select-profile.py)"` ended dgo run under
 // `set -e` without a word, and this said that; `|| true` let the fallback speak, and this says what it
-// says now. TestPerfProfileMatchesBbox runs bbox's own function to prove it.
+// says now. TestPerfProfileMatchesDgo runs dgo's own function to prove it.
 func pickProfile(env []byte, fit string, fitErr error, cores int) profile {
 	if cur, ok := envProfile(env); ok {
 		p := profile{name: cur, set: true}
@@ -181,11 +183,22 @@ func pickProfile(env []byte, fit string, fitErr error, cores int) profile {
 		return p
 	}
 	if fitErr != nil {
-		return profile{name: floor, said: []string{
+		return profile{name: floor, fill: emptyProfileLine(env), said: []string{
 			fmt.Sprintf("profile selector unavailable — falling back to the floor profile (%s).", floor),
 			fmt.Sprintf("no PERFORMANCE_PROFILE set — sizing to this host (%d cores → %s)", cores, floor)}}
 	}
-	return profile{name: fit, said: []string{fmt.Sprintf("no PERFORMANCE_PROFILE set — sizing to this host (%d cores → %s)", cores, fit)}}
+	return profile{name: fit, fill: emptyProfileLine(env), said: []string{fmt.Sprintf("no PERFORMANCE_PROFILE set — sizing to this host (%d cores → %s)", cores, fit)}}
+}
+
+// emptyProfileLine is ensure_perf_profile's `grep -qE '^PERFORMANCE_PROFILE=$'`: a line that is exactly that,
+// with nothing after it (`PERFORMANCE_PROFILE=\r` is not one: dgo and envProfile both read it as set).
+func emptyProfileLine(env []byte) bool {
+	for _, l := range strings.Split(string(env), "\n") {
+		if l == "PERFORMANCE_PROFILE=" {
+			return true
+		}
+	}
+	return false
 }
 
 // envProfile is ensure_perf_profile's reading of .env: the last `PERFORMANCE_PROFILE=` line with a

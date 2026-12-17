@@ -198,7 +198,7 @@ def test_the_accounts_step_moves_the_addresses_once_then_forgets_and_refreshes_t
         converge.start_detached = lambda o, name, script, secret=False: scripts.__setitem__(name, script)
 
         def waited(o, name, emit, limit, every=8.0):
-            out = ("[bbox] [n8n] sign-in addresses moved: admin\n[bbox] plane: rename-address hook FAILED\n"
+            out = ("[dgo] [n8n] sign-in addresses moved: admin\n[dgo] plane: rename-address hook FAILED\n"
                    "  detail of the failure\n" + next(v for k, v in answers.items() if k in scripts[name]) + "\n")
             for ln in out.splitlines():
                 emit(ln)
@@ -216,7 +216,7 @@ def test_the_accounts_step_moves_the_addresses_once_then_forgets_and_refreshes_t
         assert "addresses_from" not in a.load("mover") and res["warnings"] == ["w1"] and runs == [1], (res, runs)
         assert "אין" in converge.step_accounts(a.load("mover"), {}, said.append)["summary"], "then nothing to move"
         converge._forget_rename(dict(d), addresses_from="old.example.co.il")
-        converge.wait_detached = lambda o, name, emit, limit, every=8.0: "[bbox] error: something died early\n"
+        converge.wait_detached = lambda o, name, emit, limit, every=8.0: "[dgo] error: something died early\n"
         try:
             converge.step_accounts(a.load("mover"), {}, said.append)
             assert False, "a verb that never said how it ended fails the step"

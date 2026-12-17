@@ -40,11 +40,18 @@ RUN ln -sf /bin/true /usr/bin/fbsetbg
 COPY patch-cloakserve.py /tmp/patch-cloakserve.py
 RUN python3 /tmp/patch-cloakserve.py /usr/local/bin/cloakserve && rm /tmp/patch-cloakserve.py
 
+# Chromium runs as root here, so with --no-sandbox, which it lists as an unsupported flag: every launch — and the
+# browser sleeps and wakes all day — put «You are using an unsupported command-line flag: --no-sandbox…» over the
+# page the person was handed (DGO-2825, msg 3121). Chromium's own policy for exactly that warning turns it off.
+COPY chromium-policy.json /etc/chromium/policies/managed/browser42.json
+
 # Loopback forwarder for internal *.localhost apps. Chrome pins *.localhost to
 # loopback (RFC 6761), so we serve loopback :80/:443 and forward to Traefik.
 # Pure stdlib python3 (already in the base image) — no extra apt dependency.
 COPY localhost-forward.py /usr/local/bin/localhost-forward.py
 COPY broker.py /usr/local/bin/browser42-broker.py
+# An agent's docker exec that outlived its caller is ended (msg 2975; start-browser.sh §4f-ter).
+COPY exec-guard.py /usr/local/bin/browser42-exec-guard.py
 # Compact or standard, set as a state through Chrome's DevTools (start-browser.sh §2b, handoff.py).
 COPY browser-window.py /usr/local/bin/browser42-window.py
 COPY browser-navigation.js /usr/local/share/browser42/browser-navigation.js

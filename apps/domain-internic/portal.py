@@ -456,7 +456,7 @@ def run_write(portal: str, action: str, params: dict, endpoint: str | None = Non
             return {"ok": False, "state": "needs_consent", "portal": portal,
                     "title": f"{ACTION_HE.get(action, action)} — באישור בכל פעם",
                     "error": f"{ACTION_HE.get(action, action)} משנה את מה שכבר משרת תנועה, ולכן היא רצה רק באישור של "
-                             "אדם, בכל פעם — מהמסוף של הלשכה שמריצה את האפליקציה (--consent).",
+                             "אדם, בכל פעם — מהמסוף של הלשכה שמריצה את היישום (--consent).",
                     "portal_url": (SCRIPTS.get(portal) or {}).get("origin") or ""}
         refusal = _draft_refusal(portal, action, allow_draft_write)
         return refusal or writer(portal, params or {}, endpoint)
@@ -570,7 +570,7 @@ _ZONE_ROWS = """(doc) => {
   // `class_<n>` and `specs_<n>` (the value), where <n> is the record's own id. Every OTHER row with a
   // type <select> is a TEMPLATE: the "add a record" form, and the SRV priority/weight/port/target
   // sub-rows, have no per-record field names at all. Reading those positionally is how this reader
-  // used to invent records that do not exist in the zone — an apex A at 93.184.216.6 that no resolver
+  // used to invent records that do not exist in the zone — an apex A at 93.184.216.8 that no resolver
   // ever answered, and two CNAMEs whose value was the domain itself. So a row counts as a record ONLY
   // if it carries the per-record field names, and its fields are matched by the SAME numeric suffix.
   const rows = [];

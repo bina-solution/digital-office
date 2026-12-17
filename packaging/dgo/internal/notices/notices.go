@@ -404,6 +404,23 @@ func (s *server) create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// the English twin (DGO-3313, app.py _twin): top-level title_en/body_en, else meta.en — kept in meta.en only,
+	// as {title, body} with the non-empty strings; the screen shows the one in the office's language
+	twin := map[string]any{}
+	sent, _ := meta["en"].(map[string]any)
+	for _, k := range []string{"title", "body"} {
+		v, _ := p[k+"_en"].(string)
+		if strings.TrimSpace(v) == "" {
+			v, _ = sent[k].(string)
+		}
+		if strings.TrimSpace(v) != "" {
+			twin[k] = v
+		}
+	}
+	delete(meta, "en")
+	if len(twin) > 0 {
+		meta["en"] = twin
+	}
 	var sid *string
 	if v, ok := p["source_id"]; ok && v != nil {
 		t := text(v, "")

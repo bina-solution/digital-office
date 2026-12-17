@@ -9,6 +9,7 @@ decides when (once a day, SECURITY_DIGEST_AT in the office's time zone) and send
     facts = collect(store, since, is_public, place, home=codes, home_open={code: ts})  # numbers and names
     title, body = render(facts, day)                    # the message, in Hebrew
     title, body = render(facts, day, counted=True)      # the same, counted: what may leave the office
+    title, body = render_en(facts, day, counted=True)   # its English twin (DGO-3313)
 
 Who counts as «outside»: an address on the internet (`is_public`). The office's own machines, its
 containers and the linked offices' tunnel are the office talking to itself, and are left out.
@@ -270,3 +271,162 @@ def render(facts: dict, day: str, counted: bool = False) -> tuple:
     need += (facts.get("errors") or [])[:5]
     lines.append("דורש אותך: " + (" · ".join(need) if need else "כלום ✓"))
     return f"סיכום הכניסה ללשכה · {day}", "\n".join(lines)
+
+
+# ── the English twin (DGO-3313): the same account, for an English office's notices ─────────────────────
+#: the account's own sources (app.digest_facts names them in Hebrew), in English
+HEALTH_EN = {"החיישן": "sensor", "יומן הקצה": "edge log", "יומן הכניסה": "sign-in log",
+             "שירות ההתראות": "notifications service", "רשימת הגישה": "access list", "שער הכתובות": "address gate"}
+
+
+def _en(cc: str) -> str:
+    """`_he` in English: a country's (or a home region's) English name, without the flag."""
+    if "-" in (cc or ""):
+        country, region = countries.split(cc)
+        if region:
+            return f"{_en(country)} — {countries.REGIONS_EN.get(cc.upper(), region)}"
+    return countries.EN.get((cc or "").upper(), cc or "unknown") if cc else "unknown"
+
+
+def _place_en(p: str) -> str:
+    """A place `collect` wrote — a city (the location database's, English already) or `_he` of a country — in English."""
+    if p == "לא ידוע":
+        return "unknown"
+    if " — " in p:
+        country, region = p.split(" — ", 1)
+        regions = {he: countries.REGIONS_EN.get(code, he) for code, he in countries.REGIONS_HE.items()}
+        return f"{_place_en(country)} — {regions.get(region, region)}"
+    for code, he in countries.HE.items():
+        if he == p:
+            return countries.EN.get(code, p)
+    return p
+
+
+def _some_en(names: list, n: int = 3) -> str:
+    return ", ".join(names[:n]) + (f" and {len(names) - n} more" if len(names) > n else "")
+
+
+def render_en(facts: dict, day: str, counted: bool = False) -> tuple:
+    """`render` in English, line for line: the same facts, numbers and names. App names (the office's titles) and the
+    event titles under «changes» and «needs you» stay as the office wrote them."""
+    lines = []
+    people = facts.get("people") or {}
+    if people and counted:
+        lines.append(f"Came in with an account: {_many(len(people), 'person', 'people')} from outside")
+    elif people:
+        lines.append("Came in with an account: " + " · ".join(
+            f"{u} ({', '.join(_place_en(x) for x in p['places'][:3])})" for u, p in people.items()))
+    else:
+        lines.append("Came in with an account: nobody from outside")
+    guests = facts.get("guests") or {}
+    if guests and counted:
+        apps = sorted({a for g in guests.values() for a in g["apps"]})
+        lines.append(f"Without an account ({', '.join(apps[:4]) or 'public pages'}): {_many(len(guests), 'address', 'addresses')}")
+    elif guests:
+        places = Counter(g["place"] for g in guests.values())
+        apps = sorted({a for g in guests.values() for a in g["apps"]})
+        lines.append(f"Without an account ({', '.join(apps[:4]) or 'public pages'}): {_many(len(guests), 'address', 'addresses')} — "
+                     + " · ".join(f"{_place_en(p)}" + (f" ×{n}" if n > 1 else "") for p, n in places.most_common(5)))
+    sso = facts.get("sso") or {}
+    fails = sum(n for v, n in sso.items() if v != "ok")
+    lines.append(f"Failed sign-ins: {fails} from {_many(facts.get('sso_fail_addrs', 0), 'address', 'addresses')}" if fails
+                 else "Failed sign-ins: none")
+    ssh = facts.get("ssh_out") or {}
+    if ssh:
+        k, nk = ssh["keys"], ssh.get("nokey", 0)
+        keys = ("with one key" if k == 1 else f"with {k} keys") if k else "without a key"
+        if k and nk:
+            keys += f" ({nk} of them without a key)"
+        fail_from = "" if counted else _some_en([_place_en(p) for p in ssh.get("fail_places", []) if p])
+        where = "" if counted else f", from {_some_en([_place_en(p) for p in ssh['places']])}"
+        lines.append("SSH from outside: "
+                     + (f"{ssh['ok']} sign-ins {keys}{where}" if ssh["ok"] else "no sign-in")
+                     + (f"; {ssh['fail']} attempts did not get in" + (f" (from {fail_from})" if fail_from else "")
+                        if ssh["fail"] else ""))
+    away = facts.get("away") or {}
+    total = sum(away.values())
+    home = set(facts.get("home") or [])
+    abroad = {cc: n for cc, n in away.items() if cc not in home}
+    if total:
+        top = sorted(abroad.items(), key=lambda kv: -kv[1])[:5]
+        outside = f"outside {'/'.join(_en(c) for c in sorted(home))}" if home else "from outside"
+        why = " (the office is closed to strangers)" if facts.get("closed") else ""
+        lines.append(f"Got no answer{why}: {_many(sum(abroad.values()), 'address', 'addresses')} {outside}"
+                     + (" — " + " · ".join(f"{_en(cc)} {n}" for cc, n in top) if top else ""))
+    else:
+        lines.append("Got no answer: no address")
+    bans = facts.get("bans") or {}
+    if bans.get("ban") or bans.get("would"):
+        lines.append(f"Bans: {bans.get('ban', 0)} banned"
+                     + (f", {bans['would']} would have been banned (watch mode)" if bans.get("would") else ""))
+    else:
+        lines.append("Bans: none")
+    if "use" in facts:
+        use = facts["use"]
+        if use is None:
+            lines.append("Use of the office: not measured")
+        elif not use["people"]:
+            lines.append("Use of the office: nobody")
+        else:
+            apps = " · ".join(f"{a} {m} min" for a, m in list(use["apps"].items())[:5])
+            line = f"Use of the office: {use['people']} people, {use['minutes']} minutes" + (f" — {apps}" if apps else "")
+            if not counted:
+                line += "; by person: " + " · ".join(f"{u} {m} min" for u, m in list(use["persons"].items())[:5])
+            lines.append(line)
+    if "gate" in facts:
+        g = facts["gate"]
+        if g is None:
+            lines.append("Address gate: not measured")
+        else:
+            lines.append(f"Address gate: {g.get('refused', 0)} refused, {g.get('would', 0)} would have been refused "
+                         f"(watch), {g.get('requests', 0)} asked for approval")
+    if "public" in facts:
+        pub = facts["public"]
+        if pub is None:
+            lines.append("Public apps: not measured")
+        elif not pub:
+            lines.append("Public apps: no request from outside")
+        else:
+            lines.append("Public apps: " + " · ".join(
+                f"{p['app']} {_many(p['visits'], 'request', 'requests')} from {_many(p['addrs'], 'address', 'addresses')}"
+                for p in pub[:6]) + (f" and {len(pub) - 6} more" if len(pub) > 6 else ""))
+    if facts.get("health") is not None:
+        bad = [HEALTH_EN.get(name, name) for name, ok in facts["health"].items() if ok is False]
+        unknown = [HEALTH_EN.get(name, name) for name, ok in facts["health"].items() if ok is None]
+        lines.append("Health: " + ("everything read ✓" if not bad and not unknown else
+                                   "; ".join(x for x in (("not working: " + ", ".join(bad)) if bad else "",
+                                                         ("unknown: " + ", ".join(unknown)) if unknown else "") if x)))
+    changes = facts.get("changes") or []
+    if changes and counted:
+        lines.append(f"Changes: {len(changes)} — the details are on the security screen")
+    elif changes:
+        lines.append("Changes: " + " · ".join(changes[:5]) + (f" and {len(changes) - 5} more" if len(changes) > 5 else ""))
+
+    need = []
+    away_home = facts.get("away_home") or []
+    homes = "/".join(_en(c) for c in sorted(home))
+    if away_home and counted:
+        need.append(f"{_many(len(away_home), 'address', 'addresses')} from {homes} did not get in — the details are on the security screen")
+    elif away_home:
+        said = []
+        for a in away_home[:5]:                  # «ip (place)», as collect wrote it
+            ip, _, place = a.partition(" (")
+            said.append(f"{ip} ({_place_en(place[:-1])})" if place.endswith(")") else a)
+        need.append(f"From {homes} and did not get in: {', '.join(said)}")
+    if fails >= 10:
+        need.append(f"{fails} failed sign-ins — worth checking who is trying")
+    # the day's error events are titled in the office's Hebrew (store.event): named here only when they are not
+    # Hebrew; the rest are counted, and named on the security screen
+    errors = (facts.get("errors") or [])[:5]
+    plain = [e for e in errors if not any("א" <= ch <= "ת" for ch in str(e))]
+    need += plain
+    if len(errors) > len(plain):
+        n = len(errors) - len(plain)
+        need.append(f"{_many(n, 'error', 'errors')} — the details are on the security screen")
+    lines.append("Needs you: " + (" · ".join(need) if need else "nothing ✓"))
+    return f"Office entry summary · {day}", "\n".join(lines)
+
+
+def _many(n: int, one: str, many: str) -> str:
+    """«1 address», «3 addresses» — the English digest counts as English does (render_en)."""
+    return f"{n} {one if n == 1 else many}"

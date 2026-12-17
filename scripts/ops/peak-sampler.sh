@@ -22,7 +22,9 @@
 # Output TSV: container <TAB> peak_mib <TAB> limit_mib <TAB> pct_of_limit <TAB> samples
 
 set -uo pipefail
-export DOCKER_HOST="${DOCKER_HOST:-unix:///run/bbox-docker.sock}"
+# the engine socket from lib.sh's one definition (scripts/engine-sock.sh, DGO-2484); said when it cannot be read
+_engine="$(bash "$(dirname "${BASH_SOURCE[0]}")/../engine-sock.sh")" && export DOCKER_HOST="${DOCKER_HOST:-${_engine}}" \
+  || echo "peak-sampler: the engine socket could not be read (scripts/engine-sock.sh) — DOCKER_HOST left as it was" >&2
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_DIR="${STATE_DIR:-$SCRIPT_DIR/.peak-sampler-state}"

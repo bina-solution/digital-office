@@ -61,7 +61,7 @@ need_docker
 # (BASELINE_SKIP_RESET=1). Asked HERE, first — before the gates' minutes, so a refusal costs nothing — and a refused
 # run stops (issues/a-stranger-cannot-follow-…yaml, item 6: a verb that destroys asks).
 if [ "${BASELINE_SKIP_RESET:-0}" != 1 ] && [ "${BASELINE_RESET:-}" != wipe ]; then
-  _held=0; office_holds_data || _held=$?   # the form that survives `set -e`, as in bbox
+  _held=0; office_holds_data || _held=$?   # the form that survives `set -e`, as in dgo
   if [ "${_held}" != 1 ]; then
     printf '%s\n' "baseline: refused — this office ($(office_project)) $([ "${_held}" = 0 ] && echo holds containers, volumes or stores in data/ || echo may hold data: the engine did not say), and P1's reset would WIPE its containers and volumes (down -v; data/ stays as it is). Choose, by name:" \
       "  BASELINE_RESET=wipe ./dgo baseline        wipe it, then prove a fresh baseline" \
@@ -169,7 +169,7 @@ log "using existing .env ($(grep -c = .env) keys) — baseline does not modify i
 # Two things this run needs differently from a manual `dgo run`, and neither is written into .env
 # (DGO-125, the owner: «passwords and all creds should be consistent across all runs»). Both used to be:
 #   - a host whose hard nofile limit is below n8n-postgres's 262144: `ccr_clamp_nofile` (P2, below)
-#     EXPORTS the capped PG_NOFILE_* for this process — `dgo run` does the same (bbox) — where this
+#     EXPORTS the capped PG_NOFILE_* for this process — `dgo run` does the same (dgo) — where this
 #     appended PG_NOFILE_SOFT/HARD to .env and left them there for every later run;
 #   - leaving browser42 out: BASELINE_SERVICES (P0b, below) is the bring-up set without it. This
 #     emptied COMPOSE_PROFILES in .env on every run, which decides nothing since browser42 lost its
@@ -252,7 +252,7 @@ log "disk after build:"; df -h / | tail -1; docker system df 2>/dev/null | sed '
 # without this lane naming it, and by construction before P5/P6 ever run. Logged to a file (not
 # just the terminal) so the onboard-hook check below can grep it the same way P4 greps ci-verify's.
 hr "P3  bring up the stack (--wait)"
-BBOX_WAIT_TIMEOUT="${BBOX_WAIT_TIMEOUT:-600}" "${REPO_ROOT}/dgo" run --wait ${BASELINE_SERVICES} 2>&1 | tee /tmp/baseline-run.log || true
+DGO_WAIT_TIMEOUT="${DGO_WAIT_TIMEOUT:-600}" "${REPO_ROOT}/dgo" run --wait ${BASELINE_SERVICES} 2>&1 | tee /tmp/baseline-run.log || true
 onboard_fail="$(sed 's/\x1b\[[0-9;]*m//g' /tmp/baseline-run.log \
               | grep -oE '[A-Za-z0-9_.-]+: onboard hook FAILED' | sed 's/: onboard hook FAILED$//' \
               | sort -u | tr '\n' ' ')"
@@ -321,7 +321,7 @@ fi
 if idout="$(bash "${SELF_DIR}/config-by-caller.sh" 2>&1)"; then
   # question 2 (what a bring-up would re-create) is SAID, not yet a verdict — config-by-caller.sh says why (stage 1 of
   # rule 8, from 2026-11-11): its own line is carried here, never replaced by «re-creates none»
-  crit "P3 one-identity" pass "every caller of compose compiles the same containers; every CPU quota is the budget's; $(printf '%s\n' "${idout}" | grep -m1 '^2\. ' || echo '2. a bring-up from here would re-create: (not answered)')$(printf '%s\n' "${idout}" | grep -m1 '^\[bbox\] stale check' | sed 's/^/ — /')"
+  crit "P3 one-identity" pass "every caller of compose compiles the same containers; every CPU quota is the budget's; $(printf '%s\n' "${idout}" | grep -m1 '^2\. ' || echo '2. a bring-up from here would re-create: (not answered)')$(printf '%s\n' "${idout}" | grep -m1 '^\[dgo\] stale check' | sed 's/^/ — /')"
 else
   crit "P3 one-identity" fail "a container's configuration depends on who asks for it:
 $(printf '%s\n' "${idout}" | grep -E '^[0-9]\. ' | sed 's/^/      /')"

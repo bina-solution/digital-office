@@ -1,7 +1,7 @@
 ---
 id: apps.state
 title: Which apps run as declared — and why one does not
-title_he: מצב האפליקציות בלשכה
+title_he: מצב היישומים בלשכה
 when:
   - מה מצב האפליקציות
   - איזה אפליקציות רצות

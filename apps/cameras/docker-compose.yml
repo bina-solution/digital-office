@@ -1,0 +1,33 @@
+# cameras — the office's camera: one screen that speaks Canon CCAPI to the camera and files its pictures in «קבצים».
+services:
+  cameras:
+    image: cameras:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    pull_policy: missing
+    container_name: cameras-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: cameras
+    restart: unless-stopped
+    environment:
+      CAMERAS_PORT: "8996"
+      CAMERAS_DRIVE_URL: http://drive:8975
+      CAMERAS_DRIVE_FOLDER: /מצלמות
+      CAMERAS_DATA: /data
+      CAMERAS_CAMERAS: ${CAMERAS_CAMERAS:-}
+      # where the camera is looked for when its set address does not answer (server.py `find`, DGO-2812): CAMERAS_LAN
+      # where an office names its home network, else the /24 of the office's own LAN address that `dgo run` keeps
+      CAMERAS_LAN: ${CAMERAS_LAN:-}
+      DGO_WG_ENDPOINT: ${DGO_WG_ENDPOINT:-}
+    volumes:
+      # what the person typed on the screen (cameras.json), in the DGO folder's data/cameras/state (DGO-2019)
+      - ../../data/cameras/state:/data
+    networks: [traefik-network]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8996/healthz',timeout=3)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: 5s
+      retries: 3
+networks:
+  traefik-network:
+    external: true

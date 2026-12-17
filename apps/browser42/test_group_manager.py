@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -244,6 +245,74 @@ class GroupManagerTests(unittest.TestCase):
         self.assertEqual(census["openTabs"], 0)
         self.assertNotIn("warning", census)
 
+    # -- a wedged extension is a refusal at once, not a 300 s hold of the runner's slot (2026-12-03) --
+    def test_start_refuses_by_name_when_the_extension_does_not_answer(self):
+        with patch.object(MODULE, "broker_command_fast", side_effect=TimeoutError("timed out")), \
+             patch.object(MODULE, "broker_command", side_effect=AssertionError("allocate must not be sent")):
+            with self.assertRaises(MODULE.BrowserTaskError) as caught:
+                MODULE.require_extension()
+        self.assertEqual(caught.exception.code, "extension_unresponsive")
+        self.assertIn("nothing was opened", str(caught.exception))
+
+    def test_start_refuses_before_any_allocation_when_the_extension_does_not_answer(self):
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(MODULE, "TASKS", Path(folder), create=True), \
+             patch.object(MODULE, "broker_command_fast", side_effect=TimeoutError("timed out")), \
+             patch.object(MODULE, "broker_command", side_effect=AssertionError("allocate must not be sent")):
+            with self.assertRaises(MODULE.BrowserTaskError) as caught:
+                MODULE.task_start("probe-no-extension", "https://example.com/", {})
+        self.assertEqual(caught.exception.code, "extension_unresponsive")
+
+    def test_start_goes_on_when_the_extension_answers(self):
+        with patch.object(MODULE, "broker_command_fast", return_value={"ok": True, "sessions": []}):
+            self.assertIsNone(MODULE.require_extension())
+
+    def test_start_goes_on_when_the_extension_is_not_connected_so_a_sleeping_browser_still_wakes(self):
+        # not connected = the browser may be asleep: the start's own CDP read wakes it (page_targets), as before
+        reply = {"ok": False, "error": {"code": "extension_unavailable", "message": "extension is not connected"}}
+        with patch.object(MODULE, "broker_command_fast", return_value=reply):
+            self.assertIsNone(MODULE.require_extension())
+
+    def test_only_silence_is_refused_any_other_answer_or_failure_goes_on_as_before(self):
+        # a refusal of another kind, a string error from the worker, a refused or closed socket: the start's own
+        # broker call retries and names them (broker_command's 20 attempts) — the probe must not turn them into new refusals
+        for outcome in ({"ok": False, "error": {"code": "protocol_mismatch", "message": "unsupported"}},
+                        {"ok": False, "error": "tabs.group timed out"},
+                        ConnectionRefusedError("broker restarting"), OSError("closed")):
+            kwargs = {"side_effect": outcome} if isinstance(outcome, Exception) else {"return_value": outcome}
+            with patch.object(MODULE, "broker_command_fast", **kwargs):
+                self.assertIsNone(MODULE.require_extension(), msg=repr(outcome))
+
+    def test_the_probe_is_one_short_list(self):
+        with patch.object(MODULE, "broker_command_fast", return_value={"ok": True, "sessions": []}) as probe:
+            MODULE.require_extension()
+        probe.assert_called_once_with({"action": "list"}, timeout=MODULE.EXTENSION_PROBE_S)
+        self.assertLess(MODULE.EXTENSION_PROBE_S, 60)
+
+    # -- an open ENDS at its deadline even when its main thread is blocked where SIGALRM cannot reach --
+    def test_hard_deadline_ends_a_process_blocked_in_a_call_that_never_returns(self):
+        code = (
+            "import importlib.util, sys, time, types\n"
+            "try:\n"
+            "    import websockets.sync.client\n"
+            "except ImportError:\n"
+            "    for name in ('websockets', 'websockets.sync', 'websockets.sync.client'):\n"
+            "        sys.modules.setdefault(name, types.ModuleType(name))\n"
+            "    sys.modules['websockets.sync.client'].connect = None\n"
+            f"spec = importlib.util.spec_from_file_location('gm', {str(PATH)!r})\n"
+            "gm = importlib.util.module_from_spec(spec); spec.loader.exec_module(gm)\n"
+            "gm.arm_hard_deadline(1, 'episode-x')\n"
+            "time.sleep(60)\n"                       # the main thread never comes back to Python in time
+        )
+        started = time.monotonic()
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
+        self.assertLess(time.monotonic() - started, 20)
+        self.assertEqual(done.returncode, 2)
+        payload = json.loads(done.stdout.strip().splitlines()[-1])
+        self.assertEqual(payload["error"]["code"], "open_deadline")
+        self.assertEqual(payload["episode"], "episode-x")
+        self.assertFalse(payload["ok"])
+
     def test_done_attaches_census_and_pushes_span_when_cli_set(self):
         MODULE._CLI = {"started_at": 1, "argv": ["start", "task-1"], "command": "start", "slug": "task-1"}
         pushed = []
@@ -408,6 +477,57 @@ class HandoffOpenTests(unittest.TestCase):
         self.assertEqual((answer["ok"], answer["slug"], answer["for"], answer["handoff"]["sentence"]),
                          (True, "claude-signin", "bina-claude", "בחרו חשבון"))
         self.assertNotIn("hop_nonce", json.dumps(answer), "the address is never printed")
+
+    def test_the_open_arms_a_hard_deadline_past_its_alarm_and_cancels_it_when_it_ends(self):
+        # SIGALRM alone cannot end an open blocked in a Playwright call (2026-12-03: 2 h 28 min past its 270 s)
+        events = []
+
+        class Timer:
+            def cancel(self):
+                events.append("cancelled")
+
+        def armed(seconds, episode):
+            events.append(("armed", seconds, episode))
+            return Timer()
+
+        def emitted(payload, code=0):
+            events.append(("emitted", payload["ok"]))
+            raise Emitted()
+
+        def record(slug, state, app=None, sentence=None, episode=None):
+            return {"slug": slug, "for": app, "state": state, "sentence": sentence, "id": "e1"}
+
+        pages = iter([[], [object()]])
+        with patch.object(MODULE.handoff, "wake", return_value=True), \
+                patch.object(MODULE, "clear_group"), patch.object(MODULE, "connect", return_value=(None, None)), \
+                patch.object(MODULE, "reconnect", return_value=(None, None)), \
+                patch.object(MODULE, "group_tabs", side_effect=lambda *_: next(pages)), \
+                patch.object(MODULE, "open_group", return_value={"tab_id": 5, "group_id": 6}), \
+                patch.object(MODULE.handoff, "write_record", side_effect=record), \
+                patch.object(MODULE, "arm_hard_deadline", side_effect=armed), \
+                patch.object(MODULE, "emit", side_effect=emitted):
+            with self.assertRaises(Emitted):
+                MODULE.cmd_handoff_open(["bina-claude", "https://claude.com/x", "--slug", "claude-signin"])
+        self.assertEqual(events[0], ("armed", MODULE.HANDOFF_OPEN_S + MODULE.HANDOFF_HARD_GRACE_S, "e1"))
+        self.assertEqual(events[1:], ["cancelled", ("emitted", True)], "cancelled BEFORE the answer is printed")
+
+    def test_a_refused_open_cancels_its_hard_deadline_before_it_reports(self):
+        events = []
+
+        class Timer:
+            def cancel(self):
+                events.append("cancelled")
+
+        def emitted(payload, code=0):
+            events.append(("emitted", payload["ok"]))
+            raise Emitted()
+
+        with patch.object(MODULE.handoff, "wake", return_value=False), \
+                patch.object(MODULE, "arm_hard_deadline", return_value=Timer()), \
+                patch.object(MODULE, "done", side_effect=emitted):
+            with self.assertRaises(Emitted):
+                MODULE.cmd_handoff_open(["bina-claude", "https://claude.com/x", "--slug", "claude-signin"])
+        self.assertEqual(events, ["cancelled", ("emitted", False)])
 
     def refused(self, argv, patches):
         """Run an open that is refused; return the JSON it ends with (done → emit, stopped here).
@@ -1148,7 +1268,7 @@ class GoogleLoginFlowTests(unittest.TestCase):
     names selectors, never the account or the password."""
 
     PASSWORD = "Zq9-THEREALPASSWORD-of-this-test"
-    ACCOUNT = "person8.x@example.com"
+    ACCOUNT = "person15.x@example.com"
 
     class Page:
         # where each stage of the sign-in is: the address page, the password page, «Choose an account», landed,
@@ -1548,7 +1668,7 @@ class SlotSignInTests(unittest.TestCase):
 
     def test_a_slots_one_time_code_is_a_persons_step_with_one_notice(self):
         """v04b-306: a slot's site that asks a code (an SMS) — the person's step, named, one notice with the link."""
-        notices = []
+        notices, twins = [], []
         slot = "browser-login-www-shop-test-co-il"
         flow = {"url": "https://www.shop-test.co.il/login", "user": ["input#u"], "pass": ["input#p"],
                 "submit": ["button#go"], "logged_out": "input#p", "pass_host": "www.shop-test.co.il"}
@@ -1584,7 +1704,7 @@ class SlotSignInTests(unittest.TestCase):
             def locator(self, css):
                 return Field(self)
 
-        with patch.object(MODULE, "await_login_or_otp", lambda page, logged_out: "input[name=otp]"),                 patch.object(MODULE, "human_handoff", lambda slug, body, since=None: notices.append(body) or "LINK"),                 patch.object(MODULE, "totp_code", lambda *a: self.fail("a slot's code was asked of the vault")):
+        with patch.object(MODULE, "await_login_or_otp", lambda page, logged_out: "input[name=otp]"),                 patch.object(MODULE, "human_handoff", lambda slug, body, since=None, body_en=None: notices.append(body) or twins.append(body_en) or "LINK"),                 patch.object(MODULE, "totp_code", lambda *a: self.fail("a slot's code was asked of the vault")):
             with self.assertRaises(MODULE.BrowserTaskError) as caught:
                 MODULE._sign_in({"created_at": 1}, "dgo-2417", slot, flow, Page(), None,
                                 ["office.account", "Zq9-slot-gm-test-value"])
@@ -1593,6 +1713,9 @@ class SlotSignInTests(unittest.TestCase):
         self.assertIn("LINK", str(caught.exception))
         self.assertEqual(len(notices), 1, notices)
         self.assertNotIn("Zq9-slot-gm-test-value", str(caught.exception) + " ".join(notices))
+        # the English twin (DGO-3313): the same person's step, in English
+        self.assertEqual(twins, ["www.shop-test.co.il: a one-time code — finish it in the office browser, and the task "
+                                 "continues"])
 
     def test_a_refused_lease_is_said_as_refused_never_as_an_empty_slot(self):
         class Answer:

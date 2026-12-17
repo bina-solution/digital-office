@@ -119,13 +119,24 @@ def aggregate(lines: list[str], host: str = "") -> dict:
         hour = ts - (ts % 3600)
         bot, path = classify(hit)
         h = hours.setdefault(hour, {"hits": 0, "bots": 0, "errors": 0, "bytes": 0,
-                                    "ips": set(), "paths": {}, "refs": {}})
+                                    "ips": set(), "paths": {}, "refs": {}, "spans": {}})
         h["hits"] += 1
         h["bytes"] += hit.get("b") or 0
         if bot:
             h["bots"] += 1
         else:
-            h["ips"].add(hit.get("ip") or "")
+            ips = h["ips"]
+            ip = hit.get("ip") or ""
+            ips.add(ip)
+            # A stay is the distance between an address's first and last request, so the fold keeps
+            # both ends of what this batch saw for that address (`sessions.py`). Bounded by the same
+            # addresses the count already holds: one span per address per hour.
+            span = h["spans"].get(ip)
+            if span is None:
+                h["spans"][ip] = [ts, ts, 1]
+            else:
+                span[1] = max(span[1], ts)
+                span[2] += 1
         if (hit.get("s") or 0) >= 400:
             h["errors"] += 1
         if not bot:
@@ -141,11 +152,15 @@ def aggregate(lines: list[str], host: str = "") -> dict:
                 elif refhost and not host:
                     h["refs"][refhost[:80]] = h["refs"].get(refhost[:80], 0) + 1
     out = {}
+    spans = []
     for hour, h in hours.items():
         out[hour] = {"hits": h["hits"], "bots": h["bots"], "errors": h["errors"],
                      "bytes": h["bytes"], "uniques": len([i for i in h["ips"] if i]),
                      "paths": h["paths"], "refs": h["refs"]}
-    return {"hours": out, "lines": len(lines),
+        for ip, v in h["spans"].items():
+            spans.append({"hour": hour, "ip": ip, "first": v[0], "last": v[1], "hits": v[2]})
+    spans.sort(key=lambda s: (s["first"], s["hour"]))
+    return {"hours": out, "lines": len(lines), "spans": spans,
             "hits": sum(h["hits"] for h in out.values()),
             "bots": sum(h["bots"] for h in out.values()),
             "uniques": sum(h["uniques"] for h in out.values())}

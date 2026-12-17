@@ -527,6 +527,17 @@ def engine_profiles_create():
     return jsonify(payload), code
 
 
+@app.post("/engine/profiles/office")
+def engine_profiles_office():
+    """The OWN mailbox of one office account — found by its account, or made on its first open of the
+    mail screen (DGO-3561, context/dgo/office-accounts.md). Asked by mailview's bridge
+    (mailview/office_identity.py) only after the office's sign-in answered who the browser is; no
+    admin ring, because the account it makes is the caller's own and never an admin."""
+    b = _body()
+    payload, code = profiles.office_profile(b.get("account"), b.get("local"), b.get("display_name"))
+    return jsonify(payload), code
+
+
 @app.patch("/engine/profiles/<pid>")
 def engine_profiles_patch(pid):
     """Rename, promote, demote. self ring for your own display name, admin ring for anyone's flag.
@@ -605,10 +616,10 @@ def providers():
               # the consent it opens, by connections' catalog id (the one mailview's start asks for): a
               # screen where mail is not served asks connections' own start by this (EXU-19)
               "grant": "google-workspace-grant"},
-             {"id": "app_password", "label": "סיסמת אפליקציה", "protocol": "mail_imap_app_password",
+             {"id": "app_password", "label": "סיסמת יישום", "protocol": "mail_imap_app_password",
               "needs": ["username", "password"],
               "can": "קריאה, חיפוש, תוויות ושליחה — בלי חלון אישור.",
-              "explain": "דורש אימות דו־שלבי פעיל בחשבון Google, ואז יצירת סיסמת אפליקציה בת 16 "
+              "explain": "דורש אימות דו־שלבי פעיל בחשבון Google, ואז יצירת סיסמת יישום בת 16 "
                          "תווים. הזן את כתובת המייל המלאה ואת הסיסמה שנוצרה.",
               "help_url": "https://myaccount.google.com/apppasswords"}]},
     ]})

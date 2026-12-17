@@ -140,6 +140,13 @@ services:
       # the office's ONE flow.v1 publisher, read-only, and REDIS_PASSWORD (environment) is what it sends with.
       - ./spans.py:/app/spans.py:ro
       - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+      # The office's sign-in is app source too, mounted over the copy the Dockerfile wired into MIDDLEWARE: who may
+      # enter Plane, and as whom, lands with the checkout at a recreate — not at the next Plane build (DGO-3333).
+      - ./office_identity.py:/app/backend/plane/middleware/office_identity.py:ro
+      # the office's language (locale.json, compiled from platform.state.yaml `language:`): which of the image's two
+      # frontends Caddy serves, and the language of every account, project state and declared row Plane makes — an
+      # English office's Plane is English, a Hebrew one's Hebrew (entrypoint.sh, bootstrap.py; DGO-3535, DGO-3313)
+      - ../../.generated/registry:/registry:ro
     depends_on:
       plane-db:
         condition: service_healthy
@@ -185,6 +192,11 @@ services:
       # restarting — which begins the boot again. A genuinely broken boot still surfaces: the logs
       # name the step, and `progress_deadline_seconds: 1800` is the control plane's own deadline.
       start_period: 1500s
+    # THE CPU FLOOR (gate G65, DGO-2818): scaled to 0.63 of a core on the HP, the kernel held Plane's own server back
+    # in 56.7% of its periods (cpu.stat over 205 s, 2026-12-03) — every `tasks` verb of every agent passes through
+    # it. Said per office (PROJECT_PLN_CPU_FLOOR in .env — the HP says 1; 0 = the scaled cap stands); an `x-` field,
+    # so nothing is re-created.
+    x-cpu-floor: ${PROJECT_PLN_CPU_FLOOR:-0}
     deploy:
       resources:
         limits: { cpus: '1.5', memory: 1536M }

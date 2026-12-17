@@ -7,9 +7,9 @@ RUN IT (needs the running service, because it imports the real module and INV):
     docker exec -e PYTHONPATH=/tmp/dmtest:/app <container> python3 /tmp/selftest_sweep.py
 
 It drives the REAL _ensure_sweep/_sweep with only INV.inventory_steps replaced, because a
-replica of the logic would only ever prove the replica. 26 checks, exit non-zero on any fail:
-twelve of the stall guard, six of what a page is given while a sweep runs (`_shown`), eight of what
-a restarted process stands on (`_keep` / `_kept` / `_resume`).
+replica of the logic would only ever prove the replica. 28 checks, exit non-zero on any fail:
+twelve of the stall guard, six of what a page is given while a sweep runs (`_shown`), two of the read that
+refreshes an old sweep, eight of what a restarted process stands on (`_keep` / `_kept` / `_resume`).
 """
 import asyncio, json, pathlib, sys, tempfile, time, threading
 
@@ -110,6 +110,17 @@ async def main():
     check('…and once it completes, its own numbers are what is shown',
           (A.SNAP['state'], A._shown()), ('ready', ({'ready': ['apps', 'volumes']}, ['apps', 'volumes'])))
 
+    # ── a READ refreshes a sweep older than SWEEP_STALE_AFTER, whatever the night's STALE_AFTER says: the two shared
+    #    one name, the later binding (26 h) won, and a page opened at noon stood on the night's sweep (DGO-2864)
+    gen2 = A.SNAP['gen']
+    await A._ensure_sweep()
+    check('a sweep just completed is not swept again on a read', A.SNAP['gen'], gen2)
+    A.SNAP['started_at'] = time.time() - A.SWEEP_STALE_AFTER - 1
+    await A._ensure_sweep()
+    check('one older than SWEEP_STALE_AFTER is, on the next read — the night\'s 26 h notwithstanding',
+          (A.SNAP['gen'] > gen2, A.STALE_AFTER > A.SWEEP_STALE_AFTER), (True, True))
+    await asyncio.sleep(0.6)
+
     # ── across a RESTART: the last completed sweep is kept on the service's own volume, and a new
     #    process stands on it as OLD numbers — never as a sweep of its own (DGO-515: a restarted
     #    service was placeholders for as long as its first sweep took)
@@ -150,7 +161,7 @@ async def main():
     await asyncio.sleep(0.6)
     check('a sweep that completed only part does not replace what is kept', (A.SNAP['state'], A._kept()), ('ready', (WHOLE, 'then')))
 
-    n = 26
+    n = 28
     print('')
     print('sweep-wedge self-test: %d/%d passed' % (n - len(fails), n))
     return 1 if fails else 0

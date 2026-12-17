@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+#: keygen — write any missing self-hosted Supabase secret (JWT secret, anon and service-role JWTs) into .env; never overwrites
 """
 supabase-keygen — generate the self-hosted Supabase secrets (JWT secret + anon/service-role JWTs) and write
 any that are missing into the root .env (idempotent, never overwrites an existing key). HS256 JWTs are minted

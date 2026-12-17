@@ -50,7 +50,7 @@ class ReadOnlyViolation(Refused):
     """A write was about to reach a provider. This app never writes into another app."""
 
     def __init__(self, method: str, path: str):
-        super().__init__(f"נחסם: {method} {path} — אפליקציית המסמכים קוראת מהספקים בלבד", 500)
+        super().__init__(f"נחסם: {method} {path} — יישום המסמכים קורא מהספקים בלבד", 500)
 
 
 class ProviderHTTPError(ConnectionError):
@@ -803,7 +803,7 @@ def cause_he(error: str) -> str:
     if re.search(r"[֐-׿]", e):                   # already a sentence (a shrink refusal names its own way out)
         return e
     if e.startswith(INTERNAL):
-        return "תקלה באפליקציית המסמכים בזמן הקריאה מהספק (הפרטים ביומן)"
+        return "תקלה ביישום המסמכים בזמן הקריאה מהספק (הפרטים ביומן)"
     if "could not list its instances" in e:
         return "INDOX לא הצליח לקרוא את רשימת המופעים שלו"
     if "same page twice" in e:

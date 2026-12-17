@@ -115,7 +115,7 @@ export default defineConfig({
 					],
 				},
 				{
-					label: 'האפליקציות',
+					label: 'היישומים',
 					translations: { en: 'Apps' },
 					// the base first (what every office runs, as apps/index lists it), then the apps a business adds
 					items: [

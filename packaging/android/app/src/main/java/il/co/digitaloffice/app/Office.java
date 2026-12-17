@@ -89,6 +89,8 @@ final class Office {
 
     static final class AppRow {
         String id, name, said = "", state = "";
+        /** Where the office says it runs (status.json's own `where`: "containers", "base") — never a guess here. */
+        String where = "containers";
         int tone = OFF;
     }
 
@@ -130,7 +132,7 @@ final class Office {
         names.put("forward-auth", "כניסה");
         names.put("edge", "שער הלשכה");
         names.put("console", "המרכז");
-        names.put("control", "ניהול אפליקציות");
+        names.put("control", "ניהול יישומים");
         int up = 0, all = 0;
         if (st != null) {
             JSONArray base = st.optJSONArray("base");
@@ -202,15 +204,15 @@ final class Office {
         }
         String console = MainActivity.tail(EngineService.console(c), 256 << 10);
         Map<String, String> report = report(console);
-        boolean bboxUp = MainActivity.runEnded(console);
+        boolean dgoUp = MainActivity.runEnded(console);
         // «NOT up:» ended the run too (DGO-995), but nothing of it may read as running: an app with no row of its
         // own is not «פועלת» after a fatal end
-        boolean bboxFatal = MainActivity.runFatal(console);
+        boolean dgoFatal = MainActivity.runFatal(console);
         switch (n.containers) {
             case C_NONE:
                 n.cTone = OFF;
                 n.cPill = "לא מותקנת";
-                n.cMeta = "מריצה את כל שאר האפליקציות";
+                n.cMeta = "מריצה את כל שאר היישומים";
                 n.facts.add(new String[]{"הורדה", Guest.fetchable() || Guest.inApk(c) ? "כ-2 GB" : "לא בגרסה הזו"});
                 n.facts.add(new String[]{"מקום", size(Guest.ROOM)});
                 n.facts.add(new String[]{"מנוע בטלפון", engine});
@@ -234,7 +236,7 @@ final class Office {
                     break;
                 }
                 n.cMeta = (hardware ? "מנוע חומרה" : "מנוע מדומה") + " · " + (stage == null ? "מתחילה"
-                        : bboxFatal ? "האפליקציות עלו עם תקלה"
+                        : dgoFatal ? "היישומים עלו עם תקלה"
                         : "שלב " + stage[0] + " מתוך " + stage[1] + ": " + stage[2]);
                 break;
             case C_RUNNING:
@@ -249,7 +251,7 @@ final class Office {
             case C_STOPPED:
                 n.cTone = OFF;
                 n.cPill = "כבויה";
-                n.cMeta = "מותקנת · עולה כשאפליקציה צריכה אותה";
+                n.cMeta = "מותקנת · עולה כשיישום צריך אותה";
                 break;
             default:
                 n.cTone = BAD;
@@ -265,14 +267,15 @@ final class Office {
             if (a == null) continue;
             AppRow r = new AppRow();
             r.id = a.optString("id");
+            r.where = a.optString("where", "containers");
             r.name = title(c, r.id);
             switch (n.containers) {
                 case C_RUNNING:
                 case C_STARTING:
-                    appState(r, report, bboxUp && !bboxFatal, n.containers == C_RUNNING && console.lastIndexOf("dgo-office-report: clean") > console.lastIndexOf("dgo-office-report: the containers"));
+                    appState(r, report, dgoUp && !dgoFatal, n.containers == C_RUNNING && console.lastIndexOf("dgo-office-report: clean") > console.lastIndexOf("dgo-office-report: the containers"));
                     break;
                 case C_INSTALLING:
-                    r.said = "תעלה מעצמה כשהמכולות מוכנות";
+                    r.said = "יעלה מעצמו כשהמכולות מוכנות";
                     r.state = "מחכה";
                     r.tone = RUN;
                     break;
@@ -282,8 +285,8 @@ final class Office {
                     r.tone = OFF;
                     break;
                 case C_STOPPED:
-                    r.said = "עולה כשפותחים אותה";
-                    r.state = "כבויה";
+                    r.said = "עולה כשפותחים אותו";
+                    r.state = "כבוי";
                     r.tone = OFF;
                     break;
                 default:
@@ -296,10 +299,10 @@ final class Office {
         }
         if (n.containers == C_RUNNING || n.containers == C_STARTING) {
             n.appsMeta = "לחיצה על שורה — הלוג שלה";
-            n.appsPill = coming > 0 ? count(coming, "אחת עולה", "עולות") : n.apps.isEmpty() ? "" : ok + "/" + n.apps.size() + " פועלות";
+            n.appsPill = coming > 0 ? count(coming, "אחד עולה", "עולים") : n.apps.isEmpty() ? "" : ok + "/" + n.apps.size() + " פועלים";
             n.appsTone = bad > 0 ? BAD : coming > 0 || ok < n.apps.size() ? RUN : OK;
         } else {
-            n.appsMeta = n.containers == C_INSTALLING ? "יעלו מעצמן כשהמכולות מוכנות" : n.containers == C_FAILED ? "מחכות למכולות" : "רצות על מכולות";
+            n.appsMeta = n.containers == C_INSTALLING ? "יעלו מעצמם כשהמכולות מוכנות" : n.containers == C_FAILED ? "מחכים למכולות" : "רצים על מכולות";
         }
 
         // the line at the top: the one thing that is true now
@@ -320,7 +323,7 @@ final class Office {
             n.pill = "עולה";
         } else if (n.containers == C_NONE) {
             n.head = "הלשכה פועלת";
-            n.say = "הבסיס פועל בטלפון. כדי להריץ את שאר האפליקציות — מתקינים «מכולות».";
+            n.say = "הבסיס פועל בטלפון. כדי להריץ את שאר היישומים — מתקינים «מכולות».";
             n.tone = OK;
             n.pill = "פועלת";
         } else if (n.containers == C_INSTALLING) {
@@ -329,8 +332,8 @@ final class Office {
             n.tone = RUN;
             n.pill = "מתקינה";
         } else if (n.containers == C_STARTING) {
-            n.head = "האפליקציות עולות";
-            n.say = "הבסיס פועל. המכולות עולות, והאפליקציות נפתחות מעצמן כשהן מוכנות.";
+            n.head = "היישומים עולים";
+            n.say = "הבסיס פועל. המכולות עולות, והיישומים נפתחים מעצמם כשהם מוכנים.";
             n.tone = RUN;
             n.pill = "עולה";
         } else if (n.containers == C_FAILED) {
@@ -340,12 +343,12 @@ final class Office {
             n.pill = "דורשת פעולה";
         } else if (n.containers == C_STOPPED) {
             n.head = "הלשכה פועלת";
-            n.say = "הבסיס פועל. המכולות כבויות, ועולות כשפותחים אפליקציה שצריכה אותן.";
+            n.say = "הבסיס פועל. המכולות כבויות, ועולות כשפותחים יישום שצריך אותן.";
             n.tone = OK;
             n.pill = "פועלת";
         } else {
             n.head = "הכל פועל";
-            n.say = "הבסיס ו«מכולות» פועלים" + (n.apps.isEmpty() ? "." : ", ו" + count(n.apps.size(), "אפליקציה אחת", "אפליקציות") + " עליהן.");
+            n.say = "הבסיס ו«מכולות» פועלים" + (n.apps.isEmpty() ? "." : ", ו" + count(n.apps.size(), "יישום אחד", "יישומים") + " עליהן.");
             n.tone = OK;
             n.pill = "פועלת";
         }
@@ -365,9 +368,9 @@ final class Office {
     }
 
     /** An app's state from the machine's own report: the containers whose names carry its id. */
-    private static void appState(AppRow r, Map<String, String> report, boolean bboxUp, boolean clean) {
+    private static void appState(AppRow r, Map<String, String> report, boolean dgoUp, boolean clean) {
         if (clean) {
-            r.state = "פועלת";
+            r.state = "פועל";
             r.tone = OK;
             return;
         }
@@ -383,19 +386,19 @@ final class Office {
             if (worst == null || rank(w) > rank(worst)) worst = w;
         }
         if (worst == null) {
-            r.state = bboxUp ? "פועלת" : "עולה";
-            r.tone = bboxUp ? OK : RUN;
-            r.said = bboxUp ? "" : "המכולות מפעילות אותה";
+            r.state = dgoUp ? "פועל" : "עולה";
+            r.tone = dgoUp ? OK : RUN;
+            r.said = dgoUp ? "" : "המכולות מפעילות אותו";
         } else if ("bad".equals(worst)) {
-            r.state = "לא תקינה";
+            r.state = "לא תקין";
             r.tone = BAD;
-            r.said = "הלוג שלה אומר למה";
+            r.said = "הלוג שלו אומר למה";
         } else if ("run".equals(worst)) {
             r.state = "עולה";
             r.tone = RUN;
-            r.said = "בודקת תקינות";
+            r.said = "בודק תקינות";
         } else {
-            r.state = "פועלת";
+            r.state = "פועל";
             r.tone = OK;
         }
     }
@@ -422,7 +425,7 @@ final class Office {
                 {"הליבה עולה", "Welcome to ", "systemd[1]:"},
                 {"המערכת עולה", "Started docker.service"},
                 {"Docker עולה", "Starting dgo-office.service", "[bbox]", "dgo-office-report:"},
-                {"האפליקציות עולות"},                     // over when the run ended (MainActivity.runEnded)
+                {"היישומים עולים"},                     // over when the run ended (MainActivity.runEnded)
         };
         int done = 0;
         for (int i = stages.length - 1; i >= 0 && done == 0; i--) {
@@ -497,7 +500,7 @@ final class Office {
             return "הטלפון על חבילת גלישה, והמכולות (" + m.group(1) + " GB) יורדות רק ב-Wi-Fi. מתחברים ל-Wi-Fi וזה ממשיך.";
         }
         if (why.contains("not on this phone yet") || why.contains("carries no machine")) {
-            return "בגרסה הזו של האפליקציה אין מכולות להתקנה. צריך גרסה חדשה של האפליקציה.";
+            return "בגרסה הזו של היישום אין מכולות להתקנה. צריך גרסה חדשה של היישום.";
         }
         if (why.contains("own office is running on this phone")) {
             return "הלשכה הישנה של הטלפון עוד רצה. עוצרים אותה מההתראה שלה, ואז מנסים שוב.";
@@ -515,7 +518,7 @@ final class Office {
             return "בטלפון הזה אין מנוע שיכול להריץ את המכולות עדיין.";
         }
         if (why.contains("Android did not let")) {
-            return "Android לא נתן למכולות לעלות כשהאפליקציה ברקע. פותחים את האפליקציה והן עולות.";
+            return "Android לא נתן למכולות לעלות כשהיישום ברקע. פותחים את היישום והן עולות.";
         }
         return "המכולות לא עולות. הלוג של המנוע אומר למה.";
     }
@@ -548,7 +551,7 @@ final class Office {
         } else {
             containers = EngineService.guest(c).exists() ? "כבויות" : "לא מותקנות";
         }
-        return "הבסיס פועל · " + (n == 0 ? "" : count(n, "אפליקציה אחת", "אפליקציות") + " · ") + "מכולות: " + containers;
+        return "הבסיס פועל · " + (n == 0 ? "" : count(n, "יישום אחד", "יישומים") + " · ") + "מכולות: " + containers;
     }
 
     // ── small things ─────────────────────────────────────────────────────────────────────────────────

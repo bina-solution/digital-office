@@ -8,11 +8,13 @@
 #:   «חסום <כתובת>», or «חסום» as a reply to a notice that offered it   the truth of what the office that saw the
 #:                                  address does with a ban: enforcing, or only watching
 #:   «@<ספק או מודל> <מילים>»       the message to a session on the model he named, its answer as the reply (route.py)
+#:   «/model [שם]»                  the group's own model (DGO-2861): alone, the names that route now; with a name, every
+#:                                  plain message of the group goes to it as if it began «/<שם>»; «/model off» undoes it
 #
 # WHY A PARSER BEFORE THE AGENT (the owner, 2026-11-03 12:40, group): «תבנה אוטומציות שבעצם מאפשרות ניהול מלא דרך הקבוצה
 # יצירת משימות וגם פקודת קדימה … כל פעם שip חדש פונה אלינו … אני יכול גם להגיב אם לחסום»; and 2026-11-04 09:40: «קדימה
 # אמור בתכלס לקבל תמונת מצב מלאה על המערכת במקביל … בזמן אמת ובמהירות». Until now each of these went to the answerer, a
-# model session: a «משימה» was an item minutes later or never, and «קדימה» was five `bbox` reads one after another
+# model session: a «משימה» was an item minutes later or never, and «קדימה» was five `dgo` reads one after another
 # (the Plane read alone 200 s). A command with a fixed meaning needs no model: it is done here, in seconds, and the
 # answerer is told what was done, so it never opens a second item or answers a table it did not make.
 #
@@ -41,6 +43,7 @@ import ipaddress
 import json
 import os
 import re
+import shlex
 import socket
 import sys
 import threading
@@ -49,6 +52,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import language
 try:
     import desk
 except ImportError:              # the relay says it once; a command without the ledger still answers
@@ -99,11 +103,91 @@ TITLE_MAX = 200
 SNAPSHOT_TIMEOUT = 25            # the snapshot's own parts are cut at 18 s; the table is due within 30 s
 HAND_OVER = (0, 10, 20, 40, 60, 90)   # seconds before each try of a thread's hand-over to the answerer (~3.5 min)
 RLM, LRI, PDI = "‏", "⁦", "⁩"   # a line that starts with «DGO-n» or an address stays right-to-left
+LRM = chr(0x200E)                # … and an English line left-to-right
 
+# @i18n-ok — the command words he types, as the code listens for them (TASK, STATUS, FORWARD, BAN, SET_MODEL)
 TASK = re.compile(r"^\s*משימה(?:\s+חדשה)?\s*[:：\-–]\s*(?P<words>\S.*)$", re.S)
-STATUS = re.compile(r"^\s*(?:מה\s+ה)?מצב\s*[?!.]*\s*$")
-FORWARD = re.compile(r"^\s*(?:ו?יאללה\s+)?קדימה(?![\w])[\s,.:!\-–]*(?P<rest>.*)$", re.S)
-BAN = re.compile(r"^\s*חסום(?![\w])\s*[:\-–]?\s*(?P<ip>\S+)?\s*$")
+STATUS = re.compile(r"^\s*(?:מה\s+ה)?מצב\s*[?!.]*\s*$")  # @i18n-ok
+FORWARD = re.compile(r"^\s*(?:ו?יאללה\s+)?קדימה(?![\w])[\s,.:!\-–]*(?P<rest>.*)$", re.S)  # @i18n-ok
+BAN = re.compile(r"^\s*חסום(?![\w])\s*[:\-–]?\s*(?P<ip>\S+)?\s*$")  # @i18n-ok
+#: «הגדר מודל אופוס» / «set model opus» (msg 4613, DGO-2753; DGO-3338, msg 4718): the one setting for who answers
+#: the group, as «/model opus» — the only words that change it; «היי <מודל>» routes one message and keeps it as it was.
+#: Alone, it lists the models. «תגדיר מודל X», «הגדר את מודל X», «הגדר מודל לX», «set model to X», «set the model X»
+#: too (the second reader): a miss would go on as a plain message and he would believe the model was set.
+SET_MODEL = re.compile(r"^\s*(?:הגדר|תגדיר|קבע|תקבע|set)\s+(?:את\s+ה?|the\s+)?(?:מודל|model)(?![\w])\s*[:\-–]?\s*"  # @i18n-ok
+                       r"(?:to\s+|ל(?=\S))?(?P<name>דיפ סיק|[^\s.!?]*)\s*[.!?]*\s*$", re.I)  # @i18n-ok
+#: What the commands say, in the DGO's language (DGO-3486, msg 4834) — never the language of the command word, which
+#: is Hebrew whatever the DGO's language (TASK…SET_MODEL), so a line about one quotes it as he typed it. `mark` opens a
+#: reply's line; `open` opens a line that had no mark (none in Hebrew; in English an LRM, so a line that holds a Hebrew
+#: word — the settings' own refusal — stays left-to-right: rtl_lines leaves a marked line alone). `door_moves` is said under the model's line when the model he set runs through another door
+#: (route.door_of): the relay starts again between messages (run.py watch, every 30 s) — nothing of his is lost, and
+#: the model is never erased by it.
+WORDS = {
+    "he": {"mark": RLM, "open": "",
+           "door_moves": "עזריה בקבוצה עוברת ל־%s — מתחילה מחדש בין הודעות, תוך דקה.",
+           "door": {"claude": "Claude Desktop", "ds": "יישום עזריה"},
+           "internal": "[כתובת פנימית]", "secret_link": "‹קישור כניסה — לא נשלח לקבוצה›",
+           "task_src": "מהקבוצה «%s», הודעה %s של %s, %s UTC (נפתח מ«משימה:» בלי סוכן — commands.py).",
+           "task_file": " ההודעה באה עם קובץ — הוא בקבוצה, בהודעה הזאת.", "task_ref": "הודעה %s",
+           "no_item": "⚠️ לא נפתח פריט: Plane לא ענה עכשיו. הבקשה עברה לסוכן, והוא יפתח אותו.",
+           "centre_empty": "(מרכז הבקרה ענה בלי שורות)", "centre_none": "🖥 מרכז הבקרה לא רץ בלשכה הזו",
+           "centre_down": "🖥 מרכז הבקרה לא ענה: %s",
+           "desk_none": "💬 הקבוצה: אין בקשה פתוחה", "desk_open": "💬 הקבוצה: %s%s · הוותיקה: הודעה %s, לפני %s",
+           "requests": "%d בקשות פתוחות", "unanswered": " (%d בלי תשובה)", "desk_unread": "💬 הקבוצה: לא נקראה — %s",
+           "agents_down": "🤖 סוכנים: לא ענה", "agents_busy": "🤖 סוכנים: %d עובדים עכשיו",
+           "agents_day": " · %d עבדו ב-24 השעות האחרונות", "agents_err": "🤖 סוכנים: לא ענה — %s",
+           "snapshot": "📸 תמונת מצב", "snapshot_at": "📸 תמונת מצב · %s",
+           "ban_none": "לא מצאתי כתובת לחסום: ההודעה שענית עליה לא הציעה «חסום». אפשר לכתוב «חסום <כתובת>».",
+           "this_dgo": "הלשכה הזאת",
+           "ban_observe": "🛡 %s: האבטחה של %s במצב צפייה — היא רושמת, ולא חוסמת אף כתובת בפועל. "
+                          "כדי שחסימה תעבוד צריך להעביר אותה לאכיפה (DGO-1329).",
+           "ban_enforce": "🛡 %s: %s אוכף חסימות, אבל לשכה מקושרת לא כותבת לאבטחה של לשכה אחרת (כך היא בנויה) — "
+                          "הבקשה נרשמה, והחסימה נעשית מ-%s עצמו (DGO-1329).",
+           "ban_unread": "🛡 %s: לא הצלחתי לקרוא את מצב האבטחה של %s עכשיו — הבקשה נרשמה (DGO-1329).",
+           "cli_down": "לא הגעתי לשורת הפקודה של הלשכה: %s",
+           "model_off": "המודל של הקבוצה: עזריה", "model": "המודל של הקבוצה: ",
+           "not_saved": "⚠️ %s לא נשמר — %s",
+           "not_done": "⚠️ %s לא בוצע — הקטלוג או ההגדרות של הקבוצה לא ענו. המודל של הקבוצה לא השתנה."},
+    "en": {"mark": LRM, "open": LRM,
+           "door_moves": "Azaria in the group moves to %s — it starts again between messages, within a minute.",
+           "door": {"claude": "Claude Desktop", "ds": "the Azaria app"},
+           "internal": "[internal address]", "secret_link": "‹a sign-in link — not sent to the group›",
+           "task_src": "From the group «%s», message %s from %s, %s UTC (opened from «משימה:» with no agent — "
+                       "commands.py).",
+           "task_file": " The message came with a file — it is in the group, in this message.",
+           "task_ref": "message %s",
+           "no_item": "⚠️ No item was opened: Plane did not answer just now. The request went to an agent, who will "
+                      "open it.",
+           "centre_empty": "(the control centre answered with no lines)",
+           "centre_none": "🖥 The control centre does not run in this DGO",
+           "centre_down": "🖥 The control centre did not answer: %s",
+           "desk_none": "💬 The group: no open request", "desk_open": "💬 The group: %s%s · the oldest: message %s, %s ago",
+           "requests": ("%d open request", "%d open requests"), "unanswered": " (%d unanswered)",
+           "desk_unread": "💬 The group: not read — %s",
+           "agents_down": "🤖 Agents: no answer", "agents_busy": "🤖 Agents: %d working now",
+           "agents_day": " · %d worked in the last 24 hours", "agents_err": "🤖 Agents: no answer — %s",
+           "snapshot": "📸 Snapshot", "snapshot_at": "📸 Snapshot · %s",
+           "ban_none": "I found no address to ban: the message you replied to offered no «חסום». You can write "
+                       "«חסום <address>».",
+           "this_dgo": "this DGO",
+           "ban_observe": "🛡 %s: the security of %s is in watch mode — it records, and does not actually ban any "
+                          "address. For a ban to work it has to be switched to enforce mode (DGO-1329).",
+           "ban_enforce": "🛡 %s: %s enforces bans, but a linked DGO never writes to another DGO's security (it is "
+                          "built that way) — the request is recorded, and the ban is made from %s itself (DGO-1329).",
+           "ban_unread": "🛡 %s: I could not read the security mode of %s just now — the request is recorded "
+                         "(DGO-1329).",
+           "cli_down": "I could not reach the DGO's command line: %s",
+           "model_off": "The group's model: Azaria", "model": "The group's model: ",
+           "not_saved": "⚠️ %s was not saved — %s",
+           "not_done": "⚠️ %s was not done — the group's catalog or settings did not answer. The group's model did "
+                       "not change."},
+}
+DOOR_MOVES, DOOR_SAID = WORDS["he"]["door_moves"], WORDS["he"]["door"]     # the Hebrew ones, by their old names
+# «dgo <words>» — the office's command line, its output as the reply (DGO-2858): one line, the word as typed (a sentence
+# that starts «DGO …» is prose, the answerer's)
+DGO = re.compile(r"^[ \t]*(?:\./)?dgo(?:[ \t]+(?P<args>[^\n]*?))?[ \t]*$")
+# a link that carries a one-time code or a key (forward-auth's enter-link, a pickup link): never posted in the group
+SECRET_LINK = re.compile(r"https?://\S*[?&](?:code|token|key|secret|pickup|otp|sig|signature|password)=\S*", re.I)
 
 
 def log(msg: str) -> None:
@@ -165,11 +249,22 @@ def commanders() -> set:
 
 
 def may_command(data: dict, ids=None) -> bool:
-    """His own account's message (`out`), or one of a person the office named — by id, never by a name anyone can take."""
-    if data.get("out"):
+    """His own account's message (`out`) or his declared id (owns), or one of a person the office named — by id, never by
+    a name anyone can take. In a group heard through the bot nothing is `out`: with no one named, his «מצב» and «משימה»
+    went to the answerer as plain words (the HP's group, 2026-12-05: msg 3130 out=false, access.people empty)."""
+    if owns(data):
         return True
     sid = data.get("sender_id")
     return sid is not None and str(sid) in (commanders() if ids is None else ids)
+
+
+def owns(data: dict) -> bool:
+    """The office's owner: his own account's message (`out`), or his Telegram id in GROUP_OWNER_IDS (.env, comma
+    separated) — in a group heard through the bot no message is `out` (DGO-2858)."""
+    if data.get("out"):
+        return True
+    sid = data.get("sender_id")
+    return sid is not None and str(sid) in {x.strip() for x in os.environ.get("GROUP_OWNER_IDS", "").split(",") if x.strip()}
 
 
 def kept_out(r, data: dict):
@@ -196,18 +291,31 @@ def kept_out(r, data: dict):
                 % (data.get("message_id"), str(e)[:160]))
     log("msg %s: kept from the answerer — %s is not one of the people the office approved"
         % (data.get("message_id"), data.get("sender_id")))
-    # the desk's own mark for «dropped» (never the 👀 «taken» the relay set when it recorded the message)
+    # the desk's own mark for «dropped» (never the ⚡ «taken» the relay set when it recorded the message)
     return {"mark": (desk.MARKS.get("dropped") if desk is not None else "") or "", "note": "", "deliver": False,
             "kept_out": True}            # the relay then neither counts it delivered nor logs it as «a command»
 
 
 def parse(data: dict):
     """(verb, argument) for a command of the owner's or of a person the office named (azg-401), or None."""
-    if not data or not may_command(data):
+    if not data:
         return None
     text = (data.get("text") or "").strip()
-    if not text:
+    s = route.slash(text, os.environ.get("RELAY_BOT_USERNAME") or "") if route is not None else None
+    if s and s[0] == "dgo":                      # «/dgo …» from the group's «/» menu (DGO-2861) is «dgo …»
+        text = ("dgo " + s[1]).strip()
+    m = DGO.match(text)
+    if m:
+        # the whole command line is the OWNER's (the second reader: `dgo reset --force` wipes the office) — his own
+        # account, or his id as the office declares it; a person the office named commands only the words below
+        return ("dgo", (m.group("args") or "help").strip()) if owns(data) else None
+    if not text or not may_command(data):
         return None
+    if s and s[0] == route.MODEL:                # «/model [name]» (DGO-2861, msg 3242): the group's own model
+        return "model", s[1]
+    m = SET_MODEL.match(text)
+    if m and route is not None:                  # «הגדר מודל <שם>» / «set model <name>» (msg 4613): the same
+        return "model", m.group("name")
     m = TASK.match(text)
     if m:
         return "task", m.group("words").strip()
@@ -227,17 +335,122 @@ def parse(data: dict):
     return None
 
 
-def routed(data: dict, ctx=None):
+def routed(data: dict, ctx=None, door=None):
     """(name, words) when the message starts with «@<name>» that is not the bot's own (route.parse), else None. With
     `ctx` (the relay's «addressed» mode), only a name a connected provider answers to: a person's @mention at the start
-    is not said to her, and is not taken like a command."""
+    is not said to her, and is not taken like a command. A «/name» (the group's «/» menu, DGO-2861) is ALWAYS only a
+    name a connected provider answers to (`door`, else ctx's): «/ask …», «/help», «/tmp is full» stay what they were —
+    the answerer's — never a public «no such provider» line (the second reader). The one exception is a name that can
+    only mean a model (route.a_model: «/gemini», «היי ג'מיני»): nothing routing it now is said to him with NO_SWITCH,
+    never given to the answerer in silence (msg 4613)."""
     if route is None or not data:
         return None
-    hit = route.parse(data.get("text") or "", os.environ.get("RELAY_BOT_USERNAME") or "")
-    if hit is not None and ctx is not None:
-        door = getattr(ctx, "door", None)
-        return hit if door is not None and route.known(hit[0], door) else None
+    text, bot = data.get("text") or "", os.environ.get("RELAY_BOT_USERNAME") or ""
+    hit = route.parse(text, bot)
+    if hit is None:
+        return replied(data, ctx) or chosen(data, ctx)
+    if ctx is not None or route.slash(text, bot):
+        door = door or getattr(ctx, "door", None)
+        if door is not None and route.known(hit[0], door):
+            return hit
+        # a model he named that nothing routes now («/gemini …», «היי ג'מיני …») is still his route: _route tells him so
+        # and no other model takes it (msg 4613) — never the answerer's in silence
+        return hit if door is not None and getattr(route, "a_model", None) and route.a_model(hit[0]) else None
     return hit
+
+
+def replied(data: dict, ctx):
+    """(«provider/model», his words) when a message with no «@<name>» replies to one a model's session answered — THE
+    OWNER'S RULE (msg 2994, DGO-2778): «אם מגיבים על הודעה אז זה תמיד ממשיך מהסשן של אותה הודעה», with «@» or without
+    (msg 3025); route.continues then finds that session by the same label. None for anything else: no `ctx`, no reply,
+    a command of his («מצב», «משימה»… keep their meaning), a message no session answered, or a model no longer connected
+    (the message is then the answerer's, as before)."""
+    name = replied_name(data, ctx)
+    if not name or not route.usable(name, ctx.door):    # a dropped provider: the answerer (DGO-3119)
+        return None
+    return name, (data.get("text") or "").strip()
+
+
+def replied_name(data: dict, ctx) -> str:
+    """replied's model name by all its rules but whether its provider is on the route; "" for anything else."""
+    if route is None or not data or ctx is None or not data.get("reply_to") or parse(data) is not None:
+        return ""
+    if route.parse(data.get("text") or "", os.environ.get("RELAY_BOT_USERNAME") or "") is not None:
+        return ""
+    if getattr(ctx, "door", None) is None:
+        return ""
+    pair = route.session_of(ctx, data.get("chat_id"), data.get("reply_to"))
+    return str(pair[1]) if pair and pair[1] else ""
+
+
+def chosen(data: dict, ctx):
+    """(the group's model, his words) for a plain message in a chat whose model was chosen («/model <name>», DGO-2861,
+    msg 3242): routed as if it began «/<name>». None for anything else, which keeps its own rule: no `ctx`; a command
+    («מצב», «/model», «dgo …»); a message said to her — opening with «עזריה», or with «@», «＠» or «/» (a route, the
+    bot's own name, «/ask»); a recording with no words (route.HEARD); a name no longer connected; nothing said; and
+    the relay's «addressed» mode, where only a message said to her is anyone's (relay_group.addressed). A reply to
+    the bot's message is this model's too (DGO-3498): a session's message is replied's (asked first, msg 2994), and
+    one with no session of its own must not fall to the answerer in silence."""
+    name = chosen_name(data, ctx)
+    if not name or not route.usable(name, ctx.door):     # a provider that refused the office: the answerer (DGO-3119)
+        return None
+    return name, (data.get("text") or "").strip()
+
+
+def chosen_name(data: dict, ctx) -> str:
+    """chosen's group model name by all its rules but whether its provider is on the route; "" for anything else."""
+    if route is None or not data or ctx is None or getattr(ctx, "door", None) is None:
+        return ""
+    if (os.environ.get("RELAY_MODE") or "all") != "all":
+        return ""
+    text = (data.get("text") or "").strip()
+    media = data.get("media") if isinstance(data.get("media"), dict) else {}
+    if text:
+        if text.startswith(("@", "＠", "/")) or text.split(None, 1)[0].rstrip(",:!?.") == route.ANSWERER:
+            return ""
+    elif not media or media.get("kind") in route.HEARD:
+        return ""
+    if parse(data) is not None:
+        return ""
+    kept = route.kept_model()
+    if kept is None or kept == route.OFF_KEPT:          # not read, or «/model off»: the answerer, as before
+        return ""
+    if kept:                                            # the name he chose: every plain message, as it always was
+        # a reply to the bot's own message goes to the group's chosen model too (DGO-3498): a session's message is
+        # `replied`'s and was asked first; one whose session was not recorded (a say-group message before its session
+        # was known, a report) must never fall to the answerer in silence — the group asked for a model, not for her
+        return kept
+    # THE DEFAULT (route.DEFAULT_MODEL, msg 4031) takes what his rule names and nothing more: HIS new message, in words
+    # or a photo. A reply goes on with whoever owns what it replies to — a route's session (replied, asked first) or
+    # else the answerer, never a stranger session (the second reader: a reply to his own message the answerer took, to
+    # a report the desk never heard); a recording, a file, a sticker or a place stay the answerer's (voice.py
+    # transcribes a recording even sent as a file, with a caption or not); a member's message, and one that names her
+    # anywhere («@Bot» mid-text, relay_group.addressed), are hers.
+    if data.get("reply_to") or not owns(data) or (media and media.get("kind") != "photo"):
+        return ""
+    bot = os.environ.get("RELAY_BOT_USERNAME") or ""
+    if bot and ("@" + bot.lstrip("@")).lower() in text.lower():
+        return ""
+    return route.DEFAULT_MODEL
+
+
+def to_the_bot(data: dict, ctx) -> bool:
+    """Does the message reply to one of the bot's own (its sender as the desk remembered it — relay_group.addressed's
+    test)? A desk that cannot say counts as yes: the message is then the answerer's, as it was before «/model»."""
+    r = None
+    try:
+        r = ctx.redis_fn()
+        q = (desk.recall(r, data.get("chat_id"), data.get("reply_to")) or {}) if desk is not None else {}
+        return (q.get("sender") or "") in getattr(ctx, "bot_names", ())
+    except Exception as e:                       # noqa: BLE001
+        log("msg %s: the message it replies to was not looked up (%s)" % (data.get("message_id"), str(e)[:120]))
+        return True
+    finally:
+        if r is not None:
+            try:
+                r.close()
+            except Exception:                    # noqa: BLE001
+                pass
 
 
 # ── the ledger, best effort ───────────────────────────────────────────────────────────────────────────────────
@@ -307,13 +520,43 @@ def local_time(ts: float) -> str:
         return time.strftime("%H:%M", time.gmtime(ts + 2 * 3600))
 
 
-def clean(text: str) -> str:
-    """The reply with every internal address masked in place (say_group's own patterns) — the line still goes out."""
-    if say_group is None:
-        return text
-    for pattern, _what in say_group.INTERNAL:
-        text = pattern.sub("[כתובת פנימית]", text)
-    return text
+HEBREW = re.compile(r"[֐-׿]")
+STRONG = re.compile(r"[A-Za-z֐-׿]")
+FENCE_LINE = re.compile(r"^\s*```")
+# an isolate (LRI/RLI/FSI … PDI) does not set its paragraph's direction (Unicode bidi): its letters are not the first
+ISOLATE = re.compile("[⁦⁧⁨][^⁩]*⁩")
+
+
+def rtl_lines(text: str) -> str:
+    """A Hebrew line that OPENS with a Latin word gets an RLM before it. Telegram sets each PARAGRAPH's direction by its
+    first strong letter, and the route put one RLM before the whole reply only: a later paragraph that opened with a
+    commit, an item or a model («8cb98dc55 — הקו…») read left-to-right — 8 of 296 Hebrew answers (the owner's 4519;
+    Shabbat queue A9). Only that line is marked: a line that opens in Hebrew is right-to-left already, a line with no
+    Hebrew (a command a person copies, a URL) stays left-to-right as it should, a line already marked — either way: an
+    English DGO's own line opens with LRM (WORDS) — and a line inside a ``` block are left as written."""
+    out, code = [], False
+    for line in text.split("\n"):
+        if FENCE_LINE.match(line):
+            code = not code
+            out.append(line)
+            continue
+        first = STRONG.search(ISOLATE.sub("", line))
+        latin_first = bool(first) and not HEBREW.match(first.group(0))
+        mark = not code and latin_first and HEBREW.search(line) and not line.startswith((RLM, LRM))
+        out.append(RLM + line if mark else line)
+    return "\n".join(out)
+
+
+def clean(text: str, rtl: bool = True) -> str:
+    """The reply with every internal address masked in place (say_group's own patterns) — the line still goes out —
+    and without emoji: the owner, 2026-12-10 00:41, «אסור להשתמש באימוגים בשום מקום». test_no_emoji said every reply
+    passes here, yet the route's ⚠️ lines and the commands' 📌/📸 (older than his rule) went out (DGO-3244, A5).
+    And a Hebrew line that opens in Latin right-to-left (rtl_lines) — not for command output shown as written (rtl=False)."""
+    if say_group is not None:
+        for pattern, _what in say_group.INTERNAL:
+            text = pattern.sub(language.words(WORDS)["internal"], text)
+        text = say_group.no_emoji(text)
+    return rtl_lines(text) if rtl else text
 
 
 class Bot:
@@ -328,9 +571,20 @@ class Bot:
         return self.tok
 
     def reply(self, chat_id, message_id, text: str):
-        """The message id of the reply, or None. Internal addresses are masked first (clean)."""
-        body = {"chat_id": chat_id, "text": clean(text)[:4000], "disable_web_page_preview": True,
+        """The message id of the reply, or None. Internal addresses are masked first (clean).
+        A ``` block goes out as ONE `pre` entity and a `**line**` bold (say_group.phone_text), the way the
+        say-group CLI already sends — the route's answer used to skip it, so the fences arrived literally (msg 4900)."""
+        text = clean(text)[:4000]
+        entities = []
+        if say_group is not None:
+            try:
+                text, entities = say_group.phone_text(text)
+            except Exception:                # noqa: BLE001 — formatting must never stop the reply
+                entities = []
+        body = {"chat_id": chat_id, "text": text, "disable_web_page_preview": True,
                 "reply_parameters": {"message_id": int(message_id), "allow_sending_without_reply": True}}
+        if entities:
+            body["entities"] = entities
         try:
             got = http_json("%s/bot%s/sendMessage" % (BOT_API, self.token()), body, timeout=30)
         except Exception as e:                   # noqa: BLE001 — said without the token
@@ -349,6 +603,42 @@ class Bot:
             if why:
                 log("msg %s: the reply was sent, not put on the group's stream (%s)" % (message_id, why))
         return res.get("message_id")
+
+    def reply_pre(self, chat_id, message_id, head: str, body: str):
+        """A reply whose `body` is shown as written — monospace, its columns kept (a command's output) — under one line
+        `head`. Both masked first (clean), the body cut to what one message holds. The message id, or None."""
+        u16 = lambda s: len(s.encode("utf-16-le")) // 2  # noqa: E731 — Telegram counts in UTF-16 units
+        head = clean(head)[:200]
+        body = SECRET_LINK.sub(language.words(WORDS)["secret_link"], clean(body, rtl=False))   # output shown as written
+        room = 3900 - u16(head)
+        if u16(body) > room:
+            kept = body
+            while kept and u16(kept) > room - 40:
+                kept = kept[:max(1, len(kept) * 9 // 10)]
+            kept = kept.rsplit("\n", 1)[0] or kept
+            body = kept + "\n… (%d more lines)" % body[len(kept):].count("\n")
+        req = {"chat_id": chat_id, "text": head + "\n" + body, "disable_web_page_preview": True,
+               "entities": [{"type": "pre", "offset": u16(head) + 1, "length": u16(body)}],
+               "reply_parameters": {"message_id": int(message_id), "allow_sending_without_reply": True}}
+        try:
+            got = http_json("%s/bot%s/sendMessage" % (BOT_API, self.token()), req, timeout=30)
+        except Exception as e:                   # noqa: BLE001 — said without the token
+            log("msg %s: the reply was not sent (%s)" % (message_id, str(e).replace(self.tok or "\0", "***")[:160]))
+            return None
+        res = got.get("result") if isinstance(got, dict) else None
+        res = res if isinstance(res, dict) else {}
+        if os.environ.get("RELAY_SOURCE") == "bot":
+            try:
+                import botsource
+                why = botsource.echo(res, chat_id)
+            except Exception as e:               # noqa: BLE001 — the reply was sent; only its echo is missing
+                why = str(e)[:160]
+            if why:
+                log("msg %s: the reply was sent, not put on the group's stream (%s)" % (message_id, why))
+        return res.get("message_id")
+
+    # No edit and no delete here: what the bot sent in the group stays as it was sent (the owner, msg 3844: «תבטל לגמרי
+    # את כל העניין של עריכת ההודעה בקבוצה פה», DGO-3143). What follows is a new message (route.post).
 
     def mark(self, chat_id, message_id, emoji: str) -> None:
         """The desk's mark on his message (desk.MARKS) — a courtesy: a failure is logged, never raised."""
@@ -458,11 +748,12 @@ def task_title(words: str) -> str:
 def task_body(words: str, data: dict, at: str) -> str:
     paras = "".join("<p>%s</p>" % esc(p.strip()) for p in words.strip().splitlines() if p.strip())
     # the group the message came from, as the stream names it — never one office's group written in the code (azg-203)
-    src = "מהקבוצה «%s», הודעה %s של %s, %s UTC (נפתח מ«משימה:» בלי סוכן — commands.py)." % (
+    w = language.words(WORDS)
+    src = w["task_src"] % (
         esc(str(data.get("chat") or data.get("chat_id") or "")), data.get("message_id"),
         esc(str(data.get("sender") or "")), at[:16].replace("T", " "))
     if data.get("media"):
-        src += " ההודעה באה עם קובץ — הוא בקבוצה, בהודעה הזאת."
+        src += w["task_file"]
     return paras + "<p>%s</p>" % src
 
 
@@ -471,11 +762,18 @@ class Context:
     """What a command needs from the relay: a NEW redis connection for a thread (the relay's own socket is the
     loop's alone), the door to the answerer, the bot, and the agents' sessions."""
 
-    def __init__(self, redis_fn, deliver, bot, sessions_fn=None, plane=None, pause=time.sleep, door=None, notify=None):
+    def __init__(self, redis_fn, deliver, bot, sessions_fn=None, plane=None, pause=time.sleep, door=None, notify=None,
+                 door_events=None, cli=None, bot_names=()):
         self.redis_fn, self.deliver, self.bot = redis_fn, deliver, bot
+        # the senders that are the bot itself (relay_group's): a reply to one of its messages is said to her (chosen)
+        self.bot_names = set(bot_names)
+        # argv -> {code, out, ms, timed_out}: `./dgo <argv>` in the office (the Claude door's /v1/exec, DGO-2858)
+        self.cli = cli
         self.sessions_fn = sessions_fn or (lambda: [])
         # (method, path, body) -> the agent door's JSON answer: a «@provider» route opens its own session there (route.py)
         self.door = door
+        # path -> the door's live events (SSE, read line by line): the route shows its model's words as they come
+        self.door_events = door_events
         # (source_id, title, body, level) -> a notice on the office's board (relay_group.notify)
         self.notify = notify
         self.plane = plane or Plane()
@@ -518,40 +816,46 @@ def _move(r, data, ctx, verb: str, fn, mark: str) -> bool:
 def do_task(r, ev, words: str, ctx) -> dict:
     data = ev.get("data") or {}
     chat, msg = data.get("chat_id"), data.get("message_id")
-    title = task_title(words)
+    title, w = task_title(words), language.words(WORDS)
     try:
         item, new = ctx.plane.item_for(chat, msg, title, task_body(words, data, str(ev.get("at") or "")))
     except Exception as e:                       # noqa: BLE001 — said to him and to the answerer, never swallowed
         why = str(e)[:160]
+        # @i18n-ok: «משימה» is the command word he typed (TASK), quoted in the log and in the answerer's note
         log("msg %s: «משימה» — no item (%s)" % (msg, why))
         before = answered(r, data)
-        sent = None if before else ctx.bot.reply(
-            chat, msg, RLM + "⚠️ לא נפתח פריט: Plane לא ענה עכשיו. הבקשה עברה לסוכן, והוא יפתח אותו.")
+        sent = None if before else ctx.bot.reply(chat, msg, w["mark"] + w["no_item"])
         if sent:
             ledger(r, "the answer", lambda: desk.add_answer(r, chat, msg, sent))
         told = ("he already has an answer to this message" if before else
                 "he was told Plane did not answer (msg %s)" % sent if sent else "he was NOT told — tell him")
         # what is KNOWN: Plane answered «no such item» only when the lookups themselves answered
         known = isinstance(e, urllib.error.HTTPError) and not isinstance(e, LookupUnanswered)
+        # @i18n-ok: «משימה» is the command word he typed (TASK)
         return {"mark": "", "note": "commands: «משימה» — the relay made no item (%s). %s Then open ONE (`./dgo "
                                     "project-pln report`) and `desk take %s DGO-…`; %s." % (
                                         why, "Plane says it holds none for this message." if known else
                                         "Plane did not answer whether this message already has one: look first — the "
-                                        "relay writes «הודעה %s» in the item's description." % msg, msg, told)}
+                                        "relay writes «%s» in the item's description." % (w["task_ref"] % msg),
+                                        msg, told)}
     ref = "%s-%s" % (PROJECT, item.get("sequence_id"))
     sent = None
     if not answered(r, data):                    # a replay of a message already answered says nothing again
-        sent = ctx.bot.reply(chat, msg, RLM + "📌 %s · %s\n%s" % (ref, title, ctx.plane.link(item)))
+        sent = ctx.bot.reply(chat, msg, w["mark"] + "📌 %s · %s\n%s" % (ref, title, ctx.plane.link(item)))
         if sent:
             ledger(r, "the answer", lambda: desk.add_answer(r, chat, msg, sent))
-    _move(r, data, ctx, "take", lambda rec: desk.take(rec, [ref], by="commands"), "✍")
+    _move(r, data, ctx, "take", lambda rec: desk.take(rec, [ref], by="commands"), desk.MARKS["working"])
+    # @i18n-ok: «משימה» is the command word he typed (TASK)
     log("msg %s: «משימה» → %s (%s)%s" % (msg, ref, "new" if new else "it already had it",
                                           "" if sent else ", no reply sent now"))
-    file_note = (" His message came with a file: put it on the item (`./dgo telegram media %s %s <path>`, then "
-                 "`./dgo project-pln tasks attach %s <path>`)." % (chat, msg, ref)) if data.get("media") else ""
+    # `<path>` is where the file is SAVED, and the command prints it (msg 3360: the order is never guessed):
+    file_note = (" His message came with a file: `./dgo telegram media %s %s <path>` saves it to <path> and prints "
+                 "where it went, then `./dgo project-pln tasks attach %s <path>`." % (chat, msg, ref)
+                 ) if data.get("media") else ""
     told = ("answered him with its link (msg %s)" % sent) if sent else (
         "he already has an answer to this message" if answered(r, data) else "the reply did NOT go out — tell him DGO-n")
-    return {"mark": "✍", "note": "commands: the relay ALREADY has %s for this «משימה» and %s. Do not open another item. "
+    # @i18n-ok: «משימה» is the command word he typed (TASK)
+    return {"mark": desk.MARKS["working"], "note": "commands: the relay ALREADY has %s for this «משימה» and %s. Do not open another item. "
                                  "It is a request of his like any other: do the work, or put a worker on it "
                                  "(DESK.md).%s" % (ref, told, file_note)}
 
@@ -560,15 +864,16 @@ def do_task(r, ev, words: str, ctx) -> dict:
 def snapshot_lines() -> tuple:
     """(the dashboard's table — apps/dashboard/snapshot.py — or one line saying why there is none, the owner's offset
     from UTC as the dashboard measured it, or None)."""
+    w = language.words(WORDS)
     try:
         got = http_json(DASHBOARD + "/api/snapshot", timeout=SNAPSHOT_TIMEOUT)
         off = got.get("tz_offset")
-        return ([str(x) for x in got.get("lines") or []] or ["(מרכז הבקרה ענה בלי שורות)"],
+        return ([str(x) for x in got.get("lines") or []] or [w["centre_empty"]],
                 off if isinstance(off, int) else None)
     except Exception as e:                       # noqa: BLE001
         if not_on_this_network(e):
-            return ["🖥 מרכז הבקרה לא רץ בלשכה הזו"], None
-        return ["🖥 מרכז הבקרה לא ענה: %s" % str(e)[:120]], None
+            return [w["centre_none"]], None
+        return [w["centre_down"] % str(e)[:120]], None
 
 
 def not_on_this_network(e: Exception) -> bool:
@@ -585,52 +890,55 @@ def desk_line(r, t: float, this) -> str:
         return ""
     recs = [x for x in ledger(r, "the open requests", lambda: desk.all_records(r)) or []
             if x.get("state") in desk.OPEN and str(x.get("message_id")) != str(this)]
+    w = language.words(WORDS)
     if not recs:
-        return "💬 הקבוצה: אין בקשה פתוחה"
+        return w["desk_none"]
     old = min(recs, key=lambda x: desk.parse_at(x.get("at")))
     unanswered = sum(1 for x in recs if not x.get("answers"))
-    return "💬 הקבוצה: %d בקשות פתוחות%s · הוותיקה: הודעה %s, לפני %s" % (
-        len(recs), " (%d בלי תשובה)" % unanswered if unanswered else "", old.get("message_id"),
+    return w["desk_open"] % (
+        language.counted(len(recs), w["requests"]), w["unanswered"] % unanswered if unanswered else "", old.get("message_id"),
         desk.age(t - desk.parse_at(old.get("at"))))
 
 
 def sessions_line(rows: list, t: float = None) -> str:
     """The agents of this office: who is working now (by title), and how many worked in the last day."""
+    w = language.words(WORDS)
     if rows is None:
-        return "🤖 סוכנים: לא ענה"
+        return w["agents_down"]
     t = time.time() if t is None else t
     rows = [s for s in rows if isinstance(s, dict) and not s.get("blank")]
     busy = [s for s in rows if s.get("running") or s.get("queue")
             or str(s.get("state") or "").lower() in ("running", "busy", "working")]
     day = sum(1 for s in rows if desk is not None and t - desk.parse_at(s.get("updated_at") or "") < 86400)
-    line = "🤖 סוכנים: %d עובדים עכשיו" % len(busy)
+    line = w["agents_busy"] % len(busy)
     if busy:
         line += " — " + " · ".join(" ".join(str(s.get("title") or s.get("id") or "").split())[:45] for s in busy[:4])
     if day:
-        line += " · %d עבדו ב-24 השעות האחרונות" % day
+        line += w["agents_day"] % day
     return line
 
 
 def table(r, ctx, t: float, this=None) -> str:
     lines, off = snapshot_lines()
+    w = language.words(WORDS)
     when = time.strftime("%H:%M", time.gmtime(t + off)) if off is not None else local_time(t)
-    out = ["📸 תמונת מצב · %s" % when] + lines
+    out = [w["snapshot_at"] % when] + lines
     try:
         line = desk_line(r, t, this)
     except Exception as e:                       # noqa: BLE001 — the thread's own connection: a line, not the table
-        line = "💬 הקבוצה: לא נקראה — %s" % str(e)[:60]
+        line = w["desk_unread"] % str(e)[:60]
     if line:
         out.append(line)
     try:
         out.append(sessions_line(ctx.sessions_fn(), t))
     except Exception as e:                       # noqa: BLE001
-        out.append("🤖 סוכנים: לא ענה — %s" % str(e)[:80])
-    # every LINE right-to-left — an entry's own lines too («   • vps1: …» starts with a Latin name)
-    return "\n".join(RLM + line for x in out for line in str(x).split("\n"))
+        out.append(w["agents_err"] % str(e)[:80])
+    # every LINE in the DGO's direction — an entry's own lines too («   • vps1: …» starts with a Latin name)
+    return "\n".join(w["mark"] + line for x in out for line in str(x).split("\n"))
 
 
 def run_table(ev, verb: str, rest: str, line_for_agent: str, ctx) -> None:
-    """In its own thread, with its own redis: the table as a reply; «מצב» is then answered (👌), «קדימה» is handed to
+    """In its own thread, with its own redis: the table as a reply; «מצב» is then answered (💯), «קדימה» is handed to
     the answerer with the table, to be taken forward. Each part apart: a table that cannot be built is still a reply
     that says why, a desk that refuses costs the record, and the hand-over is tried for minutes."""
     data = ev.get("data") or {}
@@ -641,8 +949,11 @@ def run_table(ev, verb: str, rest: str, line_for_agent: str, ctx) -> None:
         r = ctx.redis_fn()
     except Exception as e:                       # noqa: BLE001 — no redis: the table still goes out, without the desk
         log("msg %s: no redis for the table (%s)" % (msg, str(e)[:120]))
-    text = table(r, ctx, t0, msg) if r is not None else "\n".join(RLM + x for x in ["📸 תמונת מצב"] + snapshot_lines()[0])
+    w = language.words(WORDS)
+    text = table(r, ctx, t0, msg) if r is not None else "\n".join(
+        w["mark"] + str(x).replace("\n", "\n" + w["open"]) for x in [w["snapshot"]] + snapshot_lines()[0])
     sent = ctx.bot.reply(chat, msg, text)
+    # @i18n-ok: «מצב» / «קדימה» are the command words he typed (STATUS, FORWARD), quoted in the log, the desk and the notes
     log("msg %s: «%s» → the table in %.1f s (%s)" % (msg, "מצב" if verb == "status" else "קדימה", time.time() - t0,
                                                    "msg %s" % sent if sent else "NOT sent"))
     try:
@@ -650,7 +961,8 @@ def run_table(ev, verb: str, rest: str, line_for_agent: str, ctx) -> None:
             ledger(r, "the answer", lambda: desk.add_answer(r, chat, msg, sent))
             if verb == "status":
                 _move(r, data, ctx, "drop", lambda rec: desk.drop(
-                    rec, "«מצב» — the table, answered by the relay (msg %s)" % sent, by="commands"), "👌")
+                    rec, "«מצב» — the table, answered by the relay (msg %s)" % sent, by="commands"),  # @i18n-ok
+                      desk.MARKS["dropped"])
     except Exception as e:                       # noqa: BLE001 — the thread's connection went: the record waits
         log("msg %s: the desk was not updated (%s)" % (msg, str(e)[:120]))
     finally:
@@ -661,12 +973,14 @@ def run_table(ev, verb: str, rest: str, line_for_agent: str, ctx) -> None:
                 pass
     if verb == "status":
         if not sent:                             # a table that never went out is the answerer's to answer
+            # @i18n-ok: «מצב» is the command word he typed (STATUS)
             ctx.hand_over(line_for_agent + "\ncommands: «מצב» — the relay's table did NOT go out (see its log). "
                           "Answer him with the state yourself.", msg)
         return
     focus = (" The focus he named: «%s»." % rest) if rest else ""
     posted = ("the table above is ALREADY posted as the reply (msg %s) — do not post it again" % sent) if sent else (
         "the table above did NOT go out — post it to him first (`./dgo telegram say-group --for %s`)" % msg)
+    # @i18n-ok: «קדימה» is the command word he typed (FORWARD), and the recipe's name
     ctx.hand_over(line_for_agent + "\n" + text + "\ncommands: «קדימה» — %s. Now take it forward, in this turn:%s (1) a "
                   "meeting he named, or the newest meeting not yet processed: run the «קדימה» recipe "
                   "(apps/operatives/operatives/office.forward.md) — every item you open appears in the group by itself; "
@@ -704,9 +1018,10 @@ def run_ban(ev, ip: str, line_for_agent: str, ctx) -> None:
             ip, office = offered_ban(data.get("reply_to")) or ("", None)
         except Exception as e:                   # noqa: BLE001
             log("msg %s: the notice it answers was not read (%s)" % (msg, str(e)[:120]))
+    w = language.words(WORDS)
     if not ip:
-        sent = ctx.bot.reply(chat, msg, RLM + "לא מצאתי כתובת לחסום: ההודעה שענית עליה לא הציעה «חסום». "
-                                              "אפשר לכתוב «חסום <כתובת>».")
+        sent = ctx.bot.reply(chat, msg, w["mark"] + w["ban_none"])
+        # @i18n-ok: «חסום» is the command word he typed (BAN)
         ctx.hand_over(line_for_agent + "\ncommands: «חסום» with no address the relay could find — %s." % (
             "he was told so (msg %s)" % sent if sent else "he was NOT told; tell him"), msg)
         return
@@ -718,16 +1033,15 @@ def run_ban(ev, ip: str, line_for_agent: str, ctx) -> None:
     # the office the notice came from; typed by him, the public one — vps1 is where strangers' addresses arrive
     where = office if office is not None else ("vps1" if "vps1" in modes else next(iter(modes), ""))
     mode = modes.get(where, "")
-    name = where or "הלשכה הזאת"
+    name = where or w["this_dgo"]
     if mode == "observe":
-        text = ("🛡 %s: האבטחה של %s במצב צפייה — היא רושמת, ולא חוסמת אף כתובת בפועל. "
-                "כדי שחסימה תעבוד צריך להעביר אותה לאכיפה (DGO-1329)." % (ltr(ip), ltr(name)))
+        text = w["ban_observe"] % (ltr(ip), ltr(name))
     elif mode == "enforce":
-        text = ("🛡 %s: %s אוכף חסימות, אבל לשכה מקושרת לא כותבת לאבטחה של לשכה אחרת (כך היא בנויה) — "
-                "הבקשה נרשמה, והחסימה נעשית מ-%s עצמו (DGO-1329)." % (ltr(ip), ltr(name), ltr(name)))
+        text = w["ban_enforce"] % (ltr(ip), ltr(name), ltr(name))
     else:
-        text = "🛡 %s: לא הצלחתי לקרוא את מצב האבטחה של %s עכשיו — הבקשה נרשמה (DGO-1329)." % (ltr(ip), ltr(name))
-    sent = ctx.bot.reply(chat, msg, RLM + text)
+        text = w["ban_unread"] % (ltr(ip), ltr(name))
+    sent = ctx.bot.reply(chat, msg, w["mark"] + text)
+    # @i18n-ok: «חסום» is the command word he typed (BAN)
     log("msg %s: «חסום %s» at %s (%s) — %s" % (msg, ip, where or "?", mode or "unread",
                                                "answered msg %s" % sent if sent else "NOT answered"))
     r = None
@@ -735,7 +1049,7 @@ def run_ban(ev, ip: str, line_for_agent: str, ctx) -> None:
         r = ctx.redis_fn()
         if sent:
             ledger(r, "the answer", lambda: desk.add_answer(r, chat, msg, sent))
-        _move(r, data, ctx, "take", lambda rec: desk.take(rec, ["DGO-1329"], by="commands"), "✍")
+        _move(r, data, ctx, "take", lambda rec: desk.take(rec, ["DGO-1329"], by="commands"), desk.MARKS["working"])
     except Exception as e:                       # noqa: BLE001
         log("msg %s: the desk was not updated (%s)" % (msg, str(e)[:120]))
     finally:
@@ -744,10 +1058,105 @@ def run_ban(ev, ip: str, line_for_agent: str, ctx) -> None:
                 r.close()
             except Exception:                    # noqa: BLE001
                 pass
+    # @i18n-ok: «חסום» is the command word he typed (BAN)
     ctx.hand_over(line_for_agent + "\ncommands: «חסום %s» — %s the measured truth (%s at %s) and carries it under "
                   "DGO-1329: a linked office never writes to another office's security, so a real ban is that office's "
                   "own act." % (ip, "the relay answered him (msg %s) with" % sent if sent else "his reply did NOT go out; "
                                 "tell him", mode or "mode unread", where or "?"), msg)
+
+
+def run_dgo(ev, args: str, line_for_agent: str, ctx) -> None:
+    """«dgo <words>» (DGO-2858, msg 3130: «אם אני כותב dgo זה אוטומטית ממפה את זה ישירות לשורת פקודה … אני יכול להשתמש בכל
+    השורת פקודה מהקבוצה»): `./dgo <words>` in the office, its output as his reply, in its own thread. No model reads it:
+    the message is dropped on the desk as answered, and the answerer is not handed it. Quotes group words as a shell
+    would; nothing is ever run as a shell."""
+    data = ev.get("data") or {}
+    chat, msg = data.get("chat_id"), data.get("message_id")
+    try:
+        argv = shlex.split(args)
+    except ValueError:                           # an unclosed quote: the words as they stand
+        argv = args.split()
+    try:
+        if ctx.cli is None:
+            raise ConnectionError("this relay has no command line (no Claude door)")
+        got = ctx.cli(argv or ["help"]) or {}
+        out, code = str(got.get("out") or "").strip(), got.get("code")
+        head = "dgo %s · %.1f s%s%s" % (" ".join(argv), (got.get("ms") or 0) / 1000.0,
+                                        " · exit %s" % code if code not in (0, None) else "",
+                                        " · stopped at the time limit" if got.get("timed_out") else "")
+    except Exception as e:                       # noqa: BLE001 — he is told; nothing else waits on it
+        head, out = "dgo %s · not run" % " ".join(argv), language.words(WORDS)["cli_down"] % str(e)[:200]
+    sent = ctx.bot.reply_pre(chat, msg, head, out or "(no output)")
+    log("msg %s: «dgo %s» — %s" % (msg, args[:80], "answered msg %s" % sent if sent else "NOT answered"))
+    answered_here(ctx, data, sent, "dgo " + args, line_for_agent)
+
+
+def answered_here(ctx, data, sent, what: str, line_for_agent: str) -> None:
+    """A command the relay answered itself: its reply (`sent`) on the desk and the record dropped as answered — no
+    model reads it; or, when the reply did not go out, the message handed to the answerer, who tells him."""
+    chat, msg = data.get("chat_id"), data.get("message_id")
+    r = None
+    try:
+        r = ctx.redis_fn()
+        if sent:
+            ledger(r, "the answer", lambda: desk.add_answer(r, chat, msg, sent))
+            _move(r, data, ctx, "drop", lambda rec: desk.drop(rec, "answered by the relay: «%s» → msg %s" % (
+                what[:84], sent), by="commands"), desk.MARKS["dropped"])
+    except Exception as e:                       # noqa: BLE001
+        log("msg %s: the desk was not updated (%s)" % (msg, str(e)[:120]))
+    finally:
+        if r is not None:
+            try:
+                r.close()
+            except Exception:                    # noqa: BLE001
+                pass
+    if not sent:                                 # his reply did not go out: the answerer tells him
+        ctx.hand_over(line_for_agent + "\ncommands: «%s» ran, but its reply did NOT go out; tell him." % what, msg)
+
+
+def run_model(ev, arg: str, line_for_agent: str, ctx) -> None:
+    """«/model» and «הגדר מודל» (DGO-2861, msg 3242; DGO-3338, msg 4718), in its own thread. Alone: the names that
+    route now, each with what it runs on, and the group's model. With a name: that name — in Hebrew too («אופוס») —
+    resolved exactly like «/name» (route.resolve), kept as `azaria.model`, THE ONE SETTING for who answers: his plain
+    messages, the desk's lanes and the group's own session, whose door follows it (route.door_of; run.py starts the
+    relay again on the new door between messages, and the model is never erased by that). A name nothing answers to
+    gets the names line and sets nothing. «/model off» (or «עזריה») gives plain messages back to the answerer —
+    Azaria herself. One reply."""
+    data = ev.get("data") or {}
+    chat, msg = data.get("chat_id"), data.get("message_id")
+    words = arg.split()
+    # the whole argument, not only its first word: «הגדר מודל דיפ סיק» is one name looked up whole (msg 4613), and
+    # «אופוס» is kept as «opus» exactly like «/opus» (route.word)
+    name = route.word(arg) if words else ""
+    asked = ("/model " + arg).strip()
+    w = language.words(WORDS)
+    try:
+        before = route.group_model()
+        if name in route.OFF:                    # the settings alone: «off» works while the door is down
+            route.set_group_model(route.OFF_KEPT)
+            name, text = route.OFF_KEPT, w["model_off"]
+        else:
+            doc = route.catalog(ctx.door)
+            name = route.word(arg) if words else ""          # again, with the catalog read: «גלם» is heard from it
+            if not words:
+                text = route.models_list(before, doc)
+            elif route.resolve(name, doc):
+                route.set_group_model(name)
+                text = w["model"] + route.model_line(name, doc)
+            else:
+                text = route.names_line(name, doc)
+                name = ""
+        if name and route.door_of(name) != route.door_of(before or route.OFF_KEPT):
+            text += "\n" + w["door_moves"] % w["door"][route.door_of(name)]
+    except ValueError as e:                      # the settings' own line: what they take
+        log("msg %s: «%s» refused by the settings (%s)" % (msg, asked[:60], str(e)[:200]))
+        text = w["not_saved"] % (ltr(asked), e)
+    except Exception as e:                       # noqa: BLE001 — one fixed line, never the door's own words
+        log("msg %s: «%s» failed (%s)" % (msg, asked[:60], str(e)[:200]))
+        text = w["not_done"] % ltr(asked)
+    sent = ctx.bot.reply(chat, msg, "\n".join(w["open"] + line for line in text.split("\n")))
+    log("msg %s: «%s» — %s" % (msg, asked[:60], "answered msg %s" % sent if sent else "NOT answered"))
+    answered_here(ctx, data, sent, asked, line_for_agent)
 
 
 # ── the one entry the relay calls ─────────────────────────────────────────────────────────────────────────────
@@ -758,7 +1167,11 @@ def take(r, ev: dict, line_for_agent: str, ctx):
     out = kept_out(r, data)                      # «only approved» first: a stranger neither commands nor reaches her
     if out is not None:
         return out
-    hit = routed(data) if getattr(ctx, "door", None) is not None else None
+    hit = routed(data, door=ctx.door) if getattr(ctx, "door", None) is not None else None
+    if hit is None:
+        # a plain reply continues the session of its message (msg 2994); any other plain message goes to the group's
+        # model when one was chosen («/model», DGO-2861)
+        hit = replied(data, ctx) or chosen(data, ctx)
     if hit is not None:
         # a message to a model he names (route.py): whoever may talk to Azaria may choose her model — it is not a
         # command of the office's. Before the commands: «@deepseek מצב» is a question to DeepSeek
@@ -766,6 +1179,12 @@ def take(r, ev: dict, line_for_agent: str, ctx):
             log("msg %s: «@%s» is routed already (a replay of the stream) — not again" % (data.get("message_id"), hit[0]))
             return {"mark": "", "note": "route: this «@%s» is already routed by the relay (a replay of the stream); "
                                         "nothing to do for it." % hit[0], "deliver": False}
+        # A MODEL HE NAMES FOR ONE MESSAGE IS THAT MESSAGE'S (DGO-3338, context/dgo/azaria.md §4.3; the owner's rules,
+        # msg 4613, DGO-2753): «היי אופוס», «@opus», «/opus» — and in a reply it wins over the replied-to model
+        # (routed() asks the name first). The group's model changes only by «הגדר מודל <שם>» / «set model <name>» /
+        # «/model <name>» (run_model), the screen and the CLI — one setting — and his next plain message goes to that
+        # setting, never to a stale default (msg 4007's silent switch cannot happen: the setting moves only when he
+        # moves it, msg 3979).
         threading.Thread(target=route.run, args=(ev, hit[0], hit[1], line_for_agent, ctx), daemon=True,
                          name="route-%s" % data.get("message_id")).start()
         return {"mark": "", "note": "", "deliver": False}
@@ -783,6 +1202,10 @@ def take(r, ev: dict, line_for_agent: str, ctx):
         target, args = run_task, (ev, arg, line_for_agent, ctx)
     elif verb == "ban":
         target, args = run_ban, (ev, arg, line_for_agent, ctx)
+    elif verb == "dgo":
+        target, args = run_dgo, (ev, arg, line_for_agent, ctx)
+    elif verb == "model":
+        target, args = run_model, (ev, arg, line_for_agent, ctx)
     else:
         target, args = run_table, (ev, verb, arg, line_for_agent, ctx)
     # each command reads Plane or the snapshot (seconds to minutes when they are slow): in its own thread, so the next
@@ -800,9 +1223,11 @@ def run_task(ev, words: str, line_for_agent: str, ctx) -> None:
         r = ctx.redis_fn()
         note = do_task(r, ev, words, ctx)["note"]
     except Exception as e:                       # noqa: BLE001 — the answerer still gets the message
+        # @i18n-ok: «משימה» is the command word he typed (TASK)
         log("msg %s: «משימה» failed (%s)" % (msg, str(e)[:200]))
-        note = ("commands: «משימה» — the relay's run broke (%s). Look for an item whose description says «הודעה %s» "
-                "before opening one." % (str(e)[:120], msg))
+        # @i18n-ok: «משימה» is the command word he typed (TASK); the description's words are task_body's, in WORDS
+        note = ("commands: «משימה» — the relay's run broke (%s). Look for an item whose description says «%s» "
+                "before opening one." % (str(e)[:120], language.words(WORDS)["task_ref"] % msg))
     finally:
         if r is not None:
             try:

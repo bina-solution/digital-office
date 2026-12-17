@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#: refresh — re-read every source now, then rebuild the page and the accounts (5–10 min, in the background):  ./dgo knesset-cloud refresh
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T knesset-cloud python3 -c "import urllib.request;print(urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8989/api/refresh',data=b'',method='POST'),timeout=10).read().decode())"

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#: prepare — before the studio comes up: run migrate (openmontage → kolnoa); nothing once done
+# kolnoa's prepare — before the studio comes up: an office that ran the retired `openmontage` app moves to kolnoa
+# (hooks/migrate, idempotent: nothing to do once it is done).
+set -uo pipefail
+bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/migrate"

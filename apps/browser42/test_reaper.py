@@ -99,6 +99,96 @@ class ReaperLaneReconciliationTests(unittest.TestCase):
         self.assertEqual(closed, ["done"])
 
 
+class ReaperLanesAcrossRestartsTests(unittest.TestCase):
+    """msg 2975: every restart closed every finished task's lane again — 705 posts, 65 minutes, no sweep meanwhile.
+    The closed set outlives the process, and a pass stops at its budget."""
+
+    def setUp(self):
+        self._spans = MODULE.SPANS_ENABLED
+        self._closed = set(MODULE.LANE_CLOSED)
+        MODULE.SPANS_ENABLED = True
+        MODULE.LANE_CLOSED.clear()
+
+    def tearDown(self):
+        MODULE.SPANS_ENABLED = self._spans
+        MODULE.LANE_CLOSED.clear()
+        MODULE.LANE_CLOSED.update(self._closed)
+
+    def test_a_pass_stops_at_its_budget_and_the_next_one_goes_on(self):
+        closed, t = [], [0.0]
+
+        def post(slug, opened_at, status):
+            closed.append(slug)
+            t[0] += 6.0                  # each post: six seconds (the span service measured slow that hour)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(MODULE, "TASKS_DIR", Path(tmp)), \
+                patch.object(MODULE, "LANE_PASS_BUDGET_S", 10.0), \
+                patch.object(MODULE, "span_close_tab", post):
+            for slug in ("a", "b", "c"):
+                write_task(tmp, slug, {"slug": slug, "state": "finished", "created_at": 1})
+            MODULE.reconcile_lanes(set(), clock=lambda: t[0])
+            first = list(closed)
+            MODULE.reconcile_lanes(set(), clock=lambda: t[0])
+        self.assertEqual(len(first), 2)                  # 0 and 6 are inside the 10 s; at 12 the pass stops
+        self.assertEqual(sorted(closed), ["a", "b", "c"])  # the next pass closes the third, and only it
+
+    def test_lanes_closed_before_a_restart_are_not_closed_again(self):
+        closed = []
+        with tempfile.TemporaryDirectory() as tmp, patch.object(MODULE, "TASKS_DIR", Path(tmp) / "tasks"), \
+                patch.object(MODULE, "LANES_CLOSED_FILE", Path(tmp) / "lanes-closed.json"), \
+                patch.object(MODULE, "span_close_tab", lambda slug, opened_at, status: closed.append(slug)):
+            write_task(str(Path(tmp) / "tasks"), "done", {"slug": "done", "state": "finished", "created_at": 1})
+            MODULE.reconcile_lanes(set())
+            MODULE.save_lanes_closed()
+            MODULE.LANE_CLOSED.clear()                     # the process ends; a new one starts
+            self.assertEqual(MODULE.load_lanes_closed(), 1)
+            MODULE.reconcile_lanes(set())
+        self.assertEqual(closed, ["done"])
+
+    def test_a_post_the_span_service_did_not_take_is_asked_again_and_never_saved_as_closed(self):
+        tries = []
+        with tempfile.TemporaryDirectory() as tmp, patch.object(MODULE, "TASKS_DIR", Path(tmp) / "tasks"), \
+                patch.object(MODULE, "LANES_CLOSED_FILE", Path(tmp) / "lanes-closed.json"), \
+                patch.object(MODULE, "span_close_tab",
+                             lambda slug, opened_at, status: tries.append(slug) or len(tries) > 1):
+            write_task(str(Path(tmp) / "tasks"), "done", {"slug": "done", "state": "finished", "created_at": 1})
+            MODULE.reconcile_lanes(set())                  # the service is down: False
+            self.assertNotIn("done", MODULE.LANE_CLOSED)
+            MODULE.reconcile_lanes(set())                  # it is back: True
+            MODULE.save_lanes_closed()
+            saved = json.loads((Path(tmp) / "lanes-closed.json").read_text())["slugs"]
+        self.assertEqual(tries, ["done", "done"])
+        self.assertEqual(saved, ["done"])
+
+    def test_a_half_written_or_wrong_file_is_read_as_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "lanes-closed.json"
+            with patch.object(MODULE, "LANES_CLOSED_FILE", path):
+                for text in ('{"slugs": ["a", "b"', '{"slugs": 5}', '{"slugs": true}', "\x00\x00"):
+                    path.write_text(text)
+                    self.assertEqual(MODULE.load_lanes_closed(), 0, text)
+                path.write_text('{"slugs": ["a", 7, "b"]}')
+                self.assertEqual(MODULE.load_lanes_closed(), 2)
+        self.assertEqual(MODULE.LANE_CLOSED, {"a", "b"})
+
+    def test_the_file_keeps_only_tasks_that_still_exist(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(MODULE, "TASKS_DIR", Path(tmp) / "tasks"), \
+                patch.object(MODULE, "LANES_CLOSED_FILE", Path(tmp) / "lanes-closed.json"):
+            write_task(str(Path(tmp) / "tasks"), "kept", {"slug": "kept", "state": "finished"})
+            MODULE.LANE_CLOSED.update({"kept", "retired"})  # «retired»'s directory went with retention
+            MODULE.save_lanes_closed()
+            saved = json.loads((Path(tmp) / "lanes-closed.json").read_text())["slugs"]
+        self.assertEqual(saved, ["kept"])
+
+    def test_no_file_or_an_unwritable_one_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(MODULE, "LANES_CLOSED_FILE", Path(tmp) / "missing" / "lanes-closed.json"), \
+                patch.object(MODULE, "TASKS_DIR", Path(tmp)):
+            self.assertEqual(MODULE.load_lanes_closed(), 0)
+            MODULE.LANE_CLOSED.add("x")
+            MODULE.save_lanes_closed()                     # no folder for it: said nowhere, raises nothing
+        self.assertEqual(MODULE.LANE_CLOSED, {"x"})
+
+
 class DeadArtifactsTests(unittest.TestCase):
     def test_a_new_reaper_removes_what_a_dead_one_left_and_nothing_else(self):
         with tempfile.TemporaryDirectory() as base, patch.object(MODULE.tempfile, "gettempdir", return_value=base):

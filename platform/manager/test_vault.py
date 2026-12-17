@@ -73,7 +73,7 @@ def _brief(repo, aid, text):
     return d
 
 
-def _app(repo, aid, title="אפליקציה", layer=3, caps=(), alias=None, brief="brief"):
+def _app(repo, aid, title="יישום", layer=3, caps=(), alias=None, brief="brief"):
     d = _brief(repo, aid, f"# {aid}\n\n{brief}\n")
     routing = []
     if alias:
@@ -249,7 +249,7 @@ def test_no_herd_document_reaches_a_client_vault(_hermetic):
     name an office as an example (it is the app's authored text and it sits in the same checkout the
     client runs), and pretending otherwise would be a promise this gate cannot keep."""
     repo = _hermetic
-    _src(repo, "context/what-it-is.md", "# מה זו הלשכה\n\nהכלל: כל אפליקציה היא שירות.\n")
+    _src(repo, "context/what-it-is.md", "# מה זו הלשכה\n\nהכלל: כל יישום הוא שירות.\n")
     _src(repo, "context/private/docs/dgo-herd.md", "# העדר\n\nmacbook 10.79.5.2 · vps1 · dell\n")
     _herd(repo)
     _env(repo, DGO_OFFICE_ID="exampleu")               # a client office

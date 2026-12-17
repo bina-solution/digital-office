@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+#: mint a token for a client of your own (Claude Code, a script) — printed ONCE, as the office
+#
+#   ./dgo mcp token "my laptop"
+#   ./dgo mcp token "the Dell" --no-app-changes --ttl 0 --row mcp-token-portable-ubuntu   (DGO-3062)
+#   ./dgo mcp token "this Claude app" --to ~/.config/dgo/azaria-tools.token
+#
+# A token names a person, and every call it makes is recorded under that name. It is the same
+# credential the connector flow mints by itself; this is for a caller that has no OAuth in it.
+#
+#   --ttl SECONDS      how long it lives; 0 = until revoked (default: the app's MCP_TOKEN_TTL, 30 days)
+#   --no-app-changes   leave out app_enable / app_disable / app_install — the token another office's
+#                      sessions use: a change to this office's apps goes through this office
+#   --to FILE          write it to FILE (mode 600, the bridge's file) instead of printing it
+#   --row ID           keep it in this office's vault as the catalog row ID instead of printing it —
+#                      the row DGO_SERVE_SECRETS=<office>=row:ID gives a linked office
+# With --to or --row the token is never printed: only its id, label, scope and expiry.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+
+TTL="" SCOPE="" TO="" ROW="" WORDS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    # an EMPTY operand is refused: `--to "$UNSET"` must never fall through to the printed form (DGO-3062)
+    --ttl) [ $# -ge 2 ] && [ -n "$2" ] || { say "--ttl needs a number of seconds (0 = until revoked)"; exit 2; }; TTL="$2"; shift 2 ;;
+    --no-app-changes) SCOPE=no-app-changes; shift ;;
+    --to) [ $# -ge 2 ] && [ -n "$2" ] || { say "--to needs a file — nothing minted"; exit 2; }; TO="$2"; shift 2 ;;
+    --row) [ $# -ge 2 ] && [ -n "$2" ] || { say "--row needs a catalog row id — nothing minted"; exit 2; }; ROW="$2"; shift 2 ;;
+    *) WORDS+=("$1"); shift ;;
+  esac
+done
+[ -z "${TTL}" ] || [[ "${TTL}" =~ ^[0-9]+$ ]] || { say "--ttl is a whole number of seconds (0 = until revoked)"; exit 2; }
+[ -z "${ROW}" ] || [[ "${ROW}" =~ ^[a-z0-9][a-z0-9_.-]{0,80}$ ]] || { say "--row is a catalog row id (lowercase, digits, . _ -)"; exit 2; }
+
+C="$(cn mcp)"
+[ -n "${C}" ] || { say "${cy}mcp is not running here — switch it on first${c0}"; exit 1; }
+CONN=""
+if [ -n "${ROW}" ]; then
+  CONN="$(cn connections)"
+  [ -n "${CONN}" ] || { say "${cy}connections is not running here — the vault keeps the row${c0}"; exit 1; }
+fi
+LABEL="${WORDS[*]:-office operator}"
+LABEL="${LABEL//\"/}"
+
+# The mint, on mcp's own loopback. Its answer (one JSON line, token included) goes ONLY into the pipe below.
+mint() {
+  docker exec -i -e LABEL="${LABEL}" -e TTL="${TTL}" -e SCOPE="${SCOPE}" "${C}" python3 - <<'PY'
+import json, os, sys, urllib.error, urllib.request
+body = {"label": os.environ.get("LABEL") or "office operator"}
+if os.environ.get("TTL"):
+    body["ttl"] = int(os.environ["TTL"])
+if os.environ.get("SCOPE"):
+    body["scope"] = os.environ["SCOPE"]
+req = urllib.request.Request("http://127.0.0.1:8080/api/local/token", data=json.dumps(body).encode(),
+                             method="POST", headers={"Content-Type": "application/json"})
+try:
+    print(json.dumps(json.load(urllib.request.urlopen(req, timeout=10))))
+except urllib.error.HTTPError as e:
+    why = (json.loads(e.read() or b"{}") or {}).get("error") or "HTTP %s" % e.code
+    sys.exit("mcp refused the token: %s" % why)
+PY
+}
+
+# What happens to the answer: printed once (no --to/--row), or kept — in the vault row, in the bridge's file — and
+# only its public half said. Python 3.8-safe: no backslash or nested quote inside an f-string.
+[ -z "${TO}" ] || TO="$(npath "${TO}")"
+mint | CONN="${CONN}" ROW="${ROW}" TO="${TO}" BRIDGE="$(npath "${REPO_ROOT}/apps/mcp/bridge/azaria_tools.py")" python3 -I -c '
+import datetime, json, os, subprocess, sys
+raw = sys.stdin.read().strip()
+if not raw:
+    sys.exit(1)                                   # the mint said why, on its own stderr
+row = json.loads(raw)
+tok, tid, label, person = row["token"], row["id"], row["label"], row["person"]
+scope = row.get("scope") or "every tool"
+until = (datetime.datetime.fromtimestamp(row["expires_at"]).strftime("%Y-%m-%d")
+         if row.get("expires_at") else "until revoked")
+keep_row, keep_file = os.environ["ROW"], os.environ["TO"]
+if not keep_row and not keep_file:
+    print()
+    print("  token for «%s» (%s) — id %s · %s · %s" % (label, person, tid, scope, until))
+    print("  " + tok)
+    print()
+    print("  This is the ONLY time it is printed. Use it as: Authorization: Bearer <token>")
+    print("  Revoke it with: ./dgo mcp revoke %s" % tid)
+    print()
+    sys.exit(0)
+if keep_row:
+    keep = (
+        "import json, sys, urllib.request\n"
+        "cid, value = sys.argv[1], sys.stdin.read().strip()\n"
+        "req = urllib.request.Request(\"http://127.0.0.1:8990/api/set/\" + cid,\n"
+        "    data=json.dumps({\"value\": value}).encode(), method=\"POST\",\n"
+        "    headers={\"Content-Type\": \"application/json\"})\n"
+        "urllib.request.urlopen(req, timeout=10).read()\n")
+    r = subprocess.run(["docker", "exec", "-i", os.environ["CONN"], "python3", "-c", keep, keep_row],
+                       input=tok, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    if r.returncode:
+        last = (r.stderr.strip().splitlines() or ["no reason given"])[-1]
+        sys.exit("the vault did not keep row %s (%s) — token %s is minted but unkept: ./dgo mcp revoke %s"
+                 % (keep_row, last, tid, tid))
+    print("  kept in the vault as row %s — never printed" % keep_row)
+if keep_file:
+    r = subprocess.run([sys.executable, "-I", os.environ["BRIDGE"], "--store-token", keep_file], input=tok, text=True)
+    if r.returncode:
+        sys.exit("the token %s is minted but not kept in %s: ./dgo mcp revoke %s" % (tid, keep_file, tid))
+print("  token for «%s» (%s) — id %s · %s · %s" % (label, person, tid, scope, until))
+print("  revoke it with: ./dgo mcp revoke %s" % tid)'
+st=("${PIPESTATUS[@]}")
+[ "${st[0]}" = 0 ] || exit "${st[0]}"
+exit "${st[1]}"

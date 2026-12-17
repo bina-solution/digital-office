@@ -757,7 +757,7 @@ def mail_flows(pg, errs):
         gap = w.evaluate('e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right), innerWidth]; }')
         check("mail/the compose sheet is the screen's width on a phone, and inset from the reading side on a wider screen",
               gap[:2] == [0, 0] if gap[2] <= 640 else gap[1] == 24, gap)
-        w.locator('[data-to]').fill('person46@example.com')
+        w.locator('[data-to]').fill('person59@example.com')
         w.locator('[data-subj]').fill('בדיקת QA — הודעה חדשה')
         w.locator('[data-body]').fill('גוף ההודעה לבדיקה.')
         if target_url().startswith('http'):
@@ -1367,7 +1367,7 @@ def console_flows(pg, errs):
             find = fr.locator('.bnv .bnv-search input')
             # the menu answers the FRAME's width (its container), not the page's: on the desk the frame is a window
             if fr.evaluate("() => innerWidth") >= 840 and find.count():
-                find.first.fill('אין-אפליקציה-כזאת'); pg.wait_for_timeout(600)
+                find.first.fill('אין-יישום-כזה'); pg.wait_for_timeout(600)
                 short = fr.evaluate("""() => { const m = document.querySelector('.bnv').getBoundingClientRect();
                   return { cards: document.querySelectorAll('article.card').length, menu_ends: Math.round(m.bottom),
                            frame: innerHeight, page: document.scrollingElement.scrollHeight }; }""")
@@ -1414,7 +1414,7 @@ def console_flows(pg, errs):
                 now = card.locator('.badge').first.inner_text().strip() if card.count() else ''
                 again = card.locator('button[data-act="install"]').count() if card.count() else 0
                 check('console/apps · switching an app off is seen on its card, with the way back',
-                      bool(was) and was != now and 'מושבתת' in now and again == 1, {'was': was, 'now': now, 'on': again})
+                      bool(was) and was != now and 'מושבת' in now and again == 1, {'was': was, 'now': now, 'on': again})
 
     # THE NOTIFICATIONS SCREEN, pressed. No line pressed a row of it or either of its buttons, so nothing had met what
     # a press does there. A row shows two lines of its text and a press opens a text that is cut — and the first
@@ -1665,7 +1665,7 @@ def own_host_classic(own):
           len(own['signed']['framed']) == 1 and 'bina.macbook' in own['signed']['framed'][0], own['signed'])
     n = own['noname']
     check('console/own host · no such name from here: said, with nothing to press',
-          not n['framed'] and 'לא ניתנת להצגה מהכתובת הזאת' in n['text'] and not n['button'], n)
+          not n['framed'] and 'לא ניתן להצגה מהכתובת הזאת' in n['text'] and not n['button'], n)
     check('console/own host · the question is the path the tile names', own['asked'] and all(
           a.endswith('/.dgo/signed-in') for a in own['asked']), own['asked'])
     check('console/own host · an app that comes through the console\'s own path is never asked',
@@ -3218,7 +3218,7 @@ CONNECT_STUB = """
     if (sessionStorage.getItem('flowqa-identity') === 'none'
         && (path.endsWith('api/pair') || path.includes('api/pair/') || path.endsWith('api/link'))) {
       return reply({ error: 'אין זהות ללשכה הזאת — הקישור לא יכול להיווצר. '
-                          + 'הרץ `dgo link identity mint` על המכונה שמריצה את האפליקציה.' }, 409);
+                          + 'הרץ `dgo link identity mint` על המכונה שמריצה את היישום.' }, 409);
     }
     if (path.endsWith('api/pair/offer') && method === 'POST') {
       return reply({ rendezvous_id: OFFER.offer_id, offer: OFFER, text: text, expires_at: OFFER.expires_at });
@@ -3283,7 +3283,7 @@ CONNECT_STUB = """
     if (path.endsWith('api/pair/giving') && method === 'POST') {
       const b = JSON.parse((opt && opt.body) || '{}');
       if (b.mode === 'some' && !(b.apps || []).length) {
-        return reply({ error: 'לא נבחרה אף אפליקציה — בחרו לפחות אחת, או „לא לתת דבר”' }, 400);
+        return reply({ error: 'לא נבחר אף יישום — בחרו לפחות אחד, או „לא לתת דבר”' }, 400);
       }
       sessionStorage.setItem('flowqa-give', JSON.stringify({ mode: b.mode, chosen: true, apps: b.apps || [] }));
       return reply({ ok: true, giving: giving() });
@@ -3306,7 +3306,7 @@ CONNECT_STUB = """
       const dead = sessionStorage.getItem('flowqa-delivery') === 'door';
       return reply({ items: main === 'paired' ? [{ office: 'macbook', state: 'up',
         delivery: { door: { port: 9004, listening: !dead, checked: true }, catalog: { ok: true }, up: !dead },
-        verdict: dead ? { ok: false, hop: 'door', why: 'הדלת של הקישור בלשכה הזאת לא עונה, ולכן אף אפליקציה שלה לא נפתחת מכאן.' }
+        verdict: dead ? { ok: false, hop: 'door', why: 'הדלת של הקישור בלשכה הזאת לא עונה, ולכן אף יישום שלה לא נפתח מכאן.' }
                       : { ok: true, hop: '', why: '' },
         apps: [{ id: 'bina' }, { id: 'drive' }, { id: 'console-home', hidden: true }] }] : [] });
     }
@@ -3471,7 +3471,7 @@ def connect_flows(pg, errs):
     # ...and so is WHICH apps: the line under the direction states what this office will give
     give = pg.inner_text('#giveLine')
     check('connect/before a code, the screen says what this office will give in the link',
-          'תיתן את כל האפליקציות' in give and '(3)' in give, give[:110])
+          'תיתן את כל היישומים' in give and '(3)' in give, give[:110])
     pg.select_option('#direction', 'use'); pg.wait_for_timeout(150)
     check('connect/a link in which this office only takes says that it gives nothing',
           'רק לוקחת' in pg.inner_text('#giveLine'), pg.inner_text('#giveLine')[:80])
@@ -3724,7 +3724,7 @@ def connect_flows(pg, errs):
     pg.evaluate("() => document.querySelectorAll('#giveApps input').forEach((c) => { c.checked = false; })")
     pg.click('#btnGiveSave'); pg.wait_for_timeout(300)
     check('main/"some" with nothing ticked is refused inside the dialog, which stays open',
-          pg.is_visible('#giveDlg') and 'לא נבחרה' in pg.inner_text('#giveErr'), pg.inner_text('#giveErr')[:80])
+          pg.is_visible('#giveDlg') and 'לא נבחר' in pg.inner_text('#giveErr'), pg.inner_text('#giveErr')[:80])
     pg.check('#giveApps input[data-give="bina"]'); pg.click('#btnGiveSave'); pg.wait_for_timeout(500)
     cell = pg.inner_text('#giveCell')
     check('main/a chosen list is what the card states — one of three',
@@ -3794,7 +3794,7 @@ def connect_flows(pg, errs):
           bool(card) and card['title'] == 'MacBook' and card['pill'] == 'מחוברת' and card['cells'] == 4
           and 'לשכה מצומדת · מאז' in card['text'] and 'צומדה' not in card['text'], card)
     check('main/the card says what the link allows and how the tunnel is reached, in words',
-          bool(card) and 'משתמשים כאן באפליקציות שלה' in card['text'] and 'מאזינה כאן' in card['text'], card)
+          bool(card) and 'משתמשים כאן ביישומים שלה' in card['text'] and 'מאזינה כאן' in card['text'], card)
     check('main/hidden apps are not counted as shown',
           pg.evaluate("() => document.querySelector('#list .meta > div:nth-child(3) .v').innerText.trim()") == '2')
     tidy('#list .ocard', 'the paired card', 'main')

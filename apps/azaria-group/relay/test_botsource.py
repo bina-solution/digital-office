@@ -13,6 +13,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.environ.setdefault("AZARIA_GROUP_DATA", tempfile.mkdtemp())
 sys.path.insert(0, HERE)
+import tests_offline  # noqa: E402,F401 — first: no test reaches a real door, vault, bot or settings file (DGO-3338)
 import botsource  # noqa: E402
 
 GROUP = -1003000000001
@@ -20,6 +21,26 @@ CHAT = {"id": GROUP, "title": "דוגמה פיתוח", "type": "supergroup"}
 PERSON = {"id": 5001, "is_bot": False, "first_name": "Moshe", "last_name": "Cohen", "username": "moshe"}
 ME = {"id": 900, "is_bot": True, "first_name": "Azaria", "username": "exampleuazariabot",
       "can_read_all_group_messages": False}
+
+
+class AnAlbumIsEveryOneOfItsFiles(unittest.TestCase):
+    """msg 3608: «לא ראית את התמונות ששלחתי זה אחד על 8k ואחד על 4k» — an album arrives as ONE event carrying
+    `album`, and the line the agent is handed named only the first member, so the second photo was never fetched."""
+
+    def test_each_member_of_an_album_gets_its_own_command(self):
+        import relay_group as R
+        data = {"chat_id": -1001234567890, "message_id": 3602, "media": {"kind": "photo", "size": 50934},
+                "album": [{"message_id": 3602, "media": {"kind": "photo"}},
+                          {"message_id": 3603, "media": {"kind": "photo"}}]}
+        line = R.media_line(data)
+        self.assertIn("./dgo telegram media -1001234567890 3602", line)
+        self.assertIn("./dgo telegram media -1001234567890 3603", line)     # the one that vanished
+
+    def test_one_file_still_reads_as_one_file(self):
+        import relay_group as R
+        line = R.media_line({"chat_id": -100, "message_id": 7, "media": {"kind": "video", "name": "a.mp4"}})
+        self.assertIn("./dgo telegram media -100 7", line)
+        self.assertNotIn("אלבום", line)
 
 
 class FakeRedis:
@@ -87,6 +108,39 @@ class EventTests(unittest.TestCase):
         self.assertEqual(data["media"], {"kind": "photo", "label": "תמונה", "size": 9000})
         self.assertNotIn("big", json.dumps(data))
 
+    def test_three_photos_of_one_album_are_one_event_that_names_all_three(self):
+        """msg 3381 / DGO-2945: Telegram has no «message with three photos» — an album is three updates sharing a
+        media_group_id, and the office opened three sessions and sent three answers. The batch is folded into ONE
+        event whose `album` names every member, so the agent can download all three."""
+        ups = []
+        for i, mid in enumerate((3375, 3376, 3377)):
+            ups.append({"update_id": 900 + i, "message": {
+                "message_id": mid, "date": 0, "media_group_id": "1294758655",
+                "chat": {"id": -1001234567890, "title": "Bina Solutions Main"},
+                "from": {"id": 1, "first_name": "ED"},
+                "photo": [{"file_id": "f%d" % i, "file_unique_id": "u%d" % i, "width": 1280, "height": 960,
+                           "file_size": 109597 + i}], "caption": ""}})
+        line = botsource.BotSource.__new__(botsource.BotSource)
+        merged = line._merge_albums(ups)
+        self.assertEqual(len(merged), 1, "one album is one update after folding")
+        album = merged[0]["message"]["album"]
+        self.assertEqual([a["message_id"] for a in album], [3375, 3376, 3377], "all three ids ride on the first")
+        self.assertEqual(merged[0]["message"]["message_id"], 3375, "the event is the album's first message")
+        kind, _title, data = botsource.event_of(merged[0]["message"])
+        self.assertEqual(kind, "message.new")
+        self.assertEqual([a["message_id"] for a in data["album"]], [3375, 3376, 3377])
+        self.assertTrue(data["media"], "the first photo is still the message's own media")
+
+    def test_one_photo_is_one_event_at_once_and_folds_nothing(self):
+        line = botsource.BotSource.__new__(botsource.BotSource)
+        one = {"update_id": 901, "message": {"message_id": 3381, "date": 0,
+               "chat": {"id": -1001234567890, "title": "x"}, "from": {"id": 1, "first_name": "ED"},
+               "photo": [{"file_id": "f", "file_unique_id": "u", "width": 10, "height": 10, "file_size": 5}]}}
+        merged = line._merge_albums([one])
+        self.assertEqual(len(merged), 1)
+        self.assertNotIn("album", merged[0]["message"], "a single photo carries no album and no delay")
+        self.assertFalse(botsource.BotSource._folded_album(merged[0], [one]))
+
     def test_a_pasted_token_never_reaches_the_stream(self):
         _, _, data = botsource.event_of(msg(19, text="הטוקן 123456789:AAH" + "x" * 33))
         self.assertNotIn("AAH", data["text"])
@@ -104,6 +158,17 @@ class EventTests(unittest.TestCase):
         self.assertEqual(typ, "message.edited")
         self.assertNotIn("reply_to", data)
         self.assertIn("נערכה", title)
+
+    def test_an_english_dgo_writes_its_events_in_english(self):
+        # the owner, msg 4834 (DGO-3486): what the DGO says is in its language — Examplef's is English
+        tests_offline.speak(self, "en")
+        token = "123456789:" + "A" * 35
+        typ, title, data = botsource.event_of(msg(24, text=None, caption="the key " + token,
+                                                  photo=[{"file_id": "p", "file_size": 9}]), edited=True)
+        self.assertEqual(data["text"], "the key [a bot token — hidden]")
+        self.assertEqual(data["media"]["label"], "photo")
+        self.assertIn(" · edited: the key [a bot token — hidden] [photo]", title)
+        self.assertNotRegex(title.split(": ", 1)[1], "[א-ת]")
 
 
 class FileTests(unittest.TestCase):
@@ -157,6 +222,45 @@ class HandleTests(unittest.TestCase):
         self.assertEqual([c["title"] for c in src.state["chats"]], ["אחר", "דוגמה פיתוח"],
                          "the chats the bot is in, offered on the screen")
 
+    def test_a_line_chats_message_is_a_bot_update_for_the_lines_own_consumer(self):
+        """DGO-7: the office keeps a line with Alaan in HIS group, and one reader per bot means that line cannot
+        poll. Its chats are declared (AZG_LINE_CHATS); their messages go on the stream, and are never the group's."""
+        os.environ["AZG_LINE_CHATS"] = "-5000000001,%d" % GROUP
+        try:
+            r = FakeRedis()
+            src = source(r)
+            alaan = {"id": -5000000001, "title": "the line's group", "type": "supergroup"}
+            src.handle(r, {"update_id": 7, "message": msg(60, text="120 dollars", chat=alaan,
+                                                          **{"from": {"id": 7001, "first_name": "Alaan",
+                                                                      "is_bot": False}},
+                                                          reply_to_message={"message_id": 9})})
+            self.assertEqual(len(r.xadds), 1)
+            _stream, fields = r.xadds[0]
+            self.assertEqual((fields["type"], fields["app"]), ("bot.update", "azaria-group"))
+            data = json.loads(fields["data"])
+            self.assertEqual((data["kind"], data["chat_id"], data["message_id"]), ("message", -5000000001, 60))
+            self.assertEqual((data["from"]["id"], data["from"]["name"], data["text"], data["reply_to"]),
+                             (7001, "Alaan", "120 dollars", 9))
+            # the group itself keeps going to the relay, and no other chat is published at all
+            src.handle(r, {"update_id": 8, "message": msg(61)})
+            src.handle(r, {"update_id": 9, "message": msg(62, chat={"id": -100777, "title": "אחר", "type": "group"})})
+            self.assertEqual([json.loads(f["data"]).get("kind") or json.loads(f["data"])["message_id"]
+                              for _, f in r.xadds], ["message", 61])
+            self.assertEqual(src.state["line_published"], 1)
+        finally:
+            os.environ.pop("AZG_LINE_CHATS", None)
+
+    def test_a_line_message_with_no_words_is_nothing(self):
+        self.assertIsNone(botsource.line_event(msg(63, text=None, new_chat_members=[PERSON])))
+
+    def test_no_line_chat_means_no_other_chats_words_at_all(self):
+        os.environ.pop("AZG_LINE_CHATS", None)
+        self.assertEqual(botsource.line_chats(), set())
+        r = FakeRedis()
+        src = source(r)
+        src.handle(r, {"update_id": 10, "message": msg(64, chat={"id": -5000000001, "title": "x", "type": "group"})})
+        self.assertEqual(r.xadds, [])
+
     def test_a_tap_and_a_membership_change_are_bot_updates_for_whoever_polled_before(self):
         r = FakeRedis()
         src = source(r)
@@ -170,8 +274,8 @@ class HandleTests(unittest.TestCase):
 
     def test_a_group_that_became_a_supergroup_is_followed_never_silent(self):
         r, moved = FakeRedis(), []
-        src = source(r, chat_id="-1234567895", moved=moved)
-        src.handle(r, {"update_id": 5, "message": msg(40, text=None, chat={"id": -1234567895, "type": "group"},
+        src = source(r, chat_id="-1234567890", moved=moved)
+        src.handle(r, {"update_id": 5, "message": msg(40, text=None, chat={"id": -1234567890, "type": "group"},
                                                       migrate_to_chat_id=GROUP)})
         self.assertEqual((moved, src.chat_id, r.xadds), ([GROUP], str(GROUP), []))
         src.handle(r, {"update_id": 6, "message": msg(41)})
@@ -304,9 +408,9 @@ class SecondReaderTests(unittest.TestCase):
 
     def test_the_batch_stops_at_the_groups_new_id_and_the_rest_is_asked_for_again(self):
         r, moved = FakeRedis(), []
-        src = source(r, chat_id="-1234567895", moved=moved, replies={
+        src = source(r, chat_id="-1234567890", moved=moved, replies={
             "getMe": ME, "getChatMember": {"status": "administrator"},
-            "getUpdates": [{"update_id": 80, "message": msg(80, text=None, chat={"id": -1234567895, "type": "group"},
+            "getUpdates": [{"update_id": 80, "message": msg(80, text=None, chat={"id": -1234567890, "type": "group"},
                                                             migrate_to_chat_id=GROUP)},
                            {"update_id": 81, "message": msg(81)}]})
         self.assertEqual(src.poll_once(), "moved")
@@ -379,14 +483,14 @@ class SecondRoundTests(unittest.TestCase):
 
         def refuse(new):
             raise OSError("read-only settings")
-        src = source(r, chat_id="-1234567895", replies={
+        src = source(r, chat_id="-1234567890", replies={
             "getMe": ME, "getChatMember": {"status": "administrator"},
-            "getUpdates": [{"update_id": 85, "message": msg(85, text=None, chat={"id": -1234567895, "type": "group"},
+            "getUpdates": [{"update_id": 85, "message": msg(85, text=None, chat={"id": -1234567890, "type": "group"},
                                                             migrate_to_chat_id=GROUP)}]})
         src.on_moved = refuse
         with self.assertRaises(OSError):
             src.poll_once()
-        self.assertEqual((src.offset, src.chat_id), (0, "-1234567895"), "the move is asked for again")
+        self.assertEqual((src.offset, src.chat_id), (0, "-1234567890"), "the move is asked for again")
 
     def test_a_group_chosen_by_name_takes_its_id_at_its_first_message(self):
         r, learned = FakeRedis(), []
@@ -488,7 +592,7 @@ class SecondRoundTests(unittest.TestCase):
         import relay_group
         import test_desk
         r = test_desk.FakeRedis()
-        data = dict(test_desk.owner_msg(1700, "היי"), chat_id=-1234567895)      # sent before the move, read after it
+        data = dict(test_desk.owner_msg(1700, "היי"), chat_id=-1234567890)      # sent before the move, read after it
         stream = [("1-0", ["type", "message.new", "at", test_desk.T0, "data", json.dumps(data, ensure_ascii=False)])]
         seen = {"xread": 0, "streams": set(), "sent": []}
 
@@ -511,7 +615,7 @@ class SecondRoundTests(unittest.TestCase):
         saved_env = {k: os.environ.get(k) for k in env}
         os.environ.update(env)
         relay_group.Redis = lambda *a, **k: r
-        relay_group.tell_agent = lambda session, text, tp: seen["sent"].append(text)
+        relay_group.tell_agent = lambda session, text, tp, group=False: seen["sent"].append(text)
         relay_group.bot_token = lambda label: ""
         relay_group.mark_received = lambda *a, **k: None
         relay_group.notify = lambda *a, **k: True

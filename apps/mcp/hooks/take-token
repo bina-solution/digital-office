@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+#: write this office's token for the office's ONE door (mcp, on a linked office) into a client's file — never printed
+#
+#   ./dgo mcp take-token                  # the file the bridge reads where ./dgo runs (~/.config/dgo/azaria-tools.token)
+#   ./dgo mcp take-token --in azaria      # Azaria's file (/data/dsh/azaria-tools.token), inside its container
+#   ./dgo mcp take-token --to FILE        # another file, here
+#   ./dgo mcp take-token --row ID         # another row (default: the `row:mcp-token-…` this office takes)
+#
+# DGO-3062. On an office that does not run mcp, its sessions reach the herd's copy (apps/mcp/bridge/azaria_tools.py),
+# and the token for it is minted THERE (`./dgo mcp token "<office>" --no-app-changes --ttl 0 --row mcp-token-<office>`),
+# kept in that office's vault, and served to this one (its DGO_SERVE_SECRETS=<this office>=row:mcp-token-<office>).
+# This office takes it (DGO_TAKE_SECRETS=<that office>=row:mcp-token-<office>), and its dgo-extend keeps the copy.
+# This verb only READS that copy: through the office's ONE reader of a taken row, `scripts/env-secrets.py --take KEY
+# --from OFFICE --to -` (C21: the copy by its env and its giver, on the vault's own loopback; the value alone, to a
+# pipe), straight into the bridge's --store-token — mode 600, atomically, and only the token's public id is said.
+# It never mints, and never asks the office that runs mcp.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+
+IN="" TO="" ROW=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --in) [ $# -ge 2 ] || { say "--in needs a service (azaria)"; exit 2; }; IN="$2"; shift 2 ;;
+    --to) [ $# -ge 2 ] || { say "--to needs a file"; exit 2; }; TO="$2"; shift 2 ;;
+    --row) [ $# -ge 2 ] || { say "--row needs a catalog row id"; exit 2; }; ROW="$2"; shift 2 ;;
+    *) say "usage: ./dgo mcp take-token [--in azaria | --to FILE] [--row ID]"; exit 2 ;;
+  esac
+done
+
+# The row this office TAKES, and the office that gives it — named once, in its .env (DGO_TAKE_SECRETS), by the
+# conductor's line; never guessed from an office id.
+mapfile -t TAKEN < <(read_env_value DGO_TAKE_SECRETS | tr ', ' '\n\n' | sed -n 's/^\([a-z0-9][a-z0-9_.-]*\)=row:\(mcp-token-[a-z0-9_.-]*\)$/\1 \2/p' | sort -u)
+if [ -n "${ROW}" ]; then
+  mapfile -t TAKEN < <(printf '%s\n' "${TAKEN[@]}" | awk -v r="${ROW}" '$2 == r')
+fi
+[ "${#TAKEN[@]}" -eq 1 ] && [ -n "${TAKEN[0]}" ] || {
+  say "${cy}this office takes ${#TAKEN[@]} matching mcp-token row(s) in DGO_TAKE_SECRETS${ROW:+ (row ${ROW})} — one is needed${c0}"; exit 1; }
+OFFICE="${TAKEN[0]%% *}" ROW="${TAKEN[0]#* }"
+# the row's env, as the catalog names it: mcp-token-portable-ubuntu → MCP_TOKEN_PORTABLE_UBUNTU (azaria-door's rule)
+KEY="$(printf '%s' "${ROW}" | tr 'a-z.-' 'A-Z__')"
+
+take() { python3 "$(npath "${REPO_ROOT}/scripts/env-secrets.py")" --take "${KEY}" --from "${OFFICE}" --to -; }
+
+case "${IN}" in
+  "")
+    FILE="${TO:-${AZARIA_TOOLS_TOKEN_FILE:-${HOME}/.config/dgo/azaria-tools.token}}"
+    take | python3 -I "$(npath "${REPO_ROOT}/apps/mcp/bridge/azaria_tools.py")" --store-token "$(npath "${FILE}")"
+    st=("${PIPESTATUS[@]}") ;;
+  azaria)
+    # Azaria's harness mounts the same bridge with AZARIA_TOOLS_TOKEN_FILE=/data/dsh/azaria-tools.token (its volume;
+    # the preset row of DGO-3062) and runs as root, so the file is written by root, inside that container
+    [ -z "${TO}" ] || { say "--to is a file HERE; with --in azaria the file is Azaria's own"; exit 2; }
+    AZ="$(cn azaria)"
+    [ -n "${AZ}" ] || { say "${cy}azaria is not running here${c0}"; exit 1; }
+    take | docker exec -i "${AZ}" python3 -I /workspace/office/apps/mcp/bridge/azaria_tools.py \
+      --store-token /data/dsh/azaria-tools.token
+    st=("${PIPESTATUS[@]}") ;;
+  *) say "--in knows azaria (the Claude app's own file is the default, where ./dgo runs in its container)"; exit 2 ;;
+esac
+[ "${st[0]}" = 0 ] || exit "${st[0]}"
+exit "${st[1]}"

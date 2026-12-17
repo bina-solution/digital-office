@@ -1,30 +1,30 @@
 #!/usr/bin/env bash
 # engine.sh — the PROJECT ENGINE on macOS: start/stop/inspect the Lima/vz guest that runs Docker 28.
 #
-#   ./bbox engine start        boot the engine (first run: fetch Lima, download the guest image,
+#   ./dgo engine start        boot the engine (first run: fetch Lima, download the guest image,
 #                              install Docker CE 28.5.2 pinned — ~5 min on a normal line)
-#   ./bbox engine stop         stop the guest (images/volumes/containers persist on its disk)
-#   ./bbox engine status       one line: Running / Stopped / not created
-#   ./bbox engine shell [cmd]  a root shell in the guest, cwd = this repo
-#   ./bbox engine socket       print the host-side path of the engine's docker socket
-#   ./bbox engine doctor       versions, sizing, paths, and whether the pair tunnel's UDP port is
+#   ./dgo engine stop         stop the guest (images/volumes/containers persist on its disk)
+#   ./dgo engine status       one line: Running / Stopped / not created
+#   ./dgo engine shell [cmd]  a root shell in the guest, cwd = this repo
+#   ./dgo engine socket       print the host-side path of the engine's docker socket
+#   ./dgo engine doctor       versions, sizing, paths, and whether the pair tunnel's UDP port is
 #                              forwarded — what to paste into an issue
-#   ./bbox engine forwards [status|--apply]   the pair tunnel's UDP forward: is this office dialable,
+#   ./dgo engine forwards [status|--apply]   the pair tunnel's UDP forward: is this office dialable,
 #                              and apply the template's rule to an engine created without it
 #                              (STOPS the office and boots it again — run it from the Mac itself)
-#   ./bbox engine provision [--apply]   engine.yaml's provision blocks this engine was made without; --apply
+#   ./dgo engine provision [--apply]   engine.yaml's provision blocks this engine was made without; --apply
 #                              runs the ones marked `# bbox: live-apply` in the running guest (start does too)
-#   ./bbox engine power [status|start|stop]   the Mac-side keep-awake agent (policy: console settings)
-#   ./bbox engine health       one line: is the guest's systemd (PID 1) alive, or frozen so nothing can start, or
+#   ./dgo engine power [status|start|stop]   the Mac-side keep-awake agent (policy: console settings)
+#   ./dgo engine health       one line: is the guest's systemd (PID 1) alive, or frozen so nothing can start, or
 #                              alive over a home share that stalled (tasks pile up in D waiting on it)
-#   ./bbox engine recover [--force]   boot a FROZEN engine again: dockerd stopped gently, the disk synced, the VM
+#   ./dgo engine recover [--force]   boot a FROZEN engine again: dockerd stopped gently, the disk synced, the VM
 #                              stopped and started (the power agent does this by itself; --force: any engine)
-#   ./bbox engine freeze-for-recovery   a STALLED engine's systemd frozen on purpose (kill -ABRT 1), so `recover`
+#   ./dgo engine freeze-for-recovery   a STALLED engine's systemd frozen on purpose (kill -ABRT 1), so `recover`
 #                              boots it (the power agent does this by itself)
-#   ./bbox engine destroy --force   delete the guest and EVERYTHING in it (images, volumes)
+#   ./dgo engine destroy --force   delete the guest and EVERYTHING in it (images, volumes)
 #
-# `./bbox <anything else>` on macOS is handed here as `engine.sh exec -- ./bbox …` by bbox itself
-# and runs INSIDE the guest as root, cwd = the same repo path — the exact shape of bbox.cmd → WSL
+# `./dgo <anything else>` on macOS is handed here as `engine.sh exec -- ./dgo …` by dgo itself
+# and runs INSIDE the guest as root, cwd = the same repo path — the exact shape of dgo.cmd → WSL
 # on Windows. One checkout, one engine, no Docker Desktop.
 #
 # Everything this creates lives under ~/.bbox/macos (Lima binaries + LIMA_HOME with the VM disk);
@@ -42,11 +42,11 @@ export LIMA_HOME="${LIMA_HOME:-${BBOX_MACOS_HOME}/lima}"
 INSTANCE="${BBOX_VM_NAME:-bbox}"
 
 c1=$'\033[36m'; cg=$'\033[32m'; cy=$'\033[33m'; cr=$'\033[31m'; c0=$'\033[0m'
-say() { echo "${c1}[bbox engine]${c0} $*"; }
+say() { echo "${c1}[dgo engine]${c0} $*"; }
 ok()  { echo "  ${cg}ok${c0}   $*"; }
-die() { echo "${cr}[bbox engine] error:${c0} $*" >&2; exit 1; }
+die() { echo "${cr}[dgo engine] error:${c0} $*" >&2; exit 1; }
 
-[ "$(uname -s)" = Darwin ] || die "this is the macOS engine; on Linux/WSL bbox talks to dockerd directly"
+[ "$(uname -s)" = Darwin ] || die "this is the macOS engine; on Linux/WSL dgo talks to dockerd directly"
 
 LIMACTL=""
 ensure_runtime() {
@@ -73,7 +73,7 @@ declared_num() {   # <NAME> → its value if it is a number, else nothing
   local v="${!1:-$(env_value "$1")}"
   [ -z "${v}" ] && return 0
   if printf '%s' "${v}" | grep -Eq '^[0-9]+(\.[0-9]+)?$'; then printf '%s' "${v}"
-  else echo "[bbox engine] ${1}=${v} is not a number — ignored (the default size applies)" >&2; fi
+  else echo "[dgo engine] ${1}=${v} is not a number — ignored (the default size applies)" >&2; fi
 }
 declared_mem()  { declared_num BBOX_VM_MEM; }
 declared_cpus() { declared_num BBOX_VM_CPUS; }
@@ -159,7 +159,7 @@ cmd_start() {
   # instance, and cloud-init's ssh module regenerated the keys, so this office's Computers app read «the host
   # key does not match» for its own machine) and the 11-02 memory floor (herd-407). Until 2026-11-09 the host
   # keys had a line of their own here, and the memory floor had none.
-  provision_converge || say "the guest's SSH host keys or memory floor may be off until the next start: \`bbox engine provision\` says which"
+  provision_converge || say "the guest's SSH host keys or memory floor may be off until the next start: \`dgo engine provision\` says which"
   power_agent_start
   lan_door_start
   console_door_start
@@ -269,13 +269,13 @@ print("  screen lock/display off → %s · lid closed → %s%s" % (e["lock"], e[
 if e["guards"]: print("  guards: " + ", ".join(e["guards"]))
 PY
       ;;
-    *) die "usage: bbox engine power [status|start|stop]" ;;
+    *) die "usage: dgo engine power [status|start|stop]" ;;
   esac
 }
 
 # ── what the guest cannot see about its own machine (the pairing contract's "engine's half") ────
 # Two facts live on the Mac and nowhere else: its LAN address, and whether this engine really
-# forwards the pair tunnel's UDP port into the guest. bbox hands both across in the same
+# forwards the pair tunnel's UDP port into the guest. dgo hands both across in the same
 # `limactl shell` every command already goes through, and only when BOTH hold: the guest then
 # declares the office as dialable (apps/dgo-extend/hooks/prepare). Without them it stays
 # `engine-guest` — a guest that claims an address nothing routes to is worse than one that says it
@@ -293,7 +293,7 @@ lan_addr() {   # this Mac's LAN IPv4 — the interface its default route uses, n
 # beyond that shape, and when it cannot tell it prints NOTHING — "nothing is forwarded" is the safe
 # answer, because it leaves the guest on the dial-only path instead of declaring an unreachable
 # address. The instance's own lima.yaml is read (not the template): that is what is in effect NOW,
-# and the two differ until `bbox engine forwards --apply` has run.
+# and the two differ until `dgo engine forwards --apply` has run.
 ports_yaml() {   # <file> <ports|json>
   [ -f "${1:-}" ] || return 0
   /usr/bin/python3 - "${1}" "${2}" <<'PY'
@@ -484,12 +484,12 @@ cmd_provision() {
   ensure_runtime
   local rc=0
   case "${1:-}" in
-    --apply) [ "$(state)" = Running ] || die "the engine is not running — \`bbox engine start\` applies the missing blocks itself"
+    --apply) [ "$(state)" = Running ] || die "the engine is not running — \`dgo engine start\` applies the missing blocks itself"
              provision_converge || rc=1
              provision_report
              return "${rc}" ;;
     ""|status) provision_report ;;
-    *) die "usage: bbox engine provision [--apply]" ;;
+    *) die "usage: dgo engine provision [--apply]" ;;
   esac
 }
 
@@ -505,7 +505,7 @@ cmd_provision() {
 # declares nothing → nothing in the guest listens → Lima never opens the socket → no handoff. A fresh
 # Mac would stay `engine-guest` forever. The handoff therefore requires links 1 and 2 of the DECISION
 # (the rule is declared, the Mac has an address to hand over) and never the socket; the socket stays a
-# MEASUREMENT, reported by `forward_report` and by the note after a Mac `bbox run`.
+# MEASUREMENT, reported by `forward_report` and by the note after a Mac `dgo run`.
 udp_listening() {   # <port> → 0 when a UDP socket for it is bound beyond loopback on THIS Mac
   [ -n "${1:-}" ] || return 1
   lsof -nP -iUDP:"${1}" 2>/dev/null | awk -v want=":${1}" '
@@ -549,7 +549,7 @@ handoff_env() {
   return 0
 }
 
-# ONE hand-off line for every door into the guest (`bbox …` and an interactive shell), so the two
+# ONE hand-off line for every door into the guest (`dgo …` and an interactive shell), so the two
 # cannot drift. `udp_env` is read from the caller's scope (bash scopes locals dynamically) — empty
 # whenever this engine has no UDP port to hand over.
 guest_shell() {   # shellcheck disable=SC2086
@@ -558,9 +558,13 @@ guest_shell() {   # shellcheck disable=SC2086
   # GUEST command runs, so a caller on this Mac that waits with a limit of its own sets it (DGO-1783), or its
   # abandoned calls hold the guest's sessions until it refuses every new one. Digits only, so the split is safe.
   case "${guest_limit:-}" in ''|*[!0-9]*) ;; *) set -- timeout -k 5 "${guest_limit}" "$@" ;; esac
+  # The same caller's ceiling for the CLI's Plane read (PLANE_READ_DEADLINE, below its own limit; project-pln's
+  # hooks/tasks carries it into the container), so a `list` it gave up on stops reading too (DGO-3095). Digits only.
+  local read_ceiling=""
+  case "${PLANE_READ_DEADLINE:-}" in ''|*[!0-9]*) ;; *) read_ceiling="PLANE_READ_DEADLINE=${PLANE_READ_DEADLINE}" ;; esac
   "${LIMACTL}" shell --workdir "${REPO_ROOT}" "${INSTANCE}" -- \
-    sudo --preserve-env=OVERLAYS,BBOX_DOCKER_HOST,BBOX_WITH_BROWSER42,FORCE,PERFORMANCE_PROFILE \
-      env DGO_IN_GUEST=1 ${udp_env} ${DGO_GIT_OVERRIDE:+DGO_GIT_OVERRIDE=${DGO_GIT_OVERRIDE}} \
+    sudo --preserve-env=OVERLAYS,DGO_DOCKER_HOST,BBOX_WITH_BROWSER42,FORCE,PERFORMANCE_PROFILE \
+      env DGO_IN_GUEST=1 ${udp_env} ${read_ceiling} ${DGO_GIT_OVERRIDE:+DGO_GIT_OVERRIDE=${DGO_GIT_OVERRIDE}} \
         ${DGO_OWNER_EMAIL:+DGO_OWNER_EMAIL=${DGO_OWNER_EMAIL}} ${DGO_MANAGER_EMAIL:+DGO_MANAGER_EMAIL=${DGO_MANAGER_EMAIL}} \
         ${DGO_OWNER_TELEGRAM:+DGO_OWNER_TELEGRAM=${DGO_OWNER_TELEGRAM}} "$@"
 }
@@ -580,7 +584,7 @@ post_run_udp_note() {
     say "    1. macOS incoming-connection consent denied: System Settings → Network → Firewall → Options"
     say "    2. LIMA_SSH_PORT_FORWARDER=true: the SSH forwarder cannot do UDP at all"
   else
-    say "  nothing in the guest listens yet either — that is the link to close first: run \`bbox run\` again"
+    say "  nothing in the guest listens yet either — that is the link to close first: run \`dgo run\` again"
     say "  (dgo-net is recreated with the published port, and Lima opens the Mac's socket after it)"
   fi
 }
@@ -590,7 +594,7 @@ cmd_exec() {
   [ $# -gt 0 ] || die "exec needs a command"
   # BBOX_GUEST_TIMEOUT is THIS call's limit (guest_shell), read before the dispatch below and already out of the
   # environment, so the office's host daemons this may start never carry one caller's limit for life (a door's LAN
-  # re-render cut mid-recreate); `bbox run` is never limited.
+  # re-render cut mid-recreate); `dgo run` is never limited.
   local guest_limit="${GUEST_LIMIT_ASKED:-}"
   [ "${2:-}" = run ] && guest_limit=""
   ensure_runtime
@@ -598,13 +602,13 @@ cmd_exec() {
   power_agent_start
   lan_door_start
   console_door_start
-  # root in the guest, like bbox.cmd's `-u root`: the engine is root's, the drop-in it may rewrite
+  # root in the guest, like dgo.cmd's `-u root`: the engine is root's, the drop-in it may rewrite
   # is root's, and the mount maps writes back to the host user regardless of the guest uid.
   # DGO_IN_GUEST stops dgo from handing itself across a second time (BBOX_IN_GUEST before cli-105, which every reader
   # still takes for one release: a shell in the guest started before the update has it). --workdir is this repo,
   # visible in the guest at the same path through the home mount.
   local udp_env; udp_env="$(handoff_env)"
-  # `bbox run` is the one hand-off whose RESULT matters to the host, so it runs to completion here
+  # `dgo run` is the one hand-off whose RESULT matters to the host, so it runs to completion here
   # (not `exec`) and is followed by the one honest look at the chain. Everything else stays a plain
   # hand-off, with no wrapper between an interactive command and the terminal.
   if [ "${2:-}" = run ]; then
@@ -618,8 +622,8 @@ cmd_exec() {
 
 # `sudo -H`, never `sudo -i`: -i re-parses its arguments through a login shell, so every `$var`
 # and `$(…)` in the command string was expanded a second time (as empty) before bash -c saw it.
-# The two host facts ride along here too — a hand-off is a hand-off, and a `bbox run` typed inside an
-# interactive shell must see exactly what bbox itself hands across, or the guest's answer to "can
+# The two host facts ride along here too — a hand-off is a hand-off, and a `dgo run` typed inside an
+# interactive shell must see exactly what dgo itself hands across, or the guest's answer to "can
 # this office be dialed" would depend on which door was used.
 cmd_shell()  { ensure_runtime; [ "$(state)" = Running ] || cmd_start >&2; local udp_env; udp_env="$(handoff_env)"; exec "${LIMACTL}" shell --workdir "${REPO_ROOT}" "${INSTANCE}" -- sudo -H env DGO_IN_GUEST=1 HOME=/root ${udp_env} bash -c "cd '${REPO_ROOT}'; ${*:-exec bash}"; }
 cmd_stop()   { ensure_runtime; power_agent_stop; lan_door_stop; case "$(state)" in Running) lima stop "${INSTANCE}"; ok "engine stopped (state kept)";; "") say "engine not created";; *) ok "engine already stopped";; esac; }
@@ -685,9 +689,9 @@ cmd_health() { ensure_runtime; pid1_state; }
 # back only what was running), so every link of this Mac stayed down after the boot until a hand started it
 # (2026-11-17). The office's heal (follow.sh heal → netns_rejoin) rejoins dgo-link/dgo-carry only once dgo-net
 # runs, so dgo-net goes first. ONLY the link plane and its door, only «created», only this office's own (the compose
-# project of its link plane, dgo-extend — the running one, else the one created beside the door, as a `bbox run`
+# project of its link plane, dgo-extend — the running one, else the one created beside the door, as a `dgo run`
 # during a freeze recreates both; never a one-off `compose run`, never another project's): the Mac also keeps
-# containers a `bbox run` created and the owner never wanted running (n8n's workers, 2026-11-17 — a first version that
+# containers a `dgo run` created and the owner never wanted running (n8n's workers, 2026-11-17 — a first version that
 # started every created container with a restart policy started six of them; they were stopped a minute later), and
 # a door that was STOPPED is somebody's decision.
 start_link_stack() {
@@ -743,11 +747,11 @@ cmd_recover() {
   why="$(pid1_state)" || rc=$?
   if [ "${rc}" != 3 ] && [ "${1:-}" != --force ]; then
     [ "${rc}" = 0 ] && { ok "nothing to recover — ${why#ok: } (--force boots it anyway)"; return 0; }
-    [ "${rc}" = 4 ] && die "${why} — nothing done: \`bbox engine freeze-for-recovery\` makes it the freeze this boots (--force boots it anyway)"
+    [ "${rc}" = 4 ] && die "${why} — nothing done: \`dgo engine freeze-for-recovery\` makes it the freeze this boots (--force boots it anyway)"
     die "${why#unknown: } — nothing done (--force boots it anyway)"
   fi
   # Whatever happens below, the office's host helpers come back: a start that dies half-way must not leave this Mac
-  # with no keep-awake and no doors until somebody runs bbox (each one is a no-op when it already runs).
+  # with no keep-awake and no doors until somebody runs dgo (each one is a no-op when it already runs).
   trap 'rm -f "${RECOVER_PID}"; power_agent_start >/dev/null 2>&1 || true; lan_door_start || true; console_door_start || true' EXIT
   say "recovering the engine — ${why}"
   # The power agent's keep-awake goes with it (power_agent_stop below), and this Mac idle-sleeps after one minute
@@ -789,7 +793,7 @@ SH
 }
 
 # freeze-for-recovery: a STALLED engine (above: its home share does not answer, its systemd lives) made the one state
-# `recover` boots, as the prep of 2026-11-27 did it by hand (context/private/notes/shabbat/2026-11-27/prep/mac-engine-recovery.md
+# `recover` boots, as the prep of 2026-11-27 did it by hand (context/private/daily/2026-11-27-fri/shabbat/prep/mac-engine-recovery.md
 # §2, §5). SIGABRT is systemd's own crash path: it dumps core (into core_pattern's /bin/false) and goes into freeze(),
 # every file of its own closed and waiting in waitid — the «frozen» above — and `recover` (by hand, or the power agent at
 # its next two checks) boots the VM. No signal or systemctl reaches the pile in D, and a `recover --force` stops a live
@@ -805,7 +809,7 @@ cmd_freeze_for_recovery() {
   why="$(pid1_state)" || rc=$?
   case "${rc}" in
     4) ;;
-    3) ok "already frozen — \`bbox engine recover\` boots it (${why#frozen: })"; return 0 ;;
+    3) ok "already frozen — \`dgo engine recover\` boots it (${why#frozen: })"; return 0 ;;
     0) ok "nothing to freeze — ${why#ok: }"; return 0 ;;
     *) die "${why#unknown: } — nothing done" ;;
   esac
@@ -824,7 +828,7 @@ cmd_freeze_for_recovery() {
   sleep 3
   rc=0; why="$(pid1_state)" || rc=$?
   if [ "${rc}" = 3 ]; then
-    ok "${why} — \`bbox engine recover\` boots it (the power agent does at its next two checks)"
+    ok "${why} — \`dgo engine recover\` boots it (the power agent does at its next two checks)"
     return 0
   fi
   say "${cy}the signal was sent, and PID 1 does not read frozen yet: ${why}${c0}"
@@ -863,7 +867,7 @@ forward_report() {
       held="no";  udp_listening  "${port}" && held="yes"
       printf 'udp:       %s/udp from 0.0.0.0 — instance: declared · guest listening: %s · Mac socket: %s\n' "${port}" "${bound}" "${held}"
       if [ "${bound}" = no ]; then
-        printf '           the office has not published it yet: `bbox run` writes DGO_WG_PUBLISH_PORT /\n'
+        printf '           the office has not published it yet: `dgo run` writes DGO_WG_PUBLISH_PORT /\n'
         printf '           DGO_WG_PUBLISH_BIND=0.0.0.0 and dgo-net then listens. Lima opens the Mac socket\n'
         printf '           only after that (a rule is bound at startup only with `static: true`, TCP only)\n'
       elif [ "${held}" = no ]; then
@@ -874,7 +878,7 @@ forward_report() {
     done
   else
     printf 'udp:       none — this engine forwards TCP only, so the guest can only DIAL\n'
-    [ -n "${wanted}" ] && [ "${wanted}" != "[]" ] && printf '           the template declares it; apply it to this instance: ./bbox engine forwards --apply\n'
+    [ -n "${wanted}" ] && [ "${wanted}" != "[]" ] && printf '           the template declares it; apply it to this instance: ./dgo engine forwards --apply\n'
   fi
   handoff="$(guest_udp_handoff)"
   if [ -n "${handoff}" ]; then
@@ -887,7 +891,7 @@ forward_report() {
 # Applying it to an engine that already exists. `limactl edit` refuses a RUNNING instance, so the
 # order is stop → edit → start, and the office is down for the length of a boot. Nothing in this
 # stack declares a restart policy, so no container comes back on its own: the same run calls
-# `bbox run` afterwards. Run it from the Mac's Terminal, never from inside the office — the guest it
+# `dgo run` afterwards. Run it from the Mac's Terminal, never from inside the office — the guest it
 # stops is the one an agent inside that office is running in.
 #
 # What this converges is the DECLARATION (the instance's lima.yaml) and nothing else. The socket is
@@ -909,11 +913,11 @@ cmd_forwards_apply() {
   say "this STOPS the office and boots it again (a Lima instance can only be edited while stopped)"
   cmd_stop
   lima edit --tty=false "${INSTANCE}" --set ".portForwards += ${want_json}" \
-    || die "limactl edit refused — the instance is still stopped; bring it back with: bbox engine start"
+    || die "limactl edit refused — the instance is still stopped; bring it back with: dgo engine start"
   ok "instance config updated: $(instance_ports)"
   cmd_start
   say "bringing the office back up (no service here restarts by itself after a guest reboot)…"
-  "${REPO_ROOT}/bbox" run || say "${cy}bbox run reported an issue — run it again from this Terminal${c0}"
+  "${REPO_ROOT}/dgo" run || say "${cy}dgo run reported an issue — run it again from this Terminal${c0}"
   forward_report
   post_run_udp_note
 }
@@ -923,12 +927,12 @@ cmd_forwards() {
   case "${1:-}" in
     ""|status|--status) forward_report ;;
     apply|--apply)      cmd_forwards_apply ;;
-    *) die "usage: bbox engine forwards [status|--apply]" ;;
+    *) die "usage: dgo engine forwards [status|--apply]" ;;
   esac
 }
 
 # BBOX_GUEST_TIMEOUT is one hand-off's limit (cmd_exec, guest_shell): read once here and out of the environment for
-# every verb, so nothing this script starts — the office's host daemons, `engine start`, `doctor`'s `bbox run` —
+# every verb, so nothing this script starts — the office's host daemons, `engine start`, `doctor`'s `dgo run` —
 # carries a limit a caller set for one call (DGO-1783).
 GUEST_LIMIT_ASKED="${BBOX_GUEST_TIMEOUT:-}"; unset BBOX_GUEST_TIMEOUT
 cmd="${1:-}"; shift || true
@@ -948,5 +952,5 @@ case "${cmd}" in
   freeze-for-recovery) cmd_freeze_for_recovery ;;
   destroy) cmd_destroy "$@" ;;
   ""|-h|--help|help) sed -n '2,24p' "$0" ;;
-  *) die "unknown: bbox engine ${cmd}  (start|stop|status|shell|socket|doctor|forwards|power|health|recover|freeze-for-recovery|destroy)" ;;
+  *) die "unknown: dgo engine ${cmd}  (start|stop|status|shell|socket|doctor|forwards|power|health|recover|freeze-for-recovery|destroy)" ;;
 esac

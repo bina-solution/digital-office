@@ -233,7 +233,7 @@ func waiting(w http.ResponseWriter, r *http.Request, step string) {
 	_, _ = io.WriteString(w, `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">`+
 		`<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">`+
 		`<meta http-equiv="refresh" content="5"><title>המכונה של המשרד עולה</title></head><body>`+
-		`<h1>המכונה של המשרד עולה</h1><p>האפליקציה תיפתח כאן מעצמה כשהמכונה מוכנה.</p>`+
+		`<h1>המכונה של המשרד עולה</h1><p>היישום ייפתח כאן מעצמו כשהמכונה מוכנה.</p>`+
 		`<p dir="auto">`+html.EscapeString(step)+`</p></body></html>`+"\n")
 }
 

@@ -1,0 +1,210 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "From the owner's message to a closed desk item",
+    "subtitle": "Azaria in the group (azaria-group) and Azaria as an app (bina-ds) over agent.v1 — 27 not-focused refusals measured 13:00–16:40Z while the owner worked in the app",
+    "output": "desk-to-app.html",
+    "viewBox": [
+      1080,
+      900
+    ],
+    "column_fit": "spread",
+    "animation": "trace",
+    "quality_profile": "showcase"
+  },
+  "participants": [
+    {
+      "id": "owner",
+      "type": "external",
+      "label": "The owner",
+      "sublabel": "Telegram group"
+    },
+    {
+      "id": "bot",
+      "type": "backend",
+      "label": "The bot",
+      "sublabel": "the office's own"
+    },
+    {
+      "id": "relay",
+      "type": "frontend",
+      "label": "The relay",
+      "sublabel": "relay_group.py"
+    },
+    {
+      "id": "desk",
+      "type": "database",
+      "label": "The desk",
+      "sublabel": "desk.py, redis"
+    },
+    {
+      "id": "route",
+      "type": "backend",
+      "label": "Route @model",
+      "sublabel": "route.py"
+    },
+    {
+      "id": "lanes",
+      "type": "backend",
+      "label": "The lanes",
+      "sublabel": "lanes.py, 4"
+    },
+    {
+      "id": "door",
+      "type": "security",
+      "label": "Azaria, the app",
+      "sublabel": "bina-ds, agent.v1"
+    },
+    {
+      "id": "engine",
+      "type": "cloud",
+      "label": "A provider",
+      "sublabel": "deepseek, claude"
+    }
+  ],
+  "segments": [
+    {
+      "from": 162,
+      "to": 330,
+      "label": "Heard, and written down as a request"
+    },
+    {
+      "from": 342,
+      "to": 470,
+      "label": "Answered now (the route)"
+    },
+    {
+      "from": 482,
+      "to": 640,
+      "label": "Carried to done (the desk)"
+    },
+    {
+      "from": 652,
+      "to": 790,
+      "label": "Where it stops today"
+    }
+  ],
+  "messages": [
+    {
+      "id": "send",
+      "from": "owner",
+      "to": "bot",
+      "y": 186,
+      "label": "msg 3429, a voice note",
+      "variant": "emphasis"
+    },
+    {
+      "id": "poll",
+      "from": "bot",
+      "to": "relay",
+      "y": 226,
+      "label": "read off the app's stream",
+      "variant": "default"
+    },
+    {
+      "id": "record",
+      "from": "relay",
+      "to": "desk",
+      "y": 266,
+      "label": "received · 👀 on his message",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ack",
+      "from": "relay",
+      "to": "owner",
+      "y": 308,
+      "label": "👀 and the first words, in one reply",
+      "variant": "return"
+    },
+    {
+      "id": "pick",
+      "from": "relay",
+      "to": "route",
+      "y": 368,
+      "label": "«@deepseek…» or the office's default",
+      "variant": "default"
+    },
+    {
+      "id": "session",
+      "from": "route",
+      "to": "door",
+      "y": 408,
+      "label": "POST /v1/sessions (agent.v1, HTTP)",
+      "variant": "emphasis"
+    },
+    {
+      "id": "model",
+      "from": "door",
+      "to": "engine",
+      "y": 448,
+      "label": "the provider chosen INSIDE the app",
+      "variant": "dashed"
+    },
+    {
+      "id": "answer",
+      "from": "relay",
+      "to": "owner",
+      "y": 490,
+      "label": "the answer, posted under his message",
+      "variant": "return"
+    },
+    {
+      "id": "sweep",
+      "from": "relay",
+      "to": "desk",
+      "y": 530,
+      "label": "sweep: the open requests",
+      "variant": "default"
+    },
+    {
+      "id": "hand",
+      "from": "relay",
+      "to": "lanes",
+      "y": 570,
+      "label": "the oldest request → lane-1",
+      "variant": "emphasis"
+    },
+    {
+      "id": "lane",
+      "from": "lanes",
+      "to": "door",
+      "y": 610,
+      "label": "a session of its own, no model named",
+      "variant": "default"
+    },
+    {
+      "id": "done",
+      "from": "lanes",
+      "to": "desk",
+      "y": 650,
+      "label": "done + proof he can open",
+      "variant": "return"
+    },
+    {
+      "id": "stop",
+      "from": "lanes",
+      "to": "door",
+      "y": 700,
+      "label": "NOT-FOCUSED: «the app shows another page»",
+      "variant": "emphasis"
+    },
+    {
+      "id": "retry",
+      "from": "relay",
+      "to": "desk",
+      "y": 740,
+      "label": "lanes 0/4 busy · offered again in 600s",
+      "variant": "return"
+    },
+    {
+      "id": "stall",
+      "from": "desk",
+      "to": "owner",
+      "y": 770,
+      "label": "147 open · 93 overdue promises",
+      "variant": "dashed"
+    }
+  ]
+}

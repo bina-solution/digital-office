@@ -14,7 +14,7 @@ The implementation is RFC 8032 §5.1 in pure Python (the reference implementatio
 appendix, expressed in extended homogeneous coordinates). No `cryptography`, no `pynacl`, no
 `libsodium` — this must run in the app-management container, in Git-Bash on Windows and in a bare
 CI image without a wheel build. `selftest()` checks the RFC 8032 §7.1 test vectors; the CLI runs it
-under `bbox catalog selftest` and the install path refuses to verify anything if it fails.
+under `dgo catalog selftest` and the install path refuses to verify anything if it fails.
 
 WHAT A SIGNATURE HERE DOES AND DOES NOT PROVE — read this before trusting it.
 
@@ -25,7 +25,7 @@ WHAT A SIGNATURE HERE DOES AND DOES NOT PROVE — read this before trusting it.
   It DOES NOT PROVE: that the key belongs to anyone in particular. There is no CA, no web of trust
   and no revocation. `key_id` is `sha256(public_key)[:16]`, so the id is self-certifying — it binds
   to the key, not to a person. Trust enters the system exactly once, when an operator runs
-  `bbox catalog trust <key-id> <public-key>` and thereby says "I accept this key". Everything after
+  `dgo catalog trust <key-id> <public-key>` and thereby says "I accept this key". Everything after
   that is mechanical. If the operator pins a key they got from the same place as the index, they
   have proved integrity, not provenance. If they got it out of band, they have proved provenance
   relative to that channel.
@@ -284,7 +284,7 @@ def load_secret(secret_path=None):
     sp = pathlib.Path(secret_path or SECRET_KEY)
     if not sp.exists():
         raise FileNotFoundError(
-            f"no signing key at {sp.name} — run: bbox catalog keygen")
+            f"no signing key at {sp.name} — run: dgo catalog keygen")
     d = json.loads(sp.read_text(encoding="utf-8"))
     seed = bytes.fromhex(d["secret_key"])
     if public_key(seed).hex() != d["public_key"]:
@@ -336,7 +336,7 @@ def verify_envelope(env, index_bytes, keyring_path=None):
     entry = keys.get(kid)
     if not entry:
         return False, (f"key '{kid}' is not trusted by this deployment — pin it deliberately with "
-                       f"`bbox catalog trust {kid} <public-key-hex>` after obtaining the key from a "
+                       f"`dgo catalog trust {kid} <public-key-hex>` after obtaining the key from a "
                        f"channel you trust, or refuse the index")
     pub = bytes.fromhex(entry["public_key"])
     if key_id(pub) != kid:

@@ -11,8 +11,12 @@
     "en": "Signal Desktop, the official client, inside the office: its screen in the console, linked to the owner's phone. No API: Signal has no official headless side."
   },
   "wraps": {
+    "signin": "none — Signal links a device by scanning a QR code from the owner's phone: there is no address and no code a CLI could hand it",
     "client": "Signal Desktop for Linux, from Signal's own repository (updates.signal.org, Dockerfile.desktop)",
-    "headless": "none: Signal publishes no headless client or API (signal-cli is third-party)"
+    "headless": "none: Signal publishes no headless client or API (signal-cli is third-party)",
+    "doors": {
+      "status": {"via": ["office"]}
+    }
   },
   "capabilities": [],
   "use": [{ "capability": "identity", "strength": "requires", "after": true }],

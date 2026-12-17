@@ -23,17 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl gnupg dbus-x11 gnome-keyring libsecret-1-0 libsecret-tools \
       fonts-noto-core fonts-noto-color-emoji culmus \
       git openssh-client python3-yaml jq ripgrep nodejs \
- && curl -fsSLo /usr/share/keyrings/claude-desktop-archive-keyring.asc https://downloads.claude.ai/claude-desktop/key.asc \
- && gpg --show-keys --with-colons /usr/share/keyrings/claude-desktop-archive-keyring.asc \
-      | grep -q '^fpr:::::::::31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE:$' \
- && echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" \
-      > /etc/apt/sources.list.d/claude-desktop.list \
- && apt-get update \
- # Recommends skipped on purpose: they are QEMU/OVMF for Cowork, which needs /dev/kvm — a container
- # has none (the docs: "common … in container-based Linux environments").
- && apt-get install -y --no-install-recommends claude-desktop \
- && rm -rf /var/lib/apt/lists/* \
- && command -v claude-desktop
+ && rm -rf /var/lib/apt/lists/*
 
 # The Docker CLI + compose plugin PINNED to the engine's versions (28.5.2 / 2.40.3), as the adapter's
 # Dockerfile does (gate G74; Docker 29 fails silently): the base image ships 29.x, and the app's sessions
@@ -113,6 +103,37 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       chromium procps xdg-utils libglib2.0-bin coreutils \
  && rm -rf /var/lib/apt/lists/* \
  && dpkg-query -W chromium
+
+# THE DRIVER'S EYES (DGO-2869): desktop/drive reads the window as the owner sees it — a dump of the screen (xwd), the
+# window manager's list (xprop, xwininfo) and the words in it, Hebrew and English (tesseract). The app opens no
+# accessibility tree or debugging port to a program while it runs, so the pixels are the one door that needs no restart.
+# The base image brings x11-apps and x11-utils; named here so the image says what the driver needs. Tesseract: seven
+# packages, nothing upgraded (measured on the HP).
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      x11-apps x11-utils tesseract-ocr tesseract-ocr-heb tesseract-ocr-eng \
+ && rm -rf /var/lib/apt/lists/* \
+ && command -v xwd && command -v xprop && command -v xwininfo && tesseract --list-langs 2>&1 | grep -qx heb
+
+# THE APP (DGO-3574). `claude-desktop` is installed unversioned, and a RUN whose text never changes kept the first
+# build's version forever: Examplex sat on 5.11492.5 behind «Update Claude to continue», the HP on 4.4212.0, while the
+# repository served 19.28495.1. So the repository's index is this layer's cache key: it changes with every publish (and
+# at least every 30 days, its Valid-Until), and the next build installs the new version; unchanged, the layer stays
+# cached. It serves Release + Release.gpg, no InRelease (404). Last of the apt layers, so a publish rebuilds the app
+# and only the light layers after it. The fetch runs on every build, cached or not: with the repository unreachable
+# the build fails (measured 2026-12-17) — `dgo update` keeps the running image; `dgo run` builds nothing, its second
+# up recreates only what changed in config on the images already here, and the run ends NOT up (exit 3).
+ADD https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/Release /tmp/claude-desktop.Release
+RUN curl -fsSLo /usr/share/keyrings/claude-desktop-archive-keyring.asc https://downloads.claude.ai/claude-desktop/key.asc \
+ && gpg --show-keys --with-colons /usr/share/keyrings/claude-desktop-archive-keyring.asc \
+      | grep -q '^fpr:::::::::31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE:$' \
+ && echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" \
+      > /etc/apt/sources.list.d/claude-desktop.list \
+ && apt-get update \
+ # Recommends skipped on purpose: they are QEMU/OVMF for Cowork, which needs /dev/kvm — a container
+ # has none (the docs: "common … in container-based Linux environments").
+ && apt-get install -y --no-install-recommends claude-desktop \
+ && rm -rf /var/lib/apt/lists/* \
+ && command -v claude-desktop
 COPY desktop/signin-browser /usr/local/bin/bina-claude-signin-browser
 COPY desktop/claude-desktop /usr/local/bin/claude-desktop
 COPY desktop/browser-policy.json /etc/chromium/policies/managed/bina-claude.json

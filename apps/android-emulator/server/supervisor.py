@@ -49,20 +49,52 @@ def signals_work() -> tuple:
     return True, ""
 
 
+def pin_group(sid: int, cpus: set) -> int:
+    """Every thread of every process in session `sid` (the emulator was started in one of its own: the launcher, qemu
+    and their helpers) moved onto `cpus`; how many were moved. Where the machine cannot say (macOS), none — taskset
+    pins only at the start, and a thread qemu starts later takes the cores of the one that starts it."""
+    if not hasattr(os, "sched_setaffinity") or not cpus:
+        return 0
+    moved = 0
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as f:
+                stat = f.read()
+            if int(stat[stat.rindex(")") + 2:].split()[3]) != sid:     # state ppid pgrp SESSION …
+                continue
+            tids = os.listdir(f"/proc/{pid}/task")
+        except (OSError, ValueError, IndexError):
+            continue                                                   # gone meanwhile, or not ours to read
+        for tid in tids:
+            try:
+                os.sched_setaffinity(int(tid), cpus)
+                moved += 1
+            except (OSError, ValueError):
+                pass
+    return moved
+
+
 class Supervisor:
     def __init__(self, argv, booted, temp, pub=None, cpus="0", taskset=True, disk_free=None, log=None,
-                 signals_ok=signals_work, ask_exit=None, idle_s=0, save_s=g.SAVE_S, now=time.time):
+                 signals_ok=signals_work, ask_exit=None, idle_s=0, save_s=g.SAVE_S, now=time.time,
+                 wide_cpus="", pin=pin_group, gpu=""):
         """`argv`: the emulator's command (governor.emulator_argv); `booted()`: True once Android says it booted;
         `temp()`: the package temperature or None; `pub`: flowpub (or None); `cpus`: the core to pin to;
         `disk_free()`: bytes free where the device writes (its sparse disk grows), or None when unread;
         `log`: the file the emulator's own output goes to, new each start (None: discarded); `signals_ok()`:
         (bool, why), asked before every start (signals_work); `ask_exit()`: True once a RUNNING emulator was asked to
         save its snapshot and exit (`adb emu kill`; None: every stop kills); `idle_s`: a device nobody watched or
-        used for this long stops by itself (0: never); `save_s`: how long a stop waits for that save."""
+        used for this long stops by itself (0: never); `save_s`: how long a stop waits for that save; `wide_cpus`: every
+        core of the machine, which a device somebody watches runs on while it is cool (governor.spread; "": never);
+        `pin(sid, cpus)`: moves the emulator's threads (pin_group); `gpu`: what the device draws with, for the status."""
         self.argv, self.booted, self.temp, self.pub = list(argv), booted, temp, pub
         self.disk_free, self.log, self.signals_ok = disk_free, log, signals_ok
         self.ask_exit, self.idle_s, self.save_s, self.now = ask_exit, max(0, int(idle_s or 0)), save_s, now
         self.cpus, self.taskset = cpus, taskset
+        self.wide_cpus, self.pin, self.gpu = wide_cpus, pin, gpu
+        self.wide = False       # whether the device runs on every core now (spread), not on its one
         self.lock = threading.Lock()
         self.state, self.asked_by, self.since, self.why, self.code = g.OFF, "", 0.0, "", ""
         self.proc, self.span, self.last_temp, self.signal_error = None, None, None, ""
@@ -132,7 +164,8 @@ class Supervisor:
         return {"state": self.state, "asked_by": self.asked_by, "since": int(self.since), "temp": self.last_temp,
                 "pid": self.proc.pid if self.proc else None, "why": self.why, "code": self.code,
                 "saved": self.saved, "again": bool(self.again), "viewers": self.viewers,
-                "idle_stop_s": self.idle_s, "idle_in": idle_in}
+                "idle_stop_s": self.idle_s, "idle_in": idle_in, "gpu": self.gpu,
+                "cpus": (self.wide_cpus if self.wide else self.cpus) if self.proc else ""}
 
     # ── one turn of the governor (server.py calls it every two seconds) ───────────────────────────────────────
     def tick(self) -> str | None:
@@ -160,6 +193,7 @@ class Supervisor:
                 return "stopped"
             t = self.temp()                               # the heat rules a save too: it writes gigabytes
             self.last_temp = t
+            self._spread(t)                               # …and it saves on its one core
             if t is not None and t >= g.STOP_AT:
                 self._end(failed=True, why=f"{t}°C: the {g.STOP_AT}°C limit, while saving", code="heat")
                 self._after_stop()
@@ -205,6 +239,8 @@ class Supervisor:
             self._end(failed=True, why=f"{t}°C: the {g.STOP_AT}°C limit", code="heat")
         elif self.state == g.BOOTING and self._booted():
             self.state = g.RUNNING
+        if act != "start":           # not in the turn it is spawned: taskset may not have pinned it yet, and would
+            self._spread(t)          # narrow it again after a move (the second reader)
         return act
 
     # ── inside ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -217,19 +253,41 @@ class Supervisor:
                 out = open(self.log, "wb")
             except OSError:
                 out = subprocess.DEVNULL
+        # the emulator's own exit waits 20 s for its snapshot, then kills itself («Wait for emulator … 20 seconds to
+        # shutdown gracefully before kill»); a whole save is longer — the RAM first, the disks last (27 s on the Dell,
+        # 2026-12-04) — so every stop left a snapshot without its disks and every start was cold, 3 minutes and then
+        # «isn't responding» (msg 825 ask 5). It waits as long as this stop does: save_s.
+        env = dict(os.environ, ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL=str(int(self.save_s)))
         # its own process group: the emulator starts qemu children, and a pause must stop them all
         try:
             self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
-                                         start_new_session=True)
+                                         start_new_session=True, env=env)
         finally:
             if out is not subprocess.DEVNULL:
                 out.close()                     # the child holds its own copy
         self.signal_error = ""
+        self.wide = False                       # taskset started it on its one core
         self.state, self.since, self.last_used = g.BOOTING, self.now(), self.now()
         if self.pub:
             sid, t0, _ = self.pub.span_start("android-emulator", "device", f"אמולטור · ביקש: {self.asked_by}",
                                              {"caller": self.asked_by, "cpus": self.cpus})
             self.span = (sid, t0)
+
+    def _spread(self, t):
+        """Its cores, as governor.spread says: every core while somebody watches a cool device, else its one. Moved
+        only when that changes, and counted as moved only when a thread was: one that could not be is asked again. A
+        move back to one core is made twice: a thread started during the first by one not yet moved has every core."""
+        if not self.wide_cpus or not self.proc or self.proc.poll() is not None:
+            return
+        want = g.spread(self.viewers, t, self.state, self.wide)
+        if want == self.wide:
+            return
+        cpus = g.cpu_set(self.wide_cpus if want else self.cpus)
+        moved = self.pin(self.proc.pid, cpus)
+        if not want:
+            moved = self.pin(self.proc.pid, cpus) or moved
+        if moved:
+            self.wide = want
 
     def _signal(self, sig):
         if self.proc and self.proc.poll() is None:
@@ -286,7 +344,7 @@ class Supervisor:
             self.pub.span_end("android-emulator", "device", f"אמולטור · {why}", self.span[0], self.span[1], failed,
                               {"why": why, "code": code})
         self.proc = self.proc if alive else None
-        self.span = None
+        self.span, self.wide = None, False
         self.state, self.why, self.code, self.since = g.OFF, why, code, self.now()
         if ran:
             self.saved = saved and not alive

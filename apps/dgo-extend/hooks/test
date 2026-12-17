@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: test — the acceptance gate of build phase <n>, run against the declared offices (DGO-5): <n>
 # `dgo link test <n>` — the acceptance gate of build phase n (DGO-5).
 #
 # The phase's tests live in tests/phaseN.py and are run against the DECLARED offices, so "phase 1

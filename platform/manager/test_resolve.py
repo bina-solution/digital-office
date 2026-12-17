@@ -18,6 +18,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -363,7 +364,7 @@ def test_a_server_office_pulls_the_port_80_answer_in(tmp_path, monkeypatch):
     """DGO-1595, the twin of compiler_test.go TestResolvePullsThePort80AnswerInOnAServerOffice. A server
     office's port 80 is answered by https-redirect whether or not its state names it; the rule was
     lost from this resolver in a take (cb33a827e, 2026-11-11) while the Go twin kept it, and offices
-    installed by `bbox run` (Examplex, Exampleu) answered port 80 with no redirect (DGO-1984)."""
+    installed by `dgo run` (Examplex, Exampleu) answered port 80 with no redirect (DGO-1984)."""
     said = "https-redirect: pulled in as the port-80 answer of a server office"
     cat = catalog(app("a"), app("https-redirect", layer=2))
 
@@ -407,6 +408,23 @@ def test_unknown_root_is_fatal_not_a_diagnostic():
     cat = catalog(app("web"))
     with pytest.raises(SystemExit):
         rc.resolve(cat, state(), roots=["nope"])
+
+
+def test_a_retired_app_still_running_is_refused_and_one_switched_off_is_a_note():
+    """authentik left the product (DGO-3309). forward-auth is then the ONE provider of `identity`, so a state that
+    still runs authentik would be moved onto it without a word — and its people would arrive without accounts."""
+    cat = catalog(app("forward-auth", layer=1, caps=[cap("identity")]), app("site", use=[use("identity")]))
+    on = state("site", "authentik")
+    _, diags = rc.resolve(cat, on)
+    assert errors(diags) == [f"authentik: platform.state.yaml enables it — {rc.RETIRED_APP_IDS['authentik']}"]
+    bound = state("site", bindings={"identity": {"provider": "authentik"}})
+    _, diags = rc.resolve(cat, bound)
+    assert errors(diags) == [f"identity: platform.state.yaml binds 'authentik' — {rc.RETIRED_APP_IDS['authentik']}"]
+    off = state("site", "forward-auth", bindings={"identity": "forward-auth"})
+    off["apps"]["authentik"] = {"state": "disabled", "by": "cli"}
+    order, diags = rc.resolve(cat, off)
+    assert errors(diags) == [] and "forward-auth" in order
+    assert ("info", f"authentik: {rc.RETIRED_APP_IDS['authentik']} — switched off here, its line can go") in diags
 
 
 # ── missing providers ─────────────────────────────────────────────────────────
@@ -884,7 +902,7 @@ def test_a_render_that_changes_nothing_writes_nothing(tmp_path):
 
 
 def test_a_compiled_file_another_user_left_is_replaced(tmp_path):
-    """The control plane compiles as root inside its container, and the owner's `bbox run` then met
+    """The control plane compiles as root inside its container, and the owner's `dgo run` then met
     `remote.macbook.security.json` it could not open for writing (the Dell, 2026-11-01, DGO-1080).
     A file this user may not write, in a directory it owns, is replaced rather than refused."""
     import os
@@ -938,208 +956,6 @@ def test_the_required_by_verb_answers_one_json_list_and_refuses_an_app_it_does_n
         assert rc.main() == 2 and capsys.readouterr().out == ""
 
 
-# ── the sign-in outpost is given ONE provider for a host ───────────────────────
-
-COMMITTED_BP = """\
-version: 1
-entries:
-  - id: provider-console
-    model: authentik_providers_proxy.proxyprovider
-    identifiers: { name: Console Provider }
-    attrs:
-      mode: forward_single
-      external_host: !Format ["%s://%s", !Env [AUTH_PROTOCOL, https], !Env [CONSOLE_BASE_URL, console.localhost]]
-  - id: app-console
-    model: authentik_core.application
-    identifiers: { slug: console }
-    attrs: { name: Console, provider: !KeyOf provider-console }
-  - id: provider-console-local
-    model: authentik_providers_proxy.proxyprovider
-    identifiers:
-      name: Console Local Provider
-    attrs:
-      mode: forward_single
-      external_host: http://console.localhost
-  - id: provider-elsewhere
-    model: authentik_providers_proxy.proxyprovider
-    identifiers: { name: Elsewhere Provider }
-    attrs: { external_host: !Context a_host_this_compiler_cannot_tell }
-  - id: provider-elsewhere-too
-    model: authentik_providers_proxy.proxyprovider
-    identifiers: { name: Elsewhere Too Provider }
-    attrs: { external_host: !Context a_host_this_compiler_cannot_tell }
-"""
-
-
-def _office(tmp_path, monkeypatch, env_text):
-    """A four-app office whose .env is `env_text`, with its sign-in blueprint compiled:
-    (catalog, order, the generated blueprint's text)."""
-    bp = tmp_path / "platform-base/authentik/blueprints"
-    bp.mkdir(parents=True, exist_ok=True)
-    (bp / "deployment-apps.yaml").write_text(COMMITTED_BP, encoding="utf-8")
-    (bp.parent / "docker-compose.yml").write_text(
-        "services:\n"
-        "  authentik-server: {volumes: ['./blueprints:/blueprints/custom']}\n"
-        "  authentik-worker: {volumes: [{type: bind, source: ./blueprints, target: /blueprints/custom}]}\n"
-        "  authentik-postgres: {volumes: ['db:/var/lib/postgresql/data']}\n"
-        "volumes:\n  db: {}\n", encoding="utf-8")
-    env = tmp_path / ".env"
-    env.write_text(env_text, encoding="utf-8")
-    monkeypatch.setattr(rc, "ENVFILE", env)
-    monkeypatch.setattr(rc, "COMMITTED_AUTHENTIK_BP", bp / "deployment-apps.yaml")
-    cat = {
-        "authentik": {"id": "authentik", "layer": 1, "compose": "docker-compose.yml", "_dir": bp.parent},
-        # owned by the committed blueprint: nothing is generated for it, but its host is published
-        "console": {"id": "console", "layer": 1, "routing": [{"host": "console", "auth": "sso", "port": 8000}]},
-        # a base app the committed blueprint does not own: the compiler emits its pair
-        "notes": {"id": "notes", "layer": 2, "title": {"he": "פתקים", "en": "Notes"},
-                  "routing": [{"host": "notes", "auth": "sso", "port": 80}]},
-        # an installable app that declares its own provider block
-        "hello": {"id": "hello", "layer": 3, "routing": [{
-            "host": "hello", "auth": "sso", "port": 80,
-            "sso": {"slug": "hello", "display_name": "Hello", "base_url_env": "HELLO_BASE_URL",
-                    "default_host": "hello.localhost", "local_twin": True}}]},
-    }
-    order = ["authentik", "console", "notes", "hello"]
-    rc.render_authentik(cat, order)
-    return cat, order, (bp / "zz-generated-apps.yaml").read_text(encoding="utf-8")
-
-
-def _signin(tmp_path, monkeypatch, env_text):
-    """(generated provider ids, the outpost's provider list as written) of that office."""
-    text = _office(tmp_path, monkeypatch, env_text)[2]
-    ids = [ln.split("provider-", 1)[1] for ln in text.splitlines() if ln.startswith("  - id: provider-")]
-    bound = [ln.strip()[2:] for ln in text.split("      providers:\n", 1)[1].splitlines() if ln.strip()]
-    return ids, bound
-
-
-def _find(name):
-    return f'!Find [authentik_providers_proxy.proxyprovider, [name, "{name}"]]'
-
-
-def test_an_office_without_authentik_gets_no_sign_in_blueprint(tmp_path, monkeypatch):
-    """forward-auth in its place (release 0.3.0): nobody would apply the file, so none is written, and
-    the one an earlier render left is removed. The same office with authentik had one."""
-    cat, order, _text = _office(tmp_path, monkeypatch, "DEPLOYMENT_DOMAIN=localhost\nAUTH_PROTOCOL=http\n")
-    generated = tmp_path / "platform-base/authentik/blueprints/zz-generated-apps.yaml"
-    assert generated.exists()
-    assert rc.render_authentik(cat, [a for a in order if a != "authentik"]) == 0
-    assert not generated.exists()
-
-
-def test_an_office_on_localhost_port_80_gets_one_sign_in_provider_for_a_host(tmp_path, monkeypatch):
-    """The app's own variable and its -local twin are the SAME host there, and two providers for one
-    host freeze the outpost's refresh for ever (authentik 2024.12: the second one stops an
-    application that is already stopped). hp-laptop, 2026-10-06: 15 such hosts, and no host declared
-    after start-up was ever served without restarting the sign-in server."""
-    ids, bound = _signin(tmp_path, monkeypatch, "DEPLOYMENT_DOMAIN=localhost\nAUTH_PROTOCOL=http\n")
-    assert ids == ["notes", "hello"]                              # no twin is even written
-    assert bound == [_find("Console Provider"),                   # the app's own, before its twin
-                     _find("Elsewhere Provider"), _find("Elsewhere Too Provider"),
-                     "!KeyOf provider-notes", "!KeyOf provider-hello"]
-    # …and the same when the template spells the host through the domain, or names it outright
-    for env in ("DEPLOYMENT_DOMAIN=localhost\nCONSOLE_BASE_URL=console.${DEPLOYMENT_DOMAIN}\n"
-                "NOTES_BASE_URL=notes.${DEPLOYMENT_DOMAIN}\nHELLO_BASE_URL=hello.localhost\n", ""):
-        assert _signin(tmp_path, monkeypatch, env) == (ids, bound)
-
-
-def test_an_office_whose_hosts_differ_from_their_twins_keeps_both(tmp_path, monkeypatch):
-    """A Mac's edge is on :8080 and a real office has a domain: there the twin is another host, a
-    browser really arrives on it, and nothing about that office's blueprint may change."""
-    both = (["notes", "notes-local", "hello", "hello-local"],
-            [_find("Console Provider"), _find("Console Local Provider"),
-             _find("Elsewhere Provider"), _find("Elsewhere Too Provider"),
-             "!KeyOf provider-notes", "!KeyOf provider-notes-local",
-             "!KeyOf provider-hello", "!KeyOf provider-hello-local"])
-    mac = ("DEPLOYMENT_DOMAIN=localhost\nCONSOLE_BASE_URL=console.localhost:8080\n"
-           "NOTES_BASE_URL=notes.localhost:8080\nHELLO_BASE_URL=hello.localhost:8080\n")
-    assert _signin(tmp_path, monkeypatch, mac) == both
-    assert _signin(tmp_path, monkeypatch, "DEPLOYMENT_DOMAIN=office.example\nAUTH_PROTOCOL=https\n") == both
-
-
-def test_an_apps_host_is_written_into_the_blueprint_and_no_container_is_asked_for_it(tmp_path, monkeypatch):
-    """Three containers apply the blueprint, and a new app's variable reached only the ones
-    re-created since — the worker, first to apply, gave the new provider its `.localhost` default:
-    the wrong host on an office with a domain, and the same host as the app's own twin. So the host
-    is resolved once, by the compiler, and the sign-in containers carry no variable per app."""
-    import yaml
-    cat, order, text = _office(tmp_path, monkeypatch,
-                               "DEPLOYMENT_DOMAIN=office.example\nHELLO_BASE_URL=hi.office.example:8443\n")
-    assert '      external_host: !Format ["%s://%s", !Env [AUTH_PROTOCOL, https], "notes.office.example"]' in text
-    assert '      external_host: !Format ["%s://%s", !Env [AUTH_PROTOCOL, https], "hi.office.example:8443"]' in text
-    assert "      external_host: http://notes.localhost" in text       # the twin, another host here
-    assert "_BASE_URL" not in text
-    env = yaml.safe_load(rc.render_routing(cat, order))["services"]
-    only = ["CONSOLE_BASE_URL=${CONSOLE_BASE_URL:-console.${DEPLOYMENT_DOMAIN:-localhost}}"]
-    assert env["authentik-server"]["environment"] == only == env["authentik-worker"]["environment"]
-    assert "authentik-postgres" not in env          # the database applies no blueprint, and is given nothing
-    # …and switching an app off changes nothing about the sign-in containers
-    without = yaml.safe_load(rc.render_routing(cat, ["authentik", "console"]))["services"]
-    assert without["authentik-server"] == env["authentik-server"] and "authentik-postgres" not in without
-
-
-def _gated(text):
-    import json
-    return json.loads(text.split("  gated_hosts: ", 1)[1].splitlines()[0])
-
-
-def test_the_blueprint_states_the_hosts_it_gates(tmp_path, monkeypatch):
-    """The readiness probe asks the outpost about the hosts of THIS render. It used to ask the
-    database which hosts the last apply had bound — so a host compiled a second ago was not in the
-    list, and "every gated host is served" was said of a render nobody had applied."""
-    text = _office(tmp_path, monkeypatch, "DEPLOYMENT_DOMAIN=localhost\n")[2]
-    assert _gated(text) == ["console.localhost", "hello.localhost", "notes.localhost"]
-    assert text.index("context:") < text.index("  gated_hosts: ") < text.index("entries:")
-    # one line per host the outpost is bound to — a Mac's ports and twins are hosts of their own,
-    # and a provider whose host cannot be told (it stays bound) is not something to ask about
-    mac = ("DEPLOYMENT_DOMAIN=localhost\nCONSOLE_BASE_URL=console.localhost:8080\n"
-           "NOTES_BASE_URL=notes.localhost:8080\nHELLO_BASE_URL=hello.localhost:8080\n")
-    assert _gated(_office(tmp_path, monkeypatch, mac)[2]) == [
-        "console.localhost", "console.localhost:8080", "hello.localhost", "hello.localhost:8080",
-        "notes.localhost", "notes.localhost:8080"]
-
-
-def test_the_sentinel_is_recreated_for_what_only_it_applies_not_for_every_app(tmp_path, monkeypatch):
-    """Its recreate trigger is a digest of its inputs. The compiled blueprint was one of them, so
-    every app switched on re-created the sentinel and re-applied every blueprint: four of the
-    4 min 22 s of an app's bring-up, minutes after its host was already being served."""
-    a = tmp_path / "platform-base/authentik"
-    (a / "blueprints").mkdir(parents=True)
-    for name, body in (("bootstrap.sh", "one"), ("outpost-ready.py", "one"),
-                       ("blueprints/deployment-apps.yaml", "one"), ("blueprints/zz-generated-apps.yaml", "one")):
-        (a / name).write_text(body, encoding="utf-8")
-    (tmp_path / ".generated").mkdir()
-    monkeypatch.setattr(rc, "GEN", tmp_path / ".generated")
-    monkeypatch.setattr(rc, "_compiled_services", lambda: {"authentik-bootstrap"})
-    digest = lambda: rc._bootstrap_inputs_overlay().read_text(encoding="utf-8").split("bootstrap-inputs: ")[1]
-    first = digest()
-    (a / "blueprints/zz-generated-apps.yaml").write_text("an app was switched on", encoding="utf-8")
-    assert digest() == first
-    for name in ("bootstrap.sh", "outpost-ready.py", "blueprints/deployment-apps.yaml"):
-        before = digest()
-        (a / name).write_text("two", encoding="utf-8")
-        assert digest() != before, name
-
-
-def test_the_host_a_provider_is_on_this_machine(tmp_path, monkeypatch):
-    """What the outpost files a provider under: host[:port], whatever the scheme — resolved the way
-    the container that applies the blueprint will see it."""
-    env = tmp_path / ".env"
-    env.write_text("DEPLOYMENT_DOMAIN=office.example\nSET_BASE_URL=Set.Example:8443\n", encoding="utf-8")
-    monkeypatch.setattr(rc, "ENVFILE", env)
-    given = {"GIVEN_BASE_URL": "given.${DEPLOYMENT_DOMAIN:-localhost}", "SET_BASE_URL": "never-read.localhost"}
-    fmt = lambda *a: ["%s://%s", ["AUTH_PROTOCOL", "https"], *a]
-    assert rc.sso_host_here("http://plain.localhost", given) == "plain.localhost"
-    assert rc.sso_host_here("https://plain.localhost/path", given) == "plain.localhost"
-    assert rc.sso_host_here(fmt(["SET_BASE_URL", "x.localhost"]), given) == "set.example:8443"      # .env wins
-    assert rc.sso_host_here(fmt(["GIVEN_BASE_URL", "x.localhost"]), given) == "given.office.example"  # then what the container is given
-    assert rc.sso_host_here(fmt(["NOBODYS_BASE_URL", "x.localhost"]), given) == "x.localhost"         # then the blueprint's own default
-    assert rc.sso_host_here(fmt("literal.console.localhost:8080"), given) == "literal.console.localhost:8080"
-    # what cannot be told is "" — and the caller never drops a provider over it
-    for unknown in (None, "", "no-scheme.localhost", ["%s://%s://%s", "a"], [], 7):
-        assert rc.sso_host_here(unknown, given) == ""
-
-
 def test_a_manifest_that_states_its_own_agent_door_is_believed():
     """The one door the derivation cannot find, stated by the app that has it (lnk-037/DGO-570).
 
@@ -1151,6 +967,15 @@ def test_a_manifest_that_states_its_own_agent_door_is_believed():
     man = json.loads((HERE.parent.parent / "apps/browser42/app.json").read_text(encoding="utf-8"))
     assert ":8931" in man["capabilities"][0]["endpoint"]      # the browser MCP — not the door
     assert rc._agent_door(man, 80) == 8766                    # the task runner
+
+
+def test_mails_agent_door_is_its_api_never_the_mailbox_behind_it():
+    """Mail's `mail` capability became a link (c1d521ffe, 2026-11-28), and a link is never the agent door, so the
+    derivation fell to the next one with a port: `mail-backend-local`, the mail server's IMAP on 143. Every office on
+    that version published 143 as mail's agent door (EXF's record, 2026-12-04). The manifest now states 8970, its API."""
+    man = json.loads((HERE.parent.parent / "apps/mail/app.json").read_text(encoding="utf-8"))
+    assert any(":143" in str(c.get("endpoint")) for c in man["capabilities"])   # the mailbox — not the door
+    assert rc._agent_door(man, 8976) == 8970
 
 
 def test_an_app_that_lists_its_hand_offs_is_asked_from_its_tile_here_and_on_a_linked_office(tmp_path, monkeypatch):
@@ -1249,7 +1074,7 @@ def test_an_app_that_states_no_door_keeps_the_capability_derivation_exactly():
 def test_the_registry_names_who_answers_an_agent_door_when_the_app_states_it():
     """Sharing an app shares its screen, its API and its CLI out of the box (the owner, DGO-1018). The
     link delivers the agent port to a SERVICE, and the registry gave it only the UI's: browser42's
-    API is its task runner, so a far `bbox b42 task` reached nothing (502). The app STATES who answers
+    API is its task runner, so a far `dgo b42 task` reached nothing (502). The app STATES who answers
     (the real browser42 manifest does), and it is never inferred: an endpoint's host would have named
     mail's mailapi, an API with no authentication of its own, and handed it to every office given mail
     (the second reader of DGO-1018). A row names it only when it is not the UI's own service."""
@@ -1392,7 +1217,7 @@ def test_where_an_apps_workflows_run_is_each_offices_own_half():
 
 
 def test_the_state_writer_keeps_the_keys_it_does_not_own(tmp_path, monkeypatch):
-    """Second reader, DGO-945: `bbox apps enable meet` rewrote `{…}` as `{ state, by }` and dropped
+    """Second reader, DGO-945: `dgo apps enable meet` rewrote `{…}` as `{ state, by }` and dropped
     `workflows: hp-laptop` — vps1 would then import Meet's workflows again beside the HP's."""
     path = tmp_path / "platform.state.yaml"
     path.write_text("apps:\n  meet:             { state: disabled, by: user, workflows: hp-laptop }   # note\n"
@@ -1578,7 +1403,7 @@ def test_a_part_the_office_ran_stays_on_against_the_product_defaults_line(tmp_pa
     (gen / "parts.served").write_text("engine-speech\n", encoding="utf-8")
     assert rc.running_parts(cat, default, ["engine"]) == ([], ["engine-worker-2", "engine-speech"], [])
     assert rc.running_parts(cat, default, ["engine", "meet"]) == (["engine-speech"], ["engine-worker-2"], ["engine-speech"])
-    # a part the office CHOSE off goes, whatever it ran (what `bbox apps disable` writes)
+    # a part the office CHOSE off goes, whatever it ran (what `dgo apps disable` writes)
     (gen / "parts.off").unlink()
     (gen / "parts.served").unlink()
     chose = {"apps": {"engine-worker-2": {"state": "disabled", "by": "cli"}, "engine-speech": {"enabled": False}}}
@@ -1730,3 +1555,27 @@ def test_validate_says_what_a_part_gets_wrong(tmp_path, monkeypatch):
             "part conflict: 'engine' is a part of engine and an app's id — platform.state.yaml names both the same way"]
     for w in want:
         assert w in errs, (w, errs)
+
+
+def test_a_retired_app_id_reads_as_the_app_it_folded_into(tmp_path, monkeypatch, capsys):
+    """DGO-2629: `openmontage` folded into kolnoa, and the public 0.3.x shipped it. A state that still names it is
+    read as kolnoa, with its disposition, and says which hook writes the file so; once kolnoa's migrate has written
+    both lines (kolnoa enabled, the old one archived) each is read as written."""
+    path = tmp_path / "platform.state.yaml"
+    monkeypatch.setattr(rc, "STATE", path)
+    path.write_text("schema_version: 1\napps:\n  openmontage: { state: enabled, by: cli }\n", encoding="utf-8")
+    apps = rc.load_state()["apps"]
+    assert "openmontage" not in apps and apps["kolnoa"] == {"state": "enabled", "by": "cli"}
+    assert "legacy app id 'openmontage' is 'kolnoa' now — run apps/kolnoa/hooks/migrate" in capsys.readouterr().err
+    path.write_text("schema_version: 1\napps:\n  openmontage: { state: archived, by: migration }\n"
+                    "  kolnoa: { state: enabled, by: migration }\n", encoding="utf-8")
+    apps = rc.load_state()["apps"]
+    assert (apps["kolnoa"]["state"], apps["openmontage"]["state"]) == ("enabled", "archived")
+
+
+def test_the_go_twin_renames_the_same_app_ids():
+    """packaging/dgo's compiler reads a state file as reconcile.py does: its table of renamed ids is the same one, in
+    the same order (the order of the notes, and of the renamed apps in the state it hands on)."""
+    src = (HERE.parents[1] / "packaging/dgo/internal/compiler/state.go").read_text(encoding="utf-8")
+    table = re.search(r"var legacyAppIDs = \[\]struct\{ old, now string \}\{(.*)\}\n", src)
+    assert table and re.findall(r'\{"([^"]+)", "([^"]+)"\}', table.group(1)) == list(rc.LEGACY_APP_IDS.items())

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: push — code → live via the n8n API: <app> <wfId …> exactly those; <app> [--all] changed-only or the whole app; all = the full reconciler (+restart)
 set -euo pipefail
 # Prevent Git-Bash/MSYS from rewriting container paths. No-op on real Linux.
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'

@@ -2,12 +2,14 @@
 
 Runs INSIDE the meet-start container (the hooks call `dcx exec -T meet-start python /app/cli.py …`)
 and reuses server.py's own functions — importing it starts nothing: its doors and threads start only
-under `__main__`. It reads the recordings volume and prints; it sends nothing and changes nothing.
+under `__main__`. It reads the recordings volume and prints; only `approve` changes anything.
 
     new                  a room nobody guesses, the host's link (signs the opener in as its host)
                          and the guests' link
     recordings [N]       the newest N recordings (default 10): when, room, who was there, done or not
     meetings [N]         the newest N meetings that have a meet-flow page (default 10)
+    approve ROOM         «קדימה» for one meeting: every decision and task of its page still waiting, approved
+                         now (server.approve_meeting, touched): a task is ONE item in this office's Plane
 """
 import re
 import sys
@@ -61,6 +63,27 @@ def meetings(n):
         print(f"{m.get('started') or '-'}  {flat(m['room'])}  {title}  {page}".rstrip())
 
 
+def approve(args):
+    """A process of its own, like tools/flow/link_tasks.py: the server's store lock does not cover it, so an edit made
+    in the page at that very moment can be lost."""
+    if len(args) != 1 or not server.FLOW_ROOM_RE.fullmatch(args[0].lower()):
+        sys.exit("meet: approve ROOM")
+    room = args[0].lower()
+    if not any(f["room"] == room for f in server.flows()):
+        sys.exit(f"meet: {room} has no meet-flow page here")
+    got = server.approve_meeting(room, {"name": "«קדימה»", "username": "kadima"}, touched=True)
+    items = server.items_of(room, strict=True, fresh=True)
+    for key in got["approved"]:
+        link = (items.get(key) or {}).get("plane") or {}
+        print(f"{key}  approved" + (f"  {link.get('key') or ''}  {link.get('url') or ''}".rstrip() if link else ""))
+    for why in got["failed"]:
+        print(f"{why}  NOT approved")
+    if not server.PLANE_API:
+        print("this office has no Plane (MEET_PLANE_API_URL): its tasks are left")
+    print(f"{room}: {len(got['approved'])} approved, {len(got['failed'])} failed")
+    sys.exit(1 if got["failed"] else 0)
+
+
 def count(args, default=10):
     try:
         return max(1, int(args[0])) if args else default
@@ -76,6 +99,8 @@ def main(argv):
         recordings(count(args))
     elif verb == "meetings":
         meetings(count(args))
+    elif verb == "approve":
+        approve(args)
     else:
         sys.exit(__doc__)
 

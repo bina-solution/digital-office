@@ -82,6 +82,44 @@ n = len(made)
 check(status(lambda: app.run_cleanup("not_an_action")) == 404, "an unknown action answers 404")
 check(len(made) == n, "…without making a client")
 check(status(lambda: app.run_cleanup("docker_container_prune")) == 403, "an action not allowed answers 403")
+# the declared cleanup (DGO-2874): on without being listed, first on the screen, a dry run of its own
+opts = app.cleanup_options()
+check(opts["options"][0]["id"] == app.prune.ACTION and opts["options"][0]["enabled"], "the declared cleanup is listed first, on")
+check(app.prune.ACTION in opts["allowed_actions"], "…and it is among the allowed ones without MACHINE_CLEANUP_ALLOWED_ACTIONS naming it")
+seen: list = []
+app.desk.heavy_slot = lambda *a: {"held": False, "holder": ""}
+app.prune.free_path = lambda api, host: host
+
+
+def fake_run(api, dry_run=True, heavy=None, path=None):
+    seen.append((api, dry_run, heavy))
+    if heavy.get("held"):
+        raise app.prune.Busy("the heavy-work slot is held (dgo run)")
+    return {"dry_run": dry_run}
+
+
+app.prune.run = fake_run
+app.docker.from_env = from_env({"SpaceReclaimed": 0})
+answer = app.run_cleanup(app.prune.ACTION, dry_run=True)
+check(answer["result"] == {"dry_run": True} and seen[-1][1] is True, "?dry_run=1 runs it as a dry run")
+check(seen[-1][0] is made[-1].api and made[-1].closed, "…on the cleanup's own client's low-level API, closed after")
+check(app.run_cleanup(app.prune.ACTION)["result"] == {"dry_run": False}, "without it, it applies")
+n = len(made)
+check(status(lambda: app.run_cleanup("docker_builder_prune_all", dry_run=True)) == 400,
+      "a dry run of another action answers 400 — it would otherwise run for real")
+check(len(made) == n, "…without making a client")
+app.desk.heavy_slot = lambda *a: {"held": True, "holder": "dgo run"}
+check(status(lambda: app.run_cleanup(app.prune.ACTION)) == 409, "a held heavy-work slot answers 409")
+# an office that turned it off: 403 says to remove the `-id` (adding it back does nothing), and a dry run still answers
+app.desk.heavy_slot = lambda *a: {"held": False, "holder": ""}
+app.CLEANUP_ALLOWED_ACTIONS = app.prune.allowed_actions(f"-{app.prune.ACTION}")
+try:
+    app.run_cleanup(app.prune.ACTION)
+    said = None
+except HTTPException as e:
+    said = (e.status_code, e.detail)
+check(said and said[0] == 403 and f"Remove -{app.prune.ACTION}" in said[1], f"turned off: 403 says how to turn it on ({said})")
+check(app.run_cleanup(app.prune.ACTION, dry_run=True)["result"] == {"dry_run": True}, "…and its dry run still answers")
 # the knob: a number is taken, a typo or a non-positive value falls back, never a crash
 for value, want in (("120", 120), ("15m", 540), ("0", 540), ("-3", 540), ("", 540)):
     os.environ["MACHINE_CLEANUP_TIMEOUT_S"] = value

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#: group — the group the DGO's Azaria speaks in: its provider, title and chat (one section of `settings`; a change is `set group.<key>=<value>`):  ./dgo azaria-group group
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T azaria-group python - group "$@" < "$(npath "${REPO_ROOT}")/apps/azaria-group/cli.py"

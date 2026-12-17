@@ -5,6 +5,8 @@
 var binaAsk, binaTell;
 (function () {
   var doc = document;
+  // the office's language (DGO-3313): the page's `L` from the bina-lang runtime when it has one, else the Hebrew
+  function L(he, en) { try { return typeof window.L === "function" ? window.L(he, en) : he; } catch (e) { return he; } }
   var CSS = ".bask{position:fixed;inset:0;z-index:2147483000;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:16px;background:var(--scrim)}"
     + ".bask-card{display:flex;flex-direction:column;width:min(440px,100%);max-height:100%;overflow:auto;box-sizing:border-box;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow-lg);font:14px/1.5 var(--font,system-ui,sans-serif);text-align:start;outline:0}"
     + ".bask-card h2{margin:0 0 8px;font-size:16px;font-weight:800;line-height:1.35}"
@@ -14,6 +16,7 @@ var binaAsk, binaTell;
     + ".bask-facts{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0 0;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:9px}"
     + ".bask-facts dt{color:var(--muted);font-size:11px;font-weight:600;line-height:1.7}"
     + ".bask-facts dd{margin:0;font-size:12.5px;font-weight:600;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:right}"
+    + ".bask-card[dir=ltr] .bask-facts dd{text-align:left}"   // an English office's card (not `start`: with plaintext each value would pick its own side)
     + ".bask-field{display:grid;gap:5px;margin-top:10px;font-size:12px;font-weight:600;color:var(--muted)}"
     + ".bask-field input{font:inherit;font-size:13px;font-weight:400;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink)}"
     + ".bask-said{margin-top:10px;padding:8px 12px;border-radius:9px;border-inline-start:4px solid var(--red);background:color-mix(in srgb,var(--red) 14%,var(--surface));font-size:12.5px;overflow-wrap:anywhere}"
@@ -53,7 +56,7 @@ var binaAsk, binaTell;
       var scrim = el("div", "bask"), card = el("div", "bask-card"), read = el("div", "bask-read"), said = el("div", "bask-said");
       card.setAttribute("role", "alertdialog");
       card.setAttribute("aria-modal", "true");
-      card.setAttribute("dir", "rtl");
+      card.setAttribute("dir", (doc.documentElement && doc.documentElement.getAttribute("dir")) || "rtl");   // the page's
       card.setAttribute("tabindex", "-1");
       said.setAttribute("role", "alert");
       card.appendChild(el("h2", "", q.title));
@@ -72,8 +75,8 @@ var binaAsk, binaTell;
         lab.appendChild(field);
         card.appendChild(lab);
       }
-      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || "ביטול"),
-          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || "אישור");
+      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || L("ביטול", "Cancel")),
+          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || L("אישור", "OK"));
       no.setAttribute("type", "button");
       yes.setAttribute("type", "button");
       acts.appendChild(no);
@@ -83,7 +86,9 @@ var binaAsk, binaTell;
       scrim.appendChild(card);
       doc.body.appendChild(scrim);
 
-      function fit() { if (must) yes.disabled = field.value.trim() !== must; }
+      // (without case: a phone writes «Delete all» where the label shows «delete all»; Hebrew has none — a caller
+      // whose service compares exactly sends its own word, not the typed one)
+      function fit() { if (must) yes.disabled = field.value.trim().toLowerCase() !== String(must).toLowerCase(); }
       function home() { (field || (q.danger ? no : yes)).focus(); }
       function done(v) {
         doc.removeEventListener("keydown", key, true);
@@ -97,14 +102,14 @@ var binaAsk, binaTell;
         var v = field ? field.value : true;
         if (!q.run) return done(v);
         yes.disabled = no.disabled = true;                // in flight: busy, and there is nothing left to cancel
-        yes.textContent = "מבצע…";
+        yes.textContent = L("מבצע…", "Working…");
         said.textContent = "";
         card.focus();
         Promise.resolve(v).then(q.run).then(function () { done(v); }, function (e) {
-          yes.textContent = q.ok || "אישור";
+          yes.textContent = q.ok || L("אישור", "OK");
           yes.disabled = no.disabled = false;
           fit();
-          said.textContent = (e && e.message) || "הפעולה נכשלה";
+          said.textContent = (e && e.message) || L("הפעולה נכשלה", "The action failed");
           home();
         });
       }
@@ -311,7 +316,7 @@ function landing() {
       <details><summary>אפשר לבטל?</summary><p>בכל רגע, מהמסך שלך. השרת ממשיך לעבוד עד סוף החודש ששולם, והמידע נשמר עוד 14 יום.</p></details>
     </div>
   </section>
-  <footer>DGO Cloud — שירות של בינה סולושנס · <a href="#/terms">תנאי שימוש</a> · <a href="#/privacy">פרטיות</a> · <a href="mailto:person12@example.com">person12@example.com</a></footer>
+  <footer>DGO Cloud — שירות של בינה סולושנס · <a href="#/terms">תנאי שימוש</a> · <a href="#/privacy">פרטיות</a> · <a href="mailto:person20@example.com">person20@example.com</a></footer>
   </main>`);
 }
 
@@ -324,7 +329,7 @@ function legal(which) {
     `<h1>מדיניות פרטיות</h1>
     <p>אנחנו שומרים את מה שצריך כדי לתת את השירות: שם, מייל, פרטי חשבונית, היסטוריית תשלומים (מספר עסקה ו-4 ספרות אחרונות — את פרטי הכרטיס שומרת Cardcom), ורישום שימוש במודלים (איזה מודל, כמה טוקנים, כמה עלה).</p>
     <p>את תוכן השיחות עם המודלים אנחנו לא שומרים; הן עוברות דרך הנתב לספק המודל שבחרת (DeepSeek, Anthropic או OpenAI), לפי תנאי הפרטיות שלו.</p>
-    <p>המידע שבלשכה שלך נשאר על השרת שלך. לבקשות בנושא פרטיות: person12@example.com.</p>`;
+    <p>המידע שבלשכה שלך נשאר על השרת שלך. לבקשות בנושא פרטיות: person20@example.com.</p>`;
   view(`<main class="wrap"><div class="sheet" style="max-width:760px;margin:auto">${t}<p class="small muted">עודכן: 15.11.2026</p></div></main>`);
 }
 
@@ -643,7 +648,9 @@ async function aNodes() {
           ? await binaAsk({ title: "לשחרר את השרת אצל הספק?", body: `השרת של ${n.email}. לשחרור כתבו את שמו.`, ok: "שחרור", danger: true,
                             facts: [["שרת", n.name]], input: { label: "שם השרת", must: n.name } })
           : ((await binaAsk({ title: `לשחרר את ${n.name} אצל הספק?`, body: "המידע עליו יימחק.", ok: "שחרור", danger: true })) ? n.name : null);
-        if (!conf) return; await api("POST", `admin/nodes/${id}/release`, {confirm: conf, why: "admin"}); }
+        // the dialog matched the typed name without case (a phone writes «O-abc…»); the server compares exactly, so
+        // it is sent the server's own name, as sites and social-list send their own id (DGO-3313)
+        if (!conf) return; await api("POST", `admin/nodes/${id}/release`, {confirm: n.name, why: "admin"}); }
       else if (v === "retry") await api("POST", `admin/nodes/${id}/retry`);
       else { if (["suspend", "password"].includes(v) && !await binaAsk({ title: v === "suspend" ? "להשהות את השרת?" : "ליצור סיסמה חדשה ללקוח?",
                                                                           ok: "לבצע", facts: [["שרת", n.name]] })) return; await api("POST", `admin/nodes/${id}/job`, {verb: v, email: v === "password" ? n.email : undefined}); }

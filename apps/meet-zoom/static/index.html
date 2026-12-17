@@ -55,6 +55,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -211,8 +213,8 @@ a{color:var(--sky-d)}
     <div class="how" id="how" hidden>
       <b>המפתח של Zoom עוד לא מולא.</b> מי שמנהל את חשבון ה-Zoom עושה זאת פעם אחת:
       <ol>
-        <li>ב-Zoom: <span class="mono">marketplace.zoom.us</span> ← Develop ← Build App ← Server-to-Server OAuth, עם ההרשאה לקריאת הקלטות הענן, ולהפעיל אותה.</li>
-        <li>ב«חיבורים ומפתחות» של הלשכה, בשורה «אפליקציית Server-to-Server של Zoom»: שלושת הערכים שהדף של Zoom מציג, והמייל של מי שמארח את הפגישות.</li>
+        <li>ב-Zoom: <span class="mono">marketplace.zoom.us</span> ← Develop ← Build App ← Server-to-Server OAuth, עם ההרשאה לקריאת הקלטות הענן, ולהפעיל אותו.</li>
+        <li>ב«חיבורים ומפתחות» של הלשכה, בשורה «יישום Server-to-Server של Zoom»: שלושת הערכים שהדף של Zoom מציג, והמייל של מי שמארח את הפגישות.</li>
       </ol>
       מאותו רגע הלשכה שואלת את Zoom לבד. היא רק קוראת: שום דבר לא נמחק ולא משתנה ב-Zoom.
     </div>
@@ -249,9 +251,9 @@ async function api(path, opts) {
 }
 // the key's states (zoom.py names them) and a recording's (sync.py): Hebrew for the reading line, the name in the title
 const KEY = {ready: ["מחובר ל-Zoom", "ok"], "never-polled": ["עוד לא נשאל Zoom", "warn"], "key-missing": ["המפתח עוד לא מולא", "warn"],
-  "key-refused": ["Zoom דחה את המפתח", "bad"], "scope-missing": ["לאפליקציה ב-Zoom חסרה הרשאה", "bad"],
+  "key-refused": ["Zoom דחה את המפתח", "bad"], "scope-missing": ["ליישום ב-Zoom חסרה הרשאה", "bad"],
   "rate-limited": ["Zoom ביקש לחכות", "warn"], unreachable: ["אין תשובה", "bad"], "not-found": ["המשתמש לא נמצא ב-Zoom", "bad"],
-  "bad-answer": ["תשובה לא מובנת מ-Zoom", "bad"], busy: ["סבב רץ עכשיו", "info"], "app-unreachable": ["האפליקציה לא עונה", "bad"],
+  "bad-answer": ["תשובה לא מובנת מ-Zoom", "bad"], busy: ["סבב רץ עכשיו", "info"], "app-unreachable": ["היישום לא עונה", "bad"],
   "disk-low": ["אין מספיק מקום בדיסק", "warn"]};
 const REC = {seen: ["Zoom עוד כותב", "info"], ready: ["מחכה ל«פגישות»", "warn"], taken: ["ב«פגישות»", "ok"], failed: ["נכשל", "bad"]};
 const chip = (map, state) => { const [label, cls] = map[state] || ["מצב לא מוכר", "warn"]; return `<span class="chip ${cls}" title="${esc(state)}">${esc(label)}</span>`; };
@@ -282,7 +284,7 @@ async function refresh() {
     cell("סבב אחרון", ago(last.at)) + cell("Zoom מונה", last.listed == null ? "עוד לא נספר" : one(last.listed, "פגישה מוקלטת אחת", "פגישות מוקלטות")) +
     cell("מחכות ל«פגישות»", String(h.waiting_for_meet || 0)) +
     cell("סבב לבד", h.every_seconds ? `כל ${Math.round(h.every_seconds / 60)} דק׳` : "כבוי");
-  if (!h.ok) say("האפליקציה לא עונה כרגע.", true, h.detail);
+  if (!h.ok) say("היישום לא עונה כרגע.", true, h.detail);
   else if (last.ok === false && h.state !== "key-missing") say("הסבב האחרון לא הצליח.", true, last.detail);
   const r = await api("v1/recordings");
   rows = r.recordings || [];
@@ -359,7 +361,7 @@ $("btn-fetch").onclick = async () => {
   if (!r.ok) { $("btn-fetch").disabled = false; say((KEY[r.state] || ["לא הצליח"])[0] + ".", true, r.detail); return refresh(); }
   const follow = async () => {
     const h = await api("v1/health");
-    if (h.ok && h.round_running) return setTimeout(follow, 5000);
+    if (h.ok && h.round_running) return setTimeout(follow, 5000);   // poll: transient — the fetch it started
     $("btn-fetch").disabled = false; $("btn-fetch").hidden = true;
     const last = h.last_round || {};
     if (!h.ok || last.ok === false) say((KEY[last.state] || ["הסבב לא הצליח"])[0] + ".", true, last.detail);

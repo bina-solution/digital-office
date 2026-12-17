@@ -8,7 +8,7 @@ set -euo pipefail
 # See context/dgo/running-on-wsl.md for the full explanation and the terms ("Docker Desktop" vs
 # "the project engine") used throughout.
 #
-# This script runs INSIDE the WSL distro (dgo.cmd invokes it there, same as every other bbox
+# This script runs INSIDE the WSL distro (dgo.cmd invokes it there, same as every other dgo
 # command) and prepares exactly two things a fresh machine is missing: the WSL host setting that
 # makes Unix file permissions work on a C:\ checkout, and the Linux-side tools (git, Docker CE) —
 # identical to what a Debian VPS needs, since that's genuinely what this distro is.
@@ -25,8 +25,15 @@ case "$(uname -r 2>/dev/null)" in
   *) warn "this does not look like WSL — on Windows, run 'dgo.cmd install windows' from CMD, not this script directly" ;;
 esac
 
+# A checkout inside OneDrive (the owner's report, msg 5220, item 13 — his Desktop was in OneDrive): OneDrive syncs the
+# office's thousands of files and its .env to the cloud, may leave files «online only», and slows WSL's file layer.
+# Said, never refused: a checkout that is there already keeps running (the desktop app installs only outside it).
+if printf '%s' "${REPO_ROOT}" | grep -qiE '^/mnt/[a-z]/(.*/)?onedrive( - [^/]+)?(/|$)'; then
+  warn "this checkout is inside OneDrive (${REPO_ROOT}): OneDrive syncs its files and .env to the cloud and slows WSL — clone it into a folder outside OneDrive (C:\\Users\\<you>\\DigitalOffice) and run dgo.cmd install windows there"
+fi
+
 # metadata: without it, EVERY file under /mnt/c reports mode 777 and chmod is a silent no-op.
-# ensure_acme_perms (in bbox) then cannot hold acme.json at 600, and traefik falls back to a
+# ensure_acme_perms (in dgo) then cannot hold acme.json at 600, and traefik falls back to a
 # self-signed cert with no error. This is the one setting that makes a C:\ checkout viable at all.
 WSLCONF=/etc/wsl.conf
 if [ -r "${WSLCONF}" ] && grep -q '^\s*options\s*=.*metadata' "${WSLCONF}" 2>/dev/null; then

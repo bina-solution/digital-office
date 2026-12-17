@@ -567,7 +567,7 @@ def _account_browser(body: dict):
         return {**res, "stored": True, "id": existing[0]["id"], "already": True}
     secret = {"auth": "provider-app", "portal": PORTAL_PROVIDERS[pid], "origin": origin,
               "provider_app": f"{portal_mod.PREFIX}{PORTAL_PROVIDERS[pid]}",
-              "note": "החשבון חי באפליקציית הספק (domain-internic) — אין כאן סיסמה ואין cookies"}
+              "note": "החשבון חי ביישום הספק (domain-internic) — אין כאן סיסמה ואין cookies"}
     stored, status = accounts.vault_add("domain_portal_session",
                                         body.get("label") or f"פורטל {res.get('name') or pid}",
                                         secret, f"browser@{origin}")
@@ -1425,24 +1425,33 @@ def _notify_expiry(d: dict) -> None:
         return
     key = f"expiry_notified:{d['name']}"
     last = registry.conn().execute(
-        "SELECT value FROM events WHERE domain=? AND kind='expiry_notice' ORDER BY ts DESC LIMIT 1",
+        "SELECT ts FROM events WHERE domain=? AND kind='expiry_notice' ORDER BY ts DESC LIMIT 1",
         (d["name"],)).fetchone()
     if last and (registry.now() - last["ts"]) < 86400:
         return
     level = "error" if state in ("urgent", "expired") else "warn"
     title = (f"הדומיין {d['name']} פג בעוד {days} ימים" if state == "urgent"
              else f"הדומיין {d['name']} עומד לפוג ({days} ימים)")
+    # the English twin (DGO-3313)
+    title_en = (f"The domain {d['name']} expires in {days} days" if state == "urgent"
+                else f"The domain {d['name']} is about to expire ({days} days)")
     registry.event(d["name"], "expiry_notice", title, {"days": days})
     _notify(title, f"רשם: {d.get('registrar') or '—'} · חידוש אצל הרשם (Internic: בפורטל שלהם).",
-            level, d["name"])
+            level, d["name"],
+            en=(title_en, f"Registrar: {d.get('registrar') or '—'} · renew at the registrar "
+                          "(Internic: in their portal)."))
 
 
-def _notify(title: str, body: str, level: str = "info", domain: str | None = None) -> None:
+def _notify(title: str, body: str, level: str = "info", domain: str | None = None,
+            en: tuple[str, str] | None = None) -> None:
+    """`en` is the English twin (DGO-3313), (title_en, body_en): sent only when given."""
+    payload = {"source": "domains", "title": title, "body": body, "level": level,
+               "source_id": domain or "", "meta": {"app": "domains"}}
+    if en:
+        payload["title_en"], payload["body_en"] = en
     try:
         import requests
-        requests.post(f"{NOTIFICATIONS_URL}/api/notifications",
-                      json={"source": "domains", "title": title, "body": body, "level": level,
-                            "source_id": domain or "", "meta": {"app": "domains"}}, timeout=10)
+        requests.post(f"{NOTIFICATIONS_URL}/api/notifications", json=payload, timeout=10)
     except Exception as e:                                   # noqa: BLE001
         log.warning("notification not delivered: %s", type(e).__name__)
 

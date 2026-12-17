@@ -53,7 +53,7 @@ func TestTheFirstScreenOverTheCoresSockets(t *testing.T) {
 		t.Skip("the native core is the phone's: its sockets' modes are Unix ones")
 	}
 	// what this process's own environment could say instead: the rollbacks, a version, a TTL
-	for _, k := range []string{"BBOX_CONTROL_PLANE", "DGO_CONSOLE", "BUILD_VERSION", "CONSOLE_OFFICE_TTL_S"} {
+	for _, k := range []string{"DGO_CONTROL_PLANE", "BBOX_CONTROL_PLANE", "DGO_CONSOLE", "BUILD_VERSION", "CONSOLE_OFFICE_TTL_S"} { // until cli-108
 		t.Setenv(k, "") // restored after the test
 		os.Unsetenv(k)
 	}
@@ -315,7 +315,7 @@ func TestTheCoresStartAsksForTheMachineOnlyForTheOwnersApps(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the native core is the phone's: its sockets' modes are Unix ones")
 	}
-	for _, k := range []string{"BBOX_CONTROL_PLANE", "DGO_CONSOLE", "BUILD_VERSION", "CONSOLE_OFFICE_TTL_S"} {
+	for _, k := range []string{"DGO_CONTROL_PLANE", "BBOX_CONTROL_PLANE", "DGO_CONSOLE", "BUILD_VERSION", "CONSOLE_OFFICE_TTL_S"} { // until cli-108
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}
@@ -491,7 +491,7 @@ func TestContainerAppsOpenFromTheMachinesConsole(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the native core is the phone's: its sockets' modes are Unix ones")
 	}
-	for _, k := range []string{"BBOX_CONTROL_PLANE", "DGO_CONSOLE", "BUILD_VERSION", "CONSOLE_OFFICE_TTL_S"} {
+	for _, k := range []string{"DGO_CONTROL_PLANE", "BBOX_CONTROL_PLANE", "DGO_CONSOLE", "BUILD_VERSION", "CONSOLE_OFFICE_TTL_S"} { // until cli-108
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}

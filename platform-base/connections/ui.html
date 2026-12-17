@@ -2,7 +2,190 @@
 <html lang="he" dir="rtl">
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>סודות</title>
+<!-- the office's language (context/dgo/platform-language.md): `L(he, en)` and the data-lang-* pairs, before any
+     script that calls them; gate G27 keeps this copy of platform-base/bina-ui/bina-lang.js byte-identical -->
+<script>/* @bina-lang:start */
+/* bina-lang.js — the office's language, in the browser.
+ *
+ * WHY THIS EXISTS
+ * The office is bilingual by construction: every manifest carries `title`/`summary` as `{he, en}`,
+ * and every screen was written in Hebrew only. Nothing ever asked WHICH language to show, so a
+ * second language was impossible in practice — the shell, the rail and each app UI each hardcoded
+ * Hebrew, and there was no single place that could answer "what language is this office in".
+ *
+ * The office's answer is one variable (`language:` in platform.state.yaml, compiled to
+ * .generated/registry/locale.json) and one switcher (the console's top bar). This file is how a
+ * PAGE learns that variable and swaps its own strings. It is deliberately tiny and dependency-free,
+ * because it is bundled into every surface — the console's own shell and every app it frames.
+ *
+ * HOW A PAGE GETS ITS LANGUAGE (first hit wins)
+ *   1. `?lang=xx`           — explicit, and what a link or a screenshot link can pin.
+ *   2. `<meta name="bina-lang" content="xx">` — what the CONSOLE injects into every app it proxies
+ *      under /a/<alias>/. It is the reason a framed app needs no fetch, no cookie and no CORS: the
+ *      shell already knows the office's language, and it says so in the document it hands over.
+ *   3. `localStorage["bina.lang"]` — a per-browser memory, so an app opened on its OWN host
+ *      (`computers.localhost`) still remembers the last switch instead of snapping back.
+ *   4. the document's own `<html lang>` — the value the app was compiled with.
+ *   5. `he` — the office's original language and the only one every screen was written in first.
+ *
+ * HOW A STRING GETS TRANSLATED
+ *   · Markup: put both languages on the element and the runtime keeps it right, forever —
+ *         <h1 data-lang-he="מחשבים" data-lang-en="Computers">מחשבים</h1>
+ *     Any attribute can be translated instead of the text, with data-lang-attr="title|placeholder|
+ *     aria-label|…". The Hebrew stays visible in the file as the source text, so a translator reads
+ *     the page it is translating rather than a key.
+ *   · Script: `L("מחשבים", "Computers")` for one-off strings, `BinaLang.pick(he, en)` verbatim.
+ *   Both are the same function; `L` is the shorthand because it appears hundreds of times.
+ *
+ * An element added by ANY renderer is translated without that renderer knowing about languages: a
+ * MutationObserver picks up new nodes and applies the attributes to them. That is deliberate — the
+ * alternative is calling apply() after every innerHTML assignment in every app, and the one place
+ * somebody forgets is a screen that stays Hebrew in an English office.
+ */
+(function (global) {
+  "use strict";
+
+  /* The languages this office has. Extending the office means a row here and a row in
+     reconcile.LANGUAGES — the two lists are the artifact and its compiler, not two opinions. */
+  var DIRS = { he: "rtl", en: "ltr" };
+  var ORDER = ["he", "en"];
+  var DEFAULT_LANG = "he";
+  var STORE_KEY = "bina.lang";
+
+  function known(code) {
+    return typeof code === "string" && code && DIRS.hasOwnProperty(code.toLowerCase())
+      ? code.toLowerCase() : "";
+  }
+
+  function fromQuery() {
+    try {
+      return known(new URLSearchParams(global.location.search).get("lang"));
+    } catch (e) { return ""; }
+  }
+
+  function fromMeta() {
+    var m = document.querySelector('meta[name="bina-lang"]');
+    return m ? known(m.getAttribute("content")) : "";
+  }
+
+  function fromStore() {
+    try { return known(global.localStorage.getItem(STORE_KEY)); } catch (e) { return ""; }
+  }
+
+  function fromDocument() {
+    return known(document.documentElement.getAttribute("lang"));
+  }
+
+  var lang = fromQuery() || fromMeta() || fromStore() || fromDocument() || DEFAULT_LANG;
+  var listeners = [];
+
+  function pick(he, en) {
+    /* The whole translation API in one expression. `en` may be omitted, and then Hebrew serves both
+       — a name that is the same in both languages should not have to be written twice. */
+    return lang === "en" ? (en == null || en === "" ? he : en) : he;
+  }
+
+  function value(el, code) {
+    var v = el.getAttribute("data-lang-" + code);
+    return v == null ? "" : v;
+  }
+
+  function applyOne(el) {
+    var he = value(el, "he"), en = value(el, "en");
+    if (!he && !en) return;
+    var out = pick(he || en, en || he);
+    var attr = el.getAttribute("data-lang-attr");
+    if (attr) {
+      /* one or more attributes, space-separated: a control whose `title` and `aria-label` say the same
+         words carries one pair for both (DGO-3313) */
+      var names = attr.split(/\s+/);
+      for (var n = 0; n < names.length; n++) {
+        if (names[n] && el.getAttribute(names[n]) !== out) el.setAttribute(names[n], out);
+      }
+    } else if (el.textContent !== out) {
+      el.textContent = out;
+    }
+  }
+
+  function apply(root) {
+    root = root || document;
+    // A DOCUMENT IS NOT AN ELEMENT, and this guard used to skip it: `document.nodeType` is 9, so
+    // `apply(document)` — the call this file makes on load — did nothing at all. Static markup
+    // carrying `data-lang-he/en` was therefore never translated, and only elements a renderer added
+    // LATER were (the MutationObserver passes elements). The symptom is the one this whole feature
+    // exists to remove: a page whose JS-built strings are English and whose own buttons are Hebrew —
+    // measured on the live server for `sites` and `domains` (2026-10-11), and it is why the first
+    // browser screenshot showed "New site"/"Adopt an existing site" in Hebrew under an English header.
+    if (root.nodeType === 9) root = root.documentElement || document.body;
+    if (!root || root.nodeType !== 1) return;
+    if (root.hasAttribute("data-lang-he") || root.hasAttribute("data-lang-en")) applyOne(root);
+    if (root.querySelectorAll) {
+      var list = root.querySelectorAll("[data-lang-he],[data-lang-en]");
+      for (var i = 0; i < list.length; i++) applyOne(list[i]);
+    }
+  }
+
+  function direction() {
+    document.documentElement.setAttribute("lang", lang);
+    document.documentElement.setAttribute("dir", DIRS[lang]);
+  }
+
+  function set(code, opts) {
+    var next = known(code);
+    if (!next) return false;
+    if ((opts && opts.store) !== false) {
+      try { global.localStorage.setItem(STORE_KEY, next); } catch (e) { /* private mode: fine */ }
+    }
+    if (next === lang) { direction(); apply(document); return false; }
+    lang = next;
+    direction();
+    apply(document);
+    for (var i = 0; i < listeners.length; i++) {
+      try { listeners[i](lang, DIRS[lang]); } catch (e) { /* a listener may not break the switch */ }
+    }
+    return true;
+  }
+
+  direction();
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { apply(document); });
+  } else {
+    apply(document);
+  }
+
+  /* New nodes, translated as they arrive. `apply` is idempotent and cheap (it only walks elements
+     that carry the attributes), and the observer is attached once for the whole document. */
+  if (global.MutationObserver) {
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var added = muts[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          if (added[j].nodeType === 1) apply(added[j]);
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  global.BinaLang = {
+    /* read */
+    get lang() { return lang; },
+    get dir() { return DIRS[lang]; },
+    ORDER: ORDER,
+    DIRS: DIRS,
+    pick: pick,
+    /* write (view only — the OFFICE's language is written by the console, through `dgo lang`) */
+    set: set,
+    apply: apply,
+    /* called after a switch, for a renderer that builds its own markup without the attributes */
+    onChange: function (fn) { listeners.push(fn); }
+  };
+  /* The shorthand. Every UI string in the office compares two languages and takes one; spelling
+     `BinaLang.pick` at each of ~600 sites would be noise around the thing being translated. */
+  global.L = pick;
+})(window);
+/* @bina-lang:end */</script>
+<title data-lang-he="סודות" data-lang-en="Secrets">סודות</title>
 <style>
 :root{   /* this screen's own: type — the colours are the office's palette, in the block below */
   --font:"Segoe UI",system-ui,-apple-system,"Noto Sans Hebrew","Assistant",Arial,sans-serif;
@@ -52,6 +235,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -470,6 +655,14 @@ button{font-family:inherit;cursor:pointer;border:none;background:none}
   flex:none;width:26px;height:26px;padding:0;border:0;border-radius:7px;
   background:transparent;color:var(--bnv-ink-2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
 }
+/* a thumb is not a cursor (msg 2253: «תסרוק לפדיחות כאלה»): every control in the menu is 44x44 where the pointer is
+   coarse, so the copy of this block in an app's markup inherits the rule with it. */
+@media (pointer:coarse){
+  .bnv-act{width:44px;height:44px;border-radius:11px}
+  .bnv-act svg{width:19px;height:19px}
+  .bnv-collapse{width:44px;height:44px;border-radius:11px}
+  .bnv-collapse svg{width:19px;height:19px}
+}
 .bnv-act:hover{background:var(--bnv-hover);color:var(--bnv-ink)}
 .bnv-act:focus-visible{outline:2px solid var(--bnv-ink);outline-offset:-2px}
 .bnv-act svg{width:15px;height:15px}
@@ -881,10 +1074,10 @@ button{font-family:inherit;cursor:pointer;border:none;background:none}
   <!-- THE SIDE MENU — the same component, row and palette as every other app
        (platform-base/bina-ui/bina-nav.css, gate G27). The three pillars were a segmented control
        in the toolbar; they are a menu now, so this screen reads like the rest of the office. -->
-  <aside class="side bnv" aria-label="ניווט">
+  <aside class="side bnv" aria-label="ניווט" data-lang-attr="aria-label" data-lang-he="ניווט" data-lang-en="Navigation">
     <div class="brand bnv-head"><span class="logo">
       <svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
-    </span><div class="bnv-head-text"><b>סודות</b></div></div>
+    </span><div class="bnv-head-text"><b data-lang-he="סודות" data-lang-en="Secrets">סודות</b></div></div>
     <nav class="bnv-scroll" id="menu"></nav>
     <div class="bnv-foot"><div class="bnv-foot-text"><div class="hstrip" id="hstrip"></div></div></div>
   </aside>
@@ -893,22 +1086,22 @@ button{font-family:inherit;cursor:pointer;border:none;background:none}
   <div class="bar">
     <div class="grow"></div>
     <div class="abtns">
-      <button class="btn sm" onclick="addLogin()" title="כתובת, שם משתמש וסיסמה — והדפדפן של הלשכה מציע אותם">סיסמה חדשה</button>
-      <button class="btn sm" onclick="addSecret()" title="שמירת סוד חדש בכספת"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> סוד חדש</button>
-      <button class="btn ghost sm" onclick="load()"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg> רענון</button>
-      <button class="btn ghost sm" onclick="openAudit()"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg> יומן</button>
-      <button class="btn ghost danger sm" onclick="wipeVault()" title="מוחק כל סוד שנשמר — טוקנים, חשבונות מחוברים והכל; ה־.env נשאר"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> מחק סודות</button>
+      <button class="btn sm" onclick="addLogin()" title="כתובת, שם משתמש וסיסמה — והדפדפן של הלשכה מציע אותם" data-lang-attr="title" data-lang-he="כתובת, שם משתמש וסיסמה — והדפדפן של הלשכה מציע אותם" data-lang-en="An address, a username and a password — and the office's browser offers them"><span data-lang-he="סיסמה חדשה" data-lang-en="New password">סיסמה חדשה</span></button>
+      <button class="btn sm" onclick="addSecret()" title="שמירת סוד חדש בכספת" data-lang-attr="title" data-lang-he="שמירת סוד חדש בכספת" data-lang-en="Save a new secret in the vault"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> <span data-lang-he="סוד חדש" data-lang-en="New secret">סוד חדש</span></button>
+      <button class="btn ghost sm" onclick="load()"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg> <span data-lang-he="רענון" data-lang-en="Refresh">רענון</span></button>
+      <button class="btn ghost sm" onclick="openAudit()"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg> <span data-lang-he="יומן" data-lang-en="Log">יומן</span></button>
+      <button class="btn ghost danger sm" onclick="wipeVault()" title="מוחק כל סוד שנשמר — טוקנים, חשבונות מחוברים והכל; ה־.env נשאר" data-lang-attr="title" data-lang-he="מוחק כל סוד שנשמר — טוקנים, חשבונות מחוברים והכל; ה־.env נשאר" data-lang-en="Deletes every saved secret — tokens, connected accounts, everything; the .env stays"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> <span data-lang-he="מחק סודות" data-lang-en="Delete secrets">מחק סודות</span></button>
     </div>
   </div>
 
   <div class="nav">
     <div class="grow"></div>
-    <div class="filt" id="filt" onclick="toggleAttn()"><span><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span> רק דורשים טיפול</div>
-    <div class="search"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="q" placeholder="חיפוש…" oninput="render()"></div>
+    <div class="filt" id="filt" onclick="toggleAttn()"><span><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span> <span data-lang-he="רק דורשים טיפול" data-lang-en="Needs attention only">רק דורשים טיפול</span></div>
+    <div class="search"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="q" placeholder="חיפוש…" data-lang-attr="placeholder" data-lang-he="חיפוש…" data-lang-en="Search…" oninput="render()"></div>
   </div>
 
   <div class="phint" id="phint"></div>
-  <div id="body"><div class="spin">טוען…</div></div>
+  <div id="body"><div class="spin" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</div></div>
   </div><!-- /.wrap -->
   </main>
 </div></div><!-- /.appgrid /.shell -->
@@ -918,6 +1111,8 @@ button{font-family:inherit;cursor:pointer;border:none;background:none}
 var binaAsk, binaTell;
 (function () {
   var doc = document;
+  // the office's language (DGO-3313): the page's `L` from the bina-lang runtime when it has one, else the Hebrew
+  function L(he, en) { try { return typeof window.L === "function" ? window.L(he, en) : he; } catch (e) { return he; } }
   var CSS = ".bask{position:fixed;inset:0;z-index:2147483000;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:16px;background:var(--scrim)}"
     + ".bask-card{display:flex;flex-direction:column;width:min(440px,100%);max-height:100%;overflow:auto;box-sizing:border-box;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow-lg);font:14px/1.5 var(--font,system-ui,sans-serif);text-align:start;outline:0}"
     + ".bask-card h2{margin:0 0 8px;font-size:16px;font-weight:800;line-height:1.35}"
@@ -927,6 +1122,7 @@ var binaAsk, binaTell;
     + ".bask-facts{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0 0;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:9px}"
     + ".bask-facts dt{color:var(--muted);font-size:11px;font-weight:600;line-height:1.7}"
     + ".bask-facts dd{margin:0;font-size:12.5px;font-weight:600;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:right}"
+    + ".bask-card[dir=ltr] .bask-facts dd{text-align:left}"   // an English office's card (not `start`: with plaintext each value would pick its own side)
     + ".bask-field{display:grid;gap:5px;margin-top:10px;font-size:12px;font-weight:600;color:var(--muted)}"
     + ".bask-field input{font:inherit;font-size:13px;font-weight:400;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink)}"
     + ".bask-said{margin-top:10px;padding:8px 12px;border-radius:9px;border-inline-start:4px solid var(--red);background:color-mix(in srgb,var(--red) 14%,var(--surface));font-size:12.5px;overflow-wrap:anywhere}"
@@ -966,7 +1162,7 @@ var binaAsk, binaTell;
       var scrim = el("div", "bask"), card = el("div", "bask-card"), read = el("div", "bask-read"), said = el("div", "bask-said");
       card.setAttribute("role", "alertdialog");
       card.setAttribute("aria-modal", "true");
-      card.setAttribute("dir", "rtl");
+      card.setAttribute("dir", (doc.documentElement && doc.documentElement.getAttribute("dir")) || "rtl");   // the page's
       card.setAttribute("tabindex", "-1");
       said.setAttribute("role", "alert");
       card.appendChild(el("h2", "", q.title));
@@ -985,8 +1181,8 @@ var binaAsk, binaTell;
         lab.appendChild(field);
         card.appendChild(lab);
       }
-      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || "ביטול"),
-          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || "אישור");
+      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || L("ביטול", "Cancel")),
+          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || L("אישור", "OK"));
       no.setAttribute("type", "button");
       yes.setAttribute("type", "button");
       acts.appendChild(no);
@@ -996,7 +1192,9 @@ var binaAsk, binaTell;
       scrim.appendChild(card);
       doc.body.appendChild(scrim);
 
-      function fit() { if (must) yes.disabled = field.value.trim() !== must; }
+      // (without case: a phone writes «Delete all» where the label shows «delete all»; Hebrew has none — a caller
+      // whose service compares exactly sends its own word, not the typed one)
+      function fit() { if (must) yes.disabled = field.value.trim().toLowerCase() !== String(must).toLowerCase(); }
       function home() { (field || (q.danger ? no : yes)).focus(); }
       function done(v) {
         doc.removeEventListener("keydown", key, true);
@@ -1010,14 +1208,14 @@ var binaAsk, binaTell;
         var v = field ? field.value : true;
         if (!q.run) return done(v);
         yes.disabled = no.disabled = true;                // in flight: busy, and there is nothing left to cancel
-        yes.textContent = "מבצע…";
+        yes.textContent = L("מבצע…", "Working…");
         said.textContent = "";
         card.focus();
         Promise.resolve(v).then(q.run).then(function () { done(v); }, function (e) {
-          yes.textContent = q.ok || "אישור";
+          yes.textContent = q.ok || L("אישור", "OK");
           yes.disabled = no.disabled = false;
           fit();
-          said.textContent = (e && e.message) || "הפעולה נכשלה";
+          said.textContent = (e && e.message) || L("הפעולה נכשלה", "The action failed");
           home();
         });
       }
@@ -1114,25 +1312,41 @@ var binaAsk, binaTell;
 })();
 /* @bina-ask:end */
 /* @bina-said:start */
-var binaSaid = (status) => (!status ? "אין תשובה מהשירות"
-  : status < 300 ? "התשובה אינה מה שהמסך ציפה לו — רענן את הדף"
-  : status === 401 ? "הכניסה פגה — רענן את הדף" : status === 403 ? "אין הרשאה לפעולה הזאת"
-  : status === 404 ? "השירות לא מכיר את הבקשה הזאת"
-  : status > 501 && status < 505 ? "השירות אינו זמין כרגע" : status >= 500 ? "השירות נתקל בשגיאה"
-  : "הבקשה נדחתה");
+// (in the office's language: the page's `L` from the bina-lang runtime when it has one, else the Hebrew — DGO-3313)
+var binaSaid = (status) => ((L) => (!status ? L("אין תשובה מהשירות", "The service did not answer")
+  : status < 300 ? L("התשובה אינה מה שהמסך ציפה לו — רענן את הדף", "The response wasn't what this page expected — refresh the page")
+  : status === 401 ? L("הכניסה פגה — רענן את הדף", "Your sign-in expired — refresh the page")
+  : status === 403 ? L("אין הרשאה לפעולה הזאת", "You don't have permission to do this")
+  : status === 404 ? L("השירות לא מכיר את הבקשה הזאת", "The service doesn't recognize this request")
+  : status > 501 && status < 505 ? L("השירות אינו זמין כרגע", "The service is not available right now")
+  : status >= 500 ? L("השירות נתקל בשגיאה", "The service ran into an error")
+  : L("הבקשה נדחתה", "The request was refused")))(
+    (typeof window !== "undefined" && typeof window.L === "function") ? window.L : (he) => he);
 // a request that could not even be sent answers like one that was refused, with status 0
 var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: async () => "" });
 /* @bina-said:end */
 const PILLARS=[
-  {id:'app-password',ic:'<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>',he:'סיסמאות אפליקציות',hint:'סיסמאות הכניסה של האפליקציות בלשכה. כאן מגלים אותן, עורכים ומחליפים.'},
-  {id:'auth',        ic:'<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',he:'חיבורי אימות',    hint:'חיבורים לשירותים חיצוניים — מפתחות API, OAuth, סריקת QR, חשבונות שירות ותעודות. חיבור, בדיקה וניתוק מנוהלים כאן.'},
-  {id:'infra',       ic:'<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',he:'סודות מערכת',     hint:'סודות התשתית — מפתחות הצפנה, JWT, סיסמאות בסיסי־נתונים ומפתחות שורש. נוצרים אוטומטית; היזהר בהחלפה.'},
+  {id:'app-password',ic:'<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>',he:L('סיסמאות יישומים','App passwords'),hint:L('סיסמאות הכניסה של היישומים בלשכה. כאן מגלים אותן, עורכים ומחליפים.','The sign-in passwords of the office\'s apps. Reveal, edit and change them here.')},
+  {id:'auth',        ic:'<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',he:L('חיבורי אימות','Sign-in connections'),    hint:L('חיבורים לשירותים חיצוניים — מפתחות API, OAuth, סריקת QR, חשבונות שירות ותעודות. חיבור, בדיקה וניתוק מנוהלים כאן.','Connections to outside services — API keys, OAuth, QR scans, service accounts and certificates. Connect, test and disconnect them here.')},
+  {id:'infra',       ic:'<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',he:L('סודות מערכת','System secrets'),     hint:L('סודות התשתית — מפתחות הצפנה, JWT, סיסמאות בסיסי־נתונים ומפתחות שורש. נוצרים אוטומטית; היזהר בהחלפה.','The infrastructure\'s secrets — encryption keys, JWT, database passwords and root keys. Made automatically; take care when replacing one.')},
 ];
-const KIND={'text-secret':'סוד','password':'סיסמה','oauth-client':'OAuth','oauth-grant':'OAuth','qr-session':'QR','sa-key':'חשבון שירות','cert':'תעודה','config':'תצורה','derived':'נגזר','basic-auth':'אימות בסיסי','totp':'קוד חד-פעמי'};
+// the word maps are chosen once, by the office's language (`L` from the block at the top of the page); the keys are data
+const KIND=L({'text-secret':'סוד','password':'סיסמה','oauth-client':'OAuth','oauth-grant':'OAuth','qr-session':'QR','sa-key':'חשבון שירות','cert':'תעודה','config':'תצורה','derived':'נגזר','basic-auth':'אימות בסיסי','totp':'קוד חד-פעמי'},
+             {'text-secret':'Secret','password':'Password','oauth-client':'OAuth','oauth-grant':'OAuth','qr-session':'QR','sa-key':'Service account','cert':'Certificate','config':'Configuration','derived':'Derived','basic-auth':'Basic auth','totp':'One-time code'});
 const PROTO_ICON={'api-key':'<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>','bearer-token':'<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>','basic-auth':'<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>','oauth2':'<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>','qr':'<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></svg>','service-account':'<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>','certificate':'<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>'};
-const PROTO_LABEL={'api-key':'מפתח API','bearer-token':'טוקן','basic-auth':'אימות בסיסי','oauth2':'OAuth 2.0','qr':'סריקת QR','service-account':'חשבון שירות','certificate':'תעודה','totp':'קוד חד-פעמי (TOTP)'};
-const SRC={'db':'נשמר','env':'ברירת מחדל','minted':'נוצר אוטו׳','derived':'נגזר','unset':'לא מוגדר'};
-const STAT={'healthy':'תקין','needs_action':'דורש טיפול','missing':'חסר','unset':'לא מוגדר','degraded':'תקלה'};
+const PROTO_LABEL=L({'api-key':'מפתח API','bearer-token':'טוקן','basic-auth':'אימות בסיסי','oauth2':'OAuth 2.0','qr':'סריקת QR','service-account':'חשבון שירות','certificate':'תעודה','totp':'קוד חד-פעמי (TOTP)'},
+                   {'api-key':'API key','bearer-token':'Token','basic-auth':'Basic auth','oauth2':'OAuth 2.0','qr':'QR scan','service-account':'Service account','certificate':'Certificate','totp':'One-time code (TOTP)'});
+const SRC=L({'db':'נשמר','env':'ברירת מחדל','minted':'נוצר אוטו׳','derived':'נגזר','unset':'לא מוגדר'},
+           {'db':'Saved','env':'Default','minted':'Auto-generated','derived':'Derived','unset':'Not set'});
+const STAT=L({'healthy':'תקין','needs_action':'דורש טיפול','missing':'חסר','unset':'לא מוגדר','degraded':'תקלה'},
+            {'healthy':'Healthy','needs_action':'Needs attention','missing':'Missing','unset':'Not set','degraded':'Error'});
+// a row's name in the office's language: the provider's `title` is its English name, `title_he` its Hebrew one
+const rowTitle=r=>L(r.title_he||r.title||r.id, r.title||r.title_he||r.id);
+const EN=((window.BinaLang||{}).lang)==='en';
+const WHEN_LOCALE=L('he-IL','en-US');
+// A sentence the SERVICE wrote (a note, an error, a warning) is shown as it came — except Hebrew in an English office,
+// which gives way to the screen's own words beside it (the service's English twins are a later step of DGO-3313)
+const srv=s=>(s&&!(EN&&/\p{Script=Hebrew}/u.test(String(s))))?s:'';
 let ROWS=[], TAB='app-password', OPEN=null, ATTN=false;
 
 /* ── the screen in the address bar (the console's route contract) ────────────────────────────────
@@ -1156,10 +1370,13 @@ const showRoute = (route, replace) => {
 // opened a place in «סודות» for an outside service — lands on THAT row, open, with the cursor in its first empty
 // field. Ids only in the address: never a site or a person's detail (the console's links.py). The row is opened once
 // the list has been read (load), and the address stays the slot's while it is open.
+// Examplex's own earlier spelling of the same link, `<pillar>/<row id>` (msg 3519: «קישור למשבצת עצמה למילוי»), opens
+// that row the same way: links already sent from this office keep landing on their row.
 let SLOT_ROUTE = null;
 function applyRoute() {
   const route = routeOf();
-  const slot = /^slot\/([a-z0-9][a-z0-9_.-]{0,159})$/.exec(route || "");
+  const slot = /^slot\/([a-z0-9][a-z0-9_.-]{0,159})$/.exec(route || "")
+    || /^(?:app-password|auth|infra)\/([a-z0-9][a-z0-9_.-]{0,159})$/.exec(route || "");
   SLOT_ROUTE = slot ? slot[1] : null;
   if (route && PILLARS.some(p => p.id === route)) setTab(route);
   if (SLOT_ROUTE && ROWS.length) openSlot();  // a later navigation; on arrival, load() opens it (READ is not yet declared here)
@@ -1167,7 +1384,7 @@ function applyRoute() {
 async function openSlot() {
   const id = SLOT_ROUTE; SLOT_ROUTE = null;
   const r = ROWS.find(x => x.id === id);
-  if (!r) return binaTell('המקום הזה לא נמצא בסודות של הלשכה', 'warn');
+  if (!r) return binaTell(L('המקום הזה לא נמצא בסודות של הלשכה', 'This slot is not in the office\'s secrets'), 'warn');
   tabWithoutRoute(r.pillar);                 // the row's own pillar, and the address stays the slot's
   if (OPEN && OPEN !== id) closeCred(OPEN);
   const c = await openCred(id);
@@ -1203,16 +1420,27 @@ async function api(p,m,b){
   if(!r.ok&&typeof d==='object')d.ok=false;return d;
 }
 function aboutText(r){
-  if(r.about_he) return esc(r.about_he);   // the provider's own words for what this entry is (DGO-1825)
-  const app=r.app, nm=esc((app&&app.name)||r.title_he||r.title||r.id);
-  if(r.pillar==='app-password') return `סיסמת הכניסה שלך ל־<b>${nm}</b>. כאן אפשר לצפות בשם המשתמש ובסיסמה, לשנות אותם, או לפתוח את האפליקציה — בלי לגעת בקבצי המערכת.`;
-  if(r.pillar==='auth'){const svc=(r.consumers&&r.consumers.length)?` עבור <b>${esc(r.consumers.join(', '))}</b>`:'';return `חיבור <b>${PROTO_LABEL[r.protocol]||'אימות'}</b>${svc}. חבר, בדוק או החלף את פרטי החיבור מכאן.`;}
-  return r.rotate_warn?`סוד תשתית רגיש. <b>שים לב:</b> החלפתו משפיעה על שירותים אחרים ועלולה לדרוש הפעלה מחדש.`:`סוד תשתית פנימי — נוצר ומנוהל אוטומטית. בדרך כלל אין צורך לגעת בו.`;}
+  // the provider's own words for what this entry is (DGO-1825) — in the office's language: a provider that has
+  // only Hebrew words leaves an English office the screen's own sentence below, never the Hebrew one
+  const own=EN?r.about_en:r.about_he;
+  if(own) return esc(own);
+  const app=r.app, nm=esc((app&&app.name)||rowTitle(r));
+  // (a password revealed only to the services it names is never shown here: its English sentence says so rather
+  // than offer a «see» the row does not have — the Hebrew one is the provider's own words, above)
+  if(r.pillar==='app-password') return L(`סיסמת הכניסה שלך ל־<b>${nm}</b>. כאן אפשר לצפות בשם המשתמש ובסיסמה, לשנות אותם, או לפתוח את היישום — בלי לגעת בקבצי המערכת.`,
+                                         r.reveal_ok===false
+                                         ? `The sign-in for <b>${nm}</b>. Its password is kept in the vault and handed only to the services that use it — it is not shown here; it can be changed.`
+                                         : `Your sign-in password for <b>${nm}</b>. Here you can see the username and the password, change them, or open the app — without touching the system's files.`);
+  if(r.pillar==='auth'){const who=(r.consumers&&r.consumers.length)?esc(r.consumers.join(', ')):'';
+    return L(`חיבור <b>${PROTO_LABEL[r.protocol]||'אימות'}</b>${who?` עבור <b>${who}</b>`:''}. חבר, בדוק או החלף את פרטי החיבור מכאן.`,
+             `A connection through <b>${PROTO_LABEL[r.protocol]||'a sign-in'}</b>${who?` for <b>${who}</b>`:''}. Connect, test or replace the connection's details from here.`);}
+  return r.rotate_warn?L(`סוד תשתית רגיש. <b>שים לב:</b> החלפתו משפיעה על שירותים אחרים ועלולה לדרוש הפעלה מחדש.`,`A sensitive infrastructure secret. <b>Note:</b> replacing it affects other services and may need a restart.`)
+                      :L(`סוד תשתית פנימי — נוצר ומנוהל אוטומטית. בדרך כלל אין צורך לגעת בו.`,`An internal infrastructure secret — made and managed automatically. Usually there is no need to touch it.`);}
 
 function tileGlyph(r){
   // the name's FIRST letter or digit, in any script: the old pattern stripped one non-Latin character and showed the
   // second letter of a Hebrew name («ר» for «פריוריטי», a slot titled by its label, v04b-303's simulation)
-  if(r.pillar==='app-password'){const nm=String((r.app&&r.app.name)||r.title||r.id);const m=nm.match(/[\p{L}\p{N}]/u);return esc(m?m[0].toUpperCase():'•');}
+  if(r.pillar==='app-password'){const nm=String((r.app&&r.app.name)||rowTitle(r));const m=nm.match(/[\p{L}\p{N}]/u);return esc(m?m[0].toUpperCase():'•');}
   if(r.pillar==='auth')return PROTO_ICON[r.protocol]||'<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>';
   return '<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
 }
@@ -1220,14 +1448,14 @@ function tileGlyph(r){
 async function load(){
   // a request that could not be sent has been SAID by api(), as a notice: what it throws ends here — every caller
   // of load() left it uncaught (the button, the page's start, each action's reload)
-  if(READ===false){READ=null;document.getElementById('body').innerHTML='<div class="spin">טוען…</div>';}   // asked again: it shows
+  if(READ===false){READ=null;document.getElementById('body').innerHTML=`<div class="spin">${L('טוען…','Loading…')}</div>`;}   // asked again: it shows
   const d=await api('api/connections').catch(()=>null);
   // …and a list that was NEVER read says so where it stands (render): under the notice it went on saying «טוען…»
   // for good. What was listed once stays — a later refresh that fails empties nothing.
   const unread=()=>{if(READ!==true)READ=false;render();};
   if(!d)return unread();
   // a refusal is said, and what was listed stays: an emptied table would read «אין סודות בקטגוריה זו.»
-  if(d.ok===false&&!d.connections){unread();return binaTell('טעינת החיבורים נכשלה','bad');}
+  if(d.ok===false&&!d.connections){unread();return binaTell(L('טעינת החיבורים נכשלה','Loading the connections failed'),'bad');}
   ROWS=d.connections||[];READ=true;
   renderHealth(d.summary); renderTabs(); render();
   if(SLOT_ROUTE) openSlot();                 // a slot's link (v04b-303): its row, once the list is read
@@ -1235,16 +1463,16 @@ async function load(){
 function renderHealth(s){
   const by=(s&&s.by_status)||{}; const attn=(by.needs_action||0)+(by.missing||0);
   const total=(s&&s.total)||ROWS.length, rest=total-(by.healthy||0)-attn-(by.degraded||0);
-  // Each count AFTER its name, as the menu's rows above it read («סיסמאות אפליקציות 5»): a name and a number,
+  // Each count AFTER its name, as the menu's rows above it read («סיסמאות יישומים 5»): a name and a number,
   // whatever the number. Number first, the strip said one in the plural — «1 תקלות», «1 דורשים טיפול».
   document.getElementById('hstrip').innerHTML=
-    `<span class="hi"><span class="d ok"></span>תקינים <b>${by.healthy||0}</b></span>`+
-    (attn?`<span class="hi"><span class="d need"></span>דורשים טיפול <b>${attn}</b></span>`:'')+
-    (by.degraded?`<span class="hi"><span class="d bad"></span>תקלות <b>${by.degraded}</b></span>`:'')+
+    `<span class="hi"><span class="d ok"></span>${L('תקינים','Healthy')} <b>${by.healthy||0}</b></span>`+
+    (attn?`<span class="hi"><span class="d need"></span>${L('דורשים טיפול','Need attention')} <b>${attn}</b></span>`:'')+
+    (by.degraded?`<span class="hi"><span class="d bad"></span>${L('תקלות','Errors')} <b>${by.degraded}</b></span>`:'')+
     // …and whatever is none of the three: the parts have to add up to the total beside them. They
     // read 29 + 2 + 2 under «53 סה״כ» — the twenty not set up were counted and never named.
-    (rest>0?`<span class="hi"><span class="d tot"></span>לא מוגדרים <b>${rest}</b></span>`:'')+
-    `<span class="hi">סה״כ <b>${total}</b></span>`;
+    (rest>0?`<span class="hi"><span class="d tot"></span>${L('לא מוגדרים','Not set')} <b>${rest}</b></span>`:'')+
+    `<span class="hi">${L('סה״כ','Total')} <b>${total}</b></span>`;
 }
 // The rows are the shared component's (.bnv-item / .bnv-ic / .bnv-label / .bnv-tail), so this app
 // contributes ids, labels and counts — never a size, a colour or a hover state. The warning dot
@@ -1257,7 +1485,7 @@ function renderTabs(){
     const bad=rs.some(r=>r.status==='degraded'), need=rs.some(r=>['needs_action','missing'].includes(r.status));
     return `<button class="bnv-item${TAB===p.id?' is-active':''}" onclick="setTab('${p.id}')" title="${p.he}">`
          + `<span class="bnv-ic">${p.ic}</span><span class="bnv-label">${p.he}</span>`
-         + `<span class="bnv-tail">${READ===true?rs.length:''}${bad?'<span class="bad" title="תקלה"></span>':need?'<span class="need" title="דורש טיפול"></span>':''}</span></button>`;
+         + `<span class="bnv-tail">${READ===true?rs.length:''}${bad?`<span class="bad" title="${L('תקלה','Error')}"></span>`:need?`<span class="need" title="${L('דורש טיפול','Needs attention')}"></span>`:''}</span></button>`;
   }).join('');
 }
 function setTab(id){TAB=id;OPEN=null;renderTabs();render();}
@@ -1269,20 +1497,20 @@ function render(){
   document.getElementById('phint').textContent=pil.hint;
   // an unread list is not searched, filtered or called empty: a row of the menu pressed over a silent service
   // would have answered «אין סודות בקטגוריה זו.» (while the first answer is awaited the page's «טוען…» stands)
-  if(READ!==true){if(READ===false)document.getElementById('body').innerHTML='<div class="empty">החיבורים לא נטענו — «רענון» קורא אותם שוב.</div>';return;}
+  if(READ!==true){if(READ===false)document.getElementById('body').innerHTML=`<div class="empty">${L('החיבורים לא נטענו — «רענון» קורא אותם שוב.','The connections were not loaded — “Refresh” reads them again.')}</div>`;return;}
   // the entries every office has (`pin` from their provider, DGO-1825) stand above the list on every tab — not
   // searched for, not filtered away — and are not listed again below
   const pins=ROWS.filter(r=>r.pin), pinned=pins.length?`<div class="tbl pin">${pins.map(itemHtml).join('')}</div>`:'';
   let rows=ROWS.filter(r=>r.pillar===TAB&&!r.pin);
   if(ATTN) rows=rows.filter(r=>['needs_action','missing','degraded'].includes(r.status));
   if(q) rows=rows.filter(r=>((r.title_he||'')+' '+(r.title||'')+' '+r.id+' '+((r.app&&r.app.name)||'')).toLowerCase().includes(q));
-  rows.sort((a,b)=>(a.title_he||a.title||a.id).localeCompare(b.title_he||b.title||b.id,'he'));
+  rows.sort((a,b)=>rowTitle(a).localeCompare(rowTitle(b),L('he','en')));
   if(!rows.length){
-    document.getElementById('body').innerHTML=`${pinned}<div class="tbl"><div class="empty"><span class="ic"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>${q||ATTN?'אין תוצאות התואמות לסינון.':'אין סודות בקטגוריה זו.'}</div></div>`;
+    document.getElementById('body').innerHTML=`${pinned}<div class="tbl"><div class="empty"><span class="ic"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>${q||ATTN?L('אין תוצאות התואמות לסינון.','Nothing matches the filter.'):L('אין סודות בקטגוריה זו.','No secrets in this category.')}</div></div>`;
     if(OPEN && pins.some(r=>r.id===OPEN)) openCred(OPEN,true);
     return;
   }
-  const head=`<div class="thead"><span></span><span>שם</span><span>ערך</span><span>מקור</span><span></span></div>`;
+  const head=`<div class="thead"><span></span><span>${L('שם','Name')}</span><span>${L('ערך','Value')}</span><span>${L('מקור','Source')}</span><span></span></div>`;
   document.getElementById('body').innerHTML=`${pinned}<div class="tbl">${head}${rows.map(itemHtml).join('')}</div>`;
   if(OPEN && (rows.some(r=>r.id===OPEN)||pins.some(r=>r.id===OPEN))) openCred(OPEN,true);
 }
@@ -1292,12 +1520,13 @@ function nameSub(r){
   if(r.app&&r.app.user) parts.push(`<span class="usr"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> ${esc(r.app.user)}</span>`);
   if(r.pillar==='auth'&&r.protocol) parts.push(`<span class="chip">${PROTO_ICON[r.protocol]||''} ${PROTO_LABEL[r.protocol]||''}</span>`);
   // a slot's last use, said where the person looks (v04b-308): when it was handed out, and to which service on hover
-  if(r.used&&r.used.at) parts.push(`<span class="what" title="${esc(r.used.by||'')}">נמסר לשימוש · ${esc(new Date(r.used.at*1000).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'}))}</span>`);
+  if(r.used&&r.used.at) parts.push(`<span class="what" title="${esc(r.used.by||'')}">${L('נמסר לשימוש','Last used')} ·${esc(new Date(r.used.at*1000).toLocaleString(WHEN_LOCALE,{dateStyle:'short',timeStyle:'short'}))}</span>`);
   // WHAT the credential is, in words, with its id one hover away. A row of an app is titled by the
   // app, so two rows of one app («Plane», «Plane») were told apart only by `project-pln-owner` and
   // `project-pln-api-key`. The words are the provider's own title, without the app's name it opens with.
-  const app=r.pillar==='app-password'&&r.app&&r.app.name, he=r.title_he||'';
-  const what=app&&he.startsWith(app)?he.slice(app.length).replace(/^[\s—–-]+/,''):'';
+  // (in an English office the provider's English title, read the same way)
+  const app=r.pillar==='app-password'&&r.app&&r.app.name, ttl=(EN?r.title:r.title_he)||'';
+  const what=app&&ttl.startsWith(app)?ttl.slice(app.length).replace(/^[\s—–-]+/,''):'';
   if(what) parts.push(`<span class="what">${esc(what)}</span>`);
   return parts.join('');
 }
@@ -1305,19 +1534,20 @@ function valCell(r){
   // «לא מוגדר» is said ONCE per row: when the source pill beside this cell already says it, the
   // value cell has nothing to add (on a phone the two sat one under the other).
   if(r.status==='unset'||(!r.masked&&!r.clear&&!r.secret&&!(r.kind==='derived')))
-    return r.source==='unset' ? '' : `<span class="v dots">לא מוגדר</span>`;
+    return r.source==='unset' ? '' : `<span class="v dots">${L('לא מוגדר','Not set')}</span>`;
   if(r.kind==='derived'||(r.masked&&String(r.masked).startsWith('derived')))
-    return `<span class="v derived">נגזר אוטומטית</span>`;
+    return `<span class="v derived">${L('נגזר אוטומטית','Derived automatically')}</span>`;
   if(!r.secret && r.clear!=null)
     return `<span class="v clear mono" title="${esc(r.clear)}">${esc(r.clear)}</span>`;
   if(r.masked){
-    const rev=r.reveal_ok!==false?`<button class="ib" title="גלה" onclick="event.stopPropagation();revealPrimary('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>`:'';
+    const rev=r.reveal_ok!==false?`<button class="ib" title="${L('גלה','Reveal')}" onclick="event.stopPropagation();revealPrimary('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>`:'';
     return `<span class="v dots" id="pv_${r.id}">••••••••</span>${rev}`;
   }
   return `<span class="v dots">—</span>`;
 }
 function itemHtml(r){
-  const title=(r.pillar==='app-password'&&r.app&&r.app.name)||r.title_he||r.title||r.id;
+  const title=(r.pillar==='app-password'&&r.app&&r.app.name)||rowTitle(r);
+  const purpose=EN?r.purpose_en:r.purpose_he;   // a pinned entry's line, only in words of the office's language
   return `<div class="item" id="it_${r.id}">
     <div class="row" onclick="toggleRow('${r.id}')">
       <div class="tile p-${r.pillar==='app-password'?'app':(r.pillar==='auth'?'auth':'infra')}">${tileGlyph(r)}<span class="st ${r.status}" title="${STAT[r.status]||r.status}"></span></div>
@@ -1326,7 +1556,7 @@ function itemHtml(r){
       <div class="src ${r.source}">${SRC[r.source]||r.source}</div>
       <div class="chev"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div>
     </div>
-    ${r.pin&&r.purpose_he?`<div class="pinline">${esc(r.purpose_he)}</div>`:''}
+    ${r.pin&&purpose?`<div class="pinline">${esc(purpose)}</div>`:''}
     <div class="exp hidden" id="ex_${r.id}"></div>
   </div>`;
 }
@@ -1334,13 +1564,13 @@ function itemHtml(r){
 async function revealPrimary(id){
   const d=await api('api/reveal/'+id,'POST',{});
   const el=document.getElementById('pv_'+id); if(!el)return;
-  if(d.value==null){binaTell(d.note||'אין ערך להצגה','warn');return;}
+  if(d.value==null){binaTell(srv(d.note)||L('אין ערך להצגה','No value to show'),'warn');return;}
   el.textContent=d.value; el.className='v mono';
-  const btn=el.nextElementSibling; if(btn)btn.outerHTML=`<button class="ib" title="העתק" onclick="event.stopPropagation();copyText('${esc(d.value).replace(/'/g,"\\'")}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>`;
+  const btn=el.nextElementSibling; if(btn)btn.outerHTML=`<button class="ib" title="${L('העתק','Copy')}" onclick="event.stopPropagation();copyText('${esc(d.value).replace(/'/g,"\\'")}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>`;
   clearTimeout(el._h); el._h=setTimeout(()=>render(),20000);
 }
 // «הועתק ללוח» is said when the browser took it — it used to be said whether or not there was a clipboard
-function copyText(v){(navigator.clipboard?navigator.clipboard.writeText(v):Promise.reject()).then(()=>binaTell('הועתק ללוח'),()=>binaTell('ההעתקה נחסמה בדפדפן','bad'));}
+function copyText(v){(navigator.clipboard?navigator.clipboard.writeText(v):Promise.reject()).then(()=>binaTell(L('הועתק ללוח','Copied to the clipboard')),()=>binaTell(L('ההעתקה נחסמה בדפדפן','The browser blocked the copy'),'bad'));}
 
 function toggleRow(id){ if(OPEN===id){closeCred(id);} else { if(OPEN)closeCred(OPEN); openCred(id); } }
 function closeCred(id){OPEN=null;const it=document.getElementById('it_'+id);const ex=document.getElementById('ex_'+id);if(it)it.classList.remove('open');if(ex){ex.classList.add('hidden');ex.innerHTML='';}}
@@ -1349,7 +1579,7 @@ async function openCred(id,keep){
   const it=document.getElementById('it_'+id), ex=document.getElementById('ex_'+id);
   if(!it||!ex)return;
   it.classList.add('open'); ex.classList.remove('hidden');
-  ex.innerHTML=`<div class="about">טוען…</div>`;
+  ex.innerHTML=`<div class="about">${L('טוען…','Loading…')}</div>`;
   const c=await api('api/cred/'+id);
   const r=ROWS.find(x=>x.id===id)||{};
   const about=`<div class="about">${aboutText(r)}</div>`;
@@ -1359,24 +1589,24 @@ async function openCred(id,keep){
 }
 function fldHtml(cid,f){
   const badge=`<span class="fbadge ${f.source}">${SRC[f.source]||f.source}</span>`;
-  const revert=f.source==='db'?`<button class="btn ghost sm" onclick="revertField('${cid}','${f.key}')" title="מוחק את הערך שנשמר כאן ומחזיר את ברירת המחדל של הלשכה"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg> ברירת מחדל</button>`:'';
+  const revert=f.source==='db'?`<button class="btn ghost sm" onclick="revertField('${cid}','${f.key}')" title="${L('מוחק את הערך שנשמר כאן ומחזיר את ברירת המחדל של הלשכה','Deletes the value saved here and brings back the office\'s default')}"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg> ${L('ברירת מחדל','Reset to default')}</button>`:'';
   let control;
   if(f.derived){
-    control=`<div class="fv"><span class="shown" style="color:var(--muted);font-style:italic">נגזר אוטומטית ממפתח אחר</span></div>`;
+    control=`<div class="fv"><span class="shown" style="color:var(--muted);font-style:italic">${L('נגזר אוטומטית ממפתח אחר','Derived automatically from another key')}</span></div>`;
   } else if(f.fixed){
     // a value the provider fixes (the address a login is for): said, not edited
     control=`<div class="fv"><span class="fixed mono">${esc(f.clear==null?'':f.clear)}</span></div>`;
   } else if(!f.secret){
-    control=`<div class="fv"><input id="fi_${cid}_${f.key}" value="${esc(f.clear==null?'':f.clear)}" placeholder="לא מוגדר" oninput="dirty('${cid}','${f.key}')">
+    control=`<div class="fv"><input id="fi_${cid}_${f.key}" value="${esc(f.clear==null?'':f.clear)}" placeholder="${L('לא מוגדר','Not set')}" oninput="dirty('${cid}','${f.key}')">
       <span id="fs_${cid}_${f.key}"></span></div>`;
   } else {
     // a secret revealed only to the services it names (DGO-1825) offers no «גלה»: it is written, never read back here
     control=`<div class="fv"><span class="dots" id="fv_${cid}_${f.key}">••••••••</span>
-      ${f.reveal===false?'':`<button class="ib" title="גלה" onclick="revealField('${cid}','${f.key}',${f.primary})"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>`}
-      <button class="ib" title="ערוך" onclick="editField('${cid}','${f.key}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button></div>`;
+      ${f.reveal===false?'':`<button class="ib" title="${L('גלה','Reveal')}" onclick="revealField('${cid}','${f.key}',${f.primary})"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>`}
+      <button class="ib" title="${L('ערוך','Edit')}" onclick="editField('${cid}','${f.key}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button></div>`;
   }
   return `<div class="fld" id="fld_${cid}_${f.key}">
-    <div class="fl">${esc(f.label)}${f.primary&&f.source==='unset'?'<span class="req">•</span>':''}</div>
+    <div class="fl">${esc(L(f.label, f.label_en||f.label))}${f.primary&&f.source==='unset'?'<span class="req">•</span>':''}</div>
     ${control}
     <div class="fa">${revert}${badge}</div>
   </div>`;
@@ -1385,13 +1615,13 @@ function footHtml(r){
   const b=[];
   // the address rides as DATA, never inside the script string: `esc` is undone by the HTML parser before the
   // onclick runs, so a quote in a stored address was script («פתח», the second reader of landing 2)
-  if(r.app&&r.app.url) b.push(`<button class="btn ghost sm" data-url="${esc(r.app.url)}" onclick="window.open(this.dataset.url,'_blank','noopener')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg> פתח ${esc(r.app.name||'אפליקציה')}</button>`);
-  if(r.pillar==='auth'&&(r.kind==='oauth-grant'||r.kind==='oauth-client')) b.push(`<button class="btn ghost sm" onclick="connect('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg> ${r.status==='healthy'?'חבר מחדש':'חבר'}</button>`);
-  if(r.pillar==='auth'&&r.kind==='qr-session') b.push(`<button class="btn ghost sm" onclick="showQr('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></svg> סרוק QR</button>`);
-  if(r.pillar==='auth'&&r.source!=='unset') b.push(`<button class="btn ghost sm" onclick="test('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v7.53a2 2 0 0 1-.21.9L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.07-10.12a2 2 0 0 1-.21-.9V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/></svg> בדוק חיבור</button>`);
-  if(r.rotatable) b.push(`<button class="btn ghost sm" onclick="rotate('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg> החלף סוד</button>`);
-  if(r.pillar==='auth'&&r.status==='healthy'&&(r.kind==='oauth-grant'||r.kind==='qr-session')) b.push(`<button class="btn ghost sm danger" onclick="disc('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg> נתק</button>`);
-  if(PICKUP_KINDS.includes(r.kind)&&r.protocol!=='web_login') b.push(`<button class="btn ghost sm" onclick="pickupLink('${r.id}')" title="קישור שפותחים מכל מקום, מדביקים בו את הערך ושומרים — פעם אחת"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> קישור להדבקה</button>`);
+  if(r.app&&r.app.url) b.push(`<button class="btn ghost sm" data-url="${esc(r.app.url)}" onclick="window.open(this.dataset.url,'_blank','noopener')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg> ${L('פתח','Open')} ${esc(r.app.name||L('יישום','the app'))}</button>`);
+  if(r.pillar==='auth'&&(r.kind==='oauth-grant'||r.kind==='oauth-client')) b.push(`<button class="btn ghost sm" onclick="connect('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg> ${r.status==='healthy'?L('חבר מחדש','Reconnect'):L('חבר','Connect')}</button>`);
+  if(r.pillar==='auth'&&r.kind==='qr-session') b.push(`<button class="btn ghost sm" onclick="showQr('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></svg> ${L('סרוק QR','Scan QR')}</button>`);
+  if(r.pillar==='auth'&&r.source!=='unset') b.push(`<button class="btn ghost sm" onclick="test('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v7.53a2 2 0 0 1-.21.9L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.07-10.12a2 2 0 0 1-.21-.9V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/></svg> ${L('בדוק חיבור','Test connection')}</button>`);
+  if(r.rotatable) b.push(`<button class="btn ghost sm" onclick="rotate('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg> ${L('החלף סוד','Replace secret')}</button>`);
+  if(r.pillar==='auth'&&r.status==='healthy'&&(r.kind==='oauth-grant'||r.kind==='qr-session')) b.push(`<button class="btn ghost sm danger" onclick="disc('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg> ${L('נתק','Disconnect')}</button>`);
+  if(PICKUP_KINDS.includes(r.kind)&&r.protocol!=='web_login') b.push(`<button class="btn ghost sm" onclick="pickupLink('${r.id}')" title="${L('קישור שפותחים מכל מקום, מדביקים בו את הערך ושומרים — פעם אחת','A link to open from anywhere, paste the value into and save — once')}"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> ${L('קישור להדבקה','Get a paste link')}</button>`);
   return b.length?`<div class="foot">${b.join('')}</div>`:'';
 }
 // A PICKUP (DGO-2757, msg 2609): a link to paste this row's value from anywhere — the hub's console on a phone — once,
@@ -1400,35 +1630,35 @@ const PICKUP_KINDS=['text-secret','password','app-password','totp'];
 async function pickupLink(id){
   const d=await api('api/slots','POST',{protocol:'secret',id});
   const p=d&&d.pickup;
-  if(!p||!p.link) return binaTell((d&&d.error)||'לא נוצר קישור להדבקה','bad');
-  const when=new Date(p.expires_at*1000).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'});
+  if(!p||!p.link) return binaTell(srv(d&&d.error)||L('לא נוצר קישור להדבקה','No paste link was made'),'bad');
+  const when=new Date(p.expires_at*1000).toLocaleString(WHEN_LOCALE,{dateStyle:'short',timeStyle:'short'});
   const ex=document.getElementById('ex_'+id);
   if(ex){
     let el=ex.querySelector('.pick');
     if(!el){el=document.createElement('div');el.className='about pick';ex.appendChild(el);}
-    el.innerHTML=`קישור להדבקה, לשמירה אחת עד ${esc(when)} (קישור חדש מבטל את הקודם):<br><span class="mono" style="user-select:all;word-break:break-all">${esc(p.link)}</span>`;
+    el.innerHTML=`${L(`קישור להדבקה, לשמירה אחת עד ${esc(when)} (קישור חדש מבטל את הקודם):`,`A paste link, for one save until ${esc(when)} (a new link cancels the previous one):`)}<br><span class="mono" style="user-select:all;word-break:break-all">${esc(p.link)}</span>`;
   }
   copyText(p.link);
 }
 
 /* field-level edit */
-function dirty(cid,key){const el=document.getElementById('fs_'+cid+'_'+key);if(el&&!el.dataset.d){el.dataset.d=1;el.innerHTML=`<button class="ib" title="שמור" onclick="saveField('${cid}','${key}')" style="color:var(--accent-d)"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button>`;}}
-async function saveField(cid,key){const inp=document.getElementById('fi_'+cid+'_'+key);const v=inp?inp.value:null;if(v==null||v==='')return;const d=await api('api/set/'+cid,'POST',{field:key,value:v});if(!d.ok)return binaTell('השמירה נכשלה','bad');binaTell('נשמר');openCred(cid);load();}
+function dirty(cid,key){const el=document.getElementById('fs_'+cid+'_'+key);if(el&&!el.dataset.d){el.dataset.d=1;el.innerHTML=`<button class="ib" title="${L('שמור','Save')}" onclick="saveField('${cid}','${key}')" style="color:var(--accent-d)"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button>`;}}
+async function saveField(cid,key){const inp=document.getElementById('fi_'+cid+'_'+key);const v=inp?inp.value:null;if(v==null||v==='')return;const d=await api('api/set/'+cid,'POST',{field:key,value:v});if(!d.ok)return binaTell(L('השמירה נכשלה','Saving failed'),'bad');binaTell(L('נשמר','Saved'));openCred(cid);load();}
 async function revealField(cid,key,primary){
   const d=await api('api/reveal/'+cid,'POST',primary?{}:{field:key});
   const el=document.getElementById('fv_'+cid+'_'+key); if(!el)return;
-  if(d.value==null){binaTell(d.note||'אין ערך להצגה','warn');return;}
+  if(d.value==null){binaTell(srv(d.note)||L('אין ערך להצגה','No value to show'),'warn');return;}
   el.className='shown'; el.textContent=d.value;
-  el.parentElement.querySelectorAll('.ib')[0].outerHTML=`<button class="ib" title="העתק" onclick="copyText('${esc(d.value).replace(/'/g,"\\'")}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>`;
+  el.parentElement.querySelectorAll('.ib')[0].outerHTML=`<button class="ib" title="${L('העתק','Copy')}" onclick="copyText('${esc(d.value).replace(/'/g,"\\'")}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>`;
 }
 function editField(cid,key){
   const fld=document.getElementById('fld_'+cid+'_'+key);
   const fv=fld.querySelector('.fv');
   // a password is typed unseen (DGO-1825: the office's own Google password goes in here); a key pasted stays visible
   const pw=/PASSWORD|_PW$|_PASS$/i.test(key);
-  fv.innerHTML=`<input class="mono" id="fi_${cid}_${key}" type="${pw?'password':'text'}" placeholder="${pw?'הסיסמה':'ערך חדש'}" autocomplete="off">
-    <button class="ib" title="שמור" onclick="saveField('${cid}','${key}')" style="color:var(--accent-d)"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button>
-    <button class="ib" title="בטל" onclick="openCred('${cid}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>`;
+  fv.innerHTML=`<input class="mono" id="fi_${cid}_${key}" type="${pw?'password':'text'}" placeholder="${pw?L('הסיסמה','The password'):L('ערך חדש','New value')}" autocomplete="off">
+    <button class="ib" title="${L('שמור','Save')}" onclick="saveField('${cid}','${key}')" style="color:var(--accent-d)"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button>
+    <button class="ib" title="${L('בטל','Cancel')}" onclick="openCred('${cid}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>`;
   fv.querySelector('input').focus();
 }
 async function revertField(cid,key){
@@ -1437,37 +1667,40 @@ async function revertField(cid,key){
   // connected, since a sign-in the office browser already made is not undone here (v04b-308)
   const slot=primary&&(ROWS.find(x=>x.id===cid)||{}).protocol==='web_login';
   const ask=slot
-    ?{title:'לרוקן את המקום?',body:'הסיסמה ושם המשתמש יימחקו מהסודות, והדפדפן של הלשכה לא ייכנס איתם יותר. התחברות שכבר פתוחה בדפדפן של הלשכה נשארת פתוחה עד שיוצאים ממנה באתר עצמו.',ok:'רוקן',danger:true}
-    :{title:'להחזיר את השדה לברירת המחדל?',body:'הערך שנשמר יימחק והשדה יחזור לברירת המחדל של הלשכה.',ok:'החזר',danger:true};
+    ?{title:L('לרוקן את המקום?','Empty this slot?'),body:L('הסיסמה ושם המשתמש יימחקו מהסודות, והדפדפן של הלשכה לא ייכנס איתם יותר. התחברות שכבר פתוחה בדפדפן של הלשכה נשארת פתוחה עד שיוצאים ממנה באתר עצמו.',
+        'The password and the username will be deleted from the secrets, and the office\'s browser will not sign in with them again. A sign-in already open in the office\'s browser stays open until it is signed out on the site itself.'),ok:L('רוקן','Empty'),danger:true}
+    :{title:L('להחזיר את השדה לברירת המחדל?','Reset the field to its default?'),body:L('הערך שנשמר יימחק והשדה יחזור לברירת המחדל של הלשכה.','The saved value will be deleted and the field goes back to the office\'s default.'),ok:L('החזר','Reset'),danger:true};
   if(!await binaAsk(ask))return;
   const d=await api('api/set/'+cid,'DELETE',primary?{}:{field:key});
-  if(!d.ok)return binaTell('ההחזרה נכשלה','bad');
-  binaTell(d.emptied?'המקום רוקן — התחברות שכבר פתוחה בדפדפן של הלשכה נשארת עד שיוצאים ממנה באתר':'הוחזר לברירת מחדל'); openCred(cid); load();
+  if(!d.ok)return binaTell(L('ההחזרה נכשלה','Resetting failed'),'bad');
+  binaTell(d.emptied?L('המקום רוקן — התחברות שכבר פתוחה בדפדפן של הלשכה נשארת עד שיוצאים ממנה באתר','The slot was emptied — a sign-in already open in the office\'s browser stays until it is signed out on the site')
+                    :L('הוחזר לברירת מחדל','Reset to the default')); openCred(cid); load();
 }
 
 /* credential-level actions */
 function connect(id){window.open('oauth/'+id+'/start?go=1','_blank');}
 async function test(id){
-  const busy=binaTell('בודק…');let d;
+  const busy=binaTell(L('בודק…','Testing…'));let d;
   try{d=await api('api/conn/'+id+'/test','POST');}finally{busy.remove();}
   // the notice's tone says how it went (a drawn mark's markup used to be written into the line, as text)
-  binaTell((STAT[d.status]||'הבדיקה נכשלה')+(d.detail?' · '+d.detail:''),d.ok?'ok':d.status&&d.status!=='degraded'?'warn':'bad');load();
+  binaTell((STAT[d.status]||L('הבדיקה נכשלה','The test failed'))+(srv(d.detail)?' · '+d.detail:''),d.ok?'ok':d.status&&d.status!=='degraded'?'warn':'bad');load();
 }
 async function rotate(id){
   const r=ROWS.find(x=>x.id===id)||{}, imp=(r.impact&&r.impact.length)?r.impact.join(', '):'';
-  if(!await binaAsk({title:`להחליף את «${r.title_he||(r.app&&r.app.name)||r.title||id}»?`,ok:'החלף',danger:!!r.rotate_warn,
-      body:'ערך חדש ייווצר וייכנס לתוקף מיד.'+(imp?'\nייתכן שתידרש הפעלה מחדש של מה שמושפע.':'')+(r.rotate_warn?'\n'+r.rotate_warn:''),
-      facts:imp?[['ישפיע על',imp]]:[]}))return;
+  const nm=L(r.title_he||(r.app&&r.app.name)||r.title||id, r.title||(r.app&&r.app.name)||id);
+  if(!await binaAsk({title:L(`להחליף את «${nm}»?`,`Replace “${nm}”?`),ok:L('החלף','Replace'),danger:!!r.rotate_warn,
+      body:L('ערך חדש ייווצר וייכנס לתוקף מיד.','A new value will be made and take effect at once.')+(imp?L('\nייתכן שתידרש הפעלה מחדש של מה שמושפע.','\nWhat it affects may need a restart.'):'')+(r.rotate_warn?'\n'+(srv(r.rotate_warn)||'Replacing this sensitive secret affects other services and may need a restart.'):''),
+      facts:imp?[[L('ישפיע על','Affects'),imp]]:[]}))return;
   const d=await api('api/regenerate/'+id,'POST');
-  if(!d.ok)return binaTell('ההחלפה נכשלה','bad');
-  binaTell('הוחלף'+((d.impact&&d.impact.length)?' · ישפיע על '+d.impact.join(', '):'')); load();
+  if(!d.ok)return binaTell(L('ההחלפה נכשלה','Replacing failed'),'bad');
+  binaTell(L('הוחלף','Replaced')+((d.impact&&d.impact.length)?L(' · ישפיע על ',' · affects ')+d.impact.join(', '):'')); load();
 }
 async function disc(id){
   const r=ROWS.find(x=>x.id===id)||{};
-  if(!await binaAsk({title:'לנתק את החיבור?',facts:[['חיבור',r.title_he||r.title||id]],ok:'נתק',danger:true}))return;
+  if(!await binaAsk({title:L('לנתק את החיבור?','Disconnect?'),facts:[[L('חיבור','Connection'),rowTitle(Object.assign({id},r))]],ok:L('נתק','Disconnect'),danger:true}))return;
   const d=await api('api/disconnect/'+id,'POST');
-  if(!d.ok)return binaTell('הניתוק נכשל','bad');
-  binaTell('נותק');load();
+  if(!d.ok)return binaTell(L('הניתוק נכשל','Disconnecting failed'),'bad');
+  binaTell(L('נותק','Disconnected'));load();
 }
 
 /* modals (a yes/no is the office's own question — `binaAsk`, in the copied block above) */
@@ -1477,14 +1710,20 @@ async function wipeVault(){
   // deployment's declared baseline and is untouched — connections fall back to it. Irreversible:
   // grants must be re-consented, accounts re-connected. So the action is not offered until its own
   // words are typed, and the backend also demands {confirm:"wipe"} so a stray call can't nuke the estate.
-  if(await binaAsk({title:'למחוק את כל הסודות השמורים?',ok:'מחק הכל',danger:true,
-      body:'פעולה בלתי הפיכה. יימחקו כל הסודות השמורים — הרשאות Google/OAuth, כל החשבונות המחוברים (מייל/דרייב), וכל הערכים שהוזנו ידנית.\nברירות המחדל של הלשכה יישארו, ותצטרך לחבר מחדש את החשבונות.',
-      input:{label:'להמשך, הקלד: מחק הכל',must:'מחק הכל'}})==null)return;
+  // the typed words follow the language, in the label and in what is compared alike; the ask box compares them
+  // without case (a phone writes «Delete all», a person may type «delete all»), and the service is sent its own
+  // {confirm:'wipe'}, never the typed words
+  const WIPE_WORDS=L('מחק הכל','Delete all');
+  if(await binaAsk({title:L('למחוק את כל הסודות השמורים?','Delete every saved secret?'),ok:L('מחק הכל','Delete all'),danger:true,
+      body:L('פעולה בלתי הפיכה. יימחקו כל הסודות השמורים — הרשאות Google/OAuth, כל החשבונות המחוברים (מייל/דרייב), וכל הערכים שהוזנו ידנית.\nברירות המחדל של הלשכה יישארו, ותצטרך לחבר מחדש את החשבונות.',
+             'This cannot be undone. Every saved secret will be deleted — Google/OAuth permissions, every connected account (mail/Drive), and every value typed in by hand.\nThe office\'s defaults stay, and the accounts will have to be connected again.'),
+      input:{label:L('להמשך, הקלד: ','To continue, type: ')+WIPE_WORDS,must:WIPE_WORDS}})==null)return;
   // a relative address, like every other call here: under the console the absolute one went to the console
   const r=await api('api/vault/wipe','POST',{confirm:'wipe'});
   // (each count after its name — a name and a number, whatever the number: «נמחקו: 1 ערכים, 1 חשבונות» said one in the plural)
-  if(r&&r.ok){const w=r.wiped||{};binaTell(`נמחקו — ערכים: ${w.overrides||0} · חשבונות: ${w.instances||0} · מפתחות: ${w.minted||0}`);load();}
-  else binaTell('המחיקה נכשלה','bad');
+  if(r&&r.ok){const w=r.wiped||{};binaTell(L(`נמחקו — ערכים: ${w.overrides||0} · חשבונות: ${w.instances||0} · מפתחות: ${w.minted||0}`,
+                                              `Deleted — values: ${w.overrides||0} · accounts: ${w.instances||0} · keys: ${w.minted||0}`));load();}
+  else binaTell(L('המחיקה נכשלה','Deleting failed'),'bad');
 }
 // ── a LOGIN card (DGO-1640) ──────────────────────────────────────────────────────────────────────
 // The owner's sentence, as a form: «הקישור, באיזה דף זה מופעל … השם משתמש … הסיסמה … ואז כל פעם שאני
@@ -1492,64 +1731,78 @@ async function wipeVault(){
 // half-made, and the address is REQUIRED — a password with no address is a password for a guess.
 function addLogin(prefAddress){
   const ov=document.createElement('div');ov.className='ov';ov.onclick=e=>{if(e.target===ov)ov.remove();};
-  ov.innerHTML=`<div class="modal"><h3>הוספת סיסמה לאתר</h3>
-    <label>כתובת דף הכניסה<input id="al_addr" placeholder="https://internic.co.il/login" autocomplete="off" value="${esc(prefAddress||'')}"></label>
-    <label>שם משתמש<input id="al_user" placeholder="הדוא״ל או שם המשתמש" autocomplete="off"></label>
-    <label>סיסמה<input id="al_pw" type="password" autocomplete="new-password" placeholder="הסיסמה"></label>
+  ov.innerHTML=`<div class="modal"><h3>${L('הוספת סיסמה לאתר','Add a password for a site')}</h3>
+    <label>${L('כתובת דף הכניסה','Sign-in page address')}<input id="al_addr" placeholder="https://internic.co.il/login" autocomplete="off" value="${esc(prefAddress||'')}"></label>
+    <label>${L('שם משתמש','Username')}<input id="al_user" placeholder="${L('הדוא״ל או שם המשתמש','The email or the username')}" autocomplete="off"></label>
+    <label>${L('סיסמה','Password')}<input id="al_pw" type="password" autocomplete="new-password" placeholder="${L('הסיסמה','The password')}"></label>
     <label class="row" style="display:flex;gap:8px;align-items:center">
-      <input id="al_fill" type="checkbox" checked style="width:auto"> <span>להציע בדפדפן הלשכה (מילוי אוטומטי בכניסה)</span>
+      <input id="al_fill" type="checkbox" checked style="width:auto"> <span>${L('להציע בדפדפן הלשכה (מילוי אוטומטי בכניסה)','Offer it in the office\'s browser (filled in at sign-in)')}</span>
     </label>
-    <p class="mbody" style="font-size:12px;color:var(--muted)">הסיסמה נשמרת מוצפנת בכספת. הדפדפן של הלשכה ממלא אותה
-    בעצמו, והסוכן נכנס איתה בלי לראות אותה. בלי הסימון: היא נשארת בכספת ולא נשמרת בדפדפן.</p>
-    <div class="mf"><button class="btn ghost sm" data-x>ביטול</button><button class="btn sm" data-ok>שמור</button></div></div>`;
+    <p class="mbody" style="font-size:12px;color:var(--muted)">${L(`הסיסמה נשמרת מוצפנת בכספת. הדפדפן של הלשכה ממלא אותה
+    בעצמו, והסוכן נכנס איתה בלי לראות אותה. בלי הסימון: היא נשארת בכספת ולא נשמרת בדפדפן.`,
+    `The password is saved encrypted in the vault. The office's browser fills it in by itself, and Azaria signs in
+    with it without seeing it. Unchecked: it stays in the vault and is not saved in the browser.`)}</p>
+    <div class="mf"><button class="btn ghost sm" data-x>${L('ביטול','Cancel')}</button><button class="btn sm" data-ok>${L('שמור','Save')}</button></div></div>`;
   ov.querySelector('[data-x]').onclick=()=>ov.remove();
   ov.querySelector('[data-ok]').onclick=async()=>{
     const address=ov.querySelector('#al_addr').value.trim();
     const username=ov.querySelector('#al_user').value.trim();
     const password=ov.querySelector('#al_pw').value;
     const autofill=ov.querySelector('#al_fill').checked;
-    if(!address||!password){binaTell('צריך כתובת וסיסמה','warn');return;}
+    if(!address||!password){binaTell(L('צריך כתובת וסיסמה','An address and a password are needed'),'warn');return;}
     const d=await api('api/logins','POST',{address,username,password,autofill});
-    if(!d||!d.ok)return binaTell((d&&d.error)||'השמירה נכשלה','bad');
-    ov.remove();binaTell('נשמר — הדפדפן יציע את הכניסה');TAB='app-password';renderTabs();load();
+    if(!d||!d.ok)return binaTell(srv(d&&d.error)||L('השמירה נכשלה','Saving failed'),'bad');
+    ov.remove();binaTell(L('נשמר — הדפדפן יציע את הכניסה','Saved — the browser will offer the sign-in'));TAB='app-password';renderTabs();load();
   };
   document.body.appendChild(ov);ov.querySelector('#al_addr').focus();
 }
 
 function addSecret(){
   const ov=document.createElement('div');ov.className='ov';ov.onclick=e=>{if(e.target===ov)ov.remove();};
-  ov.innerHTML=`<div class="modal"><h3>הוספת סוד חדש</h3>
-    <label>מזהה<input id="as_id" placeholder="my-service-token" autocomplete="off"></label>
-    <label>כותרת (רשות)<input id="as_title" placeholder="תיאור קריא" autocomplete="off"></label>
-    <label>קטגוריה<select id="as_pillar"><option value="auth">חיבורי אימות</option><option value="app-password">סיסמאות אפליקציות</option><option value="infra">סודות מערכת</option></select></label>
-    <label>ערך<input id="as_val" placeholder="הערך הסודי" autocomplete="off"></label>
-    <div class="mf"><button class="btn ghost sm" data-x>ביטול</button><button class="btn sm" data-ok>הוסף</button></div></div>`;
+  // the category's words are the side menu's own (PILLARS); the option values are data
+  const pil=id=>(PILLARS.find(p=>p.id===id)||{}).he;
+  ov.innerHTML=`<div class="modal"><h3>${L('הוספת סוד חדש','Add a new secret')}</h3>
+    <label>${L('מזהה','ID')}<input id="as_id" placeholder="my-service-token" autocomplete="off"></label>
+    <label>${L('כותרת (רשות)','Title (optional)')}<input id="as_title" placeholder="${L('תיאור קריא','A readable description')}" autocomplete="off"></label>
+    <label>${L('קטגוריה','Category')}<select id="as_pillar"><option value="auth">${pil('auth')}</option><option value="app-password">${pil('app-password')}</option><option value="infra">${pil('infra')}</option></select></label>
+    <label>${L('ערך','Value')}<input id="as_val" placeholder="${L('הערך הסודי','The secret value')}" autocomplete="off"></label>
+    <div class="mf"><button class="btn ghost sm" data-x>${L('ביטול','Cancel')}</button><button class="btn sm" data-ok>${L('הוסף','Add')}</button></div></div>`;
   ov.querySelector('[data-x]').onclick=()=>ov.remove();
   ov.querySelector('[data-ok]').onclick=async()=>{
     const id=ov.querySelector('#as_id').value.trim(), v=ov.querySelector('#as_val').value;
-    if(!id||!v){binaTell('נדרשים מזהה וערך','warn');return;}
+    if(!id||!v){binaTell(L('נדרשים מזהה וערך','An id and a value are needed'),'warn');return;}
     const pillar=ov.querySelector('#as_pillar').value;
     const d=await api('api/add','POST',{id,value:v,title:ov.querySelector('#as_title').value.trim()||id,pillar});
-    if(!d.ok)return binaTell('ההוספה נכשלה','bad');          // the sheet stays: what was typed is not lost
-    ov.remove();binaTell('נוסף');TAB=pillar;renderTabs();load();
+    if(!d.ok)return binaTell(L('ההוספה נכשלה','Adding failed'),'bad');          // the sheet stays: what was typed is not lost
+    ov.remove();binaTell(L('נוסף','Added'));TAB=pillar;renderTabs();load();
   };
   document.body.appendChild(ov);ov.querySelector('#as_id').focus();
 }
 async function showQr(id){
   const st=await api('api/qr/'+id);
   const ov=document.createElement('div');ov.className='ov';ov.onclick=e=>{if(e.target===ov)ov.remove();};
-  ov.innerHTML=`<div class="modal"><h3>שיוך ${esc(id)}</h3>`+
-    (st.qr_png?`<div style="text-align:center"><img src="api/qr/${id}/png" style="width:250px;max-width:100%;border-radius:10px"></div><p style="font-size:12.5px;color:var(--muted);text-align:center;margin-top:12px">פתחו ווצאפ ← מכשירים מקושרים ← סרקו את הקוד.</p>`
-     :`<p class="mbody">${st.is_connected?'מחובר <svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>':'הבוט מתחבר… נסו שוב בעוד רגע.'}</p>`)+
-    `<div class="mf"><button class="btn ghost sm" onclick="this.closest('.ov').remove()">סגור</button></div></div>`;
+  ov.innerHTML=`<div class="modal"><h3>${L('שיוך','Pairing')} ${esc(id)}</h3>`+
+    (st.qr_png?`<div style="text-align:center"><img src="api/qr/${id}/png" style="width:250px;max-width:100%;border-radius:10px"></div><p style="font-size:12.5px;color:var(--muted);text-align:center;margin-top:12px">${L('פתחו ווצאפ ← מכשירים מקושרים ← סרקו את הקוד.','Open WhatsApp → Linked devices → scan the code.')}</p>`
+     :`<p class="mbody">${st.is_connected?L('מחובר','Connected')+' <svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>':L('הבוט מתחבר… נסו שוב בעוד רגע.','The bot is connecting… try again in a moment.')}</p>`)+
+    `<div class="mf"><button class="btn ghost sm" onclick="this.closest('.ov').remove()">${L('סגור','Close')}</button></div></div>`;
   document.body.appendChild(ov);
 }
 async function openAudit(){
   const d=await api('api/audit');
   const dr=document.createElement('div');dr.className='drawer';
-  const EV={reveal:'גילוי',edit:'עריכה',rotate:'החלפה',test:'בדיקה',connect:'חיבור',revoke:'ניתוק'};
-  const ev=(d.audit||[]).map(e=>`<div class="aev"><span class="ae-e"><span class="ev">${EV[e.event]||e.event}</span> · ${esc(e.id)}${e.field?' · '+esc(e.field):''}</span><span class="ae-t">${new Date(e.t*1000).toLocaleString('he-IL')}</span></div>`).join('')||'<div class="empty">אין אירועים עדיין.</div>';
-  dr.innerHTML=`<div class="drawer-h"><h3>יומן פעילות</h3><button class="ib" onclick="this.closest('.drawer').remove()"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div class="drawer-b">${ev}</div>`;
+  // every event app.py writes (`_audit(…)`), named in both languages — the ones missing here were shown as raw keys
+  const EV=L({reveal:'גילוי',edit:'עריכה',rotate:'החלפה',test:'בדיקה',connect:'חיבור',revoke:'ניתוק',clear:'ניקוי',
+              login:'כניסה נשמרה',prefs:'העדפות','pickup-made':'קישור להדבקה','slot-declare':'מקום נפתח',
+              'slot-filled':'מקום מולא','slot-used':'נמסר לשימוש','instance-create':'חשבון חובר',
+              'instance-delete':'חשבון הוסר','instance-secret-update':'סוד חשבון עודכן','instance-secret-refused':'עדכון סוד חשבון נדחה',
+              'vault-wiped':'הכספת נמחקה'},
+             {reveal:'Revealed',edit:'Edited',rotate:'Replaced',test:'Tested',connect:'Connected',revoke:'Disconnected',clear:'Cleared',
+              login:'Sign-in saved',prefs:'Preferences','pickup-made':'Paste link made','slot-declare':'Slot opened',
+              'slot-filled':'Slot filled','slot-used':'Used','instance-create':'Account connected',
+              'instance-delete':'Account removed','instance-secret-update':'Account secret updated','instance-secret-refused':'Account secret update refused',
+              'vault-wiped':'Vault wiped'});
+  const ev=(d.audit||[]).map(e=>`<div class="aev"><span class="ae-e"><span class="ev">${EV[e.event]||e.event}</span> · ${esc(e.id)}${e.field?' · '+esc(e.field):''}</span><span class="ae-t">${new Date(e.t*1000).toLocaleString(WHEN_LOCALE)}</span></div>`).join('')||`<div class="empty">${L('אין אירועים עדיין.','No events yet.')}</div>`;
+  dr.innerHTML=`<div class="drawer-h"><h3>${L('יומן פעילות','Activity log')}</h3><button class="ib" aria-label="${L('סגירה','Close')}" onclick="this.closest('.drawer').remove()"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div class="drawer-b">${ev}</div>`;
   document.body.appendChild(dr);
 }
 renderTabs();render();load();
@@ -1561,6 +1814,10 @@ renderTabs();render();load();
 /* @bina-nav-js:start */
 var BinaNav = (function () {
   "use strict";
+
+  // The office's language (context/dgo/platform-language.md): the page's `L` when it carries bina-lang.js,
+  // the Hebrew when it does not — so a page that has not loaded the runtime yet reads exactly as before.
+  function L(he, en) { try { return typeof window.L === "function" ? window.L(he, en) : he; } catch (e) { return he; } }
 
   // Feather glyphs, one path each — the same vocabulary the hand-written menus use, so a
   // section row and a route row are the same object to a reader. Anything unknown falls
@@ -1624,8 +1881,9 @@ var BinaNav = (function () {
     dot: "M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
   };
 
-  var LABELS = { more: "הצג עוד", less: "הצג פחות", open: "פתיחת התפריט", close: "סגירת התפריט",
-                 rail: "התפריט: מלא, או פס של סמלים" };
+  var LABELS = { more: L("הצג עוד", "Show more"), less: L("הצג פחות", "Show less"),
+                 open: L("פתיחת התפריט", "Open the menu"), close: L("סגירת התפריט", "Close the menu"),
+                 rail: L("התפריט: מלא, או פס של סמלים", "The menu: full, or a strip of icons") };
 
   // Every mounted menu, by `id` — so a toggle anywhere in the document can name the one it opens.
   var NAVS = {};
@@ -1773,13 +2031,13 @@ var BinaNav = (function () {
       if (spec.search) {
         var toggle = el("button", "bnv-act", svg("search"));
         toggle.type = "button";
-        toggle.title = (spec.search.placeholder || "חיפוש");
+        toggle.title = (spec.search.placeholder || L("חיפוש", "Search"));
         toggle.setAttribute("aria-label", toggle.title);
         toggle.setAttribute("aria-expanded", spec.search.always ? "true" : "false");
         head.appendChild(toggle);
         g.appendChild(head);
 
-        var sb = searchBox(spec.search.placeholder || "חיפוש", spec.search.value, ctx.openMenu);
+        var sb = searchBox(spec.search.placeholder || L("חיפוש", "Search"), spec.search.value, ctx.openMenu);
         var box = sb.box, input = sb.input;
         if (!spec.search.always) box.hidden = true;
         g.appendChild(box);
@@ -1843,7 +2101,7 @@ var BinaNav = (function () {
     });
     if (q && !shown && !state.empty) {
       state.empty = el("div", "bnv-empty");
-      state.empty.textContent = "לא נמצאו פריטים";
+      state.empty.textContent = L("לא נמצאו פריטים", "No items found");
       state.el.appendChild(state.empty);
     } else if (state.empty) {
       state.empty.hidden = !!shown || !q;
@@ -2012,7 +2270,7 @@ var BinaNav = (function () {
 
     // a nav-level search: one box that filters every group, in the menu and not on the page
     if (cfg.search) {
-      var nsb = searchBox(cfg.search.placeholder || "חיפוש", cfg.search.value, ctx.openMenu);
+      var nsb = searchBox(cfg.search.placeholder || L("חיפוש", "Search"), cfg.search.value, ctx.openMenu);
       var nbox = nsb.box, ninput = nsb.input;
       navSearch = ninput;
       scroll.appendChild(nbox);
@@ -2080,7 +2338,7 @@ var BinaNav = (function () {
       if (scrim) return scrim;
       scrim = el("button", "bnv-scrim");
       scrim.type = "button";
-      scrim.setAttribute("aria-label", ctx.labels.less === "הצג פחות" ? "סגירת התפריט" : "close");
+      scrim.setAttribute("aria-label", ctx.labels.less === LABELS.less ? LABELS.close : "close");
       scrim.addEventListener("click", function () { api.close(); });
       document.body.appendChild(scrim);
       return scrim;
@@ -2093,8 +2351,8 @@ var BinaNav = (function () {
        wiring are here — two screens had each written both for themselves, and three had no button
        at all, so on a phone their menu could not be opened. */
     function bindToggles() {
-      [["data-nav-toggle", "menu", "תפריט", function () { api.toggle(); }],
-       ["data-nav-find", "search", "חיפוש", function () { api.open(); if (navSearch) navSearch.focus({ preventScroll: true }); }]
+      [["data-nav-toggle", "menu", L("תפריט", "Menu"), function () { api.toggle(); }],
+       ["data-nav-find", "search", L("חיפוש", "Search"), function () { api.open(); if (navSearch) navSearch.focus({ preventScroll: true }); }]
       ].forEach(function (kind) {
         var nodes = document.querySelectorAll("[" + kind[0] + "]");
         for (var i = 0; i < nodes.length; i++) {

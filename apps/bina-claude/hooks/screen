@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+#: screen — the Claude Desktop window as the owner sees it, and a hand on each thing on it (DGO-2869):
+#:   ./dgo bina-claude screen look [--json]             the page, its state, every word and icon, by part
+#:   ./dgo bina-claude screen click "<words>" [--in sidebar|header|main|panel|composer] [--nth N] [--force]
+#:   ./dgo bina-claude screen double|right|hover|scroll-up|scroll-down "<words>" [--in …] [--by N]
+#:   ./dgo bina-claude screen key ctrl+shift+m          keys as they are (Esc only with no turn running, Return never)
+#:   echo "<text>" | ./dgo bina-claude screen write     the text into the focused field, unsent
+#:   ./dgo bina-claude screen wait "<words>" [--gone] [--for S]
+#:   ./dgo bina-claude screen shot [<name>]             the window as a PNG (its path in the desktop)
+#: Things are found by the words the window shows, or an icon's name (terminal, browser, folder, add, mic, more…);
+#: every act looks again and says what appeared and what went. The map of the window: apps/bina-claude/DISPLAY-MAP.md.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in ""|-h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; [ -n "${1:-}" ]; exit $? ;; esac
+DN="$(read_env_value DEPLOYMENT_NAME)"; DN="${DN:-bina-deployment}"
+APP="${DGO_INSTANCE_ID:-bina-claude}"            # this copy (dgo sets DGO_INSTANCE_ID for an instance, DGO-1920)
+DESK="$(docker ps --filter "label=com.docker.compose.project=$(office_project)" \
+  --filter "label=com.docker.compose.service=${APP}-desktop" --format '{{.Names}}' 2>/dev/null | head -1)"
+[ -n "${DESK}" ] || { echo "${APP}'s desktop does not run in this office" >&2; exit 3; }
+JSON=0; args=()
+for a in "$@"; do [ "${a}" = "--json" ] && JSON=1 || args+=("${a}"); done
+[ "${#args[@]}" -gt 0 ] || { sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 2; }
+# The driver's SOURCE goes in, as the adapter sends it: the app's user cannot always read the checkout (DGO-1684) —
+# and IN PARTS, as the adapter sends it (adapter/server.mjs driverArgs, DGO-3344): Linux takes at most 128 KiB in ONE
+# argument (MAX_ARG_STRLEN), and the driver is past that (179,309 bytes on 2026-12-14: every verb here failed with
+# «Argument list too long»). Parts of at most 100 KiB, cut at line ends, joined inside by `-c`; the driver sees its argv
+# as before, and `write` still reads its text from stdin.
+src="$(cat "$(npath "${REPO_ROOT}")/apps/bina-claude/desktop/drive")" || { echo "the driver cannot be read" >&2; exit 2; }
+# cut in BYTES at «\n» only, as the adapter cuts (no locale can move a cut into a character — the second reader)
+parts=()
+while IFS= read -r -d '' p; do parts+=("${p}"); done < <(printf '%s' "${src}" | python3 -c '
+import re, sys
+src = sys.stdin.buffer.read()
+out, part = [], b""
+for line in re.findall(rb"[^\n]*\n|[^\n]+$", src):
+    if part and len(part) + len(line) > 100 * 1024:
+        out.append(part); part = b""
+    part += line
+if part or not out:
+    out.append(part)
+sys.stdout.buffer.write(b"".join(p + b"\0" for p in out))')
+# every byte of the driver is in the parts, or nothing is run
+[ "${#parts[@]}" -gt 0 ] && [ "$(printf '%s' "${parts[@]}" | wc -c)" = "$(printf '%s' "${src}" | wc -c)" ] \
+  || { echo "the driver could not be cut into parts" >&2; exit 2; }
+join="import sys; exec(compile(\"\".join(sys.argv.pop(1) for _ in range(${#parts[@]})), \"drive\", \"exec\"))"
+stdin=/dev/null; [ "${args[0]}" = "write" ] && stdin=/dev/stdin
+answer="$(docker exec -i -u abc -e HOME=/config -e DISPLAY=:1 "${DESK}" python3 -I -c "${join}" "${parts[@]}" "${args[@]}" < "${stdin}")"
+rc=$?
+[ -n "${answer}" ] || { echo "the driver gave no answer (docker exec ${rc})" >&2; exit "$(( rc ? rc : 1 ))"; }
+if [ "${JSON}" = 1 ]; then printf '%s\n' "${answer}"; exit "${rc}"; fi
+printf '%s\n' "${answer}" | python3 -c '
+import json, sys
+j = json.loads(sys.stdin.read().strip().splitlines()[-1])
+if not j.get("ok"):
+    print("✗ %s: %s" % (j.get("code"), j.get("error")))
+    if j.get("seen"): print("  on the window:", " · ".join(j["seen"][:60]))
+    sys.exit(0)
+page = j.get("page") or {}
+if "elements" in j:
+    print("%s page «%s» · %dx%d · %s" % (page.get("kind"), page.get("title"), *j["size"], ", ".join(j["states"]) or "no state"))
+    for part in ("header", "sidebar", "main", "panel", "composer"):
+        els = sorted((e for e in j["elements"] if e["area"] == part), key=lambda e: (e["box"][1], e["box"][0]))
+        if els:
+            print("  %-9s %s" % (part, " · ".join(("[%s]" % e["name"]) if e["kind"] == "icon" else e["name"] for e in els)))
+elif j.get("did"):
+    t = j.get("target") or {}
+    print("✓ %s %s%s" % (j.get("did"), ("[%s]" % t["name"]) if t.get("kind") == "icon" else ("«%s»" % t["name"]) if t else "",
+                         (" at %s" % j["at"]) if j.get("at") else ""))
+    if j.get("appeared"): print("  appeared:", " · ".join(j["appeared"][:20]))
+    if j.get("gone"): print("  gone:", " · ".join(j["gone"][:20]))
+    if "states" in j: print("  now: %s page «%s» · %s" % (page.get("kind"), page.get("title"), ", ".join(j["states"]) or "no state"))
+    if j.get("note"): print("  " + j["note"])
+elif "icons" in j:
+    print("%d icons named · %d shapes with no name" % (len(j["icons"]), len(j.get("unknown") or [])))
+    for u in j.get("unknown") or []: print("  %-9s %s %s %s" % (u["area"], u["box"], u["tone"], u["cells"]))
+if j.get("shot"): print("  shot:", j["shot"])
+'
+exit "${rc}"

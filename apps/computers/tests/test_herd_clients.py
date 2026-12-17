@@ -67,6 +67,11 @@ def main() -> int:
     check("MOVE" not in block and "NOT IN TARGET" not in block, "the client's block moves nothing:\n" + block)
     check("runs           console, drive, loans, meet-zoom, n8n" in block, "…and shows what it runs:\n" + block)
     check("current" in block, "…and whether it takes its version:\n" + block)
+    two = {**DOC, "offices": {**DOC["offices"], "hp-laptop": {**DOC["offices"]["hp-laptop"],
+                                                               "label": {"he": "המחשב הלבן", "en": "HP"}}}}
+    page = hm.render(hm.compare(BUNDLE, hm.Target(two), NAMER), hm.Target(two), BUNDLE)
+    check("== HP (hp-laptop)" in page and "{'he'" not in page,
+          "a label in two languages is said in this page's English, never as a dict:\n" + page[:400])
     # the client by its id in another case is still the client's (clients.py matches so); a `clients` key that is an
     # office of ours stays ours (the second reader)
     cased = {**BUNDLE, "offices": {("Exampleu" if k == "exampleu" else k): v for k, v in BUNDLE["offices"].items()}}

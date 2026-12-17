@@ -2,7 +2,12 @@
 # test_follow.sh — scripts/follow.sh takes only a green dgo-stable, keeps it only when the office stays
 # healthy, never loses an office's own changes, and settles a take it was stopped in the middle of.
 #
-#     bash scripts/test_follow.sh
+#     bash scripts/test_follow.sh                  both halves, in one process (as this file always ran)
+#     FOLLOW_SUITE_PART=1 bash scripts/test_follow.sh   the first half alone; =2 the second
+#
+# The halves are the gate's (scripts/test_follow_suite.py runs them beside each other): 329 checks are 269 whole
+# cycles of follow.sh, past one lane step's 900 s on a 2-core runner. Every case keeps its temp dir, its stubs and
+# its locks either way — a half is the same suite with fewer blocks in it, never a case weakened.
 #
 # A throwaway origin (bare) with dgo-stable and the office branch o-dgo, and the office's checkout cloned from it.
 # Everything follow.sh would ask of a live office is played by a stub: the gates (a file of green shas), `dgo run`
@@ -41,10 +46,11 @@ cat > "${T}/bin/run" <<'EOF'
 #!/bin/sh
 # dgo run: records itself, leaves the services as health.<take|rollback> says, does what do.<take> says
 echo "$1" >> "${STUB}/runs"
-echo "$1:${BBOX_PREBUILT:-unset}" >> "${STUB}/prebuilt"
-echo "$1:${BBOX_DISK_ADMITTED:-unset}" >> "${STUB}/admitted"
-echo "$1:${BBOX_ALLOW_ROLLBACK:-unset}" >> "${STUB}/allow"
-echo "$1:${BBOX_RECREATE_WHEN_IDLE:-unset}" >> "${STUB}/whenidle-env"
+echo "$1:${DGO_PREBUILT:-unset}" >> "${STUB}/prebuilt"
+echo "$1:${DGO_DISK_ADMITTED:-unset}" >> "${STUB}/admitted"
+echo "$1:${DGO_ALLOW_ROLLBACK:-unset}" >> "${STUB}/allow"
+echo "$1:${BBOX_ALLOW_ROLLBACK:-unset}:${BBOX_DISK_ADMITTED:-unset}" >> "${STUB}/former"   # what an older tree reads: until cli-108
+echo "$1:${DGO_RECREATE_WHEN_IDLE:-unset}" >> "${STUB}/whenidle-env"
 [ "$1" = rebuild ] && echo "$*" >> "${STUB}/rebuilt"
 [ "$1" = recreate ] && echo "$*" >> "${STUB}/recreated"
 [ "$1" = held ] && echo "$*" >> "${STUB}/held"
@@ -85,6 +91,14 @@ cat > "${T}/bin/inspect" <<'EOF'
 # `docker inspect` of the office's containers, as JSON — the REAL folder_mounts reads it (an empty list unless a case writes it)
 cat "${STUB}/inspect.json" 2>/dev/null || echo '[]'
 EOF
+cat > "${T}/bin/backup" <<'EOF'
+#!/bin/sh
+# the scoped backup a take takes before it recreates anything (pre_update_backup, DGO-3006): <prev> <merged> to the log,
+# and a failure while backup.fail exists (exit 3, as the program refuses a copy it could not complete)
+printf '%s %s\n' "$1" "$2" >> "${STUB}/backups"
+[ -e "${STUB}/backup.fail" ] && exit 3
+exit 0
+EOF
 cat > "${T}/bin/busy" <<'EOF'
 #!/bin/sh
 cat "${STUB}/busy" 2>/dev/null
@@ -98,6 +112,8 @@ cat > "${T}/bin/notify" <<'EOF'
 #!/bin/sh
 [ -e "${STUB}/notify.fail" ] && exit 1   # the notice centre down
 printf '%s | %s | %s | %s\n' "$1" "$2" "$3" "$4" >> "${STUB}/notices"
+# the English twin (DGO-3313), one row per notice: "<level> | <title_en> | <body_en> | <id>"
+printf '%s | %s | %s | %s\n' "$1" "${5:-}" "${6:-}" "$4" >> "${STUB}/notices_en"
 EOF
 cat > "${T}/bin/disk" <<'EOF'
 #!/bin/sh
@@ -106,6 +122,7 @@ case "$1" in
   admit)   [ ! -e "${STUB}/disk.low" ] ;;
   reclaim) echo reclaim >> "${STUB}/reclaims" ;;
   free)    cat "${STUB}/disk.free" 2>/dev/null || echo 99 ;;
+  volume)  cat "${STUB}/disk.drive" 2>/dev/null ;;   # lib.sh wsl_volume, the Windows drive: none = not WSL
 esac
 EOF
 cat > "${T}/bin/heal" <<'EOF'
@@ -120,6 +137,7 @@ case "$1" in
   admit)   [ ! -e "${STUB}/disk.low" ] ;;
   reclaim) echo reclaim >> "${STUB}/reclaims" ;;
   free)    cat "${STUB}/disk.free" 2>/dev/null || echo 99 ;;
+  volume)  cat "${STUB}/disk.drive" 2>/dev/null ;;   # lib.sh wsl_volume, the Windows drive: none = not WSL
 esac
 EOF
 cat > "${T}/bin/line" <<'EOF'
@@ -140,6 +158,12 @@ case "$1" in
 esac
 [ -f "${STUB}/gh/${f}" ] || exit 1
 cat "${STUB}/gh/${f}"
+EOF
+cat > "${T}/bin/app" <<'EOF'
+#!/bin/sh
+# the office's git app (app_runs): its /listRuns answer in $STUB/app/runs; none = it does not answer
+[ -f "${STUB}/app/runs" ] || exit 1
+cat "${STUB}/app/runs"
 EOF
 cat > "${T}/bin/engine" <<'EOF'
 #!/bin/sh
@@ -174,6 +198,7 @@ export STUB="${T}/stub"
 export DGO_FOLLOW_LINE_CMD="${T}/bin/line"
 unset DGO_FOLLOW_LINE_WAIT_MIN
 export DGO_FOLLOW_GREEN_CMD="${T}/bin/green" DGO_FOLLOW_RUN_CMD="${T}/bin/run" DGO_FOLLOW_HEALTH_CMD="${T}/bin/health" \
+       DGO_FOLLOW_BACKUP_CMD="${T}/bin/backup" \
        DGO_FOLLOW_MODEL_CMD="${T}/bin/model" DGO_FOLLOW_NOTIFY_CMD="${T}/bin/notify" DGO_FOLLOW_BUSY_CMD="${T}/bin/busy" \
        DGO_FOLLOW_OLD_IMAGES_CMD="${T}/bin/old" DGO_FOLLOW_DEPS_CMD="${T}/bin/deps" DGO_FOLLOW_INSPECT_CMD="${T}/bin/inspect" \
        DGO_FOLLOW_WHEN_IDLE_CMD="${T}/bin/whenidle" DGO_FOLLOW_SETTLE=0
@@ -216,8 +241,17 @@ head_of() { git -C "${O}" rev-parse HEAD; }
 origin_of() { git -C "${T}/origin.git" rev-parse "$1"; }
 has() { git -C "${O}" merge-base --is-ancestor "$1" HEAD; }
 notices() { if [ -f "${STUB}/notices" ]; then wc -l < "${STUB}/notices" | tr -d ' '; else echo 0; fi; }
+# the English twin (DGO-3313): every notice told so far carried an English title, and no Hebrew letter is in it
+twinned() {
+  [ -s "${STUB}/notices_en" ] && python3 -c 'import re, sys
+rows = [r.split(" | ") for r in open(sys.argv[1], encoding="utf-8").read().splitlines()]
+sys.exit(0 if all(len(r) > 1 and r[1].strip() and not re.search("[א-ת]", r[1]) for r in rows) else 1)' "${STUB}/notices_en"
+}
 runs() { if [ -f "${STUB}/runs" ]; then tr '\n' ' ' < "${STUB}/runs"; fi; }
 st() { grep -E "^$1=" "${O}/data/follow/state" 2>/dev/null | tail -1 | cut -d= -f2-; }
+# old <path in the office> — a file untouched for two hours (DGO_FOLLOW_KEEP_AFTER's «left work»). Here, not beside the
+# case that first needed it: cases on both sides of the suite's two halves age a file (12a, 16c, 21d, 26, 27d, 29d)
+old() { touch -d "@$(( $(date +%s) - 7200 ))" "${O}/$1"; }
 # a good take of dgo-stable is told, once, in a row of its own (follow:took:<office>:<sha>) — DGO-1329: «every
 # important event»; the line is the taken commit's subject
 took_told() { local s; s="$(git -C "${O}" rev-parse --short "$1")"; [ "$(notices)" = 1 ] && grep -q "^info | המשרד התעדכן ל־dgo-stable ${s} | .* | took:test:${s}$" "${STUB}/notices"; }
@@ -228,6 +262,15 @@ stable_said() {
   git -C "${T}/side" rev-parse HEAD >> "${STUB}/green"
   git -C "${T}/side" rev-parse HEAD
 }
+
+# ── the suite runs in two halves ───────────────────────────────────────────────────────────────────
+# The take's 329 checks are 269 whole cycles of follow.sh, and that is more than one gate file's 900 s on a
+# 2-core runner (measured: ~1.1 s of CPU per cycle here, and 462 s for the whole file before the C2 cases
+# grew it). FOLLOW_SUITE_PART=1 runs the first half, =2 the second, and scripts/test_follow_suite.py runs the
+# two BESIDE each other — each in its own temp dir, stubs and locks, so neither can see the other — and sums
+# their checks. Unset (a run by hand, as above) runs both, in one process, exactly as before.
+PART="${FOLLOW_SUITE_PART:-all}"
+if [ "${PART}" != 2 ]; then
 
 # ── taking ─────────────────────────────────────────────────────────────────────────────────────────
 # 1. DGO_FOLLOW empty: nothing at all
@@ -253,9 +296,23 @@ ok "…and with the lock gone, the next cycle takes" 'has "${g}" && [ "$(runs)" 
 fresh; g="$(stable code.txt two green)"; follow
 ok "green: taken, one run, pushed, the take told" 'has "${g}" && [ "$(runs)" = "take " ] && [ "$(origin_of o-dgo)" = "$(head_of)" ] && took_told "${g}"'
 ok "green: the take says what came in" 'grep -q "| stable: code.txt | took:test:" "${STUB}/notices"'
+ok "green: the take's English twin rides beside it (DGO-3313)" \
+   'twinned && grep -q "^info | The office was updated to dgo-stable $(git -C "${O}" rev-parse --short "${g}") |  | took:test:" "${STUB}/notices_en"'
 ok "green: dgo-stable itself untouched" '[ "$(origin_of dgo-stable)" = "${g}" ]'
 follow
 ok "then current: no second run, the take not told again" '[ "$(runs)" = "take " ] && [ "$(st LAST_RESULT)" = current ] && took_told "${g}"'
+
+# 3c. the scoped backup a take takes before it recreates anything (DGO-3006): a copy that cannot be taken means the
+#     take does not run. Nothing is recreated, the merge is undone, and the owner hears why — the one case where the
+#     backup is mentioned at all; a take that runs says nothing about it.
+fresh; h="$(head_of)"; g="$(stable code.txt two green)"; touch "${STUB}/backup.fail"; follow
+ok "no backup: the take does not run" '[ "$(head_of)" = "${h}" ] && [ -z "$(runs)" ]'
+ok "no backup: the merge is undone and nothing is left mid-take" '! has "${g}" && [ -z "$(st TAKING)" ] && [ "$(st LAST_RESULT)" = failed ]'
+ok "no backup: the owner is told what happened" 'grep -q "לא נלקח גיבוי" "${STUB}/notices"'
+ok "no backup: …and in English, through tell (DGO-3313)" 'twinned && grep -q "^error | Update not done — no backup was taken — test | " "${STUB}/notices_en"'
+ok "no backup: it was asked for the commit being replaced and the one being applied" 'tail -1 "${STUB}/backups" | grep -qx "${h} ${g}"'
+rm -f "${STUB}/backup.fail"; follow
+ok "…and with its copy taken, the next cycle takes and runs once" 'has "${g}" && [ "$(runs)" = "take " ] && [ "$(st LAST_RESULT)" = took ]'
 
 # 3s. a client's office on the public copy: platform.state.yaml is its own, ignored, in no commit (DGO-2015: Examplex's
 #     follow «skipped» every take, 38 cycles, reading the declared apps out of commits that hold no such file)
@@ -301,7 +358,7 @@ ok "busy: taken once the meeting is over" 'has "${g}"'
 
 # 3w. an app recreated only while idle (app.json "recreate": "when-idle", DGO-2129) holds back its own running containers
 #     (the bring-up's hold, lib.sh compose_when_idle_split), never the whole take: Claude Desktop's sessions work all
-#     day, and the HP would never have taken anything again. The take's bring-up runs with BBOX_RECREATE_WHEN_IDLE=1,
+#     day, and the HP would never have taken anything again. The take's bring-up runs with DGO_RECREATE_WHEN_IDLE=1,
 #     so even a service a cycle names waits for its quiet moment (nobody pressed anything)
 fresh; g="$(stable code.txt two green)"; echo "bina-claude: 9 Claude session(s) at work" > "${STUB}/busy"
 echo bina-claude > "${STUB}/whenidle"; follow
@@ -312,7 +369,7 @@ echo bina-claude > "${STUB}/whenidle"; follow
 ok "…a meeting still holds the whole take, and the «when-idle» app is not named for it" \
   '[ "$(head_of)" = "${h}" ] && [ "$(runs)" = "" ] && grep -q "meet: a call" <<<"$(st LAST_DETAIL)" && ! grep -q bina-claude <<<"$(st LAST_DETAIL)"'
 # 3h. what a bring-up held while its app was at work (data/.held/<service>) is brought up again every cycle: the bring-up
-#     asks the app again (BBOX_RECREATE_WHEN_IDLE=1: it names the service, and still waits for a quiet moment), holds it
+#     asks the app again (DGO_RECREATE_WHEN_IDLE=1: it names the service, and still waits for a quiet moment), holds it
 #     once more while it is busy, and builds first when the note says so; a service the office no longer declares is
 #     forgotten
 fresh; mkdir -p "${O}/data/.held"; : > "${O}/data/.held/web"; : > "${O}/data/.held/gone"; follow
@@ -341,6 +398,8 @@ ok "a rebuild that fails: its row stays open, no take line closes it" '[ "$(noti
 # …nor the next cycle, whose «green is in the branch» closed it while web still ran the image from before (the king's
 #    second reader, 2026-11-20): the services have a row of their own, which only a cycle that finds the cause gone closes
 ok "…said on the services' own row (follow:svc:<office>)" 'grep -q "קוד ישן .* | svc:test$" "${STUB}/notices"'
+ok "…with its English twin, through tell_svc's TWIN_TITLE (DGO-3313)" \
+   'twinned && grep -q "^error | Services run old code after an update — test |  | svc:test$" "${STUB}/notices_en"'
 follow
 ok "the next cycle, web still on the old image: the row stays open" '[ "$(st LAST_RESULT)" = current ] && [ -n "$(st SVC_NOTICE)" ] && ! grep -qE "מעודכן שוב|הקוד העדכני" "${STUB}/notices"'
 # …only a rebuild of web that WORKS answers it — a later take's (stale_images' file times are no proof: a cache-hit image
@@ -492,6 +551,24 @@ fresh; ( cd "${O}" && printf 'office\n' > code.txt && git commit -qam "office: c
 stable code.txt stable green >/dev/null; follow; touch "${STUB}/disk.low"; stable other.txt y green >/dev/null; follow
 ok "disk under the floor, a conflict open: its row kept, nothing new told, nothing run" \
    '[ "$(head_of)" = "${h}" ] && [ "$(notices)" = 1 ] && grep -q code.txt "${STUB}/notices" && ! grep -q "הדיסק" "${STUB}/notices" && grep -q "^disk" <<<"$(st LAST_DETAIL)" && [ "$(runs)" = "" ]'
+# 4d. …under WSL, the Windows drive under the distro's disk (DGO-2318: the HP's C: at 97 % while the follow's container
+# read ext4's 896 GB free): the take is refused with the drive named, its free space and what frees it — the free space
+# only in the cycle's line, so the row is told once; a dry run says it first; with room the take goes on. (3 and 2 GiB:
+# under the floor whether the machine running this is WSL, 20, or not, 5.)
+fresh; h="$(head_of)"; g="$(stable code.txt two green)"; touch "${STUB}/disk.low"; echo 865 > "${STUB}/disk.free"
+echo "C $((3 * 1073741824)) 510888243200 1" > "${STUB}/disk.drive"; follow --dry-run
+ok "dry run, C: under the floor: the refusal said first, naming C: and its use, nothing done" \
+   'grep -q "a take would be refused, unless giving back the rebuildable frees it: C: 3 GiB free (99 % used)" "${T}/out" && [ "$(head_of)" = "${h}" ] && [ "$(runs)" = "" ] && [ "$(notices)" = 0 ]'
+follow
+ok "C: under the floor: not taken, no run, told of C: and what frees it, its free space in the cycle's line" \
+   '[ "$(head_of)" = "${h}" ] && [ "$(runs)" = "" ] && grep -q "כונן C: של Windows כמעט מלא" "${STUB}/notices" && grep -q "the .vhdx is sparse" "${STUB}/notices" && grep -q "^disk: C: 3 GiB free (99 % used)" <<<"$(st LAST_DETAIL)"'
+echo "C $((2 * 1073741824)) 510888243200 1" > "${STUB}/disk.drive"; follow
+ok "…told once while its free space moves" '[ "$(notices)" = 1 ] && grep -q "^disk: C: 2 GiB" <<<"$(st LAST_DETAIL)"'
+rm -f "${STUB}/disk.low"; follow
+ok "…and admitted (DGO_DISK_MIN_GB=0, or room): taken though C: still reads short — room() never refuses on its own" \
+   'has "${g}" && [ "$(runs)" = "take " ]'
+fresh; touch "${STUB}/disk.low"; echo 3 > "${STUB}/disk.free"; stable code.txt two green >/dev/null; follow --dry-run
+ok "not WSL: a dry run says nothing of a drive" '! grep -q "Windows drive\|would be refused" "${T}/out"'
 
 # 5. origin's o-dgo is ahead (pushed from elsewhere): a take of its own, run and checked; dgo-stable the next cycle
 fresh; git clone -q -b o-dgo "${T}/origin.git" "${T}/peer"
@@ -526,6 +603,45 @@ ok "no green ref and no API: nothing taken, and said" '[ "$(head_of)" = "${h}" ]
 git -C "${T}/origin.git" update-ref refs/green/dgo-stable "${g}"; DGO_FOLLOW_GREEN_CMD= follow
 ok "refs/green/dgo-stable read from the remote: its commit taken, the newer one not" 'has "${g}" && ! has "${n}" && [ "$(runs)" = "take " ]'
 
+# 5b-tag. a RELEASE is green where no gates run (DGO-2784): the public repository has no green run and no refs/green, and
+#         a client on its own branch that follows it followed nothing. A tag vX.Y.Z on the followed branch is taken; a
+#         pre-release (-rc.1) is not, nor a tag of another family, nor a tag off the branch's first parents.
+fresh; h="$(head_of)"; g="$(stable code.txt two)"; n="$(stable other.txt y)"
+off="$(git -C "${T}/origin.git" commit-tree "$(git -C "${T}/origin.git" rev-parse "${h}^{tree}")" -m "a commit off the line" </dev/null)"
+git -C "${T}/origin.git" tag v9.9.10 "${off}"; git -C "${T}/origin.git" tag android-9.9.11 "${n}"
+git -C "${T}/origin.git" tag v9.9.12-rc.1 "${n}"; git -C "${T}/origin.git" tag v9.9.9 "${g}"
+DGO_FOLLOW_GREEN_CMD= follow
+ok "release tags: on the line (dgo-stable) a tag is no proof of its gates — nothing taken" '[ "$(head_of)" = "${h}" ]'
+git -C "${T}/origin.git" update-ref refs/heads/main "${n}"; sed -i 's/^DGO_FOLLOW=.*/DGO_FOLLOW=main/' "${O}/.env"
+DGO_FOLLOW_GREEN_CMD= follow
+ok "release tags: following public main, v9.9.9 (lightweight) is green — its commit taken; -rc, android-* are not" \
+   'has "${g}" && ! has "${n}" && [ "$(runs)" = "take " ]'
+git -C "${T}/origin.git" tag -a -m "the release" v9.9.13 "${n}"; DGO_FOLLOW_GREEN_CMD= follow
+ok "release tags: an annotated v9.9.13 is green too — the newer commit taken" 'has "${n}" && [ "$(runs)" = "take take " ]'
+
+# 5b-own. a client office on a branch of its OWN that follows the public release (Examplen, measured 2026-12-17: office/examplen,
+#         origin the public repository, which has no office/examplen and takes no push). The release is taken; nothing is
+#         pushed, no branch is made on origin, no «refused push» row, and the line says why (DGO-3540).
+fresh; g="$(stable code.txt two)"
+git -C "${O}" checkout -q -b office/c; sed -i 's|^DGO_BRANCH=.*|DGO_BRANCH=office/c|; s|^DGO_FOLLOW=.*|DGO_FOLLOW=main|' "${O}/.env"
+git -C "${O}" remote set-url --push origin "${T}/no-right.git"
+git -C "${T}/origin.git" update-ref refs/heads/main "${g}"; git -C "${T}/origin.git" tag v9.9.9 "${g}"
+DGO_FOLLOW_GREEN_CMD= follow
+ok "own branch on the public release: taken, nothing pushed, no branch made on origin, no refused-push row" \
+   'has "${g}" && [ "$(runs)" = "take " ] && [ "$(st LAST_RESULT)" = took ] && [ -z "$(st PUSH_PENDING)" ] \
+    && ! git -C "${T}/origin.git" rev-parse -q --verify refs/heads/office/c >/dev/null \
+    && ! grep -q "לא נדחף" "${STUB}/notices" 2>/dev/null && grep -q "origin has no office/c" "${O}/data/follow/log"'
+DGO_FOLLOW_GREEN_CMD= follow
+ok "…then current, still no refused-push row" '[ "$(st LAST_RESULT)" = current ] && [ "$(runs)" = "take " ] && ! grep -q "לא נדחף" "${STUB}/notices" 2>/dev/null'
+# …and where origin WOULD take the push, a take still makes no branch there (the second reader): only a session does
+fresh; g="$(stable code.txt two)"
+git -C "${O}" checkout -q -b office/c; sed -i 's|^DGO_BRANCH=.*|DGO_BRANCH=office/c|; s|^DGO_FOLLOW=.*|DGO_FOLLOW=main|' "${O}/.env"
+git -C "${T}/origin.git" update-ref refs/heads/main "${g}"; git -C "${T}/origin.git" tag v9.9.9 "${g}"
+DGO_FOLLOW_GREEN_CMD= follow
+ok "own branch, origin that takes pushes: taken, and no branch made on origin" \
+   'has "${g}" && [ "$(st LAST_RESULT)" = took ] && [ -z "$(st PUSH_PENDING)" ] \
+    && ! git -C "${T}/origin.git" rev-parse -q --verify refs/heads/office/c >/dev/null'
+
 # 5b'. the REAL green_shas on GitHub's replies (DGO-2123): a proof run still IN PROGRESS — its re-ask job queued behind
 #      the one runner — whose `green` job succeeded is green, as refs/green already says; one whose green has not run
 #      is not. Batch 88 was green with refs/green moved, and every office that reads the API kept the version before.
@@ -539,6 +655,33 @@ printf '{"jobs":[{"name":"gates","status":"completed","conclusion":"success"},{"
 DGO_FOLLOW_GREEN_CMD= DGO_FOLLOW_GH_CMD="${T}/bin/gh" follow
 ok "…its green job succeeded and only re-ask waits for the runner: green, and taken" 'has "${g}" && [ "$(runs)" = "take " ]'
 rm -rf "${STUB}/gh"
+
+# 5b''. through the office's git app (DGO-3101): an origin that IS the office's app reads GitHub through its /listRuns —
+#       the run's workflow FILE and its WHOLE commit. refs/green off the line (where it sat 12-05 → 12-09, after the
+#       history rewrite) no longer decides: «none green» on every cycle while the line was green.
+fresh; h="$(head_of)"; g="$(stable code.txt two)"; mkdir -p "${STUB}/app"
+off="$(git -C "${T}/origin.git" commit-tree "$(git -C "${T}/origin.git" rev-parse "${h}^{tree}")" -m "a commit off the line" </dev/null)"
+git -C "${T}/origin.git" update-ref refs/green/dgo-stable "${off}"
+DGO_FOLLOW_GREEN_CMD= follow
+ok "no API and no app: «none green» names what it read — a refs/green that is not on dgo-stable" \
+  '[ "$(head_of)" = "${h}" ] && grep -q "which is not on dgo-stable" <<<"$(st LAST_DETAIL)"'
+printf '{"ok":true,"data":{"runs":[{"workflow":"go-test","path":".github/workflows/go-test.yml","head_sha":"%s","status":"completed","conclusion":"success"},{"workflow":"gates-hosted","path":".github/workflows/gates-hosted.yml","head_sha":"%s","status":"completed","conclusion":"success"}]}}' "${h}" "${g}" > "${STUB}/app/runs"
+DGO_FOLLOW_GREEN_CMD= DGO_FOLLOW_APP_CMD="${T}/bin/app" follow
+ok "the git app's runs: the gates run's commit is taken, refs/green off the line is not what decides" 'has "${g}" && [ "$(runs)" = "take " ]'
+#   …the workflow FILE decides (the second reader: the case above could not fail on it) — a go-test run on the tip and
+#   the gates run on the head take nothing
+fresh; h="$(head_of)"; g="$(stable code.txt two)"
+printf '{"ok":true,"data":{"runs":[{"workflow":"go-test","path":".github/workflows/go-test.yml","head_sha":"%s","status":"completed","conclusion":"success"},{"workflow":"gates-hosted","path":".github/workflows/gates-hosted.yml","head_sha":"%s","status":"completed","conclusion":"success"}]}}' "${g}" "${h}" > "${STUB}/app/runs"
+DGO_FOLLOW_GREEN_CMD= DGO_FOLLOW_APP_CMD="${T}/bin/app" follow
+ok "…the gates FILE decides: a go-test run on the tip takes nothing" '[ "$(head_of)" = "${h}" ]'
+#   …and refs/green is read BESIDE the app (DGO-2123): the app lists only completed runs (an older gates success); the
+#   newer commit's green job passed while its re-ask waits, so refs/green names it — the newer is taken
+fresh; m="$(stable code.txt two)"; n="$(stable other.txt y)"
+printf '{"ok":true,"data":{"runs":[{"workflow":"gates-hosted","path":".github/workflows/gates-hosted.yml","head_sha":"%s","status":"completed","conclusion":"success"}]}}' "${m}" > "${STUB}/app/runs"
+git -C "${T}/origin.git" update-ref refs/green/dgo-stable "${n}"
+DGO_FOLLOW_GREEN_CMD= DGO_FOLLOW_APP_CMD="${T}/bin/app" follow
+ok "…refs/green beside the app: the newer green (its re-ask still waiting) is taken" 'has "${n}"'
+rm -rf "${STUB}/app"
 
 # 5c. an office with no credential of its own follows THROUGH a linked office's git app (DGO_FOLLOW_VIA): fetched from
 # and pushed to the address resolved this cycle; origin itself is never reached. `dgo remote` is played by a stub
@@ -633,13 +776,13 @@ while True:
 for _ in $(seq 1 300); do [ -s "${T}/mute.port" ] && break; sleep 0.1; done
 mport="$(head -1 "${T}/mute.port" 2>/dev/null)"   # empty: the listener never started, and the case fails below
 printf '#!/bin/sh\ncase "$1 $2 $3 $4" in\n  "remote mute git-accounts --json") echo '"'"'{"office": "mute", "app": {"alias": "git-accounts", "port": 8978}, "registry": {"link_port": 9008}}'"'"' ;;\n  "remote peer git-accounts --json") echo '"'"'{"office": "peer", "app": {"alias": "git-accounts", "port": 8978}, "registry": {"link_port": 9005}}'"'"' ;;\n  *) exit 2 ;;\nesac\n' \
-  > "${T}/bin/bbox-mute"; chmod +x "${T}/bin/bbox-mute"
+  > "${T}/bin/dgo-mute"; chmod +x "${T}/bin/dgo-mute"
 git -C "${O}" remote set-url origin "${T}/nowhere.git"
 git -C "${O}" config "url.${T}/via.git.insteadOf" "http://git-accounts.peer:9005/git/gh/acc/o/r.git"
 git -C "${O}" config "url.http://127.0.0.1:${mport:-9}/r.git.insteadOf" "http://git-accounts.mute:9008/git/gh/acc/o/r.git"
 printf 'DGO_FOLLOW_VIA=mute,peer\nDGO_FOLLOW_VIA_PATH=/git/gh/acc/o/r.git\nDGO_FOLLOW_VIA_PROBE_S=1\n' >> "${O}/.env"
 # (no proxy: a runner's http_proxy would answer for the silent door, and curl's sentence would never come)
-t0="$(date +%s)"; env -u http_proxy -u HTTP_PROXY -u all_proxy -u ALL_PROXY DGO_FOLLOW_BBOX="${T}/bin/bbox-mute" \
+t0="$(date +%s)"; env -u http_proxy -u HTTP_PROXY -u all_proxy -u ALL_PROXY DGO_FOLLOW_BBOX="${T}/bin/dgo-mute" \
   REPO_ROOT="${O}" timeout -k 5 120 bash "${HERE}/follow.sh" > "${T}/out" 2>&1
 t1="$(date +%s)"; kill "${mute}" 2>/dev/null; wait "${mute}" 2>/dev/null
 ok "via list: a door that accepts and never answers is passed over within the bound (.env's probe of 1 s), the next taken" \
@@ -678,13 +821,13 @@ half=$!
 for _ in $(seq 1 300); do [ -s "${T}/half.port" ] && break; sleep 0.1; done
 hport="$(head -1 "${T}/half.port" 2>/dev/null)"   # empty: the server never started, and the case fails below
 printf '#!/bin/sh\ncase "$1 $2 $3 $4" in\n  "remote half git-accounts --json") echo '"'"'{"office": "half", "app": {"alias": "git-accounts", "port": 8978}, "registry": {"link_port": 9009}}'"'"' ;;\n  *) exit 2 ;;\nesac\n' \
-  > "${T}/bin/bbox-half"; chmod +x "${T}/bin/bbox-half"
+  > "${T}/bin/dgo-half"; chmod +x "${T}/bin/dgo-half"
 git -C "${O}" remote set-url origin "${T}/nowhere.git"
 git -C "${O}" config "url.http://127.0.0.1:${hport:-9}/r.git.insteadOf" "http://git-accounts.half:9009/git/gh/acc/o/r.git"
 # a probe of 3 s: the info/refs answer (python, then git upload-pack) has room at the HP's load of 20–40, and three
 # probes (9 s) are still under the floor, so the 15 s measured from the POST is the floor's
 printf 'DGO_FOLLOW_VIA=half\nDGO_FOLLOW_VIA_PATH=/git/gh/acc/o/r.git\nDGO_FOLLOW_VIA_PROBE_S=3\n' >> "${O}/.env"
-t0="$(date +%s)"; env -u http_proxy -u HTTP_PROXY -u all_proxy -u ALL_PROXY DGO_FOLLOW_BBOX="${T}/bin/bbox-half" \
+t0="$(date +%s)"; env -u http_proxy -u HTTP_PROXY -u all_proxy -u ALL_PROXY DGO_FOLLOW_BBOX="${T}/bin/dgo-half" \
   REPO_ROOT="${O}" timeout -k 5 120 bash "${HERE}/follow.sh" > "${T}/out" 2>&1
 t1="$(date +%s)"; kill "${half}" 2>/dev/null; wait "${half}" 2>/dev/null
 ok "via list: a door that answers the probe and goes silent on the pack — the fetch is cut within its bound, skipped, said" \
@@ -701,6 +844,7 @@ printf 'web running unhealthy\ndb running -\ninit done -\n' > "${STUB}/health.ta
 ok "unhealthy: rolled back and run again" '[ "$(head_of)" = "${h}" ] && [ "$(cat "${O}/code.txt")" = one ] && [ "$(runs)" = "take rollback " ]'
 ok "unhealthy: only the rollback runs as going back on purpose (the deploy ledger lets it)" '[ "$(tr "\n" " " < "${STUB}/allow")" = "take:0 rollback:1 " ]'
 ok "unhealthy: the rollback is never refused for the disk (admitted), the take asked like any job" '[ "$(tr "\n" " " < "${STUB}/admitted")" = "take:unset rollback:1 " ]'
+ok "unhealthy: the tree it runs gets the former names too, as one before cli-105e reads them (dgo_former_names)" '[ "$(tr "\n" " " < "${STUB}/former")" = "take:0:unset rollback:1:1 " ]'
 ok "unhealthy: origin/o-dgo untouched" '[ "$(origin_of o-dgo)" = "${h}" ]'
 ok "unhealthy: told once, with the service, healthy again" '[ "$(notices)" = 1 ] && grep -q "web running unhealthy" "${STUB}/notices" && grep -q "healthy again" "${STUB}/notices"'
 ok "unhealthy: the log's line says it is whole again, as the notice does" 'grep -Eq "unhealthy, rolled back to [0-9a-f]+, healthy again$" <<<"$(st LAST_DETAIL)"'
@@ -935,7 +1079,7 @@ rm -f "${O}/.git/index.lock"
 
 # 12a. LEFT WORK (DGO-1782: the HP stopped updating itself on 11-04, behind files staged on 11-03 and changed by sessions
 # that died). A file untouched for DGO_FOLLOW_KEEP_AFTER is left work; a recent one is still refused (10, 12).
-old() { touch -d "@$(( $(date +%s) - 7200 ))" "${O}/$1"; }
+# (old <path>, the two-hour touch, is the helper region's: cases in both halves age a file)
 # …staged, and the target does not touch it: unstaged, its text stays, taken
 fresh; g="$(stable code.txt two green)"; printf 'z\n' > "${O}/staged.txt"; git -C "${O}" add staged.txt; old staged.txt
 DGO_FOLLOW_KEEP_AFTER=3600 follow
@@ -1010,6 +1154,10 @@ fresh; g="$(stable added.txt same green)"
 ( cd "${O}" && git fetch -q origin dgo-stable && git cherry-pick -x "${g}" >/dev/null && git push -q origin o-dgo ); follow
 ok "a file already tracked through a cherry-pick: taken" 'has "${g}" && took_told "${g}"'
 
+fi
+if [ "${PART}" != 1 ]; then
+
+# ── the office's own state, and the other half ──────────────────────────────────────────────────────
 # 14. the office's own platform.state.yaml, which dgo-stable also changes: committed first, both kept
 fresh; sed -i 's/fetched: 1/fetched: 2/' "${O}/platform.state.yaml"
 ( cd "${T}" && git clone -q -b dgo-stable "${T}/origin.git" side && cd side \
@@ -1174,6 +1322,34 @@ ok "conflict, branch moved: tried again and taken" 'grep -q "trying it again" "$
 printf 'FAILED_TARGET=%s\nFAILED_AT=x\n' "$(stable code.txt newer green)" > "${O}/data/follow/state"
 ( cd "${O}" && printf 'y\n' > other.txt && git commit -qam "office: other" ); h="$(head_of)"; follow
 ok "failed without FAILED_HEAD, branch moved: still waits" '[ "$(head_of)" = "${h}" ] && tail -1 "${O}/data/follow/log" | grep -q "waiting for a newer one"'
+# 16a'. a take that RAN and left the office unhealthy (the Dell's console build, «context deadline exceeded», 12-12):
+#       tried again ONCE after DGO_FOLLOW_RETRY_H; already retried, it waits for a newer one (DGO-2159)
+fresh; h="$(head_of)"; g="$(stable code.txt retried green)"; mkdir -p "${O}/data/follow"   # a new office has none yet
+printf 'FAILED_TARGET=%s\nFAILED_AT=%s\nFAILED_HEAD=\nFAILED_KIND=unhealthy\n' "${g}" "$(date -u -d '7 hours ago' '+%F %T UTC')" > "${O}/data/follow/state"
+follow
+ok "unhealthy, 7 h ago, not yet retried: tried again once and taken" 'grep -q "trying it again, once" "${T}/out" && has "${g}" && [ "$(st LAST_RESULT)" = took ]'
+fresh; h="$(head_of)"; g="$(stable code.txt retried-twice green)"; mkdir -p "${O}/data/follow"
+printf 'FAILED_TARGET=%s\nFAILED_AT=%s\nFAILED_HEAD=\nFAILED_KIND=unhealthy\nFAILED_RETRIED=%s\n' "${g}" "$(date -u -d '7 hours ago' '+%F %T UTC')" "${g}" > "${O}/data/follow/state"
+follow
+ok "unhealthy, already retried once: waits" '[ "$(head_of)" = "${h}" ] && tail -1 "${O}/data/follow/log" | grep -q "waiting for a newer one"'
+# …and the retry itself failing: marked as retried, so six hours later it still waits — never a build every 6 h
+fresh; h="$(head_of)"; g="$(stable code.txt retry-fails green)"; mkdir -p "${O}/data/follow"
+printf 'FAILED_TARGET=%s\nFAILED_AT=%s\nFAILED_HEAD=\nFAILED_KIND=unhealthy\n' "${g}" "$(date -u -d '7 hours ago' '+%F %T UTC')" > "${O}/data/follow/state"
+printf 'web running unhealthy\ndb running -\ninit done -\n' > "${STUB}/health.take"; cp "${STUB}/health" "${STUB}/health.rollback"; follow
+ok "the retry fails too: rolled back, marked retried" 'grep -q "trying it again, once" "${T}/out" && [ "$(head_of)" = "${h}" ] && [ "$(st FAILED_RETRIED)" = "${g}" ] && [ "$(st FAILED_KIND)" = unhealthy ]'
+sed -i "s/^FAILED_AT=.*/FAILED_AT=$(date -u -d '7 hours ago' '+%F %T UTC')/" "${O}/data/follow/state"; rm -f "${STUB}/health.take"; follow
+ok "…and six hours on it waits (no second retry)" '[ "$(head_of)" = "${h}" ] && tail -1 "${O}/data/follow/log" | grep -q "waiting for a newer one"'
+# `follow status` says the rule take() keeps — not «on a conflict … tries it again» for an unhealthy take (2026-12-13)
+follow status
+ok "status, retry used: «its one retry did too — not taken again until a newer one»" 'grep -q "its one retry did too" "${T}/out" && ! grep -q "on a conflict" "${T}/out"'
+sed -i "s/^FAILED_RETRIED=.*/FAILED_RETRIED=/" "${O}/data/follow/state"; follow status
+ok "status, retry pending: «tried again once, 6 h after that»" 'grep -q "tried again once, 6 h after that" "${T}/out" && ! grep -q "on a conflict" "${T}/out"'
+sed -i "s/^FAILED_KIND=.*/FAILED_KIND=/; s/^FAILED_HEAD=.*/FAILED_HEAD=/" "${O}/data/follow/state"; follow status
+ok "status, refused with no head recorded: waits, never «tries it again»" 'grep -q "not taken again until a newer one is green" "${T}/out" && ! grep -q "tries it again" "${T}/out"'
+fresh; h="$(head_of)"; g="$(stable code.txt too-soon green)"; mkdir -p "${O}/data/follow"
+printf 'FAILED_TARGET=%s\nFAILED_AT=%s\nFAILED_HEAD=\nFAILED_KIND=unhealthy\n' "${g}" "$(date -u -d '1 hour ago' '+%F %T UTC')" > "${O}/data/follow/state"
+follow
+ok "unhealthy, 1 h ago: waits (the retry comes after DGO_FOLLOW_RETRY_H)" '[ "$(head_of)" = "${h}" ] && tail -1 "${O}/data/follow/log" | grep -q "waiting for a newer one"'
 
 # 16b. content dgo-stable itself carried into the office BY CONTENT (a cherry-pick, the release line carrying a branch),
 #      then changed again on dgo-stable: the merge base never moved, so the files conflict (add/add, modify/modify) —
@@ -1229,7 +1405,7 @@ stable code.txt new green >/dev/null; follow
 ok "a deliberate revert to an old dgo-stable version: stopped, kept" '[ "$(head_of)" = "${h}" ] && [ "$(cat "${O}/code.txt")" = one ] && grep -q code.txt "${STUB}/notices"'
 
 # 16d. THE TAKE, PREDICTED FIRST (DGO-2637). On 2026-11-28 at 10:27 the HP's cycle merged a take that could not settle IN
-#      ITS LIVE CHECKOUT, its abort failed, and the conflict markers in bbox and follow.sh broke every `./dgo` there
+#      ITS LIVE CHECKOUT, its abort failed, and the conflict markers in dgo and follow.sh broke every `./dgo` there
 #      until a session aborted the merge by hand. A conflict that nothing settles is now found by `git merge-tree`, in
 #      git's object store alone: the take is refused with no merge ever started — every file as it was, bytes, mode
 #      and time (the office's own unsaved change and an untracked file beside it too), the index too, no MERGE_HEAD, no
@@ -1395,8 +1571,10 @@ git -C "${O}" push -q origin HEAD:refs/heads/o-dgo; t1="$(head_of)"
 printf 'PUSH_PENDING=%s\n' "${m}" >> "${O}/data/follow/state"; follow
 ok "a pending merge origin already holds under a session's newer push: counted as pushed, nothing forced" \
    '[ "$(st LAST_RESULT)" = current ] && [ -z "$(st PUSH_PENDING)" ] && [ "$(origin_of o-dgo)" = "${t1}" ]'
+: > "${O}/data/follow/clear.request"   # a follow-runner office asks for the clear by this file (DGO-2159)
 REPO_ROOT="${O}" bash "${HERE}/follow.sh" clear >/dev/null 2>&1; follow
 ok "HEAD moved: after \`follow clear\`, following again" '[ "$(st LAST_RESULT)" = current ]'
+ok "…and the runner's clear.request is answered: gone" '[ ! -e "${O}/data/follow/clear.request" ]'
 
 # 20. the push is refused: healthy, kept, retried by the next cycle, then the row is closed
 fresh; g="$(stable code.txt two green)"; printf '#!/bin/sh\n[ -e "%s/reject" ] && exit 1\nexit 0\n' "${STUB}" > "${T}/origin.git/hooks/pre-receive"
@@ -1430,7 +1608,7 @@ prebuilt() { tr '\n' ' ' < "${STUB}/prebuilt" 2>/dev/null; }
 fresh; opt_in; config_of; touch "${STUB}/store.up"; g="$(stable code.txt two green)"; named_images "${g}"; follow
 ok "images: pulled through the mirror on the loopback, by digest" 'grep -q "^pull -q 127.0.0.1:5055/x@sha256:a\{64\}$" "${STUB}/engine"'
 ok "images: tagged under the name its compose file gives it" 'grep -q "^tag 127.0.0.1:5055/x@sha256:a\{64\} ghcr.io/bina-solution/digital-office/x:latest$" "${STUB}/engine"'
-ok "images: what was not pulled is built, and the run builds nothing again (BBOX_PREBUILT)" '[ "$(cat "${STUB}/built")" = web ] && [ "$(prebuilt)" = "take:1 " ] && has "${g}" && grep -q "images: pulled x; built web" "${T}/out"'
+ok "images: what was not pulled is built, and the run builds nothing again (DGO_PREBUILT)" '[ "$(cat "${STUB}/built")" = web ] && [ "$(prebuilt)" = "take:1 " ] && has "${g}" && grep -q "images: pulled x; built web" "${T}/out"'
 
 # i2. not opted in: the take as always — no question to the engine, the run builds
 fresh; touch "${STUB}/store.up"; g="$(stable code.txt two green)"; named_images "${g}"; follow
@@ -1486,7 +1664,12 @@ ok "a heavy job holds the slot: put off, nothing healed under it" '[ ! -e "${STU
 wait "${hp}" 2>/dev/null
 # …and an office that declares a wait (DGO_FOLLOW_SLOT_WAIT, the HP: DGO-1887) waits for a short job and then takes; a
 # job longer than the wait still puts the cycle off, said as before
-fresh; g="$(stable code.txt two green)"; mkdir -p "${O}/data/.locks"; ( flock "${O}/data/.locks/heavy" sleep 4 ) & hp=$!; sleep 1
+# The short job ends 2 s after the cycle SAYS it waits (60 s at most), and the cycle starts once the job HOLDS the slot:
+# a fixed `sleep 4` after a fixed `sleep 1` ended before a loaded runner's cycle reached the slot, and the cycle then
+# took with nothing to wait for — 1 run in 3 on the HP at load 33, and the Dell's on 2026-12-10.
+fresh; g="$(stable code.txt two green)"; mkdir -p "${O}/data/.locks"; rm -f "${T}/out"
+( flock "${O}/data/.locks/heavy" bash -c 'for _ in $(seq 600); do grep -q "waiting up to 30s for it" "$1" 2>/dev/null && break; sleep 0.1; done; sleep 2' _ "${T}/out" ) & hp=$!
+for _ in $(seq 100); do flock -n "${O}/data/.locks/heavy" true || break; sleep 0.1; done
 DGO_FOLLOW_SLOT_WAIT=30 follow; wait "${hp}" 2>/dev/null
 ok "a declared slot wait: a short job is waited out, then the take" 'has "${g}" && [ "$(st LAST_RESULT)" = took ] && grep -q "waiting up to 30s" "${T}/out"'
 fresh; g="$(stable code.txt two green)"; mkdir -p "${O}/data/.locks"; ( flock "${O}/data/.locks/heavy" sleep 20 ) & hp=$!; sleep 1
@@ -1510,7 +1693,7 @@ ok "follow heal beside a cycle: leaves at once, nothing healed (the cycle healed
 # runner's agent honours between jobs. `dgo ci-runner status` is played by a stub whose listener stops exactly while
 # that lock is held (unless STUB/runner.busy), and the CI job lets the slot go the moment a take holds it (as a job
 # ends) — no timing races. A wrapper around the run stub records whether the lock was held when `dgo run` ran.
-cat > "${T}/bin/bbox-want" <<'EOF'
+cat > "${T}/bin/dgo-want" <<'EOF'
 #!/bin/sh
 [ "$1 $2" = "ci-runner status" ] || exit 2
 [ -e "${STUB}/runner.unread" ] && { echo "[ci-runner] the app did not answer" >&2; exit 3; }
@@ -1525,14 +1708,14 @@ w="${REPO_ROOT}/data/.locks/heavy.want"
 if [ -e "$w" ] && ! flock -n "$w" true; then echo "$1 held" >> "${STUB}/want-at-run"; else echo "$1 free" >> "${STUB}/want-at-run"; fi
 exec "${RUN_REAL}" "$@"
 EOF
-chmod +x "${T}/bin/bbox-want" "${T}/bin/run-want"
+chmod +x "${T}/bin/dgo-want" "${T}/bin/run-want"
 ci_job() {   # a CI job holds the slot — with prejob.sh's holder line — until a take holds heavy.want (or 60 s)
   mkdir -p "${O}/data/.locks"
   printf 'ci gates-hosted · abc1234 · run 1 | pid 1 on h | since 2026-11-22 12:00:00 UTC\n' > "${O}/data/.locks/heavy.holder"
   ( flock "${O}/data/.locks/heavy" sh -c 'n=0; until [ -e "$1" ] && ! flock -n "$1" true; do sleep 0.2; n=$((n + 1)); [ "$n" -lt 300 ] || exit 0; done' _ "${O}/data/.locks/heavy.want" ) & hp=$!
   sleep 0.5
 }
-want_follow() { RUN_REAL="${T}/bin/run" DGO_FOLLOW_RUN_CMD="${T}/bin/run-want" DGO_FOLLOW_BBOX="${T}/bin/bbox-want" \
+want_follow() { RUN_REAL="${T}/bin/run" DGO_FOLLOW_RUN_CMD="${T}/bin/run-want" DGO_FOLLOW_BBOX="${T}/bin/dgo-want" \
                 DGO_FOLLOW_GAP_POLL_S=1 DGO_FOLLOW_GAP_WAIT_S="${GAPW:-30}" follow "$@"; }
 want_free() {   # heavy.want held by nobody, within 3 s (its holder notices the cycle's end within a second)
   local i; for i in $(seq 1 15); do
@@ -1616,6 +1799,8 @@ ok "the line: a run queued 30 min is not told" '[ "$(notices)" = 0 ] && [ -z "$(
 printf '2245|3|%s|2026-11-13 19:31|portable-ssd\n' "${q}" > "${STUB}/line"; follow
 ok "the line: queued 37 h behind an offline runner — rung once, in a row of its own, naming it" \
    '[ "$(notices)" = 1 ] && grep -q "^error | קו השחרור עומד: שרת הבדיקות כבוי (portable-ssd) — test | 3 gates-hosted.yml run(s) of dgo-stable have a job waiting for a runner, the oldest (.*) since 2026-11-13 19:31 UTC; offline: portable-ssd\. .* | line:test$" "${STUB}/notices" && [ "$(st LINE_TOLD)" = "error-off ${q}" ]'
+ok "…its English twin names the runner too (DGO-3313)" \
+   'twinned && grep -q "^error | The release line is stuck: the test server is off (portable-ssd) — test |  | line:test$" "${STUB}/notices_en"'
 follow
 ok "…not told again while it waits" '[ "$(notices)" = 1 ]'
 rm -f "${STUB}/line"; follow
@@ -1794,6 +1979,8 @@ printf "DGO_FOLLOW_HOLD='three days'\n" >> "${O}/.env"; follow; sed -i '/^DGO_FO
 ok "after a hold: a cycle put off is not told the office fell behind across the hold" \
    '[ "$(st LAST_RESULT)" = skipped ] && ! grep -q "יותר מיממה" "${STUB}/notices"'
 
+fi
+# (each half says its own count below; the gate sums the two and fails on either)
 echo
 [ "${fails}" = 0 ] && echo "test_follow: all passed" || echo "test_follow: ${fails} FAILED"
 exit $((fails > 0))

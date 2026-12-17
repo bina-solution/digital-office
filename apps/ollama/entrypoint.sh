@@ -8,6 +8,34 @@
 # office that is offline serves what it has (DGO-825). The pulls run beside the server, so a stop is
 # answered at once even in the middle of a download of gigabytes.
 set -u
+# The runner's threads are the CPUs this container may use (DGO-3099). Ollama starts llama-server with no --threads
+# unless a request names num_thread, and llama-server then takes every core of the HOST: on examplen, 8 lock-step threads
+# under OLLAMA_CPUS=6.0 were throttled to 3.41 tokens/s of qwen3.5:4b, and 6 threads gave 13.19. LLAMA_ARG_THREADS is
+# llama-server's own name for --threads in its environment, which it inherits from `ollama serve`; a request's
+# num_thread still wins, and an office that sets LLAMA_ARG_THREADS keeps its own. The limit is the cgroup's quota
+# (v2 cpu.max, v1 cfs_quota_us) in whole CPUs, at least one, and only when it is below the cores the host shows.
+if [ -z "${LLAMA_ARG_THREADS:-}" ]; then
+  cg="${OLLAMA_CGROUP:-/sys/fs/cgroup}"
+  quota=""; period=""
+  if [ -r "${cg}/cpu.max" ]; then
+    read -r quota period < "${cg}/cpu.max"
+  else
+    quota="$(cat "${cg}/cpu/cpu.cfs_quota_us" 2>/dev/null)"; period="$(cat "${cg}/cpu/cpu.cfs_period_us" 2>/dev/null)"
+  fi
+  case "${quota}:${period}" in
+    *[!0-9:]*|:*|*:|0*|*:0*) ;;                 # no limit (max, -1), nothing to read, no period, not a kernel's number
+    *) # in a subshell: an arithmetic error is fatal to dash, and nothing here may keep the server from starting
+       threads="$( (echo $((quota / period))) 2>/dev/null )"
+       case "${threads}" in
+         ''|*[!0-9]*) ;;                        # no number after all: llama-server chooses
+         *) [ "${threads}" -ge 1 ] || threads=1
+            if [ "${threads}" -lt "$(nproc)" ]; then
+              export LLAMA_ARG_THREADS="${threads}"
+              echo "[ollama] ${threads} threads: the CPUs this container may use, not the host's $(nproc)"
+            fi ;;
+       esac ;;
+  esac
+fi
 ollama serve &
 serve=$!
 pulls=""

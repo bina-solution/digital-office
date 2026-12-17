@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#: login [status|<mail>|code <code>|cancel] [--json] — the app's sign-in, from the CLI:  ./dgo bina-claude login status
+#:   The one family every wrapped app keeps (the owner's standard, msg 3410, DGO-2951): status says whether the app is
+#:   signed in and why not; `<mail>` starts a sign-in; `code <code>` hands the vendor's code to the app; `cancel`
+#:   abandons one in flight. This app's vendor signs in with a browser round trip on Google's own page (DGO-1506), so
+#:   the steps it can drive are the ones its adapter answers for — the ones it cannot say why, never a false success.
+exec bash "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/login-family.sh" bina-claude "$@"

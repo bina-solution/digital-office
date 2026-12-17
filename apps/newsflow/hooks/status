@@ -11,5 +11,12 @@ print("newsflow %s · %s articles · %s sources · %s categories" % (d["version"
 r=d.get("last_run")
 if not r: print("no collection pass yet"); raise SystemExit(0)
 print("last run %s → %s · added %s · sources ok %s" % (r["started_at"], r.get("ended_at") or "…", r["added"], r["sources_ok"]))
-bad = r.get("report") or {}
-print("sources that did not answer: %s" % (", ".join(bad) if bad else "none"))'
+rep = r.get("report") or {}
+# a source the pass never reached is not one that failed: «skipped: the pass ran out of its budget» is its turn not
+# come yet (main.py rotates, oldest first — a full cycle is 4–5 passes). Read together, dror-globerman (25 articles,
+# read 12-03) was reported as «did not answer» (DGO-2819, 2026-12-05).
+skipped = [k for k, v in rep.items() if str(v).startswith("skipped")]
+bad = [k for k in rep if k not in skipped]
+print("sources that did not answer: %s" % (", ".join(bad) if bad else "none"))
+if skipped:
+    print("not reached in this pass (their turn comes; a full cycle is 4–5 passes): %d" % len(skipped))'

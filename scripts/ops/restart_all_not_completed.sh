@@ -38,7 +38,7 @@
 # The drainer picks its own documents and runs its own pool. Repeat a cycle by invoking this
 # again; nothing here loops, and nothing here fires more than one drainer.
 set -u
-DK="docker -H unix:///run/bbox-docker.sock"
+DK="docker -H $(bash "$(dirname "$0")/../engine-sock.sh")"   # lib.sh's one definition (DGO-2484)
 PSQL="$DK exec -i supabase-db-owner-laptop psql -U postgres -tAc"
 PSQL_N8N="$DK exec -i n8n-postgres-owner-laptop psql -U example -d n8n -tAc"
 ENVF=/mnt/c/Users/user/Desktop/personalWorkspace/AutomateOs/digital-office/.env

@@ -20,7 +20,7 @@ Two containers on one volume (`bina_claude_home`), four channels on ONE sign-in:
 | Channel | What | Where |
 |---|---|---|
 | UI | **the official Claude Desktop app for Linux** (apt `claude-desktop`), streamed by Selkies | the console tile «קלוד דסקטופ», `/a/bina-claude/` (service `bina-claude-desktop`) |
-| CLI | `./dgo agent --app bina-claude list\|new\|send\|follow\|log\|cancel …`, `./dgo bina-claude status\|signed-in\|ask\|sessions\|show` | any shell of the office, any agent; another office's with `--office` |
+| CLI | `./dgo agent --app bina-claude list\|new\|send\|follow\|log\|cancel …`, `./dgo bina-claude status\|signed-in\|ask\|sessions\|show`; the window itself: `./dgo bina-claude screen look\|click\|hover\|key\|write\|wait …` ([DISPLAY-MAP.md](DISPLAY-MAP.md); the app's insides, door by door: [REVERSE-MAP.md](REVERSE-MAP.md)) | any shell of the office, any agent; another office's with `--office` |
 | API | agent.v1 ([agent-contract.md](../../context/dgo/agent-contract.md)) over **the desktop app's own sessions** (DGO-1298) | `http://bina-claude:3091` in the office network; `127.0.0.1:3091` on the docker host (service `bina-claude`, the adapter alone) |
 | Flow | the office timeline's lane `bina_claude` (`adapter/spans.mjs`, `SPAN_SOURCE_BINA_CLAUDE`) | «כל מקביל» (any-concurrency) |
 
@@ -120,7 +120,7 @@ browser, and whether the browser answered. `./dgo b42 close claude-signin` close
 ### The office, in every desktop session (DGO-1275)
 
 The owner: «It should by default have the digital office directory the hp has like azaria gets in
-bina-ds». The app's Code sessions get the office with nothing chosen by hand:
+azaria». The app's Code sessions get the office with nothing chosen by hand:
 
 - the checkout is mounted in the desktop container at its host path, and `/workspace/office` points at it
   (the launcher keeps the link; `/workspace` is the desktop user's in the image); the app is started there;
@@ -131,14 +131,24 @@ bina-ds». The app's Code sessions get the office with nothing chosen by hand:
   `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`, MERGED into whatever the app and its owner keep there:
   every session reaches the office and loads its own CLAUDE.md/AGENTS.md, whatever folder it opened in.
 
-**The app works in the office as the checkout's owner** (DGO-1684): `BINA_CLAUDE_DESKTOP_PUID` /
-`BINA_CLAUDE_DESKTOP_PGID` in the office's `.env` are the owner of its checkout (`stat -c %u:%g <checkout>`) —
-1000 where a person's home holds it (the default), `0` on a server office whose checkout is root's under
-`/root` (Exampleu). As 1000 there, the app could not even list the checkout, so no session could work in it and
-the folder picker could not offer it. Root adds no power the app does not have: it already holds the engine's
-socket. Changing the value re-owns what in the app's home is not that user's, at the next `up`
-(`bina-claude-desktop-home`); back the home up first. (A uid other than 0 or 1000 also needs `/workspace` to
-be that user's: the image gives it to 1000.)
+**The app works in the office as an ordinary user, 1000** (DGO-1684, DGO-2608): never 0 — Claude refuses the
+owner's Bypass to root («bypassPermissions → acceptEdits — root_detected», Exampleu 2026-11-26), so every session
+stopped on «Allow». A checkout that is root's under `/root` (a server office) is reached by that user through the
+app's own start: `/root` opened to passing and git told to trust the checkout (`desktop/40-root-traverse`) — then
+the app reads the office; without it, Examplen's office answered «/workspace/office does not exist here, ./dgo not
+found» (DGO-2844). Reading was not enough: `./dgo` needs `.env` (root's, 600) and writes `.state/`, so the same
+start gives that user, by ACL, what the checkout's owner has on every folder and file everyone may already read and
+on `.env`, with a default ACL on those folders for what is created in them later (msg 3085: «זה היה אמור פשוט
+לעבוד»). Never touched: `data/` and anything private. Its apps' keys and databases have their modes checked, and an
+ACL widens what `stat` reports (600 → 660): ssh refuses the Computers app's key, postgres its data folder, traefik
+its `acme.json` (DGO-2844's second reader; EXU-159). A default ACL keeps the mode a file is created with, so a key
+created 600 is still 600; it sets umask aside, so a writer relying on `umask 077` instead of an explicit mode would
+make a file others may read (none in the repo does). The checkout's own folder takes no default ACL. The grant
+changes no owner, and a checkout that is already the user's (the HP) is left alone. `env-secrets.py`
+keeps `.env`'s ACL when it rewrites the file. The ACL lets that uid on the host write what root later runs
+(`./dgo`, `scripts/`, `.git/hooks`); inside the app it is in the docker group, which reaches as much already.
+`BINA_CLAUDE_DESKTOP_PUID` / `_PGID` in `.env` still override; changing them re-owns what in the app's home is not
+that user's, at the next `up` (`bina-claude-desktop-home`) — back the home up first.
 
 **The office is the default folder of a new session.** Claude Desktop documents no default folder
 (code.claude.com/docs/en/desktop): a new session opens in the folder the New page has selected, and the app
@@ -367,6 +377,14 @@ What that means for a caller:
 - While a call runs the app's screen switches to that session: that IS the proof it is the app's.
 - `dgo agent new` first creates a session and then sends its text; the app has no blank session, so the
   first answer is a `pending-…` id and the first message answers with the app's id.
+- A text typed into the app — a new conversation's, a message's, a steer's — is at most `BINA_CLAUDE_TEXT_MOST`
+  (8,000 characters) and `BINA_CLAUDE_TEXT_LINES_MOST` (100 lines). Over either: 413 `too-large` «too long to type into
+  the app (N characters, L lines; …) — nothing was taken or typed; send it as a file the session reads», before any
+  session is taken or anything is typed. Send is pressed only on a box whose words the app's accessibility read gives
+  back, and that read does not reach a long text (measured 2026-12-15: 8,262 characters whole in 0.9 s, 12,311 never;
+  Hebrew lines whole at 103 lines, never at 136; one line of 8,192 whole). A warm start whose text the drive left unsent
+  in the box is refused as before (never a second, cold start), its answer naming the pool's session it touched
+  (`touched`); that session is retired from the pool, unless a turn began in it (then it is listed, as before).
 - `send` goes only to a session that is idle (or has no Claude Code process). One that is mid-turn is
   refused with 409 `busy`. One whose live status is `waiting` is refused with 409 `waiting`: a question or
   an approval is open on the owner's screen, where the composer's click and Return would land on its
@@ -374,7 +392,10 @@ What that means for a caller:
   answers. `dgo agent wait`, then send. Likewise when the composer holds a draft of the owner's
   (`not-sent`): nothing of his is sent or erased.
 - `cancel` presses Esc only into a running turn: never into a session waiting on the owner (Esc would
-  answer him), never while another session runs (Esc goes to the page on screen).
+  answer him), never while another session runs (Esc goes to the page on screen). It waits for the hand at most
+  `BINA_CLAUDE_CANCEL_WAIT_MS` (10 s), ahead of every other waiter except a message to its own session that waited
+  before it (that one goes first, so the session ends stopped); past that, 409 `locked` «nothing was stopped». A
+  second stop to a session whose stop is under way is that one: one Esc.
 - A retry of `dgo agent new`'s first message on the same `pending-…` id starts a session again only
   when the first try pressed nothing. After `not-confirmed` or `unknown`, it gets the same answer.
 - The composer's menus and «add files» (DGO-2575, [COMPOSER-MAP.md](COMPOSER-MAP.md)): `GET /v1/models` is the
@@ -384,17 +405,24 @@ What that means for a caller:
   and a message's `files` (those receipts) are attached with the app's Ctrl+U before Return. A new session's `mode`
   goes with its promise and is set on the New page before its first Return (Ctrl+Shift+M); its model and effort stay
   the app's until that page's Tab order is measured — switched from the first message on.
-- Not over agent.v1 yet (501, do it on the screen): steer, rename, fork, fast mode, Ultracode. Goals, subagents
-  and the command list answer empty.
+- **Steer** is served (DGO-3301): `POST …/messages {text, steer: true}` types the message into the RUNNING turn's
+  composer now, as the owner does — never held in the line, and the cap does not count it (a turn it joins is no new
+  turn). It waits for the hand at most `BINA_CLAUDE_STEER_WAIT_MS` (30 s) while another drive holds it, then the hand's
+  own `locked`; a retry of the steer being typed gets `locked` at once; one waiting on the owner refuses it
+  (`waiting`). An IDLE session takes it at once as a new turn that neither the cap nor the memory floor holds back (it
+  is counted as a worker's turn once it runs). It answers `202 {accepted, queue: 0, steered: true}`, and `/v1/limits`
+  says `steer: true` (adapter/server.mjs:671-683).
+- Not over agent.v1 yet (501, do it on the screen): rename, fork, fast mode, Ultracode. Goals, subagents and the
+  command list answer empty.
 
-The capability is named `claude-agent`, not `office-agent`: the office agent is whichever app declares
-`office-agent`, picked first by path — and `apps/bina-claude` sorts before `apps/bina-ds`, so the same
+The capability is named `claude-agent`, not `azaria`: the office agent is whichever app declares
+`azaria`, picked first by path — and `apps/bina-claude` sorts before `apps/azaria`, so the same
 name would have moved every plain `dgo agent` call from Azaria to Claude. It is reached by id instead:
 `--app bina-claude`.
 
 ## Both ways
 
-- Azaria → Claude: `./dgo agent --app bina-claude new -F "…"` from bina-ds's shell (inside a container
+- Azaria → Claude: `./dgo agent --app bina-claude new -F "…"` from azaria's shell (inside a container
   the door is the service, `http://bina-claude:3091`).
 - Claude → Azaria: `./dgo agent list|new|send …` from a desktop session — it has the checkout and the
-  engine's socket, like bina-ds.
+  engine's socket, like azaria.

@@ -259,3 +259,81 @@ def test_an_office_that_never_moved_renders_what_it_did(tmp_path, monkeypatch):
     rec.render_https_redirect({}, APP)
     doc = (tmp_path / "platform-base/traefik/config/zz-https.yaml").read_text(encoding="utf-8")
     assert "dgo-former" not in doc and doc.count("  routers:") == 1 and doc.count("  services:") == 1
+
+
+# ── an app's own domain (DGO-3211) ───────────────────────────────────────────────────────────────────────────────
+# Measured 2026-12-10 on vps1: `http://knesset.cloud/` and `http://www.knesset.cloud/` answered 200 with the whole site
+# in cleartext while `http://console.<domain>/` answered 308 (the examplex office's `http://app.examplex.co.il/` too) —
+# `dgo-port80` names the office's own domain only, and knesset-cloud publishes its site on a domain of its own.
+
+OWN_CAT = {
+    "https-redirect": {},
+    "knesset-cloud": {"routing": [
+        {"host": "knesset-cloud", "port": 8989},                               # its office host: no value → <domain>
+        {"name": "knesset-cloud-apex", "host": "knesset-cloud-apex", "port": 8989, "auth": "none",
+         "url_env": "KNESSET_CLOUD_APEX_BASE_URL"},
+        {"name": "knesset-cloud-www", "host": "knesset-cloud-www", "port": 8989, "auth": "none",
+         "url_env": "KNESSET_CLOUD_WWW_BASE_URL"}]},
+    "examplex": {"routing": [{"host": "examplex", "port": 1, "url_env": "EXAMPLEX_APP_BASE_URL"}]},
+    "odd": {"routing": [
+        {"host": "a", "port": 1, "url_env": "A_URL"},                          # an address
+        {"host": "b", "port": 1, "url_env": "B_URL"},                          # a private suffix
+        {"host": "c", "port": 1, "url_env": "C_URL"},                          # the office's own name
+        {"host": "d", "port": 1, "url_env": "D_URL"},                          # a former name
+        {"host": "e", "port": 1, "url_env": "E_URL", "emit_labels": False},   # its own labels: not the compiler's
+        {"host": "f", "port": 1, "url_env": "F_URL", "publish": "domain"},    # published only under the office
+        {"host": "g", "port": 1, "url_env": "G_URL"}]},                        # scheme, case, port and path
+}
+OWN_ENV = {"DEPLOYMENT_DOMAIN": "bina-solutions.digital-office.co.il", "DGO_FORMER_DOMAINS": "staging.digital-office.co.il",
+           "KNESSET_CLOUD_APEX_BASE_URL": "knesset.cloud", "KNESSET_CLOUD_WWW_BASE_URL": "www.knesset.cloud",
+           "EXAMPLEX_APP_BASE_URL": "app.examplex.co.il", "A_URL": "93.184.216.2", "B_URL": "odd.internal",
+           "C_URL": "odd.bina-solutions.digital-office.co.il", "D_URL": "odd.staging.digital-office.co.il",
+           "E_URL": "own-labels.example.org", "F_URL": "unpublished.example.org",
+           "G_URL": "HTTPS://Odd.Example.ORG:8443/x"}
+OWN_ORDER = ["https-redirect", "knesset-cloud", "examplex", "odd"]
+
+
+def test_an_apps_own_domain_is_sent_to_https_on_port_80(tmp_path, monkeypatch):
+    _former_office(tmp_path, monkeypatch, OWN_ENV)
+    assert rec.own_name_hosts(OWN_CAT, OWN_ORDER) == \
+        ["app.examplex.co.il", "knesset.cloud", "odd.example.org", "www.knesset.cloud"]
+    rec.render_https_redirect(OWN_CAT, OWN_ORDER)
+    doc = (tmp_path / "platform-base/traefik/config/zz-https.yaml").read_text(encoding="utf-8")
+    assert ("    dgo-port80-own:\n      rule: (Host(`app.examplex.co.il`) || Host(`knesset.cloud`) || Host(`odd.example.org`)"
+            " || Host(`www.knesset.cloud`)) && PathPrefix(`/`) && !PathPrefix(`/.well-known/acme-challenge/`)\n"
+            "      entryPoints:\n      - web\n      priority: 1000000\n      middlewares:\n      - port80-https\n"
+            "      service: dgo-port80\n") in doc, "the exact hosts, the same answer, and the ACME challenge never redirected"
+    assert "    dgo-port80:\n" in doc and "    dgo-former-http:\n" in doc, "the office's own routers are unchanged"
+
+
+def test_the_answering_service_is_told_the_same_hosts(tmp_path, monkeypatch):
+    """Its belt answers only the office's names: without the list, `dgo-port80-own` would turn cleartext into a 400."""
+    import yaml
+    _former_office(tmp_path, monkeypatch, OWN_ENV)
+    svcs = yaml.safe_load(rec.render_routing(OWN_CAT, OWN_ORDER))["services"]
+    assert svcs["https-redirect"]["environment"] == \
+        ["HTTPS_REDIRECT_HOSTS=app.examplex.co.il,knesset.cloud,odd.example.org,www.knesset.cloud"]
+
+
+def test_no_own_domain_router_where_port_80_is_not_redirected(tmp_path, monkeypatch):
+    import yaml
+    for env, order, server in ((dict(OWN_ENV, HTTPS_REDIRECT="off"), OWN_ORDER, True),     # the owner closed it
+                               (OWN_ENV, OWN_ORDER[1:], True),                             # nothing answers
+                               (OWN_ENV, OWN_ORDER, False)):                               # a laptop office
+        cfg = tmp_path / "platform-base/traefik/config"
+        if cfg.exists():
+            for f in cfg.iterdir():
+                f.unlink()
+            cfg.rmdir()
+        _former_office(tmp_path, monkeypatch, env, server=server)
+        rec.render_https_redirect(OWN_CAT, order)
+        assert "dgo-port80-own" not in (cfg / "zz-https.yaml").read_text(encoding="utf-8")
+        assert "https-redirect" not in (yaml.safe_load(rec.render_routing(OWN_CAT, order) or "services: {}")["services"])
+
+
+def test_an_office_with_no_own_domain_renders_what_it_did(tmp_path, monkeypatch):
+    _former_office(tmp_path, monkeypatch, {"DEPLOYMENT_DOMAIN": "office.example.com", "X_BASE_URL": "x.office.example.com"})
+    cat = {"https-redirect": {}, "x": {"routing": [{"host": "x", "port": 1}]}}
+    assert rec.own_name_hosts(cat, ["https-redirect", "x"]) == []
+    rec.render_https_redirect(cat, ["https-redirect", "x"])
+    assert "dgo-port80-own" not in (tmp_path / "platform-base/traefik/config/zz-https.yaml").read_text(encoding="utf-8")

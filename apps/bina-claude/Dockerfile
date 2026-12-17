@@ -4,10 +4,10 @@
 FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
 
 # ── the office's hands ─────────────────────────────────────────────────────────────────────────
-# The same hands bina-ds has (its Dockerfile says why, line by line): Claude here operates the office
-# through `./bbox` against the checkout docker-compose.yml mounts at its HOST path, over the engine's
+# The same hands azaria has (its Dockerfile says why, line by line): Claude here operates the office
+# through `./dgo` against the checkout docker-compose.yml mounts at its HOST path, over the engine's
 # socket — the Docker CLI + compose plugin PINNED to the engine's versions (28.5.2 / 2.40.3; Docker 29
-# breaks traefik v3.3), python3 + PyYAML for the compiler and `bbox agent`, git, ssh, jq/curl.
+# breaks traefik v3.3), python3 + PyYAML for the compiler and `dgo agent`, git, ssh, jq/curl.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl gnupg git openssh-client python3 python3-yaml jq bash procps less \
       rsync unzip ripgrep locales \
@@ -28,7 +28,7 @@ COPY adapter /opt/bina-claude/adapter
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
-# THE COMPOSE IN THIS IMAGE IS THE HOST'S — bina-ds's Dockerfile says why (gate G74).
+# THE COMPOSE IN THIS IMAGE IS THE HOST'S — azaria's Dockerfile says why (gate G74).
 ARG COMPOSE_VERSION=2.40.3
 RUN [ "$(docker compose version --short)" = "${COMPOSE_VERSION}" ] || { \
       apt-get update \

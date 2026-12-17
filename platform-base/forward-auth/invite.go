@@ -40,6 +40,12 @@ import (
 // networks, domains …) — answer them 403, at their own host (/auth/traefik/admins) and at the console's doors,
 // and so does every app of a linked office (DGO-1755). The office's work apps open for them as for the owner.
 //
+// FULL PERMISSIONS (msg 1980, DGO-2632: «תן להם הרשאות מלאות»): an invitation minted with `-invite-admin` (the
+// hook's `--admin`) makes the person an admin. Only the office's shell mints one — the page never chooses the
+// group. On a file that names no admin yet, the accepting write also names `admins` on every line that was an admin
+// only by users.go's fallback (the owner's own `-` on a migrated office), and refuses the rename if anyone who was
+// an admin before would not be one after.
+//
 // TWO WRITERS, ONE LOCK: the -invite process (a `dc run` of this image on the same volume) and this
 // service when a person accepts. Both hold an exclusive flock on `<invites>.lock` for the whole
 // read-modify-write of the invites file AND (for an acceptance) the users file, and every file is written
@@ -58,6 +64,9 @@ type invite struct {
 	Email   string `json:"email"`
 	Display string `json:"display"`
 	Expires int64  `json:"expires"` // unix seconds
+	// Admin makes the person an admin, not `people` (`-invite -invite-admin`, `dgo forward-auth invite --admin`):
+	// the owner's «full permissions» for a person of his own (msg 1980, DGO-2632). Only the office's shell mints it.
+	Admin bool `json:"admin,omitempty"`
 }
 
 // invites is the pending invitations of one office, and the users file they turn into lines of.
@@ -209,7 +218,8 @@ func (iv *invites) accept(code, line string, now time.Time) (invite, error) {
 		}
 		// Already a user (an acceptance whose spend was cut after the users file was in place): the
 		// invitation has done its work — it is spent now, and the link answers «not valid» from here on.
-		if cur, err := loadUsers(iv.usersFile); err == nil {
+		cur, curErr := loadUsers(iv.usersFile)
+		if curErr == nil {
 			if _, ok := cur.byName[got.User]; ok {
 				if err := iv.write(append(list[:idx:idx], list[idx+1:]...)); err != nil {
 					return err
@@ -217,7 +227,27 @@ func (iv *invites) accept(code, line string, now time.Time) (invite, error) {
 				return errInviteGone
 			}
 		}
+		// The person's group is the invitation's, read here under the lock — never what the caller's line says.
+		if f := strings.Fields(line); len(f) == 6 {
+			f[4] = inviteGroups
+			if got.Admin {
+				f[4] = adminGroup
+			}
+			line = strings.Join(f, " ")
+		}
 		text := string(raw)
+		if got.Admin {
+			// The first line that names `admins` ends users.go's fallback, and with it the admin of every account
+			// that had it only by the fallback — on vps1 that is the owner's own line, `-` (DGO-2632; the 2076
+			// outage had this root). So those lines are named `admins` in this same write, by the rule /members
+			// keeps (account.go: named), and nobody who was an admin is less after it (checked below).
+			if curErr != nil {
+				return errors.New("the users file does not load, so who is an admin today cannot be kept")
+			}
+			if text, err = replaceLines(text, named(cur, map[string]string{})); err != nil {
+				return err
+			}
+		}
 		if text != "" && !strings.HasSuffix(text, "\n") {
 			text += "\n"
 		}
@@ -249,6 +279,20 @@ func (iv *invites) accept(code, line string, now time.Time) (invite, error) {
 		if _, ok := st.byName[got.User]; !ok {
 			return errors.New("the new line did not make the person a user")
 		}
+		if got.Admin && !st.effective(st.byName[got.User]).admin() {
+			return errors.New("the new line did not make the person an admin")
+		}
+		// Whatever the invitation: nobody who could sign in as an admin before the person joined is less after it.
+		if curErr == nil {
+			for name, u := range cur.byName {
+				if u.unusable || !cur.effective(u).admin() {
+					continue
+				}
+				if v, ok := st.byName[name]; !ok || !st.effective(v).admin() {
+					return fmt.Errorf("%s would stop being an admin", name)
+				}
+			}
+		}
 		if err := os.Rename(tmpName, iv.usersFile); err != nil {
 			return err
 		}
@@ -266,8 +310,9 @@ func (iv *invites) accept(code, line string, now time.Time) (invite, error) {
 // ── the commands: `forward-auth -invite`, `-invites`, `-revoke-invite` ─────────────────────────────────
 
 // mintInvite is `forward-auth -invite`: «user email [display]» on stdin. It prints the code on one line
-// (the hook turns it into the link), and nothing else; 2 with the reason on stderr.
-func mintInvite(iv *invites, in io.Reader, out io.Writer, now time.Time) int {
+// (the hook turns it into the link), and nothing else; 2 with the reason on stderr. admin: the person joins
+// `admins` (`-invite-admin`), not `people`.
+func mintInvite(iv *invites, in io.Reader, out io.Writer, now time.Time, admin bool) int {
 	fail := func(why string) int {
 		fmt.Fprintln(os.Stderr, "forward-auth: -invite:", why)
 		return 2
@@ -283,11 +328,13 @@ func mintInvite(iv *invites, in io.Reader, out io.Writer, now time.Time) int {
 		display = f[2]
 	}
 	switch {
+	case user == agentName: // the office's agent's own line (enter.go): an invited person by that name would become it
+		return fail("the name «agent» is the office's agent's")
 	case !userNameRE.MatchString(user):
 		return fail("the user name: small Latin letters, digits, . _ - — up to 32")
 	case !strings.Contains(email, "@") || strings.IndexFunc(email, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0:
 		return fail("the email does not look like one")
-	case len([]rune(display)) > inviteDisplayMax || strings.IndexFunc(display, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0:
+	case len([]rune(display)) > inviteDisplayMax || strings.IndexFunc(display, badRune) >= 0:
 		return fail(fmt.Sprintf("the display name is one word of at most %d characters (the users file is space-separated)", inviteDisplayMax))
 	}
 	if _, err := os.Stat(iv.usersFile); err != nil {
@@ -313,7 +360,7 @@ func mintInvite(iv *invites, in io.Reader, out io.Writer, now time.Time) int {
 			}
 		}
 		kept = append(kept, invite{Hash: codeHash(code), User: user, Email: email, Display: display,
-			Expires: now.Add(inviteTTL).Unix()})
+			Expires: now.Add(inviteTTL).Unix(), Admin: admin})
 		return iv.write(kept)
 	})
 	if err != nil {
@@ -332,7 +379,11 @@ func listInvites(iv *invites, out io.Writer, now time.Time) int {
 		return 2
 	}
 	for _, v := range liveInvites(list, now) {
-		fmt.Fprintf(out, "%s %s %s %s\n", v.User, v.Email, v.Display, time.Unix(v.Expires, 0).UTC().Format(time.RFC3339))
+		role := ""
+		if v.Admin {
+			role = " admin" // an admin invitation is told apart from a member's (the second reader of DGO-2632)
+		}
+		fmt.Fprintf(out, "%s %s %s %s%s\n", v.User, v.Email, v.Display, time.Unix(v.Expires, 0).UTC().Format(time.RFC3339), role)
 	}
 	return 0
 }
@@ -459,7 +510,11 @@ func (s *server) doInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// name email display uid groups hash
-	line := strings.Join([]string{v.User, v.Email, v.Display, randomToken(16), inviteGroups, hash}, " ")
+	groups := inviteGroups
+	if v.Admin {
+		groups = adminGroup
+	}
+	line := strings.Join([]string{v.User, v.Email, v.Display, randomToken(16), groups, hash}, " ")
 	if _, err := s.invites.accept(code, line, now); err != nil {
 		if errors.Is(err, errInviteGone) {
 			renderInvite(w, http.StatusGone, inviteForm{}) // spent between the page and the press (a second tab)

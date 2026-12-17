@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+#: telegram — link an account's sign-in code to its own Telegram chat (the road FORWARD_AUTH_CODE_TELEGRAM_ON opens):  ./dgo forward-auth telegram <name> <telegram-user-id>   (--list · --remove <name>)
+# telegram — the Telegram road of signing in with a code (msg 1980, DGO-2632; platform-base/forward-auth/code_telegram.go).
+#
+#   dgo forward-auth telegram <name> <telegram-user-id>   the account's code goes to that chat, by the office's bot
+#   dgo forward-auth telegram --remove <name>             the account's code goes to no Telegram
+#   dgo forward-auth telegram --list                      every account's linked chat
+#
+# The id is the person's numeric Telegram user id — the one in their entity's «טלגרם» field — never a phone or a
+# @name, which can change hands. The link lives in the service's own store, beside its codes, and only this shell
+# writes it: the same hands as the users file and the invitations, never another app's records (the second reader).
+# The bot writes only to someone who has pressed Start in its chat. Runs the image's own binary on the service's own
+# store (`dc run`, the second-reset hook's way: a scratch image has no shell).
+set -euo pipefail
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+run() { "${REPO_ROOT}/scripts/dc" run --rm --no-deps -T forward-auth "$@"; }
+usage() { sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; }
+case "${1:-}" in
+  -h|--help) usage; exit 0 ;;
+  "") usage >&2; exit 2 ;;
+  --list) run -telegram-links; exit $? ;;
+  --remove) name="${2:-}"; id="-" ;;
+  -*) echo "[forward-auth] telegram: unknown option ${1}" >&2; usage >&2; exit 2 ;;
+  *) name="${1}"; id="${2:-}" ;;
+esac
+if ! [[ "${name}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$ ]]; then
+  echo "[forward-auth] not a sign-in name: ${name:-(none)}" >&2
+  exit 2
+fi
+if [ "${id}" != "-" ] && ! [[ "${id}" =~ ^[1-9][0-9]{0,15}$ ]]; then
+  echo "[forward-auth] not a Telegram user id: ${id:-(none)} (a positive number — not a phone, not a @name)" >&2
+  exit 2
+fi
+# the binary's own line says what the file now holds; compose may print warnings around it
+out="$(printf '%s %s\n' "${name}" "${id}" | run -telegram-link 2>&1 | tr -d '\r' || true)"
+said="$(printf '%s\n' "${out}" | grep -E "^${name}: (Telegram [0-9]+|no Telegram)$" | tail -n 1 || true)"
+if [ -n "${said}" ]; then
+  echo "[forward-auth] ${said}"
+else
+  why="$(printf '%s\n' "${out}" | grep -- '-telegram-link: ' | tail -n 1 || true)"
+  [ -n "${why}" ] || why="$(printf '%s\n' "${out}" | tail -n 1)"
+  echo "[forward-auth] not linked: ${why##*-telegram-link: }" >&2
+  exit 1
+fi

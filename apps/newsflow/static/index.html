@@ -49,6 +49,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -155,6 +157,8 @@
   .grow { flex: 1; }
   .icon { border: 0; background: transparent; color: inherit; font-size: 18px; padding: 6px 9px; border-radius: 10px; cursor: pointer; }
   .icon:hover { background: color-mix(in srgb, CanvasText 8%, transparent); }
+  /* the ↻ is a target like any other (msg 2253): measured 33x36 on a phone, so a coarse pointer gets 44x44. */
+  @media (pointer:coarse){ .icon { min-width: 44px; min-height: 44px; } }
   .search { display: none; flex: 1; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; }
   .search input { border: 0; background: transparent; color: inherit; font: inherit; width: 100%; outline: none; }
   .tabs { display: flex; gap: 6px; overflow-x: auto; padding: 0 12px 10px; scrollbar-width: none; }
@@ -162,6 +166,9 @@
   .tab { white-space: nowrap; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line); background: transparent;
          color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
   .tab[aria-selected="true"] { background: CanvasText; color: Canvas; border-color: CanvasText; font-weight: 600; }
+  /* a thumb is not a cursor (msg 2253): the category chips measured 37 px high on a phone, so every one of them is
+     a 44 px target where the pointer is coarse — the width still follows the label. */
+  @media (pointer:coarse){ .tab { min-height: 44px; padding-block: 10px; } }
   main { padding: 14px; max-width: 860px; margin: 0 auto; }
   .hero { display: block; text-decoration: none; color: inherit; margin-bottom: 18px; }
   .hero .shot { width: 100%; aspect-ratio: 16/9; border-radius: 16px; margin-bottom: 12px; overflow: hidden;
@@ -238,6 +245,29 @@ const $ = (s) => document.querySelector(s);
 // typed cost three requests through the link, and a tab the same three). `seq`: only the newest answer paints.
 let cat = "", cats = [], items = [], seq = 0, fullSeq = 0;
 
+/* ── the address is the state (gate G83) ─────────────────────────────────────────────────────────────
+   The console's tail IS this app's own URL under its mount — `#/m/newsflow/c/ai` arrives as
+   `/a/newsflow/c/ai` — so a category is a PLACE: a link opens that category, and choosing one writes
+   it back with `pushState`, which is what the shell reads (it mirrors the frame's PATH; a fragment
+   would never reach it). `/` is «ראשי», the unfiltered feed. */
+const MOUNT = (() => {
+  try {
+    const p = new URL(document.baseURI || location.href).pathname;
+    return p.endsWith("/") ? p : p.replace(/[^/]*$/, "");
+  } catch (e) { return "/"; }
+})();
+const routeOf = () => {
+  const tail = location.pathname.indexOf(MOUNT) === 0 ? location.pathname.slice(MOUNT.length) : "";
+  const m = decodeURIComponent(tail).match(/^c\/([a-z0-9][a-z0-9_-]*)\/?$/i);
+  return m ? m[1] : "";
+};
+const goCat = (id, push) => {
+  const want = MOUNT + (id ? "c/" + encodeURIComponent(id) : "");
+  if (location.pathname !== want) history[push ? "pushState" : "replaceState"](null, "", want);
+};
+cat = routeOf();
+addEventListener("popstate", () => { const id = routeOf(); if (id !== cat) { cat = id; paintTabs(); load(); } });
+
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // ONE IS SAID AS ONE (gate G89, the rule apps/mail/mailview/static/app.js writes out): «1 כתבות» is never a sentence.
 const num = (n) => Number(n).toLocaleString("he-IL");
@@ -263,7 +293,7 @@ function paintTabs() {
     const b = document.createElement("button");
     b.className = "tab"; b.type = "button"; b.dataset.cat = id; b.textContent = label;
     b.setAttribute("aria-selected", String(id === cat));
-    b.onclick = () => { cat = id; paintTabs(); load(); };
+    b.onclick = () => { cat = id; goCat(id, true); paintTabs(); load(); };
     tabs.append(b);
   };
   mk("", "ראשי");
@@ -350,6 +380,8 @@ async function load(full) {
     ]);
     if (c && mineFull === fullSeq) {   // the tabs and the count hold for every tab: the newest full answer wins
       cats = c.categories || [];
+      if (cat && !cats.some((x) => x.id === cat)) { cat = ""; }   // a link to a category this office dropped
+      goCat(cat, false);                                          // …and the address says the screen, always
       paintTabs();
       document.title = `זרימת חדשות · ${one(c.total, "כתבה אחת", "כתבות")}`;
     }

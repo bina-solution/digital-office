@@ -1,3 +1,4 @@
+# Lifted from apps/drive-local/opsupport.py — keep the copies in step (G110).
 """adapters.opsupport — the bits every adapter's canonical ops (§3) need, and neither owns.
 
 `extract_file_id` and `download_headers` encode driveApi01's wire conventions, not any one

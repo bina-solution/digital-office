@@ -213,7 +213,8 @@ def vault_secret_for() -> Callable[[str], str | None]:
         for i in insts:
             if i.get("protocol") != "git_github_app":
                 continue
-            s = accounts.vault_secret(str(i.get("id") or ""))
+            s = accounts.vault_secret(str(i.get("id") or ""), max_age=0)   # read fresh each pass: a webhook
+            # secret is set on the Secrets page, outside this service, and a kept old one would drop deliveries
             if s is None:                   # this instance alone (a deleted one answers 404): the others still count
                 continue
             if str(s.get("app_id") or "").strip() and s.get("webhook_secret"):

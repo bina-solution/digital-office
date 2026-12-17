@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: start — ensure the guardian's scheduled scans exist in this office's n8n (idempotent; changes nothing else)
 # `dgo raphael start` — "Raphael start": ensure the guardian's scheduled scans are present in this
 # office's n8n. Idempotent. It only ensures the automations; the scans then run on their own and
 # trigger Raphael (the bina-ds preset) on an anomaly. It changes nothing in the system itself.

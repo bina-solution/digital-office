@@ -25,6 +25,8 @@ import { closeSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } 
 import { createRequire } from "node:module";
 import { createUi } from "./ui.mjs";
 import { createEngines } from "./engine.mjs";
+import { createOpening } from "./opening.mjs";
+import { VaultSource } from "../plugins/vault-key/lib/vault.mjs";
 
 const PORT = Number(process.env.BINA_DS_ADAPTER_PORT || 3081);
 // The harness listens on ONE address since 0.2.x — the container's own (entrypoint.sh, DSH_BIND_HOST).
@@ -138,6 +140,8 @@ class Mux {
 const mux = new Mux();
 
 // ── sessions ────────────────────────────────────────────────────────────────────
+// The text of a queued message (DGO-3502): a prompt's content is parts — text, and files/images by receipt.
+const queueText = (parts) => (parts || []).map((p) => (typeof p === "string" ? p : p?.type === "text" ? String(p.text || "") : "")).join("").trim();
 const summary = (s) => {
   const v = s.projections?.values || {};
   const goal = v.goal?.goal;
@@ -161,7 +165,15 @@ const summary = (s) => {
     can_retry: !!v.conversationContinuation,
     turns: (v.turnOutline || []).length,
     tokens: v.tokenUsage || null,
+    // the money this conversation has cost, folded by the cost-meter plugin (DGO-3507): usd + office currency
+    cost: v.costMeter || null,
     queue: s.queueItems ? s.queueItems.length : (v.inbox?.["next-turn"]?.length || 0) + (v.inbox?.["next-step"]?.length || 0),
+    // the messages waiting in the harness inbox, for the screen's queue dock (DGO-3502): id, where it waits, its words.
+    // `context` items are notices of the harness itself, not the person's — never shown as a queued message.
+    queue_items: (s.queueItems || []).filter((q) => q && q.placement !== "context").map((q) => ({
+      id: q.id, placement: q.placement || "queued", text: queueText(q.content).slice(0, 2000),
+      files: (q.content || []).filter((p) => p && typeof p === "object" && p.type !== "text").length,
+    })),
     stale: !!s.stale,
   };
 };
@@ -175,8 +187,18 @@ const summary = (s) => {
 // for the fields the stream does not carry (running, cwd, blank, updatedAt); until it has answered
 // for a session, that session reads `stale: true`.
 const LIST_REFRESH_MS = 20000;
+// A list asked for because something just changed (a message sent, a conversation started) waits this long, once for
+// all the asks in it: the harness builds the list from every conversation's file — ~400 ms of its one thread for ~560
+// of them, measured by a CPU profile on 2026-11-30 — and run at once it landed in the same second as the turn the
+// message had just started, before its model call (DGO-2758). The new conversation reaches the screen by the stream.
+const LIST_SOON_MS = 8000;
 class Live {
-  constructor() { this.items = new Map(); this.ready = false; this.stream = null; this.opening = null; this.listAt = 0; this.listPending = null; }
+  constructor() { this.items = new Map(); this.ready = false; this.stream = null; this.opening = null; this.listAt = 0; this.listPending = null; this.soon = null; }
+  refreshSoon() {
+    if (this.soon) return;
+    this.soon = setTimeout(() => { this.soon = null; this.refreshList(true); }, LIST_SOON_MS);
+    this.soon.unref?.();
+  }
   ensure() {
     if (this.stream) return Promise.resolve();
     if (!this.opening) {
@@ -296,9 +318,15 @@ const shelf = new Shelf();
 // agent.v1 on the office's DEFAULT engine — Azaria's own, or the office's Claude app (engine.mjs; msgs 1895/1915)
 const engines = createEngines();
 
+// a model's first words for any provider the office has (opening.mjs, DGO-3143): the group's relay asks here, never the
+// provider. Its keys are leased in this container's own name, as the harness's are (plugins/vault-key), and kept 10 min.
+const vault = new VaultSource({ url: process.env.CONNECTIONS_URL || "http://connections:8990", service: "bina-ds",
+                                cacheSeconds: 600, log: (m) => console.error(`opening: ${m}`) });
+const opening = createOpening({ secret: (spec) => vault.secret(spec.ref, spec.connection), forget: (spec) => vault.forget(spec.connection) });
+
 // עזריה's own screen: one list of Azaria's and Claude's conversations (ui.mjs, ../web/). EXU-64.
 const ui = createUi({ listSessions, snapshotEvents: (id, limit) => snapshotEvents(id, limit), prompt, rpc,
-                      refreshList: (force) => live.refreshList(force), office: OFFICE,
+                      refreshList: (force) => (force ? live.refreshSoon() : live.refreshList()), office: OFFICE,
                       archived: () => { shelf.ensure(); return shelf.archived; },
                       setArchived: (ids) => { shelf.archived = new Set(ids || []); },
                       follow: (res, id, q) => follow(res, id, q), upload: uploadTo,
@@ -468,14 +496,20 @@ function sse(res) {
 // Dell's qwen3:4b, so every new session started on whatever the last caller tried. So the door puts the default
 // back after it selects, unless the request asks for the office's default too (`default: true`). The web picker
 // is untouched: a person who chooses there still chooses the default, as the harness means.
+// Harness 0.2.x keeps that default somewhere else (DGO-3188): not in `$DSH_HOME/settings.yaml`, which it no longer
+// has, but as a row of the profile's patch layer, `$DSH_HOME/profiles/<profile>/cordis.patch.yml` — `- id:
+// agent-default-model` with the values under its `config:` (tools/llm-routes.mjs reads it there, EXU-64). Until
+// then this guard read «no default» before and after every selection, answered `kept`, and put nothing back:
+// on the HP, 2026-12-10 05:47, one `--set` moved the office's default to the Dell's 16k route for two hours.
 
 /** The `agent-default-model` entry of a settings document: the index of its first line and of the line after
- *  it, and the provider, model and effort it names; null when the document has none. Block and flow form.
- *  The block is its key line and the indented lines under it (blank lines inside it
+ *  it, and the provider, model and effort it names; null when the document has none. Block and flow form, and
+ *  the 0.2.x row of the profile's layer (`- id: agent-default-model` at the start of a line, its config indented
+ *  under it). The block is its key line and the indented lines under it (blank lines inside it
  *  included, blank lines after it not). Pure. */
 function defaultEntry(settingsText) {
   const lines = String(settingsText || "").split("\n");
-  const at = lines.findIndex((l) => /^agent-default-model:/.test(l));
+  const at = lines.findIndex((l) => /^agent-default-model:/.test(l) || /^- id: ["']?agent-default-model["']?\s*$/.test(l));
   if (at < 0) return null;
   const flow = /^agent-default-model:\s*\{([^}]*)\}/.exec(lines[at]);
   let to = at + 1, body;
@@ -508,23 +542,29 @@ function keepDefault(afterText, beforeText, selected) {
   return lines.join("\n");
 }
 
-const SETTINGS_FILE = () => `${process.env.DSH_HOME || "/data/dsh"}/settings.yaml`;
+// where the office's default is kept: the profile's layer under harness 0.2.x (DGO-3188), else settings.yaml (0.1.x);
+// a layer that is there but cannot be opened stays the answer, so its read fails and the guard says «unknown»
+const SETTINGS_FILE = () => { const h = process.env.DSH_HOME || "/data/dsh", layer = `${h}/profiles/${process.env.DSH_PROFILE || "bina"}/cordis.patch.yml`; try { closeSync(openSync(layer, "r")); return layer; } catch (e) { return e.code === "ENOENT" ? `${h}/settings.yaml` : layer; } };
 const readSettings = () => { try { return readFileSync(SETTINGS_FILE(), "utf8"); } catch (e) { return e.code === "ENOENT" ? "" : null; } };
 
 /** What became of the office's default after a session's selection, and its putting back. The document is
- *  written the way the harness writes it: under its `settings.yaml.lock` sibling (O_EXCL, at most 2 s), renamed
+ *  written the way the harness writes it: under its `<file>.lock` sibling (O_EXCL, at most 2 s), renamed
  *  into place, mode 0600 (tools/llm-routes.mjs `edit`). The harness may write the selection a moment after it
  *  answers, so the entry is read for up to 1 s until it differs from before. The answer says only what was
  *  measured: "kept" (the entry is the one from before), "restored" (it named this selection and was put back),
  *  "changed" with why (asked for; or it names something else, somebody else's, left as it is; or it could not
- *  be written), "unknown" with why (the document could not be read). */
+ *  be written), "unknown" with why (the document could not be read, or it names the default in a form
+ *  defaultEntry does not read — a flow-form row, say: never «kept» for what was not seen, DGO-3188). */
 async function keepOfficeDefault(beforeText, selected, asked = false) {
   const file = SETTINGS_FILE(), lock = `${file}.lock`, was = defaultEntry(beforeText);
   const same = (a, b) => (!a && !b) || (!!a && !!b && a.provider === b.provider && a.model === b.model && a.effort === b.effort);
   const said = (e) => (e ? `${e.provider}/${e.model}${e.effort ? `@${e.effort}` : ""}` : "no default");
   const theirs = (e) => ({ default: "changed", why: `the default names ${said(e)}, not this selection; left as it is` });
-  const unread = { default: "unknown", why: "settings.yaml could not be read after the selection" };
+  const unread = { default: "unknown", why: "the office's settings could not be read after the selection" };
+  const unseen = (t) => !defaultEntry(t) && /agent-default-model/.test(String(t || ""));
+  const odd = { default: "unknown", why: "the office's settings name the default in a form this door does not read" };
   const names = (e) => !!e && e.provider === selected.provider && e.model === selected.model;
+  if (unseen(beforeText)) return odd;
   // the selection IS the default from before: whatever the harness writes, nothing moves (no 1 s wait)
   if (names(was) && (was.effort || "") === (selected.effort || "")) return { default: "kept" };
   let text = readSettings();
@@ -532,6 +572,7 @@ async function keepOfficeDefault(beforeText, selected, asked = false) {
     await new Promise((r) => setTimeout(r, 200)); text = readSettings();
   }
   if (text === null) return unread;
+  if (unseen(text)) return odd;
   const now = defaultEntry(text);
   if (same(now, was)) return { default: "kept" };
   if (asked) return names(now) ? { default: "changed", why: "asked" } : theirs(now);
@@ -546,6 +587,7 @@ async function keepOfficeDefault(beforeText, selected, asked = false) {
   try {
     const fresh = readSettings();
     if (fresh === null) return unread;
+    if (unseen(fresh)) return odd;
     if (same(defaultEntry(fresh), was)) return { default: "kept" };
     const out = keepDefault(fresh, beforeText, selected);
     if (out === null) return theirs(defaultEntry(fresh));
@@ -585,7 +627,7 @@ async function selectOne(call, id, b) {
     if (before !== null && b.default !== true) await keepOfficeDefault(before, sel).catch(() => {});
     throw e;
   }
-  const kept = before === null ? { default: "unknown", why: "settings.yaml could not be read before the selection" }
+  const kept = before === null ? { default: "unknown", why: "the office's settings could not be read before the selection" }
     : await keepOfficeDefault(before, sel, b.default === true);
   const e = defaultEntry(readSettings() || "");
   return { id, provider: b.provider, model: b.model, effort: b.effort || null, ...kept,
@@ -593,9 +635,10 @@ async function selectOne(call, id, b) {
 }
 
 // ── routes ──────────────────────────────────────────────────────────────────────
-async function health(deep) {
+async function health(deep, engine = "") {
   const t0 = Date.now();
-  const turns = engines.turns();     // on «claude», the default engine's cap of running turns, asked beside the harness
+  // on «claude» (or asked `?engine=claude`: the group's session there, DGO-3143), the Claude app's cap of running turns
+  const turns = engines.turns(engine);
   let harness = "down", ms = null;
   try {
     const r = await fetch(`${HARNESS}/`, { redirect: "manual", signal: AbortSignal.timeout(4000) });
@@ -617,7 +660,7 @@ async function route(req, res) {
   const url = new URL(req.url, "http://x");
   const p = url.pathname.replace(/\/+$/, "") || "/";
   const q = url.searchParams;
-  if (req.method === "GET" && p === "/v1/health") { const h = await health(q.get("deep") === "1"); return [h.ok ? 200 : 502, h]; }
+  if (req.method === "GET" && p === "/v1/health") { const h = await health(q.get("deep") === "1", q.get("engine") || ""); return [h.ok ? 200 : 502, h]; }
   // the screen of עזריה and its door (ui.mjs): behind the office's sign-in, not this token
   if (await ui(req, res, p, q)) return null;
   // ── the office timeline's lane (SPAN_SOURCE_BINA, apps/bina-ds/app.json) ─────────────────────
@@ -639,6 +682,7 @@ async function route(req, res) {
   // the Dell, data/archive/sedarim-20261126.)
   if (!authorized(req)) throw new Fail(401, "auth", "missing or wrong Bearer token");
   if (await engines.handle(req, res, p)) return null;                      // GET / PUT /v1/engine
+  if (await opening.handle(req, res, p, jsonBody)) return null;            // GET / POST /v1/opening (DGO-3143)
   // ── collections
   if (req.method === "GET" && p === "/v1/sessions") {
     const own = await listSessions(q.get("fresh") === "1"), claudes = await engines.list(url.search);
@@ -652,12 +696,13 @@ async function route(req, res) {
     const id = created.sessionId;
     if (b.title) await rpc("session/rename", { request: { sessionId: id, title: String(b.title) } }).catch(() => {});
     if (b.text || (b.files && b.files.length)) await prompt(id, b.text, b.files, false);
-    live.refreshList(true);
+    live.refreshSoon();
     return [201, { id, preset: created.agentPreset || null }];
   }
   if (req.method === "GET" && p === "/v1/models") {
-    // on «claude» the default engine's own catalog rides beside the harness's groups as `models` (engine.mjs)
-    const [catalog, models] = await Promise.all([rpc("session/modelCatalog", {}), engines.models()]);
+    // on «claude» the default engine's own catalog rides beside the harness's groups as `models` (engine.mjs);
+    // `?engine=claude` asks for the Claude app's on any default (the group's «/sonnet», DGO-3134)
+    const [catalog, models] = await Promise.all([rpc("session/modelCatalog", {}), engines.models(q.get("engine") || "")]);
     return [200, models ? { ...catalog, models } : catalog];
   }
   if (req.method === "GET" && p === "/v1/presets") return [200, await rpc("agentPresets/list", {})];

@@ -47,7 +47,7 @@ def _down(e=None, status=None):
     if status:
         why = f"«קבצים» החזיר שגיאה ({status})"
     else:
-        why = "«קבצים» לא עונה — האפליקציה לא מותקנת במשרד הזה או שהיא כבויה"
+        why = "«קבצים» לא עונה — היישום לא מותקן במשרד הזה או שהוא כבוי"
     return {"ok": False, "reason": why, "detail": str(e or "")[:200]}
 
 

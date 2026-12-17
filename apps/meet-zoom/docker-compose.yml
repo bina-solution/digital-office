@@ -78,6 +78,12 @@ services:
       - TITLE=Zoom
       - SELKIES_UI_TITLE=Zoom
       - SELKIES_UI_SHOW_LOGO=false
+      # NO ROOT IN THE DESKTOP (EXU-141). The base puts its user in group sudo with "%sudo ALL=(ALL:ALL) NOPASSWD: ALL",
+      # so anyone at the tile, and any Zoom process that is taken over (the client and its web view run without
+      # Chromium's sandbox: Docker's seccomp denies the user namespaces it needs), had root here, with raw sockets on
+      # the office's shared network. The base's own switch takes sudo away at every start; nothing in the desktop uses it
+      # (measured 2026-11-27: Xvfb, openbox, pulseaudio, selkies, the autostart and Zoom all run as the user).
+      - DISABLE_SUDO=true
     volumes:
       # the person's Zoom: its sign-in (~/.zoom) and settings — the DGO folder's data/meet-zoom/desktop
       - ../../data/meet-zoom/desktop:/config

@@ -7,6 +7,7 @@ import os
 import unittest
 from unittest import mock
 
+import tests_offline  # noqa: F401 — first: no test reaches a real door, vault or settings file (DGO-3338)
 import relay_group
 
 ENV_TOKEN = "111111:" + "e" * 35

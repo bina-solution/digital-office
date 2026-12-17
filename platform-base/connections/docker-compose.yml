@@ -87,17 +87,25 @@ services:
     # http://127.0.0.1:8990/oauth/callback — DIRECT to the container, bypassing Traefik/Authentik (the
     # OAuth callback is unauthenticated). Bound to 127.0.0.1 → harmless on the VPS; the connections.localhost
     # Traefik route (SSO-gated) is untouched. Redirect must be registered on the Google OAuth client.
+    # CONNECTIONS_HOST_PORT moves it for a second office on the same server (DGO-3588); that office's local callback
+    # is then its own port, which its OAuth client must register — 8990, the default, stays the first office's
     ports:
-      - "127.0.0.1:8990:8990"
+      - "127.0.0.1:${CONNECTIONS_HOST_PORT:-8990}:8990"
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8990/healthz',timeout=3).status==200 else 1)\""]
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: ${HEALTHCHECK_TIMEOUT:-5s}
       retries: 5
       start_period: 10s
+    # THE CPU FLOOR (gate G65, DGO-2818): scaled to 0.29 of a core on the HP, the kernel held the vault back in 32.0%
+    # of its periods (cpu.stat, 2026-12-03) — every key an app or an agent asks for waits on it. Said per office
+    # (CONNECTIONS_CPU_FLOOR in .env — the HP says 1; 0 = the scaled cap stands); an `x-` field: nothing is
+    # re-created. Held at its whole cap of 0.5 it was still throttled in 58–70% (two samples of 200 s the same
+    # evening): the cap itself was the fault, so it is one core — a ceiling for its bursts.
+    x-cpu-floor: ${CONNECTIONS_CPU_FLOOR:-0}
     deploy:
       resources:
-        limits: {cpus: '0.5', memory: 256M}
+        limits: {cpus: '1.0', memory: 256M}
     labels:
       - traefik.enable=true
       - traefik.docker.network=traefik-network

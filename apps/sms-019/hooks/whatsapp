@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: whatsapp — is it set up, its templates, send one message:  ./dgo 019sms whatsapp status | templates <number> | text <from> <to> "<text>" --confirm 1 | template <from> <to> <template id> [--var V]… --confirm 1   [--key K] [--json]
+#: text and template are OUTWARD actions (no test mode exists): an agent runs them only on the owner's word.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+sms_cli whatsapp "$@"

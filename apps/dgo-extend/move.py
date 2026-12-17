@@ -72,7 +72,7 @@ def _facts(machine: str, command: str, timeout: int = 120) -> dict:
 
 def local(command: str, timeout: int = 120, what: str = "") -> str:
     if not HOME_REPO:
-        raise MoveFailed("DGO_HOME_REPO אינו מוגדר", "bbox מגדיר אותו.")
+        raise MoveFailed("DGO_HOME_REPO אינו מוגדר", "dgo מגדיר אותו.")
     return _exec(LOCAL_MACHINE, f"cd {cv.q(HOME_REPO)} && {command}", timeout, what)
 
 
@@ -86,7 +86,7 @@ def _manifest_path(app: str) -> str:
         if local(f"test -f {cv.q(rel)} && echo yes || echo no", 30).strip().endswith("yes"):
             return rel
     raise MoveFailed(f"לא נמצא מניפסט ל-{app}",
-                     "אפליקציה מצהירה app.json תחת apps/ או platform-base/.")
+                     "יישום מצהיר app.json תחת apps/ או platform-base/.")
 
 
 def _app_volumes(app: str, have: list[str] | None = None) -> list[str]:
@@ -110,7 +110,7 @@ def _app_volumes(app: str, have: list[str] | None = None) -> list[str]:
         match = next((h for h in have if h == name or h.endswith("_" + name)), None)
         if not match:
             raise MoveFailed(f"ה-volume „{name}” של {app} לא נמצא במכונה הזאת",
-                             "ייתכן שהאפליקציה טרם רצה כאן, או שהיא מצהירה volume אחר.")
+                             "ייתכן שהיישום טרם רץ כאן, או שהוא מצהיר volume אחר.")
         out.append(match)
     return out
 
@@ -223,8 +223,8 @@ def _step_preflight(office: dict, app: str, ctx: dict, emit) -> dict:
     ctx["prior_enabled"] = app in enabled
     if not ctx["prior_enabled"] and not ctx.get("allow_disabled"):
         raise MoveFailed(
-            f"{app} אינה מופעלת בלשכה הזאת — אין מה להעביר, וההעברה תפעיל אותה ביעד",
-            f"הפעל אותה קודם (dgo apps enable {app}) או בחר אפליקציה אחרת. "
+            f"{app} אינו מופעל בלשכה הזאת — אין מה להעביר, וההעברה תפעיל אותו ביעד",
+            f"הפעל אותו קודם (dgo apps enable {app}) או בחר יישום אחר. "
             f"לעקיפה מודעת: allow_disabled=true.")
     # ── decision 11: both offices on the SAME commit, or no move ────────────────
     # The app's containers on the far side are built from the commit that office has checked out. Two
@@ -249,8 +249,8 @@ def _step_preflight(office: dict, app: str, ctx: dict, emit) -> dict:
     elif not ctx.get("allow_mismatch"):
         differs = "שונה" if (remote_tree and home_tree) else "לא ניתן להשוות"
         raise MoveFailed(
-            f"האפליקציה עצמה {differs} בין הלשכות: {app_dir} בקומיט {declared[:12]} מול "
-            f"{home_commit[:12]} בבית — ההעברה תעביר נתונים לאפליקציה אחרת",
+            f"היישום עצמו {differs} בין הלשכות: {app_dir} בקומיט {declared[:12]} מול "
+            f"{home_commit[:12]} בבית — ההעברה תעביר נתונים ליישום אחר",
             f"הבא את {office['id']} לאותו קומיט (dgo link converge {office['id']} "
             f"source.commit={home_commit[:12]}) והרץ שוב. לעקיפה מודעת: allow_mismatch=true.")
 
@@ -258,7 +258,7 @@ def _step_preflight(office: dict, app: str, ctx: dict, emit) -> dict:
     if dirty and not ctx.get("allow_mismatch"):
         raise MoveFailed(
             f"ל-{app} יש שינויים שלא קומטו כאן ({len(dirty)} קבצים) — "
-            f"ביעד היא תיבנה מהקומיט, כלומר תהיה אפליקציה אחרת",
+            f"ביעד הוא ייבנה מהקומיט, כלומר יהיה יישום אחר",
             f"קומט ודחף את apps/{app}, הבא את הלשכה המרוחקת לאותו קומיט, והרץ שוב.",
             detail="\n".join(dirty[:10]))
 
@@ -287,7 +287,7 @@ def _step_preflight(office: dict, app: str, ctx: dict, emit) -> dict:
     if mem_free_mb and mem_free_mb < REMOTE_MIN_MB:
         raise MoveFailed(
             f"בלשכה המרוחקת רק {int(mem_free_mb)}MB זיכרון פנוי (צריך {REMOTE_MIN_MB}MB)",
-            "כבה שם אפליקציות שאינן בשימוש (למשל glitchtip) והרץ שוב.")
+            "כבה שם יישומים שאינם בשימוש (למשל glitchtip) והרץ שוב.")
     if disk_free_gb and total and disk_free_gb < (total * DEST_HEADROOM) / (1024 ** 3):
         raise MoveFailed(
             f"אין מקום בלשכה המרוחקת ({total / 1024 ** 3:.1f}GB נדרשים, {disk_free_gb:.0f}GB פנויים)",
@@ -475,7 +475,7 @@ def _rollback(office: dict, app: str, ctx: dict, emit) -> None:
             o["placement"] = [x for x in (o.get("placement") or []) if x != app]
         if prior is not None:
             A.save(o)
-            emit("ההצהרה הוחזרה למה שהיה — האפליקציה אינה מוצהרת ללשכה המרוחקת")
+            emit("ההצהרה הוחזרה למה שהיה — היישום אינו מוצהר ללשכה המרוחקת")
     except Exception as e:                       # noqa: BLE001
         emit(f"⚠ החזרת ההצהרה נכשלה: {e}")
     d, volumes = ctx.get("backup_dir"), ctx.get("app_volumes") or []
@@ -515,16 +515,16 @@ def _rollback(office: dict, app: str, ctx: dict, emit) -> None:
             if app in now:
                 local(f"python3 platform/manager/reconcile.py set-state --app {cv.q(app)} "
                       f"--state disabled --by dgo-extend >/dev/null 2>&1 || true", 60)
-                emit("האפליקציה הוחזרה למצב שהיה לה כאן: לא מופעלת")
+                emit("היישום הוחזר למצב שהיה לו כאן: לא מופעל")
             else:
                 emit("מצב ההפעלה כאן לא נגענו בו — נשאר כפי שהיה (כבוי)")
         else:
             local(f"python3 platform/manager/reconcile.py set-state --app {cv.q(app)} "
                   f"--state enabled --by dgo-extend --create >/dev/null 2>&1 || true", 60)
             _start_services(LOCAL_MACHINE, ctx.get("stopped") or [], emit)
-            emit("האפליקציה הוחזרה לפעילות כאן")
+            emit("היישום הוחזר לפעילות כאן")
     except Exception as e:                       # noqa: BLE001
-        emit(f"⚠ החזרת האפליקציה לפעילות נכשלה: {e}")
+        emit(f"⚠ החזרת היישום לפעילות נכשלה: {e}")
     # The far side's platform.state.yaml is derived from the DECLARATION, which was just reverted —
     # so it has to be re-derived, or the office there keeps an app its own declaration no longer
     # names (measured: a failed move left `domains: enabled` in vps1's state while its declaration
@@ -622,8 +622,8 @@ def plan(office: dict, apps: list[str] | None = None) -> dict:
             # the destination needs the archive in flight AND the copy it is extracted into
             "dest_need_bytes": int(total * 2.04),
             "not_included": ["dgo_identity (dgo-extend)", "הכספת (connections)",
-                             "הזיהוי וה-SSO (authentik)", "מסדי הנתונים של אפליקציות בלי volume מוצהר"],
-            "note": "זהו תכנון בלבד. הרצה: POST /api/office/<oid>/move לכל אפליקציה; "
+                             "הזיהוי וה-SSO (authentik)", "מסדי הנתונים של יישומים בלי volume מוצהר"],
+            "note": "זהו תכנון בלבד. הרצה: POST /api/office/<oid>/move לכל יישום; "
                     "פקודה אחת לכל הלשכה טרם ממומשת (ראה context/dgo/moving-an-office.md)."}
 
 
@@ -792,7 +792,7 @@ def start_office(office: dict, apps: list[str] | None = None, allow_mismatch: bo
         return {"error": "העברה כבר רצה ללשכה הזאת", "job": _running[oid]}
     apps = apps or _apps_with_data()
     if not apps:
-        return {"error": "לא נמצאו אפליקציות עם נתונים להעביר"}
+        return {"error": "לא נמצאו יישומים עם נתונים להעביר"}
     job = {"office": oid, "kind": "office", "apps_wanted": list(apps), "current": None,
            "status": "running", "started": int(time.time()), "ended": None, "rollback": None,
            "fail_after": fail_after or None, "allow_mismatch": bool(allow_mismatch),

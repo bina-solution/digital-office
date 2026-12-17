@@ -5,6 +5,7 @@
     "en": "Projects"
   },
   "layer": 3,
+  "accounts": { "users": "bridge", "bridge": "office_identity.py", "test": "test_office_identity.py" },
   "kind": "service",
   "page": "tasks",
   "version": "0.1.0",

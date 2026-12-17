@@ -5,7 +5,7 @@
 
 WHY THIS GATE EXISTS
 
-`apps/indox/blueprint/fixtures/settings.json` is read by `scripts/ui-coverage/seed.sh` (`bbox
+`apps/indox/blueprint/fixtures/settings.json` is read by `scripts/ui-coverage/seed.sh` (`dgo
 ui-map` / `dgo seed`) to make a bare stack's UI render real-looking content for screenshots.
 `ui-map.sh` runs it by DEFAULT, before every capture, unless `UI_MAP_SKIP_SEED=1` — seeding is
 opt-OUT, not opt-in.
@@ -205,9 +205,9 @@ SELF_TEST = [
     ("a real Drive folder id in a sync_registry-named fixture",
      "apps/_probe/blueprint/fixtures/sync_registry.json",
      json.dumps([{"name": "drive-gdoc-scanned", "source": "drive",
-                  "pairs": [{"to_sync": "1REDACTEDlintxxxxxxxxxxxxxxxx0011",
-                             "synced": "1REDACTEDlintxxxxxxxxxxxxxxxx0012",
-                             "failed": "1REDACTEDlintxxxxxxxxxxxxxxxx0013"}]}]), True),
+                  "pairs": [{"to_sync": "1REDACTEDlintxxxxxxxxxxxxxxxx0013",
+                             "synced": "1REDACTEDlintxxxxxxxxxxxxxxxx0014",
+                             "failed": "1REDACTEDlintxxxxxxxxxxxxxxxx0015"}]}]), True),
     ("a gmail pipe's real dest_folder in a registry-named fixture",
      "apps/_probe/blueprint/fixtures/sync_registry.json",
      json.dumps([{"name": "gmail-doc", "source": "gmail",
@@ -227,7 +227,7 @@ SELF_TEST = [
      json.dumps([{"key": "WhatsappAdmins", "value": "972500000000"}]), True),
     ("a named-safe key with a live drive-folder URL value", "apps/_probe/blueprint/fixtures/settings.json",
      json.dumps([{"key": "SomeNewFolderNobodyDenylistedYet",
-                  "value": "https://drive.google.com/drive/folders/1REDACTEDlintxxxx0010"}]), True),
+                  "value": "https://drive.google.com/drive/folders/1REDACTEDlintxxxx0012"}]), True),
     # must never flag generic algorithm config — that is most of the real fixture today
     ("generic keyword list", "apps/_probe/blueprint/fixtures/settings.json",
      json.dumps([{"key": "invoice_kws", "value": "[\"חשבונית מס\"]"}]), False),

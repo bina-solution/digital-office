@@ -13,7 +13,7 @@ os.environ["AZARIA_GROUP_DATA"] = tempfile.mkdtemp()
 sys.path.insert(0, os.path.join(HERE, "server"))
 import server  # noqa: E402
 
-CHAT = "-1001234567895"
+CHAT = "-1001234567890"
 
 
 class FakeRedis:
@@ -71,13 +71,44 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual((rep["door-daily"]["on"], rep["door-daily"]["at"]), (True, "07:30"))
         self.assertFalse(rep["board-news"]["on"])
 
+    def test_azaria_by_her_name_is_off(self):
+        # DGO-3338: «azaria» / «עזריה» on the screen or the CLI is Azaria herself — the answerer, «off»
+        for name in ("azaria", "Azaria", "עזריה"):
+            self.assertEqual(server.check({"azaria": {"model": name}})["azaria"]["model"], "off", name)
+
     def test_wrong_values_are_refused_in_hebrew_and_nothing_is_saved(self):
-        for bad in ({"azaria": {"mode": "sometimes"}}, {"azaria": {"door": "gpt"}}, {"provider": "signal"},
+        for bad in ({"azaria": {"mode": "sometimes"}}, {"azaria": {"door": "gpt"}}, {"azaria": {"door": "claude"}},
+                    {"azaria": {"model": "אופוס"}}, {"azaria": {"model": "opus now"}}, {"provider": "signal"},
                     {"colour": "red"}, {"reports": [{"id": "herd", "at": "25:00"}]}):
             with self.assertRaises(ValueError) as cm:
                 server.save_settings(bad)
             self.assertRegex(str(cm.exception), "[א-ת]", "refused in Hebrew")
         self.assertFalse(os.path.exists(server.SETTINGS))
+
+    def test_a_reports_cadence_in_days_is_kept_and_a_wrong_one_refused(self):
+        # DGO-3298 (msg 4628): the search report once in two weeks
+        rep = {r["id"]: r for r in server.load_settings()["reports"]}
+        self.assertEqual(rep["search"]["every"], 1, "every day, as before")
+        self.assertNotIn("every", rep["shabbat"], "the Shabbat's summary keeps its own week")
+        server.save_settings({"reports": [{"id": "search", "on": True, "every": 14}]})
+        rep = {r["id"]: r for r in server.load_settings()["reports"]}
+        self.assertEqual((rep["search"]["on"], rep["search"]["at"], rep["search"]["every"]), (True, "07:00", 14))
+        self.assertEqual(rep["herd"]["every"], 1)
+        for bad in ({"reports": [{"id": "search", "every": 0}]}, {"reports": [{"id": "search", "every": 366}]},
+                    {"reports": [{"id": "search", "every": "14"}]}, {"reports": [{"id": "search", "every": True}]},
+                    {"reports": [{"id": "search", "every": 1.5}]}, {"reports": [{"id": "shabbat", "every": 7}]}):
+            with self.assertRaises(ValueError, msg=repr(bad)) as cm:
+                server.save_settings(bad)
+            self.assertRegex(str(cm.exception), "[א-ת]", "refused in Hebrew")
+        self.assertEqual({r["id"]: r for r in server.load_settings()["reports"]}["search"]["every"], 14)
+
+    def test_a_cadence_of_the_wrong_kind_in_the_file_is_every_day(self):
+        with open(server.SETTINGS, "w", encoding="utf-8") as fh:
+            json.dump({"reports": [{"id": "search", "on": True, "every": "14"}, {"id": "herd", "every": True},
+                                   {"id": "desk", "every": 7}, {"id": "shabbat", "every": 7}]}, fh)
+        rep = {r["id"]: r for r in server.load_settings()["reports"]}
+        self.assertEqual((rep["search"]["every"], rep["herd"]["every"], rep["desk"]["every"]), (1, 1, 7))
+        self.assertNotIn("every", rep["shabbat"])
 
     def test_the_search_report_takes_phrases_and_sites_as_the_cli_writes_them(self):
         server.save_settings({"search": {"phrases": "פתרונות תוכנה לעסקים|  הלשכה   הדיגיטלית ",
@@ -135,7 +166,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(server.status(FakeRedis(), ask_account=False)["grade"], "down", "no relay status at all")
 
     def test_a_relay_started_with_the_title_only_still_shows_its_group_once_it_learned_the_id(self):
-        r = FakeRedis({server.STATUS_KEY: json.dumps({"chat": "G", "chat_id": -1001234567895})})
+        r = FakeRedis({server.STATUS_KEY: json.dumps({"chat": "G", "chat_id": -1001234567890})})
         self.assertEqual(server.status(r, ask_account=False)["group"], {"title": "G", "chat_id": CHAT})
 
 
@@ -157,8 +188,8 @@ class TypeTests(unittest.TestCase):
         self.assertFalse(os.path.exists(server.SETTINGS), "nothing half-saved")
 
     def test_a_chat_id_given_as_a_number_is_kept_as_the_office_writes_it(self):
-        st = server.save_settings({"group": {"chat_id": -1001234567895}})
-        self.assertEqual(st["group"]["chat_id"], "-1001234567895")
+        st = server.save_settings({"group": {"chat_id": -1001234567890}})
+        self.assertEqual(st["group"]["chat_id"], "-1001234567890")
 
     def test_a_report_added_later_appears_in_an_office_that_already_has_a_file(self):
         with open(server.SETTINGS, "w", encoding="utf-8") as fh:
@@ -322,7 +353,7 @@ class PeopleTests(unittest.TestCase):
         msgs = {"7": json.dumps({"sender": "משה", "at": "2026-11-25T10:00:00Z", "text": "היי", "sender_id": 5001}),
                 "8": json.dumps({"sender": "ישן", "at": "2026-11-25T10:01:00Z", "text": "לפני"}),
                 "9": json.dumps({"sender": "דוגמה פיתוח", "at": "2026-11-25T10:02:00Z", "text": "מנהל אנונימי",
-                                 "sender_id": 1234567895})}
+                                 "sender_id": 1234567890})}
         r = FakeRedis({server.MSGS % CHAT: msgs, server.ANSWERS: {}})
         rows = server.feed(10, r)
         self.assertEqual([(m["msg"], m["sender_id"]) for m in rows], [(7, "5001"), (8, ""), (9, "")],
@@ -362,9 +393,62 @@ class CliTests(unittest.TestCase):
         self.assertEqual(cli.change_of(["reports.herd=on", "reports.herd.at=09:00"]),
                          {"reports": [{"id": "herd", "on": True, "at": "09:00"}]})
 
+    def test_a_reports_cadence_is_a_number_of_days(self):
+        import cli
+        self.assertEqual(cli.change_of(["reports.search=on", "reports.search.every=14"]),
+                         {"reports": [{"id": "search", "on": True, "every": 14}]})
+        self.assertEqual(cli.change_of(["reports.search.every=two"]), {"reports": [{"id": "search", "every": "two"}]},
+                         "not a number: sent as typed, and the service says why it refuses")
+
     def test_a_group_named_yes_stays_a_name(self):
         import cli
         self.assertEqual(cli.change_of(["group.title=yes"]), {"group": {"title": "yes"}})
+
+    def test_the_updates_window_and_a_kind_in_one_set(self):
+        # the brief's own words (DGO-3317): ./dgo azaria-group set updates.window=5 updates.kinds.comment=false
+        import cli
+        self.assertEqual(cli.change_of(["updates.window=5", "updates.kinds.comment=false", "updates.on=off"]),
+                         {"updates": {"window": "5", "kinds": {"comment": False}, "on": False}})
+
+
+class UpdatesTests(unittest.TestCase):
+    """The item updates' choices (relay/updates.py, DGO-3317): one file the screen, the CLI and the API write."""
+
+    def setUp(self):
+        fresh()
+
+    def test_an_office_starts_with_them_on_every_kind_but_edits_one_message_in_five_minutes(self):
+        u = server.load_settings()["updates"]
+        self.assertEqual((u["on"], u["window"], u["photos"]), (True, 5, True))
+        self.assertEqual(u["kinds"], {"created": True, "status": True, "comment": True, "files": True, "edits": False})
+
+    def test_a_kind_switched_alone_keeps_the_others_and_the_window_comes_as_the_cli_types_it(self):
+        server.save_settings({"updates": {"window": "10", "kinds": {"comment": False}}})
+        server.save_settings({"updates": {"kinds": {"edits": True}}})
+        u = server.load_settings()["updates"]
+        self.assertEqual(u["window"], 10)
+        self.assertEqual(u["kinds"], {"created": True, "status": True, "comment": False, "files": True, "edits": True})
+
+    def test_a_wrong_window_or_kind_is_refused_in_hebrew_and_nothing_is_saved(self):
+        for bad in ({"updates": {"window": 0}}, {"updates": {"window": 61}}, {"updates": {"window": True}},
+                    {"updates": {"kinds": {"likes": True}}}, {"updates": {"kinds": {"comment": "no"}}},
+                    {"updates": {"kinds": {}}}):
+            with self.assertRaises(ValueError) as cm:
+                server.save_settings(bad)
+            self.assertRegex(str(cm.exception), "[א-ת]")
+        self.assertFalse(os.path.exists(server.SETTINGS))
+
+    def test_a_file_that_names_some_kinds_keeps_the_rest_at_their_defaults(self):
+        os.makedirs(os.path.dirname(server.SETTINGS), exist_ok=True)
+        with open(server.SETTINGS, "w", encoding="utf-8") as fh:
+            json.dump({"updates": {"kinds": {"files": False}}}, fh)
+        u = server.load_settings()["updates"]
+        self.assertEqual((u["kinds"]["files"], u["kinds"]["created"], u["kinds"]["edits"]), (False, True, False))
+
+    def test_the_status_carries_what_the_poster_last_did(self):
+        doc = {"next": None, "last": {"result": "נשלח", "lines": 3}, "examples": {}, "zone": "UTC"}
+        r = FakeRedis({"dgo:azaria-group:updates": json.dumps(doc, ensure_ascii=False)})
+        self.assertEqual(server.updates_state(r), doc)
 
 
 class ReportsStateTests(unittest.TestCase):
@@ -388,6 +472,28 @@ class ReportsStateTests(unittest.TestCase):
             def cmds(self, *c):
                 raise OSError("redis down")
         self.assertIsNone(server.reports_state(Down()))
+
+
+class ModelChoicesTests(unittest.TestCase):
+    """The screen's «מי עונה בקבוצה» list, the relay's own «/» menu rows (msg 5050: a choice from a list)."""
+
+    def test_the_status_carries_the_names_that_route_now(self):
+        rows = [{"v": "ds", "d": "DeepSeek · deepseek-flash"}, {"v": "opus", "d": "Claude · claude-opus-5-5"}]
+        r = FakeRedis({server.MODELS_KEY: json.dumps(rows, ensure_ascii=False)})
+        self.assertEqual(server.models_state(r), rows)
+        self.assertEqual(server.status(r, ask_account=False)["models"], rows)
+
+    def test_nothing_written_yet_or_a_broken_copy_is_an_empty_list_never_an_error(self):
+        self.assertEqual(server.models_state(FakeRedis()), [])
+        self.assertEqual(server.models_state(FakeRedis({server.MODELS_KEY: "{not json"})), [])
+        self.assertEqual(server.models_state(FakeRedis({server.MODELS_KEY: '{"v":"opus"}'})), [])
+        self.assertEqual(server.models_state(FakeRedis({server.MODELS_KEY: '[{"v":"opus"},{"v":""},{"d":"x"}]'})),
+                         [{"v": "opus", "d": ""}])
+
+        class Down:
+            def cmds(self, *c):
+                raise OSError("redis down")
+        self.assertEqual(server.models_state(Down()), [])
 
 
 if __name__ == "__main__":

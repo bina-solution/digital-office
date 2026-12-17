@@ -68,7 +68,7 @@ func TestAHopIsReadAsAnAddressOrFailsClosed(t *testing.T) {
 			"::ffff:198.51.100.7": "198.51.100.7",
 			"unknown":             unknownClient,
 			"198.51.100.7, ":      unknownClient, // an empty last hop
-			"093.184.216.001":     unknownClient, // leading zeros are not an address
+			"031.097.196.082":     unknownClient, // leading zeros are not an address
 		} {
 			if got := req(xff); got != want {
 				t.Errorf("trusted %v, XFF %q: %q, want %q", trusted, xff, got, want)

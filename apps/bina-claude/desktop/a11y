@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""a11y — read the Claude app's composer and the buttons beside it by role and name, through AT-SPI (DGO-3300).
+
+KEEP ONE READER UP. A read is 8–87 ms (measured live, 2026-12-14), but a new process pays 0.7–1.3 s before its first
+read: `import gi` 0.5–1.1 s and finding the app on the bus 149–244 ms. So a caller (desktop/drive, DGO-3301) holds
+one long-lived `Reader` and asks it again; it never runs this file once per message. The file has no .py; a caller
+loads it with importlib.machinery.SourceFileLoader("a11y", <this path>) and importlib.util.spec_from_loader. Loaded,
+it sets DISPLAY (:1, when unset) and AT_SPI_BUS_ADDRESS (the bus it connected to) in the caller's environment, so
+what the caller starts after inherits them. A split view opened after the composer was kept is seen only when that
+composer stops showing.
+
+What it reads is not the whole tree: a walk of the signed-in Code page (~700–1,000 nodes) asks the app once per node,
+0.8–2.2 s live. It asks two questions that the app answers inside itself through the AT-SPI Collection interface
+(at-spi2-atk runs the match in the app's process, one D-Bus call each):
+  1. the composer: an editable, showing entry named «Prompt» (claude.ai's ProseMirror box, xml-roles textbox),
+     searched page by page (each showing `document web`), the focused one first if there are several (split view);
+  2. the buttons after it in its own page, in page order (GetMatchesFrom), at most N (default 6).
+Read live 2026-12-14: mid-turn the row is «Add», «Stop», «Press and hold to record», «Model: …», «Bypass
+permissions», «Usage: …» and the composer has the placeholder «Ctrl+Enter to queue»; idle with an empty composer the
+same row without «Stop», no send button, and no placeholder. The send button with text in the box was not yet seen.
+Match buttons by NAME, never by position: the row changes with the app's state.
+The tree is there only because desktop/claude-desktop opens it at the app's start (ACCESSIBILITY_ENABLED=1,
+--force-renderer-accessibility). Read only: it presses nothing.
+
+    a11y [--composer-name Prompt] [--buttons 6] [--repeat N]
+prints ONE JSON object, always: the page (its title), the composer (name, focused, placeholder, candidates), the
+buttons after it ({role, name}), and the time of each part. Exit 0: read; 2: no AT-SPI bus answers, or the app is
+not on it; 3: no composer showing; 4: finding the app or a read failed twice (the tree changed under it). A usage
+error is argparse's: exit 2, its message on stderr, no JSON. Run as the app's user on its display (DISPLAY=:1 by
+default).
+"""
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from urllib.parse import unquote
+
+T0 = time.perf_counter()
+os.environ.setdefault("DISPLAY", ":1")
+APP_NAME = "claude-desktop"
+COMPOSER = "Prompt"
+ROW = 6
+Atspi = None            # libatspi, loaded by connect() on the first bus that answers
+BUTTONS = []
+BUS, BUS_FROM = "", ""
+
+
+def _answers(addr):
+    """Does the bus at a D-Bus address accept a connection? libatspi aborts the whole process (exit 133, nothing
+    printed) on a bus it cannot reach, so the address is tried first. A transport other than unix is trusted."""
+    for part in addr.split(";"):
+        kind, _, rest = part.partition(":")
+        if kind != "unix":
+            return True
+        keys = {k: unquote(v) for k, v in (kv.split("=", 1) for kv in rest.split(",") if "=" in kv)}
+        target = keys.get("path") or ("\0" + keys["abstract"] if "abstract" in keys else None)
+        if target is None:
+            return True
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(2)
+        try:
+            s.connect(target)
+            return True
+        except OSError:
+            continue
+        finally:
+            s.close()
+    return False
+
+
+def _bus():
+    """(address, where it came from): AT_SPI_BUS_ADDRESS if it answers, else the bus the app registered on, named on
+    the X root window (AT_SPI_BUS) — an address a caller passed down that went stale is dropped, not trusted."""
+    found = []
+    if os.environ.get("AT_SPI_BUS_ADDRESS"):
+        found.append((os.environ["AT_SPI_BUS_ADDRESS"], "AT_SPI_BUS_ADDRESS"))
+    try:   # xprop takes ~12 ms; inside the app's AppArmor stack its timeout cannot kill it, only a wedged X would hang
+        out = subprocess.run(["xprop", "-root", "AT_SPI_BUS"], capture_output=True, text=True, timeout=5).stdout
+        if '"' in out:
+            found.append((out.split('"')[1], "the X root window"))
+    except Exception:
+        pass
+    return next(((a, w) for a, w in found if _answers(a)), ("", " and ".join(w for _, w in found) or "nothing"))
+
+
+def connect():
+    """Load libatspi on the first AT-SPI bus that answers, once; True when loaded. Asked again on every read until
+    it is, so a reader started before the bus comes up connects when it does. (A bus that restarts under a loaded
+    libatspi is not followed: restart the reader.)"""
+    global Atspi, BUTTONS, BUS, BUS_FROM
+    if Atspi is not None:
+        return True
+    BUS, BUS_FROM = _bus()
+    if not BUS:
+        return False
+    os.environ["AT_SPI_BUS_ADDRESS"] = BUS
+    import gi
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi as atspi
+    Atspi, BUTTONS = atspi, [atspi.Role.PUSH_BUTTON, atspi.Role.TOGGLE_BUTTON]
+    return True
+
+
+def _ms(t):
+    return round((time.perf_counter() - t) * 1000, 1)
+
+
+def rule(roles, states=()):
+    """A Collection match: any of `roles`, with all of `states`."""
+    return Atspi.MatchRule.new(Atspi.StateSet.new(list(states)), Atspi.CollectionMatchType.ALL, {},
+                               Atspi.CollectionMatchType.ALL, list(roles), Atspi.CollectionMatchType.ANY, [],
+                               Atspi.CollectionMatchType.ALL, False)
+
+
+def find_app(name=APP_NAME):
+    """The app's root on the AT-SPI bus, or None (its tree was not opened at its start, or it is not running)."""
+    desktop = Atspi.get_desktop(0)
+    for i in range(desktop.get_child_count()):
+        a = desktop.get_child_at_index(i)
+        if a is not None and a.get_name() == name:
+            return a
+    return None
+
+
+def find_composer(app, name=COMPOSER):
+    """(page, composer, how many): the showing, editable entry named `name`, searched in each showing page (one
+    Collection query each, inside the app); the focused one first when there are several."""
+    found = []
+    for page in app.get_matches(rule([Atspi.Role.DOCUMENT_WEB], [Atspi.StateType.SHOWING]),
+                                Atspi.CollectionSortOrder.CANONICAL, 0, True):
+        for e in page.get_matches(rule([Atspi.Role.ENTRY], [Atspi.StateType.EDITABLE, Atspi.StateType.SHOWING]),
+                                  Atspi.CollectionSortOrder.CANONICAL, 0, True):
+            if e.get_name() == name:
+                found.append((page, e))
+    if not found:
+        return None, None, 0
+    focused = [f for f in found if f[1].get_state_set().contains(Atspi.StateType.FOCUSED)]
+    page, box = (focused or found)[0]
+    return page, box, len(found)
+
+
+def buttons_after(page, node, count=ROW):
+    """The first `count` (≥ 1) showing buttons after `node` in `page`, in page order — one Collection query."""
+    return page.get_matches_from(node, rule(BUTTONS, [Atspi.StateType.SHOWING]), Atspi.CollectionSortOrder.CANONICAL,
+                                 Atspi.CollectionTreeTraversalType.INORDER, max(1, count), True)
+
+
+class Reader:
+    """A reader that stays up. The bus, the app and the composer are found once; the composer is kept while it still
+    shows (a check of 2–3 calls instead of the search, 9–90 ms on the loaded live app) and searched again when it went
+    (another session opened, the page reloaded) or, with several composers (a split view), when it lost the focus.
+    No bus yet, or no app: asked again at every read. A read that fails (a node gone mid-read, the app restarted)
+    finds the app again and is tried once more. read() returns a dict, or None with `error` set: "bus" (no AT-SPI
+    bus answers), "app" (not on the bus), "composer" (none showing), or what failed."""
+
+    def __init__(self, app_name=APP_NAME, composer_name=COMPOSER):
+        self.app_name, self.name = app_name, composer_name
+        self.app = self.page = self.box = None
+        self.candidates = 0
+        self.error = ""
+        self.scope, self.scope_key = None, None   # the window searched (DGO-3303): None is the whole app, as before
+        try:
+            self._app()
+        except Exception as exc:
+            self.app, self.error = None, f"finding the app failed: {exc}"[:200]
+
+    def _app(self):
+        """The app, found when it is not yet; None with `error` "bus" or "app"."""
+        if self.app is None:
+            if not connect():
+                self.error = "bus"
+                return None
+            self.app = find_app(self.app_name)
+            if self.app is None:
+                self.error = "app"
+        return self.app
+
+    def _kept(self):
+        c = self.box
+        if c is None:
+            return None
+        try:
+            st = c.get_state_set()
+            if st.contains(Atspi.StateType.SHOWING) and st.contains(Atspi.StateType.EDITABLE) \
+                    and c.get_name() == self.name \
+                    and (self.candidates < 2 or st.contains(Atspi.StateType.FOCUSED)):
+                return c
+        except Exception:   # the node went away
+            pass
+        return None
+
+    def use(self, frame, key):
+        """Search only this window (a frame of the app) from now on — `key` names it (its index and title); a scope that
+        changes drops the kept composer, so one of another window is never read as this one's (DGO-3303: a pop-out
+        session window has its own composer beside the main window's). None: the whole app."""
+        if key != self.scope_key or frame is not self.scope:   # another window — or another object for the same key
+            self.scope, self.scope_key, self.box = frame, key, None
+
+    def _search(self):
+        self.page, self.box, self.candidates = find_composer(self.scope or self.app, self.name)
+        if self.box is None and self.scope is None:   # an app that restarted may answer empty, not raise: once more
+            self.app = None
+            if self._app() is not None:
+                self.page, self.box, self.candidates = find_composer(self.app, self.name)
+        return self.box
+
+    def _read(self, count):
+        t = time.perf_counter()
+        c = self._kept()
+        searched = c is None
+        if searched:
+            if self._app() is None:
+                return None
+            c = self._search()
+        t_find = _ms(t)
+        if c is None:
+            if self.app is not None:
+                self.error = "composer"
+            return None
+        t = time.perf_counter()
+        st = c.get_state_set()
+        box = {"name": c.get_name(), "focused": st.contains(Atspi.StateType.FOCUSED),
+               "placeholder": (c.get_attributes() or {}).get("placeholder", ""), "candidates": self.candidates}
+        t_state = _ms(t)
+        t = time.perf_counter()
+        bs = [{"role": b.get_role_name(), "name": b.get_name()} for b in buttons_after(self.page, c, count)]
+        page = self.page.get_name()
+        t_b = _ms(t)
+        self.error = ""
+        return {"page": page, "composer": box, "buttons": bs,
+                "ms": {"searched": searched, "find": t_find, "state": t_state, "buttons": t_b,
+                       "read": round(t_find + t_state + t_b, 1)}}
+
+    def read(self, count=ROW):
+        try:
+            return self._read(count)
+        except Exception:                   # a node gone mid-read, or the app restarted: find it all again, once
+            scoped = self.scope is not None
+            self.app = self.page = self.box = None
+            self.scope = self.scope_key = None   # a window gone with it: the caller scopes again
+            if scoped:                      # never read again in the whole app: another window's composer (the reader)
+                self.error = "window"
+                return None
+            try:
+                return self._read(count)
+            except Exception as exc:
+                self.error = f"read failed twice: {exc}"[:200]
+                return None
+
+
+def main(argv):
+    import argparse
+    p = argparse.ArgumentParser(prog="a11y", description="the Claude app's composer and its buttons, by role and name")
+    p.add_argument("--composer-name", default=COMPOSER)
+    p.add_argument("--buttons", type=int, default=ROW, help=f"how many buttons after the composer (≥ 1, default {ROW})")
+    p.add_argument("--repeat", type=int, default=1, help="read N times in this process (warm reads)")
+    a = p.parse_args(argv)
+    if a.buttons < 1:
+        p.error("--buttons must be 1 or more")
+    loaded = connect()
+    out = {"bus": BUS.split(",")[0], "bus_from": BUS_FROM, "ms": {"import": _ms(T0)}}
+    if not loaded:
+        out["error"] = f"no AT-SPI bus answers (tried {BUS_FROM})"
+        print(json.dumps(out, ensure_ascii=False))
+        return 2
+    t = time.perf_counter()
+    reader = Reader(composer_name=a.composer_name)
+    out["ms"]["connect"] = _ms(t)
+    reads = [reader.read(a.buttons) for _ in range(max(1, a.repeat))] if reader.app is not None else [None]
+    out["ms"]["reads"] = [r["ms"] if r else None for r in reads]
+    out["ms"]["total"] = _ms(T0)
+    last = reads[-1]
+    if last is None:
+        out["error"] = {"app": f"{APP_NAME} is not on the AT-SPI bus (its tree opens only at its start: "
+                               "desktop/claude-desktop)",
+                        "composer": f"no showing composer named {a.composer_name!r}"}.get(reader.error, reader.error)
+        print(json.dumps(out, ensure_ascii=False))
+        return {"app": 2, "bus": 2, "composer": 3}.get(reader.error, 4)
+    out.update({k: last[k] for k in ("page", "composer", "buttons")})
+    print(json.dumps(out, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

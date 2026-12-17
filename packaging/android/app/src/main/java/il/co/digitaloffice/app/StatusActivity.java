@@ -187,6 +187,7 @@ public class StatusActivity extends Activity {
         content.addView(truth, spaced(12));
 
         content.addView(baseCard(n), spaced(12));
+        content.addView(placesCard(n), spaced(12));
         content.addView(containersCard(n), spaced(12));
         content.addView(appsCard(n), spaced(12));
         content.addView(logCard(n), spaced(12));
@@ -205,6 +206,29 @@ public class StatusActivity extends Activity {
         for (String[] f : n.facts) b.append(f[0]).append(f[1]);
         for (Office.AppRow r : n.apps) b.append(r.id).append(r.state).append(r.said).append(r.tone);
         return b.toString();
+    }
+
+    /**
+     * THE APPS BY WHERE THEY RUN (DGO-2995) — the owner asked for «תיוג יישומים לפי היכן שרצים», and for the two
+     * office apps he named to be on the phone: «סודות» (the connections vault) and «הרחבת לשכה» (dgo-extend,
+     * another office linked to this one). Both are one tap from here, and the whole list is one screen away.
+     */
+    private View placesCard(Office.Now n) {
+        LinearLayout c = card();
+        c.addView(cardHead("היישומים", "כל אפליקציה ואיפה היא רצה: כאן, אצל לשכה מקושרת, או בדלת ציבורית", "", Office.OFF));
+        LinearLayout r = row();
+        r.setPadding(0, dp(10), 0, 0);
+        r.addView(text("מה רץ ואיפה", 13, false, R.color.text), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        r.addView(text("פתיחה", 12, true, R.color.ok));
+        r.setOnClickListener(v -> startActivity(new Intent(this, AppsActivity.class)));
+        c.addView(r);
+        c.addView(buttons(button("סודות", OUTLINE, v -> apps("secrets")), button("הרחבת לשכה", OUTLINE, v -> apps("extend"))));
+        return c;
+    }
+
+    /** The apps screen, opened on one of the two the owner named — or on the door, when the APK carries one. */
+    private void apps(String tab) {
+        startActivity(new Intent(this, AppsActivity.class).putExtra(AppsActivity.TAB, tab));
     }
 
     private View baseCard(Office.Now n) {
@@ -270,7 +294,7 @@ public class StatusActivity extends Activity {
                 install.setEnabled(can);
                 install.setAlpha(can ? 1f : 0.5f);
                 b.addView(install, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
-                TextView note = text(can ? "ב-Wi-Fi בלבד · ממשיכה גם כשהמסך כבוי" : "בגרסה הזו של האפליקציה אין מכולות להתקנה", 11, false, R.color.muted);
+                TextView note = text(can ? "ב-Wi-Fi בלבד · ממשיכה גם כשהמסך כבוי" : "בגרסה הזו של היישום אין מכולות להתקנה", 11, false, R.color.muted);
                 note.setGravity(Gravity.CENTER);
                 note.setPadding(0, dp(6), 0, 0);
                 b.addView(note);
@@ -318,15 +342,15 @@ public class StatusActivity extends Activity {
         return c;
     }
 
-    /** «אוטומציות, קבצים, מייל ועוד 31 אפליקציות רצות על מכולות. מתקינים פעם אחת.» from the office's own apps. */
+    /** «אוטומציות, קבצים, מייל ועוד 31 יישומים רצים על מכולות. מתקינים פעם אחת.» from the office's own apps. */
     private static String appsSentence(Office.Now n) {
-        if (n.apps.isEmpty()) return "כל אפליקציה שצריכה מכולה רצה עליהן. מתקינים פעם אחת.";
+        if (n.apps.isEmpty()) return "כל יישום שצריך מכולה רץ עליהן. מתקינים פעם אחת.";
         StringBuilder s = new StringBuilder();
         int shown = Math.min(3, n.apps.size());
         for (int i = 0; i < shown; i++) s.append(i == 0 ? "" : i == shown - 1 && n.apps.size() == shown ? " ו" : ", ").append(n.apps.get(i).name);
         int more = n.apps.size() - shown;
-        if (more > 0) s.append(" ועוד ").append(Office.count(more, "אפליקציה אחת", "אפליקציות"));
-        return s + (n.apps.size() == 1 ? " רצה" : " רצות") + " על מכולות. מתקינים פעם אחת.";
+        if (more > 0) s.append(" ועוד ").append(Office.count(more, "יישום אחד", "יישומים"));
+        return s + (n.apps.size() == 1 ? " רץ" : " רצים") + " על מכולות. מתקינים פעם אחת.";
     }
 
     private View steps(String now) {
@@ -352,9 +376,9 @@ public class StatusActivity extends Activity {
 
     private View appsCard(Office.Now n) {
         LinearLayout c = card();
-        c.addView(cardHead("אפליקציות הלשכה", n.appsMeta, n.appsPill, n.appsTone));
+        c.addView(cardHead("יישומי הלשכה", n.appsMeta, n.appsPill, n.appsTone));
         if (n.apps.isEmpty()) {
-            TextView none = text("אין בלשכה עדיין אפליקציה שרצה על מכולות. מתקינים אפליקציות מתוך הלשכה, כמו בכל מחשב.", 12, false, R.color.muted);
+            TextView none = text("אין בלשכה עדיין יישום שרץ על מכולות. מתקינים יישומים מתוך הלשכה, כמו בכל מחשב.", 12, false, R.color.muted);
             none.setPadding(0, dp(8), 0, 0);
             c.addView(none);
             return c;
@@ -369,7 +393,7 @@ public class StatusActivity extends Activity {
             tx.addView(text(a.name, 14, true, R.color.text));
             if (!a.said.isEmpty()) tx.addView(text(a.said, 11, false, R.color.muted));
             r.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            TextView where = text("מכולות", 10, false, R.color.muted);
+            TextView where = text(place(a.where), 10, false, R.color.muted);
             where.setBackground(round(R.color.surface_2, R.color.line, 99));
             where.setPadding(dp(7), dp(1), dp(7), dp(1));
             r.addView(where);
@@ -414,8 +438,8 @@ public class StatusActivity extends Activity {
         STAGES.put("boot-files", "הורדת ליבת ה-AVF");
         STAGES.put("avf-edge", "עליית המנוע ב-AVF");
         STAGES.put("qemu-edge", "עליית המנוע המדומה");
-        STAGES.put("office-up", "עליית האפליקציות");
-        STAGES.put("office-not-up", "האפליקציות עלו עם תקלה");
+        STAGES.put("office-up", "עליית היישומים");
+        STAGES.put("office-not-up", "היישומים עלו עם תקלה");
     }
 
     /** Off the main thread: Virt asks Android (a binder call, a getprop). */
@@ -530,7 +554,7 @@ public class StatusActivity extends Activity {
     }
 
     private void stopContainers() {
-        dialog().setMessage("לעצור את המכולות? האפליקציות שרצות עליהן ייעצרו, והבסיס ממשיך לפעול.")
+        dialog().setMessage("לעצור את המכולות? היישומים שרצים עליהן ייעצרו, והבסיס ממשיך לפעול.")
                 .setPositiveButton("עצירה", (d, w) -> startService(new Intent(this, EngineService.class).setAction(EngineService.STOP)))
                 .setNegativeButton("ביטול", null).show();
     }
@@ -595,7 +619,7 @@ public class StatusActivity extends Activity {
             StringBuilder b = new StringBuilder();
             for (String l : t.split("\n")) if (l.contains(a.id)) b.append(l).append('\n');
             String said = a.state + (a.said.isEmpty() ? "" : " · " + a.said);
-            ui.post(() -> sheet(a.name, "רצה במכולות · " + said, Office.lastLines(b.toString(), 120)));
+            ui.post(() -> sheet(a.name, place(a.where) + " · " + said, Office.lastLines(b.toString(), 120)));
         });
     }
 
@@ -688,6 +712,11 @@ public class StatusActivity extends Activity {
     // ── small things ─────────────────────────────────────────────────────────────────────────────────
 
     private static final int PRIMARY = 0, OUTLINE = 1, GHOST = 2;
+
+    /** Where an app runs, in the office's words: the core answers it natively ("base") or the machine runs it. */
+    static String place(String where) {
+        return "base".equals(where) ? "בטלפון הזה" : "מכולות";
+    }
 
     private int fg(int tone) {
         return tone == Office.OK ? R.color.ok : tone == Office.RUN ? R.color.info : tone == Office.BAD ? R.color.danger : R.color.muted;

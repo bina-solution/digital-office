@@ -1,0 +1,53 @@
+# accounts — «חשבונות», the office's accounts, each linked to the entity it is (msg 1980, DGO-2632); see app.py.
+#
+# Its tile «חשבונות» (app.json routing, behind the office's sign-in) lists the accounts and opens each one's card. It
+# reads the accounts from the office's sign-in (forward-auth's GET /api/accounts, with ACCOUNTS_API_TOKEN, which the
+# app also contributes to forward-auth as FORWARD_AUTH_ACCOUNTS_TOKEN) and the people from «ישויות» (its token).
+services:
+  accounts:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # the office's ONE door for a Python app, built into the image from the platform (entities' compose says why)
+      additional_contexts:
+        dgo: ../../platform-base/forward-auth
+        # …and the verifier of the link door's signature it asks for a linked office's person (DGO-2135)
+        dgolink: ../../platform-base/connections
+    container_name: accounts-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: accounts
+    restart: unless-stopped
+    environment:
+      - ACCOUNTS_DATA=/data
+      # the door knows the link's door by its container name, `dgo-net-<deployment>` (signin.Link)
+      - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+      # this app's proof, to the office's sign-in and from a service; minted per office (scripts/env-secrets.py)
+      - ACCOUNTS_API_TOKEN=${ACCOUNTS_API_TOKEN:-}
+      # «ישויות»' token: an account's person is read there (entities' compose: ENTITIES_API_TOKEN)
+      - ENTITIES_API_TOKEN=${ENTITIES_API_TOKEN:-}
+      - TZ=${ACCOUNTS_TZ:-Asia/Jerusalem}
+    volumes:
+      # each account's link to its entity (data.on_uninstall: keep), in the DGO folder (DGO-2019)
+      - ../../data/accounts/state:/data
+    networks:
+      - traefik-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8974/healthz',timeout=8).status==200 else 1)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          # one SQLite file and a screen a few people use
+          cpus: '0.2'
+          memory: 128M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

@@ -1,0 +1,62 @@
+# «קולנוע» — the office's film studio. ONE service: the studio's screen and API on 8770 (montage/server.py) inside
+# OpenMontage's image (AGPL-3.0, upstream untouched at one pinned commit, montage/Dockerfile), where the montage
+# verbs run too (`./dgo kolnoa capture|render|stitch|renders|pipelines|run`, AGENT.md). The film CLI
+# (`./dgo kolnoa project|storyboard|animatic|voice|…`) runs on the host, and its heavy steps in two images it runs
+# ON DEMAND (kolnoa/tools.py) — not services, so not in this file (G22: a compose profile would be a second switch
+# for whether the app runs). They are built from their own overlay:
+#   OVERLAYS=apps/kolnoa/images/compose.build.yml ./scripts/dc build kolnoa-render kolnoa-audio
+# The studio's store is data/kolnoa/work: projects, captures, renders. KOLNOA_WORK_DIR moves it to a disk of its own
+# (the Dell: /mnt/dgo-data/dgo/openmontage/work, the store the retired `openmontage` app made, used where it is —
+# hooks/prepare carries an office's OPENMONTAGE_* settings over once).
+services:
+  kolnoa:
+    # the image keeps upstream's name: it is OpenMontage and its runtimes (4.8 GB), which an office that ran the
+    # retired `openmontage` app already holds — the office's own files are mounted below, not baked in
+    image: openmontage:${IMAGE_TAG:-latest}
+    build:
+      context: montage
+      dockerfile: Dockerfile
+    pull_policy: missing
+    container_name: kolnoa-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: kolnoa
+    restart: unless-stopped
+    # a render is Chrome Headless Shell ×2 (REMOTION_CONCURRENCY) and ffmpeg: it needs a real /dev/shm
+    shm_size: 1gb
+    environment:
+      - REMOTION_CONCURRENCY=${KOLNOA_CONCURRENCY:-2}
+      - KOLNOA_PORT=8770
+    volumes:
+      - ${KOLNOA_WORK_DIR:-../../data/kolnoa/work}:/work
+      # the office's own files, read-only from the folder (as ollama's front): a fix to them is live on a restart,
+      # without rebuilding the image that holds upstream and its runtimes
+      - ./montage/server.py:/opt/dgo/server.py:ro
+      - ./montage/om.py:/opt/dgo/om.py:ro
+      - ./montage/capture.mjs:/opt/dgo/capture.mjs:ro
+      - ./montage/providers.json:/opt/dgo/providers.json:ro
+      - ./montage/static:/opt/dgo/static:ro
+    deploy:
+      resources:
+        limits:
+          cpus: '3'
+          # 4g, measured (DGO-3266): this service's own peak was 1,683 MiB from 12-09 21:59Z to 12-12 06:21Z, the
+          # DGO-3022 phone captures and renders of 12-10 included; renders and audio run in their own containers
+          # (`--memory 2g`, tools.AUDIO_MB), outside this cap. It was 6g, which put the office over G30's budget.
+          memory: 4g
+        reservations:
+          cpus: '0.05'
+          memory: 128M
+    networks: [traefik-network]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8770/healthz',timeout=5)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+networks:
+  traefik-network:
+    external: true

@@ -4,7 +4,7 @@
 # prepare — glitchtip's own bring-up bootstrap. Invoked generically by `dgo run` via
 # run_app_hooks; the CLI does not know this app exists.
 #
-# This was `ensure_glitchtip_provisioned()` in bbox — a 19-line function, plus a dedicated
+# This was `ensure_glitchtip_provisioned()` in dgo — a 19-line function, plus a dedicated
 # four-service `dc up --wait` phase, plus a fallback call later in the same command. Three places
 # in layer 0 that only made sense if you knew what glitchtip is. It survived gate G31 because that
 # gate's token set was layer-3 only and glitchtip is layer 2: the layering rule was being enforced
@@ -21,7 +21,7 @@
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
-. "${REPO_ROOT}/scripts/lib.sh"   # say, colors, running, dcx, BBOX_TMP
+. "${REPO_ROOT}/scripts/lib.sh"   # say, colors, running, dcx, DGO_TMP
 
 # Nothing to provision if this app is not part of the current bring-up.
 running "glitchtip-${DN}" || {
@@ -34,9 +34,9 @@ running "glitchtip-${DN}" || {
 }
 
 say "[glitchtip] provisioning (org + projects + DSNs + poller token → .env)…"
-# BBOX_TMP, never a fixed /tmp path: a leftover owned by another user makes this read as a failed
+# DGO_TMP, never a fixed /tmp path: a leftover owned by another user makes this read as a failed
 # provision while the log a human opens is that other user's stale success.
-log="${BBOX_TMP:-/tmp}/glitchtip-push.log"
+log="${DGO_TMP:-/tmp}/glitchtip-push.log"
 mkdir -p "$(dirname "${log}")" 2>/dev/null || true
 
 if bash "${SCRIPT_DIR}/push" >"${log}" 2>&1; then

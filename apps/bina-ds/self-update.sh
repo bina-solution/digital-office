@@ -54,7 +54,7 @@ MAX_WAIT="${BINA_DS_SELF_UPDATE_MAX_WAIT:-3600}"
 # notice — none is continued by itself. Between rounds nothing is cut; at the bound the clock
 # decides, loudly, and the log says so. 0 = never (a deployment that wants to wait).
 FORCE_AFTER="${BINA_DS_SELF_UPDATE_FORCE_AFTER:-10800}"
-# BBOX_UPDATE_NOW=1 — this is an EXPLICIT update (`dgo update bina-ds`, from the host or from inside),
+# DGO_UPDATE_NOW=1 — this is an EXPLICIT update (`dgo update bina-ds`, from the host or from inside),
 # so it does not hold for the deployment's own bound. It is PATIENT, not instant: the bound drops to
 # EXPLICIT_PATIENCE (5 min), which is long enough for a running turn to reach its end (measured across
 # the office's own turns: one round is tens of seconds, and the gap between rounds is under a second)
@@ -65,9 +65,9 @@ FORCE_AFTER="${BINA_DS_SELF_UPDATE_FORCE_AFTER:-10800}"
 # (`turn/end … "reason":{"kind":"interrupted"}` in session-07dd93c1, at its 7th step, with no work
 # written); resume_sessions brought the CONVERSATION back at 09:25:31, but the turn itself was thrown
 # away. "The conversations come back" is not a licence to interrupt one when waiting a few seconds
-# would have avoided it — the patience window is what buys that. BBOX_UPDATE_NOW still forces the
+# would have avoided it — the patience window is what buys that. DGO_UPDATE_NOW still forces the
 # apply when the clock runs out, and an explicit FORCE_AFTER=0 ("never wait for quiet") still wins.
-if [ "${BBOX_UPDATE_NOW:-}" = 1 ]; then
+if [ "${DGO_UPDATE_NOW:-}" = 1 ]; then
   EXPLICIT_PATIENCE="${BINA_DS_SELF_UPDATE_PATIENCE:-300}"
   if [ "${FORCE_AFTER}" -eq 0 ]; then
     :
@@ -124,20 +124,27 @@ current_container() {
 # A notice is updated in place by (source, source_id), so the door's own progress notices share one
 # key and each replaces the last. A notice that must SURVIVE the next one (the list of conversations
 # an update cut) passes its own key as $4, and its own link as $5.
+# $6/$7 are the English twin (DGO-3313): title_en/body_en, sent only when given. A call with the default
+# key and link passes "" "" for $4/$5 (the `:-` defaults treat an empty one as unset).
 notify() {
   local level="$1" title="$2" body="$3" key="${4:-self-update}" link="${5:-/go/bina}"
+  local title_en="${6:-}" body_en="${7:-}"
   command -v curl >/dev/null 2>&1 || return 0
-  python3 - "$level" "$title" "$body" "$key" "$link" <<'PY' | curl -fsS -m 10 -H 'Content-Type: application/json' \
+  python3 - "$level" "$title" "$body" "$key" "$link" "$title_en" "$body_en" <<'PY' | curl -fsS -m 10 -H 'Content-Type: application/json' \
       --data-binary @- http://notifications:8977/api/notifications >/dev/null 2>&1 || true
 import json, sys
-level, title, body, key, link = sys.argv[1:6]
-print(json.dumps({"source": "bina-ds", "source_id": key, "level": level,
-                  "title": title, "body": body, "link": link}, ensure_ascii=False))
+level, title, body, key, link, title_en, body_en = sys.argv[1:8]
+notice = {"source": "bina-ds", "source_id": key, "level": level,
+          "title": title, "body": body, "link": link}
+for k, v in (("title_en", title_en), ("body_en", body_en)):   # the English twin (DGO-3313)
+    if v:
+        notice[k] = v
+print(json.dumps(notice, ensure_ascii=False))
 PY
 }
 
 # THE DOOR CHECKS ITSELF BEFORE IT USES ITSELF. `tools/update-path-selfcheck.py` is the check for
-# exactly this file's contract — that a host-side update still reaches this door, that BBOX_UPDATE_NOW
+# exactly this file's contract — that a host-side update still reaches this door, that DGO_UPDATE_NOW
 # grants the patience window instead of replacing it, that the door records the turns it is about to
 # cut, and that its log stamps office time. It had no caller, which is what let the 2026-10-14 09:23
 # cut ship: the door applied at its first check, and the check that would have objected was never run
@@ -160,7 +167,9 @@ selfcheck() {
   fi
   log "refused: the self-update path failed its own self-check — not applying"
   notify error "העדכון של בינה לא הוחל — הבדיקה העצמית של מסלול ההחלפה נכשלה" \
-    "הבדיקה שרצה לפני כל החלפה (apps/bina-ds/tools/update-path-selfcheck.py) נכשלה, ולכן ההחלפה לא בוצעה ובינה ממשיכה לרוץ כמו שהיא. פרטים: ${LOG#"${REPO}/"}"
+    "הבדיקה שרצה לפני כל החלפה (apps/bina-ds/tools/update-path-selfcheck.py) נכשלה, ולכן ההחלפה לא בוצעה ובינה ממשיכה לרוץ כמו שהיא. פרטים: ${LOG#"${REPO}/"}" \
+    "" "" "Bina's update was not applied — the self-check of the replacement path failed" \
+    "The check that runs before every replacement (apps/bina-ds/tools/update-path-selfcheck.py) failed, so the replacement was not made and Bina keeps running as it was. Details: ${LOG#"${REPO}/"}"
   return 1
 }
 
@@ -377,7 +386,7 @@ busy_reason() {
 # goal comes back only when a person resumes it.
 #
 # THE SEND (BINA_DS_SELF_UPDATE_RESUME=send only) GOES OVER THE NETWORK, not over loopback: `dgo agent` in here addresses the container's API
-# by `BBOX_AGENT_URL`, which cmd_launch passes (agent_api_url) — the helper's own 127.0.0.1 is its
+# by `DGO_AGENT_URL`, which cmd_launch passes (agent_api_url) — the helper's own 127.0.0.1 is its
 # own, and without that the send answered "provider unreachable" for every conversation (2026-10-09).
 LIVE_WINDOW="${BINA_DS_SELF_UPDATE_LIVE_WINDOW:-180}"
 # WHAT HAPPENS TO A CONVERSATION AN UPDATE CUT MID-TURN. The owner's rule: no session continues itself
@@ -415,7 +424,9 @@ resume_sessions() {
     log "${total} conversation(s) were mid-turn; RESUME_MODE=${RESUME_MODE}: named in a notice, none sent a turn"
     notify info "בינה עודכנה — ${total} שיחות נחתכו באמצע" \
       "השיחות שהיו בעבודה כשהקונטיינר הוחלף: ${links}— אף אחת לא קיבלה הוראה להמשיך. מי שרוצה שאחת מהן תמשיך פותח אותה בקישור וכותב לה." \
-      "${key}" "${link}"
+      "${key}" "${link}" \
+      "Bina was updated — ${total} conversations were cut mid-turn" \
+      "The conversations that were working when the container was replaced: ${links}— none was told to continue. To have one of them continue, open it from its link and write to it."
     return 0
   fi
   # WAIT FOR THE API, NOT FOR DOCKER. The container being healthy is Docker's opinion of the
@@ -446,15 +457,21 @@ resume_sessions() {
   if [ "${sent}" -eq 0 ]; then
     notify error "בינה חזרה, אבל השיחות לא קיבלו הודעה על העדכון" \
       "${total} שיחות היו בעבודה כשהקונטיינר הוחלף ואף אחת מהן לא קיבלה הודעה (dgo agent send נכשל): ${links}— הן ימשיכו רק כשמישהו יכתוב להן. פרטים: ${LOG#"${REPO}/"}" \
-      "${key}" "${link}"
+      "${key}" "${link}" \
+      "Bina is back, but the conversations were not told about the update" \
+      "${total} conversations were working when the container was replaced and none of them was told (dgo agent send failed): ${links}— they will continue only when someone writes to them. Details: ${LOG#"${REPO}/"}"
   elif [ "${sent}" -lt "${total}" ]; then
     notify warn "בינה חזרה — ${sent} מתוך ${total} שיחות קיבלו הודעה על העדכון" \
       "השיחות שנחתכו: ${links}— השאר לא קיבלו הודעה (dgo agent send נכשל). פרטים: ${LOG#"${REPO}/"}" \
-      "${key}" "${link}"
+      "${key}" "${link}" \
+      "Bina is back — ${sent} of ${total} conversations were told about the update" \
+      "The conversations that were cut: ${links}— the rest were not told (dgo agent send failed). Details: ${LOG#"${REPO}/"}"
   else
     notify info "בינה חזרה — ${sent} שיחות קיבלו הודעה על העדכון" \
       "השיחות שנחתכו: ${links}— כל אחת קיבלה הודעה שהעדכון הוחל, והיא מחכה להוראה (BINA_DS_SELF_UPDATE_RESUME=send)." \
-      "${key}" "${link}"
+      "${key}" "${link}" \
+      "Bina is back — ${sent} conversations were told about the update" \
+      "The conversations that were cut: ${links}— each was told that the update was applied, and it waits for an instruction (BINA_DS_SELF_UPDATE_RESUME=send)."
   fi
   return 0
 }
@@ -462,7 +479,7 @@ resume_sessions() {
 # THE RESUMES WAIT FOR THE AGENT API TO LISTEN, and they wait on ITS OWN ADDRESS. Two different waits,
 # and each was a real failure: (1) the address — inside a helper container `127.0.0.1` is the
 # HELPER's loopback, so every send answered "provider unreachable" (measured 2026-10-09), which is
-# why cmd_launch passes BBOX_AGENT_URL; (2) the moment — the container's health check probes the
+# why cmd_launch passes DGO_AGENT_URL; (2) the moment — the container's health check probes the
 # HARNESS (a static asset on :3080), while the agent API is a separate process on the adapter port
 # and can be seconds behind it, so a send can arrive before anything is listening. Bounded on
 # purpose: past API_WAIT the sends are attempted anyway, and whatever fails is reported as failed.
@@ -501,12 +518,16 @@ wait_quiet() {
     fi
     if [ "${waited}" -ge "${MAX_WAIT}" ] && [ $(( waited - long_said )) -ge 1800 ]; then
       log "office still busy after ${waited}s (${reason}) — waiting for a free moment; if none comes, FORCE_AFTER=${FORCE_AFTER}s lands it (0 would wait for ever)"
-      notify warn "עדכון של בינה ממתין לעבודה" "העדכון נבנה ואינו מוחל כל עוד סוכן עובד (${reason}). הוא יוחל בחלון השקט הבא, ואם לא יגיע — עד ${FORCE_AFTER} שניות מההתחלה. שיחה שתיחתך באמצע תופיע ברשימה עם קישור אליה; אף אחת לא ממשיכה מעצמה."
+      notify warn "עדכון של בינה ממתין לעבודה" "העדכון נבנה ואינו מוחל כל עוד סוכן עובד (${reason}). הוא יוחל בחלון השקט הבא, ואם לא יגיע — עד ${FORCE_AFTER} שניות מההתחלה. שיחה שתיחתך באמצע תופיע ברשימה עם קישור אליה; אף אחת לא ממשיכה מעצמה." \
+        "" "" "A Bina update is waiting for the work to end" \
+        "The update is built and is not applied while an agent is working (${reason}). It will be applied in the next quiet window, and if none comes — within ${FORCE_AFTER} seconds of the start. A conversation cut mid-turn will appear in a list with a link to it; none continues by itself."
       long_said="${waited}"
     fi
     if [ $(( waited - said )) -ge 600 ] && [ "${waited}" -lt "${MAX_WAIT}" ]; then
       log "waiting for a quiet moment before restarting bina-ds: ${reason}"
-      notify info "עדכון של בינה ממתין" "העדכון נבנה ויוחל כשאף סוכן לא עובד (כדי לא לקטוע אף שיחה). כרגע: ${reason}."
+      notify info "עדכון של בינה ממתין" "העדכון נבנה ויוחל כשאף סוכן לא עובד (כדי לא לקטוע אף שיחה). כרגע: ${reason}." \
+        "" "" "A Bina update is waiting" \
+        "The update is built and will be applied when no agent is working (so as not to cut any conversation). Right now: ${reason}."
       said="${waited}"
     fi
     sleep 30; waited=$(( waited + 30 ))
@@ -566,12 +587,16 @@ EOF
     return 0
   fi
   docker rm -f "${HELPER}" >/dev/null 2>&1 || true
+  # the helper runs `./dgo agent send` from the mounted checkout after its wait — by then it may be a release from
+  # before cli-105e, whose client reads only the former name: both go
+  local agent_url; agent_url="$(agent_api_url "${cid}")" || true
+  local -a agent_env=(-e "DGO_AGENT_URL=${agent_url}" -e "BBOX_AGENT_URL=${agent_url}")   # until cli-108
   docker run -d --rm --name "${HELPER}" \
     --label binaos.role=bina-ds-self-update \
     --network "$(office_network "${cid}")" \
     -v "${sock}:${sock}" -e BBOX_DOCKER_SOCK="${sock}" -e DOCKER_HOST="unix://${sock}" \
     -v "${REPO}:${REPO}" -w "${REPO}" -e BBOX_REPO_HOST="${REPO}" \
-    -e BBOX_AGENT_URL="$(agent_api_url "${cid}")" \
+    "${agent_env[@]}" \
     ${home:+-v "${home}:/data/dsh:ro"} \
     -e TZ="${TZ:-Asia/Jerusalem}" -e BINA_DS_SELF_UPDATE_DELAY="${DELAY}" \
     -e BINA_DS_SELF_UPDATE_HEALTH_TIMEOUT="${HEALTH_TIMEOUT}" \
@@ -609,14 +634,18 @@ cmd_apply() {
     # SAID, like every other ending: wait_quiet posted «עדכון של בינה ממתין» (same source_id), and
     # without this line that row stayed «pending» for ever — measured on hp-laptop 2026-10-21, last
     # touched 10-13 18:17 and still the office's open self-update notice eight days later.
-    notify info "בינה כבר רצה על הגרסה הזאת" "העדכון שהמתין כבר הוחל בינתיים (או בוטל) — לא היה מה להחיל, ושום שיחה לא נקטעה."
+    notify info "בינה כבר רצה על הגרסה הזאת" "העדכון שהמתין כבר הוחל בינתיים (או בוטל) — לא היה מה להחיל, ושום שיחה לא נקטעה." \
+      "" "" "Bina already runs this version" \
+      "The waiting update was already applied meanwhile (or cancelled) — there was nothing to apply, and no conversation was cut."
     return 0
   fi
   # Checked again here, after the wait: a port free at launch may be taken an hour later. The old
   # container is still up at this point, and stays up.
   if [ "${verb}" != restart ] && busy="$(busy_ports "${BBOX_DOCKER_SOCK}" "${cid}" "${prev}")" && [ -n "${busy}" ]; then
     log "refused: the new definition publishes a host port that is taken — ${busy}; bina-ds keeps running as it was"
-    notify error "העדכון של בינה לא הוחל — פורט תפוס" "ההגדרה החדשה מפרסמת פורט במארח שמשהו אחר מחזיק: ${busy}. בינה ממשיכה לרוץ כמו שהיא. שחרר את הפורט (או שנה BINA_DS_AGENT_PORT ב-.env) והרץ שוב: ./scripts/dc up -d bina-ds"
+    notify error "העדכון של בינה לא הוחל — פורט תפוס" "ההגדרה החדשה מפרסמת פורט במארח שמשהו אחר מחזיק: ${busy}. בינה ממשיכה לרוץ כמו שהיא. שחרר את הפורט (או שנה BINA_DS_AGENT_PORT ב-.env) והרץ שוב: ./scripts/dc up -d bina-ds" \
+      "" "" "Bina's update was not applied — a port is taken" \
+      "The new definition publishes a host port that something else holds: ${busy}. Bina keeps running as it was. Free the port (or change BINA_DS_AGENT_PORT in .env) and run again: ./scripts/dc up -d bina-ds"
     return 1
   fi
   ref="$(docker inspect -f '{{.Config.Image}}' "${cid}" 2>/dev/null || true)"
@@ -648,32 +677,43 @@ cmd_apply() {
     if [ "${verb}" != restart ] && [ "${PLAN_RECREATE:-0}" = 1 ] && [ -n "${cid}" ] \
        && [ "$(current_container)" = "${cid}" ]; then
       log "FAILED: bina-ds is healthy, but it is still the container this update was to replace (${cid:0:12})"
-      notify error "העדכון של בינה לא הוחל" "בינה תקינה, אבל היא עדיין רצה בקונטיינר הקודם — ההחלפה לא בוצעה. פרטים: ${LOG#"${REPO}/"}"
+      notify error "העדכון של בינה לא הוחל" "בינה תקינה, אבל היא עדיין רצה בקונטיינר הקודם — ההחלפה לא בוצעה. פרטים: ${LOG#"${REPO}/"}" \
+        "" "" "Bina's update was not applied" \
+        "Bina is healthy, but it still runs in the previous container — the replacement did not happen. Details: ${LOG#"${REPO}/"}"
       return 1
     fi
     log "ok: bina-ds healthy on image $(docker inspect -f '{{.Image}}' "$(current_container)" | cut -c8-19)"
     wait_api_ready "$(current_container)" || true    # the agent API is a sibling that can be seconds
     resume_sessions "${live}"                        # behind the harness the health check probes
-    notify info "בינה עודכנה והופעלה מחדש" "העדכון הוחל ובינה תקינה."   # the cut list keeps its own
+    notify info "בינה עודכנה והופעלה מחדש" "העדכון הוחל ובינה תקינה." \
+      "" "" "Bina was updated and restarted" "The update was applied and Bina is healthy."   # the cut list keeps its own
     return 0                                                          # notice (its own key)
   fi
   log_harness_tail
   [ "${verb}" = restart ] && { notify error "בינה לא חזרה אחרי הפעלה מחדש" "השורות האחרונות מיומן בינה:
 $(tail_for_notice)
-פרטים: ${LOG#"${REPO}/"}"; return 1; }
+פרטים: ${LOG#"${REPO}/"}" \
+    "" "" "Bina did not come back after a restart" "The last lines of Bina's log:
+$(tail_for_notice)
+Details: ${LOG#"${REPO}/"}"; return 1; }
   log "rolling back to the previous image ${prev:7:12}"
   docker tag "${prev}" "${ref}:latest"
   COMPOSE_GUARD_OFF=1 dc_logged up -d "${SERVICE}" || log "compose exited $? during rollback"
   if wait_healthy; then
     log "rolled back: bina-ds healthy on the previous image"
-    notify warning "העדכון של בינה נכשל — הוחזרה הגרסה הקודמת" "הגרסה החדשה לא עברה את בדיקת התקינות, ובינה רצה שוב על הגרסה הקודמת. פרטים: ${LOG#"${REPO}/"}"
+    notify warning "העדכון של בינה נכשל — הוחזרה הגרסה הקודמת" "הגרסה החדשה לא עברה את בדיקת התקינות, ובינה רצה שוב על הגרסה הקודמת. פרטים: ${LOG#"${REPO}/"}" \
+      "" "" "Bina's update failed — the previous version was restored" \
+      "The new version did not pass the health check, and Bina runs again on the previous version. Details: ${LOG#"${REPO}/"}"
     return 0
   fi
   # The rollback failing too means the fault is not in the image: a port, the volume, the engine.
   log_harness_tail
   notify error "בינה לא עולה — גם לא בגרסה הקודמת" "גם הגרסה הקודמת לא עברה את בדיקת התקינות, כלומר הבעיה אינה בתמונה אלא בסביבה (פורט תפוס, קובץ בנפח הנתונים, המנוע). נדרשת בדיקה ידנית: ./scripts/dc up -d bina-ds. השורות האחרונות מיומן בינה:
 $(tail_for_notice)
-פרטים: ${LOG#"${REPO}/"}"
+פרטים: ${LOG#"${REPO}/"}" \
+    "" "" "Bina does not come up — not even on the previous version" "The previous version did not pass the health check either, so the problem is not in the image but in the environment (a taken port, a file in the data volume, the engine). A manual check is needed: ./scripts/dc up -d bina-ds. The last lines of Bina's log:
+$(tail_for_notice)
+Details: ${LOG#"${REPO}/"}"
   return 1
 }
 

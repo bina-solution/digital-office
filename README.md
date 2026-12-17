@@ -2,17 +2,19 @@
 
 <p align="center"><img src=".github/media/dgo-in-10-seconds.gif" width="300" alt="DGO on a phone in ten seconds: the office's home of apps, then one tap on the bar's raised centre and a recording runs"></p>
 
-**DGO – הלשכה הדיגיטלית: a whole business office on a computer of your own — mail, documents and their
-automations, meetings, projects, files, chat and an AI agent. Open source, self-hosted, Hebrew-first. By BINA
-Solutions — [digital-office.co.il](https://digital-office.co.il).**
+**DGO – הלשכה הדיגיטלית: one operating system for people and agents, built so an agent can do a business's work
+alone and securely, on the computers you own or rent — with mail, documents and their automations, meetings,
+projects, files, chat and an AI agent. Open source, self-hosted, Hebrew-first. By BINA Solutions —
+[digital-office.co.il](https://digital-office.co.il).**
 
-[עברית](README.he.md) · [Discussions](https://github.com/bina-solution/digital-office/discussions) · [Contributing](CONTRIBUTING.md) · [Security](.github/SECURITY.md) · AGPL-3.0
+[Live demo](https://digital-office.co.il/demo.html) · [Download](https://digital-office.co.il/download.html) · [עברית](README.he.md) · [Discussions](https://github.com/bina-solution/digital-office/discussions) · [Community chat](https://community.bina-solutions.digital-office.co.il/#/home) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) · AGPL-3.0
 
 <div dir="rtl">
 
-**בעברית:** הלשכה הדיגיטלית מבית בינה סולושנס (BINA Solutions) היא לשכה עסקית שלמה על מחשב משלכם — דואר,
-מסמכים ואוטומציות, פגישות, פרויקטים, קבצים, צ׳אט וסוכן AI. קוד פתוח, מותקן אצלכם, בעברית מהיסוד. התקנה בפקודה אחת,
-וכל השאר ב-[README.he.md](README.he.md):
+**בעברית:** הלשכה הדיגיטלית מבית בינה סולושנס (BINA Solutions) היא מערכת הפעלה אחת לאנשים ולסוכנים, שנבנתה כדי
+שסוכן יוכל לעשות את העבודה של העסק לבד ובצורה מאובטחת, על מחשבים שבבעלותכם או שאתם שוכרים — ובה דואר, מסמכים
+ואוטומציות, פגישות, פרויקטים, קבצים, צ׳אט וסוכן AI. קוד פתוח, מותקן אצלכם, בעברית מהיסוד. למחשב:
+[הורדה](https://digital-office.co.il/download.html). לשרת, בפקודה אחת — וכל השאר ב-[README.he.md](README.he.md):
 
 ```bash
 curl -fsSL https://digital-office.co.il/install.sh | bash
@@ -20,9 +22,9 @@ curl -fsSL https://digital-office.co.il/install.sh | bash
 
 </div>
 
-DGO runs a small business's office on one machine of its own — a server, a laptop, or a Mac. Every app is a
-container, the whole set is compiled from declarations, and one command brings it up. The office's data stays on
-that machine; the AI agent talks to the model provider whose key you give it. The screens are Hebrew-first and
+DGO runs a small business's office on machines it owns or rents — a server, a laptop, or a Mac. Almost every app
+is a container, the whole set is compiled from declarations, and one command brings it up. The office's data stays
+on those machines; the AI agent talks to the model provider whose key you give it. The screens are Hebrew-first and
 right-to-left, and English is built in (`./dgo lang en`).
 
 **Status:** 0.3 — early, and used every day by the businesses that build it and their first clients. Expect it to
@@ -109,7 +111,7 @@ Day to day: `./dgo status` shows what runs; `./dgo stop` takes the office down a
 
 - **Declarations, not scripts.** Each app is a folder: its manifest (`apps/<app>/app.json`) and, when it runs a
   service, its compose file. The compiler (`platform/manager/reconcile.py`) reads them with the office's own choices
-  (`platform.state.yaml`) and renders the running set into `.generated/`; `bbox` brings Docker in line with it.
+  (`platform.state.yaml`) and renders the running set into `.generated/`; `dgo` brings Docker in line with it.
 - **A core every office gets** (`platform-base/`): the console, sign-in (authentik), the edge (Traefik), Postgres and
   Redis, the app manager, the credential vault, notifications and security.
 - **Apps an office chooses** (`apps/`): each with its own screen, API and CLI (`./dgo <app> …`), to one standard
@@ -123,7 +125,7 @@ starts nothing. Use `./dgo`, or `./scripts/dc` for compose itself. `./dgo help` 
 
 ## Contributing
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) — the short entry file for people and
+Start with [CONTRIBUTING.md](.github/CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) — the short entry file for people and
 for AI coding agents. [context/dgo/build-your-first-app.md](context/dgo/build-your-first-app.md) shows how an app is
 written, and `scripts/refactor/` holds the gates every change passes. Report a security problem privately:
 [.github/SECURITY.md](.github/SECURITY.md).

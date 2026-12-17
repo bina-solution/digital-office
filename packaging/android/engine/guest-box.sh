@@ -118,7 +118,7 @@ s=$(date +%s)
 cp -a "${src}" "${work}/office" && cd "${work}/office"
 # the guest's compose (2.40.3, pinned there): app-management bakes the compose version it was built with,
 # and two versions re-create each other's containers
-export COMPOSE_PROJECT_NAME=office DOCKER_DEFAULT_PLATFORM="linux/${GUEST_ARCH}" BBOX_COMPOSE_VERSION=2.40.3
+export COMPOSE_PROJECT_NAME=office DOCKER_DEFAULT_PLATFORM="linux/${GUEST_ARCH}" DGO_COMPOSE_VERSION=2.40.3
 docker version --format 'box docker {{.Server.Version}}'
 # the phone's office as its first boot makes it (guest.sh): forward-auth's identity, the core
 CI_IDENTITY=forward-auth CI_ENV_FORCE=1 CI_DEPLOYMENT_NAME=local CI_EDGE_PORT=8080 bash scripts/ci-env.sh

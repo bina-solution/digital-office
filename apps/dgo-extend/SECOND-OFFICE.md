@@ -154,7 +154,7 @@ Two consequences, both measured rather than assumed:
 
 * **Docker version.** If the distro's engine is not 28.x, `engine.replace_docker: true` is what
   authorizes `debian-install.sh` to replace it: on 29, traefik v3.3 discovers **zero** routers while
-  reporting healthy, and every host 404s (CLAUDE.md). The `engine` step's own report is the verdict.
+  reporting healthy, and every host 404s (context/dgo/running-the-stack.md). The `engine` step's own report is the verdict.
 
 ## 2. Link the two offices
 

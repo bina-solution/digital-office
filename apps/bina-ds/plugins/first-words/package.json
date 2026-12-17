@@ -1,0 +1,16 @@
+{
+  "name": "@bina/dsh-first-words",
+  "description": "A DeepSeek turn's first step runs without reasoning, so the model's first words come before any thinking (DGO-2758); every later step runs on the session's own effort. Loaded by its path in the image (cordis.patch.yml), not installed.",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "AGPL-3.0-or-later"
+}

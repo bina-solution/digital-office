@@ -969,7 +969,7 @@ def api_fs_put():
             return jsonify({"error": "הקובץ גדול מהמותר"}), 413
         if size == 0 and request.args.get("empty") != "1":
             return jsonify({"error": f"לא התקבל תוכן לקובץ {path}, ולכן לא נשמר כלום ושום קובץ לא הוחלף. "
-                                     "קובץ ריק בכוונה: empty=1 בכתובת (ב-bbox drive put: ‎--empty)", "path": path}), 400
+                                     "קובץ ריק בכוונה: empty=1 בכתובת (ב-dgo drive put: ‎--empty)", "path": path}), 400
         folder = _need(ad, "ensure_path", "נתיבים")(parts[0] or "/", request.args.get("system") or None)
         name = parts[1]
         old_id = None

@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -104,6 +105,20 @@ class EnvSecrets(unittest.TestCase):
             st = os.stat(self.env)
             self.assertEqual((st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode)), (*want, 0o600),
                              f"checkout {checkout}, old file {old}")
+
+    def test_a_rewrite_keeps_the_files_acl(self):
+        # A root checkout's .env is given to the desktop app's user by ACL (apps/bina-claude/desktop/40-root-traverse,
+        # DGO-2844); the new file, made 0600, would take it away until the app's next start.
+        any_id = 0xFFFFFFFF
+        acl = struct.pack("<I", 2) + b"".join(struct.pack("<HHI", t, p, i) for t, p, i in (
+            (0x01, 6, any_id), (0x02, 6, 4242), (0x04, 0, any_id), (0x10, 6, any_id), (0x20, 0, any_id)))
+        try:
+            os.setxattr(self.env, "system.posix_acl_access", acl)
+        except OSError as e:
+            self.skipTest(f"no ACLs on this filesystem ({e})")
+        ES.write(self.env, "DEPLOYMENT_NAME=examplen\n")
+        self.assertEqual(os.getxattr(self.env, "system.posix_acl_access"), acl)
+        self.assertEqual(values(self.env), {"DEPLOYMENT_NAME": "examplen"})
 
     def test_two_offices_share_nothing(self):
         self.docker("exit 0")
@@ -1371,6 +1386,71 @@ class TakeFromALinkedOffice(unittest.TestCase):
             self.assertEqual(code, 2, args)
         self.assertEqual((self.text(), self.backups()), (before, []))
 
+    # ── --to -: the same copy's value alone, to a PIPE (DGO-3062: `dgo mcp take-token` → the bridge's 600 file) ──
+    def pipe(self, *args, stdout=subprocess.PIPE):
+        env = dict(os.environ, PORT=str(self.server.server_address[1]), FAKE_PY=sys.executable)
+        return subprocess.run([sys.executable, os.path.join(self.dir, "scripts", "env-secrets.py"), *args],
+                              stdout=stdout, stderr=subprocess.PIPE, text=True, env=env, cwd=self.dir)
+
+    def test_to_a_pipe_gives_the_value_alone_and_writes_nothing(self):
+        before = self.text()
+        r = self.pipe("--take", "N8N_ENCRYPTION_KEY", "--from", "vps1", "--to", "-")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, self.NEW + "\n")                   # the value, alone, for the pipe
+        self.assertNotIn(self.NEW, r.stderr)
+        self.assertIn(hashlib.sha256(self.NEW.encode()).hexdigest()[:16], r.stderr)
+        self.assertEqual((self.text(), self.backups()), (before, []))  # .env untouched, no backup
+
+    def test_to_a_pipe_refuses_what_is_not_its_and_gives_nothing(self):
+        before = self.text()
+        for args in (["--take", "N8N_ENCRYPTION_KEY", "--from", "macbook", "--to", "-"],   # no copy from that office
+                     ["--take", "N8N_ENCRYPTION_KEY", "--from", "vps1", "--to", "/tmp/x"],  # only a pipe
+                     ["--take", "N8N_ENCRYPTION_KEY", "--from", "vps1", "--to", "-", "--move"],
+                     ["--env", self.env, "--take", "N8N_ENCRYPTION_KEY", "--from", "vps1", "--to", "-"],
+                     ["--take", "N8N_ENCRYPTION_KEY", "--from", "vps1", "--to", "-", "--to", "-"]):
+            r = self.pipe(*args)
+            self.assertEqual((r.returncode, r.stdout), (2, ""), args)
+            self.assertNotIn(self.NEW, r.stderr)
+        self.given_by = "macbook"                                      # a copy that is not vps1's own
+        r = self.pipe("--take", "N8N_ENCRYPTION_KEY", "--from", "vps1", "--to", "-")
+        self.assertEqual((r.returncode, r.stdout), (2, ""))
+        self.assertEqual((self.text(), self.backups()), (before, []))
+
+    def test_to_a_terminal_is_refused(self):
+        import pty
+        master, slave = pty.openpty()
+        try:
+            r = self.pipe("--take", "N8N_ENCRYPTION_KEY", "--from", "vps1", "--to", "-", stdout=slave)
+            os.close(slave)
+            slave = None
+            seen = b""
+            try:
+                while True:
+                    chunk = os.read(master, 4096)
+                    if not chunk:
+                        break
+                    seen += chunk
+            except OSError:
+                pass
+        finally:
+            if slave is not None:
+                os.close(slave)
+            os.close(master)
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn(self.NEW.encode(), seen)
+        self.assertIn("a pipe only", r.stderr)
+
+    def test_to_a_file_is_refused_and_to_belongs_to_take_alone(self):
+        out = os.path.join(self.dir, "redirected")
+        with open(out, "w") as fh:                                     # what `--to - > file` would make
+            r = self.pipe("--take", "N8N_ENCRYPTION_KEY", "--from", "vps1", "--to", "-", stdout=fh)
+        self.assertEqual(r.returncode, 2)
+        with open(out) as fh:
+            self.assertEqual(fh.read(), "")
+        before = self.text()
+        r = self.pipe("--env", self.env, "--fill", "--to", "-")
+        self.assertEqual((r.returncode, self.text(), self.backups()), (2, before, []))
+
 
 class RecreatesReadsComposesLines(unittest.TestCase):
     """_recreates on compose's own shapes — v2.40.3's prefixed lines (the Recreate, Running and error lines as captured
@@ -1590,7 +1670,7 @@ class Retire(unittest.TestCase):
             "apps/project-pln/plans/p.yaml": "- DEAD_API_KEY\n",
             "issues/i.yaml": "DEAD_API_KEY\n", "docs/d.json": "\"DEAD_API_KEY\"\n",
             "digital-office/tool.json": "{\"k\": \"ROOT_API_KEY\"}\n",
-            "bbox": "#!/usr/bin/env bash\n# DEAD_API_KEY\necho \"$BBOX_API_KEY\"\n",
+            "dgo": "#!/usr/bin/env bash\n# DEAD_API_KEY\necho \"$DGO_API_KEY\"\n",
             ".env.ex": "DEAD_API_KEY=\n",
             ".gitignore": ".env\n.env.bak-*\n.env.rotate.lock\n",      # .env is the office's, never tracked
         })
@@ -1600,11 +1680,11 @@ class Retire(unittest.TestCase):
         readers, quiet, templates = t("DEAD_API_KEY", self.dir)
         self.assertEqual(readers, [])
         self.assertEqual(quiet, ["apps/chat/app.py", "apps/chat/docker-compose.yml", "apps/chat/hook.sh",
-                                 "apps/chat/static/app.js", "bbox"])
+                                 "apps/chat/static/app.js", "dgo"])
         self.assertEqual(templates, [".env.ex"])
         for key, where in (("SHELL_API_KEY", "apps/chat/hook.sh"), ("PY_API_KEY", "apps/chat/app.py"),
                            ("JS_API_KEY", "apps/chat/static/app.js"), ("ROOT_API_KEY", "digital-office/tool.json"),
-                           ("BBOX_API_KEY", "bbox")):
+                           ("DGO_API_KEY", "dgo")):
             self.assertEqual(t(key, self.dir)[0], [where], key)
         self.assertEqual(t("PY_DOC_KEY", self.dir)[:2], ([], ["apps/chat/app.py"]))
         self.assertEqual(ES._retire_index(self.dir)["unread"], [])

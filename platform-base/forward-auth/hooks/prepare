@@ -6,7 +6,7 @@
 # On a FRESH office nobody has been made yet: forward-auth's store (data/forward-auth/state) has no users
 # file. So this mints a one-time code, hands the service ONLY its SHA-256 — through the binary itself,
 # `forward-auth -first-run`, since a scratch image has no shell to write with — and prints the link that
-# makes the office's owner (platform-base/forward-auth/setup.go). The line goes to bbox's output: on
+# makes the office's owner (platform-base/forward-auth/setup.go). The line goes to dgo's output: on
 # Android the VM's serial console, which only the app can read, and which the app opens as the office's
 # first screen; on a server, the terminal of whoever ran `dgo run`. Where the install named the owner
 # (DGO_OWNER_EMAIL / DGO_OWNER_TELEGRAM), nothing is printed: hooks/owner-link sends it to them.
@@ -24,8 +24,8 @@ sudo=""
 
 # The image this commit builds: `dgo run` builds after the prepare hooks, and an older image has neither
 # -first-run nor its own /etc/forward-auth. Not where the images were built for this very commit
-# (BBOX_PREBUILT — the phone's guest, where a build would run under emulation).
-if [ -z "${BBOX_PREBUILT:-}" ]; then
+# (DGO_PREBUILT — the phone's guest, where a build would run under emulation).
+if [ -z "${DGO_PREBUILT:-}" ]; then
   if ! built="$("${dc}" build forward-auth 2>&1)"; then
     echo "[forward-auth] could not build its image; the build's last lines:"
     printf '%s\n' "${built}" | tail -n 5 | sed 's/^/[forward-auth]   /'

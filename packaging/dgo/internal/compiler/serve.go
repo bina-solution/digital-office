@@ -225,8 +225,14 @@ func moduleEntries(served []remoteEntry, cat *Catalog) []any {
 				continue
 			}
 			tile := a.alias + "." + e.office
+			// …with the ENGLISH pair (DGO-3003) right after `desc`, where module_entries() puts it: the peer's
+			// `title.en`, and its English description when the catalog carries one — else its own Hebrew words,
+			// never a translation invented here. Appended after `embed` instead, the tile's keys came out in
+			// another order than Python's (TestServePlanOnRandomRemoteBlocks: 73 of 240 blocks).
 			t := ordered("id", tile, "name", a.name, "icon", a.icon, "group", a.group,
 				"desc", strings.Trim(a.desc+" · "+pyval.Str(get(e.label, "he")), " ·"),
+				"name_en", either(a.nameEn, a.name),
+				"desc_en", strings.Trim(either(a.descEn, a.desc).(string)+" · "+pyval.Str(either(get(e.label, "en"), get(e.label, "he"))), " ·"),
 				"order", a.order, "external", true, "host", tile, "embed", "/a/"+a.alias+"/")
 			// every tile names the question and the way in, a tile with a proxy too (module_entries: on a real
 			// domain the shell frames the nested host, the proxy notwithstanding)
@@ -249,7 +255,10 @@ func moduleEntries(served []remoteEntry, cat *Catalog) []any {
 			t.Set("office", e.office)
 			t.Set("label", e.label)
 			t.Set("remote", ordered("office", e.office, "label", e.label, "link", either(e.link, e.office),
-				"address", e.address, "commit", e.commit, "mark", mark, "port", a.port, "api_port", a.apiPort,
+				"address", e.address, "commit", e.commit, "mark", mark,
+				// the office's own language (DGO-3003), "" when it publishes none — the console frames
+				// this app in THAT office's language. Python's key order is commit, mark, language.
+				"language", e.language, "port", a.port, "api_port", a.apiPort,
 				"alias", a.alias, "module_id", a.moduleID))
 			// the people it is waiting for (DGO-1336), asked on its agent door through the link — read from
 			// THIS office's copy of the manifest, as serve.handoffs_path
@@ -673,7 +682,7 @@ func publishPlan(st *State, served []remoteEntry, domain string, cat *Catalog, m
 			first = first[i+1:]
 		}
 		if under == domain && routed[first] {
-			errs = append(errs, fmt.Sprintf("%s.host %s: %s.%s כבר מנותב לאפליקציה של הלשכה הזו — שם אחר, למשל sign", where, host, first, domain))
+			errs = append(errs, fmt.Sprintf("%s.host %s: %s.%s כבר מנותב ליישום של הלשכה הזו — שם אחר, למשל sign", where, host, first, domain))
 			continue
 		}
 		if hosts[host] {
@@ -711,7 +720,7 @@ func publishPlan(st *State, served []remoteEntry, domain string, cat *Catalog, m
 			}
 		}
 		if !good {
-			errs = append(errs, fmt.Sprintf("%s.paths %s: רשימה של נתיבים מוחלטים, בלי . ו-.., ולא / (האפליקציה כולה) — למשל /s/", where, pyval.Repr(pathsRaw)))
+			errs = append(errs, fmt.Sprintf("%s.paths %s: רשימה של נתיבים מוחלטים, בלי . ו-.., ולא / (היישום כולו) — למשל /s/", where, pyval.Repr(pathsRaw)))
 			continue
 		}
 		sort.Strings(paths)
@@ -825,34 +834,6 @@ func renderPublishedFile(repo string, pub []publishedDoor) error {
 		return unlink(dest)
 	}
 	return write(dest, doc) // left alone when it says the same: the file provider reloads on any write
-}
-
-// ssoHost is one record of serve.sso_hosts(): the sign-in provider a remote app's nested host needs.
-type ssoHost struct{ slug, name, host, portHost string }
-
-// ssoHosts is serve.sso_hosts(): `<alias>.<office>.<console host>.<domain>` per remote app — the very
-// string its router matches — and on `.localhost` the same host with the console's port.
-func ssoHosts(served []remoteEntry, cat *Catalog, domain, consolePort string) ([]ssoHost, error) {
-	cHost, _, err := consoleHost(cat)
-	if err != nil {
-		return nil, err
-	}
-	var out []ssoHost
-	for _, e := range served {
-		for _, a := range e.apps {
-			framed := a.alias + "." + e.office + "." + cHost
-			h := ssoHost{slug: "dgo-remote-" + e.office + "-" + a.alias,
-				name: a.name + " · " + pyval.Str(get(e.label, "he")), host: framed + "." + domain}
-			if domain == "localhost" {
-				h.host = framed + ".localhost"
-				if consolePort != "" {
-					h.portHost = framed + ".localhost:" + consolePort
-				}
-			}
-			out = append(out, h)
-		}
-	}
-	return out, nil
 }
 
 // describe is serve.describe(): a flat, printable row per remote app — what serve-plan prints.

@@ -11,8 +11,9 @@ service's own API on 127.0.0.1.
     week [days]              the record of the last days (default 7): who used the CPU, in core-hours, the load per
                              hour, and the minutes the load stood over 2x the cores (history.py, DGO-2227)
 
-Running a cleanup (it prunes the whole engine) and changing the power policy (whether the Mac may
-sleep) stay on the screen and the API, on the owner's words (AGENT.md).
+The declared cleanup has its own verb, `./dgo machine prune [--apply]` (prune.py, DGO-2874). The other cleanups (each
+prunes the whole engine) and changing the power policy (whether the Mac may sleep) stay on the screen and the API, on
+the owner's words (AGENT.md).
 """
 import json
 import sys

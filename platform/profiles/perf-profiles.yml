@@ -38,11 +38,11 @@
 # ─────────────────────────────────────────────────────────────────────────────────────────────────
 # PROFILE SELECTION — `requires:` is the envelope, and it is the ONLY selector input
 # ─────────────────────────────────────────────────────────────────────────────────────────────────
-# Every profile declares the machine it needs. `bbox` picks the RICHEST profile whose envelope the
-# machine satisfies, on BOTH cores and memory. Adding a profile therefore needs no `bbox` edit —
+# Every profile declares the machine it needs. `dgo` picks the RICHEST profile whose envelope the
+# machine satisfies, on BOTH cores and memory. Adding a profile therefore needs no `dgo` edit —
 # the same pattern the CI view-profiles matrix already uses.
 #
-# WHY THIS EXISTS (measured 2026-08-06): selection used to read `bbox:202`
+# WHY THIS EXISTS (measured 2026-08-06): selection used to read `dgo:202`
 #     prof="prod"; [ $n -le 4 ] && prof="vps"; [ $n -le 2 ] && prof="ci-small"
 # — core count alone. Memory was never consulted, even though every profile below has ALWAYS
 # declared `host_mem`. This box has 6 cores and a 9.7 GiB WSL2 VM, so it was handed `prod`, which
@@ -84,7 +84,8 @@ ci-small:        # 2 vCPU GitHub runner
   # host_cpus / cpu_overcommit — the CPU twin of host_mem / mem_overcommit, checked by gate G65
   # (scripts/refactor/cpu-budget-lint.py). scripts/perf-profile-apply renders the plan,
   # .generated/cpu-budget.yml: every enabled service's `cpus` cap scaled by budget/declared_sum
-  # (never up, floor 0.1) — told to the running containers after every `up`, not merged into
+  # (and none planned under the floor — 0.1 to 0.25 of a core by the machine's real cores, the
+  # gate's floor_for, DGO-2818) — told to the running containers after every `up`, not merged into
   # compose. Measured 2026-09-30 on the 4-vCPU macOS engine: 57 capped services
   # declared 47.4 vCPU (11.9x). Unlike memory, CPU caps are NOT decoration on one host — the
   # kernel enforces every one of them, so 47 vCPU of quota on 4 vCPUs meant every container
@@ -404,7 +405,7 @@ wsl-10g:         # THIS laptop: 6 cores, but a 9.7 GiB WSL2 VM — added 2026-08
   requires: { cores: 5, mem_gb: 9 }
   # WHY THIS PROFILE EXISTS
   # ----------------------
-  # `bbox`'s ensure_perf_profile picks a profile from CORE COUNT ALONE (bbox:202 —
+  # `dgo`'s ensure_perf_profile picks a profile from CORE COUNT ALONE (dgo:202 —
   # `prof="prod"; [ $n -le 4 ] && prof="vps"; [ $n -le 2 ] && prof="ci-small"`). Memory is never
   # consulted. This host has 6 cores, so it was handed `prod` — a profile that declares
   # `host_mem: 16G`. The Docker VM it actually runs in has 9.7 GiB (`/proc/meminfo` MemTotal

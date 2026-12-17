@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>חשבונות</title>
+<script>
+/* The app's root, from its own address: under the console it is /a/<alias>/, alone it is /. A route is the rest —
+   u/<name>, one account's card — so a link to it opens that screen (G83). */
+(function () {
+  var p = location.pathname, m = /^(.*?\/)u\/[^/]*\/?$/.exec(p);
+  window.ACC_ROOT = m ? m[1] : (p.endsWith('/') ? p : p + '/');
+  document.write('<link rel="stylesheet" href="' + window.ACC_ROOT + 'app.css">');
+})();
+</script>
+</head>
+<body>
+<main class="pg">
+  <header class="pg-head">
+    <div style="min-width:0">
+      <h1>חשבונות</h1>
+      <div class="pg-sub">חשבון הוא שם משתמש בלשכה, הישות שהוא, וההרשאות שלו. כל הפרטים של האדם — מייל, טלפון,
+        טלגרם — נשמרים ב«ישויות», ומשם הכניסה עם קוד יודעת לאן לשלוח.</div>
+    </div>
+    <div class="pg-actions">
+      <button class="btn primary" type="button" id="new" title="חשבון חדש: שם משתמש, הישות שהוא וההרשאות">+ חשבון</button>
+    </div>
+  </header>
+  <div class="strip" id="roads" aria-label="דרכי הכניסה בלשכה הזו"></div>
+  <div class="callout" id="signin" role="alert" hidden></div>
+  <div class="list" id="list" role="list" aria-live="polite"><div class="empty">טוען את החשבונות…</div></div>
+  <div class="apart" id="apart" hidden></div>
+</main>
+<div id="layer"></div>
+<div class="toast" id="toast" role="status" hidden></div>
+<script>document.write('<script src="' + window.ACC_ROOT + 'app.js"><\/script>');</script>
+</body>
+</html>

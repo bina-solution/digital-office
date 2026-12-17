@@ -6,8 +6,8 @@ can overcommit the memory available to the engine. Under memory pressure the eng
 networking/embedded DNS gets flaky — observed as `"DNS server returned an error"` / `EAI_AGAIN` on
 googleapis.com calls and intermittent Docker-API 500s. `supabase-kong` runs pinned at ~99% of its 512 MB
 limit (the supabase API gateway), so supabase calls degrade first. Freeing host RAM gives the engine
-headroom and reduces the flakiness. (See also the dns fix in `platform-base/n8n/docker-compose.yml` —
-pinned 8.8.8.8/1.1.1.1 on n8n+workers.)
+headroom and reduces the flakiness. (The DNS pin to 8.8.8.8/1.1.1.1 on n8n and its workers is gone: bca1f4934, 2026-07-07, removed it with
+the deterministic n8n OOM fix; n8n's compose now lives in `apps/n8n/docker-compose.yml`.)
 
 **On Windows, the engine's memory ceiling is WSL's, not Docker Desktop's.** The project engine runs
 inside the `Ubuntu` WSL distro (see [running-on-wsl.md](running-on-wsl.md)), so the limit is whatever

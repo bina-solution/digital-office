@@ -310,6 +310,21 @@ slots:
   - channel: x
   - channel: tiktok
   - channel: youtube
+- key: identity.name.alternate
+  section: identity
+  group: name
+  label:
+    he: שמות נוספים שמחפשים בהם את העסק
+    en: Other names people search for
+  kind: list
+  required: false
+  constraints:
+    note: 'one per line: the English name, another spelling, a translation. The website''s structured data
+      gives them as alternateName beside the Hebrew brand name, which is the name Google shows (DGO-3314)'
+  expires: on-change
+  targets:
+  - channel: website
+  - channel: google-search
 - key: identity.name.legal
   section: identity
   group: name
@@ -586,6 +601,35 @@ slots:
   - channel: email
   - channel: brand
     brand: website
+- key: identity.profiles
+  section: identity
+  group: contact
+  label:
+    he: הפרופילים של העסק ברשת
+    en: The business's profiles
+  kind: list
+  required: false
+  constraints:
+    note: 'one full URL per line — every public profile of the business (Facebook, X, LinkedIn, the Google
+      Maps pin, GitHub). The website''s structured data gives them as sameAs, which is how Google ties the
+      accounts to the site (DGO-3314)'
+  expires: on-change
+  targets:
+  - channel: website
+  - channel: google-search
+- key: identity.founders
+  section: identity
+  group: people
+  kind: list
+  label:
+    he: המייסדים
+    en: Founders
+  constraints:
+    note: name, role, one-line bio, photo, handles — the voices of every launch post; the first line is the founder
+      a website's structured data names
+  targets:
+  - channel: website
+  - channel: press
 - key: identity.hours.regular
   section: identity
   group: hours

@@ -1,0 +1,120 @@
+# apps/community — «קהילה», the office's public community chat: Matrix, wrapped (DGO-2591, msg 1733).
+#
+#   community         the one public door: Element Web (the official Matrix client, static files on nginx), at
+#                     community.<domain>, OPEN: anyone signs up. Its nginx also passes the Matrix client API
+#                     (/_matrix, /_synapse/client, /.well-known/matrix) to the server, so the app is ONE host and
+#                     the server is never routed on its own. /_synapse/admin is not passed: it stays inside.
+#   community-server  Tuwunel, a Matrix homeserver in Rust: one process, its database (RocksDB) in
+#                     data/community/server. Federation is off: a closed community, no other server's traffic.
+#   community-seed    a one-shot after each start: makes the office's admin (COMMUNITY_ADMIN_USER, the office's
+#                     own admin, akadmin) the server's admin, and the space with its rooms every new member joins.
+#
+# The server's name (COMMUNITY_SERVER_NAME, pinned) and secrets (COMMUNITY_ADMIN_PASSWORD, COMMUNITY_REGISTRATION_SECRET)
+# are written into .env once by hooks/prepare; the secrets are shown in «חיבורים ומפתחות» (app.json contributes). With
+# no secrets the seed refuses, by name, and the register door stays shut. Element follows the routed host
+# (COMMUNITY_BASE_URL, the compiler's Host rule); the server's name does not.
+
+services:
+  community:
+    image: vectorim/element-web:v1.12.36@sha256:8812792403c7b9f94c0cd433bd2eb8dd9f1eb8a7908261aece71c1d5e2540561
+    container_name: community-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: community
+    restart: unless-stopped
+    volumes:
+      - ./web/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./web/25-community-config.sh:/docker-entrypoint.d/25-community-config.sh:ro
+      - ./web/config.json:/app/config.json:ro
+      - ./web/office:/app/office:ro
+      # the office's mark, the one copy (logo.svg, logo-dark.svg, favicon.svg)
+      - ../../platform-base/bina-ui/brand:/app/brand:ro
+    environment:
+      ELEMENT_WEB_PORT: "80"
+      COMMUNITY_SERVER_NAME: ${COMMUNITY_SERVER_NAME:-community.${DEPLOYMENT_DOMAIN:-localhost}}
+      COMMUNITY_PUBLIC_URL: ${COMMUNITY_PUBLIC_URL:-${AUTH_PROTOCOL:-https}://${COMMUNITY_BASE_URL:-community.${DEPLOYMENT_DOMAIN:-localhost}}}
+    networks:
+      - traefik-network
+      - community-net
+    # The public door opens once the seed has made the admin and the rooms: no stranger signs up into a server with no
+    # admin or takes the community's room names first. It is also what `dgo run`'s `up --wait` asks of a one-shot:
+    # compose accepts a container that exits 0 only when a service waits on it like this (mail's init, glitchtip's
+    # migrate) — without it the seed's exit read as «not all services healthy» on vps1 (2026-12-04, batches 235–238).
+    depends_on:
+      community-server:
+        condition: service_started
+      community-seed:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/config.json"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+
+  community-server:
+    image: jevolk/tuwunel:v1.9.4@sha256:0e86c6164d6c9f5b60291938eb61ad8395021c37fe58d47a963ea7edddbedaec
+    container_name: community-server-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: community-server
+    restart: unless-stopped
+    # The image has no shell (distroless). An empty COMMUNITY_REGISTRATION_SECRET keeps the Synapse-style register
+    # door shut (Tuwunel serves it only when a secret is set); the seed then says it cannot make the admin.
+    volumes:
+      - ./server/tuwunel.toml:/etc/tuwunel/tuwunel.toml:ro
+      - ../../data/community/server:/var/lib/tuwunel
+    environment:
+      TUWUNEL_CONFIG: /etc/tuwunel/tuwunel.toml
+      TUWUNEL_SERVER_NAME: ${COMMUNITY_SERVER_NAME:-community.${DEPLOYMENT_DOMAIN:-localhost}}
+      TUWUNEL_REGISTRATION_SHARED_SECRET: ${COMMUNITY_REGISTRATION_SECRET:-}
+      # New members join the community's space and its rooms (the seed makes them; their names are seed.py's ROOMS)
+      TUWUNEL_AUTO_JOIN_ROOMS: '["#community:${COMMUNITY_SERVER_NAME:-community.${DEPLOYMENT_DOMAIN:-localhost}}", "#lobby:${COMMUNITY_SERVER_NAME:-community.${DEPLOYMENT_DOMAIN:-localhost}}", "#help:${COMMUNITY_SERVER_NAME:-community.${DEPLOYMENT_DOMAIN:-localhost}}", "#news:${COMMUNITY_SERVER_NAME:-community.${DEPLOYMENT_DOMAIN:-localhost}}"]'
+      TUWUNEL_WELL_KNOWN__CLIENT: ${COMMUNITY_PUBLIC_URL:-${AUTH_PROTOCOL:-https}://${COMMUNITY_BASE_URL:-community.${DEPLOYMENT_DOMAIN:-localhost}}}
+      TZ: Asia/Jerusalem
+    networks:
+      - community-net
+    healthcheck:
+      test: ["CMD", "tuwunel", "--health-check"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 384M
+
+  # A one-shot: it exits 0 once all is in place. NO container_name, as mail's init explains: a stopped one-shot
+  # with a fixed name collides with the next `up` and fails the whole deployment's.
+  community-seed:
+    image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
+    hostname: community-seed
+    # A one-shot, as mail's init: it runs to its end at every `up`, and the door waits on its success (above). It
+    # waits for the server itself (3 minutes), so it needs no restarts.
+    restart: "no"
+    command: ["python3", "-u", "/opt/community/seed.py"]
+    volumes:
+      - ./seed/seed.py:/opt/community/seed.py:ro
+    environment:
+      COMMUNITY_SERVER_URL: http://community-server:8008
+      COMMUNITY_SERVER_NAME: ${COMMUNITY_SERVER_NAME:-community.${DEPLOYMENT_DOMAIN:-localhost}}
+      COMMUNITY_ADMIN_USER: ${COMMUNITY_ADMIN_USER:-${AUTHENTIK_BOOTSTRAP_USER:-akadmin}}
+      COMMUNITY_ADMIN_PASSWORD: ${COMMUNITY_ADMIN_PASSWORD:-}
+      COMMUNITY_REGISTRATION_SECRET: ${COMMUNITY_REGISTRATION_SECRET:-}
+    networks:
+      - community-net
+    depends_on:
+      - community-server
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+
+networks:
+  traefik-network:
+    external: true
+  community-net:

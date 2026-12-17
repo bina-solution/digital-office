@@ -26,7 +26,7 @@ import (
 // writes: .env's derived slug (sync_identity), an archived generation of the last render, and under
 // .generated/ compose.yml and its overlays (routing, connections, remote), glitchtip's projects, the
 // registries the base apps mount, the agent's context and resolved.json — plus the two files it writes
-// into apps' own config directories, traefik's zz-serve.yaml and authentik's zz-generated-apps.yaml.
+// into apps' own config directories, traefik's zz-serve.yaml.
 // Every file is written by write(): unchanged bytes are not rewritten, because something watches each.
 
 // exit is where reconcile.py stops with a message (sys.exit / raise SystemExit): the message on stderr
@@ -224,7 +224,7 @@ func render(repo string, cat *Catalog, order []string, st *State, stderr io.Writ
 			httpsRedirect = true
 		}
 	}
-	if err := renderHTTPSRedirect(repo, env, httpsRedirect, stderr); err != nil {
+	if err := renderHTTPSRedirect(repo, cat, order, env, httpsRedirect, stderr); err != nil {
 		return nil, err
 	}
 	if err := renderRegistries(repo, gen, cat, order, served, framed, env, st); err != nil {
@@ -250,16 +250,13 @@ func render(repo string, cat *Catalog, order []string, st *State, stderr io.Writ
 	if err := write(filepath.Join(gen, "registry", "ops.json"), yamlish.IndentJSON(opsRegistry(cat, order))+"\n"); err != nil {
 		return nil, err
 	}
-	if err := renderAgentContext(gen, cat, order); err != nil {
+	if err := renderAgentContext(gen, cat, order, served, st); err != nil {
 		return nil, err
 	}
 	if err := renderVault(repo, gen, cat, order, env); err != nil { // after the agent context, as render_vault is
 		return nil, err
 	}
 	if err := renderHostDevices(gen, cat); err != nil { // the host's devices, for a set-state in a container
-		return nil, err
-	}
-	if err := renderAuthentik(repo, cat, order, served, env); err != nil {
 		return nil, err
 	}
 	// a memory limit this machine cannot give (DGO-1797): said on stderr, where reconcile.py prints it
@@ -360,6 +357,75 @@ func formerKeptHosts(env *dotenv, former []string) []string {
 	return out
 }
 
+// port80Redirect is port80_redirect(): a server office, the answering app in the compiled set, and the owner has
+// not closed it (`HTTPS_REDIRECT=off`) — port 80 answers 308 (DGO-1595).
+func port80Redirect(env *dotenv, order []string) bool {
+	return serverOffice(env) && contains(order, "https-redirect") &&
+		strings.TrimSpace(pyLower(env.value("HTTPS_REDIRECT"))) != "off"
+}
+
+// privateSuffixes is _PRIVATE_SUFFIXES: names under these are nobody's on the internet (RFC 6761, RFC 8375,
+// ICANN's `.internal`), so no certificate is issued for one.
+var privateSuffixes = []string{"localhost", "local", "internal", "invalid", "test", "example", "home.arpa"}
+
+var digitsOnly = regexp.MustCompile(`^[0-9]+$`)
+
+// ownNameHosts is own_name_hosts(): the hosts an enabled app publishes on a name of ITS OWN — outside the office's
+// DEPLOYMENT_DOMAIN and its former names — which port 80 sends to https like the office's own (DGO-3211: vps1's
+// `http://knesset.cloud/` answered 200 in cleartext). Read from the routing entries the compiler writes routers for,
+// with the value each one's Host() is rendered from here; never an address or a name under a private suffix. Exact
+// hosts, sorted, each once.
+func ownNameHosts(cat *Catalog, order []string, env *dotenv) ([]string, error) {
+	covered := []string{}
+	if office := strings.Trim(pyval.Strip(pyLower(env.value("DEPLOYMENT_DOMAIN"))), "."); office != "" {
+		covered = append(covered, office)
+	}
+	covered = append(append(covered, formerDomains(env, io.Discard)...), privateSuffixes...)
+	seen := map[string]bool{}
+	var out []string
+	for _, aid := range order {
+		app := cat.Apps[aid]
+		if app == nil {
+			continue
+		}
+		items, err := each(either(get(app.doc, "routing"), []any{}), aid+": routing")
+		if err != nil {
+			return nil, err
+		}
+		routes, err := asDicts(items, aid+": routing")
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range routes {
+			if !truthy(getOr(r, "emit_labels", true)) || pyEqual(get(r, "publish"), "domain") {
+				continue
+			}
+			host := pyLower(pyval.Strip(env.value(pyval.Str(either(get(r, "url_env"), baseURLEnv(aid))))))
+			if _, after, ok := strings.Cut(host, "//"); ok {
+				host = after
+			}
+			host, _, _ = strings.Cut(host, "/")
+			host, _, _ = strings.Cut(host, ":")
+			if !domainName.MatchString(host) || digitsOnly.MatchString(host[strings.LastIndex(host, ".")+1:]) {
+				continue // not a name, or an address
+			}
+			under := false
+			for _, d := range covered {
+				if host == d || strings.HasSuffix(host, "."+d) {
+					under = true
+					break
+				}
+			}
+			if !under && !seen[host] {
+				seen[host] = true
+				out = append(out, host)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
 // renderHTTPSRedirect is render_https_redirect(): traefik's `zz-https.yaml` — the `hsts` middleware
 // on every office (so no router references one that does not exist; traefik drops such a router
 // whole) and, on a server office, the port-80 router whose forwardAuth answer IS the 308 traefik
@@ -368,7 +434,8 @@ func formerKeptHosts(env *dotenv, former []string) []string {
 // the SAME name (the move is websecure's), `websecure` at 2 (below every router an app writes for a host, so a door still
 // served at an old name wins), never on a host the office still declares there (formerKeptHosts), with
 // `tls: {}` — the old names' certificates are the stored ones, which traefik renews routed or not.
-func renderHTTPSRedirect(repo string, env *dotenv, enabled bool, stderr io.Writer) error {
+// An app's own domain (DGO-3211) gets `dgo-port80-own`: the same answer on the exact hosts ownNameHosts names.
+func renderHTTPSRedirect(repo string, cat *Catalog, order []string, env *dotenv, enabled bool, stderr io.Writer) error {
 	dest := filepath.Join(repo, "platform-base", "traefik", "config", "zz-https.yaml")
 	lines := []string{
 		"# GENERATED by platform/manager/reconcile.py — DO NOT EDIT. Gitignored; see gate G9.",
@@ -387,9 +454,15 @@ func renderHTTPSRedirect(repo string, env *dotenv, enabled bool, stderr io.Write
 	}
 	answering := serverOffice(env) && enabled
 	redirect := answering && strings.TrimSpace(pyLower(env.value("HTTPS_REDIRECT"))) != "off"
-	var former []string
+	var former, own []string
 	if answering {
 		former = formerDomains(env, stderr)
+	}
+	if redirect {
+		var err error
+		if own, err = ownNameHosts(cat, order, env); err != nil {
+			return err
+		}
 	}
 	if redirect || len(former) > 0 {
 		lines = append(lines,
@@ -409,6 +482,23 @@ func renderHTTPSRedirect(repo string, env *dotenv, enabled bool, stderr io.Write
 		lines = append(lines,
 			"    dgo-port80:",
 			"      rule: HostRegexp(`^(?:.+\\.)?"+domain+"$`) && PathPrefix(`/`) && !PathPrefix(`/.well-known/acme-challenge/`)",
+			"      entryPoints:",
+			"      - web",
+			"      priority: 1000000",
+			"      middlewares:",
+			"      - port80-https",
+			"      service: dgo-port80",
+		)
+	}
+	if len(own) > 0 {
+		// an app's own domain (DGO-3211): the same answer, on the exact hosts the office routes there
+		hosts := make([]string, len(own))
+		for i, h := range own {
+			hosts[i] = "Host(`" + h + "`)"
+		}
+		lines = append(lines,
+			"    dgo-port80-own:",
+			"      rule: ("+strings.Join(hosts, " || ")+") && PathPrefix(`/`) && !PathPrefix(`/.well-known/acme-challenge/`)",
 			"      entryPoints:",
 			"      - web",
 			"      priority: 1000000",

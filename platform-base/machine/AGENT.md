@@ -14,8 +14,8 @@ GET /api/overview            # the host and its containers: CPU, memory, disk, p
 GET /api/storage             # what holds the disk: images, volumes, build cache
 GET /api/cleanup/options     # what cleanup could free, and which actions this office allows
 GET /api/power               # the power policy, and the host's own power facts
-POST /api/cleanup/<action>   # docker_container_prune | docker_image_prune_dangling |
-                             # docker_image_prune_all | docker_builder_prune_all
+POST /api/cleanup/<action>   # docker_prune_keep_rollback[?dry_run=1] | docker_container_prune |
+                             # docker_image_prune_dangling | docker_image_prune_all | docker_builder_prune_all
 PUT /api/power/policy        # {lock|lid: {ac|battery: run|sleep}, battery_floor: 5–90, thermal_guard}
 ```
 
@@ -29,12 +29,23 @@ has `./dgo engine power status`.
 - **It tells the office's notices** when the disk fills (`machine-disk`, at 80% and 92%), and when free
   memory stays under 5% for a minute (`machine-memory`, an error under 2%). Each is posted once, and a
   recovery closes it; memory closes at 10%. Proof: `test_memory_alarm.py`, run in the machine image.
-- **Cleanup prunes the whole engine**: every stopped container, every unused image, or the build
-  cache.
-  - It answers 403 unless the action is in `MACHINE_CLEANUP_ALLOWED_ACTIONS`, which is empty by
+- **The declared cleanup is on by default on every office**: `./dgo machine prune` says what it would
+  remove and what it keeps and why; `--apply` does it (`docker_prune_keep_rollback`, prune.py, DGO-2874).
+  - It removes the stopped containers nobody starts again: a `docker run` left behind, or a
+    `compose run` one-off. It never removes a compose service's stopped container, because that one is
+    asleep on demand, held, or a finished one-shot, and the waker only starts containers.
+  - It then removes the build cache and every image no container uses, except each app's newest
+    rollback tag (`<repo>:previous`, which app-update and self-update write, and the hand-made
+    `rollback-…`, `pre-dgo…`) and what was built in the last hour. Nothing is forced, so the engine
+    refuses an image a container holds.
+  - It is the owner's standing yes (DGO-2737, msg 3125): run it when the disk needs room, and do not
+    ask him. `--apply` waits while the heavy-work slot is held or cannot be read.
+  - `-docker_prune_keep_rollback` in `MACHINE_CLEANUP_ALLOWED_ACTIONS` turns it off for that office.
+- **The other cleanups prune the whole engine**: every stopped container, every unused image with the
+  rollback tags (`docker_image_prune_all`), or the build cache.
+  - Each answers 403 unless the action is in `MACHINE_CLEANUP_ALLOWED_ACTIONS`, which is empty by
     default.
-  - Never add an action to that list or run one without the owner's words. A pruned image is a
-    rebuild, and a stopped container may be someone's paused work.
+  - Never add one of them to that list or run one without the owner's words.
 - **The power policy decides whether the machine may sleep.** On the Mac, the power agent enforces
   it: "sleep" lets the lid put the Mac to sleep, and a sleeping Mac freezes its engine and every
   agent on it.

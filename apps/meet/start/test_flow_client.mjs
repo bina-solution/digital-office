@@ -117,6 +117,17 @@ t("every step has a Hebrew name and a Hebrew state", () => {
   assert.deepEqual(s.steps.map((x) => x.key), ["record", "captions", "ivrit", "whisper", "speakers", "summary", "review"]);
 });
 
+t("a new meeting's default: the series' next room, else the random name (the owner, msg 2857)", () => {
+  const H = require(path.join(here, "flow/home.js"));
+  const next = [{ room: "bs114" }, { room: "exu107" }, { room: "z103" }, { room: "exx105" }];   // his screenshot's chips
+  assert.equal(H.roomDefault(next, "bina-261203-utthym", false, "bina-261203-utthym", false), "bs114");
+  assert.equal(H.roomDefault([], "bina-261203-utthym", false, "bina-261203-utthym", false), "bina-261203-utthym");
+  // what the person chose stays: a name typed, a chip, or «שם חדש»'s new random one
+  assert.equal(H.roomDefault(next, "bina-261203-qwerty", true, "bina-261203-qwerty", false), "bina-261203-qwerty");
+  assert.equal(H.roomDefault(next, "bina-261203-utthym", true, "my-room", true), "my-room");
+  assert.equal(H.roomDefault(next, "bina-261203-utthym", true, "", false), "bina-261203-utthym");
+});
+
 t("the bundles are their sources, and status.js and sheet.js are in them after core.js", () => {
   execFileSync("sh", [path.join(here, "flow/build.sh"), "--check"], { stdio: "pipe" });
   const js = readFileSync(path.join(here, "flow/mf.js"), "utf8");

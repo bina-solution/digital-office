@@ -35,7 +35,7 @@ class Target(unittest.TestCase):
         self.assertIsNone(MODULE.target({}, "/x"))
 
     def test_a_host_that_would_make_another_origin_is_refused(self):
-        for bad in ("evil.com/", "evil.com\\x", "person63@example.com", " ", ".leading"):
+        for bad in ("evil.com/", "evil.com\\x", "person86@example.com", " ", ".leading"):
             self.assertIsNone(MODULE.target({"X-Forwarded-Host": bad}, "/x"), bad)
 
     def test_a_path_that_does_not_start_with_a_slash_is_made_one(self):
@@ -114,6 +114,38 @@ class Moved(unittest.TestCase):
         for bad in ("evil.com?.staging.digital-office.co.il", "evil.com#.staging.digital-office.co.il"):
             for proto in ("http", "https", ""):
                 self.assertIsNone(MODULE.target({"X-Forwarded-Host": bad, "X-Forwarded-Proto": proto}, "/x"), bad)
+
+
+class OwnDomain(unittest.TestCase):
+    """An app published on a domain of its own (DGO-3211): vps1's `http://knesset.cloud/` answered 200 in cleartext."""
+
+    def setUp(self):
+        self.saved = (MODULE.SUFFIX, MODULE.FORMER, MODULE.HOSTS)
+        MODULE.SUFFIX, MODULE.FORMER = "bina-solutions.digital-office.co.il", ()
+        MODULE.HOSTS = frozenset({"knesset.cloud", "www.knesset.cloud"})
+
+    def tearDown(self):
+        MODULE.SUFFIX, MODULE.FORMER, MODULE.HOSTS = self.saved
+
+    def test_a_named_host_goes_to_https_on_the_same_name(self):
+        h = {"X-Forwarded-Host": "knesset.cloud", "X-Forwarded-Uri": "/feed?x=1", "X-Forwarded-Proto": "http"}
+        self.assertEqual(MODULE.target(h, "/"), "https://knesset.cloud/feed?x=1")
+        self.assertEqual(MODULE.target({"Host": "WWW.Knesset.Cloud"}, "/"), "https://WWW.Knesset.Cloud/")
+        self.assertEqual(MODULE.target({"Host": "knesset.cloud."}, "/"), "https://knesset.cloud./")
+
+    def test_only_the_named_hosts_never_what_is_under_them(self):
+        for bad in ("evil.knesset.cloud", "knesset.cloud.evil.com", "xknesset.cloud", "cloud"):
+            self.assertIsNone(MODULE.target({"Host": bad, "X-Forwarded-Proto": "http"}, "/x"), bad)
+
+    def test_port_80_drops_the_port_the_client_wrote_for_every_host(self):
+        for host in ("console.bina-solutions.digital-office.co.il:80", "knesset.cloud:80", "knesset.cloud:1234"):
+            bare = host.split(":")[0]
+            self.assertEqual(MODULE.target({"X-Forwarded-Host": host, "X-Forwarded-Proto": "http"}, "/x"),
+                             f"https://{bare}/x", host)
+
+    def test_the_office_name_still_answers(self):
+        self.assertEqual(MODULE.target({"Host": "console.bina-solutions.digital-office.co.il"}, "/x"),
+                         "https://console.bina-solutions.digital-office.co.il/x")
 
 
 class Live(unittest.TestCase):

@@ -23,6 +23,16 @@ The office runs only the apps that are on in it. Turn an app on when you need it
 
 ## From the terminal
 
+**One step**, the screen's own way:
+
+```bash
+./dgo apps up <app>
+```
+
+It writes the decision, brings the app up, signs it in, and ends only when the app is live: its certificate, its tile, and — on a DGO of a herd — its tile on the herd's main console, which a new app is given by this step itself. Its last line is the tile's link there.
+
+To record decisions for several apps and bring the whole DGO up at once:
+
 1. Record the decision:
 
    ```bash

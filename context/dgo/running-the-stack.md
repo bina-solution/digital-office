@@ -7,10 +7,10 @@ Read it when a task runs, builds or tests the stack; the operating rules are in 
 **In two pictures** (DGO-357):
 - [the OS's layers](diagrams/10-os-layers.svg): what an office declares, the compiler, `.generated/`, and the
   engine that runs it;
-- [`dgo run` in every case](diagrams/11-bbox-run.svg): three entries (Windows, macOS, and Linux, a VPS or a
-  cloud sandbox), then one path, step by step, as `bbox` runs it.
+- [`dgo run` in every case](diagrams/11-dgo-run.svg): three entries (Windows, macOS, and Linux, a VPS or a
+  cloud sandbox), then one path, step by step, as `dgo` runs it.
 
-The sources are Mermaid in [diagrams/src/](diagrams/src) (`10-os-layers.mmd`, `11-bbox-run.mmd`). A change
+The sources are Mermaid in [diagrams/src/](diagrams/src) (`10-os-layers.mmd`, `11-dgo-run.mmd`). A change
 to the steps changes the `.mmd`, which is re-rendered with Mermaid 10.9.1 with HTML labels off (each `.svg` says
 so in its first line); the SVG is never edited by hand.
 
@@ -86,7 +86,7 @@ administrator PowerShell: `wsl --install -d Ubuntu`, restart, and open Ubuntu on
 inside the distro, and the mount option traefik's certificates need — it may ask for one `wsl --shutdown` and a
 second run), then `dgo.cmd run` (see [running-on-wsl.md](running-on-wsl.md)).
 
-## The three environments — what differs and how `bbox` handles it
+## The three environments — what differs and how `dgo` handles it
 
 Everything below is **autodetected**; each accommodation is a **no-op where it isn't needed**, so the
 same `dgo run` is correct on all three. The cloud-sandbox helpers live in [`scripts/lib.sh`](../../scripts/lib.sh)
@@ -114,8 +114,8 @@ duplication.
 > not, the failure is SILENT: traefik starts, reports healthy, discovers **zero** routers, and every
 > `*.localhost` host 404s — which then looks like a hundred unrelated test failures. An earlier version
 > of this note said Docker 29 refuses that client whatever is set; it did not hold when measured.
-> **`DOCKER_MIN_API_VERSION=1.24`** lowers a daemon's floor to it: bbox's systemd drop-in for the project
-> engine sets it (`bbox`, ensure_project_engine), and the cloud sandbox's `need_docker` starts dockerd
+> **`DOCKER_MIN_API_VERSION=1.24`** lowers a daemon's floor to it: dgo's systemd drop-in for the project
+> engine sets it (`dgo`, ensure_project_engine), and the cloud sandbox's `need_docker` starts dockerd
 > with it. On record: Docker **29.3.1** started with it passed the baseline (`.ci-cd/baseline-summary.md`, deleted in apf-204 — `git show e32dbbad2:.ci-cd/baseline-summary.md`),
 > and Docker **29.1.3** on the Dell, 2026-08-21, routed end to end (auth.localhost 302,
 > glitchtip.localhost 200, an unknown host 404 — issues/docker29-traefik-warning-does-not-reproduce.yaml)
@@ -262,10 +262,10 @@ directory that does not exist here, so that half is unrunnable as committed. **W
 `scripts/ui-coverage/live-ui-map.py` and `scripts/ui-coverage/sim-live-parity.py` hard-require
 `sim/ui-map.py` (parse / import) and would break if it vanished; `scripts/ui-coverage/pixel-diff.py`
 reads it only for panel captions and degrades gracefully; `apps/chat/bots/intent.js` and
-`apps/chat/chatapi/adapters/local.js` cite `sim/mocks/wadmin.js` in comments as the behavioural
+`apps/chat/chatapi/relay/present.js` cite `sim/mocks/wadmin.js` in comments as the behavioural
 contract; and the sim map shares its viewport definitions with the live map via
 `scripts/ui-coverage/view-profiles.yaml`. **What it is NOT:** not a layer-3 app (no `app.json`, no
-entry in `platform.state.yaml`, no compose service, and `bbox` dispatches only under `apps/` and
+entry in `platform.state.yaml`, no compose service, and `dgo` dispatches only under `apps/` and
 `platform-base/`, so it has no verbs); not shipped (`packaging/stage-control.py` stages an
 allowlist that never names it, no Dockerfile COPYs it, no compose file mounts it); not CI-covered
 (no workflow runs anything under it, G32 `engine-bypass-lint` and `charset-first-lint` explicitly

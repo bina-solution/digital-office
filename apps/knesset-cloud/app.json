@@ -1,0 +1,54 @@
+{
+  "id": "knesset-cloud",
+  "title": { "he": "רשת ענן הכנסת", "en": "Knesset Cloud network" },
+  "layer": 3,
+  "kind": "service",
+  "page": "services",
+  "version": "0.1.0",
+  "summary": {
+    "he": "ענן הכנסת — הרשת שבה הישראלים מתכנסים: כל קול, כל פרסום מהמקור שלו, לפי חשבון. סגורה למוזמנים עד הבדיקה המשפטית",
+    "en": "Knesset Cloud — the network where Israelis gather: every voice, every post from its source, per account. Closed to invitees until the legal review"
+  },
+  "capabilities": [],
+  "use": [
+    {
+      "capability": "identity",
+      "strength": "requires",
+      "after": true
+    }
+  ],
+  "connections": [],
+  "compose": "docker-compose.yml",
+  "agent": { "context": "AGENT.md", "order": 60 },
+  "routing": [
+    {
+      "host": "knesset-cloud",
+      "port": 8989,
+      "auth": "sso",
+      "module": {
+        "group": "העסק ברשת",
+        "icon": "landmark",
+        "embed": false,
+        "alias": "knesset-cloud",
+        "id": "knesset-cloud",
+        "name": "רשת ענן הכנסת",
+        "desc": "ענן הכנסת — הרשת, למוזמנים: כל קול וכל פרסום מהמקור שלו",
+        "order": 6,
+        "service": "knesset-cloud",
+        "url_env": "KNESSET_CLOUD_URL",
+        "url": "http://knesset-cloud:8989"
+      },
+      "sso": {
+        "slug": "knesset-cloud",
+        "display_name": "Knesset Cloud",
+        "default_host": "knesset-cloud.localhost",
+        "base_url_env": "KNESSET_CLOUD_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "data": { "paths": ["data/knesset-cloud/store"], "on_uninstall": "keep" },
+  "health": { "structural": "auto", "probe": { "http": "http://knesset-cloud:8989/healthz", "interval": "60s" } },
+  "progress_deadline_seconds": 900,
+  "resources": { "cpus": "0.5", "memory": "384M" }
+}

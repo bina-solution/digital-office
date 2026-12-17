@@ -105,7 +105,7 @@ def init() -> None:
     # A job that was running when the process died cannot be resumed — say so instead of leaving it
     # "running" forever, which reads to the user as a screen that will never finish.
     conn().execute("UPDATE jobs SET state='error', ended_at=?, "
-                   "error='העבודה הופסקה (האפליקציה הופעלה מחדש)' WHERE state IN ('queued','running')",
+                   "error='העבודה הופסקה (היישום הופעל מחדש)' WHERE state IN ('queued','running')",
                    (now(),))
 
 

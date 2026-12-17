@@ -25,7 +25,7 @@ refuses (`--strict`, then the default) once every caller has its source. The var
 until then: an office cannot set it by following the documentation.
 
 WHAT IS READ: every tracked file that is code an office runs — .py .sh .js .mjs .cjs .ts .go and the
-extensionless scripts with a shebang (bbox, hooks, installers) — and the compose files. Not read: documents,
+extensionless scripts with a shebang (dgo, hooks, installers) — and the compose files. Not read: documents,
 plans, issues, retired code, CI's own machines (.github/, which are no office), and tests (a test pins the
 literal of its own fixture; it changes with its code).
 

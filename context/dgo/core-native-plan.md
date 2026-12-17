@@ -10,6 +10,16 @@ Read as architecture, that is one sentence: **everything that must exist BEFORE 
 exist is a native binary; everything that is an app stays a container.** This note says what that
 is in this repository, measured, and the order in which it is built so that every step ships alone.
 
+**Since 2026-12-16 the second half is each app's own choice, not a rule.** The owner, group msg 5267: «כדי שיעבוד
+באנדרואיד כל הליבה תהיה בנוייה בבינארי שרץ גם בלי מנוע דוקר, בעצם כל יישום יכול לקבוע איזה סוג הוא אם בינארי או
+דוקר». So the core runs where no engine exists (Android first), and an app declares whether it is a binary or a
+container. That declaration already exists: an app that declares `compose` requires the container runtime, whose
+one provider is «מכולות» (platform-base/containers), and an app without `compose` needs no engine
+(platform/manager/reconcile.py `uses_of`, DGO-1723; plans/android-containers.yaml). On 2026-12-17, 93 of 98
+manifests declare `compose` and 5 do not (bina-ui, containers, google-workspace-agent, operatives, raphael). So the
+step left is the core itself: the four things before a container, as one binary that runs without the engine
+(DGO-461).
+
 ## 1. What is native today (built, tested, on `hp-dgo`)
 
 | binary | item | state | size |
@@ -20,6 +30,15 @@ is in this repository, measured, and the order in which it is built so that ever
 Both are proof that the owner's constraint holds for this codebase: `CGO_ENABLED=0`, no module
 beyond the standard library, one `go build` per target from one host.
 
+Since then (read from the code on 2026-12-17, not from this table): `packaging/dgo` — the `dgo` binary — answers the
+compiler's 17 verbs natively (`nativeVerbs` in packaging/dgo/main.go: `validate`, `render`, `services`,
+`set-state`, `office-get|set`, `remote-get|set` …; the rest still delegated to platform/manager/reconcile.py) and
+runs five of the office's own processes as children (`children`, `dgo be-child <name>`): `adb`, `console`,
+`control` (app-management's routes), `edge` (where there is no traefik) and `native` — «the phone's core in one
+process: edge, console, control, on its own sockets» (DGO-1090). Its packages (packaging/dgo/internal/: compiler,
+console, edge, engine, extend, serve, store, vault, versions …) are the four things of §2 being absorbed. The table
+above is the history; the binary is further along than it says.
+
 ## 2. What the core IS, by layer, after the move of n8n (core-001)
 
 Measured on `hp-dgo` at `6eb0c9f0`: layer 1 = app-management, traefik, postgres, redis, authentik,
@@ -28,7 +47,7 @@ library). Everything else is `apps/` (layer 3), n8n and any-concurrency included
 
 | | today | native target | why it moves — or stays |
 |---|---|---|---|
-| **`bbox`** (the CLI: run, apps, status, every app's verbs) | 1,000 lines of bash + `scripts/lib.sh` | **`dgo` — the one binary a person downloads and runs** | it is what must exist before Docker does: it provisions the engine (WSL/Lima/systemd — today `dgo.cmd`, `dgo engine`), serves the first-run wizard, and dispatches app verbs. The installer (core-007) hands over to it |
+| **`dgo`** (the CLI: run, apps, status, every app's verbs) | 1,000 lines of bash + `scripts/lib.sh` | **`dgo` — the one binary a person downloads and runs** | it is what must exist before Docker does: it provisions the engine (WSL/Lima/systemd — today `dgo.cmd`, `dgo engine`), serves the first-run wizard, and dispatches app verbs. The installer (core-007) hands over to it |
 | **the compiler** `platform/manager/reconcile.py` (+ `serve.py`, `catalog.py`) | 3,200 lines of Python, needs python3 + PyYAML on the host | **inside `dgo`** (`dgo render`, `dgo validate`, `dgo office-set` …) | the compiler is layer 0: it decides which containers exist. Keeping it in Python means the host needs Python before the core can start; the Mac and Windows hand-offs exist mostly to get a Linux python3 |
 | **app-management** (the control plane: lifecycle, the apps screen's API, the install catalog) | a Python/Flask container that mounts the repo and the engine socket | **inside `dgo`** (a `dgo serve` process on the host, or a scratch container of the same binary) | it is the second thing that must exist before a container can: the wizard talks to it. Its one hard dependency is the engine socket, which the host owns |
 | **connections** (the credential plane) | a Python container with a vault volume | **inside `dgo`** (the vault stays a file the binary owns, mode 600) | the secrets every container is given must exist before the containers do |
@@ -47,9 +66,9 @@ that exist. The console's static files ride inside it (`embed`).
 | # | step | proof | rollback |
 |---|---|---|---|
 | 0 | **Freeze the contract.** The compiler's verbs (`validate`, `render`, `compose-files`, `services`, `set-state`, `office-get/set`, `remote-get/set`, `capability-provider` …) and app-management's routes are the interface every app and gate already uses. Write them down as the `dgo` surface, test by test (the 173 existing tests are the spec). | a table in this note, every verb with its caller | none — nothing built |
-| 1 | **`dgo` = the CLI.** A Go binary that does what `bbox` does by delegating: engine provisioning (`dgo.cmd`/`engine` logic), `run`, `status`, app verb dispatch (`<root>/<id>/hooks/<verb>`), and that *exec*s the Python compiler for the verbs it has not absorbed yet. `bbox` becomes a one-line shim to it. | `./dgo run` brings the office up on all three environments; every `bbox` acceptance (`dgo link test N`, `baseline`) passes through the shim | the shim is deleted; `bbox` is untouched underneath |
+| 1 | **`dgo` = the CLI.** A Go binary that does what `dgo` does by delegating: engine provisioning (`dgo.cmd`/`engine` logic), `run`, `status`, app verb dispatch (`<root>/<id>/hooks/<verb>`), and that *exec*s the Python compiler for the verbs it has not absorbed yet. `dgo` becomes a one-line shim to it. | `./dgo run` brings the office up on all three environments; every `dgo` acceptance (`dgo link test N`, `baseline`) passes through the shim | the shim is deleted; `dgo` is untouched underneath |
 | 2 | **The compiler in Go.** Port `reconcile.py` verb by verb behind the same CLI, each verb diff-tested against the Python output on the committed catalog (`render` must produce byte-identical `.generated/`). Python stays as the oracle until the last verb matches. | a `go test` that renders the repo's catalog with both and diffs; the 60 gates run unchanged (they call the verbs) | `DGO_COMPILER=python` flips back per verb |
-| 3 | **The control plane in Go.** app-management's routes (`/api/apps`, lifecycle, `/api/office`, the link guards G85 enumerates) as `dgo serve`; the apps screen's static files served by it. The existing 78 tests become the Go suite's cases. | the apps screen and the wizard work against `dgo serve`; G85 green; a linked office's 403s unchanged | app-management's container is still built; `BBOX_CONTROL_PLANE=container` |
+| 3 | **The control plane in Go.** app-management's routes (`/api/apps`, lifecycle, `/api/office`, the link guards G85 enumerates) as `dgo serve`; the apps screen's static files served by it. The existing 78 tests become the Go suite's cases. | the apps screen and the wizard work against `dgo serve`; G85 green; a linked office's 403s unchanged | app-management's container is still built; `DGO_CONTROL_PLANE=container` |
 | 4 | **The console's server in `dgo`.** The shell's proxies (`/a/<alias>/`, the door for linked offices, `/api/me|modules|version|office`) and its static files `embed`ded. | `console.localhost` served by `dgo`; the ui-map and the sim's flow suites pass against it | the console container stays buildable |
 | 5 | **The credential plane in `dgo`.** The vault as a file the binary owns; providers compiled from manifests as today; the wizard's connect flows. | the connections screen works; G8 and the connection gates green | the container stays buildable |
 | 6 | **forward-auth cutover** (core-006's window, after F1–F3) and authentik retired. | the window's own sweep (design note §6.6) | one file |
@@ -117,20 +136,20 @@ documents excluded — the verbs `dgo` must answer, and who will notice if one i
 
 | verb | call sites | who calls it |
 |---|---|---|
-| `render` | 24 | `bbox` (4), `scripts/lib.sh` (3), app-management (2), CI (`ci-verify.yml`, `release-bundle.yml`), the glitchtip app's hooks + blueprint, `quiet-mode.sh`, `qa-fix-loop.sh`, `fresh-machine-check.sh`, dgo-extend's `project` hook, n8n's `push-app`, ui-coverage's inventory, two gates (`auth-lint`, `fresh-clone-lint`) |
-| `set-state` | 19 | dgo-extend (`migrate` hook, `converge.py`, `move.py`, a test), `quiet-mode.sh`, `state-writer-lint`, app-management, `bbox`, `qa-fix-loop.sh` — and **Azaria's agent config** (`agent-presets/azaria/agent.cordis.yml`) |
+| `render` | 24 | `dgo` (4), `scripts/lib.sh` (3), app-management (2), CI (`ci-verify.yml`, `release-bundle.yml`), the glitchtip app's hooks + blueprint, `quiet-mode.sh`, `qa-fix-loop.sh`, `fresh-machine-check.sh`, dgo-extend's `project` hook, n8n's `push-app`, ui-coverage's inventory, two gates (`auth-lint`, `fresh-clone-lint`) |
+| `set-state` | 19 | dgo-extend (`migrate` hook, `converge.py`, `move.py`, a test), `quiet-mode.sh`, `state-writer-lint`, app-management, `dgo`, `qa-fix-loop.sh` — and **Azaria's agent config** (`agent-presets/azaria/agent.cordis.yml`) |
 | `blueprints` | 11 | every n8n hook (`pull`, `pull-app`, `push`, `push-app`, `present`, `status`, `unpush`), `ci-verify.sh`, `app-tag-lint` |
-| `validate` | 9 | CI (2), `manifest-lint`, `capability-use-lint`, `bbox`, `fresh-machine-check.sh`, a dgo-extend test |
+| `validate` | 9 | CI (2), `manifest-lint`, `capability-use-lint`, `dgo`, `fresh-machine-check.sh`, a dgo-extend test |
 | `enabled-apps` | 9 | `scripts/lib.sh`, `deployment-archive.py`, ui-coverage's inventory, two gates, dgo-extend tests |
-| `plan` | 6 | `bbox`, dgo-extend's `move.py` + tests, `profile-gate-lint` |
+| `plan` | 6 | `dgo`, dgo-extend's `move.py` + tests, `profile-gate-lint` |
 | `compose-files` | 3 | `scripts/lib.sh` (the one place that answers "which -f files are the stack"), `compose-invocation-lint` |
 | `compose-services` | 3 | dgo-extend's `converge.py` + a test, `deployment-archive.py` |
-| `capability-provider` | 3 | `bbox` (2), app-management (the workflow provider's hooks) |
+| `capability-provider` | 3 | `dgo` (2), app-management (the workflow provider's hooks) |
 | `required-by` | 3 | the compiler's own tests |
 | `remote-get` / `remote-set` | 3 | dgo-extend's `project` hook and `converge.py`; a compiler test |
 | `office-get` / `office-set` | 2 | app-management (`/api/office`, the install wizard's record) |
 | `serve-plan` | 2 | dgo-extend tests |
-| `apply`, `generations`, `rollback`, `up`, `services`, `shells` | 1 each | `bbox`, `quiet-mode.sh`, `scripts/ci/derive-services.sh` |
+| `apply`, `generations`, `rollback`, `up`, `services`, `shells` | 1 each | `dgo`, `quiet-mode.sh`, `scripts/ci/derive-services.sh` |
 
 Three things the table says that a plan written from memory would not: (1) the gates are callers
 too — ten of them shell out to the compiler, so step 2 cannot flip a verb without the gate suite
@@ -140,7 +159,7 @@ each names the command a person or an agent types, and each changes with the shi
 has more call sites than any verb but `render`, from six different surfaces — the one writer of the
 state file is already the compiler, which is what makes step 2 possible at all.
 
-The app-management routes (20, enumerated by G85 with their write sinks) and `bbox`'s own verbs
+The app-management routes (20, enumerated by G85 with their write sinks) and `dgo`'s own verbs
 (`dgo help` is generated from `apps/*/hooks` and `platform-base/*/hooks`, so the list is the tree's)
 are the other two halves of the contract; both are already measured by a gate, which is the
 condition for step 3.

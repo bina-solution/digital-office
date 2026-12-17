@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: send <phone> "<text>" — ONE SMS to ONE Israeli mobile number, from the approved sender:  ./dgo 019sms send 0501234567 "שלום" [--ref R] [--test] [--json]
+#: An OUTWARD action: an agent runs it only on the owner's word. --test asks 019's /api/test, which answers and sends nothing.
+#: Exit: 0 sent, 1 refused by 019 or the vault (the line says why), 2 usage or a bad number/text, 3 the app or 019 not reachable.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help|"") sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; [ -n "${1:-}" ] && exit 0; exit 2 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+sms_cli send "$@"

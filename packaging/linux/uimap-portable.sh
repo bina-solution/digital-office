@@ -8,7 +8,7 @@
 # `dgo ui-map` is BUILD-side QA, not part of the product: it derives the denominator (every view the
 # platform is supposed to have) from application SOURCE, then screenshots a running stack and reports
 # what it could not reach. stage-control deliberately ships only the runtime tree, so the artifact
-# has no source and no bbox — correctly, since a customer never screenshots their own platform.
+# has no source and no dgo — correctly, since a customer never screenshots their own platform.
 #
 # So the split is: the STACK under test comes from the executable, the MAPPER comes from the repo.
 # That is the honest arrangement, and it is what makes the resulting map a statement about the

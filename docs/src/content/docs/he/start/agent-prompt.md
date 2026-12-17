@@ -47,7 +47,7 @@ curl -fsSL https://digital-office.co.il/install.sh | bash
 ```
 
 אחר כך כותבים לו «תתקין לי לשכה דיגיטלית». הוא שואל אם זה שרת עם דומיין או מחשב לנסות עליו, ומריץ את המסלול המתאים.
-ב-claude.ai או באפליקציות של Claude מעלים את התיקייה `packaging/claude/skills/install-dgo/` שבמאגר כ-Skill.
+ב-claude.ai או ביישומים של Claude מעלים את התיקייה `packaging/claude/skills/install-dgo/` שבמאגר כ-Skill.
 
 ## סוכן אחר
 

@@ -107,7 +107,7 @@ func catalogPy(root string, py []string, args ...string) (string, int, error) {
 	return strings.ReplaceAll(string(out), "\r\n", "\n"), 0, err
 }
 
-// pyBuild is catalog.py's build (`bbox catalog build --unsigned`) of apps into out, and what it
+// pyBuild is catalog.py's build (`dgo catalog build --unsigned`) of apps into out, and what it
 // printed; it may run beside the test's own goroutine, so it reports instead of failing the test.
 func pyBuild(root string, py []string, apps, out string) (string, error) {
 	text, code, err := catalogPy(root, py, "build", "--out", out, "--unsigned", "--source", apps)

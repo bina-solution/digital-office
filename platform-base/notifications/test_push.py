@@ -25,7 +25,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 TMP = tempfile.mkdtemp(prefix="push-test-")
 os.environ.update(NOTIFICATIONS_DB=os.path.join(TMP, "notifications.db"), PUSH_KEY_FILE=os.path.join(TMP, "vapid.pem"),
                   PUSH_ALLOW_HTTP="1", PUSH_ENDPOINT_HOSTS="127.0.0.1", GLITCHTIP_URL="http://127.0.0.1:9",
-                  PUSH_ENABLED="1", PUSH_LEVELS="error", PUSH_MAX_PER_HOUR="1000")
+                  PUSH_ENABLED="1", PUSH_LEVELS="error", PUSH_MAX_PER_HOUR="1000",
+                  # no locale here: a Hebrew office, wherever this runs (an English office mounts /registry/locale.json)
+                  NOTIFICATIONS_LOCALE=os.path.join(TMP, "no-locale.json"))
 os.environ.pop("SENTRY_DSN", None)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 

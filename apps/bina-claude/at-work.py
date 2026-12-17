@@ -18,6 +18,12 @@ Its status says idle, and a recreate kills the job and leaves it waiting for a n
 run that way (DGO-2129's second reader, measured on the HP: an idle session with a `sleep 60` watcher under it).
 A file that cannot be read twice in a row, while its process runs, is counted as at work: a recreate is never taken on
 a guess.
+The warm pool's own sessions are left out (DGO-3349): by what was typed into them — only the pool's brief, primed or
+still being primed (the_pools) — and, where no transcript can be read, as the pool's record names them (the hooks read
+it and pass the ids in BINA_AT_WORK_SKIP, hooks/pool.sh). Anybody's words in one make it theirs, at work as any other. A primed session waits idle in the reaper's keep list, which counts as at work below
+(the Shabbat manager's clock): so it held every recreate back as «busy», and the 18:46Z recreate on the Dell, 2026-12-14,
+resumed the primed local_834f85cc with «Nothing was cut…» — a second turn, and the pool gave it back as somebody's, a
+stray «Ready». It is the pool's: never at work, never resumed; one a recreate cuts mid-prime the pool's round spends.
     count → the number at work · ids → their session ids (local_…), one per line
 """
 import glob
@@ -27,6 +33,94 @@ import sys
 import time
 
 HOME = os.environ.get("CLAUDE_DESKTOP_HOME", "/config")
+BRIEF_HEAD = "A session the office opened in advance (DGO-3349)"   # adapter/pool.mjs's own first words (BRIEF_HEAD)
+# what the app writes into a turn by itself, nobody typing (isMeta; found in the Dell's transcripts by the third reader):
+# a stream cut mid-answer, an answer of thinking only — a brief's «ready» can end either way. And the feedback of the
+# office's own Stop hook (scripts/claude-hooks/work-left.py), which blocks the first stop of every turn, a brief's
+# included: measured on the Dell 2026-12-15, the primed local_5543de2c (07:18Z) and local_cdcedf4d (08:53Z) each hold
+# one after their «ready», so both read as somebody's, and the 08:50Z recreate listed 5543de2c at work and resumed it
+APP_NUDGES = ("Your response above was cut off mid-stream", "[Your previous response had no visible output",
+              "Stop hook feedback:")
+
+
+def typed_in(block):
+    """The words typed in one text block of a user message: the app's own <system-reminder> note is none, and a paste
+    comes wrapped in <pasted_content id=…> (measured: the brief of the primed local_24885bbc, 2026-12-14 19:5xZ)."""
+    t = str(block or "").lstrip(" \t\r\n‎‏")
+    if t.startswith("<system-reminder>"):
+        return ""
+    if t.startswith("<pasted_content"):
+        t = t.split("\n", 1)[1].lstrip(" \t\r\n‎‏") if "\n" in t else ""
+    return t.strip()
+
+
+def the_pools(j):
+    """Whose a session is, by what was typed into it — True: the warm pool's, every message so far its brief (primed,
+    or still being primed before the pool's record names it: the pool adds a session once the app shows it, ~40 s
+    after the brief); False: somebody's — a request, anything written in from the app's sidebar, an image or a file;
+    None: nothing to read (no transcript, none typed yet, or it cannot be read) — then the pool's record decides.
+    The transcript is read before the record, which lags: a primed session somebody types into stays «primed» until
+    that turn ends, and a spent one somebody opens later stays «spent» (the second reader)."""
+    try:
+        sid = j.get("sessionId")
+        found = glob.glob(os.path.join(HOME, ".claude/projects/*", f"{sid}.jsonl")) if sid else []
+        if not found:
+            return None
+        said = 0
+        with open(found[0], encoding="utf-8", errors="replace") as fh:
+            for n, line in enumerate(fh):
+                if n > 2000:
+                    return False                       # a long transcript is no fresh pool session
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(r, dict):
+                    continue
+                # what came in WHILE a turn ran is no user record: the app keeps it as a `queued_command` attachment
+                # (the door reads it so, adapter/server.mjs parse). Measured on the Dell 2026-12-15, every transcript:
+                # 375 a background job's notice (origin «task-notification», the app's own), 3 typed by a person (a
+                # steer, «human»), 48 another session's message («peer»), 6 a coordinator's, 1 with no origin. A
+                # brief's turn runs long enough for one (the office's Stop hook sends it back once): all but the app's
+                # own notice are somebody's (DGO-3349's reader)
+                a = r.get("attachment")
+                if r.get("type") == "attachment" and isinstance(a, dict) and a.get("type") == "queued_command":
+                    o = a.get("origin")
+                    if isinstance(o, dict) and o.get("kind") == "task-notification":
+                        continue
+                    return False
+                if r.get("type") != "user":
+                    continue
+                # a background job's notice that came while no turn ran is a user record, not isMeta, its origin on the
+                # record (312 here, «<task-notification>…»): the app's own, as its queued form above (round 2)
+                o = r.get("origin")
+                if isinstance(o, dict) and o.get("kind") == "task-notification":
+                    continue
+                # isMeta too: another session's message or a scheduled prompt comes that way, and is somebody's (the
+                # second reader, round 2). Measured on the Dell 2026-12-14, the 26 sessions the pool's brief opened:
+                # 4 hold isMeta records — 23 cross-session messages and one skill's note, all in turns somebody gave
+                # them; the one still the pool's (the primed local_24885bbc) holds none
+                m = r.get("message")
+                c = m.get("content") if isinstance(m, dict) else None
+                blocks = []
+                for x in [c] if isinstance(c, str) else c if isinstance(c, list) else []:
+                    if isinstance(x, str):
+                        blocks.append(x)
+                    elif isinstance(x, dict) and x.get("type") == "text":
+                        blocks.append(x.get("text", ""))
+                    elif isinstance(x, dict) and x.get("type") != "tool_result":
+                        return False                   # an image, a file: somebody put it there
+                words = [w for w in (typed_in(b) for b in blocks) if w]
+                if r.get("isMeta") and words and all(w.startswith(APP_NUDGES) for w in words):
+                    continue                           # the app's own nudge or the office's hook: nobody typed it
+                if not words:
+                    continue                           # a tool's result, or the app's own note: nothing typed in
+                if not all(w.startswith(BRIEF_HEAD) for w in words):
+                    return False
+                said += 1
+        return True if said else None
+    except Exception:                                  # noqa: BLE001 — nothing read is nothing said: the record decides
+        return None
 
 
 def start_tick(pid):
@@ -94,6 +188,7 @@ def at_work():
     except OSError:
         since = 0
     live, unknown, jobs = {}, 0, with_jobs()
+    pool = set(os.environ.get("BINA_AT_WORK_SKIP", "").split())   # the warm pool's, as its record names them
     for f in glob.glob(os.path.join(HOME, ".claude/sessions/*.json")):
         pid = os.path.basename(f)[:-len(".json")]
         j = read(f)
@@ -107,6 +202,12 @@ def at_work():
             continue
         if not runs(j.get("pid") or pid, j):
             continue
+        if sid:
+            # the pool's — never at work, never resumed (DGO-3349): by what was typed into it, and only where nothing
+            # can be read there by the pool's own record (which lags a session somebody just typed into)
+            mine = the_pools(j)
+            if mine or (mine is None and sid in pool):
+                continue
         key = sid or f"pid:{pid}"                      # a session the app did not start counts, and cannot be resumed
         if key not in live or started > (live[key].get("startedAt") or 0):
             live[key] = dict(j, _jobs=str(j.get("pid") or pid) in jobs)

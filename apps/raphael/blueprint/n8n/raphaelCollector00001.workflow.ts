@@ -72,6 +72,8 @@ const NOTIFY = PROOF_NOTIFY || 'http://notifications:8977/api/notifications';
 // ONE IS SAID AS ONE (G86) — see the note in raphaelMachine00001; a Code node cannot import.
 const num = n => Number(n).toLocaleString('he-IL');
 const one = (n, single, many) => (Number(n) === 1 ? single : num(n) + ' ' + many);
+// the English twin's (DGO-3313): each problem carries title_en/body_en, sent beside the Hebrew
+const oneEn = (n, single, many) => (Number(n) === 1 ? single : Number(n).toLocaleString('en-US') + ' ' + many);
 // MEASURED, then tuned: most sources here are LOG sources bound to a container (drive-hp,
 // n8n-webhook-hp), and their last_ok is the last log line collected - a quiet container looks stale
 // without anything being wrong. So a day of silence is the signal (worth a look), and ok===false -
@@ -101,7 +103,9 @@ const sources = await get(COLL + '/api/sources');
 if (!sources.ok) {
   problems.push({ id: 'collector-unreachable', level: 'error',
     title: 'הדופק: המאסף (כל מקביל) לא עונה',
-    body: 'any-concurrency לא ענה על /api/sources: ' + sources.error });
+    body: 'any-concurrency לא ענה על /api/sources: ' + sources.error,
+    title_en: 'The pulse: the collector (any-concurrency) is not answering',
+    body_en: 'any-concurrency did not answer /api/sources: ' + sources.error });
 } else {
   const rows = sources.body || {};
   summary.sources = Object.keys(rows).length;
@@ -122,6 +126,9 @@ if (!sources.ok) {
       problems.push({ id: 'collector-source-' + name, level: s.ok === false ? 'error' : 'warn',
         title: 'הדופק: מקור במאסף שתק — ' + name,
         body: 'ok=' + String(s.ok) + (ageS === null ? ', מעולם לא הצליח' : ', עדכון מוצלח אחרון לפני ' + one(ageS, 'שנייה אחת', 'שניות')) +
+              (s.error ? ' — ' + String(s.error).slice(0, 200) : ''),
+        title_en: 'The pulse: a collector source went silent — ' + name,
+        body_en: 'ok=' + String(s.ok) + (ageS === null ? ', never succeeded' : ', last successful update ' + oneEn(ageS, 'one second', 'seconds') + ' ago') +
               (s.error ? ' — ' + String(s.error).slice(0, 200) : '') });
     }
   }
@@ -148,7 +155,9 @@ if (spans.ok) {
       summary.quiet.push(src + ':' + quietS);
       problems.push({ id: 'collector-quiet-' + src, level: 'warn',
         title: 'הדופק: ' + src + ' לא דיווח למאסף',
-        body: 'הזרזיף האחרון של ' + src + ' נראה לפני ' + one(quietS, 'שנייה אחת', 'שניות') + ' (יותר מ-' + Math.round(SPAN_QUIET_S / 3600) + ' שעות).' });
+        body: 'הזרזיף האחרון של ' + src + ' נראה לפני ' + one(quietS, 'שנייה אחת', 'שניות') + ' (יותר מ-' + Math.round(SPAN_QUIET_S / 3600) + ' שעות).',
+        title_en: 'The pulse: ' + src + ' did not report to the collector',
+        body_en: 'The last span from ' + src + ' was seen ' + oneEn(quietS, 'one second', 'seconds') + ' ago (more than ' + Math.round(SPAN_QUIET_S / 3600) + ' hours).' });
     }
   }
 }
@@ -178,6 +187,7 @@ for (const problem of problems) {
   try {
     await this.helpers.httpRequest({ method: 'POST', url: NOTIFY, json: true, timeout: 15000,
       body: { source: 'raphael', source_id: problem.id, title: problem.title, body: problem.body,
+              title_en: problem.title_en, body_en: problem.body_en,
               // AN OFFICE-RELATIVE PATH, not an address (DGO-531). This used to be an absolute
               // address with the macOS engine's edge port written as a constant, so on this office —
               // whose console does not stand at that address — «פתח במקור» opened a tab
@@ -189,7 +199,8 @@ for (const problem of problems) {
   try {
     await this.helpers.httpRequest({ method: 'POST', url: NOTIFY, json: true, timeout: 15000,
       body: { source: 'raphael', source_id: 'wake-' + problem.id,
-              title: 'בקשת השכמה מהמאסף: ' + problem.title, body: problem.body, level: 'warn' } });
+              title: 'בקשת השכמה מהמאסף: ' + problem.title, body: problem.body, level: 'warn',
+              title_en: 'Wake request from the collector: ' + problem.title_en, body_en: problem.body_en } });
   } catch (e) { /* a failed wake request never hides the finding */ }
 }
 // (b) The problems this run does NOT see: a notice of mine that is still unread is closed. Only ids

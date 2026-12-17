@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: pull — live → code: <app> [wfId …] just what you will edit (the whole app when no ids); all = whole estate + credentials + manifest
 set -euo pipefail
 # Prevent Git-Bash/MSYS from rewriting container paths. No-op on real Linux.
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'

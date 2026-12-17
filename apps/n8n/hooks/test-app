@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: test-app — live workflow testing and execution diagnosis behind dgo n8n test|plan|exec: test|plan|exec <wfId> …
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 

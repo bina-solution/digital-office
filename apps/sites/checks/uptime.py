@@ -13,13 +13,15 @@ difference between "DNS does not resolve", "the certificate is expired" and "the
 from __future__ import annotations
 
 from . import http as H
+from .lang import pick
 
 
 def probe(site: dict, url: str | None = None, timeout: int = 20) -> dict:
     hosts = [h for h in (site.get("hosts") or []) if h]
     target = url or (f"https://{hosts[0]}/" if hosts else "")
     if not target:
-        return {"ok": False, "url": "", "error": "לא הוגדר דומיין לאתר", "status": None, "ms": None}
+        return {"ok": False, "url": "", "error": pick("לא הוגדר דומיין לאתר", "No domain was set for the site"),
+                "status": None, "ms": None}
     r = H.fetch(target, timeout=timeout, follow=True)
     if not r.get("ok"):
         return {"ok": False, "url": target, "error": r.get("error"), "status": None,
@@ -27,7 +29,8 @@ def probe(site: dict, url: str | None = None, timeout: int = 20) -> dict:
     return {"ok": (r.get("status") or 0) < 400, "url": target, "status": r.get("status"),
             "ms": r.get("ms"), "bytes": r.get("bytes"),
             "redirects": max(0, len(r.get("chain") or []) - 1),
-            "error": None if (r.get("status") or 0) < 400 else f"האתר החזיר {r.get('status')}"}
+            "error": None if (r.get("status") or 0) < 400 else pick(f"האתר החזיר {r.get('status')}",
+                    f"The site returned {r.get('status')}")}
 
 
 def probe_host(site: dict, host: str, timeout: int = 15) -> dict:
@@ -40,4 +43,5 @@ def probe_host(site: dict, host: str, timeout: int = 15) -> dict:
 def reason(sample: dict) -> str:
     if sample.get("ok"):
         return ""
-    return sample.get("error") or f"האתר לא ענה (HTTP {sample.get('status')})"
+    return sample.get("error") or pick(f"האתר לא ענה (HTTP {sample.get('status')})",
+                                         f"The site did not answer (HTTP {sample.get('status')})")

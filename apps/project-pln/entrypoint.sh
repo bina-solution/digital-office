@@ -43,6 +43,24 @@ fi
 : "${CELERY_BROKER_URL:-${AMQP_URL:-$REDIS_URL}}" >/dev/null 2>&1 || \
   { echo "entrypoint: no broker — set CELERY_BROKER_URL or REDIS_URL" >&2; exit 1; }
 
+# The office's language (DGO-3535, from DGO-3313): locale.json, compiled from platform.state.yaml `language:` and
+# mounted read-only at /registry. An English office is served the image's English frontend (/app/web-en,
+# patches/english-bundle.py), and Plane makes its accounts and a new project's states in English (PLANE_LANGUAGE,
+# read by the Profile default, patches/hebrew-states.py and office_identity.py). A Hebrew office — or one whose file
+# cannot be read — gets exactly what it had: the Hebrew frontend, Hebrew accounts.
+PLANE_LANGUAGE=$(python3 -c 'import json, sys
+try:
+    print(json.load(open(sys.argv[1], encoding="utf-8")).get("active") or "he")
+except Exception:
+    print("he")' "${PLANE_LOCALE_FILE:-/registry/locale.json}" 2>/dev/null || echo he)
+if [ "$PLANE_LANGUAGE" != en ]; then
+	PLANE_LANGUAGE=he
+fi
+PLANE_WEB_ROOT=/app/web
+if [ "$PLANE_LANGUAGE" = en ] && [ -d /app/web-en ]; then
+	PLANE_WEB_ROOT=/app/web-en
+fi
+
 cat >"$PLANE_ENV" <<EOF
 APP_PROTOCOL=$APP_PROTOCOL
 DOMAIN_NAME=$DOMAIN_NAME
@@ -70,6 +88,8 @@ ENABLE_EMAIL_PASSWORD=${ENABLE_EMAIL_PASSWORD:-1}
 API_KEY_RATE_LIMIT=${API_KEY_RATE_LIMIT:-60/minute}
 DEBUG=${DEBUG:-0}
 LIVE_BASE_PATH=/live
+PLANE_LANGUAGE=$PLANE_LANGUAGE
+PLANE_WEB_ROOT=$PLANE_WEB_ROOT
 EOF
 
 # supervisord and its children inherit whatever this shell exports, and the upstream service
@@ -80,5 +100,5 @@ set -a
 . "$PLANE_ENV"
 set +a
 
-echo "project-pln: origin=$WEB_URL minio=${USE_MINIO} workers=${GUNICORN_WORKERS} celery=${CELERY_WORKER_CONCURRENCY}"
+echo "project-pln: origin=$WEB_URL minio=${USE_MINIO} workers=${GUNICORN_WORKERS} celery=${CELERY_WORKER_CONCURRENCY} language=$PLANE_LANGUAGE web=$PLANE_WEB_ROOT"
 exec /usr/local/bin/supervisord -c /etc/supervisor/conf.d/supervisor.conf

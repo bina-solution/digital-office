@@ -16,7 +16,7 @@ state file and is not for anyone else).
 | Kernel | `6.18.44-fc` (Firecracker), no `/lib/modules`, no `/proc/modules`; **no WireGuard** (the generic-netlink family `wireguard` is absent) |
 | nftables, tun | `nft list ruleset` works; `/dev/net/tun` present |
 | Size | 4 cores, 15 GB RAM, ~30 GB writable |
-| Network | one interface, `192.0.2.2`; every TLS connection goes through Anthropic's intercepting proxy (CA at `/root/.ccr/ca-bundle.crt`); the address the world sees (`160.79.106.133`) is the shared egress, **nothing inbound reaches the machine**; UDP egress works (a DNS query to 1.1.1.1 is answered) |
+| Network | one interface, `192.0.2.2`; every TLS connection goes through Anthropic's intercepting proxy (CA at `/root/.ccr/ca-bundle.crt`); the address the world sees (`93.184.216.14`) is the shared egress, **nothing inbound reaches the machine**; UDP egress works (a DNS query to 1.1.1.1 is answered) |
 | Docker | none at boot; `dgo run` starts `dockerd` itself (Docker 28.x, `DOCKER_MIN_API_VERSION=1.24`) |
 | `.env` | none; `dgo run` generates the cloud one (`scripts/ci-env.sh`, `localhost`, deployment name `ci`) |
 
@@ -39,12 +39,12 @@ address: `wg show` lists it).
 
 ## What was fixed, and where (one owner per fact)
 
-1. **Docker Hub rate limit → `mirror.gcr.io`** (`bbox`, the daemon start in the no-systemd branch;
+1. **Docker Hub rate limit → `mirror.gcr.io`** (`dgo`, the daemon start in the no-systemd branch;
    `9026396`). Where the proxy CA says this is such a sandbox, the daemon dgo starts carries
    `--registry-mirror https://mirror.gcr.io` — Google's pull-through cache of Docker Hub, which answered
    the same manifest with 200 and no token. Only `docker.io` names are affected; GHCR and the forge
    are untouched; the daemon falls back to Docker Hub for anything the mirror lacks.
-   `BBOX_REGISTRY_MIRROR=` (empty) turns it off, another URL replaces it. Windows and the VPS run
+   `DGO_REGISTRY_MIRROR=` (empty) turns it off, another URL replaces it. Windows and the VPS run
    systemd's dockerd and never reach this code.
 2. **No kernel WireGuard → `wireguard-go` in the dgo-extend image** (`apps/dgo-extend/Dockerfile`;
    `9026396`). `wg-quick up` fails at `ip link add … type wireguard` and, with the binary in PATH, falls

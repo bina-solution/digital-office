@@ -2,8 +2,22 @@
    name seen before it opens (the next room of each series one tap away, with its «הכנה»: what the meeting before it
    left open), what is on now, every meeting by day, what waits for a person to approve, and one search over
    everything that was ever said, decided or assigned. */
+/* The name «פגישה חדשה» starts with (the owner, msg 2857: «ברירת מחדל פגישה חדשה צריך להיות על הבא בסדרה הראשון»).
+   Pure, so node tests it (apps/meet/start/test_flow_client.mjs). `next`: the series' next rooms, the series met most
+   recently first (the chips, left to right); `suggested`: the random name; `chosen`: the person typed in the field or
+   picked a chip («שם חדש» included); `value`: what the field holds; `focused`: the person is in it. */
+(function (root) {
+  "use strict";
+  function roomDefault(next, suggested, chosen, value, focused) {
+    if (!chosen) return (next && next[0] && next[0].room) || suggested;
+    return !String(value || "").trim() && !focused ? suggested : value;   // an empty field the person left: the name back
+  }
+  if (typeof module !== "undefined" && module.exports) module.exports = { roomDefault };
+  if (root && root.MF) root.MF.roomDefault = roomDefault;
+})(typeof window !== "undefined" ? window : globalThis);
 (() => {
   "use strict";
+  if (typeof window === "undefined") return;               // node reads roomDefault above (the test), never the page
   const MF = window.MF;
 
   MF.Home = function Home(app, where) {
@@ -18,6 +32,7 @@
     app.innerHTML = `<div class="pg mf-home">
       <header class="pg-head">
         <div><h1>פגישות</h1><div class="pg-sub">כל פגישה במקום אחד — מההקלטה, דרך כל מילה, ועד ההחלטות והמשימות</div></div>
+        <div class="pg-actions"><a class="btn ghost sm" href="${esc(MF.url("flow/?v=settings"))}" data-go title="שפות התמלול וסדרן">${ic("settings")}<span>הגדרות</span></a></div>
       </header>
       <form class="mf-newmeet" data-room-form novalidate>
         <label class="mf-newmeet-l" for="mf-room-name">${ic("video")}<b>פגישה חדשה</b><span class="muted small">בשם שרואים כאן — אפשר לשנות לפני הפתיחה</span></label>
@@ -32,8 +47,10 @@
     // «פגישה חדשה» (DGO-1632, the owner 2026-11-09: «הפגישה החדשה הוא ממציא לבד … זה מבלבל מאוד»): ONE way in, with
     // the name in the field before anything opens. The default is a name nobody guesses — the room's name is the
     // guests' key (server.py) — made ONCE, in the server's own shape (bina-<yymmdd>-<six letters>, new_room(), on the
-    // office's date); it never changes by itself, only «שם חדש» makes another. The next room of a series (exf107: the
-    // series the centre reads) is one tap away as a chip, never the default (the second reader). «פתיחה»: the host's
+    // office's date). The owner, msg 2857: the default is the next room of the series met most recently (exf107: the
+    // series the centre reads) — the first chip, shown as chosen — while the person has not typed or picked; with no
+    // series, that random name. «שם חדש» makes another random one; what the person typed or picked stays
+    // (MF.roomDefault). «פתיחה»: the host's
     // door r/<room>, in a new window; «הכנה»: that meeting's own page before it starts (its guest link, what the
     // meeting before it left open). Jitsi refuses / ? & : " ' % # in a room's name.
     const roomForm = app.querySelector("[data-room-form]"), roomIn = roomForm.querySelector("input"), roomErr = roomForm.querySelector("output");
@@ -42,11 +59,12 @@
       const r = crypto.getRandomValues(new Uint32Array(6)), abc = "abcdefghijklmnopqrstuvwxyz";
       return `bina-${day}-` + Array.from(r, (x) => abc[x % 26]).join("");
     };
-    let suggested = fresh(), picks = [];
+    let suggested = fresh(), picks = [], chosen = false;      // chosen: the person typed or picked — the field is theirs
     roomIn.value = suggested;
-    roomIn.addEventListener("input", () => pickDraw());
+    roomIn.addEventListener("input", () => { chosen = true; pickDraw(); });
     roomForm.querySelector(".mf-newmeet-pick").addEventListener("click", (e) => {
       const b = e.target.closest("[data-name]"); if (!b) return;
+      chosen = true;
       roomIn.value = b.dataset.name === "*" ? (suggested = fresh()) : b.dataset.name;
       roomIn.removeAttribute("aria-invalid"); roomErr.textContent = "";
       pickDraw();
@@ -56,11 +74,10 @@
       roomForm.querySelector(".mf-newmeet-pick").innerHTML = (picks.length ? `<span class="muted small">הבאה בסדרה:</span>${picks.map((x) => `<button type="button" class="mf-chip" data-name="${esc(x.room)}" aria-pressed="${x.room === v}" title="${esc(`אחרי ${x.last.title || x.last.room}`)}"><bdi dir="ltr">${esc(x.room)}</bdi>${x.open ? `<span class="n wait" title="משימות פתוחות מהפגישה הקודמת">${MF.num(x.open)}</span>` : ""}</button>`).join("")}` : "")
         + `<button type="button" class="mf-chip quiet" data-name="*" title="שם חדש שאיש לא ינחש">${ic("plus")}שם חדש</button>`;
     }
-    // the series' next rooms, from the meetings: chips only — the field keeps what it holds (an empty field the person
-    // is not in gets the suggestion back)
+    // the series' next rooms, from the meetings: the chips, and the field's default until the person chooses (msg 2857)
     function suggest(next) {
       picks = next.slice(0, 4);
-      if (!roomIn.value.trim() && document.activeElement !== roomIn) roomIn.value = suggested;
+      roomIn.value = MF.roomDefault(picks, suggested, chosen, roomIn.value, document.activeElement === roomIn);
       pickDraw();
     }
     suggest([]);

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: tags — who owns each workflow on this instance (the app:<id> tag a pull routes by): [seed [--dry-run]]
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 # n8n-tags — who OWNS each workflow on this instance: `app:<app id>`, the tag a pull routes by.

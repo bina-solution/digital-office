@@ -39,7 +39,7 @@ schema_present() {
 }
 
 # ALREADY ONBOARDED, DO NOTHING. This hook now runs unconditionally on every `dgo run` (see
-# `run_app_hooks onboard` in `bbox`'s `run)` case), not just the one-time interactive `bbox
+# `run_app_hooks onboard` in `dgo`'s `run)` case), not just the one-time interactive `dgo
 # onboarding` flow — so it must be safe to call on a deployment that has been live for months.
 # "Reset + Setup" is not merely a seeder: its own name says it CLEARS INDOX to initial state, which
 # would silently wipe a live deployment's documents on every restart if this hook fired every time

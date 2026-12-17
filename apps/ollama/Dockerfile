@@ -9,7 +9,7 @@
 # (Radeon R7 M265, GCN 1.0, 4 GiB): see apps/ollama/README.md.
 # The archive is streamed through zstd into tar, so it is never stored. On the way it is hashed and
 # checked against the release's own sha256sum.txt: a build of anything else fails.
-# The version's DEFAULT is here and only here, so `bbox` and CI build the same. An office that needs another
+# The version's DEFAULT is here and only here, so `dgo` and CI build the same. An office that needs another
 # declares it in its own .env (OLLAMA_VERSION — a model that needs a newer release, DGO-1819): compose passes that, or
 # an empty value, and an empty one means this default — never a second copy of the number in compose.
 FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b AS fetch

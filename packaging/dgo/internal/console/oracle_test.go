@@ -366,6 +366,23 @@ func TestStaticFilesMatchFlask(t *testing.T) {
 		}
 		reqs = append(reqs, ask("HEAD", p, "Accept-Encoding", "deflate"))
 	}
+	// a URL that names its file's content is kept a year; a wrong version, or one on a path that falls back to the
+	// shell, is revalidated as before (DGO-3095 cell 5.8)
+	for _, name := range []string{"app.js", "style.css", "favicon.svg", "index.html"} {
+		body, err := os.ReadFile(filepath.Join(o.static, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, p := assetVersion(body), "/"+name
+		if name == "index.html" {
+			p = "/"
+		}
+		reqs = append(reqs, fetch(p+"?v="+v), ask("HEAD", p+"?v="+v), fetch(p+"?v="+v, "Accept-Encoding", "gzip"),
+			fetch(p+"?v="+v, "If-None-Match", "\"x\""), fetch(p+"?v=000000000000"), fetch(p+"?v="+strings.ToUpper(v)))
+		if name == "app.js" {
+			reqs = append(reqs, fetch("/no/such/thing?v="+v), fetch("/app.js?x=1&v="+v), fetch("/app.js?v=&v="+v))
+		}
+	}
 	compare(t, o, o.env(), reqs)
 }
 

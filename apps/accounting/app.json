@@ -1,0 +1,107 @@
+{
+  "id": "accounting",
+  "title": {
+    "he": "הנהלת חשבונות",
+    "en": "Accounting"
+  },
+  "summary": {
+    "he": "הספרים של העסק במקום אחד — יומן, כרטסת, מע״מ, מספר הקצאה והמבנה האחיד, עם קורס החשבונאות הישראלי המלא",
+    "en": "The business's books in one place: journal, ledger, VAT, allocation numbers and the Israeli uniform structure — beside the full Israeli accounting course"
+  },
+  "layer": 3,
+  "kind": "service",
+  "version": "0.1.0",
+  "capabilities": [
+    {
+      "name": "accounting",
+      "type": "service",
+      "interface": "accounting.v1",
+      "endpoint": "http://accounting:8982",
+      "contract": "platform-service.v1",
+      "required_ops": [
+        "journal",
+        "post",
+        "reverse",
+        "trial-balance",
+        "profit-loss",
+        "balance-sheet",
+        "vat",
+        "pcn874",
+        "forms",
+        "accounts",
+        "sync-documents",
+        "course"
+      ]
+    }
+  ],
+  "use": [
+    {
+      "capability": "documents",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak",
+      "ops": [
+        "list"
+      ],
+      "note": "«מסמכים»: the office's one list of documents — read, never written. A document that is an accounting event becomes an entry."
+    },
+    {
+      "capability": "brand",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak",
+      "note": "«זהות»: the business's number for the 874 report — read, never copied."
+    }
+  ],
+  "connections": [],
+  "compose": "docker-compose.yml",
+  "agent": {
+    "context": "AGENT.md",
+    "order": 21
+  },
+  "routing": [
+    {
+      "host": "accounting",
+      "port": 8982,
+      "auth": "sso",
+      "module": {
+        "group": "ניהול העסק",
+        "icon": "book",
+        "embed": true,
+        "alias": "accounting",
+        "id": "accounting",
+        "name": "הנהלת חשבונות",
+        "desc": "הספרים, המע״מ, המבנה האחיד — והקורס שמסביר אותם",
+        "order": 24,
+        "url_env": "ACCOUNTING_URL",
+        "url": "http://accounting:8982"
+      },
+      "sso": {
+        "slug": "accounting",
+        "display_name": "Accounting",
+        "default_host": "accounting.localhost",
+        "base_url_env": "ACCOUNTING_BASE_URL",
+        "local_twin": true
+      },
+      "emit_labels": true
+    }
+  ],
+  "data": {
+    "volumes": [],
+    "paths": [
+      "data/accounting/book"
+    ],
+    "on_uninstall": "keep"
+  },
+  "resources": {
+    "cpus": "0.2",
+    "memory": "128M"
+  },
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://accounting:8982/healthz",
+      "interval": "30s"
+    }
+  }
+}

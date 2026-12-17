@@ -1,0 +1,55 @@
+# sms-019 — «019sms», the SMS client of the provider 019 (context/dgo/provider-apps.md, AGENT.md).
+#
+# NO SECRET IS IN THIS FILE, IN .env OR IN THIS APP. The 019 user name, API token and approved sender are the
+# row `sms-019-api` of the credential plane («חיבורים ומפתחות»); the service leases it at the moment of each call
+# (app.py lease_from_vault) and holds it only in that call's locals.
+services:
+  sms-019:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sms-019-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: sms-019
+    restart: unless-stopped
+    environment:
+      - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+      - CONNECTIONS_URL=${CONNECTIONS_URL:-http://connections:8990}
+      - SMS019_DATA_DIR=/data
+      # how often the delivery reports still missing are asked of 019 (seconds; 0 = only on request)
+      - SMS019_DLR_POLL_SECONDS=${SMS019_DLR_POLL_SECONDS:-300}
+      # the office's event stream (flow.v1): dgo:flow:sms-019 on the office redis
+      - REDIS_HOST_INTERNAL=${REDIS_HOST_INTERNAL:-redis}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    volumes:
+      # in the DGO folder's data/sms-019/state (DGO-2019); on Examplex it was the volume sms_019_data, moved once by
+      # `dgo run` (app.json data.moved_from)
+      - ../../data/sms-019/state:/data
+      # the office's ONE flow.v1 publisher (DGO-1402) — the platform's file, never a copy of it here
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+    networks:
+      - traefik-network
+    healthcheck:
+      # python, never curl: python:3.12-slim has no curl (gate G18).
+      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8019/healthz',timeout=8).status==200 else 1)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          # one small HTTP service on the standard library and a sqlite file
+          cpus: '0.1'
+          memory: 64M
+        reservations:
+          cpus: '0.01'
+          memory: 16M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

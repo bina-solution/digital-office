@@ -61,12 +61,12 @@ PATTERNS = (
     # The cost is that the list needs a line per production folder — which is exactly the
     # set `data/registry/sync_registry.json` already enumerates, so it is auditable.
     ("known-prod-folder-id", re.compile(
-        r"1REDACTEDlintxxxxxxxxxxxxxxxx0012|1REDACTEDlintxxxxxxxxxxxxxxxx0011|"
-        r"1REDACTEDlintxxxxxxxxxxxxxxxx0013|1REDACTEDlintxxxxxxxxxxxxxxxx0014|"
+        r"1REDACTEDlintxxxxxxxxxxxxxxxx0014|1REDACTEDlintxxxxxxxxxxxxxxxx0013|"
         r"1REDACTEDlintxxxxxxxxxxxxxxxx0015|1REDACTEDlintxxxxxxxxxxxxxxxx0016|"
         r"1REDACTEDlintxxxxxxxxxxxxxxxx0017|1REDACTEDlintxxxxxxxxxxxxxxxx0018|"
         r"1REDACTEDlintxxxxxxxxxxxxxxxx0019|1REDACTEDlintxxxxxxxxxxxxxxxx0020|"
-        r"1REDACTEDlintxxxxxxxxxxxxxxxx0021|1REDACTEDlintxxxxxxxxxxxxxxxx0022")),
+        r"1REDACTEDlintxxxxxxxxxxxxxxxx0021|1REDACTEDlintxxxxxxxxxxxxxxxx0022|"
+        r"1REDACTEDlintxxxxxxxxxxxxxxxx0023|1REDACTEDlintxxxxxxxxxxxxxxxx0024")),
     ("connection-instance-id", re.compile(
         r"(?:drive_google_service_account|mail_imap_app_password|mail_imap_local|drive_local)"
         r"-[0-9a-f]{6,}")),
@@ -128,11 +128,11 @@ def main():
         cases = [
             ("a real Drive file id in a shipped workflow", {
                 "apps/x/blueprint/n8n/w.json":
-                    '{"url":"https://drive.google.com/file/d/1REDACTEDlintxxxxxxxxxxxxxxxx0012"}'}, True),
+                    '{"url":"https://drive.google.com/file/d/1REDACTEDlintxxxxxxxxxxxxxxxx0014"}'}, True),
             ("a connection instance id in a shipped workflow", {
                 "apps/x/blueprint/n8n/w.json": '{"connection_id":"drive_google_service_account-00000003"}'}, True),
             ("a client mailbox in a demo seed", {
-                "apps/x/blueprint/demo/seed.json": '{"email":"person27@example.com"}'}, True),
+                "apps/x/blueprint/demo/seed.json": '{"email":"person36@example.com"}'}, True),
             ("PLACEHOLDER ids are allowed", {
                 "apps/x/blueprint/fixtures/f.json": '{"to_sync":"PLACEHOLDER_TO_SYNC_FOLDER_ID"}'}, False),
             ("a local/dev connection is allowed", {

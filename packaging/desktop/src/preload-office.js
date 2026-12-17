@@ -1,11 +1,13 @@
-// The bridge an OFFICE's page gets (its console, in the office's own session): five things a desktop app does that a
+// The bridge an OFFICE's page gets (its console, in the office's own session): six things a desktop app does that a
 // browser tab cannot, and nothing else — no file, no process, no other office. The main process answers only the
 // top frame of a page that is the office's own (main.js `fromOffice`); a frame inside it is never answered.
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('dgoDesktop', {
-  version: 1,
+  version: 2,
+  /** The ink of the bar under the window's buttons (#rrggbb): they are drawn in it (DGO-3149, console wco.js). */
+  setCaption: (c) => ipcRenderer.send('office:caption', { symbol: String((c && c.symbol) || '').slice(0, 7) }),
   /** The number on the app's icon and on this office in the rail: what the office has waiting. */
   setBadge: (n) => ipcRenderer.send('office:badge', Math.max(0, Math.floor(Number(n) || 0))),
   /** A notice from the system, which opens this office when it is clicked. */

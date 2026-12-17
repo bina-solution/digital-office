@@ -51,7 +51,7 @@ import unicodedata
 import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# the checkout this office runs from (its .env, its bbox); MEET_VERIFY_REPO when the tool runs from a staging copy
+# the checkout this office runs from (its .env, its dgo); MEET_VERIFY_REPO when the tool runs from a staging copy
 REPO = os.environ.get("MEET_VERIFY_REPO") or os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 # The reader comes from THIS tool's own checkout (a newer copy may be run against an office whose checkout predates
 # it); what it reads is REPO's overlay — the office's own network name (DGO-2368).

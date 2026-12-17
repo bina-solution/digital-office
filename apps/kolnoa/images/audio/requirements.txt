@@ -1,0 +1,19 @@
+# kolnoa-audio — Python packages from pypi.org, exact versions (x4435 §5 path 1, items 4-6; msg 4507).
+# torch/torchaudio come first from download.pytorch.org/whl/cpu (see the Dockerfile), never CUDA.
+# chatterbox-tts itself is installed with --no-deps: its gradio (UI), pykakasi (ja) and spacy-pkuseg (zh)
+# are not needed for Hebrew, so its remaining requirements are listed here at the versions it pins.
+numpy==1.26.4
+librosa==0.11.0
+s3tokenizer==0.3.0
+transformers==5.2.0
+diffusers==0.29.0
+resemble-perth==1.0.1
+conformer==0.3.2
+safetensors==0.5.3
+pyloudnorm==0.2.0
+omegaconf==2.4.0
+soundfile==0.13.1
+einops==0.8.2
+# Hebrew niqqud (diacritics) before Chatterbox: phonikud-onnx (MIT model) + phonikud (CC-BY-4.0 G2P code)
+phonikud-onnx==1.0.6
+phonikud==0.4.1

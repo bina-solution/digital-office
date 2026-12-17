@@ -1,0 +1,1334 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b5e4a">
+<title>הלשכה במצב פיקסל — הדמיה</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Hebrew:wght@300..700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex&display=swap">
+<style>
+/* the office's palette, «Olive Grove» (platform-base/bina-ui/theme-tokens.css) — the only place a colour is named */
+:root{--bg:#f3f5f7;--surface:#fff;--surface-2:#f9fafb;--ink:#1f2a17;--muted:#6a7068;--line:#dcdfde;
+  --mark-tile:#1b5e4a;--mark-glyph:#fbfcfc;--mark-accent:#7ecfad;
+  --olive:#56693f;--olive-d:#475734;--olive-soft:#e7eae4;--olive-line:#bfc6b6;
+  --sky:#7baae3;--sky-d:#2a6fc4;--sky-soft:#edf3fb;--sky-ink:#13263f;
+  --lime:#a9b84c;--lime-d:#69732e;--lime-soft:#f3f5e6;--lime-ink:#1f2a17;
+  --plum:#5b3349;--plum-soft:#e8e2e6;--violet:#7c5c6d;
+  --accent:var(--mark-tile);--accent-soft:#d3eee2;--accent-line:#c4e9d8;--rec:#c8442f;
+  --desk:var(--sky);--scrim:rgba(31,42,23,.5);
+  /* the system's own surfaces: glass over the wallpaper (§4 «strong background blur and translucent panels») */
+  --glass:rgba(243,245,247,.74);--glass-2:rgba(255,255,255,.62);--tile-off:rgba(31,42,23,.08);--tile-on:var(--mark-tile);--tile-on-ink:var(--mark-glyph);
+  --wall-a:#dfe6d6;--wall-b:#c9d4bd;--wall-c:#eef1e9;--wall-d:#b7c7a9;
+  --font:"Google Sans Flex","Noto Sans Hebrew",system-ui,"Segoe UI",Rubik,Heebo,Arial,sans-serif;
+  /* M3E springs (§0 Motion) — rewritten as linear() curves by the script; these are the fallbacks */
+  --sp-panel:cubic-bezier(.05,.7,.1,1);--sp-panel-d:450ms;--sp-fast:cubic-bezier(.2,0,0,1);--sp-fast-d:300ms;--fx:cubic-bezier(.2,0,0,1);--fx-d:200ms}
+:root.dark{--bg:#0f1915;--surface:#172620;--surface-2:#13201b;--ink:#f3f5f7;--muted:#a9b6af;--line:#2d4239;
+  --olive-d:#a5ba8c;--olive-soft:#384629;--olive-line:#56693f;--sky-soft:#2e3f38;--lime-soft:#3b4622;--plum-soft:#402f33;
+  --accent:var(--mark-accent);--accent-soft:#1f4436;--glass:rgba(17,28,23,.78);--glass-2:rgba(30,46,39,.7);--tile-off:rgba(243,245,247,.1);
+  --tile-on:var(--mark-accent);--tile-on-ink:#0f1915;--wall-a:#22302a;--wall-b:#17231d;--wall-c:#2c3d33;--wall-d:#1d2a23;--scrim:rgba(0,0,0,.6)}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{background:var(--bg);font-family:var(--font);color:var(--ink);overflow:hidden}
+button{font:inherit;color:inherit}
+svg.i{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ---------- the page around the phone (a computer only) ---------- */
+.page{height:100%;display:flex;gap:28px;align-items:center;justify-content:center;padding:18px}
+.side{width:300px;max-height:924px;overflow:auto;display:flex;flex-direction:column;gap:14px;font-size:14px;line-height:1.5}
+.side h1{font-size:20px;font-weight:600}
+.side p{color:var(--muted)}
+.side .states{display:flex;flex-wrap:wrap;gap:6px}
+.side .states button{border:1px solid var(--olive-line);background:var(--surface);border-radius:999px;padding:6px 12px;cursor:pointer;font-size:13px}
+.side .states button:hover{background:var(--olive-soft)}
+.side .states button.on{background:var(--olive);border-color:var(--olive);color:var(--mark-glyph)}
+.side table{border-collapse:collapse;width:100%}
+.side td{padding:5px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.side td:first-child{font-weight:600;padding-inline-end:10px;white-space:nowrap}
+.side .gone li{margin-inline-start:18px;color:var(--muted)}
+.phone{position:relative;width:412px;height:924px;flex:none;border-radius:44px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;
+  box-shadow:0 0 0 10px #0d110b,0 0 0 11px #3a4134,0 24px 60px rgba(31,42,23,.35);background:var(--wall-b);contain:layout paint}
+.cutout{position:absolute;top:12px;left:50%;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#050605;z-index:99;pointer-events:none}
+.keys{position:absolute;right:-14px;top:180px;display:flex;flex-direction:column;gap:12px;z-index:5}
+.keys button{width:6px;border:0;border-radius:3px;background:#3a4134;cursor:pointer}
+.keys .pw{height:64px}.keys .vk{height:96px}
+.pwrap{position:relative;flex:none;width:412px;height:924px}
+.pwrap .phone{position:absolute;top:0;left:0;transform-origin:0 0}
+@media (max-width:860px){.side{display:none}}
+@media (max-width:560px){
+  .page{padding:0;display:block}.keys{display:none}
+  .pwrap{width:100vw !important;height:100vh !important;height:100dvh !important}
+  .pwrap .phone{position:relative;width:100vw;height:100vh;height:100dvh;border-radius:0;box-shadow:none;transform:none !important}
+  .cutout{display:none}
+}
+@media (max-width:700px){.tbar .ask{display:none}}
+
+/* ---------- wallpaper ---------- */
+.wall{position:absolute;inset:0;z-index:0;
+  background:radial-gradient(60% 38% at 82% 14%,var(--wall-c),transparent 70%),
+             radial-gradient(70% 45% at 10% 72%,var(--wall-d),transparent 70%),
+             radial-gradient(48% 30% at 90% 92%,var(--accent-soft),transparent 70%),
+             linear-gradient(170deg,var(--wall-a),var(--wall-b))}
+:root.dark .wall{background:radial-gradient(60% 38% at 82% 14%,var(--wall-c),transparent 70%),radial-gradient(70% 45% at 10% 72%,#1f4436,transparent 70%),linear-gradient(170deg,var(--wall-a),var(--wall-b))}
+
+/* ---------- status bar (§8) ---------- */
+.status{position:absolute;top:0;left:0;right:0;height:40px;z-index:60;display:flex;align-items:center;justify-content:space-between;
+  padding:4px 26px 0;font-size:14px;font-weight:500;pointer-events:none;transition:opacity var(--fx-d) var(--fx),color var(--fx-d)}
+.status .st{display:flex;align-items:center;gap:7px}
+.status svg{width:15px;height:15px;fill:currentColor;stroke:none}
+.status .ni svg{stroke:currentColor;fill:none;stroke-width:2.2}
+.chip{display:inline-flex;align-items:center;gap:4px;height:22px;max-width:96px;padding:0 8px;border-radius:11px;background:var(--mark-tile);color:var(--mark-glyph);font-size:12px;font-weight:600}
+.chip svg{width:13px;height:13px;stroke:currentColor !important;fill:none !important;stroke-width:2.4}
+.batt{position:relative;display:inline-flex;align-items:center;justify-content:center;width:27px;height:14px;border-radius:4px;border:1.5px solid currentColor;font-size:9px;font-weight:700;overflow:hidden}
+.batt i{position:absolute;top:0;bottom:0;right:0;background:currentColor;opacity:.3}
+.batt::after{content:"";position:absolute;left:-4px;top:4px;width:2px;height:4px;border-radius:1px;background:currentColor}
+.status.light{color:#f3f5f7}
+
+/* ---------- home (§2) ---------- */
+.home{position:absolute;inset:0;z-index:1;touch-action:none}
+.glance{position:absolute;top:66px;inset-inline:26px}
+.glance .d{font-size:22px;line-height:28px;font-weight:500}
+.glance .w{font-size:14px;line-height:20px;color:var(--muted);margin-top:2px;display:flex;gap:6px;align-items:center}
+.grid{position:absolute;inset-inline:14px;bottom:200px;display:grid;grid-template-columns:repeat(4,1fr);row-gap:20px}
+.dock{position:absolute;inset-inline:14px;bottom:124px;display:grid;grid-template-columns:repeat(4,1fr)}
+.app{display:flex;flex-direction:column;align-items:center;gap:7px;font-size:12px;line-height:16px;letter-spacing:.2px;cursor:pointer;text-align:center}
+.app span{max-width:84px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dock .app span{display:none}
+.ico{position:relative;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--c,var(--olive));color:var(--g,#fff);
+  box-shadow:0 1px 2px rgba(31,42,23,.16);transition:transform var(--sp-fast-d) var(--sp-fast)}
+.ico svg{width:26px;height:26px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.app:active .ico{transform:scale(.92)}
+.themed .ico{background:var(--accent-soft);color:var(--mark-tile)}
+:root.dark .themed .ico{background:#1f4436;color:var(--mark-accent)}
+.folder .ico{background:var(--glass-2);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:10px}
+.folder .ico i{width:16px;height:16px;border-radius:50%;background:var(--c);display:grid;place-items:center;color:var(--g,#fff)}
+.folder .ico i svg{width:10px;height:10px;stroke-width:2.4}
+/* the office's bar, where Pixel keeps Google's pill */
+.obar{position:absolute;inset-inline:14px;bottom:44px;height:58px;border-radius:999px;background:var(--glass-2);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  display:flex;align-items:center;gap:4px;padding-inline:6px 8px;box-shadow:0 2px 10px rgba(31,42,23,.12);cursor:text}
+:root:not(.dark) .obar{background:var(--surface)}
+.obar .mark{width:42px;height:42px;flex:none}
+.obar .hint{flex:1;font-size:16px;color:var(--muted);padding-inline:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.obar .act{width:44px;height:44px;border-radius:50%;border:0;background:transparent;display:grid;place-items:center;cursor:pointer;flex:none;color:var(--olive-d)}
+.obar .act.vid{background:var(--olive-soft)}
+
+/* ---------- gesture handle and the edges (§7) ---------- */
+.handle{position:absolute;bottom:10px;left:50%;width:108px;height:4px;margin-left:-54px;border-radius:2px;background:var(--ink);opacity:.62;z-index:61;pointer-events:none;transition:background var(--fx-d)}
+.handle.light{background:#f3f5f7}
+.zone{position:absolute;z-index:62;touch-action:none}
+.zone.bottom{left:0;right:0;bottom:0;height:30px}
+.zone.top{left:0;right:0;top:0;height:34px}
+.zone.l{left:0;top:40px;bottom:30px;width:18px}
+.zone.r{right:0;top:40px;bottom:30px;width:18px}
+.backarrow{position:absolute;z-index:63;top:50%;width:40px;height:40px;margin-top:-20px;border-radius:50%;background:var(--surface);color:var(--ink);display:grid;place-items:center;
+  box-shadow:0 2px 8px rgba(0,0,0,.2);opacity:0;pointer-events:none}
+.backarrow svg{width:22px;height:22px}
+
+/* ---------- the drawer: a sheet (§3) ---------- */
+.drawer{position:absolute;left:0;right:0;top:0;bottom:0;z-index:8;pointer-events:none}
+.drawer .dim{position:absolute;inset:0;background:var(--scrim);opacity:0}
+.drawer .sheet{position:absolute;left:0;right:0;top:56px;bottom:0;border-radius:28px 28px 0 0;background:var(--glass);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);
+  transform:translateY(100%);display:flex;flex-direction:column}
+.drawer.open{pointer-events:auto}
+.dhead{padding:14px 16px 6px;touch-action:none}
+.dsearch{height:52px;border-radius:999px;background:var(--surface);display:flex;align-items:center;gap:8px;padding-inline:6px 16px}
+.dsearch img{width:36px;height:36px}
+.dsearch input{flex:1;border:0;outline:0;background:transparent;font:inherit;font-size:16px;color:var(--ink);min-width:0}
+.dsearch input::placeholder{color:var(--muted)}
+.dsug{display:grid;grid-template-columns:repeat(5,1fr);padding:16px 2px 10px;border-bottom:1px solid var(--line)}
+.dsug .ico{width:50px;height:50px}
+.dlist{flex:1;overflow:auto;touch-action:pan-y;display:grid;grid-template-columns:repeat(4,1fr);row-gap:20px;padding:16px 10px 40px;align-content:start}
+.dlist .none{grid-column:1/-1;text-align:center;color:var(--muted);padding:30px}
+
+/* ---------- open apps ---------- */
+.applayer{position:absolute;inset:0;z-index:10;background:var(--bg);overflow:hidden;display:none;transform-origin:50% 50%;will-change:transform}
+.applayer.on{display:block}
+.applayer .splash{position:absolute;inset:0;display:grid;place-items:center;background:var(--c);color:var(--g,#fff);pointer-events:none;opacity:0}
+.applayer .splash svg{width:30%;height:30%;max-width:120px;stroke:currentColor;fill:none;stroke-width:1.6}
+.scr{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--bg)}
+.scr .tab{display:flex;align-items:center;gap:6px;padding:48px 16px 10px;min-height:96px}
+.scr .tab h1{flex:1;font-size:22px;line-height:28px;font-weight:500}
+.scr .tab .ib{width:44px;height:44px;border-radius:50%;border:0;background:transparent;display:grid;place-items:center;cursor:pointer;color:var(--ink)}
+.scr .body{flex:1;overflow:auto;touch-action:pan-y;padding:0 16px 40px}
+.card{background:var(--surface);border-radius:20px;padding:4px 0;margin-bottom:12px}
+.row{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:56px}
+.row+.row{border-top:1px solid var(--line)}
+.row .t{flex:1;min-width:0}
+.row .t b{display:block;font-weight:500;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .t small{display:block;color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--c,var(--olive-soft));color:var(--g,var(--olive-d));flex:none;font-weight:600}
+.av svg{width:20px;height:20px}
+.pillst{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--olive-soft);color:var(--olive-d);white-space:nowrap}
+.pillst.go{background:var(--accent-soft);color:var(--mark-tile)}
+.chips{display:flex;gap:8px;overflow:auto;padding:2px 0 14px}
+.chips span{border:1px solid var(--olive-line);border-radius:10px;padding:6px 12px;font-size:14px;white-space:nowrap}
+.chips span.on{background:var(--olive-soft);border-color:transparent}
+.sec{font-size:14px;font-weight:600;margin:14px 4px 8px;color:var(--muted)}
+.fgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fgrid div{background:var(--surface);border-radius:16px;padding:14px;display:flex;gap:10px;align-items:center;font-size:14px}
+.bub{max-width:80%;padding:10px 14px;border-radius:20px;font-size:15px;line-height:1.45;margin:6px 0}
+.bub.az{background:var(--surface);border-end-end-radius:6px;margin-inline-end:auto}
+.bub.me{background:var(--mark-tile);color:var(--mark-glyph);border-end-start-radius:6px;margin-inline-start:auto}
+.chatbody{display:flex;flex-direction:column}
+.compose{display:flex;gap:8px;align-items:center;margin:0 12px 36px;background:var(--surface);border-radius:999px;padding:6px}
+.compose input{flex:1;border:0;outline:0;background:transparent;font:inherit;font-size:16px;color:var(--ink);padding:6px 10px;min-width:0}
+.round{width:42px;height:42px;border-radius:50%;border:0;display:grid;place-items:center;cursor:pointer;background:var(--olive-soft);color:var(--olive-d);flex:none}
+.round.go{background:var(--mark-tile);color:var(--mark-glyph)}
+.rec{display:grid;place-items:center;padding:26px 0 18px}
+.rec button{width:120px;height:120px;border-radius:50%;border:0;background:var(--rec);color:#fff;display:grid;place-items:center;box-shadow:0 0 0 10px rgba(200,68,47,.16);cursor:pointer}
+.rec button svg{width:44px;height:44px}
+.office{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.office div{background:var(--surface);border-radius:20px;padding:14px}
+.office b{display:block;font-weight:500}
+.office small{color:var(--muted)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--olive);margin-inline-end:6px}
+.dot.w{background:var(--lime)}
+.generic{display:grid;place-items:center;text-align:center;gap:14px;padding:60px 20px;color:var(--muted)}
+.generic .ico{width:88px;height:88px}
+.generic .ico svg{width:40px;height:40px}
+
+/* ---------- recents (§6) ---------- */
+.recents{position:absolute;inset:0;z-index:20;display:none;flex-direction:column;justify-content:center}
+.recents.on{display:flex}
+.recents .bg{position:absolute;inset:0;background:var(--scrim);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.rtrack{position:relative;display:flex;align-items:center;gap:20px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;touch-action:pan-x;
+  padding:56px calc(50% - 132px) 0;scrollbar-width:none;height:680px}
+.rtrack::-webkit-scrollbar{display:none}
+.rcard{position:relative;flex:none;width:264px;height:590px;scroll-snap-align:center;touch-action:pan-x}
+.rcard .thumb{position:absolute;inset:0;border-radius:24px;overflow:hidden;background:var(--bg);box-shadow:0 8px 28px rgba(0,0,0,.28);cursor:pointer}
+.rcard .thumb>div{position:absolute;top:0;right:0;width:412px;height:924px;transform-origin:top right;pointer-events:none}
+.rpill{position:absolute;top:-46px;inset-inline-start:0;height:36px;border-radius:18px;background:var(--glass-2);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  display:flex;align-items:center;gap:6px;padding-inline:4px 12px;font-size:14px;font-weight:500;cursor:pointer;border:0;color:var(--ink)}
+:root:not(.dark) .rpill{background:var(--surface)}
+.rpill .ico{width:28px;height:28px}.rpill .ico svg{width:15px;height:15px}
+.rclear{flex:none;scroll-snap-align:center;align-self:center;border:1px solid rgba(255,255,255,.55);background:transparent;color:#fff;border-radius:999px;padding:12px 20px;cursor:pointer;font-size:15px}
+.ractions{position:relative;display:flex;justify-content:center;gap:12px;padding:18px 0 70px}
+.ractions button{border:1px solid rgba(255,255,255,.6);background:transparent;color:#fff;border-radius:999px;padding:10px 18px;display:flex;gap:8px;align-items:center;cursor:pointer;font-size:14px}
+.ractions svg{width:18px;height:18px}
+.rempty{position:relative;color:#fff;text-align:center;font-size:16px}
+
+/* ---------- the shade and quick settings (§4, §5) ---------- */
+.shade{position:absolute;inset:0;z-index:45;pointer-events:none;visibility:hidden}
+.shade.on{pointer-events:auto;visibility:visible}
+.shade .glass{position:absolute;inset:0;background:var(--glass);backdrop-filter:blur(30px) saturate(1.2);-webkit-backdrop-filter:blur(30px) saturate(1.2);opacity:0}
+.shwrap{position:absolute;inset:0;display:flex;flex-direction:column;padding:0 14px}
+.shhead{display:flex;align-items:flex-end;justify-content:space-between;padding:44px 12px 14px;touch-action:none}
+.shhead .clk{font-size:36px;line-height:40px;font-weight:400}
+.shhead .dt{font-size:14px;color:var(--muted)}
+.shhead .st{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted);padding-bottom:4px}
+.qsarea{position:relative;touch-action:none;overflow:hidden}
+.bright{position:relative;height:48px;border-radius:24px;background:var(--tile-off);margin:0 0 14px;overflow:hidden;cursor:pointer;touch-action:none}
+.bright .fill{position:absolute;inset-block:0;inset-inline-start:0;background:var(--accent-soft);border-radius:24px}
+:root.dark .bright .fill{background:#1f4436}
+.bright .knob{position:absolute;top:8px;bottom:8px;width:4px;border-radius:2px;background:var(--mark-tile)}
+.bright svg{position:absolute;inset-inline-start:14px;top:12px;width:24px;height:24px;color:var(--mark-tile)}
+.qgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.qt{position:relative;height:64px;border-radius:999px;background:var(--tile-off);border:0;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;
+  color:var(--ink);transition:border-radius var(--sp-fast-d) var(--sp-fast),background var(--fx-d) var(--fx),color var(--fx-d)}
+.qt.w{grid-column:span 2;justify-content:flex-start;padding-inline:18px 12px}
+.qt.on{background:var(--tile-on);color:var(--tile-on-ink);border-radius:22px}
+.qt .lbl{display:flex;flex-direction:column;align-items:flex-start;min-width:0;text-align:start}
+.qt .lbl b{font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.qt .lbl small{font-size:12px;opacity:.78;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.qt svg.i{width:22px;height:22px}
+.qt.bump{animation:bump .36s}
+@keyframes bump{30%{transform:translateX(-4px)}60%{transform:translateX(3px)}100%{transform:none}}
+.qqs .qt{height:60px}
+.qsfull{position:absolute;top:0;left:0;right:0}
+.qfoot{display:flex;align-items:center;gap:6px;padding:14px 4px 0}
+.qfoot .sp{flex:1;display:flex;justify-content:center;gap:6px}
+.qfoot .sp i{width:6px;height:6px;border-radius:50%;background:var(--ink);opacity:.25}
+.qfoot .sp i.on{opacity:.8;width:16px;border-radius:3px}
+.qfoot button{width:44px;height:44px;border-radius:50%;border:0;background:var(--tile-off);display:grid;place-items:center;cursor:pointer;color:var(--ink)}
+.qfoot .me{background:var(--mark-tile);color:var(--mark-glyph);font-weight:600}
+.notifs{flex:1;overflow:auto;touch-action:pan-y;padding:14px 0 20px;min-height:0}
+.nsec{display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:500;padding:14px 10px 8px;color:var(--ink)}
+.nsec button{border:0;background:transparent;cursor:pointer;color:var(--muted);width:32px;height:32px;border-radius:50%;display:grid;place-items:center}
+.nc{position:relative;background:var(--surface);border-radius:28px;padding:14px 16px;margin-bottom:4px;display:flex;gap:12px;align-items:flex-start;touch-action:pan-y;
+  transition:transform var(--sp-fast-d) var(--sp-fast),opacity var(--fx-d)}
+.nc:first-of-type{border-radius:28px}
+.nc+.nc{border-top-left-radius:8px;border-top-right-radius:8px}
+.nc .av{width:36px;height:36px}
+.nc .tx{flex:1;min-width:0}
+.nc .hd{font-size:12px;color:var(--muted);display:flex;gap:6px}
+.nc .tt{font-size:15px;font-weight:500;margin-top:2px}
+.nc .bd{font-size:14px;color:var(--muted);margin-top:2px;line-height:1.4}
+.nc .cnt{font-size:12px;background:var(--olive-soft);border-radius:12px;padding:3px 8px;align-self:center}
+.nc.live{background:var(--accent-soft)}
+:root.dark .nc.live{background:#1f4436}
+.prog{position:relative;display:flex;gap:4px;margin-top:10px;height:8px;align-items:center}
+.prog i{flex:1;height:6px;border-radius:3px;background:rgba(27,94,74,.22)}
+.prog i.d{background:var(--mark-tile)}
+:root.dark .prog i.d{background:var(--mark-accent)}
+.prog .trk{position:absolute;top:-7px;width:22px;height:22px;border-radius:50%;background:var(--mark-tile);color:#fff;display:grid;place-items:center;margin-inline-start:-11px}
+.prog .trk svg{width:13px;height:13px}
+.nfoot{display:flex;justify-content:space-between;padding:16px 4px}
+.nfoot button{border:0;background:var(--surface);border-radius:999px;padding:12px 20px;font-size:15px;cursor:pointer}
+.nempty{text-align:center;color:var(--muted);padding:40px 0;font-size:15px}
+.shgrab{height:34px;display:grid;place-items:center;touch-action:none}
+.shgrab i{width:36px;height:4px;border-radius:2px;background:var(--ink);opacity:.4}
+
+/* ---------- lock screen and AOD (§1) ---------- */
+.lock{position:absolute;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;touch-action:none;overflow:hidden}
+.lock.off{display:none}
+.lock .wall{filter:brightness(.92)}
+.lclock{position:relative;margin-top:110px;font-size:118px;line-height:.94;font-weight:300;text-align:center;letter-spacing:-2px;direction:ltr;color:var(--mark-tile)}
+:root.dark .lclock{color:var(--mark-accent)}
+.lglance{position:relative;margin-top:20px;font-size:16px;text-align:center}
+.lglance small{display:block;color:var(--muted);font-size:14px;margin-top:2px}
+.licons{position:relative;display:flex;gap:10px;margin-top:34px}
+.licons .av{width:34px;height:34px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.licons .av svg{width:17px;height:17px}
+.lbottom{position:absolute;left:24px;right:24px;bottom:34px;display:flex;align-items:flex-end;justify-content:space-between}
+.lsc{width:56px;height:56px;border-radius:50%;border:0;background:var(--glass-2);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);display:grid;place-items:center;cursor:pointer;color:var(--ink)}
+.lmid{text-align:center;font-size:13px;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:10px}
+.lmid svg{width:30px;height:30px;color:var(--ink)}
+.aod{position:absolute;inset:0;z-index:70;background:#000;color:#cfd6cc;display:none;flex-direction:column;align-items:center;cursor:pointer}
+.aod.on{display:flex}
+.aod .c{margin-top:150px;font-size:96px;font-weight:300;line-height:.94;text-align:center;direction:ltr;opacity:.86}
+.aod .g{margin-top:18px;font-size:15px;opacity:.7;text-align:center}
+
+/* ---------- sheets, menus, power, volume ---------- */
+.scrimtap{position:absolute;inset:0;z-index:50;display:none}
+.scrimtap.on{display:block}
+.pop{position:absolute;z-index:51;width:250px;background:var(--surface);border-radius:20px;padding:8px;box-shadow:0 10px 30px rgba(0,0,0,.22);display:none;transform-origin:top;animation:pop .22s}
+.pop.on{display:block}
+@keyframes pop{from{transform:scale(.9);opacity:0}to{transform:none;opacity:1}}
+.pop .mi{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;font-size:15px;cursor:pointer;border:0;background:transparent;width:100%;text-align:start}
+.pop .mi:hover,.pop .mi:active{background:var(--olive-soft)}
+.pop .mi svg{width:20px;height:20px;color:var(--olive-d)}
+.pop .mh{display:flex;align-items:center;gap:10px;padding:8px 10px 10px;font-weight:600;border-bottom:1px solid var(--line);margin-bottom:6px}
+.pop .mh .ico{width:30px;height:30px}.pop .mh .ico svg{width:16px;height:16px}
+.fold{position:absolute;z-index:51;left:20px;right:20px;top:200px;border-radius:32px;background:var(--glass);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);padding:20px 10px 24px;display:none;animation:pop .26s}
+.fold.on{display:block}
+.fold h2{font-size:20px;font-weight:500;text-align:center;margin-bottom:18px}
+.fold .fg{display:grid;grid-template-columns:repeat(4,1fr);row-gap:18px}
+.power{position:absolute;inset:0;z-index:72;background:var(--scrim);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);display:none;align-items:center;justify-content:center}
+.power.on{display:flex}
+.power .pg{display:grid;grid-template-columns:repeat(2,120px);gap:14px}
+.power button{height:120px;border-radius:28px;border:0;background:var(--surface);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-size:14px;cursor:pointer;color:var(--ink)}
+.power button.red{background:var(--rec);color:#fff}
+.vol{position:absolute;z-index:71;right:12px;top:200px;width:56px;border-radius:28px;background:var(--glass);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+  display:none;flex-direction:column;align-items:center;gap:10px;padding:10px 0;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.vol.on{display:flex}
+.vol .ring{width:40px;height:40px;border-radius:50%;border:0;background:var(--mark-tile);color:#fff;display:grid;place-items:center}
+.vol .trk{position:relative;width:40px;height:192px;border-radius:14px;background:var(--tile-off);overflow:hidden;touch-action:none}
+.vol .trk .f{position:absolute;left:0;right:0;bottom:0;background:var(--accent-soft)}
+.vol .trk .h{position:absolute;left:8px;right:8px;height:4px;border-radius:2px;background:var(--mark-tile)}
+.vol .more{width:40px;height:40px;border-radius:50%;border:0;background:transparent;display:grid;place-items:center;color:var(--ink)}
+.bsheet{position:absolute;left:0;right:0;bottom:0;z-index:52;background:var(--surface);border-radius:28px 28px 0 0;padding:14px 18px 40px;display:none;animation:up .34s var(--sp-panel)}
+.bsheet.on{display:block}
+@keyframes up{from{transform:translateY(40%);opacity:.3}to{transform:none;opacity:1}}
+.grab{width:36px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 12px}
+.who{display:flex;align-items:center;gap:10px;font-weight:600;font-size:16px}
+.who img{width:32px;height:32px}
+.who small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+.msgs{height:280px;overflow:auto;display:flex;flex-direction:column;padding:12px 0;touch-action:pan-y}
+.orb{width:132px;height:132px;margin:18px auto 14px;border-radius:50%;background:var(--mark-tile);display:grid;place-items:center;animation:pulse 1.6s infinite}
+.orb img{width:64px;height:64px}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(126,207,173,.55)}70%{box-shadow:0 0 0 26px rgba(126,207,173,0)}100%{box-shadow:0 0 0 0 rgba(126,207,173,0)}}
+.vlabel{font-size:17px;font-weight:600;text-align:center}
+.vsub{color:var(--muted);font-size:13px;margin-top:4px;text-align:center}
+.prow{display:flex;gap:10px;justify-content:center;margin-top:18px}
+.pl{border:1px solid var(--olive-line);background:var(--surface);border-radius:999px;padding:10px 16px;font-size:15px;cursor:pointer}
+.pl.main{background:var(--mark-tile);border-color:var(--mark-tile);color:var(--mark-glyph)}
+.glow{position:absolute;inset:0;z-index:69;pointer-events:none;border-radius:inherit;box-shadow:inset 0 0 0 0 rgba(126,207,173,0);transition:box-shadow .4s}
+.glow.on{box-shadow:inset 0 0 40px 10px rgba(126,207,173,.75)}
+.toast{position:absolute;left:50%;bottom:110px;transform:translateX(-50%);z-index:90;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:14px;font-size:14px;
+  opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;max-width:92%}
+.toast.on{opacity:.95}
+.flash{position:absolute;inset:0;z-index:95;background:#fff;opacity:0;pointer-events:none;transition:opacity .3s}
+.dimmer{position:absolute;inset:0;z-index:94;background:#000;opacity:0;pointer-events:none}
+.coach{position:absolute;inset:0;z-index:98;background:rgba(15,25,21,.86);color:#f3f5f7;display:none;flex-direction:column;justify-content:center;padding:28px;gap:14px}
+.coach.on{display:flex}
+.coach h2{font-size:22px;font-weight:600}
+.coach li{list-style:none;display:flex;gap:10px;font-size:15px;line-height:1.4;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.12)}
+.coach li b{min-width:112px;color:var(--mark-accent);font-weight:600}
+.coach button{margin-top:10px;border:0;border-radius:999px;background:var(--mark-accent);color:#0f1915;padding:14px;font-size:16px;font-weight:600;cursor:pointer}
+
+/* ---------- the computer: desktop mode (§10) ---------- */
+.desk{position:fixed;inset:0;z-index:200;display:none;background:radial-gradient(80% 60% at 80% 0%,#a9c8ef,transparent 70%),linear-gradient(180deg,var(--desk),#5d8fcf);overflow:hidden;font-size:14px}
+.desk.on{display:block}
+.dstat{position:absolute;top:0;left:0;right:0;height:32px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;color:var(--sky-ink);font-weight:500;z-index:5}
+.dstat .st{display:flex;align-items:center;gap:10px}
+.dstat svg{width:15px;height:15px;fill:currentColor}
+.dstat button{border:0;background:rgba(255,255,255,.4);border-radius:999px;padding:3px 12px;cursor:pointer;color:var(--sky-ink)}
+.dstat img{width:20px;height:20px}
+.win{position:absolute;background:var(--bg);border-radius:16px;box-shadow:0 18px 50px rgba(19,38,63,.35);overflow:hidden;display:flex;flex-direction:column;min-width:320px;min-height:240px}
+.win.max{left:0 !important;top:32px !important;width:100% !important;height:calc(100% - 32px - 56px) !important;border-radius:0}
+.win.min{display:none}
+.cap{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 6px;background:var(--surface);border-bottom:1px solid var(--line);cursor:default;touch-action:none}
+.cap .nm{display:flex;align-items:center;gap:8px;font-weight:500;flex:1;min-width:0}
+.cap .ico{width:24px;height:24px}.cap .ico svg{width:13px;height:13px}
+.cap .wb{width:32px;height:32px;border:0;background:transparent;border-radius:8px;display:grid;place-items:center;cursor:pointer;color:var(--ink)}
+.cap .wb:hover{background:var(--olive-soft)}
+.cap .wb.x:hover{background:var(--rec);color:#fff}
+.cap .wb svg{width:16px;height:16px}
+.win .scr{position:relative;flex:1}
+.win .scr .tab{padding-top:10px;min-height:56px}
+.win .compose{margin-bottom:14px}
+.tbar{position:absolute;left:0;right:0;bottom:0;height:56px;background:var(--glass);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);display:flex;align-items:center;gap:6px;padding:0 10px;z-index:6}
+.tbar .lib{width:44px;height:44px;border:0;background:transparent;border-radius:12px;display:grid;place-items:center;cursor:pointer}
+.tbar .lib img{width:36px;height:36px}
+.tbar .mid{flex:1;display:flex;justify-content:center;gap:4px}
+.tbar .ta{position:relative;width:48px;height:48px;border-radius:12px;border:0;background:transparent;display:grid;place-items:center;cursor:pointer}
+.tbar .ta:hover{background:rgba(255,255,255,.5)}
+.tbar .ta .ico{width:38px;height:38px}.tbar .ta .ico svg{width:20px;height:20px}
+.tbar .ta.run::after{content:"";position:absolute;bottom:2px;left:50%;width:6px;height:3px;margin-left:-3px;border-radius:2px;background:var(--ink);opacity:.6}
+.tbar .ta.front::after{width:16px;margin-left:-8px;opacity:.9}
+.tbar .ask{display:flex;align-items:center;gap:6px;height:40px;border-radius:999px;background:var(--surface);padding:0 6px 0 14px;min-width:260px;color:var(--muted);cursor:text}
+.tbar .ask img{width:30px;height:30px}
+.tbar .ask span{flex:1}
+.dlib{position:absolute;bottom:66px;inset-inline-start:10px;width:560px;max-height:70%;z-index:7;background:var(--glass);backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);
+  border-radius:28px;padding:18px;display:none;flex-direction:column;gap:12px;box-shadow:0 20px 50px rgba(19,38,63,.3)}
+.dlib.on{display:flex}
+.dlib .dlist{padding:6px 0;grid-template-columns:repeat(6,1fr)}
+.dpanel{position:absolute;top:38px;inset-inline-end:10px;width:380px;max-height:calc(100% - 110px);z-index:7;background:var(--glass);backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);
+  border-radius:28px;padding:16px;display:none;flex-direction:column;gap:12px;overflow:auto;box-shadow:0 20px 50px rgba(19,38,63,.3)}
+.dpanel.on{display:flex}
+.dpanel .qgrid .qt{height:56px}
+.still *,.still *::before,.still *::after{animation:none !important;transition:none !important}
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <aside class="side" id="side">
+    <h1>הלשכה במצב פיקסל</h1>
+    <p>הדמיה שאפשר לנהוג בה: הטלפון כמו Pixel 10 (אנדרואיד 16), עם היישומים, הצבעים והסוכן של הלשכה. במחשב — מצב שולחן עבודה.</p>
+    <div class="states" id="states"></div>
+    <table>
+      <tr><td>וילון</td><td>החלקה מלמעלה למטה. החלקה נוספת — כל ההגדרות המהירות</td></tr>
+      <tr><td>יישומים</td><td>במסך הבית, החלקה למעלה</td></tr>
+      <tr><td>בית</td><td>מתוך יישום, החלקה למעלה מהקצה התחתון</td></tr>
+      <tr><td>אחרונים</td><td>החלקה למעלה מהקצה התחתון, והחזקה רגע</td></tr>
+      <tr><td>חזרה</td><td>החלקה פנימה מהקצה הימני או השמאלי</td></tr>
+      <tr><td>מעבר מהיר</td><td>החלקה לצדדים לאורך הקצה התחתון</td></tr>
+      <tr><td>תפריט</td><td>לחיצה ארוכה על יישום או על מקום ריק</td></tr>
+      <tr><td>עזריה</td><td>הסרגל בתחתית הבית, או לחיצה ארוכה על כפתור ההפעלה</td></tr>
+    </table>
+    <div><b>מה יורד מהטלפון של היום</b>
+      <ul class="gone">
+        <li>הסרגל העליון «הלשכה הדיגיטלית» — במקומו שורת המצב והווילון</li>
+        <li>חמשת הכפתורים בתחתית — במקומם ידית המחוות והסרגל של עזריה</li>
+        <li>המסך «פתוחים» — במקומו האחרונים, כרטיסים לצדדים</li>
+        <li>יישום כפול בכל לשכה — אחד לכל סוג</li>
+      </ul>
+    </div>
+  </aside>
+  <div class="pwrap">
+  <div class="phone" id="phone">
+    <div class="wall"></div>
+    <div class="cutout"></div>
+
+    <div class="home" id="home">
+      <div class="glance"><div class="d" id="gDate"></div><div class="w"><span>☀ 21°</span><span>·</span><span>אין פגישות היום</span></div></div>
+      <div class="grid" id="grid"></div>
+      <div class="dock" id="dock"></div>
+      <div class="obar" id="obar" role="search">
+        <img class="mark mk" alt="הלשכה">
+        <span class="hint">כתבו לעזריה, או דברו איתו</span>
+        <button class="act" id="obMic" aria-label="לדבר עם עזריה"></button>
+        <button class="act vid" id="obVid" aria-label="סרטון לעזריה"></button>
+      </div>
+    </div>
+
+    <div class="drawer" id="drawer"><div class="dim"></div>
+      <div class="sheet">
+        <div class="dhead" id="dhead">
+          <div class="dsearch"><img class="mk" alt=""><input id="dq" placeholder="חיפוש בלשכה" autocomplete="off"></div>
+          <div class="dsug" id="dsug"></div>
+        </div>
+        <div class="dlist" id="dlist"></div>
+      </div>
+    </div>
+
+    <div class="applayer" id="appA"></div>
+    <div class="applayer" id="appB"></div>
+
+    <div class="recents" id="recents"><div class="bg"></div>
+      <div class="rtrack" id="rtrack"></div>
+      <div class="ractions"><button id="rShot"></button><button id="rSel"></button></div>
+    </div>
+
+    <div class="lock" id="lock">
+      <div class="wall"></div>
+      <div class="lclock" id="lClock"></div>
+      <div class="lglance"><span id="lDate"></span><small>☀ 21° · אין פגישות היום</small></div>
+      <div class="licons" id="lIcons"></div>
+      <div class="lbottom">
+        <button class="lsc" id="lRec" aria-label="הקלטה"></button>
+        <div class="lmid"><span id="lFp"></span><span>החליקו למעלה כדי לפתוח</span></div>
+        <button class="lsc" id="lCam" aria-label="מצלמה"></button>
+      </div>
+    </div>
+
+    <div class="shade" id="shade"><div class="glass"></div>
+      <div class="shwrap">
+        <div class="shhead" id="shhead"><div><div class="clk" id="sClock"></div><div class="dt" id="sDate"></div></div><div class="st" id="sSt"></div></div>
+        <div class="qsarea" id="qsarea">
+          <div class="qqs qgrid" id="qqs"></div>
+          <div class="qsfull" id="qsfull">
+            <div class="bright" id="bright"><div class="fill"></div><div class="knob"></div></div>
+            <div class="qgrid" id="qgrid"></div>
+            <div class="qfoot"><button class="me" title="משתמש">א</button><button id="qGear" title="הגדרות"></button><button id="qPow" title="כיבוי"></button><div class="sp"><i class="on"></i><i></i></div><button id="qEdit" title="עריכה"></button></div>
+          </div>
+        </div>
+        <div class="notifs" id="notifs"></div>
+        <div class="shgrab" id="shgrab"><i></i></div>
+      </div>
+    </div>
+
+    <div class="status" id="status"><span class="st" id="stStart"></span><span class="st" id="stEnd"></span></div>
+    <div class="handle" id="handle"></div>
+    <div class="zone top" id="zTop"></div>
+    <div class="zone bottom" id="zBottom"></div>
+    <div class="zone l" id="zL"></div>
+    <div class="zone r" id="zR"></div>
+    <div class="backarrow" id="backArrow"></div>
+
+    <div class="scrimtap" id="scrimTap"></div>
+    <div class="pop" id="pop"></div>
+    <div class="fold" id="fold"><h2 id="foldName"></h2><div class="fg" id="foldGrid"></div></div>
+
+    <div class="bsheet" id="azChat"><div class="grab"></div>
+      <div class="who"><img class="mk" alt=""><div>עזריה<small>הסוכן של הלשכה · עונה עכשיו</small></div></div>
+      <div class="msgs" id="azMsgs"><div class="bub az">שלום, מה אפשר לעשות בשבילך?</div></div>
+      <div class="compose" style="margin:0"><input id="azIn" placeholder="כתבו לעזריה…" autocomplete="off"><button class="round" id="azToMic"></button><button class="round go" id="azSend"></button></div>
+    </div>
+    <div class="bsheet" id="azVoice"><div class="grab"></div>
+      <div class="orb"><img class="mk" alt=""></div>
+      <div class="vlabel" id="vLabel">מדברים עם עזריה</div><div class="vsub">דברו בחופשיות — הוא שומע ועונה בקול</div>
+      <div class="prow"><button class="pl" id="vNote">שמור כהקלטה ושלח</button><button class="pl main" id="vDone">סיום</button></div>
+    </div>
+
+    <div class="vol" id="vol"><button class="ring" id="vRing"></button><div class="trk" id="vTrk"><div class="f"></div><div class="h"></div></div><button class="more" id="vMore"></button></div>
+    <div class="power" id="power"><div class="pg">
+      <button class="red" id="pwSos"></button><button id="pwLock"></button><button id="pwOff"></button><button id="pwRe"></button></div></div>
+    <div class="aod" id="aod"><div class="c" id="aClock"></div><div class="g" id="aDate"></div></div>
+    <div class="glow" id="glow"></div>
+    <div class="dimmer" id="dimmer"></div>
+    <div class="flash" id="flash"></div>
+    <div class="toast" id="toast"></div>
+    <div class="coach" id="coach">
+      <h2>הלשכה במצב פיקסל — הדמיה</h2>
+      <ul>
+        <li><b>פתיחה</b>החלקה למעלה ממסך הנעילה</li>
+        <li><b>וילון והגדרות</b>החלקה מלמעלה; פעם נוספת — כל ההגדרות</li>
+        <li><b>כל היישומים</b>במסך הבית, החלקה למעלה</li>
+        <li><b>הביתה</b>החלקה למעלה מהקצה התחתון</li>
+        <li><b>אחרונים</b>החלקה למעלה מהקצה התחתון והחזקה</li>
+        <li><b>חזרה</b>החלקה פנימה מקצה המסך בצד</li>
+        <li><b>מעבר מהיר</b>החלקה לצדדים על הקצה התחתון</li>
+        <li><b>עזריה</b>הסרגל בתחתית מסך הבית</li>
+      </ul>
+      <button id="coachGo">התחלה</button>
+    </div>
+  </div>
+  <div class="keys" id="keys"><button class="pw" id="kPow" title="הפעלה (לחיצה: נעילה · החזקה: עזריה)"></button><button class="vk" id="kVol" title="עוצמת קול"></button></div>
+  </div>
+</div>
+
+<div class="desk" id="desk">
+  <div class="dstat"><span class="st"><img class="mk" alt=""><b>הלשכה הדיגיטלית</b><button id="dPhone">טלפון</button></span><span class="st" id="dSt" style="cursor:pointer"></span></div>
+  <div id="wins"></div>
+  <div class="dlib" id="dlib"><div class="dsearch"><img class="mk" alt=""><input id="dlq" placeholder="חיפוש בלשכה, או כתבו לעזריה" autocomplete="off"></div><div class="dlist" id="dllist"></div></div>
+  <div class="dpanel" id="dpanel"></div>
+  <div class="tbar"><button class="lib" id="tLib" title="כל היישומים"><img class="mk" alt=""></button><div class="ask" id="tAsk"><span>כתבו לעזריה, או דברו איתו</span><button class="round" id="tMic" style="width:32px;height:32px"></button></div><div class="mid" id="tMid"></div></div>
+</div>
+
+<script>
+(function () {
+"use strict";
+const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+const MARK = "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%22215%20215%20570%20570%22%3E%3Crect%20x%3D%22215%22%20y%3D%22215%22%20width%3D%22570%22%20height%3D%22570%22%20fill%3D%22%231b5e4a%22/%3E%3Crect%20x%3D%22286.25%22%20y%3D%22643.42%22%20width%3D%22427.5%22%20height%3D%2271.25%22%20rx%3D%2219.24%22%20fill%3D%22%23fbfcfc%22/%3E%3Cpath%20d%3D%22M305.49%20287.17H694.51A19.24%2019.24%200%200%201%20713.75%20306.41V552.93A19.24%2019.24%200%200%201%20694.51%20572.17H305.49A19.24%2019.24%200%200%201%20286.25%20552.93V306.41A19.24%2019.24%200%200%201%20305.49%20287.17ZM376.74%20358.42A19.24%2019.24%200%200%200%20357.5%20377.66V481.68A19.24%2019.24%200%200%200%20376.74%20500.92H623.26A19.24%2019.24%200%200%200%20642.5%20481.68V377.66A19.24%2019.24%200%200%200%20623.26%20358.42Z%22%20fill%3D%22%23fbfcfc%22/%3E%3Crect%20x%3D%22428.75%22%20y%3D%22394.04%22%20width%3D%22142.5%22%20height%3D%2271.25%22%20rx%3D%2219.24%22%20fill%3D%22%237ecfad%22/%3E%3C/svg%3E";
+
+/* the console's own icons (platform-base/console/static/app.js BINA_ICONS) and the system's */
+const P = {
+  home:'<path d="M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
+  building:'<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01"/>',
+  book:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+  'file-text':'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/>',
+  folder:'<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+  mail:'<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/>',
+  message:'<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"/>',
+  activity:'<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
+  mic:'<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',
+  bell:'<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+  server:'<rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/>',
+  monitor:'<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>',
+  grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
+  check:'<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>',
+  key:'<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
+  workflow:'<rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/>',
+  database:'<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>',
+  box:'<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+  shield:'<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  globe:'<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+  layers:'<path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
+  link:'<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  palette:'<circle cx="13.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="10.5" r="2.5"/><circle cx="8.5" cy="7.5" r="2.5"/><circle cx="6.5" cy="12.5" r="2.5"/><path d="M12 2a10 10 0 1 0 0 20 2 2 0 0 0 2-2 2 2 0 0 1 2-2h1a4 4 0 0 0 4-4 10 10 0 0 0-9-10z"/>',
+  sparkles:'<path d="M9.94 14.34 12 21l2.06-6.66L21 12l-6.94-2.34L12 3 9.94 9.66 3 12z"/><path d="M5 3v4"/><path d="M19 17v4"/><path d="M3 5h4"/><path d="M17 19h4"/>',
+  brain:'<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/>',
+  bot:'<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+  'git-branch':'<line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
+  browser:'<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20"/><path d="M6 4v4"/><path d="M10 4v4"/>',
+  settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  video:'<path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
+  phone:'<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  more:'<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+  x:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  send:'<path d="M20 12 4 4l3 8-3 8z"/>',
+  wifi:'<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 20h.01"/>',
+  bt:'<path d="m7 7 10 10-5 5V2l5 5L7 17"/>',
+  moon:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  torch:'<path d="M18 6c0 2-2 2-2 4v10a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V10c0-2-2-2-2-4V2h12z"/><line x1="6" x2="18" y1="6" y2="6"/><line x1="12" x2="12" y1="12" y2="12"/>',
+  rotate:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  pin:'<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+  minus:'<circle cx="12" cy="12" r="10"/><path d="M8 12h8"/>',
+  laptop:'<path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/>',
+  rec:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/>',
+  batt:'<rect x="2" y="7" width="16" height="10" rx="2"/><path d="M22 11v2"/><path d="M6 10v4"/>',
+  pencil:'<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>',
+  power:'<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
+  lock:'<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  sos:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  fp:'<path d="M2 12C2 6.5 6.5 2 12 2a10 10 0 0 1 8 4"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M9 6.8a6 6 0 0 1 9 5.2c0 .47 0 1.17-.02 2"/>',
+  camera:'<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+  vol:'<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6"/>',
+  scan:'<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>',
+  shot:'<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/>',
+  split:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18"/>',
+  info:'<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+  pause:'<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
+  back:'<path d="m9 18 6-6-6-6"/>',
+  max:'<rect x="4" y="4" width="16" height="16" rx="2"/>',
+  min:'<path d="M5 12h14"/>',
+  dnd:'<circle cx="12" cy="12" r="10"/><path d="M8 12h8"/>',
+  bsave:'<path d="M15 7h2a5 5 0 0 1 0 10h-2"/><path d="M9 17H7A5 5 0 0 1 7 7h2"/>'
+};
+const svg = (n, cls) => '<svg class="' + (cls || "i") + '" viewBox="0 0 24 24">' + (P[n] || P.box) + "</svg>";
+const FILL = { // the status bar's filled glyphs
+  wifi:'<svg viewBox="0 0 24 24"><path d="M12 20.5 1 8.3a16 16 0 0 1 22 0z"/></svg>',
+  cell:'<svg viewBox="0 0 24 24"><path d="M2 21h3v-4H2zm5 0h3v-8H7zm5 0h3V9h-3zm5 0h3V4h-3z"/></svg>' };
+
+/* the console's groups → a colour each (the tiles on the phone today: AI plum, business olive, work lime, talk sky) */
+const CAT = {
+  ai:{c:"var(--violet)", g:"#fff"}, biz:{c:"var(--olive)", g:"#fff"}, work:{c:"var(--lime)", g:"var(--lime-ink)"},
+  talk:{c:"var(--sky)", g:"var(--sky-ink)"}, office:{c:"var(--mark-tile)", g:"#fff"}, dev:{c:"var(--lime-d)", g:"#fff"},
+  web:{c:"var(--sky-d)", g:"#fff"}, infra:{c:"var(--muted)", g:"#fff"} };
+/* the office's apps, one per kind, from /api/modules */
+const APPS = [
+  ["bina","עזריה","bot","ai"],["bina-claude","קלוד דסקטופ","sparkles","ai"],["ollama","מודלים מקומיים","brain","ai"],
+  ["bs-group","קבוצת בינה סולושנס","building","biz"],["my-docs","מסמכים","file-text","biz"],["digital-assets","זהות","palette","biz"],["entities","ישויות","book","biz"],
+  ["drive","קבצים","folder","work"],["project-pln","ניהול פרויקטים","check","work"],["browser42","דפדפן הלשכה","browser","work"],["calculator","מחשבון","grid","work"],
+  ["recorder","הקלטות","mic","talk"],["telegram","טלגרם","message","talk"],["mail","מייל","mail","talk"],["azaria-group","עזריה בקבוצה","message","talk"],["meet","פגישות לשכה","video","talk"],
+  ["dashboard","מרכז הבקרה","activity","office"],["security","אבטחה","shield","office"],["alerts","התראות","bell","office"],["apps","יישומים","grid","office"],
+  ["computers","מחשבים","monitor","office"],["data-management","ניהול נתונים","database","office"],["connections","חיבורים ומפתחות","key","office"],
+  ["dgo-extend","הרחבת הלשכה","building","office"],["office-routes","ניהול רשת","link","office"],["settings","הגדרות מסוף","settings","office"],["git-accounts","חשבונות ומראות","key","office"],
+  ["git","ניהול גרסאות","git-branch","dev"],["concurrency","כל מקביל","activity","dev"],["archify","ארכיטקטורה","layers","dev"],["n8n","אוטומציות","workflow","dev"],
+  ["android-emulator","אמולטור אנדרואיד","phone","dev"],["ci-runner","מריץ CI","activity","dev"],["hello-bina","שלום לשכה","box","dev"],
+  ["newsflow","זרימת חדשות","globe","web"],["sites","אתרים","browser","web"],["domains","דומיינים","link","web"],["domain-internic","אינטרניק","link","web"],
+  ["mcp","MCP","server","infra"]
+].map(([id, name, icon, cat]) => ({ id, name, icon, cat }));
+const A = Object.fromEntries(APPS.map((a) => [a.id, a]));
+const FOLDER = { id:"f-office", name:"ניהול הלשכה", apps:["computers","security","connections","apps","settings","office-routes","dgo-extend","data-management","alerts"] };
+const GRID = ["dashboard","project-pln","my-docs","drive","mail","telegram","meet","n8n","f-office","bina-claude","digital-assets","sites"];
+const DOCK = ["bina","recorder","azaria-group","browser42"];
+const SUGGEST = ["bina","drive","project-pln","mail","recorder"];
+
+const icoStyle = (a) => { const k = CAT[a.cat]; return "--c:" + k.c + ";--g:" + k.g; };
+const ico = (a, extra) => '<div class="ico" style="' + icoStyle(a) + '">' + svg(a.icon) + (extra || "") + "</div>";
+function appTile(id) {
+  if (id === FOLDER.id) {
+    const mini = FOLDER.apps.slice(0, 4).map((x) => '<i style="' + icoStyle(A[x]) + '">' + svg(A[x].icon) + "</i>").join("");
+    return '<div class="app folder" data-folder="1"><div class="ico">' + mini + "</div><span>" + FOLDER.name + "</span></div>";
+  }
+  const a = A[id]; return '<div class="app" data-app="' + id + '">' + ico(a) + "<span>" + a.name + "</span></div>";
+}
+
+/* ---------- springs (§0 Motion: M3E, mass 1, ω0 = √k) ---------- */
+function springFn(z, k) {
+  const w = Math.sqrt(k), wd = w * Math.sqrt(Math.max(1e-6, 1 - z * z));
+  return z < 1 ? (t) => 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + (z * w / wd) * Math.sin(wd * t))
+               : (t) => 1 - Math.exp(-w * t) * (1 + w * t);
+}
+function settle(z, k) { const w = Math.sqrt(k); return z < 1 ? Math.log(1000) / (z * w) : 9.3 / w; }
+const SPR = { panel:[0.8, 380], fast:[0.6, 800], fx:[1, 1600], std:[0.9, 700] };
+(function cssSprings() {
+  if (!(window.CSS && CSS.supports("transition-timing-function", "linear(0, 1)"))) return;
+  const set = (name, [z, k]) => { const f = springFn(z, k), T = settle(z, k), n = 40, pts = [];
+    for (let i = 0; i <= n; i++) pts.push(+f(T * i / n).toFixed(4));
+    pts[n] = 1; document.documentElement.style.setProperty("--" + name, "linear(" + pts.join(",") + ")");
+    document.documentElement.style.setProperty("--" + name + "-d", Math.round(T * 1000) + "ms"); };
+  set("sp-panel", SPR.panel); set("sp-fast", SPR.fast); set("fx", SPR.fx);
+})();
+// a value carried by a spring, frame by frame, from where the finger left it (with the finger's speed)
+function animate(from, to, kind, step, done, v0) {
+  const [z, k] = SPR[kind], w = Math.sqrt(k); let x = from, v = v0 || 0, last = performance.now(), id;
+  if (STILL) { step(to); done && done(); return () => {}; }
+  const tick = (now) => {
+    let dt = Math.min(0.064, (now - last) / 1000); last = now;
+    while (dt > 0) { const h = Math.min(dt, 1 / 240); const a = -k * (x - to) - 2 * z * w * v; v += a * h; x += v * h; dt -= h; }
+    if (Math.abs(x - to) < 0.0015 * Math.max(1, Math.abs(to - from)) && Math.abs(v) < 0.01 * Math.max(1, Math.abs(to - from))) { step(to); done && done(); return; }
+    step(x); id = requestAnimationFrame(tick);
+  };
+  id = requestAnimationFrame(tick); return () => cancelAnimationFrame(id);
+}
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), lerp = (a, b, t) => a + (b - a) * t;
+const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms || 8); } catch (e) {} };
+
+/* ---------- state ---------- */
+const phone = $("#phone"), home = $("#home");
+const params = new URLSearchParams(location.search);
+const STILL = params.has("still");
+if (STILL) document.body.classList.add("still");
+const W = () => phone.clientWidth, H = () => phone.clientHeight;
+const S = { locked: true, app: null, layer: null, open: [], shade: 0, drawer: 0, recents: false, themed: false, dark: false, desk: false,
+  tiles: { net:true, bt:false, dnd:false, az:true, link:true, torch:false, rot:true, loc:true, scr:false, dark:false, desk:false, save:false }, bright: 0.7, vol: 0.45 };
+phone.addEventListener("scroll", () => { phone.scrollTop = 0; phone.scrollLeft = 0; });
+$$("img.mk").forEach((i) => (i.src = MARK));
+
+/* ---------- clock ---------- */
+function clock() {
+  const d = new Date(), hm = d.toLocaleTimeString("he-IL", { hour:"2-digit", minute:"2-digit", hour12:false });
+  const date = d.toLocaleDateString("he-IL", { weekday:"long", day:"numeric", month:"long" });
+  $("#gDate").textContent = date; $("#lDate").textContent = date; $("#sClock").textContent = hm; $("#sDate").textContent = date;
+  $("#aDate").textContent = date; const [h, m] = hm.split(":");
+  $("#lClock").innerHTML = h + "<br>" + m; $("#aClock").innerHTML = h + "<br>" + m;
+  // RTL mirrors the bar (the office's Hebrew emulator shot): the clock and the notifications at the start (right), the battery at the end
+  $("#stStart").innerHTML = '<span>' + hm + '</span><span class="ni">' + svg("mail") + svg("message") + '</span><span class="chip" title="עדכון חי">' + svg("activity") + "6/10</span>";
+  $("#stEnd").innerHTML = FILL.cell + FILL.wifi + '<span class="batt"><i style="width:82%"></i>82</span>';
+  $("#sSt").innerHTML = FILL.wifi + '<span>82%</span>';
+  $("#dSt").innerHTML = FILL.wifi + '<span class="batt"><i style="width:82%"></i>82</span><span>' + hm + " · " + d.toLocaleDateString("he-IL", { day:"numeric", month:"short" }) + "</span>";
+}
+clock(); setInterval(clock, 15000);
+
+/* ---------- home, dock, drawer ---------- */
+$("#grid").innerHTML = GRID.map(appTile).join("");
+$("#dock").innerHTML = DOCK.map(appTile).join("");
+$("#obMic").innerHTML = svg("mic"); $("#obVid").innerHTML = svg("video");
+$("#dsug").innerHTML = SUGGEST.map(appTile).join("");
+const byName = APPS.slice().sort((a, b) => a.name.localeCompare(b.name, "he"));
+function drawList(q, el) {
+  const s = (q || "").trim(), list = byName.filter((a) => !s || a.name.includes(s));
+  el.innerHTML = list.length ? list.map((a) => appTile(a.id)).join("") : '<div class="none">אין יישום כזה — לחיצה על Enter שואלת את עזריה</div>';
+}
+drawList("", $("#dlist"));
+$("#dq").addEventListener("input", (e) => drawList(e.target.value, $("#dlist")));
+$("#dq").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.value.trim()) { const v = e.target.value; e.target.value = ""; drawList("", $("#dlist")); setDrawer(0, true); openAzChat(v); } });
+
+/* ---------- the app screens: the same in a phone and in a window ---------- */
+const files = [["הצעת מחיר — לקוח לדוגמה.pdf","לפני שעה · 412 KB","file-text"],["סיכום פגישה 27.11.docx","אתמול · 88 KB","file-text"],["מחקר-פיקסל-10.pdf","אתמול · 5.8 MB","file-text"],["לוגו הלשכה.svg","24 בנוב׳ · 6 KB","palette"]];
+const items = [["PRJ-50","הלשכה בטלפון כמו פיקסל 10","בתהליך",1],["PRJ-51","צביעה בצבעי הלשכה","ממתין לבחירה",0],["PRJ-11","נתיבי העבודה של הקבוצה","בתהליך",1],["PRJ-23","עין לסיסמה במסך הכניסה","הושלם",1],["PRJ-17","קריאת תמונות דרך הבוט","פתוח",0]];
+const mails = [["ה","hello@","פנייה חדשה מהאתר","09:12"],["ח","הנהלת חשבונות","חשבונית מס 2051","08:40"],["פ","פגישות לשכה","תזכורת: פגישה ב-10:00","אתמול"],["ג","GitHub","גרסה 0.4 — בנייה הצליחה","אתמול"]];
+function screen(id) {
+  const a = A[id] || { name: id, icon: "box", cat: "biz" }; let body = "", foot = "";
+  const acts = '<button class="ib">' + svg("search") + '</button><button class="ib">' + svg("more") + "</button>";
+  if (id === "bina") {
+    body = '<div class="chatbody"><div class="bub az">בוקר טוב. 3 דברים מחכים לך היום: הצעת המחיר של לקוח לדוגמה, החשבונית 2051, והפגישה ב-10:00.</div><div class="bub me">תכין טיוטת תשובה להצעה</div><div class="bub az">הטיוטה מוכנה במסמכים. לשלוח אותה, או שתעבור עליה קודם?</div></div>';
+    foot = '<div class="compose"><input placeholder="כתבו לעזריה…"><button class="round">' + svg("mic") + '</button><button class="round go">' + svg("send") + "</button></div>";
+  } else if (id === "drive") {
+    body = '<div class="chips"><span class="on">בית</span><span>קבצים</span><span>תמונות</span><span>אודיו</span><span>משותף</span></div><div class="sec">נוספו לאחרונה</div><div class="card">' +
+      files.map((f) => '<div class="row"><div class="av">' + svg(f[2]) + '</div><div class="t"><b>' + f[0] + "</b><small>" + f[1] + '</small></div>' + svg("more") + "</div>").join("") +
+      '</div><div class="sec">תיקיות</div><div class="fgrid">' + ["לקוחות","חשבוניות","פגישות","מסמכים","הקלטות","תמונות"].map((n) => "<div>" + svg("folder") + n + "</div>").join("") + "</div>";
+  } else if (id === "project-pln") {
+    body = '<div class="chips"><span class="on">שלי</span><span>בתהליך</span><span>פתוחים</span><span>הושלמו</span></div><div class="card">' +
+      items.map((r) => '<div class="row"><div class="t"><b>' + r[1] + "</b><small>" + r[0] + '</small></div><span class="pillst' + (r[3] ? " go" : "") + '">' + r[2] + "</span></div>").join("") + "</div>";
+  } else if (id === "mail") {
+    body = '<div class="card">' + mails.map((m) => '<div class="row"><div class="av" style="--c:var(--sky-soft);--g:var(--sky-d)">' + m[0] + '</div><div class="t"><b>' + m[1] + "</b><small>" + m[2] + '</small></div><small style="color:var(--muted)">' + m[3] + "</small></div>").join("") + "</div>";
+  } else if (id === "recorder") {
+    body = '<div class="rec"><button aria-label="הקלטה">' + svg("mic") + '</button></div><div class="sec">הקלטות אחרונות</div><div class="card">' +
+      [["פגישה עם לקוח לדוגמה","24:10 · תומלל"],["רעיון לגרסה 0.5","1:12 · נשלח לעזריה"],["שיחה עם רואה החשבון","8:45 · תומלל"]].map((r) => '<div class="row"><div class="av">' + svg("mic") + '</div><div class="t"><b>' + r[0] + "</b><small>" + r[1] + "</small></div></div>").join("") + "</div>";
+  } else if (id === "dashboard") {
+    body = '<div class="office">' + [["HP","המרכז · פעיל",""],["MacBook","הממשק · מחובר",""],["Dell","העבודה הכבדה · מחובר",""],["שרת ענן","הדלת לעולם · פעיל",""],["משרד לקוח א׳","לקוח · מחובר",""],["משרד לקוח ב׳","לקוח · ממתין","w"]].map((o) =>
+      "<div><b><span class=\"dot " + o[2] + '"></span>' + o[0] + "</b><small>" + o[1] + "</small></div>").join("") + '</div><div class="sec">היום בלשכה</div><div class="card">' +
+      [["בקשות פתוחות","60"],["משימות בתהליך","14"],["גיבוי אחרון","04:45"]].map((r) => '<div class="row"><div class="t"><b>' + r[0] + '</b></div><b>' + r[1] + "</b></div>").join("") + "</div>";
+  } else if (id === "telegram" || id === "azaria-group") {
+    body = '<div class="card">' + [["קבוצת הלשכה","עזריה: הסיכום של השבוע מוכן","07:02"],["הלשכה — התראות","שרת הענן קיבל את הגרסה","05:10"],["לקוח לדוגמה","החוזה נחתם","אתמול"]].map((m) =>
+      '<div class="row"><div class="av" style="--c:var(--sky-soft);--g:var(--sky-d)">' + svg("message") + '</div><div class="t"><b>' + m[0] + "</b><small>" + m[1] + '</small></div><small style="color:var(--muted)">' + m[2] + "</small></div>").join("") + "</div>";
+  } else {
+    body = '<div class="generic">' + ico(a) + "<b style=\"color:var(--ink);font-size:18px;font-weight:500\">" + a.name + "</b><span>היישום נפתח כאן במסך מלא, כמו היום — בלי הסרגל העליון ובלי חמשת הכפתורים התחתונים. חזרה: החלקה מהצד. הביתה: החלקה מלמטה.</span></div>";
+  }
+  return '<div class="scr" data-app="' + id + '"><div class="tab"><h1>' + a.name + "</h1>" + acts + '</div><div class="body">' + body + "</div>" + foot + "</div>";
+}
+
+/* ---------- open, close, switch (§2, §7) ---------- */
+const layers = [$("#appA"), $("#appB")];
+let stopApp = null;
+function iconRect(id) {
+  const el = $$('.home [data-app="' + id + '"] .ico').find((e) => e.offsetParent);
+  const pr = phone.getBoundingClientRect();
+  if (el && !S.drawer) { const r = el.getBoundingClientRect(); const s = pr.width / phone.offsetWidth || 1; return { x:(r.left - pr.left + r.width / 2) / s, y:(r.top - pr.top + r.height / 2) / s, w:r.width / s }; }
+  return { x: W() / 2, y: H() - 120, w: 56 };
+}
+function placeLayer(L, t, rect) { // t: 0 = the icon, 1 = the whole screen
+  const w = W(), h = H(), s = lerp(rect.w / w, 1, t);
+  const tx = lerp(rect.x - w / 2, 0, t), ty = lerp(rect.y - h / 2, 0, t);
+  const inset = (h - w) / 2 * (1 - t);
+  L.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + s + ")";
+  L.style.clipPath = "inset(" + inset + "px 0 round " + lerp(w / 2, 0, t) + "px)";
+  L.style.borderRadius = "";
+  const sp = L.querySelector(".splash"); if (sp) sp.style.opacity = clamp(1 - t * 2.2, 0, 1);
+}
+function fill(L, id) { L.innerHTML = screen(id) + '<div class="splash" style="' + icoStyle(A[id]) + '">' + svg(A[id].icon) + "</div>"; L.dataset.app = id; }
+function front(id) { S.open = [id].concat(S.open.filter((x) => x !== id)); }
+function openApp(id, from) {
+  if (S.desk) return openWin(id);
+  closePops(); if (S.drawer) setDrawer(0, false);
+  const rect = from || iconRect(id);
+  const L = S.layer && S.layer.dataset.app !== id ? layers.find((l) => l !== S.layer) : (S.layer || layers[0]);
+  layers.forEach((l) => { if (l !== L) l.classList.remove("on"); });
+  fill(L, id); L.classList.add("on"); L.style.zIndex = 10; S.layer = L; S.app = id; front(id);
+  stopApp && stopApp(); stopApp = animate(0, 1, "panel", (t) => placeLayer(L, t, rect), () => { L.style.transform = ""; L.style.clipPath = ""; });
+  chrome();
+}
+function goHome(fromScale, v0) {
+  closePops(); hideRecents(); setShade(0, true); if (S.drawer) setDrawer(0, true);
+  const L = S.layer; if (!L || !S.app) { S.app = null; chrome(); return; }
+  const id = S.app, rect = iconRect(id); S.app = null; chrome();
+  const t0 = fromScale == null ? 1 : clamp((fromScale - rect.w / W()) / (1 - rect.w / W()), 0, 1);
+  stopApp && stopApp(); stopApp = animate(t0, 0, "panel", (t) => placeLayer(L, t, rect), () => { L.classList.remove("on"); L.style.transform = ""; L.style.clipPath = ""; S.layer = null; }, v0);
+}
+function quickSwitch(dir, t0) { // dir: the finger's way along the bottom. −1 (RTL: to the left) = the app before, +1 = back to the newer one
+  const cur = S.app; if (!cur) return false;
+  const i = S.open.indexOf(cur), next = S.open[i - dir]; if (!next) return false;
+  const L0 = S.layer, L1 = layers.find((l) => l !== L0); fill(L1, next); L1.classList.add("on"); L1.style.clipPath = ""; L1.querySelector(".splash").style.opacity = 0;
+  const w = W(); S.app = next; S.layer = L1;
+  stopApp && stopApp(); stopApp = animate(t0 || 0, 1, "panel", (t) => {
+    const s = 1 - 0.06 * Math.sin(Math.PI * clamp(t, 0, 1));
+    L0.style.transform = "translateX(" + (dir * w * t) + "px) scale(" + s + ")";
+    L1.style.transform = "translateX(" + (-dir * w * (1 - t)) + "px) scale(" + s + ")";
+  }, () => { L0.classList.remove("on"); L0.style.transform = ""; L1.style.transform = "";
+    clearTimeout(quickSwitch._t); quickSwitch._t = setTimeout(() => { if (S.app === next) front(next); }, 2000); });   // the order settles after a pause, as on Pixel
+  return true;
+}
+
+/* ---------- system chrome follows the state: the bar's colour, the handle, the zones ---------- */
+function chrome() {
+  const dark = !!$(".aod.on") || S.recents;
+  $("#status").classList.toggle("light", dark && !S.shade);
+  $("#handle").classList.toggle("light", S.recents);
+  $("#status").style.opacity = S.shade > 0.15 ? 0 : 1;
+  $("#handle").style.opacity = S.shade > 0.4 ? 0 : "";
+  $("#zL").style.display = $("#zR").style.display = (S.app || S.drawer || S.recents || S.shade || anyPop()) && !S.locked ? "" : "none";
+  syncSide();
+}
+const anyPop = () => !!$(".pop.on, .fold.on, .bsheet.on, .power.on");
+
+/* ---------- the drawer ---------- */
+const drawer = $("#drawer"), dsheet = $(".drawer .sheet"), ddim = $(".drawer .dim");
+function paintDrawer(p) { dsheet.style.transform = "translateY(" + ((1 - p) * 100) + "%)"; ddim.style.opacity = p * 0.35; home.style.opacity = 1 - p * 0.25;
+  $("#obar").style.transform = "translateY(" + (-p * 40) + "px)"; $("#obar").style.opacity = 1 - p * 1.5; }
+let stopDrawer = null;
+function setDrawer(p, anim, v0) {
+  const from = S.drawer; S.drawer = p; drawer.classList.toggle("open", p > 0);
+  stopDrawer && stopDrawer();
+  if (anim) stopDrawer = animate(from, p, "panel", paintDrawer, () => { if (!p) $("#dq").blur(); }, v0); else paintDrawer(p);
+  chrome();
+}
+
+/* ---------- the shade: 0 closed, 1 the first pull, 2 all of quick settings (§4, §5) ---------- */
+const shade = $("#shade"), sglass = $(".shade .glass"), qqs = $("#qqs"), qsfull = $("#qsfull"), qsarea = $("#qsarea"), notifs = $("#notifs"), shhead = $("#shhead");
+let QQS_H = 128, QSF_H = 420;
+function measureQS() { qsfull.style.position = "static"; QSF_H = qsfull.offsetHeight; qsfull.style.position = ""; QQS_H = qqs.offsetHeight || 128; }
+function paintShade(p) {
+  const a = clamp(p, 0, 1), b = clamp(p - 1, 0, 1);
+  shade.classList.toggle("on", p > 0.001); sglass.style.opacity = a;
+  const wrap = $(".shwrap"); wrap.style.transform = "translateY(" + ((a - 1) * 140) + "px)"; wrap.style.opacity = a;
+  qsarea.style.height = lerp(QQS_H, QSF_H, b) + "px";
+  qqs.style.opacity = 1 - clamp(b * 2.5, 0, 1); qqs.style.pointerEvents = b > 0.4 ? "none" : "";
+  qsfull.style.opacity = clamp(b * 1.6 - 0.3, 0, 1); qsfull.style.pointerEvents = b > 0.6 ? "" : "none";
+  qsfull.style.transform = "translateY(" + ((1 - b) * -30) + "px)";
+  notifs.style.opacity = 1 - b; notifs.style.transform = "translateY(" + (b * 120) + "px)"; notifs.style.pointerEvents = b > 0.3 ? "none" : "";
+  $("#status").style.opacity = p > 0.15 ? 0 : 1; $("#handle").style.opacity = p > 0.4 ? 0 : "";
+}
+let stopShade = null;
+function setShade(p, anim, v0) {
+  const from = S.shade; S.shade = p;
+  stopShade && stopShade();
+  if (anim) stopShade = animate(from, p, "panel", paintShade, null, v0); else paintShade(p);
+  chrome();
+}
+
+/* the tiles: the first pull's eight, then the page of sixteen cells (wide tiles count two) */
+const TILES = {
+  net:{n:"אינטרנט",s:"Office-WiFi",i:"wifi",w:1}, bt:{n:"Bluetooth",s:"כבוי",i:"bt",w:1}, dnd:{n:"לא להפריע",s:"כבוי",i:"dnd",w:1},
+  az:{n:"עזריה מקשיב",s:"אמרו «עזריה»",i:"bot",w:1}, link:{n:"הלשכות",s:"4 מחוברות",i:"bsave",w:1},
+  torch:{n:"פנס",i:"torch"}, rot:{n:"סיבוב אוטומטי",i:"rotate"}, loc:{n:"מיקום",i:"pin"}, scr:{n:"הקלטת מסך",i:"rec"},
+  dark:{n:"עיצוב כהה",i:"moon"}, desk:{n:"מצב מחשב",i:"laptop"}, save:{n:"חיסכון בסוללה",i:"batt"} };
+const QQS = ["net","bt","dnd","torch","az","scr","dark","desk"];
+const QSF = ["net","bt","dnd","az","link","torch","rot","loc","scr","dark","desk"];   // 5 wide + 6 small = the page's 16 cells
+function tileHtml(k, small) {
+  const t = TILES[k], on = S.tiles[k], wide = t.w && !small;
+  const sub = k === "bt" || k === "dnd" ? (on ? "פועל" : "כבוי") : t.s;
+  return '<button class="qt' + (wide ? " w" : "") + (on ? " on" : "") + '" data-tile="' + k + '" title="' + t.n + '">' + svg(t.i) +
+    (wide ? '<span class="lbl"><b>' + t.n + "</b><small>" + sub + "</small></span>" : "") + "</button>";
+}
+function drawTiles() { qqs.innerHTML = QQS.map((k) => tileHtml(k, true)).join(""); $("#qgrid").innerHTML = QSF.map((k) => tileHtml(k)).join(""); }
+drawTiles();
+$("#qEdit").innerHTML = svg("pencil"); $("#qGear").innerHTML = svg("settings"); $("#qPow").innerHTML = svg("power");
+function toggleTile(k, el) {
+  S.tiles[k] = !S.tiles[k]; buzz(6);
+  if (k === "dark") setDark(S.tiles.dark);
+  if (k === "desk") { S.tiles.desk = false; if (S.desk) { $("#dpanel").classList.remove("on"); setDesk(false); } else { setShade(0, true); setTimeout(() => setDesk(true), 260); } }
+  if (k === "az") toast(S.tiles.az ? "עזריה מקשיב — אמרו «עזריה»" : "עזריה לא מקשיב");
+  if (k === "scr" && S.tiles.scr) toast("הקלטת המסך מתחילה בעוד 3 שניות");
+  if (k === "net" || k === "link") { S.tiles[k] = true; toast(k === "net" ? "אינטרנט: Office-WiFi · מחובר" : "HP · MacBook · Dell · שרת ענן — מחוברות"); }
+  $$('[data-tile="' + k + '"]').forEach((b) => { const fresh = document.createElement("div"); fresh.innerHTML = tileHtml(k, b.closest("#qqs") || b.closest(".dpanel #dqq")); const nb = fresh.firstChild; nb.classList.add("bump"); b.replaceWith(nb); });
+  if (k === "torch") $("#flash").style.opacity = 0;
+}
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-tile]"); if (b) toggleTile(b.dataset.tile, b); });
+function paintBright() { const f = $("#bright .fill"), k = $("#bright .knob"); f.style.width = (S.bright * 100) + "%"; k.style.insetInlineStart = "calc(" + (S.bright * 100) + "% - 10px)"; $("#dimmer").style.opacity = clamp((0.7 - S.bright) * 0.8, 0, 0.55); }
+$("#bright").insertAdjacentHTML("beforeend", svg("sun")); paintBright();
+drag($("#bright"), { move(dx, dy, e) { const r = $("#bright").getBoundingClientRect(); S.bright = clamp((r.right - e.clientX) / r.width, 0.05, 1); paintBright(); }, tap(e) { const r = $("#bright").getBoundingClientRect(); S.bright = clamp((r.right - e.clientX) / r.width, 0.05, 1); paintBright(); } }, true);
+$("#qPow").onclick = () => { setShade(0, true); setTimeout(() => showPower(true), 200); };
+$("#qGear").onclick = () => { setShade(0, true); setTimeout(() => openApp("settings"), 220); };
+$("#qEdit").onclick = () => toast("עריכה: גוררים אריח למקום, ומושכים את הקצה כדי לשנות גודל (רחב או קטן)");
+
+/* the notifications: Live Updates first, then conversations, then alerting, then silent (§4) */
+let NOTE = [
+  { id:"live", sec:"live", app:"dashboard", hd:"מרכז הבקרה · עדכון חי", tt:"פרוטוקול השבת · שלב 6 מתוך 10", bd:"איחוד הקוד והתוכנית — הגרסה הבאה נבנית", prog:6 },
+  { id:"az", sec:"conv", app:"bina", hd:"עזריה · עכשיו", tt:"הסיכום של השבוע מוכן", bd:"247 בקשות השבוע · 60 עוד פתוחות. לפתוח את הסיכום?" },
+  { id:"grp", sec:"conv", app:"azaria-group", hd:"עזריה בקבוצה · 07:02", tt:"קבוצת הלשכה", bd:"3 הודעות חדשות" },
+  { id:"mail", sec:"alert", app:"mail", hd:"מייל · 09:12", tt:"hello@ · פנייה חדשה מהאתר", bd:"ועוד: חשבונית מס 2051 · תזכורת לפגישה", cnt:3 },
+  { id:"pln", sec:"alert", app:"project-pln", hd:"ניהול פרויקטים · 08:30", tt:"PRJ-12 · הדמיית מצב פיקסל מוכנה", bd:"מחכה לאישור שלך" },
+  { id:"drv", sec:"alert", app:"drive", hd:"קבצים · 07:40", tt:"3 קבצים סונכרנו", bd:"הצעת מחיר — לקוח לדוגמה.pdf ועוד 2" },
+  { id:"bk", sec:"silent", app:"computers", hd:"מחשבים · 04:45", tt:"הגיבוי של הלשכה הסתיים", bd:"HP · 12.4 GB · בלי שגיאות" },
+  { id:"vps", sec:"silent", app:"alerts", hd:"התראות · 05:10", tt:"שרת הענן קיבל את הגרסה החדשה", bd:"הקונסולה הציבורית מעודכנת" } ];
+const SEC = { live:"", conv:"שיחות", alert:"התראות", silent:"שקטות" };
+function drawNotifs(el, compact) {
+  const host = el || notifs;
+  if (!NOTE.length) { host.innerHTML = '<div class="nempty">אין התראות — הכול מטופל</div>'; return; }
+  let h = "", prev = null;
+  NOTE.forEach((n) => {
+    if (n.sec !== prev) { if (SEC[n.sec]) h += '<div class="nsec"><span>' + SEC[n.sec] + "</span>" + (n.sec === "silent" ? '<button data-clear-silent="1" aria-label="ניקוי השקטות">' + svg("x") + "</button>" : "") + "</div>"; prev = n.sec; }
+    const a = A[n.app];
+    h += '<div class="nc' + (n.sec === "live" ? " live" : "") + '" data-note="' + n.id + '"><div class="av" style="' + icoStyle(a) + '">' + svg(a.icon) + '</div><div class="tx"><div class="hd">' + n.hd +
+      '</div><div class="tt">' + n.tt + '</div><div class="bd">' + n.bd + "</div>" +
+      (n.prog ? '<div class="prog">' + Array.from({ length: 10 }, (_, i) => "<i" + (i < n.prog ? ' class="d"' : "") + "></i>").join("") + '<span class="trk" style="inset-inline-start:' + (n.prog * 10) + '%">' + svg("activity") + "</span></div>" : "") +
+      "</div>" + (n.cnt ? '<span class="cnt">' + n.cnt + "</span>" : "") + "</div>";
+  });
+  if (!compact) h += '<div class="nfoot"><button id="nManage">ניהול</button><button id="nClear">ניקוי הכול</button></div>';
+  host.innerHTML = h;
+}
+drawNotifs();
+function lockIcons() { $("#lIcons").innerHTML = NOTE.filter((n) => n.sec !== "silent").map((n) => '<div class="av" style="' + icoStyle(A[n.app]) + '">' + svg(A[n.app].icon) + "</div>").join(""); }
+lockIcons();
+function dismissNote(id, dir) {
+  const el = $$('[data-note="' + id + '"]'); el.forEach((e) => { e.style.transform = "translateX(" + (dir * 120) + "%)"; e.style.opacity = 0; });
+  setTimeout(() => { NOTE = NOTE.filter((n) => n.id !== id); drawNotifs(); lockIcons(); drawDeskPanel(); }, 220);
+}
+document.addEventListener("click", (e) => {
+  if (e.target.closest("#nClear")) { const keep = NOTE.filter((n) => n.sec === "live"); $$(".nc").forEach((c, i) => { if (c.dataset.note !== "live") setTimeout(() => { c.style.transform = "translateX(-120%)"; c.style.opacity = 0; }, i * 40); });
+    setTimeout(() => { NOTE = keep; drawNotifs(); lockIcons(); drawDeskPanel(); }, 360); return; }
+  if (e.target.closest("[data-clear-silent]")) { NOTE.filter((n) => n.sec === "silent").forEach((n) => dismissNote(n.id, -1)); return; }
+  if (e.target.closest("#nManage")) { toast("ניהול התראות: לכל יישום — מתריע, שקט או כבוי"); return; }
+  const c = e.target.closest(".nc");
+  if (c && !c._dragged) { const n = NOTE.find((x) => x.id === c.dataset.note); if (n) { setShade(0, true); if (S.desk) { $("#dpanel").classList.remove("on"); openWin(n.app); } else setTimeout(() => openApp(n.app, { x: W() / 2, y: 200, w: 60 }), 140); } }
+});
+
+/* ---------- recents (§6) ---------- */
+const rec = $("#recents"), rtrack = $("#rtrack");
+$("#rShot").innerHTML = svg("shot") + "צילום מסך"; $("#rSel").innerHTML = svg("scan") + "בחירה";
+function drawRecents() {
+  if (!S.open.length) { rtrack.innerHTML = '<div class="rempty" style="margin:auto">אין פריטים אחרונים</div>'; return; }
+  const sc = 264 / 412;
+  rtrack.innerHTML = '<button class="rclear" id="rClear">ניקוי הכול</button>' + S.open.slice().reverse().map((id) =>
+    '<div class="rcard" data-rapp="' + id + '"><button class="rpill" data-pill="' + id + '">' + ico(A[id]) + A[id].name + "</button>" +
+    '<div class="thumb"><div style="transform:scale(' + sc + ')">' + screen(id) + "</div></div></div>").join("");
+  $$(".rcard", rtrack).forEach(wireCard);
+}
+function showRecents() {
+  closePops(); if (S.drawer) setDrawer(0, true); setShade(0, true);
+  drawRecents(); rec.classList.add("on"); S.recents = true; buzz(12);
+  if (S.layer) { S.layer.classList.remove("on"); S.layer.style.transform = ""; S.layer.style.clipPath = ""; S.layer = null; }
+  S.app = null;
+  const last = rtrack.lastElementChild; if (last) last.scrollIntoView({ block:"nearest", inline:"center" }); phone.scrollTop = 0; phone.scrollLeft = 0;
+  if (!STILL) { try { rtrack.animate([{ transform:"scale(1.12)", opacity:.4 }, { transform:"none", opacity:1 }], { duration:340, easing:getComputedStyle(document.documentElement).getPropertyValue("--sp-panel").trim() || "ease-out" }); }
+    catch (e) { rtrack.animate([{ transform:"scale(1.12)", opacity:.4 }, { transform:"none", opacity:1 }], { duration:340, easing:"ease-out" }); } }
+  chrome();
+}
+function hideRecents() { if (!S.recents) return; rec.classList.remove("on"); S.recents = false; chrome(); }
+function wireCard(card) {
+  const id = card.dataset.rapp, th = $(".thumb", card);
+  drag(th, {
+    axis: "y",
+    move(dx, dy) { th.style.transform = "translateY(" + Math.min(0, dy) + "px)"; th.style.opacity = 1 - clamp(-dy / 500, 0, 0.6); },
+    end(dx, dy, vx, vy) {
+      if (dy < -160 || vy < -0.8) { th.style.transition = "transform .25s, opacity .25s"; th.style.transform = "translateY(-120%)"; th.style.opacity = 0;
+        setTimeout(() => { S.open = S.open.filter((x) => x !== id); drawRecents(); if (!S.open.length) { hideRecents(); } }, 230); }
+      else { th.style.transition = "transform var(--sp-fast-d) var(--sp-fast)"; th.style.transform = ""; th.style.opacity = ""; setTimeout(() => (th.style.transition = ""), 400); }
+    },
+    tap() { const r = th.getBoundingClientRect(), pr = phone.getBoundingClientRect(), s = pr.width / phone.offsetWidth || 1;
+      hideRecents(); openApp(id, { x:(r.left - pr.left + r.width / 2) / s, y:(r.top - pr.top + r.height / 2) / s, w:r.width / s }); }
+  });
+}
+rec.addEventListener("click", (e) => {
+  if (e.target.closest("#rClear")) { $$(".rcard .thumb").forEach((t, i) => setTimeout(() => { t.style.transition = "transform .25s, opacity .25s"; t.style.transform = "translateY(-120%)"; t.style.opacity = 0; }, i * 50));
+    setTimeout(() => { S.open = []; hideRecents(); chrome(); }, 260 + S.open.length * 50); return; }
+  const pill = e.target.closest("[data-pill]");
+  if (pill) { const id = pill.dataset.pill, r = pill.getBoundingClientRect(), pr = phone.getBoundingClientRect(), s = pr.width / phone.offsetWidth || 1;
+    menu((r.left - pr.left) / s, (r.bottom - pr.top) / s + 6, [["info","פרטי היישום"],["split","מסך מפוצל"],["pin","הצמדה"],["pause","השהיית היישום"],["shot","צילום מסך"],["scan","בחירה"],["x","סגירה"]], (k) => {
+      if (k === "סגירה") { S.open = S.open.filter((x) => x !== id); drawRecents(); if (!S.open.length) hideRecents(); }
+      else if (k === "צילום מסך") shot(); else toast(k + " · " + A[id].name);
+    }, A[id]); return; }
+  if (e.target.closest("#rShot")) { shot(); return; }
+  if (e.target.closest("#rSel")) { toast("בחירה: מסמנים טקסט או תמונה בכרטיס — ועזריה מחפש או מעתיק"); return; }
+  if (e.target === rec.querySelector(".bg") || e.target === rtrack) goHome();
+});
+function shot() { const f = $("#flash"); f.style.opacity = .8; setTimeout(() => (f.style.opacity = 0), 120); toast("צילום המסך נשמר בקבצים"); }
+
+/* ---------- menus, folder, power, volume, lock ---------- */
+const pop = $("#pop"), scrimTap = $("#scrimTap");
+function menu(x, y, items, onPick, head, above) {   // above: y is the top of the icon, the menu sits over it (§2 long-press)
+  closePops();
+  pop.innerHTML = (head ? '<div class="mh">' + ico(head) + head.name + "</div>" : "") + items.map(([i, t]) => '<button class="mi" data-k="' + t + '">' + svg(i) + t + "</button>").join("");
+  pop.classList.add("on"); scrimTap.classList.add("on");
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  pop.style.left = clamp(x - w / 2, 10, W() - w - 10) + "px"; pop.style.top = clamp(above ? y - h - 10 : y, 50, H() - h - 40) + "px";
+  pop.onclick = (e) => { const b = e.target.closest(".mi"); if (!b) return; closePops(); onPick && onPick(b.dataset.k); };
+  chrome();
+}
+function closePops() { pop.classList.remove("on"); $("#fold").classList.remove("on"); scrimTap.classList.remove("on"); $$(".bsheet").forEach((s) => s.classList.remove("on")); stopVoice(); chrome(); }
+// the scrim closes on a NEW touch: the tap that opened a pop-up lands its click wherever it was, and must not close it
+scrimTap.addEventListener("pointerdown", (e) => { e.stopPropagation(); closePops(); });
+// the finger that held for a menu lifts over that menu: its click is not a pick
+let eatClick = false;
+document.addEventListener("pointerdown", () => (eatClick = false), true);
+document.addEventListener("click", (e) => { if (eatClick) { eatClick = false; e.stopPropagation(); e.preventDefault(); } }, true);
+function openFolder() { closePops(); $("#foldName").textContent = FOLDER.name; $("#foldGrid").innerHTML = FOLDER.apps.map(appTile).join(""); $("#fold").classList.add("on"); scrimTap.classList.add("on"); chrome(); }
+function showPower(on) { $("#power").classList.toggle("on", on); }
+$("#pwSos").innerHTML = svg("sos") + "חירום"; $("#pwLock").innerHTML = svg("lock") + "נעילה"; $("#pwOff").innerHTML = svg("power") + "כיבוי"; $("#pwRe").innerHTML = svg("rotate") + "הפעלה מחדש";
+$("#power").addEventListener("click", (e) => { const b = e.target.closest("button"); showPower(false);
+  if (!b) return; if (b.id === "pwLock") lockNow(); else if (b.id === "pwOff" || b.id === "pwRe") { lockNow(); aod(true); toast(b.id === "pwOff" ? "בהדמיה הטלפון לא נכבה באמת" : "הפעלה מחדש…"); } else toast("חירום: חיוג ומיקום לאנשי הקשר"); });
+function lockNow() { closePops(); setShade(0, false); if (S.drawer) setDrawer(0, false); hideRecents(); S.locked = true; const l = $("#lock"); l.classList.remove("off"); l.style.transform = ""; l.style.opacity = ""; chrome(); }
+function unlock(v0) { const l = $("#lock"); const from = S.lockP || 0;
+  animate(from, 1, "panel", (p) => { l.style.transform = "translateY(" + (-p * H()) + "px)"; l.style.opacity = 1 - p * 0.6; }, () => { l.classList.add("off"); l.style.transform = ""; l.style.opacity = ""; S.locked = false; S.lockP = 0; chrome(); }, v0); }
+function aod(on) { $("#aod").classList.toggle("on", on); chrome(); }
+$("#aod").addEventListener("click", () => aod(false));
+$("#lRec").innerHTML = svg("mic"); $("#lCam").innerHTML = svg("camera"); $("#lFp").innerHTML = svg("fp");
+$("#lRec").onclick = () => toast("לחיצה ארוכה מתחילה הקלטה גם בלי לפתוח את הטלפון");
+$("#lCam").onclick = () => toast("לחיצה ארוכה פותחת את המצלמה");
+longPress($("#lRec"), () => { buzz(20); unlock(); setTimeout(() => openApp("recorder", { x: 60, y: H() - 60, w: 56 }), 320); });
+longPress($("#lCam"), () => { buzz(20); toast("המצלמה נפתחת"); });
+// the frame's keys: power (tap: AOD/lock · hold: Azaria, where Pixel 10 holds Gemini — §7), volume (§8)
+let pwT = null;
+$("#kPow").addEventListener("pointerdown", () => { pwT = setTimeout(() => { pwT = null; summonAzaria(); }, 500); });
+$("#kPow").addEventListener("pointerup", () => { if (pwT) { clearTimeout(pwT); pwT = null; if ($("#aod").classList.contains("on")) aod(false); else { lockNow(); aod(true); } } });
+let volT = null;
+function showVol() { const v = $("#vol"); v.classList.add("on"); paintVol(); clearTimeout(volT); volT = setTimeout(() => v.classList.remove("on"), 3000); }
+function paintVol() { $("#vTrk .f").style.height = (S.vol * 100) + "%"; $("#vTrk .h").style.bottom = "calc(" + (S.vol * 100) + "% - 2px)"; }
+$("#vRing").innerHTML = svg("bell"); $("#vMore").innerHTML = svg("more");
+$("#kVol").onclick = () => { S.vol = clamp(S.vol + 0.1, 0, 1); showVol(); };
+$("#vRing").onclick = () => { showVol(); toast("צלצול · רטט · שקט"); };
+$("#vMore").onclick = () => { showVol(); toast("מדיה · שיחה · צלצול · התראות · שעון מעורר"); };
+drag($("#vTrk"), { move(dx, dy, e) { const r = $("#vTrk").getBoundingClientRect(); S.vol = clamp((r.bottom - e.clientY) / r.height, 0, 1); showVol(); } }, true);
+
+/* ---------- Azaria: the bar on the home screen ---------- */
+function openAzChat(text) {
+  closePops(); $("#azChat").classList.add("on"); scrimTap.classList.add("on"); chrome();
+  if (text) sendAz(text); else setTimeout(() => $("#azIn").focus({ preventScroll: true }), 80);
+}
+function sendAz(v) {
+  const m = $("#azMsgs"); m.insertAdjacentHTML("beforeend", '<div class="bub me"></div>'); m.lastChild.textContent = v;
+  m.insertAdjacentHTML("beforeend", '<div class="bub az">עזריה כותב…</div>'); m.scrollTop = m.scrollHeight;
+  setTimeout(() => { m.lastChild.textContent = "קיבלתי. אני מטפל בזה ומעדכן אותך כאן."; m.scrollTop = m.scrollHeight; }, 900);
+}
+let vT = null, vS = 0;
+function stopVoice() { clearInterval(vT); vT = null; }
+function openVoice(note) { closePops(); $("#azVoice").classList.add("on"); scrimTap.classList.add("on"); $("#vLabel").textContent = "מדברים עם עזריה"; $("#vNote").textContent = "שמור כהקלטה ושלח"; chrome(); if (note) $("#vNote").click(); }
+function summonAzaria() { buzz(20); const g = $("#glow"); g.classList.add("on"); setTimeout(() => g.classList.remove("on"), 900); if (S.locked) unlock(); setTimeout(() => openVoice(), 250); }
+$("#obar").addEventListener("click", (e) => { if (e.target.closest(".act")) return; openAzChat(); });
+$("#obMic").onclick = (e) => { e.stopPropagation(); openVoice(); };
+$("#obVid").onclick = (e) => { e.stopPropagation(); toast("המצלמה נפתחת — לחיצה מתחילה סרטון, לחיצה שוב שולחת לעזריה"); };
+$("#azSend").innerHTML = svg("send"); $("#azToMic").innerHTML = svg("mic");
+$("#azSend").onclick = () => { const v = $("#azIn").value.trim(); if (v) { $("#azIn").value = ""; sendAz(v); } };
+$("#azIn").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#azSend").click(); });
+$("#azToMic").onclick = () => openVoice();
+$("#vNote").onclick = () => {
+  if (vT) { const s = vS; closePops(); toast("ההקלטה נשלחה לעזריה · 0:" + String(s).padStart(2, "0")); return; }
+  vS = 0; $("#vLabel").innerHTML = 'מקליטים לעזריה · <span style="color:var(--rec)">0:00</span>'; $("#vNote").textContent = "שלח את ההקלטה";
+  vT = setInterval(() => { vS++; const t = $("#vLabel span"); if (t) t.textContent = "0:" + String(vS).padStart(2, "0"); }, 1000);
+};
+$("#vDone").onclick = closePops;
+
+/* ---------- pointer helpers ---------- */
+function drag(el, h, stop) {
+  el.addEventListener("pointerdown", (e) => {
+    if (e.button > 0) return; if (stop) e.stopPropagation();
+    const x0 = e.clientX, y0 = e.clientY, t0 = performance.now(); let moved = false, axis = null, lx = x0, ly = y0, lt = t0, vx = 0, vy = 0;
+    const id = e.pointerId;   // captured only once it moves: a tap stays a click on what was tapped
+    h.start && h.start(e);
+    const mv = (ev) => { if (ev.pointerId !== id) return;
+      const dx = ev.clientX - x0, dy = ev.clientY - y0, now = performance.now();
+      if (!moved && Math.hypot(dx, dy) > 7) { moved = true; axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y"; if (h.axis && h.axis !== axis) { cleanup(); return; }
+        try { el.setPointerCapture(id); } catch (_) {} }
+      if (now > lt) { vx = vx * 0.4 + 0.6 * (ev.clientX - lx) / (now - lt); vy = vy * 0.4 + 0.6 * (ev.clientY - ly) / (now - lt); }
+      lx = ev.clientX; ly = ev.clientY; lt = now;
+      if (moved) { el._dragged = true; h.move && h.move(dx, dy, ev, axis); } };
+    const up = (ev) => { if (ev.pointerId !== id) return; cleanup();
+      const dx = ev.clientX - x0, dy = ev.clientY - y0;
+      if (performance.now() - lt > 90) { vx = 0; vy = 0; }
+      if (moved) { h.end && h.end(dx, dy, vx, vy, ev, axis); setTimeout(() => (el._dragged = false), 0); } else h.tap && h.tap(ev); };
+    const cancel = (ev) => { if (ev.pointerId !== id) return; cleanup(); if (moved) h.end && h.end(0, 0, 0, 0, ev, axis, true); };
+    function cleanup() { el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", cancel); }
+    el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", cancel);
+  });
+}
+function longPress(el, fn) {
+  let t = null, x = 0, y = 0;
+  el.addEventListener("pointerdown", (e) => { x = e.clientX; y = e.clientY; t = setTimeout(() => { t = null; el._long = true; eatClick = true; fn(e); }, 480); });
+  el.addEventListener("pointermove", (e) => { if (t && Math.hypot(e.clientX - x, e.clientY - y) > 8) { clearTimeout(t); t = null; } });
+  const end = () => { if (t) { clearTimeout(t); t = null; } setTimeout(() => (el._long = false), 0); };
+  el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+}
+const local = (e) => { const pr = phone.getBoundingClientRect(), s = pr.width / phone.offsetWidth || 1; return { x:(e.clientX - pr.left) / s, y:(e.clientY - pr.top) / s }; };
+
+/* ---------- the home surface: tap opens, hold is the menu, up is the drawer, down is the shade ---------- */
+// one pull from closed stops at the first pull (with a little give); quick settings open with a second pull (§5 «From the
+// first pull, swipe down again») or with two fingers
+function shadeDrag(fromP) {
+  return { move(dx, dy) { let p = fromP + dy / (fromP >= 1 ? 360 : 300); if (fromP < 1 && p > 1) p = 1 + Math.min(0.08, (p - 1) * 0.15); setShade(clamp(p, 0, 2), false); },
+    end(dx, dy, vx, vy) { const p = S.shade; let to;
+      if (fromP < 1) to = vy < -0.5 || p < 0.45 ? 0 : 1;
+      else if (vy > 0.5) to = 2; else if (vy < -0.5) to = p > 1.2 ? 1 : 0; else to = p < 0.45 ? 0 : p < 1.5 ? 1 : 2;
+      setShade(to, true, vy * 2.4); } };
+}
+function drawerDrag(fromP) {
+  return { move(dx, dy) { setDrawer(clamp(fromP - dy / (H() * 0.62), 0, 1), false); },
+    end(dx, dy, vx, vy) { const p = S.drawer, to = vy < -0.4 ? 1 : vy > 0.4 ? 0 : p > 0.4 ? 1 : 0; setDrawer(to, true, -vy * 2); } };
+}
+let homeG = null;
+drag(home, {
+  start(e) { homeG = null; const tile = e.target.closest(".app"), bar = e.target.closest(".obar");
+    if (bar) return;
+    home._lp = setTimeout(() => { home._lp = null; homeG = "long"; eatClick = true; buzz(14); const p = local(e);
+      if (tile && tile.dataset.app) { const a = A[tile.dataset.app], r = iconAt(tile);
+        const sc = a.id === "bina" ? [["message","שיחה חדשה"],["mic","הקלטה קולית לעזריה"],["video","סרטון לעזריה"],["info","פרטי היישום"]]
+                                   : [["laptop","פתיחה בחלון"],["pin","הצמדה לסרגל המועדפים"],["info","פרטי היישום"]];
+        menu(r.x, r.y - r.w / 2, sc, (k) => { if (k === "שיחה חדשה") openAzChat(); else if (k === "הקלטה קולית לעזריה") openVoice(true); else toast(k + " · " + a.name); }, a, true); }
+      else if (!tile) menu(p.x, p.y, [["grid","ווידג׳טים"],["palette","טפט וסגנון"],["settings","הגדרות הבית"]], (k) => {
+        if (k === "טפט וסגנון") { S.themed = !S.themed; home.classList.toggle("themed", S.themed); toast(S.themed ? "סמלים בגוון אחד — מהטפט" : "סמלים בצבעי הקבוצות של הלשכה"); }
+        else toast(k); }); }, 480); },
+  move(dx, dy, e, axis) { if (home._lp) { clearTimeout(home._lp); home._lp = null; }
+    if (homeG === "long") return;
+    if (!homeG) homeG = axis === "y" ? (dy < 0 ? "drawer" : "shade") : "none";
+    if (homeG === "drawer") drawerDrag(0).move(dx, dy); else if (homeG === "shade") shadeDrag(0).move(dx, dy); },
+  end(dx, dy, vx, vy) { if (homeG === "drawer") drawerDrag(0).end(dx, dy, vx, vy); else if (homeG === "shade") shadeDrag(0).end(dx, dy, vx, vy); homeG = null; },
+  tap(e) { if (home._lp) { clearTimeout(home._lp); home._lp = null; } if (homeG === "long") { homeG = null; return; }
+    const tile = e.target.closest(".app"); if (!tile) return; if (tile.dataset.folder) openFolder(); else openApp(tile.dataset.app); }
+});
+// the drawer's head drags it back down; a tap on an app in it opens the app
+drag($("#dhead"), { axis: "y", move(dx, dy) { drawerDrag(1).move(dx, dy); }, end(dx, dy, vx, vy) { drawerDrag(1).end(dx, dy, vx, vy); },
+  tap(e) { const t = e.target.closest(".app"); if (t) openApp(t.dataset.app, iconAt(t)); else if (e.target.closest(".dsearch")) $("#dq").focus({ preventScroll: true }); } });
+$("#dlist").addEventListener("click", (e) => { const t = e.target.closest(".app"); if (t) openApp(t.dataset.app, iconAt(t)); });
+$("#foldGrid").addEventListener("click", (e) => { const t = e.target.closest(".app"); if (t) { const r = iconAt(t); closePops(); openApp(t.dataset.app, r); } });
+function iconAt(t) { const r = $(".ico", t).getBoundingClientRect(), pr = phone.getBoundingClientRect(), s = pr.width / phone.offsetWidth || 1; return { x:(r.left - pr.left + r.width / 2) / s, y:(r.top - pr.top + r.height / 2) / s, w:r.width / s }; }
+
+/* ---------- the shade's own drags ---------- */
+drag(shhead, { move(dx, dy) { shadeDrag(S.shadeFrom).move(dx, dy); }, start() { S.shadeFrom = S.shade; }, end(dx, dy, vx, vy) { shadeDrag(S.shadeFrom).end(dx, dy, vx, vy); }, tap() {} });
+drag(qsarea, { start() { S.shadeFrom = S.shade; }, move(dx, dy, e, axis) { if (axis === "y") shadeDrag(S.shadeFrom).move(dx, dy); },
+  end(dx, dy, vx, vy, e, axis) { if (axis === "y") shadeDrag(S.shadeFrom).end(dx, dy, vx, vy); } });
+drag($("#shgrab"), { start() { S.shadeFrom = S.shade; }, move(dx, dy) { shadeDrag(S.shadeFrom).move(dx, dy); }, end(dx, dy, vx, vy) { shadeDrag(S.shadeFrom).end(dx, dy, vx, vy); }, tap() { setShade(0, true); } });
+// a notification swiped sideways is dismissed; the rest close up (§4)
+notifs.addEventListener("pointerdown", (e) => {
+  const c = e.target.closest(".nc"); if (!c || c.dataset.note === "live") return;
+  const x0 = e.clientX, y0 = e.clientY, id = e.pointerId; let on = false;
+  const mv = (ev) => { if (ev.pointerId !== id) return; const dx = ev.clientX - x0, dy = ev.clientY - y0;
+    if (!on && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { on = true; c._dragged = true; try { c.setPointerCapture(id); } catch (_) {} c.style.transition = "none"; }
+    if (on) { c.style.transform = "translateX(" + dx + "px)"; c.style.opacity = 1 - Math.min(0.7, Math.abs(dx) / 400); } };
+  const up = (ev) => { if (ev.pointerId !== id) return; notifs.removeEventListener("pointermove", mv); notifs.removeEventListener("pointerup", up); notifs.removeEventListener("pointercancel", up);
+    if (!on) return; c.style.transition = ""; const dx = ev.clientX - x0;
+    if (Math.abs(dx) > 120) dismissNote(c.dataset.note, Math.sign(dx)); else { c.style.transform = ""; c.style.opacity = ""; }
+    setTimeout(() => (c._dragged = false), 0); };
+  notifs.addEventListener("pointermove", mv); notifs.addEventListener("pointerup", up); notifs.addEventListener("pointercancel", up);
+});
+shade.addEventListener("click", (e) => { if (e.target === $(".shwrap") || e.target === notifs) setShade(0, true); });
+
+/* ---------- the edges: top = the shade, bottom = home / recents / quick switch, sides = back (§7) ---------- */
+let twoFinger = 0;
+phone.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch") twoFinger++; }, true);
+phone.addEventListener("pointerup", (e) => { if (e.pointerType === "touch") twoFinger = Math.max(0, twoFinger - 1); }, true);
+phone.addEventListener("pointercancel", (e) => { if (e.pointerType === "touch") twoFinger = Math.max(0, twoFinger - 1); }, true);
+drag($("#zTop"), { start() { S.shadeFrom = S.shade; }, move(dx, dy) { if (twoFinger >= 2 && S.shadeFrom === 0) { setShade(clamp(dy / 260, 0, 2), false); return; } shadeDrag(S.shadeFrom).move(dx, dy); },
+  end(dx, dy, vx, vy) { if (twoFinger >= 2 && S.shadeFrom === 0) { setShade(2, true); return; } shadeDrag(S.shadeFrom).end(dx, dy, vx, vy); }, tap() {} });
+const lock = $("#lock");
+drag(lock, { axis: "y",
+  move(dx, dy) { S.lockP = clamp(-dy / (H() * 0.5), 0, 1); lock.style.transform = "translateY(" + Math.min(0, dy) + "px)"; lock.style.opacity = 1 - S.lockP * 0.6; },
+  end(dx, dy, vx, vy) { if (S.lockP > 0.3 || vy < -0.5) unlock(vy * 3); else { animate(S.lockP, 0, "fast", (p) => { lock.style.transform = "translateY(" + (-p * H() * 0.5) + "px)"; lock.style.opacity = 1 - p * 0.6; }); S.lockP = 0; } },
+  tap() { toast("החליקו למעלה כדי לפתוח"); } });
+let bottom = null;
+drag($("#zBottom"), {
+  start() { bottom = { mode: null, hold: null, held: false, lastY: 0, d0: S.drawer }; },
+  move(dx, dy, e, axis) {
+    const b = bottom; if (!b.mode) b.mode = axis === "x" && S.app ? "switch" : "up";
+    if (b.mode === "switch") { if (S.layer) S.layer.style.transform = "translateX(" + dx * 0.9 + "px) scale(" + (1 - Math.min(0.08, Math.abs(dx) / 2000)) + ")"; return; }
+    if (S.locked) { lock.style.transform = "translateY(" + Math.min(0, dy) + "px)"; S.lockP = clamp(-dy / (H() * 0.5), 0, 1); return; }
+    if (S.app && S.layer) { const g = clamp(-dy / (H() * 0.55), 0, 1); b.g = g;
+      S.layer.style.clipPath = ""; S.layer.style.transform = "translate(" + dx * 0.3 + "px," + (dy * 0.35) + "px) scale(" + (1 - 0.5 * g) + ")";
+      S.layer.style.borderRadius = (28 / (1 - 0.5 * g)) + "px";
+      if (Math.abs(dy - b.lastY) > 3) { b.lastY = dy; b.still = performance.now(); clearTimeout(b.hold); if (g > 0.12 && !b.held) b.hold = setTimeout(() => { b.held = true; buzz(14); S.layer.style.transition = "transform .2s"; S.layer.style.transform = "translateY(-40px) scale(.64)"; }, 260); }
+      return; }
+    if (S.recents || S.shade || b.d0 >= 1) return;
+    // on home: up from the bottom is the drawer; up and hold is recents (§7)
+    drawerDrag(0).move(dx, dy);
+    if (Math.abs(dy - b.lastY) > 3) { b.lastY = dy; clearTimeout(b.hold); if (S.open.length && -dy > 60 && -dy < 220 && !b.held) b.hold = setTimeout(() => { b.held = true; buzz(14); }, 300); }
+  },
+  end(dx, dy, vx, vy) {
+    const b = bottom; clearTimeout(b.hold);
+    if (b.mode === "switch") { const dir = dx < 0 ? -1 : 1; if (Math.abs(dx) > 70 || Math.abs(vx) > 0.5) { if (!quickSwitch(dir, Math.abs(dx * 0.9) / W()) && S.layer) animBack(); } else animBack(); return; }
+    if (S.locked) { if (S.lockP > 0.3 || vy < -0.5) unlock(); else { lock.style.transform = ""; S.lockP = 0; } return; }
+    if (S.app && S.layer) { const L = S.layer; L.style.transition = ""; L.style.borderRadius = "";
+      if (b.held) return showRecents();
+      if ((b.g || 0) > 0.18 || vy < -0.6) return goHome(1 - 0.5 * (b.g || 0), -vy);
+      return animBack(); }
+    if (S.recents) { if (dy < -40) goHome(); return; }
+    if (S.shade) { if (dy < -30) setShade(0, true); return; }
+    if (b.d0 >= 1) { if (dy < -30) setDrawer(0, true); return; }   // the drawer open: home
+    if (b.held) { setDrawer(0, true); return showRecents(); }
+    drawerDrag(0).end(dx, dy, vx, vy);
+  },
+  tap() { if (S.locked) toast("החליקו למעלה כדי לפתוח"); }
+});
+function animBack() { const L = S.layer; if (!L) return; L.style.transition = "transform var(--sp-panel-d) var(--sp-panel)"; L.style.transform = ""; setTimeout(() => (L.style.transition = ""), 500); }
+// back: in from either side, the window follows and shows where it will go (predictive back)
+const arrow = $("#backArrow"); arrow.innerHTML = svg("back");
+function backDrag(side) { // side: +1 the left edge, −1 the right edge
+  return { move(dx) { const d = clamp(dx * side, 0, 160), k = d / 160;
+      arrow.style.opacity = clamp(k * 2, 0, 1); arrow.style[side > 0 ? "left" : "right"] = (d * 0.5 - 10) + "px"; arrow.style[side > 0 ? "right" : "left"] = "auto";
+      arrow.style.transform = side > 0 ? "" : "scaleX(-1)";
+      const tgt = S.layer && S.app ? S.layer : S.drawer ? dsheet : S.recents ? rtrack : null;
+      if (tgt) { tgt.style.transition = "none"; tgt.style.transform = (tgt === dsheet ? "" : "translateX(" + (side * d * 0.12) + "px) ") + "scale(" + (1 - 0.1 * k) + ")"; tgt.style.borderRadius = "28px"; } },
+    end(dx) { const d = dx * side; arrow.style.opacity = 0;
+      const tgt = S.layer && S.app ? S.layer : S.drawer ? dsheet : S.recents ? rtrack : null;
+      if (tgt) { tgt.style.borderRadius = ""; if (tgt === dsheet) tgt.style.transform = "translateY(0)"; else { tgt.style.transition = ""; } }
+      if (d > 70) { buzz(8); back(); } else if (tgt && tgt !== dsheet) { tgt.style.transition = "transform var(--sp-fast-d) var(--sp-fast)"; tgt.style.transform = ""; setTimeout(() => (tgt.style.transition = ""), 420); } } };
+}
+function back() {
+  if (anyPop()) return closePops();
+  if (S.shade) return setShade(S.shade > 1 ? 1 : 0, true);
+  if (S.recents) return goHome();
+  if (S.drawer) return setDrawer(0, true);
+  if (S.app) return goHome(0.9);
+}
+drag($("#zL"), backDrag(1)); drag($("#zR"), backDrag(-1));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !S.desk) back(); });
+
+/* ---------- toast, dark ---------- */
+function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove("on"), 2400); }
+function setDark(on) { S.dark = on; S.tiles.dark = on; document.documentElement.classList.toggle("dark", on); }
+
+/* ---------- the computer: desktop mode (§10) ---------- */
+const desk = $("#desk"), wins = $("#wins");
+let Z = 10; const WIN = {};
+function openWin(id, at) {
+  if (WIN[id]) { WIN[id].classList.remove("min"); focusWin(id); return; }
+  const a = A[id], n = Object.keys(WIN).length;
+  const w = document.createElement("div"); w.className = "win"; w.dataset.win = id;
+  const r = at || { x: 120 + n * 46, y: 70 + n * 34, w: 520, h: 560 };
+  Object.assign(w.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
+  w.innerHTML = '<div class="cap"><span class="nm">' + ico(a) + a.name + '</span><button class="wb" data-w="min" title="מזעור">' + svg("min") + '</button><button class="wb" data-w="max" title="הגדלה">' + svg("max") + '</button><button class="wb x" data-w="x" title="סגירה">' + svg("x") + "</button></div>" + screen(id);
+  wins.appendChild(w); WIN[id] = w; focusWin(id);
+  const cap = $(".cap", w);
+  drag(cap, { start() { focusWin(id); w._o = { x: w.offsetLeft, y: w.offsetTop }; },
+    move(dx, dy) { if (w.classList.contains("max")) return; w.style.left = (w._o.x - (-dx)) + "px"; w.style.top = Math.max(32, w._o.y + dy) + "px"; },
+    tap(e) { const b = e.target.closest("[data-w]"); if (!b) return; const k = b.dataset.w;
+      if (k === "x") { w.remove(); delete WIN[id]; drawTaskbar(); } else if (k === "min") { w.classList.add("min"); drawTaskbar(); } else w.classList.toggle("max"); } });
+  cap.addEventListener("dblclick", () => w.classList.toggle("max"));
+  w.addEventListener("pointerdown", () => focusWin(id));
+  if (!STILL) w.animate([{ transform: "scale(.9)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "cubic-bezier(.05,.7,.1,1)" });
+  drawTaskbar();
+}
+function focusWin(id) { Object.values(WIN).forEach((x) => x.classList.remove("front")); const w = WIN[id]; if (!w) return; w.style.zIndex = ++Z; w.classList.add("front"); drawTaskbar(); }
+const PINNED = ["bina","drive","project-pln","mail","recorder","dashboard","telegram"];
+function drawTaskbar() {
+  const ids = PINNED.concat(Object.keys(WIN).filter((x) => !PINNED.includes(x)));
+  const top = Object.values(WIN).filter((w) => !w.classList.contains("min")).sort((a, b) => b.style.zIndex - a.style.zIndex)[0];
+  $("#tMid").innerHTML = ids.map((id) => '<button class="ta' + (WIN[id] ? " run" : "") + (top && top.dataset.win === id ? " front" : "") + '" data-ta="' + id + '" title="' + A[id].name + '">' + ico(A[id]) + "</button>").join("");
+}
+$("#tMid").addEventListener("click", (e) => { const b = e.target.closest("[data-ta]"); if (!b) return; const id = b.dataset.ta, w = WIN[id];
+  if (w && !w.classList.contains("min") && w.classList.contains("front")) { w.classList.add("min"); drawTaskbar(); } else openWin(id); });
+$("#tLib").onclick = () => { $("#dpanel").classList.remove("on"); $("#dlib").classList.toggle("on"); drawList("", $("#dllist")); };
+$("#tMic").innerHTML = svg("mic");
+$("#tAsk").addEventListener("click", (e) => { $("#dlib").classList.remove("on"); openWin("bina"); });
+$("#dlq").addEventListener("input", (e) => drawList(e.target.value, $("#dllist")));
+$("#dlq").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.value.trim()) { e.target.value = ""; $("#dlib").classList.remove("on"); openWin("bina"); } });
+$("#dllist").addEventListener("click", (e) => { const t = e.target.closest(".app"); if (t) { $("#dlib").classList.remove("on"); openWin(t.dataset.app); } });
+function drawDeskPanel() {
+  const p = $("#dpanel"); p.innerHTML = '<div class="bright" id="dbright"><div class="fill" style="width:' + (S.bright * 100) + '%"></div>' + svg("sun") + '</div><div class="qgrid" id="dqq">' + QQS.map((k) => tileHtml(k, true)).join("") + '</div><div id="dnot"></div>';
+  drawNotifs($("#dnot"));
+}
+$("#dSt").onclick = () => { $("#dlib").classList.remove("on"); drawDeskPanel(); $("#dpanel").classList.toggle("on"); };
+desk.addEventListener("pointerdown", (e) => { if (!e.target.closest(".dlib, #tLib")) $("#dlib").classList.remove("on"); if (!e.target.closest(".dpanel, #dSt")) $("#dpanel").classList.remove("on"); });
+$("#dPhone").onclick = () => setDesk(false);
+function setDesk(on) {
+  S.desk = on; desk.classList.toggle("on", on); $("#page").style.display = on ? "none" : "";
+  if (on && !Object.keys(WIN).length) { const vw = innerWidth;
+    if (vw < 760) { openWin("drive"); WIN.drive.classList.add("max"); }   // a desktop shown on a phone: one window, whole
+    else { openWin("drive", { x: Math.max(20, vw * 0.06), y: 70, w: Math.min(620, vw * 0.42), h: Math.min(640, innerHeight - 170) });
+      openWin("bina", { x: Math.max(40, vw * 0.52), y: 96, w: Math.min(480, vw * 0.36), h: Math.min(600, innerHeight - 200) }); } }
+  syncSide();
+}
+
+/* ---------- the page around it: jump to any state ---------- */
+const STATES = [["lock","נעילה"],["aod","תצוגה פעילה תמיד"],["home","בית"],["drawer","כל היישומים"],["shade","וילון"],["qs","הגדרות מהירות"],["recents","אחרונים"],
+  ["app:bina","עזריה"],["app:drive","קבצים"],["longpress","לחיצה ארוכה"],["folder","תיקייה"],["azaria","הסרגל של עזריה"],["power","תפריט הפעלה"],["volume","עוצמה"],["dark","כהה"],["desktop","מחשב"]];
+$("#states").innerHTML = STATES.map(([k, t]) => '<button data-go="' + k + '">' + t + "</button>").join("");
+$("#states").addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b) go(b.dataset.go); });
+let CUR = "lock";
+function syncSide() { $$("#states [data-go]").forEach((b) => b.classList.toggle("on", b.dataset.go === CUR)); }
+function reset() { closePops(); showPower(false); $("#vol").classList.remove("on"); aod(false); setShade(0, false); setDrawer(0, false); hideRecents();
+  layers.forEach((l) => { l.classList.remove("on"); l.style.transform = ""; l.style.clipPath = ""; }); S.layer = null; S.app = null;
+  if (S.locked) { S.locked = false; lock.classList.add("off"); } if (S.desk) setDesk(false); }
+function go(k) {
+  CUR = k; reset();
+  if (!S.open.length) S.open = ["bina", "project-pln", "drive", "mail"];
+  if (k === "lock") lockNow();
+  else if (k === "aod") { lockNow(); aod(true); }
+  else if (k === "drawer") setDrawer(1, !STILL);
+  else if (k === "shade") setShade(1, !STILL);
+  else if (k === "qs") setShade(2, !STILL);
+  else if (k === "recents") { front("drive"); showRecents(); }
+  else if (k.startsWith("app:")) { const id = k.slice(4); front(id); openApp(id); if (STILL && S.layer) { S.layer.style.transform = ""; S.layer.style.clipPath = ""; } }
+  else if (k === "longpress") { const t = $('#dock [data-app="bina"]'); const r = iconAt(t); menu(r.x, r.y - r.w / 2, [["message","שיחה חדשה"],["mic","הקלטה קולית לעזריה"],["video","סרטון לעזריה"],["info","פרטי היישום"]], null, A.bina, true); }
+  else if (k === "folder") openFolder();
+  else if (k === "azaria") openAzChat();
+  else if (k === "power") showPower(true);
+  else if (k === "volume") showVol();
+  else if (k === "dark") { setDark(!S.dark); CUR = "home"; }
+  else if (k === "desktop") setDesk(true);
+  chrome();
+}
+
+/* ---------- start ---------- */
+function start() {
+  measureQS(); paintShade(0); paintDrawer(0);
+  const st = params.get("state"), wide = innerWidth >= 1100;
+  if (params.get("theme") === "dark") setDark(true);
+  if (st) go(st); else if (params.get("mode") === "desktop" || (wide && params.get("mode") !== "phone")) { S.open = ["bina", "project-pln", "drive", "mail"]; go("desktop"); }
+  else { S.open = ["bina", "project-pln", "drive", "mail"]; go("lock");
+    let seen = false; try { seen = sessionStorage.getItem("pixel-coach") === "1"; } catch (e) {}
+    if (innerWidth < 560 && !seen && !STILL) $("#coach").classList.add("on"); }
+}
+$("#coachGo").onclick = () => { $("#coach").classList.remove("on"); try { sessionStorage.setItem("pixel-coach", "1"); } catch (e) {}
+  const d = document.documentElement; try { (d.requestFullscreen || d.webkitRequestFullscreen || (() => {})).call(d, { navigationUI: "hide" }); } catch (e) {} };
+// a computer: the framed phone is scaled to the window's height (its coordinates are divided back everywhere)
+function fitFrame() {
+  const wrap = $(".pwrap"); if (innerWidth < 560) { phone.style.transform = ""; return; }
+  const s = Math.min(1, (innerHeight - 36) / 944);
+  phone.style.transform = s < 1 ? "scale(" + s + ")" : ""; wrap.style.width = 412 * s + "px"; wrap.style.height = 924 * s + "px";
+  const k = $("#keys"); k.style.top = 180 * s + "px";
+}
+addEventListener("resize", () => { fitFrame(); measureQS(); paintShade(S.shade); });
+window.sim = { go, state: S, openApp, goHome, showRecents, setShade, setDrawer, back, quickSwitch, setDesk, toast };
+fitFrame();
+let started = false; const once = () => { if (!started) { started = true; start(); } };
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(once); setTimeout(once, 1500);
+})();
+</script>
+</body>
+</html>

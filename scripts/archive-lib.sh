@@ -83,8 +83,9 @@ archive_store() {
   [ "${sub}" = "${rel}" ] && sub="_"               # data/<app> itself: `_.json` (datamoves.ledger_name)
   led="${REPO_ROOT}/data/.moves/${app}/$(printf '%s' "${sub}" | sed 's#/#__#g').json"
   if [ -e "${led}" ]; then
-    # decided (moved, found ready, seeded) and neither failed nor in CONFLICT — which keeps a store on its volume
-    r="$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print("folder" if not r.get("failed") and not r.get("conflict_at") and (r.get("moved_at") or r.get("ready_at") or r.get("seeded_at")) else "volume")' "${led}" 2>/dev/null)"
+    # decided (moved, found ready, seeded) and neither failed nor in a CONFLICT that keeps it on its volume (one after a
+    # move keeps the copy written last, `keeps`, DGO-3589)
+    r="$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print("folder" if not r.get("failed") and (not r.get("conflict_at") or r.get("keeps") == "folder") and (r.get("moved_at") or r.get("ready_at") or r.get("seeded_at")) else "volume")' "${led}" 2>/dev/null)"
     case "${r}" in
       folder) printf '%s' "${REPO_ROOT}/${rel}"; return 0 ;;
       volume) ;;

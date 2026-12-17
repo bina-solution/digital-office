@@ -11,7 +11,7 @@
 #   4. certificate ONE wildcard (*.<name>.<zone>) by DNS-01 through the front (lego httpreq), into traefik's file
 #                  provider — so the office's ~20 hosts never draw on Let's Encrypt's 50-a-week for the company
 #                  domain. With DGOCLOUD_ZONE=sslip.io there is no zone of ours: traefik's own HTTP-01 does it.
-#   5. onboarding  `bbox onboarding`: the bring-up, the server's security app and the host baseline (keys-only SSH
+#   5. onboarding  `dgo onboarding`: the bring-up, the server's security app and the host baseline (keys-only SSH
 #                  with Bina's ops key, no LLMNR/mDNS, only the office's doors open, Hostinger's monarx agent off) —
 #                  confirmed at once: nobody logs in over SSH here, the agent is the way in
 #   6. ready       the console answers on its name → the front puts the server in the pool
@@ -114,6 +114,8 @@ if [ ! -d "$OFFICE/.git" ]; then
   git clone --depth 50 -b "$(jget branch)" "$(jget release)" "$OFFICE" || fail release "git clone failed"
 fi
 cd "$OFFICE" || fail release "no checkout"
+# the office's command: ./dgo since 0.4; a checkout this node already had from an older release has only the alias
+CLI=./dgo; [ -f ./dgo ] || CLI=./bbox   # until cli-108
 step "מתקין Docker"
 bash debian-install.sh || fail docker "debian-install.sh failed"
 [ -f .env ] || cp .env.ex .env
@@ -151,7 +153,8 @@ fi
 
 # ── 5. onboarding ────────────────────────────────────────────────────────────────────────────────────────
 step "מקים את הלשכה (10–15 דקות בפעם הראשונה)"
-BBOX_WAIT_TIMEOUT=1200 bash ./bbox onboarding || step onboarding 0 "bbox onboarding reported issues — continuing to the health check"
+# the checkout may be one from before cli-105e (an existing /opt/dgo is kept): its onboarding reads the former name
+DGO_WAIT_TIMEOUT=1200 BBOX_WAIT_TIMEOUT=1200 bash "${CLI}" onboarding || step onboarding 0 "dgo onboarding reported issues — continuing to the health check"   # until cli-108
 # confirmed at once: the revert timer exists to protect a person who could lock themself out of SSH; here nobody
 # logs in — the agent dials out, and Bina's key is in place
 bash scripts/ops/host-baseline.sh confirm 2>/dev/null || true

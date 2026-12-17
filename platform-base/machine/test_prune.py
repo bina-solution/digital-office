@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""test_prune.py — the declared cleanup keeps each app's newest rollback tag, every image a container holds, and every
+compose service's stopped container (DGO-2874).
+
+The engine is faked with docker's own rules: an image a container holds is refused, an image under two names is refused
+by its id without force, a name of an image that has another one is only untagged. Read from what the engine was asked
+to do and what is left on it, never only from the report. No daemon, no stack: prune.py is the standard library until
+its CLI imports docker.
+
+    python3 platform-base/machine/test_prune.py
+"""
+from __future__ import annotations
+
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import prune  # noqa: E402
+
+FAIL: list[str] = []
+
+
+def check(cond, what):
+    print(("PASS " if cond else "FAIL ") + what)
+    if not cond:
+        FAIL.append(what)
+
+
+def sha(c):
+    return "sha256:" + c * 64
+
+
+DAY = 86400
+NOW = time.time()
+COMPOSE = {"com.docker.compose.project": "exw-vps", "com.docker.compose.oneoff": "False"}
+
+
+class Engine:
+    """The low-level API surface prune.py calls, over a small engine state."""
+
+    def __init__(self):
+        self.imgs = {
+            sha("a"): {"RepoTags": ["ghcr.io/x/drive:latest"], "Created": 50 * DAY},           # a running container's
+            sha("b"): {"RepoTags": ["ghcr.io/x/drive:previous"], "Created": 40 * DAY},         # drive's newest rollback
+            sha("c"): {"RepoTags": ["ghcr.io/x/drive:rollback-20261014T043214Z"], "Created": 10 * DAY},
+            sha("d"): {"RepoTags": ["ghcr.io/x/computers:latest"], "Created": 45 * DAY},       # nothing uses it
+            sha("e"): {"RepoTags": [], "Created": 30 * DAY},                                    # dangling, a leftover holds it
+            sha("f"): {"RepoTags": ["fence:pre-dgo2994", "fence:latest-old"], "Created": 20 * DAY},
+            sha("g"): {"RepoTags": ["jitsi/web:stable-11248", "jitsi/web:old"], "Created": 15 * DAY,  # upstream's tag
+                       "RepoDigests": ["jitsi/web@sha256:" + "3" * 64]},                        # pulled: a digest too
+            sha("h"): {"RepoTags": ["<none>:<none>"], "Created": 5 * DAY},                      # dangling, unused
+            sha("i"): {"RepoTags": ["reg.local:5000/app:previous"], "Created": 8 * DAY},       # a port in the repo
+            sha("j"): {"RepoTags": ["busy:latest"], "Created": 9 * DAY},                        # the engine refuses it
+            sha("k"): {"RepoTags": ["archify:latest"], "Created": 12 * DAY},                    # an app asleep on demand
+            sha("l"): {"RepoTags": ["mailserver:15"], "Created": 12 * DAY},                     # a finished one-shot
+            sha("m"): {"RepoTags": ["ghcr.io/x/drive:latest-new"], "Created": NOW - 600},      # built 10 min ago
+            sha("n"): {"RepoTags": [], "RepoDigests": ["one/p@sha256:" + "1" * 64, "two/p@sha256:" + "2" * 64],
+                       "Created": 7 * DAY},                                                     # pinned under two names
+            sha("o"): {"RepoTags": ["tie:rollback-a"], "Created": 3 * DAY},                     # a tie in Created…
+            sha("p"): {"RepoTags": ["tie:previous"], "Created": 3 * DAY},                       # …goes to `previous`
+            sha("q"): {"RepoTags": ["sticky:old", "sticky:older"], "Created": 6 * DAY, "sticky": True},
+            sha("r"): {"RepoTags": ["client/app:1"], "Created": 60 * DAY},                     # a kept client container's
+            sha("s"): {"RepoTags": ["pulled/a:1"], "Created": 4 * DAY,                          # its tag takes pulled/a@…,
+                       "RepoDigests": ["pulled/a@sha256:" + "4" * 64, "mirror/a@sha256:" + "5" * 64]},  # mirror/a@… stays
+        }
+        self.ctrs = [
+            {"Id": "c1", "Names": ["/drive"], "ImageID": sha("a"), "State": "running", "Labels": COMPOSE},
+            {"Id": "c2", "Names": ["/intelligent_galois"], "ImageID": sha("e"), "State": "exited", "Labels": {},
+             "Image": sha("e")[7:19], "Status": "Exited (0) 3 days ago"},
+            {"Id": "c3", "Names": ["/paused-one"], "ImageID": sha("a"), "State": "paused", "Labels": {}},
+            {"Id": "c4", "Names": ["/archify"], "ImageID": sha("k"), "State": "exited",
+             "Labels": {**COMPOSE, "binaos.on-demand.idle": "1"}},
+            {"Id": "c5", "Names": ["/exw-vps-mailserver-init-1"], "ImageID": sha("l"), "State": "exited", "Labels": COMPOSE},
+            {"Id": "c6", "Names": ["/exw-vps-forward-auth-run-dfec20a968c1"], "ImageID": sha("a"), "State": "created",
+             "Labels": {**COMPOSE, "com.docker.compose.oneoff": "True"}, "Image": "ghcr.io/x/drive:latest", "Status": "Created"},
+            {"Id": "c7", "Names": ["/client-crm"], "ImageID": sha("r"), "State": "exited", "Labels": {"binaos.keep": "True"}},
+        ]
+        self.calls: list = []
+        self.cache = [{"ID": "k1", "Size": 1000}, {"ID": "k2", "Size": 500}]
+
+    # reads
+    def images(self, *a, **k):
+        return [{"Id": i, **{f: v for f, v in d.items() if f != "sticky"}} for i, d in self.imgs.items()]
+
+    def containers(self, all=False, **k):
+        return [dict(c) for c in self.ctrs if all or c["State"] in ("running", "paused")]
+
+    def info(self):
+        return {"DockerRootDir": "/var/lib/docker"}
+
+    def _url(self, p):
+        return p
+
+    def _get(self, url, params=None):
+        return params["type"]
+
+    def _result(self, kind, json=False):
+        if kind == "image":
+            return {"Images": [{"Id": i, "Size": 300, "SharedSize": 20} for i in self.imgs]}
+        return {"BuildCache": list(self.cache)}
+
+    # writes
+    def remove_container(self, cid, v=False, link=False, force=False):
+        self.calls.append(("remove_container", cid, force))
+        self.ctrs = [c for c in self.ctrs if c["Id"] != cid]
+
+    def remove_image(self, ref, force=False, noprune=False):
+        self.calls.append(("remove_image", ref, force))
+        iid = ref if ref in self.imgs else next((i for i, d in self.imgs.items()
+                                                 if ref in d["RepoTags"] + d.get("RepoDigests", [])), None)
+        if iid is None:
+            raise RuntimeError(f'404 Client Error: Not Found ("No such image: {ref}")')
+        d = self.imgs[iid]
+        if iid == sha("j"):      # a container created between the plan and the removal: the engine's own refusal
+            raise RuntimeError(f"409 Conflict: unable to delete {iid[7:19]} (must be forced) - image is being used by "
+                               "stopped container 1234")
+        names = [t for t in d["RepoTags"] if t != "<none>:<none>"] + d.get("RepoDigests", [])
+        if ref == iid and len(names) > 1 and not force:
+            raise RuntimeError(f"409 Conflict: unable to delete {iid[7:19]} (must be forced) - image is referenced in "
+                               "multiple repositories")
+        if ref != iid and (len(names) > 1 or d.get("sticky")):
+            for f in ("RepoTags", "RepoDigests"):
+                if ref in d.get(f, []):
+                    d[f].remove(ref)
+            said = [{"Untagged": ref}]
+            repo = ref.rpartition(":")[0] if "@" not in ref else None
+            if repo and not any(t.rpartition(":")[0] == repo for t in d["RepoTags"]):
+                # the classic store: a repository's last tag takes its digests with it
+                gone = [g for g in d.get("RepoDigests", []) if g.startswith(repo + "@")]
+                d["RepoDigests"] = [g for g in d.get("RepoDigests", []) if g not in gone]
+                said += [{"Untagged": g} for g in gone]
+                if not d["RepoTags"] and not d["RepoDigests"] and not d.get("sticky"):
+                    del self.imgs[iid]
+                    said.append({"Deleted": iid})
+            return said
+        if any(c["ImageID"] == iid for c in self.ctrs) and not force:
+            raise RuntimeError(f"409 Conflict: unable to delete {iid[7:19]} (must be forced) - image is being used by "
+                               "a container")
+        del self.imgs[iid]
+        return [{"Untagged": t} for t in names] + [{"Deleted": iid}]
+
+    def prune_containers(self, filters=None):
+        raise AssertionError("container prune takes compose services' stopped containers too: never called")
+
+    def prune_builds(self, all=False, **k):
+        self.calls.append(("prune_builds", all))
+        n, self.cache = len(self.cache), []
+        return {"CachesDeleted": ["k1", "k2"][:n], "SpaceReclaimed": 1500}
+
+
+def names_of(section):
+    return {t for x in section for t in x["tags"] or x["digests"] or [x["id"]]}
+
+
+FREE = {"held": False, "holder": ""}
+
+# ── the declaration: on by default, `-id` turns it off ──────────────────────────────────────────────────────────────
+A = prune.ACTION
+check(prune.allowed_actions("") == {A}, "empty MACHINE_CLEANUP_ALLOWED_ACTIONS: the declared cleanup alone")
+check(prune.allowed_actions(" docker_builder_prune_all , ") == {A, "docker_builder_prune_all"}, "a listed action adds to it")
+check(prune.allowed_actions(f"-{A}") == set(), f"-{A} turns it off")
+check(prune.allowed_actions(f"docker_image_prune_all,-{A},{A}") == {"docker_image_prune_all"},
+      "…and listing it again beside its `-` does not bring it back")
+
+# ── the dry run: says everything, asks the engine to remove nothing ────────────────────────────────────────────────
+e = Engine()
+with tempfile.TemporaryDirectory() as tmp:
+    rep = prune.run(e, dry_run=True, heavy=FREE, path=Path(tmp))
+check(not e.calls, "a dry run asks the engine for no write")
+im = rep["images"]
+want_remove = {"ghcr.io/x/drive:rollback-20261014T043214Z", "ghcr.io/x/computers:latest", sha("e"), "jitsi/web:old",
+               "jitsi/web:stable-11248", sha("h"), "busy:latest", "one/p@sha256:" + "1" * 64,
+               "two/p@sha256:" + "2" * 64, "tie:rollback-a", "sticky:old", "sticky:older", "pulled/a:1"}
+check(names_of(im["remove"]) == want_remove, f"what it would remove: {sorted(names_of(im['remove']))}")
+check(names_of(im["keep_rollback"]) == {"ghcr.io/x/drive:previous", "fence:pre-dgo2994", "fence:latest-old",
+                                        "reg.local:5000/app:previous", "tie:previous"},
+      "each repository's newest rollback tag is kept; an upstream `stable-…` is not one")
+check(next(k for k in im["keep_rollback"] if "tie:previous" in k["tags"])["why"] == "the newest rollback tag of tie (previous)",
+      "a tie in Created goes to `previous`, the office's own")
+check(names_of(im["keep_in_use"]) == {"ghcr.io/x/drive:latest", "archify:latest", "mailserver:15", "client/app:1"},
+      "the images a running container, a sleeping on-demand app, a finished one-shot and a kept container hold are kept")
+check(any("drive, paused-one" in k["why"] for k in im["keep_in_use"]), "…and it says which containers hold them")
+check(names_of(im["keep_fresh"]) == {"ghcr.io/x/drive:latest-new"} and "10 min ago" in im["keep_fresh"][0]["why"],
+      "an image built ten minutes ago is kept: its container may not be made yet")
+old = next(r for r in im["remove"] if "ghcr.io/x/drive:rollback-20261014T043214Z" in r["tags"])
+check("ghcr.io/x/drive:previous is kept" in old["why"], f"an older rollback says which one is kept: {old['why']}")
+check(next(k for k in im["keep_rollback"] if "reg.local:5000/app:previous" in k["tags"])["why"]
+      == "the newest rollback tag of reg.local:5000/app (previous)", "a registry's port is not read as the tag")
+check([c["name"] for c in rep["containers"]["remove"]] == ["intelligent_galois", "exw-vps-forward-auth-run-dfec20a968c1"],
+      "stopped containers it would remove: a `docker run` left behind and a `compose run` one-off")
+check(rep["containers"]["keep_stopped"] == 3, "…never the on-demand app asleep, the finished one-shot or a binaos.keep one")
+check(sha("e") in names_of(im["remove"]), "an image only a leftover container holds goes with it")
+check(im["unique_bytes_estimate"] == 280 * len(im["remove"]), "its estimate is the removed images' own layers (Size − SharedSize)")
+check("by the engine's estimate" in prune.text(rep) and "at least" not in prune.text(rep),
+      "…and it is said as an estimate, never a floor (EXW: 4.07 GB said, 3.30 GB freed)")
+check(rep["build_cache"] == {"records": 2, "bytes": 1500}, "the build cache it would remove is measured")
+check(rep["disk_free_before"] and rep["disk_free_after"] is None, "a dry run reads the disk once")
+txt = prune.text(rep)
+check("dry run" in txt and "kept as rollback: 4" in txt and "kept 3 that are started again or declared kept" in txt,
+      "the text report reads (4 rollback images: fence's two names are one image)")
+
+# ── the heavy-work slot: --apply waits for it, and for a slot nobody can read; a dry run does not ─────────────────
+for heavy, what in (({"held": True, "holder": "dgo run | pid 7 on hp | since 13:00Z"}, "held"),
+                    ({"held": None, "why": "the host's lock table is not readable"}, "unreadable")):
+    e = Engine()
+    try:
+        prune.run(e, dry_run=False, heavy=heavy)
+        check(False, f"a slot {what} refuses --apply")
+    except prune.Busy as ex:
+        check(not e.calls and (heavy.get("holder") or heavy["why"]).split(" |")[0] in str(ex),
+              f"a slot {what} refuses --apply, says why, and touches nothing")
+    check(prune.run(e, dry_run=True, heavy=heavy)["dry_run"] and not e.calls, f"…a dry run still answers ({what})")
+e = Engine()
+check(not prune.run(e, dry_run=False, heavy={"held": None, "why": "no heavy-work slot on this office yet"})["dry_run"],
+      "an office that never had a slot has nothing to wait for")
+
+# ── --apply: leftover containers, then images, then the cache — never forced ──────────────────────────────────────
+e = Engine()
+with tempfile.TemporaryDirectory() as tmp:
+    rep = prune.run(e, dry_run=False, heavy=FREE, path=Path(tmp))
+check([c[0] for c in e.calls[:2]] == ["remove_container"] * 2 and e.calls[-1] == ("prune_builds", True),
+      "the order: leftover containers first, the build cache last")
+check({c["Id"] for c in e.ctrs} == {"c1", "c3", "c4", "c5", "c7"},
+      "the containers left: running, paused, asleep, the one-shot, the kept one")
+check(all(c[2] is False for c in e.calls if c[0] in ("remove_image", "remove_container")), "nothing is removed with force")
+left = {t for d in e.imgs.values() for t in d["RepoTags"] + d.get("RepoDigests", [])}
+check(left == {"ghcr.io/x/drive:latest", "ghcr.io/x/drive:previous", "fence:pre-dgo2994", "fence:latest-old",
+               "reg.local:5000/app:previous", "busy:latest", "archify:latest", "mailserver:15", "ghcr.io/x/drive:latest-new",
+               "tie:previous", "client/app:1"}, f"what is left on the engine: {sorted(left)}")
+check(sha("g") not in e.imgs and ("remove_image", "jitsi/web@sha256:" + "3" * 64, False) not in e.calls,
+      "a pulled image goes with its last tag, and its digest is not named after it is gone")
+check(sha("s") not in e.imgs and ("remove_image", "pulled/a@sha256:" + "4" * 64, False) in e.calls
+      and "pulled/a:1" in names_of(rep["images"]["remove"]),
+      "a digest its tag already took answers 404, and the image still goes and is said removed")
+check(sha("e") not in e.imgs and sha("h") not in e.imgs and sha("n") not in e.imgs,
+      "the dangling images and the one pinned under two names are gone")
+check(("remove_image", "jitsi/web:old", False) in e.calls and ("remove_image", "two/p@sha256:" + "2" * 64, False) in e.calls,
+      "an image under two names is removed name by name — tags, then digests — after its id is refused")
+check(names_of(rep["images"]["refused"]) == {"busy:latest"} and "being used by" in rep["images"]["refused"][0]["why"],
+      "an image the engine refuses is reported in its words, and the rest went on")
+check(names_of(rep["images"]["untagged_only"]) == {"sticky:old", "sticky:older"} and sha("q") in e.imgs,
+      "an image the engine only untagged is said apart…")
+check(not ({"busy:latest", "sticky:old"} & names_of(rep["images"]["remove"])),
+      "…and neither it nor a refused one is reported as removed")
+check(rep["images"]["unique_bytes_estimate"] == 280 * len(rep["images"]["remove"]), "…nor counted")
+check([c["name"] for c in rep["containers"]["remove"]] == ["intelligent_galois", "exw-vps-forward-auth-run-dfec20a968c1"],
+      "the containers removed are the ones the engine removed")
+check(rep["build_cache"] == {"records": 2, "space_reclaimed": 1500}, "the build cache: what the engine reclaimed")
+check(rep["disk_free_after"] is not None, "--apply reads the disk before and after")
+txt = prune.text(rep)
+check("applied" in txt and "refused: 1" in txt and "only untagged" in txt, "the text report says what was refused and untagged")
+check("measured)" in txt.splitlines()[-1], "…and what the disk gained, measured")
+
+print("PASS" if not FAIL else f"FAILED {len(FAIL)}")
+sys.exit(1 if FAIL else 0)

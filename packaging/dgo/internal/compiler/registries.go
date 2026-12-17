@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/pyval"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/yamlish"
@@ -29,6 +30,17 @@ func appBase(m, doc *yamlish.Map) *yamlish.Map {
 		e.Set("people", "admins")
 	}
 	return e
+}
+
+// setTileEn is tile_en() in reconcile.py (DGO-3003): a tile's ENGLISH pair — `name_en` from the app's
+// `title.en`, `desc_en` from its `summary.en`. An app that declares no English keeps its Hebrew name: a
+// tile with a name beats a blank row, and the manifest's own word is the fallback rather than a table
+// here (context/dgo/platform-language.md).
+func setTileEn(e *yamlish.Map, doc *yamlish.Map, nameHe string) {
+	title, _ := get(doc, "title").(*yamlish.Map)
+	summary, _ := get(doc, "summary").(*yamlish.Map)
+	e.Set("name_en", pyval.Str(either(get(title, "en"), nameHe)))
+	e.Set("desc_en", pyval.Str(either(get(summary, "en"), "")))
 }
 
 // renderRegistries is render_registries(cat, order, served, state), file by file in its order.
@@ -81,6 +93,7 @@ func renderRegistries(repo, gen string, cat *Catalog, order []string, served []r
 				e = ordered("id", getOr(m, "id", aid), "name", fields[0], "icon", fields[1], "group", fields[2],
 					"desc", getOr(m, "desc", ""), "order", getOr(m, "order", int64(999)), "external", true,
 					"host", get(r, "host"), "alias", alias)
+				setTileEn(e, doc, pyval.Str(fields[0]))
 				// …except on a REAL domain: one https origin for every browser, and the app sits BESIDE the
 				// console, so the nested host the shell would derive is routed by nothing (DGO-1274)
 				if domain := env.domain(); domain != "localhost" {
@@ -99,15 +112,27 @@ func renderRegistries(repo, gen string, cat *Catalog, order []string, served []r
 			} else {
 				e = ordered("id", getOr(m, "id", aid), "name", fields[0], "icon", fields[1], "group", fields[2],
 					"embed", "/a/"+pyval.Str(alias)+"/", "desc", getOr(m, "desc", ""), "order", getOr(m, "order", int64(999)), "alias", alias)
+				// `service` before the English pair, as reconcile.py builds the tile (e["service"], then
+				// e.update(tile_en(...))): the other way round, a tile like drive's came out in another order
 				if truthy(get(m, "service")) {
 					e.Set("service", get(m, "service"))
 				}
+				setTileEn(e, doc, pyval.Str(fields[0]))
 			}
 			// `tab: true`: the app asks for a place in the console's bar on a phone — declared by the app, never
 			// named by the console (DGO-1800); only a true bool, as reconcile.py's `is True`. `tab: "center"`: the
 			// bar's raised middle button, the office's main action (DGO-1892) — carried as written, as reconcile.py
 			if t := get(m, "tab"); t == true || t == "center" {
 				e.Set("tab", t)
+			}
+			// a desktop app the office streams may read the person's paste through its frame (`clipboard: "read"`),
+			// and one that draws its own window bar says where its caption and its –▢✕ are (`frame`, a mapping,
+			// carried as written) — DGO-3149, after `tab` and before `handoffs`, as reconcile.py sets them
+			if get(m, "clipboard") == "read" {
+				e.Set("clipboard", "read")
+			}
+			if fr, ok := get(m, "frame").(*yamlish.Map); ok {
+				e.Set("frame", fr)
 			}
 			// the people the app is waiting for (DGO-1336): the console server's address, as reconcile.py
 			if h, err := handoffsAddress(aid, doc, r); err != nil {
@@ -290,6 +315,10 @@ func officeApps(cat *Catalog, order []string) (*yamlish.Map, error) {
 		if err != nil {
 			return nil, err
 		}
+		summary, err := dict(get(man, "summary"), aid+": summary")
+		if err != nil {
+			return nil, err
+		}
 		for _, r := range routes {
 			m, err := dict(get(r, "module"), aid+": routing.module")
 			if err != nil {
@@ -316,6 +345,9 @@ func officeApps(cat *Catalog, order []string) (*yamlish.Map, error) {
 				"icon", pyval.Str(either(get(m, "icon"), "external")),
 				"group", pyval.Str(either(get(m, "group"), "מרוחק")),
 				"desc", pyval.Str(either(get(m, "desc"), "")),
+				// the row's ENGLISH description (DGO-3003), where _office_apps() puts it: a peer that reads
+				// English draws this app from `summary.en` without falling back to Hebrew
+				"desc_en", pyval.Str(either(get(summary, "en"), "")),
 				"order", getOr(m, "order", int64(999)),
 				"port", portValue(port),
 				"module", ordered("kind", kind, "id", pyval.Str(either(get(m, "id"), aid)), "alias", alias, "path", "/a/"+alias+"/"),
@@ -540,6 +572,7 @@ func remoteRecords(served []remoteEntry) ([]string, map[string]*yamlish.Map) {
 			}
 			records[name] = ordered("id", tile, "app", a.app, "alias", a.alias, "name", a.name,
 				"name_en", either(a.nameEn, a.name), "icon", a.icon, "group", a.group, "desc", a.desc,
+				"desc_en", either(a.descEn, a.desc),
 				"order", a.order, "module", ordered("kind", "external", "host", tile, "path", either(a.modulePath, "/")),
 				"health", either(a.health, "/healthz"), "port", a.port, "link_port", e.linkPort,
 				"agent_api_port", a.apiPort,
@@ -554,7 +587,9 @@ func remoteRecords(served []remoteEntry) ([]string, map[string]*yamlish.Map) {
 				// oracle found the two apart.
 				"door", ordered("base", fmt.Sprintf("http://%s:%d", tile, door(e, a)), "host", either(a.host, ""),
 					"user", either(e.identTo, "")),
-				"remote", ordered("office", e.office, "label", e.label, "link", e.link, "address", e.address, "commit", e.commit))
+				"remote", ordered("office", e.office, "label", e.label, "link", e.link, "address", e.address, "commit", e.commit,
+					// the office's own language (DGO-3003), "" when it publishes none
+					"language", e.language))
 		}
 	}
 	return names, records
@@ -593,22 +628,88 @@ func remoteRecordName(name string) bool {
 	return strings.HasPrefix(name, "remote.") && strings.HasSuffix(name, ".json") && len(name) >= len("remote..json")
 }
 
-// renderAgentContext is render_agent_context(): the brief of every enabled app that declares one, in
-// (agent.order, id) order, with what its manifest says mechanically printed from the manifest — one
-// Markdown file the agent reads every session, and the same as JSON.
-func renderAgentContext(gen string, cat *Catalog, order []string) error {
+// linkedName is the office name linked_from() accepts.
+var linkedName = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`)
+
+// linkedFrom is linked_from(entry) (DGO-945): the linked office the entry names (`linked:`), "" when none.
+func linkedFrom(entry any) string {
+	m, ok := entry.(*yamlish.Map)
+	if !ok {
+		return ""
+	}
+	v := pyLower(pyval.Strip(pyval.Str(orEmpty(get(m, "linked")))))
+	if !linkedName.MatchString(v) {
+		return ""
+	}
+	return v
+}
+
+// cutBrief is render_agent_context()'s cut (DGO-3265): a brief over maxBriefBytes is injected cut at the budget —
+// never a part of a character (Python's decode("utf-8", "ignore") of the cut bytes), its tail's spaces stripped —
+// with a line naming the whole file; validate() only warned of it.
+func cutBrief(text, aid, rel string) string {
+	if len(text) <= maxBriefBytes {
+		return text
+	}
+	b := text[:maxBriefBytes]
+	for len(b) > 0 && !utf8.ValidString(b) {
+		b = b[:len(b)-1]
+	}
+	return strings.TrimRightFunc(b, pyval.IsSpace) +
+		fmt.Sprintf("\n\n[… cut at the %d-byte budget — the rest is in apps/%s/%s]", maxBriefBytes, aid, rel)
+}
+
+// renderAgentContext is render_agent_context(): the brief of every enabled app that declares one, and of
+// every app this office uses through a linked office that publishes it (DGO-2822: its title says that
+// office, its endpoint is the link door), in (agent.order, id) order, with what its manifest says
+// mechanically printed from the manifest — one Markdown file the agent reads every session, and the same
+// as JSON.
+func renderAgentContext(gen string, cat *Catalog, order []string, served []remoteEntry, st *State) error {
 	reg := filepath.Join(gen, "registry")
 	if err := mkdir(reg); err != nil {
 		return err
 	}
+	type pick struct{ aid, office, door string } // office and door: "" for an app that runs here
 	type brief struct {
-		order     any
-		aid       string
-		doc       *yamlish.Map
-		rel, text string
+		order        any
+		aid          string
+		doc          *yamlish.Map
+		rel, text    string
+		office, door string
+	}
+	// {(office, app): that office's first door to it}, in the plan's order: its tiles, then its link doors
+	doors := map[[2]string]string{}
+	opened := func(office, app, alias string, port int64) {
+		if _, again := doors[[2]string{office, app}]; !again {
+			doors[[2]string{office, app}] = fmt.Sprintf("http://%s.%s:%d", alias, office, port)
+		}
+	}
+	for _, e := range served {
+		for _, a := range e.apps {
+			opened(e.office, a.app, a.alias, door(e, a))
+		}
+		for _, d := range e.doors {
+			opened(e.office, d.app, d.alias, door(e, remoteApp{port: d.port}))
+		}
+	}
+	var picks []pick
+	for _, aid := range order {
+		picks = append(picks, pick{aid: aid})
+	}
+	ids := make([]string, 0, len(cat.Apps))
+	for aid := range cat.Apps {
+		ids = append(ids, aid)
+	}
+	slices.Sort(ids)
+	for _, aid := range ids {
+		office := linkedFrom(get(st.Apps, aid))
+		if d, gives := doors[[2]string{office, aid}]; gives && !slices.Contains(order, aid) {
+			picks = append(picks, pick{aid, office, d})
+		}
 	}
 	var rows []brief
-	for _, aid := range order {
+	for _, p := range picks {
+		aid := p.aid
 		app := cat.Apps[aid]
 		doc := app.doc
 		agent, err := dict(get(doc, "agent"), aid+": agent")
@@ -630,23 +731,27 @@ func renderAgentContext(gen string, cat *Catalog, order []string) error {
 			body = "!!! This app declares agent.context '" + rel + "' but the file is unreadable. " +
 				"Run `python3 platform/manager/reconcile.py validate` before trusting anything " +
 				"here — the app is installed and the agent has NOT been told how to operate it."
+		} else {
+			body = cutBrief(pyval.Strip(body), aid, rel)
 		}
-		rows = append(rows, brief{getOr(agent, "order", int64(100)), aid, doc, rel, pyval.Strip(body)})
+		rows = append(rows, brief{getOr(agent, "order", int64(100)), aid, doc, rel, pyval.Strip(body), p.office, p.door})
 	}
 	sorted, err := pySortedBy(rows, func(r brief) any { return []any{r.order, r.aid} })
 	if err != nil {
 		return died("agent-context: %v", err)
 	}
-	ids := make([]string, len(sorted))
+	names := make([]string, len(sorted))
+	far := false
 	for i, r := range sorted {
-		ids[i] = "`" + r.aid + "`"
+		names[i] = "`" + r.aid + "`"
+		far = far || r.office != ""
 	}
 	listed := "(none)"
-	if len(ids) > 0 {
-		listed = strings.Join(ids, ", ")
+	if len(names) > 0 {
+		listed = strings.Join(names, ", ")
 	}
 	lines := []string{
-		"# אפליקציות הלשכה — מה מותקן ואיך מתפעלים כל אחת",
+		"# יישומי הלשכה — מה מותקן ואיך מתפעלים כל אחד",
 		"",
 		"<!-- GENERATED by platform/manager/reconcile.py from every ENABLED app's `agent` block.",
 		"     DO NOT EDIT — edit the app's own brief (apps/<id>/AGENT.md, named in its app.json).",
@@ -656,6 +761,13 @@ func renderAgentContext(gen string, cat *Catalog, order []string) error {
 		"section per ENABLED app, written by the app itself. It is compiled from app.json +",
 		"platform.state.yaml, so an app that is not listed here is NOT installed — do not invent it,",
 		"and do not carry instructions for one from an earlier session.",
+	}
+	if far {
+		lines = append(lines,
+			"An app titled «(דרך <office>)» does NOT run here: it runs in that linked office of the company",
+			"(`linked:` in platform.state.yaml), and this office uses it through the door its section names.")
+	}
+	lines = append(lines,
 		"",
 		"How to use an app (the pattern every app follows):",
 		"- Its capability is declared in app.json: name, interface (e.g. `drive.v1`), its in-network",
@@ -675,19 +787,28 @@ func renderAgentContext(gen string, cat *Catalog, order []string) error {
 		"",
 		fmt.Sprintf("%d app(s) with a brief: %s", len(sorted), listed),
 		"",
-	}
+	)
 	apps := []any{}
 	for _, r := range sorted {
 		title, err := dict(get(r.doc, "title"), r.aid+": title")
 		if err != nil {
 			return err
 		}
-		lines = append(lines, "", "## "+pyval.Str(either(get(title, "he"), r.aid))+" — `"+r.aid+"` (layer "+pyval.Str(get(r.doc, "layer"))+")")
+		titled := get(title, "he") // one used through a linked office says that office
+		if r.office != "" {
+			titled = pyval.Str(either(titled, r.aid)) + " (דרך " + r.office + ")"
+		}
+		lines = append(lines, "", "## "+pyval.Str(either(titled, r.aid))+" — `"+r.aid+"` (layer "+pyval.Str(get(r.doc, "layer"))+")")
+		var endpoint any
+		if r.office != "" {
+			// its own addresses, UI and secrets are the serving office's: only its door is this office's
+			lines = append(lines, "- runs in the linked office `"+r.office+"`, not here: its door from this office → `"+r.door+"`")
+			endpoint = r.door
+		}
 		caps, err := dicts(get(r.doc, "capabilities"), r.aid+": capabilities")
 		if err != nil {
 			return err
 		}
-		var endpoint any
 		for _, c := range caps {
 			bits := []string{"capability `" + pyval.Str(get(c, "name")) + "`"}
 			if truthy(get(c, "type")) {
@@ -697,7 +818,7 @@ func renderAgentContext(gen string, cat *Catalog, order []string) error {
 				}
 				bits = append(bits, kind+")")
 			}
-			if e := get(c, "endpoint"); truthy(e) {
+			if e := get(c, "endpoint"); truthy(e) && r.office == "" {
 				bits = append(bits, "→ `"+pyval.Str(e)+"`")
 				if endpoint == nil {
 					endpoint = e
@@ -723,36 +844,42 @@ func renderAgentContext(gen string, cat *Catalog, order []string) error {
 			}
 			lines = append(lines, "- "+strings.Join(bits, " · "))
 		}
-		routes, err := dicts(get(r.doc, "routing"), r.aid+": routing")
-		if err != nil {
-			return err
-		}
-		for _, rt := range routes {
-			m, err := dict(get(rt, "module"), r.aid+": routing.module")
+		if r.office == "" {
+			routes, err := dicts(get(r.doc, "routing"), r.aid+": routing")
 			if err != nil {
 				return err
 			}
-			if truthy(get(m, "alias")) && getOr(m, "embed", true) != false {
-				lines = append(lines, "- UI: `/a/"+pyval.Str(get(m, "alias"))+"/` on the console host")
+			for _, rt := range routes {
+				m, err := dict(get(rt, "module"), r.aid+": routing.module")
+				if err != nil {
+					return err
+				}
+				if truthy(get(m, "alias")) && getOr(m, "embed", true) != false {
+					lines = append(lines, "- UI: `/a/"+pyval.Str(get(m, "alias"))+"/` on the console host")
+				}
 			}
-		}
-		conns, err := dicts(get(r.doc, "connections"), r.aid+": connections")
-		if err != nil {
-			return err
-		}
-		var reqs []string
-		for _, c := range conns {
-			if id := get(c, "id"); truthy(id) {
-				reqs = append(reqs, "`"+pyval.Str(id)+"`")
+			conns, err := dicts(get(r.doc, "connections"), r.aid+": connections")
+			if err != nil {
+				return err
 			}
-		}
-		if len(reqs) > 0 {
-			lines = append(lines, "- secrets/connections it requires: "+strings.Join(reqs, ", "))
+			var reqs []string
+			for _, c := range conns {
+				if id := get(c, "id"); truthy(id) {
+					reqs = append(reqs, "`"+pyval.Str(id)+"`")
+				}
+			}
+			if len(reqs) > 0 {
+				lines = append(lines, "- secrets/connections it requires: "+strings.Join(reqs, ", "))
+			}
 		}
 		lines = append(lines, "", r.text)
 		capList := either(get(r.doc, "capabilities"), []any{})
-		apps = append(apps, ordered("id", r.aid, "title", get(title, "he"), "layer", get(r.doc, "layer"), "file", r.rel,
-			"capabilities", capList, "endpoint", endpoint, "brief", r.text))
+		row := []any{"id", r.aid, "title", titled, "layer", get(r.doc, "layer"), "file", r.rel,
+			"capabilities", capList, "endpoint", endpoint, "brief", r.text}
+		if r.office != "" {
+			row = append(row, "linked", r.office)
+		}
+		apps = append(apps, ordered(row...))
 	}
 	if err := write(filepath.Join(reg, "agent-context.md"), strings.Join(lines, "\n")+"\n"); err != nil {
 		return err

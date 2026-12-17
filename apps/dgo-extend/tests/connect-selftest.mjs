@@ -169,5 +169,29 @@ ok("another status is not that refusal",
 ok("a refusal with no body at all is not that refusal",
   C.replaceRefusal(new Error("Failed to fetch")) === "" && C.replaceRefusal(null) === "");
 
+// ── ONE CODE (v04b-101): an invite is routed to the join, and what it says is read before anything is sent ──
+// The text is join_api.invite_text's own shape: DGOJOIN1: + base64url(JSON, sorted keys), padding dropped.
+const b64url = (s) => Buffer.from(s).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const INV = { v: 1, hub: "https://link.example.org", id: "0123456789abcdef", key: "K".repeat(43) + "=",
+              pin: "P".repeat(43) + "=", office: "", label: "vps1", direction: "both" };
+const invite = C.INVITE_PREFIX + b64url(JSON.stringify(INV));
+ok("an invite is an invite, whatever its spacing",
+  C.kindOf(invite) === "invite" && C.kindOf(C.groupText(invite, 6) + "\n") === "invite");
+ok("an invite is neither an offer nor a reply", C.kindOf(invite) !== "offer" && C.kindOf(invite) !== "reply");
+const read = C.parseInvite(C.groupText(invite, 6));
+ok("an invite says whose door it opens, for whom, and what is linked",
+  read.host === "link.example.org" && read.label === "vps1" && read.office === "" && read.direction === "both",
+  JSON.stringify(read));
+ok("what the screen shows never carries the invite's key", !JSON.stringify(read).includes(INV.key));
+ok("an invite on a port keeps its port",
+  C.parseInvite(C.INVITE_PREFIX + b64url(JSON.stringify({ ...INV, hub: "https://link.example.org:8443" }))).host
+    === "link.example.org:8443");
+throws("a cut invite says it was cut", () => C.parseInvite(invite.slice(0, 30)), /חסרה|אינה קריאה/);
+throws("an invite of another version is refused by name",
+  () => C.parseInvite(C.INVITE_PREFIX + b64url(JSON.stringify({ ...INV, v: 2 }))), /גרסת/);
+throws("an invite to a plain-http door is refused",
+  () => C.parseInvite(C.INVITE_PREFIX + b64url(JSON.stringify({ ...INV, hub: "http://link.example.org" }))), /https/);
+throws("an offer is not read as an invite", () => C.parseInvite("DGOPAIR1:abc"), /אינה הזמנה/);
+
 console.log(fails ? `\n${fails} broken promise(s).` : "\nall promises kept.");
 process.exit(fails ? 1 : 0);

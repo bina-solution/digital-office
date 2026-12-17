@@ -53,7 +53,9 @@ APPLY_ORDER = [
 ]
 CTR = "supabase-db-owner-laptop"
 SCRATCH = "indox_schema_freshcheck"
-DK = "docker -H unix:///run/bbox-docker.sock"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from engine_sock import host as _engine_host   # lib.sh's one definition of the engine socket (DGO-2484)
+DK = "docker -H " + (_engine_host() or "unix:///var/run/docker.sock")
 
 
 def wsl(cmd):

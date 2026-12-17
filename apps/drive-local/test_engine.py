@@ -8,7 +8,8 @@ an unknown one 401, another profile's 403, its own passes; the accounts are said
 first admin is the default, a row whose profile is gone says so; a drive_local account is added only with
 a verified key and never removed from here; describe lists what a profile's drive can do, its pictures and
 waveforms included; a call reaches the adapter and its errors keep their status; the share link serves the
-bytes with the office's own serving headers; the acting profile is the bound drive «קבצים» names, or the
+bytes with the office's own serving headers — to every service, and to a browser that opens it the drive's
+viewer of a PDF's pages or a picture (DGO-2718); the acting profile is the bound drive «קבצים» names, or the
 key. The database is never reached: profiles and the share link's read are stood in.
 """
 import importlib
@@ -171,6 +172,162 @@ def main() -> int:
           and "sandbox" in (r.headers.get("Content-Security-Policy") or ""),
           "a share link serves the bytes; a user's page never runs (plain text, sandboxed)")
     check(c.get("/file/d/nope/view").status_code == 404, "…and a link to nothing (or to the trash) is a 404")
+
+    # storage's database timed out once (544) on the owner's phone, msg 4033: the link asks again, and a person who
+    # still gets nothing reads a Hebrew page — the JSON stays the services' answer
+    class Down(Up):
+        status_code = 544
+    engine.STORAGE_RETRY_S = 0
+    tries = []
+    engine.public_stream = lambda oid, rng=None: tries.append(oid) or ((Down() if len(tries) == 1 else Up()),
+                                                                      "film.mp4", "video/mp4", "m9")
+    r = c.get("/file/d/lfm/view")
+    check(r.status_code == 200 and r.get_data() == b"<b>x" and len(tries) == 2,
+          "a storage 5xx is asked once more, and the second answer is served")
+    engine.public_stream = lambda oid, rng=None: (Down(), "film.mp4", "video/mp4", "m9")
+    real_public_file = engine.public_file
+    engine.public_file = lambda oid: ("film.mp4", "video/mp4", "m9")     # a video: the viewer passes it to the bytes
+    page = c.get("/file/d/lfm/view", headers={"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"})
+    body = page.get_data(as_text=True)
+    check(page.status_code == 502 and page.headers.get("Content-Type", "").startswith("text/html")
+          and "נסו שוב" in body and '"error"' not in body,
+          "…a browser that still gets nothing reads a Hebrew page with «נסו שוב», never the JSON")
+    r = c.get("/file/d/lfm/view", headers={"Accept": "*/*"})
+    check(r.status_code == 502 and (r.get_json() or {}).get("error") == "הקובץ אינו זמין באחסון",
+          "…while a service still gets the JSON")
+    engine.public_file = real_public_file
+
+    # ── the viewer page: what a PERSON is given (DGO-3027) ──
+    # Chrome on Android refuses a media document inside a frame — a video link dropped into the console's iframe showed
+    # a black player at 0:00 on the owner's phone (2026-12-07). So a link opens a PAGE: one element around the bytes.
+    engine.public_meta = lambda oid: {"lfv": ("clip.mp4", "video/mp4", 2537756),
+                                      "lfp": ("report.pdf", "application/pdf", 900),
+                                      "lfx": ("x.zip", "application/zip", 10)}.get(oid)
+    r = c.get("/file/d/lfv/page")
+    body = r.get_data(as_text=True)
+    check(r.status_code == 200 and r.headers.get("Content-Type", "").startswith("text/html")
+          and '<video controls playsinline preload="metadata" src="view">' in body and "2.4 MB" in body,
+          "a video's share link opens a page with a player, its name and its size")
+    check("frame-src 'self'" in (r.headers.get("Content-Security-Policy") or ""),
+          "…and the page may frame only its own bytes")
+    check("<iframe" in c.get("/file/d/lfp/page").get_data(as_text=True),
+          "a PDF's page frames the PDF (it is the one inline type Chrome draws unsandboxed)")
+    check("<video" not in c.get("/file/d/lfx/page").get_data(as_text=True)
+          and "הורדה" in c.get("/file/d/lfx/page").get_data(as_text=True),
+          "any other type is a card with the download, never a player around nothing")
+    check(c.get("/file/d/nope/page").status_code == 404, "…and a page for a link to nothing is a 404")
+
+    # ── the same link opened in a browser: the viewer (DGO-2718) ──
+    from PIL import Image
+    import media_jobs
+    def pdf_of(*pages):
+        out = io.BytesIO()          # Pillow writes a picture of w×h px as a page of w×h pt
+        Image.new("RGB", pages[0], "white").save(out, "PDF", save_all=True,
+                                                 append_images=[Image.new("RGB", p, "white") for p in pages[1:]])
+        return out.getvalue()
+    PDFS = {"pq": pdf_of((595, 842), (842, 595)), "tall": pdf_of((100, 6000)), "ahead": pdf_of(*[(595, 842)] * 3),
+            "long": pdf_of(*[(595, 842)] * 3)}
+    READS = []
+    FILES = {"lf1": ("page.html", "text/html", "m5"), "pq": ('PQ 40015 <b>"x"</b>.pdf', "application/pdf", "m6"),
+             "png": ("PQ 40015.png", "image/png", "m7"), "bad": ("broken.pdf", "application/pdf", "m8"),
+             **{k: (k + ".pdf", "application/pdf", k) for k in ("tall", "ahead", "long")}}
+    engine.public_file = lambda oid: FILES.get(oid)
+    engine.public_stream = lambda oid, rng=None: (Up(), *FILES[oid]) if oid in FILES else None
+    real_bytes, real_draw = media_jobs._bytes, media_jobs._draw
+    media_jobs._bytes = lambda fid, limit=0: READS.append(fid) or PDFS.get(fid, b"not a pdf")
+    CHROME = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8"
+    SERVICES = {"python-requests / curl": "*/*", "urllib": None, "axios": "application/json, text/plain, */*",
+                "n8n HTTP Request": "application/json,text/html,application/xhtml+xml,application/xml,text/*;q=0.9, image/*;q=0.8, */*;q=0.7",
+                "Java HttpURLConnection": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2"}
+    for who, accept in SERVICES.items():
+        r = c.get("/file/d/pq/view", headers={"Accept": accept} if accept else {})
+        check(r.status_code == 200 and r.get_data() == b"<b>x" and r.headers.get("Content-Type") == "application/pdf"
+              and r.headers.get("Vary") == "Accept", f"a service ({who}) still gets the bytes")
+    for who, accept in {"Firefox": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                        "Safari": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}.items():
+        check(c.get("/file/d/pq/view", headers={"Accept": accept}).headers.get("Content-Type", "").startswith("text/html"),
+              f"{who} opening the link gets the viewer")
+    r = c.get("/file/d/pq/view", headers={"Accept": CHROME})
+    html = r.get_data(as_text=True)
+    csp = r.headers.get("Content-Security-Policy") or ""
+    check(r.status_code == 200 and r.headers.get("Content-Type", "").startswith("text/html") and r.headers.get("Vary") == "Accept"
+          and "script" not in html.lower() and "default-src 'none'" in csp and "script-src" not in csp,
+          "a browser opening the link gets the drive's own page: no script, its own CSP, Vary: Accept")
+    check("sandbox" not in csp and "base-uri 'self'" in csp
+          and html.lower().count("<base ") == 1 and '<base href="">' in html.split("<style>")[0],
+          "…not sandboxed (its pictures keep the sign-in), and its own <base> is the link itself, so the console's "
+          "proxy writes none of its own (console/app.py _inject_base) and every address stays relative to the link")
+    check('src="?page=1"' in html and 'src="?page=2"' in html and 'src="?page=3"' not in html and 'width="842" height="595"' in html
+          and 'href="?dl=1"' in html and "width=device-width" in html and "img.pg{width:100%}" in html,
+          "…every page of the PDF, each to the width of the screen, and a download button — addresses relative to the link")
+    check("<b>" not in html and "<title>PQ 40015 &lt;b&gt;&quot;x&quot;&lt;/b&gt;</title>" in html,
+          "…the document's name, escaped, without the extension a Hebrew line would draw backwards")
+    check(c.get("/file/d/pq", headers={"Accept": CHROME}).headers.get("Content-Type", "").startswith("text/html"),
+          "…on the short form of the link too")
+    r = c.get("/file/d/png/view", headers={"Accept": CHROME})
+    check(r.headers.get("Content-Type", "").startswith("text/html") and 'src="?raw=1"' in r.get_data(as_text=True),
+          "a picture is drawn by the page, never wider than the screen")
+    for q, what in (("?dl=1", "attachment"), ("?raw=1", "inline")):
+        r = c.get("/file/d/pq/view" + q, headers={"Accept": CHROME})
+        check(r.get_data() == b"<b>x" and r.headers.get("Content-Disposition", "").startswith(what),
+              f"{q} is the bytes ({what}) for a browser too")
+    r = c.get("/file/d/lf1/view", headers={"Accept": CHROME})
+    check(r.get_data() == b"<b>x" and r.headers.get("Content-Type", "").startswith("text/plain"),
+          "a type the viewer does not draw is the bytes, as before (a user's page still never runs)")
+    r = c.get("/file/d/bad/view", headers={"Accept": CHROME})
+    check(r.get_data() == b"<b>x" and r.headers.get("Content-Type") == "application/pdf",
+          "a PDF the viewer cannot open is the bytes, not a page with nothing in it")
+    READS.clear()
+    c.get("/file/d/bad/view", headers={"Accept": CHROME})
+    c.get("/file/d/bad/view?page=1")
+    check(READS == [], "…and it is not read again on the next view, nor for a page of it (marked for a day)")
+    check(c.get("/file/d/nope/view", headers={"Accept": CHROME}).status_code == 404, "…and the trash is a 404 to a browser too")
+    r = c.get("/file/d/pq/view?page=2")
+    im = Image.open(io.BytesIO(r.get_data())) if r.status_code == 200 else None
+    check(r.headers.get("Content-Type") == "image/webp" and im is not None and im.size[0] == media_jobs.PAGE_WIDTH
+          and abs(im.size[1] - round(media_jobs.PAGE_WIDTH * 595 / 842)) <= 2,
+          "?page=2 is the PDF's second page as a picture, PAGE_WIDTH wide, in its own proportions")
+    READS.clear()
+    check(all(c.get(f"/file/d/{o}/view?page={n}").status_code == 404
+              for o, n in (("pq", 3), ("pq", 299), ("pq", 0), ("pq", -1), ("png", 1), ("nope", 1))) and READS == [],
+          "…a page that is not there (past the end, not a PDF, no such file) is a 404 — without reading the file again")
+    r = c.get("/file/d/tall/view?page=1")
+    im = Image.open(io.BytesIO(r.get_data())) if r.status_code == 200 else None
+    check(im is not None and im.size[1] <= media_jobs.PAGE_MAX_H and im.size[0] < media_jobs.PAGE_WIDTH
+          and abs(im.size[0] / im.size[1] - 100 / 6000) < 0.01,
+          "a page taller than a picture may be is drawn narrower, in its proportions — never cut, never 16383+ px")
+
+    drawn = []
+
+    def draw(pg):
+        drawn.append(pg)
+        if len(drawn) == 2:                      # page 2, drawn ahead of page 1 from the same read
+            raise RuntimeError("page 2 is broken")
+        return real_draw(pg)
+    media_jobs._draw = draw
+    r1 = c.get("/file/d/ahead/view?page=1")
+    media_jobs._draw = real_draw
+    READS.clear()
+    r2, r3 = c.get("/file/d/ahead/view?page=2"), c.get("/file/d/ahead/view?page=3")
+    check(len(drawn) == 3 and r1.status_code == 200 and r2.status_code == 404 and r3.status_code == 200 and READS == [],
+          "a page that cannot be drawn is a 404 alone: the page asked and the pages after it are drawn, and kept")
+    FILES["flaky"], PDFS["flaky"] = ("flaky.pdf", "application/pdf", "m9"), None
+    r1 = c.get("/file/d/flaky/view", headers={"Accept": CHROME})
+    PDFS["flaky"] = PDFS["pq"]
+    READS.clear()
+    r2 = c.get("/file/d/flaky/view", headers={"Accept": CHROME})
+    media_jobs.READ_RETRY = 0
+    r3 = c.get("/file/d/flaky/view", headers={"Accept": CHROME})
+    media_jobs.READ_RETRY = 300
+    check(r1.get_data() == b"<b>x" and r2.get_data() == b"<b>x" and READS == ["flaky"]
+          and r3.headers.get("Content-Type", "").startswith("text/html"),
+          "storage that did not answer is the bytes, asked again after READ_RETRY — not on every view, not after a day")
+    media_jobs.MAX_PAGES = 2
+    html = c.get("/file/d/long/view", headers={"Accept": CHROME}).get_data(as_text=True)
+    media_jobs.MAX_PAGES = 300
+    check('src="?page=2"' in html and 'src="?page=3"' not in html and 'class="more"' in html and html.count('href="?dl=1"') == 2,
+          "past MAX_PAGES the page says the rest is in the file, and links its download")
+    media_jobs._bytes = real_bytes
 
     # ── who is acting ──
     engine.bound = lambda: {"id": "drive_local-user2", "bound": "drive_local-user2", "is_private": True}

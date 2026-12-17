@@ -142,7 +142,7 @@ jobs:
               # the box'"'"'s Docker data and temporary files on a fixed-size disk of its own
               truncate -s "${EV_SIZE}G" /ev/disk.img && mkfs.ext4 -q -F /ev/disk.img
               mkdir -p /ev/mnt && mount -o loop /ev/disk.img /ev/mnt && mkdir -p /ev/mnt/docker /ev/mnt/tmp
-              export TMPDIR=/ev/mnt/tmp BBOX_TMP=/ev/mnt/tmp/bbox
+              export TMPDIR=/ev/mnt/tmp DGO_TMP=/ev/mnt/tmp/dgo
               # on failure, what is needed to read it, before the box goes
               evidence() {
                 echo "--- containers"; docker ps -a --format "{{.Names}}  {{.Status}}" 2>/dev/null | sort || true
@@ -169,7 +169,7 @@ jobs:
               [ -n "${SERVICES}" ] || { echo "no services derived" >&2; exit 1; }
               chmod +x dgo bbox scripts/* 2>/dev/null || true   # the command and its alias, until cli-108
               . ./scripts/lib.sh && ensure_network
-              export BBOX_WAIT_TIMEOUT=900
+              export DGO_WAIT_TIMEOUT=900
               if grep -q "^DGO_IDENTITY=forward-auth$" .env; then
                 ./dgo run forward-auth
               else

@@ -121,7 +121,7 @@ _stats = {"written": 0, "failed": 0, "last_error": None}
 
 def read_audit(limit=200, service=None, decision=None):
     """Newest-first slice of the grant log. Reads the rotated file too when the live one is short,
-    so `bbox`/the UI never silently shows an empty history right after a rotation."""
+    so `dgo`/the UI never silently shows an empty history right after a rotation."""
     lines = []
     for path in (GRANT_LOG, GRANT_LOG + ".1"):
         try:

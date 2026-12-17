@@ -52,9 +52,11 @@ Write a `check` value that contains `: ` in quotes.
 
 Where it runs is computed, never written:
 - **here:** its app is enabled in `platform.state.yaml`;
-- **via `<office> (<alias>)`:** a linked office publishes the app, as named in
-  `.generated/registry/remote.<office>.<alias>.json`. The steps then use
-  `./dgo remote <office> <alias> <path>`, the way `mail.send` does for mail on vps1;
+- **via `<office> (<alias>)`:** the ONE linked office the herd's rule picks among those that publish the
+  app (`.generated/registry/remote.<office>.<alias>.json`; `scripts/herd_home.py`: the office the herd
+  names for it, never a client's because its file sorts first — msg 2951). The steps then use
+  `./dgo remote <office> <alias> <path>`, or better an app's own verb that finds the office itself,
+  the way `./dgo mail send` does;
 - **not reachable** otherwise. An operative whose steps work only where its app runs says `link: false`
   (`dgo b42` drives the local browser; a linked office that publishes browser42 serves its live view,
   not its CLI). It is then reachable only here.
@@ -125,7 +127,8 @@ backtick or a Hebrew `דו"ח` is only text:
   proven on a geresh.
 
 The verbs also take `@<file>` for a text too long for a command line.
-A mail is JSON, so it is written to `/tmp/mail.json` with the file tool and sent from there. A file name
+A mail is JSON, handed to `./dgo mail send` in a quoted heredoc (`<<'MAIL'`): the shell passes it exactly as
+written, as a file would, and the send is one command (the owner, msg 2951: «פקודה אחת ששולחת את המייל»). A file name
 in a recipe is fixed: `<n>` copied literally is a shell redirection. A URL goes in single quotes.
 A mail goes only to an address the person wrote; for a name with no address, the agent asks.
 

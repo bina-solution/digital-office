@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+#: pull — keep one more model on this office: declared in OLLAMA_PULL (.env) and fetched now:  ./dgo ollama pull <model>
+# The models an office keeps are its OLLAMA_PULL list; entrypoint.sh pulls what is missing at each start. This verb is
+# that list's writer (DGO-3099: on examplen it was edited by hand in the office's .env). A model already declared is said,
+# and fetched only if the engine does not hold it: a pull of a present tag could swap its weights under the same name,
+# which the entrypoint never does either. A new one: the disk the models go to is measured (inside the running engine,
+# else OLLAMA_MODELS_DIR or docker's root) and the model refused under MIN_FREE_GB; the list is written whole by
+# lib.sh's env_set, and a running engine fetches the model at once, otherwise the next `./dgo run` does. A pull that
+# fails keeps the line, so the next start tries again. A linked office: `./dgo via <office> ollama pull <model>`.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+MIN_FREE_GB=10                                  # a model is gigabytes, and the office's own data shares the disk
+m="${1:-}"
+# a library tag (qwen3.5:4b, library/x) or a hub's (hf.co/User/Repo-GGUF:Q4_K_M, whose names keep their case): at
+# most host/namespace/model, each part and the tag starting with a letter, a digit or _
+if [ $# -ne 1 ] || ! [[ "${m}" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*){0,2}(:[A-Za-z0-9_][A-Za-z0-9._-]*)?$ ]]; then
+  echo "usage: ./dgo ollama pull <model>   (a library tag, e.g. qwen3.5:4b; ./dgo ollama models lists what is here)" >&2
+  exit 2
+fi
+
+# one model however it is written: Ollama's names ignore case, and drop its own registry, `library/` and `:latest`
+norm() {
+  local n
+  n="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"; n="${n#registry.ollama.ai/}"; n="${n#library/}"
+  case "${n##*/}" in *:*) ;; *) n="${n}:latest" ;; esac
+  printf '%s' "${n}"
+}
+
+# the list is written back whole, so it must be one plain line: two lines (one read, another used) or a reference to
+# another key (frozen by the write) are said, not rewritten
+n_lines="$(grep -c '^OLLAMA_PULL=' "${REPO_ROOT}/.env" 2>/dev/null)"
+if [ "${n_lines:-0}" -gt 1 ]; then
+  echo "${m}: not added — OLLAMA_PULL is on ${n_lines} lines of .env; leave one, then pull again" >&2
+  exit 1
+fi
+case "$(grep -m1 '^OLLAMA_PULL=' "${REPO_ROOT}/.env" 2>/dev/null)" in
+  *'${'*) echo "${m}: not added — OLLAMA_PULL refers to another key; this verb writes a plain list" >&2; exit 1 ;;
+esac
+have="$(read_env_value OLLAMA_PULL)"            # its quotes and a trailing comment are not the value
+list=""; declared=""
+set -f                                          # split on commas and spaces, never glob a word of it
+for x in $(printf '%s' "${have}" | tr ',' ' '); do
+  [ "$(norm "${x}")" = "$(norm "${m}")" ] && declared="${x}"
+  list="${list:+${list},}${x}"
+done
+set +f
+engine=""; running "ollama-engine-${DN}" && engine=1
+
+if [ -n "${declared}" ]; then
+  echo "${m}: already declared, as ${declared} (OLLAMA_PULL=${list})"
+  if [ -z "${engine}" ]; then
+    echo "${m}: the engine is not running here — the next ./dgo run pulls it if it is missing"
+    exit 0
+  fi
+  if dcx exec -T ollama-engine ollama show "${declared}" >/dev/null 2>&1; then
+    echo "${m}: present — not pulled again (a pull could swap its weights under the same tag)"
+    exit 0
+  fi
+else
+  if [ -n "${engine}" ]; then
+    where="the engine's /root/.ollama"
+    free_kb="$(dcx exec -T ollama-engine df -Pk /root/.ollama 2>/dev/null | awk 'NR==2 {print $4}')"
+  else
+    where="$(read_env_value OLLAMA_MODELS_DIR)"
+    if [ -n "${where}" ]; then
+      case "${where}" in /*) ;; *) where="${REPO_ROOT}/${where}" ;; esac
+      while [ ! -d "${where}" ] && [ "${where}" != / ]; do where="$(dirname "${where}")"; done   # the disk it is made on
+    else
+      where="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null)"; where="${where:-/}"
+    fi
+    free_kb="$(df -Pk "${where}" 2>/dev/null | awk 'NR==2 {print $4}')"
+  fi
+  if [[ "${free_kb}" =~ ^[0-9]+$ ]]; then
+    free_gb=$((free_kb / 1048576))
+    if [ "${free_gb}" -lt "${MIN_FREE_GB}" ]; then
+      echo "${m}: not added — ${free_gb} GB free where the models go (${where}), under ${MIN_FREE_GB} GB" >&2
+      exit 1
+    fi
+    echo "${free_gb} GB free where the models go (${where})"
+  else
+    echo "the free disk where the models go (${where}) could not be read — going on" >&2
+  fi
+  list="${list:+${list},}${m}"
+  env_set OLLAMA_PULL "${list}" || { echo "${m}: OLLAMA_PULL could not be written — nothing changed" >&2; exit 1; }
+  echo "${m}: declared (OLLAMA_PULL=${list})"
+  if [ -z "${engine}" ]; then
+    echo "${m}: the engine is not running here — the next ./dgo run pulls it"
+    exit 0
+  fi
+fi
+
+if dcx exec -T ollama-engine ollama pull "${declared:-${m}}"; then
+  echo "${m}: pulled"
+else
+  echo "${m}: the pull failed now — it stays declared, and the next start tries again" >&2
+  exit 1
+fi

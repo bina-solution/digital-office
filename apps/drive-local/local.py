@@ -264,8 +264,20 @@ def _object(oid, range_header=None):
                         stream=True, timeout=(10, 120))
 
 
-def public_stream(oid, range_header=None):
-    """(upstream response, name, mime, md5) for the PUBLIC share link /file/d/<id>/view — or None.
+def public_meta(oid):
+    """(name, mime, size) for the PUBLIC share link /file/d/<id> — or None.
+
+    The same row `public_stream` reads, without opening the object: a link's viewer page needs to know
+    WHAT it is holding before it decides whether to fetch a byte."""
+    # tenancy-lint: allow-unscoped — the public share link resolves by its exact opaque id only.
+    row = q("SELECT name, mime, size FROM drive_files WHERE id=%s AND NOT trashed", (oid,))
+    if not row:
+        return None
+    return row[0][0], (row[0][1] or ""), row[0][2]
+
+
+def public_file(oid):
+    """(name, mime, md5) of the file the PUBLIC share link /file/d/<id>/view names — or None.
 
     ⚠ NOT PROFILE-SCOPED, deliberately: the link is written into documents and fetched by other
     services, so it resolves to the same bytes whichever profile is bound. The id is the capability:
@@ -273,10 +285,16 @@ def public_stream(oid, range_header=None):
     a link they gave out."""
     # tenancy-lint: allow-unscoped — the public share link resolves by its exact opaque id only.
     row = q("SELECT name, mime, md5 FROM drive_files WHERE id=%s AND NOT trashed", (oid,))
+    return tuple(row[0]) if row else None
+
+
+def public_stream(oid, range_header=None):
+    """(upstream response, name, mime, md5) for the PUBLIC share link — or None (see public_file)."""
+    row = public_file(oid)
     if not row:
         return None
     rs = _object(oid, range_header)
-    return rs, row[0][0], row[0][1] or rs.headers.get("Content-Type"), row[0][2]
+    return rs, row[0], row[1] or rs.headers.get("Content-Type"), row[2]
 
 
 SELECT_COLS = ("SELECT id, name, folder, size, mime, created_at, starred, opened, md5 "
@@ -394,7 +412,7 @@ class LocalAdapter:
         rows = q("SELECT name, system FROM drive_folders WHERE id = ANY(%s) AND profile=%s AND system IS NOT NULL",
                  (list(ids), self.profile_id))
         if rows:
-            raise AdapterError(f"«{rows[0][0]}» היא תיקייה שאפליקציה כותבת אליה ({rows[0][1]}) — "
+            raise AdapterError(f"«{rows[0][0]}» היא תיקייה שיישום כותב אליה ({rows[0][1]}) — "
                                f"אי אפשר {verb} אותה", 409)
 
     def rename(self, fid, name):

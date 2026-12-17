@@ -1,0 +1,19 @@
+#!/bin/sh
+# /usr/local/bin/telegram-desktop-session — the Selkies session's one application: Telegram Desktop (msg 2184, DGO-2690).
+# openbox runs it (through ~/.config/openbox/autostart, which names only this file) as the image's user `abc`, with
+# HOME=/config, the volume's `desktop` folder. POSIX sh. From apps/_template-wrapped/desktop/autostart.template.
+
+# The sign-in: Telegram keeps it in its own folder (tdata), and -workdir puts that folder in the volume, so a
+# recreate keeps the account signed in. No keyring is involved.
+WORK="${HOME}/telegram"
+mkdir -p "${WORK}"
+[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || eval "$(dbus-launch --sh-syntax)"
+
+# The updater: Telegram's build carries one. -noupdate tells it not to fetch, and /opt/Telegram belongs to root, so
+# it could not replace the binary anyway: the image is the version, and an update is a rebuild (Dockerfile.desktop).
+
+# Brought back whenever it exits.
+while :; do
+  /opt/Telegram/Telegram -noupdate -workdir "${WORK}" >>"${HOME}/.telegram-desktop.log" 2>&1
+  sleep 3
+done

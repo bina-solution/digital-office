@@ -54,7 +54,10 @@ def actions_of(meta):
             return None, "meta.actions: args is an object"
         if len(json.dumps(args, ensure_ascii=False).encode()) > ARGS_MAX:
             return None, f"meta.actions: args is at most {ARGS_MAX} bytes — an address or an id, not content"
-        out.append({"id": aid, "label": label, "op": op, "args": args})
+        # its English label (DGO-3313), when the poster gave one: a reader in an English office says it
+        label_en = a.get("label_en")
+        en = {"label_en": label_en} if isinstance(label_en, str) and label_en.strip() and len(label_en) <= LABEL_MAX else {}
+        out.append({"id": aid, "label": label, "op": op, "args": args, **en})
     return out, None
 
 

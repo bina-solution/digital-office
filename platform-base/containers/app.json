@@ -10,7 +10,7 @@
   "version": "1.0.0",
   "system": true,
   "summary": {
-    "he": "המנוע שמריץ כל אפליקציה שרצה במכולות — בכל מערכת הפעלה",
+    "he": "המנוע שמריץ כל יישום שרץ במכולות — בכל מערכת הפעלה",
     "en": "The engine every container app runs on — on every OS"
   },
   "capabilities": [

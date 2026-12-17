@@ -86,6 +86,23 @@ def served_domains():
     return out
 
 
+def dkim_selector(domain):
+    """The selector `domain` is signed with: its line in the KeyTable mailserver-init writes, else
+    MAIL_DKIM_SELECTOR. The selector is per domain — a domain keeps the one its key already has
+    (DGO-3189) — so the record this checklist asks for is the one the mail server signs with.
+    """
+    try:
+        with open(os.path.join(os.path.dirname(DKIM_DIR.rstrip("/")), "KeyTable"), encoding="utf-8") as fh:
+            for line in fh:
+                parts = line.split()
+                f = parts[1].split(":") if len(parts) > 1 else []
+                if len(f) >= 2 and f[0].lower() == domain.lower() and f[1]:
+                    return f[1]
+    except OSError:
+        pass
+    return DKIM_SELECTOR
+
+
 def is_local_only(domain=None):
     d = (domain or MAIL_DOMAIN)
     return d.endswith(LOCAL_SUFFIXES) or "." not in d
@@ -109,7 +126,7 @@ except Exception:                                       # pragma: no cover - imp
 # upstream — and the mail server's hostname IS the mail FQDN. So a lookup of mail.<domain> from
 # inside this container returns the container's bridge address, and the A check reported:
 #
-#     [bad] כתובת השרת (A)   need 93.184.216.1   found 172.21.0.22
+#     [bad] כתובת השרת (A)   need 93.184.216.2   found 172.21.0.22
 #
 # on a deployment whose A record was perfectly correct. Every operator would have been sent to
 # "fix" DNS that was already right — the single most damaging thing a setup checker can do, because
@@ -222,7 +239,7 @@ _ZONE_NS = {}
 def _zone_nameservers(name):
     """Addresses of the nameservers authoritative for the closest zone at or above `name`.
 
-    Walks up the labels because the zone cut is not knowable in advance — `93.184.216.7.in-addr.arpa`
+    Walks up the labels because the zone cut is not knowable in advance — `93.184.216.11.in-addr.arpa`
     has no NS of its own, the delegation lives at `2.0.192.in-addr.arpa` (the VPS provider), and
     the same is true of `_dmarc.<domain>` versus `<domain>`."""
     parts = name.rstrip(".").split(".")
@@ -246,7 +263,7 @@ def _authoritative_views(name, rdtype, txt=False):
     """What the zone's OWN nameservers answer — one view per server, `[]` if unobtainable.
 
     EVERY server, not the first one that responds, and the reason is measured rather than
-    theoretical. The reverse zone for 93.184.216.1 is delegated to two anycast addresses, and while
+    theoretical. The reverse zone for 93.184.216.2 is delegated to two anycast addresses, and while
     an rDNS edit was in flight the SAME address answered `mail.staging.digital-office.co.il` and
     `mail.digital-office.co.il` on consecutive queries — different backends of one "authoritative"
     server, mid-update. A tiebreaker that asks once and believes the answer is then just another
@@ -389,7 +406,7 @@ def dkim_public_record(domain=None):
           "p=MIIBIjANBg...IDAQAB" )  ; ----- DKIM key sel for example.com
     """
     d = domain or MAIL_DOMAIN
-    path = os.path.join(DKIM_DIR, d, "%s.txt" % DKIM_SELECTOR)
+    path = os.path.join(DKIM_DIR, d, "%s.txt" % dkim_selector(d))
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             raw = fh.read()
@@ -566,7 +583,7 @@ def status(imap_probe=None, mailbox_list=None):
     #    the operator's to-do. Reporting "publish this record" when no key exists sends them to
     #    paste a value that does not exist yet.
     pub, full_txt, key_path = dkim_public_record(domain)
-    dkim_name = "%s._domainkey.%s" % (DKIM_SELECTOR, domain)
+    dkim_name = "%s._domainkey.%s" % (dkim_selector(domain), domain)
     if not pub:
         checks.append(_check(
             "dkim_key", "מפתח החתימה (DKIM)", "bad",
@@ -575,7 +592,7 @@ def status(imap_probe=None, mailbox_list=None):
     else:
         checks.append(_check(
             "dkim_key", "מפתח החתימה (DKIM)", "ok",
-            "קיים מפתח חתימה פרטי עבור %s (מזהה: %s)." % (domain, DKIM_SELECTOR),
+            "קיים מפתח חתימה פרטי עבור %s (מזהה: %s)." % (domain, dkim_selector(domain)),
             observed=key_path))
 
     # 3–7 are DNS, and DNS is only meaningful for a real domain.
@@ -585,7 +602,7 @@ def status(imap_probe=None, mailbox_list=None):
             "ההתקנה משתמשת בדומיין מקומי (%s), ולכן אינה יכולה לקבל או לשלוח דואר מהאינטרנט. "
             "כל השאר עובד: דואר פנימי, חיפוש, תוויות ואוטומציות." % domain,
             fix="כדי לפתוח דואר ציבורי, הגדר MAIL_DOMAIN ו-MAIL_FQDN לדומיין אמיתי ופרסם את הרשומות."))
-        return {"domain": domain, "fqdn": fqdn, "selector": DKIM_SELECTOR, "public_ip": ip,
+        return {"domain": domain, "fqdn": fqdn, "selector": dkim_selector(domain), "public_ip": ip,
                 "public_ip_source": ip_src, "mode": "local", "ready": True, "checks": checks,
                 "mailboxes": mb}
 
@@ -697,7 +714,7 @@ def status(imap_probe=None, mailbox_list=None):
     #     read from one place (`served_domains`), so this list cannot fall behind the mail server's.
     for extra in served_domains()[1:]:
         pub_x, txt_x, _path_x = dkim_public_record(extra)
-        name_x = "%s._domainkey.%s" % (DKIM_SELECTOR, extra)
+        name_x = "%s._domainkey.%s" % (dkim_selector(extra), extra)
         title_x = "פרסום מפתח DKIM — %s" % extra
         cid_x = "dkim:%s" % extra        # ONE id per domain, whether the row reads a missing key or
                                          # a missing record: the key appears on the next bring-up, and
@@ -706,7 +723,7 @@ def status(imap_probe=None, mailbox_list=None):
             checks.append(_check(
                 cid_x, title_x, "bad",
                 "לא נוצר מפתח חתימה עבור %s, ולכן דואר שנשלח ממנו יוצא לא חתום." % extra,
-                fix="הרץ מחדש את האפליקציה (dgo update mail) — mailserver-init יוצר את המפתח "
+                fix="הרץ מחדש את היישום (dgo update mail) — mailserver-init יוצר את המפתח "
                     "באתחול, לכל דומיין שהלשכה משרתת."))
             continue
         want_x = txt_x or "v=DKIM1; h=sha256; k=rsa; p=%s" % pub_x
@@ -886,7 +903,7 @@ def status(imap_probe=None, mailbox_list=None):
     # work, and counting it would tell an operator who did everything right that they have one thing
     # left — while a stale cache somewhere else in the world flips the number back and forth.
     blocking = [c for c in checks if c["status"] in ("missing", "bad")]
-    return {"domain": domain, "fqdn": fqdn, "selector": DKIM_SELECTOR, "public_ip": ip,
+    return {"domain": domain, "fqdn": fqdn, "selector": dkim_selector(domain), "public_ip": ip,
             "public_ip_source": ip_src, "mode": "public", "ready": not blocking,
             "remaining": len(blocking),
             "propagating": len([c for c in checks if c["status"] == "propagating"]),

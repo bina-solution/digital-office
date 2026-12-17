@@ -116,6 +116,18 @@ class Module(unittest.TestCase):
             self.assertEqual(code, 0, out)
             self.assertEqual(module_reads(), [], argv)
 
+    def test_list_json_no_modules_reads_no_module_list(self):
+        # DGO-3095: the Stop hook's `list --json` asked every module of DGO for its items (~205 requests, ~4 min of a
+        # core) for a `module` it never reads; with --no-modules the JSON is the same rows, `module` empty
+        for argv in (("list", "--json", "--no-modules"), ("list", "--project", "DGO", "--json", "--no-modules")):
+            code, out = run(*argv)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(module_reads(), [], argv)
+            rows = {r["ref"]: r["module"] for r in json.loads(out)["tasks"]}
+            self.assertEqual(rows, {"DGO-12": "", "DGO-13": ""}, argv)
+        code, out = run("list", "--project", "DGO", "--json")          # the default is unchanged
+        self.assertEqual({r["ref"]: r["module"] for r in json.loads(out)["tasks"]}["DGO-12"], "דיווח")
+
     def test_show_stops_at_the_module_that_holds_the_item_and_the_next_show_reads_nothing(self):
         run("show", "DGO-12")
         self.assertEqual(len(module_reads()), 2, module_reads())          # m1, then m2 holds it; m3 is not asked
@@ -139,6 +151,25 @@ class Module(unittest.TestCase):
         code, out = run("show", "DGO-12")
         self.assertEqual(code, 0, out)
         self.assertIn("module: —", out)
+
+    def test_show_gives_the_module_search_a_deadline_and_keeps_what_it_read(self):
+        # DGO-3244, 2026-12-11: an item in no module read every module on each `show`, the scan was cached only at its
+        # end, and a show killed by its caller's timeout kept nothing — ~70 module reads a minute that never returned
+        clock = iter([0.0, 0.0, 0.5, 99.0, 99.0, 99.0, 99.0])
+        real = t.time.monotonic
+        t.time.monotonic = lambda: next(clock, 99.0)
+        STATE["refuse"] = set()
+        MEMBERS["m2"] = ["i50"]                                        # DGO-12 is in no module now
+        try:
+            code, out = run("show", "DGO-12")
+        finally:
+            t.time.monotonic = real
+            MEMBERS["m2"] = ["i12"]
+        self.assertEqual(code, 0, out)
+        self.assertIn("module: —", out)                                # past the deadline: «—», the verb answers
+        self.assertLess(len(module_reads()), len(MODULES), module_reads())
+        kept = t.cache_peek(t.members_key("p1", [m["id"] for m in MODULES]))
+        self.assertTrue(kept and kept["read"], "what it read before the deadline is kept for the next show")
 
     def test_a_complete_map_is_read_once_per_cache_window(self):
         run("list", "--project", "DGO", "--json")

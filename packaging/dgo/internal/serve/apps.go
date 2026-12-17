@@ -524,6 +524,8 @@ func (s *server) entry(app *compiler.App, entries *yamlish.Map, gen int, pending
 		"name", or(get(title, "he"), get(title, "en"), aid),
 		"name_en", or(get(title, "en"), aid),
 		"summary", or(get(summary, "he"), get(summary, "en"), ""),
+		// the manifest's English summary beside the Hebrew one, as app.py sends it since 29556d353 (DGO-3313, DGO-3360)
+		"summary_en", or(get(summary, "en"), ""),
 		"layer", get(m, "layer"),
 		"kind", get(m, "kind"),
 		"version", get(m, "version"),

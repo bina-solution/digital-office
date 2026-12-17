@@ -11,7 +11,7 @@ Every app's automation layer is n8n workflows, and those workflows have TWO writ
 the live editor (n8n.localhost), agents in code files — so **live is the source of truth** and
 code is the always-fresh working surface. Blueprints are **code**: `apps/<app>/blueprint/n8n/
 <id>.workflow.ts` (central: `apps/n8n/blueprint/n8n/`), owned per app via `app.json`
-`blueprints.n8n` and routed by each live workflow's `app:<id>` tag. **bbox is the only
+`blueprints.n8n` and routed by each live workflow's `app:<id>` tag. **dgo is the only
 interface** — agents never touch live directly and never need another script. Safety is
 **optimistic concurrency** (push checks its base against live `updatedAt`; stale = per-workflow
 CONFLICT exit 4 with the recovery spelled out) — never a lock, never a prompt, never a loss.
@@ -89,7 +89,7 @@ a fresh clone needs only `dgo run`.
 | audience | artifact |
 |---|---|
 | any agent doing n8n work | skill **n8n-as-code** — the contract: live-truth, pull→edit→push, grammar, markers, two-writer safety, exit codes |
-| instance/deploy questions | skill **bbox-n8n-push** — reconciler anatomy, publish model, footguns |
+| instance/deploy questions | skill **dgo-n8n-push** — reconciler anatomy, publish model, footguns |
 | INDOX app work | skill **indox-dev** — state-machine laws, deploy ritual, tests, settings |
 | design + evidence | `context/dgo/n8n-as-code-migration.md` |
 | this outline | `context/dgo/n8n-development.md` |

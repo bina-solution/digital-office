@@ -11,18 +11,18 @@ description: Every word of the digital office, defined once.
 | DGO | Digital Office | The digital office: the office's operating system. |
 | Console (the centre) | המרכז | The screen that holds all the office's apps, each as a tile. |
 | tile | אריח | An app as it appears in the centre. Its address in the centre: `#/m/<id>`. |
-| app | אפליקציה | One folder with one `app.json`. |
+| app | יישום | One folder with one `app.json`. |
 | layer | שכבה | 0 the compiler (`platform/`), 1 and 2 the base (`platform-base/`), 3 the products (`apps/`). |
 | declaration | הצהרה | `app.json` and `platform.state.yaml`: what the office should run. |
 | compiler | מהדר | `platform/manager/reconcile.py`: reads the declarations and builds `.generated/`. |
 | `.generated/` | | The compiler's output. Not edited, and not committed to `git` by hand. |
-| `bbox` | | The office's command. On Windows: `dgo.cmd`. `dgo help` shows every command. |
+| `dgo` | | The office's command. On Windows: `dgo.cmd`. `dgo help` shows every command. |
 | four channels | ארבעת הערוצים | Screen, command, HTTP API, event stream. |
 | engine | מנוע | The Docker that runs the office. On macOS a virtual machine of its own, on Windows inside WSL. |
 | `.env` | | The office's settings and secrets file. Does not go into `git`. |
 | sign-in | כניסה | One sign-in for every app. On a new office through `forward-auth` («Identity and sign-in»). |
 | connection | חיבור | A key or a sign-in for an outside service, kept in «Connections». |
-| App Management | ניהול אפליקציות | The screen that turns apps on and off. |
+| App Management | ניהול יישומים | The screen that turns apps on and off. |
 | enable, disable | להדליק, לכבות | `dgo apps enable` and `dgo apps disable`. The data is always kept. |
 | agent | סוכן | The office's agent, «Bina» (`bina-ds`). |
 | brief | תדריך | An app's `AGENT.md`: what the agent learns about it. |

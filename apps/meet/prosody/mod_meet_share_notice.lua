@@ -32,7 +32,7 @@ local SENDER = "פגישות לשכה";
 -- service, and it starts that service (JitsiMeetOngoingConferenceService.launch, at join) only when
 -- notifications AND the microphone are allowed. mod_meet_silent_mic tells whoever it happens to; this
 -- says so first, while the sharer is still looking at Jitsi.
-local PHONE = " באנדרואיד: הפעל התראות לאפליקציית Jitsi (הגדרות ← אפליקציות ← Jitsi Meet ← התראות), אחרת אנדרואיד מנתק את המיקרופון כשעוברים לאפליקציה אחרת; אם הפעלת אותן עכשיו, צא מהפגישה והיכנס שוב.";
+local PHONE = " באנדרואיד: הפעל התראות ליישום Jitsi (הגדרות ← אפליקציות ← Jitsi Meet ← התראות), אחרת אנדרואיד מנתק את המיקרופון כשעוברים ליישום אחר; אם הפעלת אותן עכשיו, צא מהפגישה והיכנס שוב.";
 local STARTED = "✅ המסך שלך משותף עכשיו — כל המשתתפים רואים אותו." .. PHONE;
 local STARTED_RECORDED = "✅ המסך שלך משותף עכשיו ומוקלט — כל המשתתפים רואים אותו." .. PHONE;
 local STOPPED = "שיתוף המסך שלך הופסק.";

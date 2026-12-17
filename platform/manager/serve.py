@@ -46,7 +46,7 @@ container that owns the network attachment, and the compiler is what emits it.
 One writer, and the input is a projection
 ----------------------------------------
 The input is a top-level `remote:` block in `platform.state.yaml` — the file a converged office
-already derives from its declarations (`bbox`'s state step) and the only one this compiler may read:
+already derives from its declarations (`dgo`'s state step) and the only one this compiler may read:
 office declarations live in `dgo-extend`'s volume, which layer 0 cannot and must not reach into. Who
 writes the block is the projection (`dgo-extend`'s `/api/link/remote`): it pulls each linked peer's
 catalog and translates it into this shape. The shape is validated here with a sentence per refusal,
@@ -289,6 +289,25 @@ def _host(default, field: str, errs: list[str]) -> str:
     return v
 
 
+def language_codes() -> list:
+    """Every language this platform has a dictionary for, from its ONE home (`reconcile.LANGUAGES`).
+
+    Read through `sys.modules` first: reconcile imports this module, so a module-level import here
+    would be a cycle, and a plain `import reconcile` while reconcile runs AS `__main__` would load a
+    second copy of the compiler. The literal below is the fallback for the one caller that runs this
+    module alone (a test); `test_the_vocabulary_is_reconciles_own_list` holds it equal to reconcile's.
+    """
+    import sys
+    mod = sys.modules.get("reconcile")
+    if mod is None:
+        try:
+            import reconcile as mod          # noqa: F811  (the ordinary case: imported, not re-executed)
+        except Exception:
+            mod = None
+    langs = getattr(mod, "LANGUAGES", None) if mod is not None else None
+    return sorted(langs) if langs else ["en", "he"]
+
+
 def _label(value, office: str, errs: list[str], where: str) -> dict:
     """The office's display name, in whatever languages it published. A missing one is the office's
     own id — never empty, because " · " with nothing after it is what the tile would show."""
@@ -384,7 +403,7 @@ def plan(state: dict, cat: dict) -> tuple[list[dict], list[str]]:
         # …empty only beside a door with no tile (DGO-945): an office may give this one a capability
         # and no screen at all — vps1's recordings, to the office that runs their workflow.
         if not isinstance(apps, list) or (not apps and not doors):
-            errs.append(f"{where}.apps חייב להיות רשימה של אפליקציות שהלשכה הזו מציגה")
+            errs.append(f"{where}.apps חייב להיות רשימה של יישומים שהלשכה הזו מציגה")
             continue
         clean = []
         for j, app in enumerate(apps):
@@ -393,7 +412,7 @@ def plan(state: dict, cat: dict) -> tuple[list[dict], list[str]]:
                 continue
             aid = str(app.get("app") or "").strip().lower()
             if not LABEL_RE.match(aid):
-                errs.append(f"{where}.apps[{j}].app {app.get('app')!r} אינו מזהה אפליקציה תקין")
+                errs.append(f"{where}.apps[{j}].app {app.get('app')!r} אינו מזהה יישום תקין")
                 continue
             label = str(app.get("alias") or aid).strip().lower()
             if not LABEL_RE.match(label):
@@ -405,13 +424,13 @@ def plan(state: dict, cat: dict) -> tuple[list[dict], list[str]]:
             # may not share one host, which is what this check is for.
             if f"{oid}.{label}" in seen_label:
                 errs.append(f"{where}.apps[{j}].alias '{label}' כבר נתפס על ידי {seen_label[f'{oid}.{label}']} "
-                            f"— שתי אפליקציות של אותה לשכה לא יכולות לחלוק מארח")
+                            f"— שני יישומים של אותה לשכה לא יכולים לחלוק מארח")
                 continue
             try:
                 port = int(app.get("port"))
             except (TypeError, ValueError):
-                errs.append(f"{where}.apps[{j}].port חייב להיות מספר — הפורט שהאפליקציה מאזינה "
-                            f"עליו בלשכה שמגישה אותה")
+                errs.append(f"{where}.apps[{j}].port חייב להיות מספר — הפורט שהיישום מאזין "
+                            f"עליו בלשכה שמגישה אותו")
                 continue
             if not 1 <= port <= 65535:
                 errs.append(f"{where}.apps[{j}].port {port} מחוץ לטווח")
@@ -459,7 +478,7 @@ def plan(state: dict, cat: dict) -> tuple[list[dict], list[str]]:
             host = str(app.get("host") or "").strip().lower()
             if host and not AUTHORITY_RE.match(host):
                 errs.append(f"{where}.apps[{j}].host {app.get('host')!r} אינו שם מארח תקין — זה "
-                            f"השם שהאפליקציה של הלשכה האחרת מצפה לקבל בכותרת Host")
+                            f"השם שהיישום של הלשכה האחרת מצפה לקבל בכותרת Host")
                 continue
             title = app.get("title") or {}
             if not isinstance(title, dict):
@@ -478,7 +497,12 @@ def plan(state: dict, cat: dict) -> tuple[list[dict], list[str]]:
                 "name_en": str(app.get("name_en") or title.get("en") or name_he),
                 "icon": str(app.get("icon") or "external"),
                 "group": str(app.get("group") or "מרוחק"),
-                "desc": str(app.get("desc") or f"אפליקציה של הלשכה {oid}"),
+                "desc": str(app.get("desc") or f"יישום של הלשכה {oid}"),
+                # The peer's ENGLISH description (DGO-3003), when its catalog publishes one: the tile's
+                # fourth string in context/dgo/platform-language.md. Absent, the tile keeps the Hebrew —
+                # a name is better than a blank row, and this office invents no translation of a peer's
+                # words.
+                "desc_en": str(app.get("desc_en") or app.get("summary_en") or ""),
                 "order": order,
                 "host": host,
                 "health": str(app.get("health") or "/healthz"),
@@ -555,10 +579,25 @@ def plan(state: dict, cat: dict) -> tuple[list[dict], list[str]]:
                     continue
             else:
                 door = 0
+            # THE OFFICE'S LANGUAGE (DGO-3003): optional, declared beside the office it describes, and
+            # carried to the console so that an app framed from THAT office is shown in ITS language
+            # rather than in this office's. Unsaid — or a code no dictionary has — falls back to this
+            # office's own language (`context/dgo/platform-language.md`: a declared per-office language,
+            # falling back to Hebrew). `reconcile.LANGUAGES` is the ONE vocabulary, so this is a lookup
+            # and never a second list: a typo is refused here, by name, instead of rendering a frame
+            # nobody can translate.
+            lang = str(entry.get("language") or "").strip().lower()
+            if lang and lang not in language_codes():
+                errs.append(f"{where}.language {entry.get('language')!r} is not a language this platform "
+                            f"has a dictionary for (expected one of {', '.join(language_codes())}); "
+                            f"omitted, the office reads this office's own language")
+                continue
             out.append({"office": oid, "address": str(ip), "apps": clean, "link_port": door,
                         "label": _label(entry.get("label"), oid, errs, where),
                         "link": str(entry.get("link") or oid),
                         "commit": str(entry.get("commit") or ""),
+                        # …and the language of the office this entry describes, "" when it publishes none.
+                        "language": lang,
                         # The office's mark, as its catalog published it (flt-004). A pair the
                         # vocabularies do not know is NAMED here and dropped: a tile invented from a
                         # typo is worse than a tile without a mark.
@@ -644,7 +683,7 @@ def module_entries(entries: list[dict], cat: dict, taken=None) -> list[dict]:
     with three differences that are the whole point: `external` — the shell frames the app on its own
     host instead of proxying it; no `service`, because there is no service in this network to probe;
     and a `remote` block, which is what the shell marks the tile with (`is-remote`, the office's
-    label, `<office> לא זמינה כרגע` when the frame never renders).
+    label, `<office> — אין חיבור כרגע` when the frame never renders).
 
     The tile id is `<alias>.<office>`, never the bare alias: a local app of the same name keeps its
     own tile, and both are listed side by side. The `host` is `<alias>.<office>` for the same reason
@@ -704,6 +743,12 @@ def module_entries(entries: list[dict], cat: dict, taken=None) -> list[dict]:
                 ("icon", app["icon"]),
                 ("group", app["group"]),
                 ("desc", f"{app['desc']} · {entry['label']['he']}".strip(" ·")),   # names the office
+                # …and the ENGLISH pair (DGO-3003). `name_en` is the peer's own `title.en`; `desc_en` is
+                # the peer's English description when its catalog carries one, else its own Hebrew words
+                # — never a translation invented here (platform-language.md: an app's Hebrew is what an
+                # English shell shows when the manifest declares no English).
+                ("name_en", app.get("name_en") or app["name"]),
+                ("desc_en", f"{app.get('desc_en') or app['desc']} · {entry['label'].get('en') or entry['label']['he']}".strip(" · ")),
                 ("order", app["order"]),
                 ("external", True),
                 ("host", tile),
@@ -718,6 +763,9 @@ def module_entries(entries: list[dict], cat: dict, taken=None) -> list[dict]:
                             "link": entry.get("link") or entry["office"],
                             "address": entry["address"], "commit": entry.get("commit") or "",
                             "mark": entry.get("mark"),
+                            # The office's own language (DGO-3003), "" when it publishes none: the console
+                            # reads it off the tile to frame THIS app in THAT office's language.
+                            "language": entry.get("language") or "",
                             "port": app["port"], "api_port": app["agent_api_port"],
                             # …and how to resolve a link written on THAT office: by the app's own
                             # name there (`alias`, what both offices call it) or by its module id
@@ -1111,7 +1159,7 @@ def publish_plan(state: dict, served: list[dict], domain: str = "",
             continue
         first = host[:-(len(under) + 1)].split(".")[-1]
         if under == domain and first in routed:
-            errs.append(f"{where}.host {host}: {first}.{domain} כבר מנותב לאפליקציה של הלשכה הזו — "
+            errs.append(f"{where}.host {host}: {first}.{domain} כבר מנותב ליישום של הלשכה הזו — "
                         f"שם אחר, למשל sign")
             continue
         if host in hosts:
@@ -1135,7 +1183,7 @@ def publish_plan(state: dict, served: list[dict], domain: str = "",
             continue
         paths = item.get("paths")
         if not isinstance(paths, list) or not paths or not all(door_path(p) for p in paths) or "/" in paths:
-            errs.append(f"{where}.paths {paths!r}: רשימה של נתיבים מוחלטים, בלי . ו-.., ולא / (האפליקציה כולה) "
+            errs.append(f"{where}.paths {paths!r}: רשימה של נתיבים מוחלטים, בלי . ו-.., ולא / (היישום כולו) "
                         f"— למשל /s/")
             continue
         hosts.add(host)
@@ -1222,37 +1270,6 @@ def render_published(published: list[dict]) -> str | None:
         "# that office narrowed it to, no sign-in (the token in the path is the credential), a rate per client.\n")
     return header + yaml.safe_dump(doc, sort_keys=False, allow_unicode=True,
                                    default_flow_style=False, width=1000)
-
-
-def sso_hosts(entries: list[dict], cat: dict, domain: str = "localhost",
-              console_port: str = "") -> list[dict]:
-    """The identity-layer host(s) each remote app needs — `<alias>.<office>.<console host>.<domain>`.
-
-    A router is not a reachable host until the IDENTITY layer knows the name: measured on this
-    deployment 2026-09-30, a served router matched and forwardAuth answered 404 with a 3.6 KB page
-    ("the app is missing") while the edge looked healthy in the access log. So the compiler emits one
-    authentik proxy provider per remote host, with the SAME string the router matches — derived here,
-    once, so the two cannot drift.
-
-    Two forms on `.localhost`, for the reason `framed_sso_entries` documents: the office browser
-    reaches this edge PORT-LESS (`localhost-forward.py` serves loopback :80) while a browser on the
-    host is on the console's own port, and `Host` carries the port it was reached on. On a real
-    domain there is exactly one form — the nested name under this office's own.
-    """
-    console_routes = (cat.get("console") or {}).get("routing") or []
-    console_host = (console_routes[0].get("host") if console_routes else "") or "console"
-    out = []
-    for entry in entries:
-        for app in entry["apps"]:
-            framed = f"{app['alias']}.{entry['office']}.{console_host}"
-            out.append({
-                "slug": f"dgo-remote-{entry['office']}-{app['alias']}",
-                "name": f"{app['name']} · {entry['label']['he']}",
-                "host": f"{framed}.localhost" if domain == "localhost" else f"{framed}.{domain}",
-                "port_host": (f"{framed}.localhost:{console_port}"
-                              if domain == "localhost" and console_port else ""),
-            })
-    return out
 
 
 def describe(entries: list[dict], cat: dict) -> list[dict]:
@@ -1571,7 +1588,7 @@ def selftest() -> list[str]:
                             ([{"office": "MacBook", "address": " 10.79.7.2 "}, dell], {"10.79.2.2"}),
                             ([{"office": "macbook", "address": "10.79.2.1"}, dell], set()),
                             ([dell], set()),
-                            ([{"office": "macbook", "address": "1.2.3.4"}, dell], set()),
+                            ([{"office": "macbook", "address": "93.184.216.4"}, dell], set()),
                             ([{"office": "mac book", "address": "10.79.7.2"}, dell], set())):
             got = superseded_addresses(block, tmp)
             if got != want:
@@ -1614,8 +1631,6 @@ def selftest() -> list[str]:
             problems.append("the tile beside it must keep its route")
         if "speech.dell" not in (render_aliases(sentries) or ""):
             problems.append("a service door must get its network alias — that is the whole door")
-        if "speech" in json.dumps(sso_hosts(sentries, cat), ensure_ascii=False):
-            problems.append("a service door must get no sign-in entry")
     # …and a door that takes an app's own alias is refused like two apps on one host
     clash = {"remote": [dict(svc["remote"][0], services=[{"app": "apitools", "alias": "ollama", "port": 8987}])]}
     if not run(clash)[1]:
@@ -1711,7 +1726,7 @@ def selftest() -> list[str]:
         problems.append("an office without a public domain must not publish under a further one either")
     if not publish_plan({"publish": [dict(pub, host=dom)]}, pentries, dom, None, ["digital-office.co.il"])[1]:
         problems.append("the office's own name must be refused even under a further domain that is its parent")
-    for bad in ("bina-solutions.co.il:443", "localhost", "93.184.216.1", "bina-solutions.co.il.", "a/b.co.il"):
+    for bad in ("bina-solutions.co.il:443", "localhost", "93.184.216.2", "bina-solutions.co.il.", "a/b.co.il"):
         if not publish_plan({"publish": [pub]}, pentries, dom, None, [bad])[1]:
             problems.append(f"a further domain {bad!r} that is no domain must be refused")
     if publish_domains(" Bina-Solutions.co.il, .x.example  bina-solutions.co.il") != ["bina-solutions.co.il",

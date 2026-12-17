@@ -45,7 +45,7 @@ final class CoreFailure {
         String installed = libDir == null ? "" : libDir.substring(libDir.lastIndexOf('/') + 1);
         String native_ = libDirOf(deviceAbi);
         if (!installed.isEmpty() && !native_.isEmpty() && !installed.equals(native_)) {
-            return "הגרסה הזו של האפליקציה נבנתה למעבד " + installed + ", והמכשיר הזה הוא " + deviceAbi
+            return "הגרסה הזו של היישום נבנתה למעבד " + installed + ", והמכשיר הזה הוא " + deviceAbi
                     + ": הליבה רצה בו בתרגום ונופלת. צריך את הגרסה שנבנתה ל-" + deviceAbi + ".";
         }
         int signal = code - 128;

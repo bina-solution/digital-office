@@ -1,11 +1,15 @@
 {
   "id": "portainer",
   "title": {
-    "he": "Portainer",
+    "he": "ניהול מכולות",
     "en": "Portainer"
   },
   "layer": 3,
   "people": "admins",
+  "accounts": {
+    "users": "own",
+    "why": "The office's sign-in stands in front of Portainer's own login, which knows only the admin from portainer_password.txt; a bridge that signs the office's admins in as that account, as n8n's does, would close it."
+  },
   "kind": "tool",
   "share": {
     "local": "Docker management is root on this office's engine: it never crosses a link."

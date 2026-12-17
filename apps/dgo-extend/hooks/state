@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: state — what the extension knows and how each declared office is doing: [status]
 # `dgo link state [status]` — what the extension knows and how each declared office is doing («bbox dgo» before
 # cli-103, which still reaches this hook for one release).
 #

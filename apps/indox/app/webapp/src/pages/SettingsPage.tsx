@@ -1305,11 +1305,11 @@ export default function SettingsPage() {
             {/* N1: one rule store — the mail app's organizer. No copy of the rules lives here. */}
             {' · '}חוקי התיוג נערכים ב
             {organizerUrl ? (
-              <a className="link" href={organizerUrl} title="מארגן התוויות של אפליקציית המייל — המאגר היחיד של חוקי התיוג">
+              <a className="link" href={organizerUrl} title="מארגן התוויות של יישום המייל — המאגר היחיד של חוקי התיוג">
                 מארגן המייל <Ic p={IC.external} />
               </a>
             ) : (
-              <span>מארגן התוויות שבתוך אפליקציית המייל</span>
+              <span>מארגן התוויות שבתוך יישום המייל</span>
             )}
           </div>
         </div>

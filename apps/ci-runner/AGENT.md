@@ -38,7 +38,7 @@ service installed by hand on a machine. It runs where an office enables it (the 
   the app's own CLI's (loopback) for now.
 
 ## The job door (package 9; `door.py`'s header has all of it)
-A linked office asks for a NAMED job, never a shell: `jobs.json`, argv templates (v1: read-only `bbox` verbs, no
+A linked office asks for a NAMED job, never a shell: `jobs.json`, argv templates (v1: read-only `dgo` verbs, no
 heavy slot, ≤ 300 s). Who: the app's CLI (loopback), or an office listed in `CI_RUNNER_ACCEPT_FROM` (empty = nobody)
 whose request the link's door SIGNED — the platform's one verifier, `platform-base/connections/link_identity.py`,
 mounted at `/opt/dgo`; an address is never enough here. The server queues; `door.py work` (kept alive by `agent.sh`)

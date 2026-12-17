@@ -99,7 +99,10 @@ def served_domains():
             out.append(d)
     return out
 
-_lock = threading.Lock()
+# Every read-modify-write of the ledger takes it — the reconciler's pass and each act on one profile — so
+# no writer saves a copy read before another's change (a first open's new mailbox, a removal's
+# tombstone). Re-entrant: an own mailbox is made through create_profile while its caller holds it.
+_lock = threading.RLock()
 _state = {"runs": 0, "last_run": 0, "ok": False, "error": "", "actions": []}
 
 
@@ -359,6 +362,11 @@ def reconcile():
     operator manually restarted the container (which is what actually fixes it today, and is the
     reproduction that found this). Reported: mailapi and its consumer mailview stayed unhealthy
     long after `connections` itself came up."""
+    with _lock:
+        return _reconcile()
+
+
+def _reconcile():
     acts = []
     vault_deferred = False
     boxes = _mailbox_index()
@@ -603,25 +611,36 @@ def _assert_not_last_admin(pid, demoting=False):
             % (pid, "הורדתו" if demoting else "מחיקתו"), 409)
 
 
-def create_profile(local, password, display_name=None, admin=False, source="ui", domain=None):
+def create_profile(local, password, display_name=None, admin=False, source="ui", domain=None, extra=None,
+                   fresh_only=False):
     """Create the mailbox AND its connection in ONE operation (§7).
 
     Create-then-separately-connect is a step with no decision in it, and it is exactly what made
     "add a mail user" undiscoverable: mailboxd minted addresses, connections held profiles, and
-    nothing joined them — so a mailbox created from the UI was not reachable as a profile at all."""
+    nothing joined them — so a mailbox created from the UI was not reachable as a profile at all.
+
+    `extra` is written with the FIRST ledger entry (the office account a profile belongs to): a crash
+    between the mailbox and a later write must not leave a profile nobody can find again. `fresh_only`:
+    mailboxd refuses an address whose removed mailbox's mail is still on disk."""
+    with _lock:
+        return _create_profile(local, password, display_name, admin, source, domain, extra, fresh_only)
+
+
+def _create_profile(local, password, display_name, admin, source, domain, extra, fresh_only):
     pid = (local or "").strip().lower().split("@")[0]
     if not pid:
         raise ProfileError("שם תיבה נדרש", 400)
     addr = address_of(pid, domain)
     pw = password or mint_password()
-    payload, code = mailboxes.create({"address": addr, "password": pw})
+    payload, code = mailboxes.create({"address": addr, "password": pw, "fresh_only": fresh_only})
     if code not in (200, 201):
         # mailboxd's own refusals are answers, not failures (409: the address exists) — forward verbatim.
         return payload, code
     led = ledger()
-    rec = {"address": addr, "display_name": display_name or pid, "admin": bool(admin),
-           "source": source, "protocol": PROTOCOL, "mailbox_created": True,
-           "created_at": int(time.time())}
+    rec = dict(extra or {})
+    rec.update({"address": addr, "display_name": display_name or pid, "admin": bool(admin),
+                "source": source, "protocol": PROTOCOL, "mailbox_created": True,
+                "created_at": int(time.time())})
     led["profiles"][pid] = rec
     _write_ledger(led)
     try:
@@ -651,9 +670,16 @@ def delete_profile(address):
     if code != 200:
         return payload, code
     if pid:
-        led = ledger()
-        led_rec = led["profiles"].pop(pid, None) or {}
-        _write_ledger(led)
+        with _lock:
+            led = ledger()
+            led_rec = led["profiles"].pop(pid, None) or {}
+            # its mail stays on disk under the address, so the address is never made again for an office
+            # account (it would open this mail); and an own mailbox a person removed is never made again
+            # for its account at all (office-accounts.md rule 4)
+            led.setdefault("removed_addresses", {})[(led_rec.get("address") or address).lower()] = int(time.time())
+            if led_rec.get("office_account"):
+                led.setdefault("office_removed", {})[led_rec["office_account"]] = int(time.time())
+            _write_ledger(led)
         iid = led_rec.get("instance_id")
         if iid:
             try:
@@ -670,6 +696,119 @@ def delete_profile(address):
         payload = dict(payload)
         payload["profile"] = pid
     return payload, code
+
+
+# ── an office account's OWN mailbox (DGO-3561, context/dgo/office-accounts.md) ─────────────────
+#: How the bridge names an office account: `dgo-own-` + sha256(uid)[:40] (mailview/office_identity.py
+#: own_username) — the provider's uid, never its e-mail, which a person can change with no proof.
+OFFICE_ACCOUNT_RE = _re.compile(r"^dgo-own-[0-9a-f]{40}\Z")
+#: mailboxd's own rule for a local part (mailboxd.py LOCAL_RE), asked here so the refusal says whose name it was
+LOCAL_RE = _re.compile(r"^[a-z0-9](?:[a-z0-9._-]{0,61}[a-z0-9])?\Z")
+#: The role addresses a mail domain owes the world (RFC 2142) and the office's own sender (forward-auth's
+#: FORWARD_AUTH_CODE_FROM, no-reply@): a person whose sign-in name is one of them does not get that mail.
+RESERVED = frozenset(("postmaster", "abuse", "hostmaster", "webmaster", "root", "mailer-daemon",
+                      "no-reply", "noreply", "security", "dmarc"))
+#: docker-mailserver's aliases, through mailapi's read-only view of the mail server's config
+ALIASES_FILE = os.environ.get("MAIL_ALIASES_FILE", "/mailconfig/postfix-virtual.cf")
+#: How long a first open waits for the new mailbox to log in (mailboxd confirms the write in the background).
+OWN_READY_S = float(os.environ.get("MAIL_OWN_READY_S", "45"))
+#: account → an Event, while that account's first open waits for its new mailbox to log in — outside `_lock`, so
+#: nobody else's open waits on it; that same account's other requests wait for it instead of finding a mailbox
+#: the mail server has not read yet.
+_making = {}
+
+
+def _aliases():
+    """The addresses the mail server routes elsewhere (postfix-virtual.cf): taken, like a mailbox."""
+    try:
+        with open(ALIASES_FILE, encoding="utf-8") as fh:
+            return {ln.split()[0].lower() for ln in fh if ln.strip() and not ln.lstrip().startswith("#")}
+    except OSError:
+        return set()
+
+
+def _own_answer(pid, rec, created=False):
+    return {"ok": True, "profile": pid, "address": rec.get("address"),
+            "connection_id": rec.get("instance_id"), "created": created}
+
+
+def office_profile(account, local, display_name=None):
+    """The OWN mailbox of one office account: found by the account (its uid's digest), or made now at
+    <local>@MAIL_DOMAIN, `local` being the person's sign-in name. Returns (payload, status).
+
+    200 found · 201 made · 400 an account id, or a sign-in name that cannot be a local part · 409 the
+    address is taken (a mailbox, an alias, a profile, a declared id, a role address, or an address whose
+    mailbox was removed and whose mail is still on disk): it is never handed to another person, and no
+    other address is invented in its place · 410 a person removed it, so it is not made again · 503 the
+    mailbox is made but its connection is not yet (the next open finishes it).
+
+    A first open is several requests at once (the screen's parallel calls): the later ones wait for the
+    first and find what it made, rather than meet its mailbox as a clash or reach it before it logs in."""
+    account = str(account or "").strip()
+    local = str(local or "").strip().lower()
+    if not OFFICE_ACCOUNT_RE.match(account):
+        return {"error": "מזהה חשבון הלשכה אינו תקין"}, 400
+    while True:
+        with _lock:
+            making = _making.get(account)
+            if making is None:
+                payload, code, pw = _office_profile(account, local, display_name)
+                if code != 201:
+                    return payload, code
+                making = _making[account] = threading.Event()
+                break
+        if not making.wait(OWN_READY_S + 15):
+            return {"error": "התיבה שלך נוצרת ברגע זה. נסו שוב בעוד רגע."}, 503
+    # mailboxd confirms the login in the background: the first open waits for it — outside the lock, so nobody
+    # else's open waits with it — and the person's first screen is their inbox, not a refused login
+    try:
+        deadline = time.time() + OWN_READY_S
+        while not _imap_ok(payload["address"], pw) and time.time() < deadline:
+            time.sleep(1.5)
+    finally:
+        with _lock:
+            _making.pop(account, None)
+        making.set()
+    log.warning("profiles: made %s, an office account's own mailbox", payload["address"])
+    return payload, 201
+
+
+def _office_profile(account, local, display_name):
+    """office_profile's find-or-make, under `_lock`: (payload, status, the new mailbox's password or None)."""
+    led = ledger()
+    if account in (led.get("office_removed") or {}):
+        return {"error": "התיבה של החשבון הזה הוסרה, ואינה נוצרת מחדש מעצמה.", "removed": True}, 410, None
+    for pid, rec in led["profiles"].items():
+        if rec.get("office_account") != account:
+            continue
+        if rec.get("instance_id"):
+            return _own_answer(pid, rec), 200, None
+        # made while the vault was away: its password went with that request, so the one honest way to a
+        # connection is a fresh password, in the mailbox and the vault together
+        payload, code = rotate_password(pid)
+        if code != 200:
+            return payload, 503, None
+        return _own_answer(pid, ledger()["profiles"].get(pid) or rec), 200, None
+    if not LOCAL_RE.match(local):
+        return {"error": "שם המשתמש %r אינו יכול להיות כתובת מייל, ולא נוצרה תיבה" % local}, 400, None
+    addr = address_of(local)
+    if (local in RESERVED or local in led["profiles"] or local in {p["id"] for p in declared()}
+            or addr in _aliases() or addr in (led.get("removed_addresses") or {})):
+        return {"error": "הכתובת %s כבר שייכת לתיבה אחרת בלשכה. היא לא נמסרת לחשבון אחר, ולא נוצרה "
+                         "תיבה" % addr, "address": addr, "taken": True}, 409, None
+    pw = mint_password()
+    payload, code = create_profile(local, pw, display_name=display_name or local, admin=False,
+                                   source="office", extra={"office_account": account}, fresh_only=True)
+    if code == 409:
+        # a mailbox on the server the ledger does not know, or the kept mail of a removed one (mailboxd's own sentence)
+        return {"error": payload.get("error") if payload.get("maildir_kept") else
+                "הכתובת %s כבר קיימת בשרת הדואר. היא לא נמסרת לחשבון אחר, ולא נוצרה תיבה" % addr,
+                "address": addr, "taken": True}, 409, None
+    if code not in (200, 201):
+        return payload, code, None
+    if payload.get("connection_pending"):
+        return {"error": "התיבה %s נוצרה, והחיבור אליה יושלם בפתיחה הבאה" % addr, "address": addr}, 503, None
+    return _own_answer(local, ledger()["profiles"].get(local) or {}, created=True), 201, pw
 
 
 def address(pid):
@@ -691,6 +830,11 @@ def rotate_password(pid, new_password=None):
     """Rotate one profile's credential: the mailbox hash and the vault instance move together, or
     neither does. The backend cache is keyed on the credential's fingerprint, so the new password is
     in effect on the next op with no restart."""
+    with _lock:
+        return _rotate_password(pid, new_password)
+
+
+def _rotate_password(pid, new_password):
     led = ledger()
     rec = led["profiles"].get(pid)
     if not rec:
@@ -727,6 +871,11 @@ def update_profile(pid, display_name=None, admin=None):
     Mail has no `status` — there is no suspend on a dovecot mailbox short of rotating its password
     out from under it, which is a different act with a different route. The route says so rather than
     accepting `status` and silently doing nothing, which is the failure this whole change is about."""
+    with _lock:
+        return _update_profile(pid, display_name, admin)
+
+
+def _update_profile(pid, display_name, admin):
     led = ledger()
     rec = led["profiles"].get(pid)
     if not rec:

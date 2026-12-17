@@ -58,7 +58,7 @@ own discipline). Grouped by what a 2026 redesign should do with them:
 | **Three dispositions with provenance** (`enabled/disabled/archived`, `by:`) | `:217-228` | archived = images gone, data and tile kept |
 | **One writer per state block**; product default split from office runtime; a silent reset refused | `:274-300`, `:526-568`; `platform.state.default.yaml` | G33 proves there is one writer; the Mac's set no longer resets another office |
 | **Plan + generations**; `apply` refuses a stale plan; rollback is config-only and says so | `:1778-1878` | Nix insight without symlinks (Windows) |
-| **Hooks = a file that exists** (`<app>/hooks/<verb>`), help generated from the tree, `bbox` names no app | `bbox:354-412`; `lib.sh:1052` | adding an app edits nothing in the CLI |
+| **Hooks = a file that exists** (`<app>/hooks/<verb>`), help generated from the tree, `dgo` names no app | `dgo:354-412`; `lib.sh:1052` | adding an app edits nothing in the CLI |
 | **Pair from the screens; host decides who dials, once; holder-side record; token first** | `pair_api.py:577-591`, `:309-311`; `net.py:150-169` | the two real outages (NAT source port, reversed dial) are settled by these |
 | **One door per link, `Host` picks the app; the door strips every `x-authentik-*` and SIGNS the mapped user** | `link-proxy.py:68-106`, `:592-627` | identity is proved, not carried; a browser over a link carries no cookie of ours |
 | **Catalog = projection of the compiled registry, pulled, declared through the control plane**; peer address derived, never published | `projection.py:66-135`, `:252-258` | a bad peer catalog cannot break a compile here |
@@ -161,7 +161,7 @@ SQLite driver, `connect-go` for the daemon API) is CLI, supervisor and every lay
 Everything else — traefik, postgres, redis, n8n, Plane, drive, mail, INDOX, the agent — stays a
 container, exactly where the owner put them. **Zero feature loss** is enforced the way the Go port
 already does it: a verb or route moves only when a differential test proves it byte-identical against
-the Python oracle, and `DGO_COMPILER=python` / `BBOX_CONTROL_PLANE=container` roll it back per verb.
+the Python oracle, and `DGO_COMPILER=python` / `DGO_CONTROL_PLANE=container` roll it back per verb.
 
 ### 5.2 Zero duplication — where the copies are and what removes them
 
@@ -201,7 +201,7 @@ the office's currency (₪, Azaria's rounds) and in sessions of this kind (F = F
 | 1 | **The stub under 5 MB with the key layer**: drop `net/http`, two embedded roots → `keys.json` → whole-manifest signature, `version`/`expires`/`min_bootstrapper`, size gate in `build-binaries.sh` | all six targets ≤ 4 MiB; a replayed old manifest refused; a forged `keys.json` refused; native dialogs on the three "next" screens | previous stub | ₪5 / 2 F |
 | 2 | **`dgo` = the CLI + engine** (core-native step 1): `bbox` a shim; `dgo engine doctor|start` owns WSL/Lima/dockerd; `dgo run` on the three environments | every `bbox` acceptance passes through the shim; `dgo link test N`, `baseline` green | delete the shim | ₪6 / 3 F |
 | 3 | **Compiler native** (step 2, in flight: `validate` + `enabled-apps` done): `compose-files`, the emitter (byte-identical `.generated/`), `set-state` behind a lock, plan/apply/generations; status conditions + `--refresh-only` drift | `go test` renders the repo's catalog with both and diffs; 60 gates unchanged; `DGO_COMPILER=python` flips any verb | per verb | ₪10 / 5 F |
-| 4 | **Control plane + state store** (step 3): `dgo serve` answers app-management's 20 routes (G85) over ConnectRPC on a Unix socket + the console's same-origin door; the office record moves into SQLite with Litestream; the YAML stays the declared input | apps screen + wizard against `dgo serve`; G85 green; a linked office's 403s unchanged; `restore -f` proves the replica | `BBOX_CONTROL_PLANE=container` | ₪8 / 4 F |
+| 4 | **Control plane + state store** (step 3): `dgo serve` answers app-management's 20 routes (G85) over ConnectRPC on a Unix socket + the console's same-origin door; the office record moves into SQLite with Litestream; the YAML stays the declared input | apps screen + wizard against `dgo serve`; G85 green; a linked office's 403s unchanged; `restore -f` proves the replica | `DGO_CONTROL_PLANE=container` | ₪8 / 4 F |
 | 5 | **Console in `dgo`** (step 4) + the simulation as a mode; DTCG tokens compile theme-tokens.css | ui-map + sim flows pass against `dgo console`; G27/G82 green; the 7.7 MB artifact deleted | container stays buildable | ₪6 / 3 F |
 | 6 | **Vault in `dgo`** (step 5) + TOTP (DGO-572 lands the kind tonight) | connections screen works; G8 green; secrets never in env | container stays buildable | ₪6 / 3 F |
 | 7 | **Identity cutover** (step 6): forward-auth wired, authentik retired, passkeys | the F1–F3 window's own sweep; no second sign-in anywhere | one file | ₪3 / 1 F + owner's window |

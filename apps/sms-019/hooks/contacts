@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#: contacts — 019's contact lists:  ./dgo 019sms contacts list | show <id> | new <name> --phones P | add <id> --phones P | rm <id> --phones P --confirm --reason R | delete <id> --confirm --reason R   [--test] [--json]
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+sms_cli contacts "$@"

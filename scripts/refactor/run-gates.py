@@ -38,10 +38,15 @@ from __future__ import annotations
 
 import argparse
 import ast
+import os
 import pathlib
 import re
 import subprocess
 import sys
+import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import gates_handoff  # noqa: E402  (DGO-3360: the sandbox handoff)
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -195,6 +200,16 @@ N8N_SET = [
                                 #       source (C15, v040-1015). Offline here (one place, no backup or dot-file,
                                 #       no second copy of a page); `--live` against vps1 is the release's «site»
                                 #       row's business, not a push's. Office-free.
+    "error-tracking-lint",      # G128 - an app that declares its error tracking starts it (DGO-3155): 21 of 35
+                                #       declare sentry_platform and never call the SDK's init. Its default is warn
+                                #       (exit 0), the staged first release; --strict when the WARN lines are gone.
+                                #       Reads every manifest and the apps' own sources, ~1 s. Office-free.
+    "emoji-lint",               # G129 - the office says nothing with an emoji (DGO-3151, the owner's msg 3903): 478
+                                #       lines in 36 apps on 2026-12-10. Warn (exit 0) until 0, then --strict. Reads
+                                #       every tracked source of apps/ and platform-base/, ~2 s. Office-free.
+    "owner-words-lint",         # G130 - a screen says the owner's word, not the one he overruled (msg 2827:
+                                #       «יישום», not «אפליקציה»): 3 screens still said it on 2026-12-10 (DGO-3095
+                                #       cell 8.6), fixed; strict from its first run. Reads ~333 screen files, <1 s.
 ]
 
 # Gates that REQUIRE A LIVE STACK. They are not in N8N_SET because a stackless lane would fail
@@ -270,6 +285,9 @@ LIVE_SET = [
                                  #       sign-in is in its `public:` (v040-123). It needs an office (its .env and
                                  #       .generated/), not an engine; run by its number (pre_tag.py --gates, the
                                  #       release's «closed» row) it fails on what it names, here it names it.
+    "stopped-app-lint",          # G138 — here with --live (LIVE_ARGS): an app switched on whose container is
+                                 #       stopped for more than 10 min with nobody named (no `dgo apps stop` hold) —
+                                 #       Examplex's «קלוד דסקטופ», two days (DGO-3573). Its static half is ci's.
 ]
 
 # What a gate is given in the live lane ON TOP of GATE_ARGS: the same script asked the question
@@ -280,6 +298,7 @@ LIVE_ARGS = {
     "webhook-auth-lint": ["--live"],
     "public-route-lint": ["--live"],
     "fresh-office-lint": ["--warn"],     # G116's live lane warns on the same open routers; the release gate does not
+    "stopped-app-lint": ["--live"],
 }
 
 # Extra flags a gate needs, mirroring how ci-verify.yml invokes it.
@@ -289,6 +308,7 @@ GATE_ARGS = {
     "layering-lint": ["--strict"],
     "blueprint-dep-lint": ["--strict"],
     "capability-use-lint": ["--strict"],
+    "desktop-doors-lint": ["--strict"],
 }
 
 # Documented in GATES.md as "KNOWN FAILING ... wired anyway". Reported, not counted as a
@@ -409,11 +429,15 @@ NOT_A_GATE = {"n8n-layout", "n8n-position-restore",
               # G116's live edge (public-route-lint.py --live imports it): the edge's readers and judge, a library
               # with no __main__ of its own. Listed unwired from dc7e0c778 until this line (DGO-1177).
               "public_route_live",
+              # How a gate run inside the Claude app's sandbox goes to a throwaway container (DGO-3360): the
+              # harness's own library. Listed unwired from 329170a91 until this line, which made EVERY run of this
+              # harness exit 1 with every gate green (DGO-3582).
+              "gates_handoff",
               # A REPORT, not a gate (its docstring says why): how much of a UI's Hebrew the language
               # runtime can translate. Thousands of strings are not wrapped yet, so a gate would be red on
               # arrival (DGO-971 lands the runtime a slice at a time).
-              # bbox-caller-lint sat here as a MEASURE until `./dgo` was the command (batch 169, cli-102); it is
-              # G127 since cli-101 (DGO-2484), a ratchet over bbox-caller-baseline.json run by gates.sh and CI.
+              # dgo-caller-lint sat here as a MEASURE until `./dgo` was the command (batch 169, cli-102); it is
+              # G127 since cli-101 (DGO-2484), a ratchet over dgo-caller-baseline.json run by gates.sh and CI.
               "lang-coverage"}
 
 
@@ -436,13 +460,18 @@ def gate_number(stem: str) -> str:
 #:
 #:     \"\"\"<stem> — gate G48: <the claim>.\"\"\"      the house form — the number after the word `gate`
 #:     \"\"\"G<n> <stem> — <the claim>.\"\"\"          the same claim written the other way round
+#:     \"\"\"<stem> — G<n>: <the claim>.\"\"\"         the house form without the word `gate`
 #:
 #: A declaration is a title line: the number is introduced by `gate ` and followed by a colon, or it
 #: OPENS the line and the line goes on to say what the gate is (`"""G42 (re-pointed) -- …` is that
-#: same opening written with a note after the number). Anything not anchored that way on line one is
-#: prose — a citation, a history, "gate G9's business, not this one's" — and is deliberately not read.
+#: same opening written with a note after the number), or it follows the stem and its dash and is
+#: followed by a colon. The third spelling was read by nothing until 2026-12-14: agent-door-routes-lint
+#: declared `— G129:` two days after emoji-lint had taken G129, and duplicate_numbers() said {} (DGO-3322).
+#: Anything not anchored that way on line one is prose — a citation, a history, "gate G9's business,
+#: not this one's" — and is deliberately not read.
 DECLARED_AFTER_GATE = re.compile(r"\bgate\s+G(\d{1,3})\s*:")
 DECLARED_AS_TITLE = re.compile(r"^G(\d{1,3})(?!\d)")
+DECLARED_AFTER_STEM = re.compile(r"^[\w.-]+\s+[—–-]+\s*G(\d{1,3})\s*:")
 
 
 def declared_number(stem: str) -> str | None:
@@ -483,7 +512,7 @@ def declared_number(stem: str) -> str | None:
         # down with it. A registry that crashes on junk is a registry that reports nothing.
         return None
     first = doc.strip().splitlines()[0] if doc.strip() else ""
-    m = DECLARED_AFTER_GATE.search(first) or DECLARED_AS_TITLE.match(first)
+    m = DECLARED_AFTER_GATE.search(first) or DECLARED_AS_TITLE.match(first) or DECLARED_AFTER_STEM.match(first)
     return f"G{m.group(1)}" if m else None
 
 
@@ -503,11 +532,36 @@ def duplicate_numbers() -> dict[str, list[str]]:
     because the numbering is untidy would be its own kind of unhelpful.
     """
     claims: dict[str, list[str]] = {}
-    for stem in discover_all():
-        n = declared_number(stem)
+    stems = discover_all()
+    declared = {stem: declared_number(stem) for stem in stems}
+    for stem, n in declared.items():
         if n:
             claims.setdefault(n, []).append(stem)
+    # A script that declares no number is claimed by its GATES.md row alone — and that claim was read by
+    # nothing: coarse-target-lint's row said G128 (error-tracking-lint's) for two days, under «NOT gates»,
+    # and this returned {} (DGO-3470). The docstring stays the authority where there is one.
+    for n, stem in table_numbers(stems):
+        if declared[stem] is None and stem not in claims.get(n, []):
+            claims.setdefault(n, []).append(stem)
     return {n: sorted(s) for n, s in claims.items() if len(s) > 1}
+
+
+def table_numbers(stems, text: str | None = None) -> list[tuple[str, str]]:
+    """(G-number, stem) for every GATES.md row `| G<n> | … | \\`<stem>.py\\` … |` whose script is a gate here."""
+    if text is None:
+        try:
+            text = (GATE_DIR / "GATES.md").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return []
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"^\| (G\d{1,3}) \|", line)
+        if not m or line.count("|") < 5:
+            continue
+        for stem in re.findall(r"`([\w.-]+)\.py`", line.rsplit("|", 3)[-3]):
+            if stem in stems:
+                out.append((m.group(1), stem))
+    return out
 
 
 def discover_all() -> list[str]:
@@ -606,6 +660,180 @@ def self_test() -> int:
     return 0 if ok else 1
 
 
+def gate_lock_files() -> list[str]:
+    """scripts/ci/gates-lock.sh's two files, in its order: every session of this host, then the office's checkout."""
+    if os.environ.get("DGO_GATES_LOCK_FILES"):                       # a seam for scripts/ci/test_gates_lock.py
+        return os.environ["DGO_GATES_LOCK_FILES"].split()
+    out = []
+    if os.path.isdir("/run/lock") and os.access("/run/lock", os.W_OK):
+        old = os.umask(0)                            # open to all and not sticky: gates-lock.sh says why
+        try:
+            os.mkdir("/run/lock/dgo-gates", 0o777)
+        except OSError:
+            pass
+        finally:
+            os.umask(old)
+        if os.path.isdir("/run/lock/dgo-gates") and os.access("/run/lock/dgo-gates", os.W_OK):
+            out.append("/run/lock/dgo-gates/lock")
+    try:
+        common = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, text=True, timeout=20).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        common = ""
+    office = os.path.dirname(common) if common else ""
+    if office and os.path.isdir(os.path.join(office, "data")):
+        old = os.umask(0)
+        try:
+            os.makedirs(os.path.join(office, "data", ".locks"), exist_ok=True)
+            out.append(os.path.join(office, "data", ".locks", "gates"))
+        except OSError:
+            pass
+        finally:
+            os.umask(old)
+    return out
+
+
+def _gate_secs(name: str, default: float, least: float) -> float:
+    """Seconds from the environment; what is not a number, or under `least` (a poll of 0 never pauses), is the default."""
+    try:
+        v = float(os.environ.get(name) or default)
+    except ValueError:
+        return default
+    return v if least <= v < float("inf") else default
+
+
+def _gate_lock_fd(path: str) -> int | None:
+    """The lock file, read-only — made only when it is not there: in a sticky directory the kernel refuses an open
+    that may create of a file another user made (fs.protected_regular, root too; the second reader)."""
+    try:
+        return os.open(path, os.O_RDONLY)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return None
+    old = os.umask(0)
+    try:
+        return os.open(path, os.O_RDONLY | os.O_CREAT, 0o666)
+    except OSError:
+        return None
+    finally:
+        os.umask(old)
+
+
+def gates_heavy_slot() -> None:
+    """A gate run takes the office's ONE heavy slot before its lock — gates-lock.sh's _gates_heavy_slot, the same rule
+    and words (DGO-3146, folded in DGO-3095 cell 5.6; that file says why the load number it replaces was a second rule).
+    The slot of the office checkout (HEAVY_LOCKS, when set, as it is), held while this process lives, no pidfile; held,
+    DGO_HEAVY_HELD=1 for every child; still busy after DGO_GATES_HEAVY_WAIT (whole seconds, 3600), the run goes anyway,
+    saying so. Never waits: DGO_HEAVY_HELD=1, CI=true, DGO_GATES_HEAVY=off; no bash (Windows) is no slot. heavy-hold's
+    own lines (who holds it, once a minute) pass to stderr as they come."""
+    if os.environ.get("DGO_HEAVY_HELD") == "1" or os.environ.get("CI") == "true":
+        return
+    if os.environ.get("DGO_GATES_HEAVY", "") == "off":
+        return
+    import shutil
+    hold = REPO / "scripts" / "ops" / "heavy-hold.sh"
+    bash = shutil.which("bash")
+    if not (bash and hold.is_file()):
+        return
+    env = {**os.environ, "HEAVY_HOLD_WHILE": str(os.getpid()), "HEAVY_HOLD_PIDFILE": "/dev/null"}
+    if not env.get("HEAVY_LOCKS"):
+        try:
+            common = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                    capture_output=True, text=True, timeout=20).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            common = ""
+        if common and os.path.isdir(os.path.join(os.path.dirname(common), "data")):
+            env["HEAVY_LOCKS"] = os.path.join(os.path.dirname(common), "data", ".locks")
+    v = os.environ.get("DGO_GATES_HEAVY_WAIT", "")
+    cap = str(int(v, 10)) if re.fullmatch(r"[0-9]{1,9}", v) else "3600"
+    who = f"gates: {os.environ.get('USER') or os.getuid()} in {os.getcwd()} (pid {os.getpid()})"
+    with subprocess.Popen([bash, str(hold), "start", who, cap], env=env, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as p:
+        for line in p.stderr:
+            print(line.rstrip("\n"), file=sys.stderr, flush=True)
+        rc = p.wait()
+    if rc == 0:
+        os.environ["DGO_HEAVY_HELD"] = "1"
+    elif rc == 1:
+        print(f"gates: the office's heavy slot is still busy after {cap} s — this gate run goes anyway (DGO-3146)",
+              file=sys.stderr, flush=True)
+
+
+def gate_lock() -> list[int]:
+    """ONE GATE RUN AT A TIME on this machine (DGO-3095): scripts/ci/gates-lock.sh says why and how; this is the same
+    rule for this runner. Two `run-gates.py --all` side by side took the HP's Windows from 1,947 to 438 MB free in 15
+    minutes on 2026-12-09. Returns the held descriptors (kept open for the run; a child does not inherit them). Only
+    EWOULDBLOCK is "another run holds it": any other flock error (some network filesystems) is no lock, never a wait."""
+    if os.environ.get("DGO_GATES_LOCK_HELD") == "1" or os.environ.get("DGO_GATES_LOCK", "on") == "off":
+        return []
+    gates_heavy_slot()
+    try:
+        import fcntl
+    except ImportError:                                              # Windows: no flock, no lock
+        return []
+    limit, poll = _gate_secs("DGO_GATES_WAIT", 7200, 0), _gate_secs("DGO_GATES_POLL", 5, 0.05)
+    held = []
+    for path in gate_lock_files():
+        fd = _gate_lock_fd(path)
+        if fd is None:
+            continue
+        waited, said, got = 0.0, -60.0, False
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                got = True
+                break
+            except BlockingIOError:
+                pass
+            except OSError:
+                break
+            if waited - said >= 60:
+                try:
+                    with open(path + ".holder", encoding="utf-8") as f:
+                        who = f.read().strip() or "another session"
+                except OSError:
+                    who = "another session"
+                print(f"gates: waiting for the gate run of {who} — one at a time on this machine ({path})",
+                      file=sys.stderr, flush=True)
+                said = waited
+            if waited >= limit:
+                print(f"gates: the gate run before this one still holds {path} after {int(limit)} s — this one runs "
+                      "anyway", file=sys.stderr, flush=True)
+                break
+            time.sleep(poll)
+            waited += poll
+        if not got:                     # the holder's file still names the run that holds it
+            os.close(fd)
+            continue
+        held.append(fd)
+        _gate_holder_line(path)
+    os.environ["DGO_GATES_LOCK_HELD"] = "1"
+    return held
+
+
+def _gate_holder_line(path: str) -> None:
+    """Who holds it, for the next run's «waiting for …»: written aside and renamed into place, never through a link
+    someone else put in the folder (it is open to all; the second reader). Not written is no failure."""
+    import tempfile
+
+    try:
+        tfd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".holder.", dir=os.path.dirname(path) or ".")
+    except OSError:
+        return
+    try:
+        with os.fdopen(tfd, "w", encoding="utf-8") as f:
+            os.fchmod(f.fileno(), 0o644)
+            f.write(f"{os.environ.get('USER') or os.getuid()} in {os.getcwd()}, "
+                    f"started {time.strftime('%H:%M')} (pid {os.getpid()})\n")
+        os.replace(tmp, path + ".holder")
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(add_help=True)
     ap.add_argument("gates", nargs="*", help="gate stems or G-numbers; default = the n8n set")
@@ -635,6 +863,13 @@ def main() -> int:
         print(f"no such gate: {', '.join(missing)}")
         return 2
 
+    held = gate_lock()                                                # noqa: F841 — held open for the whole run
+    # Inside the Claude app's sandbox a deadline cannot end a child (DGO-3360): the run goes to a throwaway container
+    # that the daemon can kill. The heavy slot and the gate lock are held HERE, across the container's life.
+    if os.environ.get("DGO_GATES_IN_CONTAINER") != "1" and gates_handoff.mode() == "container":
+        r = gates_handoff.run_in_container(["scripts/refactor/run-gates.py", *sys.argv[1:]], REPO)
+        print(f"gates: run in container {r['name']} → {r['status']} (exit {r['exit']}); log {r['log']}")
+        return 0 if r["status"] == "pass" else (124 if r["status"] == "timeout" else (r["exit"] or 1))
     regressions: list[str] = []
     known: list[str] = []
     known_red = known_red_for(a.live)

@@ -1,0 +1,68 @@
+# techglob — «טכנוגלוב», the office's Hebrew technology news site (DGO-2820).
+#
+# The desk runs here, beside newsflow (its source): twice a day it writes articles from newsflow's items in our own
+# words, renders the site, and delivers it to vps1, where the sites app serves it like the office's other public
+# sites. No image is built: the code is this directory, mounted read-only into the stock Python image.
+services:
+  techglob:
+    image: python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
+    pull_policy: missing
+    container_name: techglob-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: techglob
+    restart: unless-stopped
+    working_dir: /app
+    command: ["python3", "/app/server.py"]
+    environment:
+      - PYTHONUNBUFFERED=1
+      - TECHGLOB_PORT=8973
+      - TECHGLOB_DATA=/data
+      # the public address; when the site has a domain of its own it is named here, and in the site's record on vps1
+      - TECHGLOB_BASE_URL=${TECHGLOB_BASE_URL:-https://techglob.staging.digital-office.co.il}
+      # Israel's clock: 6 in the morning, 6 in the afternoon, and the last run tops the day up to the floor of 10
+      - TECHGLOB_RUN_TIMES=${TECHGLOB_RUN_TIMES:-06:30,15:30,20:30}
+      - TECHGLOB_PER_RUN=${TECHGLOB_PER_RUN:-6}
+      - TECHGLOB_DAILY_MIN=${TECHGLOB_DAILY_MIN:-10}
+      - TECHGLOB_AUTO=${TECHGLOB_AUTO:-1}
+      - TECHGLOB_DELIVER=${TECHGLOB_DELIVER:-1}
+      - TECHGLOB_MODEL=${TECHGLOB_MODEL:-deepseek-chat}
+      # the owner's Search Console code — the same one on digital-office.co.il's home (DGO-1765)
+      - TECHGLOB_GOOGLE_SITE_VERIFICATION=${TECHGLOB_GOOGLE_SITE_VERIFICATION:-JfKbi5eL8IanThPx9QO8AoeW-MgCawhxWpYoZDhY9sg}
+      # vps1 as this office's computers names it, the site's id and folder there, and vps1's checkout
+      - TECHGLOB_MACHINE=${TECHGLOB_MACHINE:-computer_ssh-00000005}
+      - TECHGLOB_SITE_ID=${TECHGLOB_SITE_ID:-techglob}
+      - TECHGLOB_SITE_ROOT=${TECHGLOB_SITE_ROOT:-/opt/bina-sites/techglob}
+      - TECHGLOB_PUBLIC_CHECKOUT=${TECHGLOB_PUBLIC_CHECKOUT:-/root/digital-office}
+      - NEWSFLOW_URL=${NEWSFLOW_URL:-http://newsflow:8991}
+      - COMPUTERS_URL=${COMPUTERS_URL:-http://computers:8977}
+      # the two secrets app.json's broker blanks and its /inject.sh leases from the vault (deliver.py, pipeline.py):
+      # named here so the blank has a value to replace, as examplech-services and drive-local do (G72 test_broker_lease)
+      - COMPUTERS_EXEC_TOKEN=${COMPUTERS_EXEC_TOKEN:-}
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      - TZ=${TZ:-Asia/Jerusalem}
+    volumes:
+      # this directory, not single files: a single-file bind mount goes stale when the file is replaced
+      - ./:/app:ro
+      # articles, sources, runs and the rendered site (data.paths, gate G118)
+      - ../../data/techglob/state:/data
+    networks:
+      - traefik-network
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8973/healthz', timeout=5)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 192M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '2'
+
+networks:
+  traefik-network:
+    external: true

@@ -130,7 +130,7 @@ UNIT_HE = {
     "acquisition-announcement": "הודעת רכישה / פרק חדש",
     # company-derived units (below)
     "star-milestone": "כרטיס אבן דרך בכוכבי GitHub", "beta-call": "קריאה לבודקי בטא",
-    "new-app-listing": "אפליקציה חדשה בחנות", "major-version": "גרסה ראשית (X.0)",
+    "new-app-listing": "יישום חדש בחנות", "major-version": "גרסה ראשית (X.0)",
     "customer-story": "סיפור לקוח", "localization-launch": "השקת שפה חדשה",
     "meetup-report": "דיווח ממפגש קהילה", "contest-challenge": "תחרות / אתגר שבועי",
     "teaser-drip": "טפטוף טיזרים ב-X", "feature-cards": "כרטיסי פיצ'רים (בנטו)",
@@ -317,7 +317,7 @@ STARTUP_SLOTS = [
      "constraints": {"note": "one line per tutorial: title | link | video"},
      "targets": [{"channel": "website"}, {"channel": "youtube"}]},
     {"key": "content.app-store.listing", "section": "content", "group": "app-store", "kind": "list",
-     "label": {"he": "טקסט לכל אפליקציה בחנות", "en": "Text for each app in the store"}, "required": True,
+     "label": {"he": "טקסט לכל יישום בחנות", "en": "Text for each app in the store"}, "required": True,
      "constraints": {"note": "per app: name, tagline (≤60), description, icon (256x256 SVG), 3-5 gallery images (1440x900), category, version, developer, website, support link, release notes — umbrel-app.yml's ~30 fields (research/umbrel.md), which n8n's integration pages and Notion's template listings also cover"},
      "targets": [{"channel": "app-store"}, {"channel": "website"}]},
     {"key": "content.releases.changelog", "section": "content", "group": "releases", "kind": "list",

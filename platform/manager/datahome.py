@@ -2,7 +2,7 @@
 """datahome — every app's state in the DGO folder's `data/<app>/`, and the move that puts it there (DGO-2019).
 
     python3 platform/manager/datahome.py plan [--json]       what each store of each enabled app is, and will be
-    python3 platform/manager/datahome.py ensure [--dry-run]  before `up` (bbox run): move, seed, or keep waiting
+    python3 platform/manager/datahome.py ensure [--dry-run]  before `up` (dgo run): move, seed, or keep waiting
     python3 platform/manager/datahome.py verify              after `up`: what moved this run is healthy and the same
     python3 platform/manager/datahome.py check [--json]      a running office: state in volumes or container layers
 
@@ -35,9 +35,10 @@ in this order:
          run tries again.
   CONFLICT both the folder and the volume hold data and no ledger says which is newer, or the ledger says the store
          moved and its folder is empty now — never guessed: the store keeps running from its volume (what it ran on
-         until now, as WAIT), and the run says so and fails.
+         until now, as WAIT), and the run says so and fails. Both written after a recorded move: never merged, and the
+         store keeps running from the one written last (`keeps` in the ledger) — never sent back to a copy it left.
 A move that failed (its copy, its compare, or the check after `up`) is never tried again by itself: the store waits
-on its volume until `./bbox data retry <app>` (each try stops the app and copies, and a volume the app writes on
+on its volume until `./dgo data retry <app>` (each try stops the app and copies, and a volume the app writes on
 would look new every run). Every decision is recorded in data/.moves/<app>/<store>.json (platform/manager/datamoves.py
 reads it without the engine, for `waits` and for the backup, which carries a store's old volume until its move is
 proven).
@@ -87,6 +88,26 @@ def sh(args, *, input=None, timeout=3600, check=True):
         raise RuntimeError(f"{' '.join(map(str, args[:6]))}… exit {r.returncode}: "
                            f"{r.stderr.decode(errors='replace').strip()[-400:]}")
     return r
+
+
+#: A checkout on a Windows drive (WSL's drvfs over NTFS) hands back `EIO` in BURSTS: 1–9% of the files, a different
+#: set every minute, while the drive is full or the machine is under memory pressure (DGO-2771, the HP). One unreadable
+#: `app.json` or compose raised here decided that every command of the office refuses, so a transient read is retried
+#: first — the read is the whole cost, and the answer is the same file a moment later.
+READ_ATTEMPTS = int(os.environ.get("DATAHOME_READ_ATTEMPTS") or 5)
+
+
+def read_text(p) -> str:
+    """The file's text, retried on OSError (EIO is transient on drvfs); redone on a short backoff, then raised."""
+    delay = 0.05
+    for attempt in range(READ_ATTEMPTS):
+        try:
+            return pathlib.Path(p).read_text(encoding="utf-8")
+        except OSError:
+            if attempt == READ_ATTEMPTS - 1:
+                raise
+            time.sleep(delay)
+            delay = min(delay * 2, 1.0)
 
 
 def helper(mounts, script, *args, input=None, timeout=3600):
@@ -188,6 +209,16 @@ def fingerprint(source) -> str:
     return hashlib.sha256(manifest(source, False).encode(errors="surrogateescape")).hexdigest()
 
 
+def newest(source) -> int:
+    """The time of the newest file in the store (epoch seconds), 0 when it holds none: which of two copies was written
+    last."""
+    r = helper([(source, "/m", True)], "find /m -type f -exec stat -c %Y {} + 2>/dev/null | sort -n | tail -n 1")
+    try:
+        return int(r.stdout.strip() or 0)
+    except ValueError:
+        return 0
+
+
 def is_empty(source) -> bool:
     r = helper([(source, "/m", True)], "[ -z \"$(ls -A /m 2>/dev/null)\" ] && echo EMPTY || echo FULL")
     return r.stdout.strip() == b"EMPTY"
@@ -229,9 +260,9 @@ def fs_type(path: pathlib.Path) -> str:
 def fs_refusal() -> str:
     """'' when data/ may hold databases on this office, else why not."""
     if os.environ.get("DGO_DATA_HOLD"):
-        # the run `bbox home move` makes from the new folder (DGO-2019): every store stays on its volume, so a move
+        # the run `dgo home move` makes from the new folder (DGO-2019): every store stays on its volume, so a move
         # that goes back loses nothing, and the stores' copy into data/ is the next run's, with its own room check
-        return "this run holds every store on its volume (the office is moving its folder: `bbox home move`)"
+        return "this run holds every store on its volume (the office is moving its folder: `dgo home move`)"
     kind = fs_type(DATA)
     ok = {k.strip() for k in (os.environ.get("DGO_DATA_FS_OK") or env_value("DGO_DATA_FS_OK")).split(",") if k.strip()}
     if kind in BAD_FS and kind not in ok:
@@ -261,11 +292,12 @@ def windows_drive_free() -> int | None:
 
 def office_floor() -> int:
     """The bytes this office keeps free on its disk whatever else happens — the floor its builds already keep
-    (scripts/lib.sh disk_floor_gb): BBOX_DISK_MIN_GB from the environment or .env, else 5 GiB. A move never takes the
+    (scripts/lib.sh disk_floor_gb): DGO_DISK_MIN_GB from the environment or .env, else 5 GiB. A move never takes the
     disk under it. Until DGO-2188 a move asked for 1 GiB to spare, and its old volume is never removed: on vps1, 7.9 GB
     free of 99 (2026-11-24), the stores of one take would have left about 1 GB for the mail, the recordings and the
     databases of a public office to share."""
-    raw = (os.environ.get("BBOX_DISK_MIN_GB") or env_value("BBOX_DISK_MIN_GB")).strip()
+    raw = (os.environ.get("DGO_DISK_MIN_GB") or env_value("DGO_DISK_MIN_GB")
+           or env_value("BBOX_DISK_MIN_GB")).strip()   # an office's .env written before cli-105c says this, until cli-108
     return (int(raw) if raw.isdigit() else 5) << 30
 
 
@@ -305,7 +337,7 @@ def compiled_copies() -> dict:
         st = f.stat()
         key = (str(f), st.st_mtime_ns, st.st_size)
         if key not in _COPIES:
-            incs = (yaml.safe_load(f.read_text(encoding="utf-8")) or {}).get("include") or []
+            incs = (yaml.safe_load(read_text(f)) or {}).get("include") or []
             _COPIES.clear()
             _COPIES[key] = {str((REPO / i["project_directory"]).resolve()): REPO / i["path"] for i in incs
                             if isinstance(i, dict) and isinstance(i.get("project_directory"), str)
@@ -324,7 +356,7 @@ def binds_of(m: dict) -> tuple[dict, list, dict]:
     src = compiled_copies().get(str(d.resolve())) or d / comp
     if not src.is_file():
         return {}, [], {}
-    doc = yaml.safe_load(src.read_text(encoding="utf-8")) or {}
+    doc = yaml.safe_load(read_text(src)) or {}
     binds, targets = [], {}                             # targets: every service's mounts, what a wait file may name
     for svc, spec in (doc.get("services") or {}).items():
         for v in (spec or {}).get("volumes") or []:
@@ -475,10 +507,9 @@ def named_of(m: dict) -> list[tuple[str, str]]:
     return out
 
 
-def auto_key(rel: str) -> str:
-    """The volume a store with no old volume waits in, on an office that cannot hold it in data/ yet (WAIT): moved
-    like any old volume once the office can."""
-    return re.sub(r"[^a-z0-9_]", "_", "dh_" + rel[len("data/"):].lower())
+#: The volume a store with no old volume waits in (WAIT) — named in datamoves, where the backup and the inventory read
+#: it too (DGO-2864).
+auto_key = datamoves.auto_key
 
 
 def ledger_path(st) -> pathlib.Path:
@@ -541,7 +572,7 @@ def decide(st, refusal: str) -> tuple[str, str]:
     if led.get("failed"):
         # never again by itself: a move that failed its copy or its check is looked at first (each retry stops the
         # app and copies again, and a volume the app keeps writing would look "changed" every run)
-        return "WAIT", f"the last move failed ({led['failed'][:120]}) — `./bbox data retry {st['app']}` after a look"
+        return "WAIT", f"the last move failed ({led['failed'][:120]}) — `./dgo data retry {st['app']}` after a look"
     if empty and led.get("moved_at"):
         return "CONFLICT", (f"{st['rel']} is empty, and the ledger says it moved there at {led['moved_at']}: the folder "
                             f"was emptied or this is another checkout — never filled again from the old volume by itself")
@@ -561,7 +592,16 @@ def decide(st, refusal: str) -> tuple[str, str]:
             if fingerprint(st["abs"]) == led.get("dest_fp"):
                 return ("WAIT", refusal) if refusal else ("MOVE", f"{vol} was written after the move of "
                                                                    f"{led['moved_at']} (a rollback ran on it): again")
-            return "CONFLICT", f"{vol} and {st['rel']} were both written after the move of {led['moved_at']}"
+            # both moved on — never merged here, and never sent back to a copy it left: the app keeps running from the
+            # one written LAST, what it ran on until now. Sent to the volume, vps1's sites (whose old volume a hand
+            # wrote into on 12-06) served its public sites from a copy four weeks old (DGO-3589). A time not read (no
+            # file, or none readable) decides nothing: the volume, as before. A copy that kept its source's times
+            # (`cp -a`, `tar x`) looks as old as that source.
+            nv, nf = newest(vol), newest(st["abs"])
+            st["keeps"] = "folder" if nv and nf and nf >= nv else "volume"
+            return "CONFLICT", (f"{vol} and {st['rel']} were both written after the move of {led['moved_at']} — it "
+                                f"keeps running from {'the volume' if st['keeps'] == 'volume' else st['rel']}, "
+                                f"written last")
         return "READY", ""
     if has_vol and not vol_empty:
         if refusal:
@@ -572,9 +612,14 @@ def decide(st, refusal: str) -> tuple[str, str]:
     return "SEED", "a new store"
 
 
+def on_volume(st) -> bool:
+    """Whether a decided store runs from its old volume this run: it waits, or a CONFLICT keeps the volume."""
+    return st["action"] == "WAIT" or (st["action"] == "CONFLICT" and st.get("keeps", "volume") == "volume")
+
+
 def plan(apps: dict | None = None, services: set | None = None) -> list[dict]:
     """Every store of the enabled apps (or of `apps`), decided; with `services`, only the stores those mount (a
-    targeted `bbox run <svc>…` moves only what it brings up again)."""
+    targeted `dgo run <svc>…` moves only what it brings up again)."""
     refusal = fs_refusal()
     apps = apps if apps is not None else enabled_apps()
     every = [st for aid, m in apps.items() for st in stores_of(aid, m)]
@@ -615,26 +660,27 @@ def plan(apps: dict | None = None, services: set | None = None) -> list[dict]:
             outside = sorted(({m[0] for m in st["mounts"]} | {r["mount"][0] for r in st["readers"]}) - set(services))
             if outside:
                 st["action"], st["why"] = "WAIT", (f"a targeted run does not bring up {', '.join(outside)}, which use "
-                                                   f"it too: it moves at the next whole `bbox run`")
+                                                   f"it too: it moves at the next whole `dgo run`")
         out.append(st)
     return out
 
 
-def owners_off(apps: dict) -> list[dict]:
+def owners_off(apps: dict, unread=()) -> list[dict]:
     """The stores of apps NOT in `apps` (off, or not compiled) that an app in `apps` binds read-only, read from those
-    apps' own manifests and compose on disk."""
+    apps' own manifests and compose on disk. Not those in `unread`: compiled apps whose manifest could not be read
+    (compiled_apps) — not off, and their manifest is not read again here."""
     want = set()
     for aid, m in apps.items():
         for rel, *_ in binds_of(m)[1]:
             other = rel.split("/")[1]
-            if other != aid and other not in apps:
+            if other != aid and other not in apps and other not in unread:
                 want.add(other)
     out = []
     for other in sorted(want):
         for root in ROOTS:
             mf = REPO / root / other / "app.json"
             if mf.is_file():
-                m = json.loads(mf.read_text(encoding="utf-8"))
+                m = json.loads(read_text(mf))
                 m["_dir"] = mf.parent
                 out += stores_of(other, m)
                 break
@@ -807,7 +853,7 @@ def seed(st) -> str:
                 # a store that was a volume, on a new office whose image is built at this run's `up` (or cannot be
                 # pulled now): it starts on its volume, which docker fills from the image at its first mount —
                 # files, owner and mode, a non-root app's (n8n's `node`) included — and the next run moves it, owners
-                # kept. An empty folder now would be root's or the bbox user's, and the app could not write it
+                # kept. An empty folder now would be root's or the office user's, and the app could not write it
                 raise Waiting(f"its image {img or '(built)'} is not here yet: it starts on its volume, which docker "
                               f"fills from the image, and the next run moves it")
             # a host folder, as it always was (owner untouched); a store a mount reads by a subpath needs its folder now
@@ -833,16 +879,16 @@ def seed(st) -> str:
         return f"seeded from {img}:{tgt}"
     finally:
         # -v: an image that declares a VOLUME at the target (forgejo's /data) made an anonymous one at `create`; left,
-        # it is a stray volume G118 and `bbox data check` name (batch E's second reader)
+        # it is a stray volume G118 and `dgo data check` name (batch E's second reader)
         sh(["docker", "rm", "-f", "-v", cid], check=False)
 
 
 def as_empty_volume(st, said: str) -> str:
     """A new folder with nothing from the image, for a store that was a volume (data.moved_from), gets what docker gave
     that empty volume, root:root 755 — not the owner and the umask of the process that made it: under an unprivileged
-    `bbox` that is uid 1000, and a root container with every capability dropped (security) cannot write into a folder
+    `dgo` that is uid 1000, and a root container with every capability dropped (security) cannot write into a folder
     it does not own (batch D's second reader). A store that was always a host folder keeps what it had: browser42's
-    data/browser42 is written from the host by its hooks, as the bbox user."""
+    data/browser42 is written from the host by its hooks, as the user dgo runs as."""
     if st.get("_was_volume"):
         helper([(st["abs"], "/dst", False)], "chown 0:0 /dst && chmod 755 /dst")
     return said
@@ -891,9 +937,9 @@ def write_override(waiting: list[dict], engine: bool = True) -> None:
         # a reader of the store reads it where it is: on its volume, in the reader's own file (read while compiled)
         for r in st.get("readers") or []:
             put(r["app"], r["_targets"], key, vol, r["mount"])
-    head = ("# Written by platform/manager/datahome.py (DGO-2019) at every bbox run — never by hand. These stores\n"
+    head = ("# Written by platform/manager/datahome.py (DGO-2019) at every dgo run — never by hand. These stores\n"
             "# cannot move to data/<app>/ on this office yet, so each keeps running from its volume (compose merges a\n"
-            "# service's mounts by target). `./bbox data plan` says why, store by store.\n")
+            "# service's mounts by target). `./dgo data plan` says why, store by store.\n")
     WAIT.mkdir(parents=True, exist_ok=True)
     if engine:                              # only the run that looked at the engine says a store no longer waits
         for old in WAIT.glob("*.yml"):
@@ -921,14 +967,16 @@ def write_override(waiting: list[dict], engine: bool = True) -> None:
         put_text(p, head + yaml.safe_dump({"services": services, "volumes": volumes}, sort_keys=True))
 
 
-def compiled_apps() -> dict:
-    """{app id: manifest (with _dir)} of the apps the compiled compose includes — read from .generated/compose.yml,
-    the files compose itself reads, with no engine and no compiler."""
-    out = {}
+def compiled_apps() -> tuple[dict, list[str]]:
+    """({app id: manifest (with _dir)} of the apps the compiled compose includes, [the app ids whose manifest could
+    not be read]) — read from .generated/compose.yml, the files compose itself reads, with no engine and no compiler.
+    An unreadable manifest is NAMED, never raised: root's 0600 app.json in the office user's checkout (DGO-2803) gave
+    a traceback that named no app, and compose_args refused every app of the office instead of that one."""
+    out, unread = {}, []
     try:
-        incs = (yaml.safe_load((REPO / ".generated" / "compose.yml").read_text(encoding="utf-8")) or {}).get("include")
+        incs = (yaml.safe_load(read_text(REPO / ".generated" / "compose.yml")) or {}).get("include")
     except (OSError, yaml.YAMLError):
-        return out
+        return out, unread
     for inc in incs or []:
         p = inc.get("path") if isinstance(inc, dict) else inc
         p = p[0] if isinstance(p, list) and p else p
@@ -938,11 +986,21 @@ def compiled_apps() -> dict:
         pd = inc.get("project_directory") if isinstance(inc, dict) else None
         if isinstance(pd, str):
             mf = REPO / pd / "app.json"
-        if mf and mf.is_file():
-            m = json.loads(mf.read_text(encoding="utf-8"))
-            m["_dir"] = mf.parent
-            out[m.get("id") or mf.parent.name] = m
-    return out
+        if not mf or mf.parent == REPO:
+            continue                                              # the office's own compose: no manifest of its own
+        try:
+            m = json.loads(read_text(mf))
+            if not isinstance(m, dict):
+                raise ValueError("not a JSON object")
+        except FileNotFoundError:
+            continue                                              # still absent after read_text's retries: none
+        except (OSError, ValueError) as e:                        # said in the words compose_args reads the app from
+            print(f"[data-home] {mf.parent.name}: its manifest could not be read ({e})", file=sys.stderr)
+            unread.append(mf.parent.name)
+            continue
+        m["_dir"] = mf.parent
+        out[m.get("id") or mf.parent.name] = m
+    return out, unread
 
 
 def folder_holds_data(path: str) -> bool:
@@ -957,19 +1015,20 @@ def folder_holds_data(path: str) -> bool:
 
 def waits() -> int:
     """No engine, files only — every compose command runs it (scripts/lib.sh compose_args). So a change that lands
-    between two runs (a pull, a commit in the checkout) never starts an app on an empty folder before `bbox run` has
+    between two runs (a pull, a commit in the checkout) never starts an app on an empty folder before `dgo run` has
     looked at it. A store with no record (no run decided it) waits on its old volume when it has one; on a filesystem
     that does not hold databases, a store with no record waits when its folder is still empty — never a folder that
     already holds its data (browser42's data/browser42 stays bound); a store whose move failed keeps waiting.
     Exit 1 when an app's stores could not be read: compose_args then refuses to run compose for it."""
     bad_fs = bool(fs_refusal())
     waiting, broken, binding = [], 0, {}
-    compiled = compiled_apps()
+    compiled, unread = compiled_apps()
+    broken += len(unread)                                         # its stores cannot be said: never passed over
     for aid, m in compiled.items():
         moved = (m.get("data") or {}).get("moved_from") or {}
         comp = pathlib.Path(m["_dir"]) / (m.get("compose") or "docker-compose.yml")
         try:
-            text = comp.read_text(encoding="utf-8")
+            text = read_text(comp)
         except OSError as e:
             if moved or bad_fs:                                   # a store of it may be undecided: never passed over
                 print(f"[data-home] {aid}: its compose could not be read ({e})", file=sys.stderr)
@@ -984,7 +1043,7 @@ def waits() -> int:
                 continue                                          # binds no folder of its own: nothing to decide
             for st in stores_of(aid, m):
                 led = read_ledger(st)
-                if led.get("failed") or led.get("conflict_at"):
+                if led.get("failed") or (led.get("conflict_at") and led.get("keeps", "volume") == "volume"):
                     waiting.append(st)
                 elif not led and (st["rel"] in moved or (bad_fs and not folder_holds_data(st["abs"]))):
                     waiting.append(st)
@@ -992,9 +1051,17 @@ def waits() -> int:
             print(f"[data-home] {aid}: its stores could not be read ({e})", file=sys.stderr)
             broken += 1
     try:
+        # an app whose manifest could not be read is compiled, not off: its stores cannot be said, so neither can what
+        # reads them — each reader is named, and compose_args holds it with that app (DGO-2803)
+        for u in unread:
+            for aid, m in binding.items():
+                if aid != u and any(rel.split("/")[1] == u for rel, *_ in binds_of(m)[1]):
+                    print(f"[data-home] {aid}: its read of {u}'s store could not be read ({u}'s manifest could not "
+                          "be read)", file=sys.stderr)
+                    broken += 1
         # an app that is OFF and read by one that runs: its store is read where it is — on its volume, until a run
         # of its own app moved it into its folder
-        waiting += [st for st in owners_off(binding) if not folder_holds_data(st["abs"])]
+        waiting += [st for st in owners_off(binding, unread) if not folder_holds_data(st["abs"])]
         attach_readers(waiting, binding)                          # a reader waits with the store it reads
     except Exception as e:                                        # noqa: BLE001 — said, and the caller refuses
         print(f"[data-home] the readers of the waiting stores could not be read ({e})", file=sys.stderr)
@@ -1032,11 +1099,12 @@ def prune_wait_files(compiled: dict) -> None:
 
 
 def ensure(dry: bool = False, apps: dict | None = None, services: set | None = None) -> int:
-    """Before `up`: 0, or 1 when a store is in CONFLICT or a move failed — said, and that store keeps its volume."""
+    """Before `up`: 0, or 1 when a store is in CONFLICT or a move failed — said, and that store keeps its volume (a
+    CONFLICT after a move: the copy written last)."""
     stores = plan(apps, services)
     # a targeted run keeps every OTHER waiting store waiting: the override is the whole office's — each store once
     mine = {s["rel"] for s in stores}
-    others = [s for s in plan(apps) if s["action"] in ("WAIT", "CONFLICT")] if services else []
+    others = [s for s in plan(apps) if on_volume(s)] if services else []
     waiting, bad = [s for s in others if s["rel"] not in mine], 0
     if not dry:
         # one record for the run: each container a move stopped, with its health just before (move() asks a later
@@ -1080,9 +1148,11 @@ def ensure(dry: bool = False, apps: dict | None = None, services: set | None = N
                     waiting.append(st)
                 elif act == "CONFLICT":
                     led = read_ledger(st)
-                    led.update({"app": st["app"], "store": st["rel"], "conflict_at": now(), "conflict": st["why"]})
+                    led.update({"app": st["app"], "store": st["rel"], "conflict_at": now(), "conflict": st["why"],
+                                "keeps": st.get("keeps", "volume")})
                     write_ledger(st, led)
-                    waiting.append(st)
+                    if led["keeps"] == "volume":
+                        waiting.append(st)
                     bad += 1
                 elif act == "SEED":
                     try:
@@ -1119,7 +1189,7 @@ def ensure(dry: bool = False, apps: dict | None = None, services: set | None = N
                     led.pop("moved_at", None)
                     write_ledger(st, led)
                 except Exception as e3:                                  # noqa: BLE001 — the same full disk
-                    say(f"  and its ledger could not be written ({e3}): `./bbox data plan` decides it again")
+                    say(f"  and its ledger could not be written ({e3}): `./dgo data plan` decides it again")
         if not dry:
             write_override(waiting)
         n = {a: sum(1 for s in stores if s["action"] == a) for a in ("READY", "MOVE", "SEED", "WAIT", "CONFLICT")}
@@ -1266,25 +1336,26 @@ def verify(timeout: int = 600, apps: dict | None = None) -> int:
         say(f"{st['app']}: {st['rel']} — verified ({len(must)} container(s) healthy"
             f"{', the same state' if led.get('before') else ''})")
     if back:
-        write_override([s for s in plan(apps) if s["action"] in ("WAIT", "CONFLICT")])
+        write_override([s for s in plan(apps) if on_volume(s)])
         print("REUP " + " ".join(sorted(set(reup))))
     return 1 if bad else 0
 
 
 def retry(apps: list[str]) -> int:
-    """`bbox data retry <app>…`: a store whose move failed waits until someone looked (decide); this lets the next
-    `bbox run` try it again. The failure stays in the record (`failed_before`), and nothing else changes."""
+    """`dgo data retry <app>…`: a store whose move failed waits until someone looked (decide); this lets the next
+    `dgo run` try it again. The failure stays in the record (`failed_before`), and nothing else changes."""
     if not apps:
-        raise SystemExit("bbox data retry <app>… — the app whose failed move may be tried again")
+        raise SystemExit("dgo data retry <app>… — the app whose failed move may be tried again")
     n = 0
     for app in apps:
         for p in sorted((LEDGER / app).glob("*.json")):
-            rec = json.loads(p.read_text(encoding="utf-8"))
+            rec = json.loads(read_text(p))
             if rec.get("failed") or rec.get("conflict_at"):
                 rec["failed_before"] = rec.pop("failed", None) or rec.pop("conflict", None)
                 rec.pop("conflict_at", None)
+                rec.pop("keeps", None)
                 p.write_text(json.dumps(rec, indent=1, ensure_ascii=False), encoding="utf-8")
-                say(f"{app}: {p.stem} will be tried again at the next bbox run")
+                say(f"{app}: {p.stem} will be tried again at the next dgo run")
                 n += 1
     if not n:
         say("no failed move to try again")

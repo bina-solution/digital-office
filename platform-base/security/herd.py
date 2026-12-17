@@ -55,7 +55,7 @@ class Herd:
         o = self.offices().get(office) or {}
         a = (o.get("apps") or {}).get(alias)
         if not a:
-            return 0, None, "האפליקציה לא ניתנת לנו על ידי הלשכה הזאת"
+            return 0, None, "היישום לא ניתן לנו על ידי הלשכה הזאת"
         port = a.get("link_port") or a.get("port")
         url = f"http://{alias}.{office}:{port}{path}"
         req = urllib.request.Request(url, headers={"Host": f"{alias}.{office}", "Accept": "application/json"})
@@ -90,7 +90,7 @@ class Herd:
                 futs[office] = self.pool.submit(self.cached, office, alias, path)
             else:
                 rows.append({"office": office, "label": o["label"], "ok": False, "installed": False,
-                             "error": "האפליקציה לא מותקנת שם, או לא ניתנת ללשכה הזאת"})
+                             "error": "היישום לא מותקן שם, או לא ניתן ללשכה הזאת"})
         for office, fut in futs.items():
             status, body, err = fut.result()
             rows.append({"office": office, "label": offs[office]["label"], "ok": status == 200 and body is not None,

@@ -187,5 +187,110 @@ class Post(unittest.TestCase):
         self.assertIn("nothing was changed", msg)
 
 
+class Send(unittest.TestCase):
+    """`send '<json>'` (msg 2951): the mail.send operative's one command, through the screen's /api/send."""
+
+    def send(self, *argv, answer=b'{"ok": true, "id": "m1"}', exc=None):
+        sent = []
+
+        class R:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return answer
+
+        def opener(req, timeout=None):
+            sent.append((req.full_url, json.loads(req.data.decode("utf-8"))))
+            if exc:
+                raise exc
+            return R()
+        real, cli.urllib.request.urlopen = cli.urllib.request.urlopen, opener
+        try:
+            code, out, _ = run(*argv)
+        finally:
+            cli.urllib.request.urlopen = real
+        return code, out, sent
+
+    MAIL = '{"to": "dana@example.com", "subject": "היי", "body": "שורה\\nשנייה"}'
+
+    def test_one_mail_with_its_mailbox_named(self):
+        code, out, sent = self.send("send", self.MAIL)
+        self.assertEqual(code, 0)
+        self.assertEqual(sent, [(cli.API + "/api/send", {"to": "dana@example.com", "subject": "היי", "body": "שורה\nשנייה",
+                                                        "connection_id": "mail_imap_local-1"})])
+        self.assertEqual(out.strip(), '{"ok": true, "id": "m1"}')
+        self.assertEqual(self.send("-p", "office", "send", self.MAIL)[2][0][1]["connection_id"], "conn-office")
+
+    def test_a_sent_mail_says_the_send_is_complete(self):
+        # after «queued» an agent went looking for the mail log: six more commands, 54 s (DGO-2822, msg 2951)
+        real, cli.urllib.request.urlopen = cli.urllib.request.urlopen, None
+        try:
+            for answer, queued in ((b'{"ok": true, "delivered": "queued", "detail": "x"}', True), (b'{"ok": true, "id": "m1"}', False)):
+                class R:
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *a):
+                        return False
+
+                    def read(self, _a=answer):
+                        return _a
+                cli.urllib.request.urlopen = lambda req, timeout=None: R()
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    cli.main(["send", self.MAIL])
+                out, err = out.getvalue(), err.getvalue()
+                self.assertEqual(out.strip(), answer.decode(), "the server's answer stays exactly its own")
+                self.assertIn("the send is complete: nothing to check after it", err)
+                self.assertEqual('"delivered": "queued"' in err, queued)
+        finally:
+            cli.urllib.request.urlopen = real
+
+    def test_a_closing_word_copied_with_its_indent_still_sends(self):
+        code, _, sent = self.send("send", self.MAIL + "\n   MAIL\n")
+        self.assertEqual((code, len(sent)), (0, 1))
+
+    def test_what_it_cannot_send_as_asked_is_refused_before_anything_is_sent(self):
+        for argv in (("send",), ("send", "not json"), ("send", '["dana@example.com"]'),
+                     ("send", '{"to": "dana", "subject": "s", "body": "b"}'),
+                     ("send", '{"to": "person7@example.com, person51@example.com", "subject": "s", "body": "b"}'),
+                     ("send", '{"to": ["dana@example.com"], "subject": "s", "body": "b"}'),
+                     ("send", '{"to": "dana@example.com", "subject": "s", "body": ["line 1", "line 2"]}'),
+                     ("send", '{"to": "dana@example.com", "subject": "s"}'),
+                     ("send", '{"to": "dana@example.com", "subject": "s", "body": "b", "cc": "person52@example.com"}'),
+                     ("send", '{"to": "dana@example.com", "subject": "s", "body": "b", "connection_id": "c"}'),
+                     ("send", '{"to": "person53@example.com", "to": "person54@example.com", "subject": "s", "body": "b"}'),
+                     ("send", self.MAIL, "extra")):
+            code, _, sent = self.send(*argv)
+            self.assertNotEqual(code, 0, argv)
+            self.assertEqual(sent, [], argv)
+
+    def said(self, fail):
+        def opener(req, timeout=None):
+            raise fail
+        real, cli.urllib.request.urlopen = cli.urllib.request.urlopen, opener
+        try:
+            with self.assertRaises(SystemExit) as e:
+                cli.send(self.MAIL, {"connection": "c"})
+        finally:
+            cli.urllib.request.urlopen = real
+        return str(e.exception.code)
+
+    def test_only_a_refusal_before_sending_is_nothing_sent(self):
+        # a 5xx may come after the mail left (mailview's 504, a failed copy to the sent folder): never «nothing sent»
+        http = lambda code: cli.urllib.error.HTTPError(cli.API, code, "x", {}, io.BytesIO(b"{}"))  # noqa: E731
+        for fail in (TimeoutError("read"), http(500), http(504)):
+            self.assertIn("before sending again", self.said(fail), fail)
+        self.assertIn("nothing was sent", self.said(http(400)))
+
+    def test_an_answer_that_does_not_say_sent_fails(self):
+        for answer in (b'{"ok": false, "error": "refused"}', b"<html>"):
+            self.assertEqual(self.send("send", self.MAIL, answer=answer)[0], 1, answer)
+
+
 if __name__ == "__main__":
     unittest.main()

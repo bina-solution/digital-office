@@ -115,7 +115,7 @@ _h="$(mktemp -d)"; mkdir -p "${_h}/broken/.docker" "${_h}/fine/.docker" "${_h}/b
 printf '{"auths": {}, "credsStore": "nohelper-xyz"}\n' > "${_h}/broken/.docker/config.json"
 printf '{"auths": {}}\n' > "${_h}/fine/.docker/config.json"
 printf '#!/bin/sh\nexit 0\n' > "${_h}/bin/docker-credential-nohelper-xyz"; chmod +x "${_h}/bin/docker-credential-nohelper-xyz"
-_ask() { env -u DOCKER_CONFIG -u BBOX_CREDS_SAID "$@" bash -c '. scripts/lib.sh >/dev/null 2>&1; printf "%s" "${DOCKER_CONFIG:-}"'; }
+_ask() { env -u DOCKER_CONFIG -u DGO_CREDS_SAID -u BBOX_CREDS_SAID "$@" bash -c '. scripts/lib.sh >/dev/null 2>&1; printf "%s" "${DOCKER_CONFIG:-}"'; }   # both names: lib.sh would move the former in (until cli-108)
 _a="$(_ask HOME="${_h}/broken")"; _b="$(_ask HOME="${_h}/fine")"
 _c="$(_ask HOME="${_h}/broken" PATH="${_h}/bin:${PATH}")"; _d="$(DOCKER_CONFIG=/somewhere/else bash -c '. scripts/lib.sh >/dev/null 2>&1; printf "%s" "${DOCKER_CONFIG:-}"')"
 if [ -n "${_a}" ] && [ -f "${_a}/config.json" ] && [ -z "${_b}" ] && [ -z "${_c}" ] && [ "${_d}" = /somewhere/else ]; then

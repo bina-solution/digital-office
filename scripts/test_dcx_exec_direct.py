@@ -39,7 +39,7 @@ FUNCS = function(SRC, "_dcx_exec_direct") + function(SRC, "dcx")
 STUBS = r"""
 LOG="$1"; RUNNING="$2"; PROJECT="$3"; PS_FAILS="$4"; shift 4
 COMPOSE_PROJECT_NAME="$PROJECT"
-BBOX_COMPOSE="$(command -v bash)"          # any executable: dcx only checks that the plugin is there
+DGO_COMPOSE="$(command -v bash)"          # any executable: dcx only checks that the plugin is there
 docker() {
   if [ "$1" = ps ]; then
     [ "$PS_FAILS" = 1 ] && return 1

@@ -68,8 +68,30 @@
   body {
     overscroll-behavior-x: none;
   }
+  /* «עוד» in the side menu (msg 2258): upstream opens the menu's extension (views, analytics, archives) at
+     `left: <the menu's width>` — an inline style — so in Hebrew on a phone (the menu at the right, 250px of 394)
+     it opened over the menu and ran 156px off the screen, its links cut down to their pins. On a phone it opens
+     in the menu's own place, as a sub-menu, from the menu's side in either direction; a tap outside still closes
+     it (measured). Only !important beats an inline style. */
+  .absolute.z-\[21\].h-full.flex-col.border-subtle.bg-surface-1 {
+    inset-inline-start: 0 !important;
+    inset-inline-end: auto !important;
+    width: min(250px, 100%) !important;
+  }
   /* upstream's own advert; on a phone it is the one button that costs the search its room */
   .z-\[27\].min-h-10 a[href^="https://github.com/makeplane"] {
     display: none;
+  }
+  /* «הדביקים שלך» on the home (msg 2809): upstream's masonry lays the stickies in two columns at every width —
+     inline `width: 50%; position: absolute; left/top`, and an inline height on its two wrappers — so on a phone a
+     sticky was 149px wide and its words broke every few letters (his photo). On a phone they stack, each the
+     section's full width (measured at 375px: 314px each, one under the other). Only !important beats inline. */
+  .p-\[8px\]:has(> .group\/sticky) {
+    position: static !important;
+    width: 100% !important;
+  }
+  .relative.pb-2.box-border:has(.group\/sticky),
+  div:has(> .p-\[8px\] > .group\/sticky) {
+    height: auto !important;
   }
 }

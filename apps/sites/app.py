@@ -52,6 +52,7 @@ from fastapi.staticfiles import StaticFiles
 import checks
 import indexnow
 import machines
+import presence
 import public
 import runtime
 import scheduler
@@ -130,7 +131,7 @@ def connections():
     return {"active": None, "connections": [
         {"id": m.get("id"), "protocol": "computer_ssh", "label": m.get("label"),
          "account_hint": m.get("host"), "status": m.get("state") or "ok"}
-        for m in machines_list], "note": "המחשבים שייכים לאפליקציית „מחשבים” — כאן הם מוצגים לקריאה."}
+        for m in machines_list], "note": "המחשבים שייכים ליישום „מחשבים” — כאן הם מוצגים לקריאה."}
 
 
 @app.get("/ops")
@@ -147,7 +148,7 @@ def api_machines(probe: int = 1):
     if err:
         return _err(err, 502)
     return {"machines": machines_list, "count": len(machines_list),
-            "note": "כל פעולה במחשב עוברת דרך אפליקציית „מחשבים”."}
+            "note": "כל פעולה במחשב עוברת דרך יישום „מחשבים”."}
 
 
 @app.get("/api/machines/{mid}/audit")
@@ -475,6 +476,65 @@ async def api_site_deploy(sid: str, request: Request):
     return {"ok": True, "deploy": res, "status": _json(runtime.status, site)}
 
 
+# ── «חיפוש ושיתוף»: what Google, WhatsApp and Telegram show of the site and of every page (presence.py) ──────────
+# Declared BEFORE the action route below: `POST /api/sites/<id>/presence` would otherwise be read as an action.
+def _presence(fn, *a):
+    try:
+        return _json(fn, *a)
+    except presence.PresenceError as e:
+        return JSONResponse(e.body(), status_code=e.status)
+
+
+@app.get("/api/sites/{sid}/presence")
+async def api_site_presence(sid: str):
+    """Every page as the office serves it — its title, description and share card, where each word comes from and
+    what is wrong with it — and the site's identity card and Google's steps."""
+    site, bad = _site_or_404(sid)
+    if bad:
+        return bad
+    return await run_in_threadpool(_presence, presence.overview, site)
+
+
+@app.get("/api/sites/{sid}/presence/live")
+async def api_site_presence_live(sid: str, path: str = ""):
+    """One page read from the site's own public address now, as a crawler reads it, beside what the office serves."""
+    site, bad = _site_or_404(sid)
+    if bad:
+        return bad
+    return await run_in_threadpool(_presence, presence.live, site, path)
+
+
+@app.post("/api/sites/{sid}/presence/check")
+async def api_site_presence_check(sid: str, request: Request):
+    """The rules for words being typed, before they are saved: `{path, fields}`."""
+    site, bad = _site_or_404(sid)
+    if bad:
+        return bad
+    body = (await request.json()) if await request.body() else {}
+    body = body if isinstance(body, dict) else {}
+    return await run_in_threadpool(_presence, presence.check_page, site, str(body.get("path") or ""),
+                                   body.get("fields") if isinstance(body.get("fields"), dict) else {})
+
+
+@app.post("/api/sites/{sid}/presence")
+async def api_site_presence_save(sid: str, request: Request):
+    """Save to «זהות»: a page's words `{path, fields}`, the site's names `{identity: {names, alternate}}`, or connect
+    every page of a language to the site's name `{connect: {lang}}`."""
+    site, bad = _site_or_404(sid)
+    if bad:
+        return bad
+    body = (await request.json()) if await request.body() else {}
+    body = body if isinstance(body, dict) else {}
+    actor = request.headers.get("x-authentik-username") or "owner"
+    if isinstance(body.get("identity"), dict):
+        return await run_in_threadpool(_presence, presence.save_identity, site, body["identity"], actor)
+    if isinstance(body.get("connect"), dict):
+        return await run_in_threadpool(_presence, presence.connect_name, site, str(body["connect"].get("lang") or ""),
+                                       actor)
+    return await run_in_threadpool(_presence, presence.save_page, site, str(body.get("path") or ""),
+                                   body.get("fields") if isinstance(body.get("fields"), dict) else {}, actor)
+
+
 @app.post("/api/sites/{sid}/{action}")
 async def api_site_action(sid: str, action: str, request: Request):
     """start | stop | restart | probe | collect | seed | sync | publish | scan | indexnow — one route, because they
@@ -716,7 +776,7 @@ def api_public_state():
             "published_at": public._state.get("at") or 0,
             "converge": _converge_state,
             "assets": public.bundle() is not None,
-            "assets_url": public.ASSETS_URL}
+            "assets_url": public.assets_url()}
 
 
 # ── the canonical op surface (platform-service.v1) ───────────────────────────────────────────────

@@ -38,6 +38,12 @@ test('the office is its console and every app under its domain, on its own schem
   assert.ok(o.inScope('http://mail.localhost/', HP) && !o.inScope('http://localhost.evil.com/', HP));
   assert.ok(o.inScope('http://auth.192-168-16-100.sslip.io:8081/login', LAN));
   assert.ok(!o.inScope('file:///etc/passwd', HP) && !o.inScope('not a url', HP));
+  // another port is another program, never the office's (DGO-2843 M2): any program of this computer may listen there
+  assert.ok(!o.inScope('http://evil.localhost:3000/login', HP) && !o.inScope('http://mail.localhost:8080/', HP));
+  assert.ok(!o.inScope('https://meet.staging.digital-office.co.il:8443/room', VPS));
+  assert.ok(!o.inScope('http://auth.192-168-16-100.sslip.io:8082/login', LAN));
+  const MAC = o.scopeOf('http://console.localhost:8080');
+  assert.ok(o.inScope('http://auth.localhost:8080/login', MAC) && !o.inScope('http://auth.localhost/login', MAC));
 });
 
 test('camera, microphone and the screen go to the office\'s meetings only', () => {
@@ -47,13 +53,44 @@ test('camera, microphone and the screen go to the office\'s meetings only', () =
   assert.ok(!o.mayGrant('media', 'https://meet.example.com/', VPS));
   assert.ok(o.mayGrant('notifications', 'https://console.staging.digital-office.co.il/', VPS));
   assert.ok(!o.mayGrant('notifications', 'https://example.com/', VPS));
-  for (const p of ['clipboard-read', 'geolocation', 'midi', 'hid', 'serial', 'usb', 'window-management', 'openExternal', 'unknown']) {
+  for (const p of ['geolocation', 'midi', 'hid', 'serial', 'usb', 'window-management', 'openExternal', 'unknown']) {
     assert.ok(!o.mayGrant(p, 'https://console.staging.digital-office.co.il/', VPS), p);
   }
 });
 
+test('a paste reaches an app the office streams — text and images — inside the console alone', () => {
+  // DGO-3149: Selkies (Claude Desktop, the office's browser) reads the clipboard on Ctrl+V; denied, the paste was empty.
+  // Granted on the console's own address, and only while the window's page is the console: there its frames' `allow`
+  // decides which app may ask (app.js frameAllow). A page under /a/ shown on its own never reads it (second reader).
+  const LOCAL = o.scopeOf('http://console.localhost');
+  const VTOP = 'https://console.staging.digital-office.co.il/#/m/bina-claude', LTOP = 'http://console.localhost/';
+  assert.ok(o.mayGrant('clipboard-read', 'https://console.staging.digital-office.co.il/a/bina-claude/', VPS, VTOP));
+  assert.ok(o.mayGrant('clipboard-read', 'http://console.localhost/a/browser42/', LOCAL, LTOP));
+  assert.ok(o.mayGrant('clipboard-read', 'http://console.localhost', LOCAL, LTOP));         // the check handler's origin
+  // the same address with no console around it: a published site, a linked office's app, a window of its own
+  const SITE = 'http://console.localhost/a/sites/public/x/';
+  assert.ok(!o.mayGrant('clipboard-read', SITE, LOCAL, SITE));
+  assert.ok(!o.mayGrant('clipboard-read', 'http://console.localhost/a/browser42/', LOCAL));  // no window's page named
+  assert.ok(!o.mayGrant('clipboard-read', 'http://browser42.localhost/', LOCAL, LTOP));     // in the office, not the console
+  assert.ok(!o.mayGrant('clipboard-read', 'https://www.staging.digital-office.co.il/', VPS, VTOP));
+  assert.ok(!o.mayGrant('clipboard-read', 'https://example.com/', VPS, VTOP));
+  assert.ok(!o.mayGrant('clipboard-read', 'http://evil.localhost:3000/', LOCAL, LTOP));
+  assert.ok(o.mayGrant('clipboard-sanitized-write', 'http://browser42.localhost/', LOCAL));   // writing it, as before
+});
+
+test('the console\'s own pages are its origin but an app\'s /a/<alias>/ (DGO-3149)', () => {
+  const C = 'http://console.localhost';
+  assert.ok(o.isConsoleOwn('http://console.localhost/', C) && o.isConsoleOwn('http://console.localhost/#/m/browser42', C));
+  assert.ok(o.isConsoleOwn('http://console.localhost/?bare=1#/m/x', C));
+  assert.ok(o.isConsoleOwn('http://console.localhost/api/signout', C));
+  assert.ok(!o.isConsoleOwn('http://console.localhost/a/browser42/', C));
+  assert.ok(!o.isConsoleOwn('http://domain-internic.localhost/', C));
+  assert.ok(!o.isConsoleOwn('http://domain-internic.localhost/a/browser42/', C));
+  assert.ok(!o.isConsoleOwn('http://console.localhost:8080/', C) && !o.isConsoleOwn('not a url', C));
+});
+
 test('a link that leaves the office goes to the system browser or mail, never to a file or a program', () => {
-  for (const u of ['https://example.com', 'http://example.com', 'mailto:person45@example.com', 'tel:+972500000000']) assert.ok(o.mayOpenOutside(u), u);
+  for (const u of ['https://example.com', 'http://example.com', 'mailto:person7@example.com', 'tel:+972500000000']) assert.ok(o.mayOpenOutside(u), u);
   for (const u of ['file:///C:/Windows/System32/calc.exe', 'smb://host/share', 'ms-msdt:/id', 'javascript:alert(1)', 'x']) {
     assert.ok(!o.mayOpenOutside(u), u);
   }
@@ -109,4 +146,57 @@ test("a sign-in's way back is this origin, compared whole — never a longer nam
   assert.equal(o.readProbe('http://console.localhost', at('http://console.localhost.example.com/')).kind, 'not-office');
   assert.equal(o.readProbe('https://console.example.co.il', at('https://console.example.co.il.evil.example/x')).kind, 'not-office');
   assert.equal(o.readProbe('http://console.localhost', at('/api/office')).kind, 'not-office');   // no origin of its own
+});
+
+test('where an office is, as a person reads it: its domain without «console.», with its port when it has one', () => {
+  assert.equal(o.whereOf('https://console.acme.digital-office.co.il'), 'acme.digital-office.co.il');
+  assert.equal(o.whereOf('http://console.localhost'), 'localhost');
+  assert.equal(o.whereOf('http://console.localhost:8080'), 'localhost:8080');
+  assert.equal(o.whereOf('https://192.168.1.5:8443'), '192.168.1.5:8443');
+});
+
+test("a page is the office's sign-in on a host of the office that is not its console, at one of the sign-in's own pages", () => {
+  const here = o.scopeOf('http://console.localhost');
+  for (const p of ['login', 'login/', 'code', 'second', 'setup', 'invite', 'logout', 'door', 'enter', 'access/request']) {
+    assert.equal(o.isSignIn(`http://signin.localhost/${p}?rd=http%3A%2F%2Fconsole.localhost%2F`, here), true, p);
+  }
+  assert.equal(o.isSignIn('http://auth.localhost/login', here), true);                     // the sign-in's older name
+  assert.equal(o.isSignIn('http://localhost/login', here), true);                          // any host of the office but its console
+  assert.equal(o.isSignIn('http://console.localhost/login', here), false);                 // the console is the office
+  assert.equal(o.isSignIn('http://signin.localhost/', here), false);
+  assert.equal(o.isSignIn('http://signin.localhost/login/more', here), false);
+  assert.equal(o.isSignIn('http://mail.localhost/api/login', here), false);                // an app's own path that ends the same
+  assert.equal(o.isSignIn('http://signin.localhost:8080/login', here), false);             // another port is another office
+  const mac = o.scopeOf('http://console.localhost:8080');                                  // a Mac's office: its edge is on :8080
+  assert.equal(o.isSignIn('http://signin.localhost:8080/login', mac), true);
+  assert.equal(o.isSignIn('http://signin.localhost/login', mac), false);
+  assert.equal(o.isSignIn('http://192.168.1.5/login', o.scopeOf('http://192.168.1.5')), false);   // an address has no other host
+  assert.equal(o.isSignIn('https://signin.localhost/login', here), false);                 // another scheme is
+  assert.equal(o.isSignIn('http://signin.localhost.example.com/login', here), false);      // nor a longer name
+  assert.equal(o.isSignIn('not an address', here), false);
+  const acme = o.scopeOf('https://console.acme.digital-office.co.il');
+  assert.equal(o.isSignIn('https://signin.acme.digital-office.co.il/login?rd=x', acme), true);
+  assert.equal(o.isSignIn('https://signin.other.digital-office.co.il/login', acme), false);
+});
+
+test('a dgo:// link opens only a screen of the console itself — never another host, a whole address or «//host» (DGO-2843 M1)', () => {
+  const c = 'https://console.acme.digital-office.co.il';
+  assert.equal(o.consoleScreen('/#/m/indox', c), `${c}/#/m/indox`);
+  assert.equal(o.consoleScreen('', c), `${c}/`);
+  assert.equal(o.consoleScreen(null, c), `${c}/`);
+  for (const bad of ['https://meet.acme.digital-office.co.il/room', 'https://evil.example/', '//evil.example/x', String.raw`/\evil.example`,
+    String.raw`\\evil.example`, 'javascript:alert(1)', '#/m/indox', 'm/indox', '/a\u0000b', `/${'x'.repeat(2001)}`]) {
+    assert.equal(o.consoleScreen(bad, c), null, bad);
+  }
+  assert.equal(o.consoleScreen('/#/m/mail', 'http://console.localhost:8080'), 'http://console.localhost:8080/#/m/mail');
+});
+
+test('what is typed travels in clear: plain http to anything but this computer — a LAN office (DGO-2843 M3)', () => {
+  assert.equal(o.insecureOrigin('http://console.192-168-16-100.sslip.io:8081'), true);
+  assert.equal(o.insecureOrigin('http://192.168.1.5'), true);
+  assert.equal(o.insecureOrigin('http://console.localhost'), false);
+  assert.equal(o.insecureOrigin('http://console.localhost:8080'), false);
+  assert.equal(o.insecureOrigin('http://127.0.0.1:8200'), false);
+  assert.equal(o.insecureOrigin('https://console.acme.digital-office.co.il'), false);
+  assert.equal(o.insecureOrigin('not an address'), false);
 });

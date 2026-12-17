@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#: bench — a local model's speed, prompt and generation tokens per second, and the row kept:  ./dgo ollama bench <model> [--runs N] [--max N] [--threads N] [--office <office>] [--json]
+# apps/ollama/llm.py does the measuring (the leaderboard's speed pass: one warm-up call, then its Hebrew prompt N times,
+# POST /api/chat not streamed, Ollama's own eval counters): through this office's front, or a linked office's Ollama
+# with --office. Each row goes to .state/ollama/bench.jsonl here, beside the model's earlier rows.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+front=""; running "ollama-screen-${DN}" && front="ollama-screen-${DN}"
+OLLAMA_FRONT="${front}" OLLAMA_OFFICE="${DN}" exec python3 "$(npath "${REPO_ROOT}")/apps/ollama/llm.py" bench "$@"

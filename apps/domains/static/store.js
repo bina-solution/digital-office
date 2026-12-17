@@ -35,12 +35,16 @@ const Store = (() => {
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* @bina-said:start */
-var binaSaid = (status) => (!status ? "אין תשובה מהשירות"
-  : status < 300 ? "התשובה אינה מה שהמסך ציפה לו — רענן את הדף"
-  : status === 401 ? "הכניסה פגה — רענן את הדף" : status === 403 ? "אין הרשאה לפעולה הזאת"
-  : status === 404 ? "השירות לא מכיר את הבקשה הזאת"
-  : status > 501 && status < 505 ? "השירות אינו זמין כרגע" : status >= 500 ? "השירות נתקל בשגיאה"
-  : "הבקשה נדחתה");
+// (in the office's language: the page's `L` from the bina-lang runtime when it has one, else the Hebrew — DGO-3313)
+var binaSaid = (status) => ((L) => (!status ? L("אין תשובה מהשירות", "The service did not answer")
+  : status < 300 ? L("התשובה אינה מה שהמסך ציפה לו — רענן את הדף", "The response wasn't what this page expected — refresh the page")
+  : status === 401 ? L("הכניסה פגה — רענן את הדף", "Your sign-in expired — refresh the page")
+  : status === 403 ? L("אין הרשאה לפעולה הזאת", "You don't have permission to do this")
+  : status === 404 ? L("השירות לא מכיר את הבקשה הזאת", "The service doesn't recognize this request")
+  : status > 501 && status < 505 ? L("השירות אינו זמין כרגע", "The service is not available right now")
+  : status >= 500 ? L("השירות נתקל בשגיאה", "The service ran into an error")
+  : L("הבקשה נדחתה", "The request was refused")))(
+    (typeof window !== "undefined" && typeof window.L === "function") ? window.L : (he) => he);
 // a request that could not even be sent answers like one that was refused, with status 0
 var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: async () => "" });
 /* @bina-said:end */
@@ -107,7 +111,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       inflight.delete(key);
       const prev = cache.get(key);
       const entry = { value: prev ? prev.value : null, url, ok: false, at: nowMs(), ttl,
-                      error: 'הרשת אינה זמינה' };
+                      error: L('הרשת אינה זמינה', 'The network is not available') };
       cache.set(key, entry);
       notify(key);
       return entry;
@@ -166,9 +170,9 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     const r = await http(url, { method: 'POST', body: JSON.stringify(payload) });
     if (r.status === 202 && r.body && r.body.job) {
       const id = r.body.job;
-      const rec = merge({ id, state: 'queued', progress: 0, message: opts.label || 'מתחיל',
+      const rec = merge({ id, state: 'queued', progress: 0, message: opts.label || L('מתחיל', 'Starting'),
                           title: opts.title || '' });
-      if (r.body.deduped) rec.message = 'הפעולה הזו כבר רצה — מצטרף אליה';
+      if (r.body.deduped) rec.message = L('הפעולה הזו כבר רצה — מצטרף אליה', 'This action is already running — joining it');
       follow(id);
       return { queued: true, id, body: r.body, entry: rec };
     }
@@ -206,23 +210,24 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   const ago = (ts) => {
     if (!ts) return '';
     const s = Math.max(0, Math.floor((nowMs() - ts) / 1000));
-    if (s < 10) return 'עכשיו';
-    if (s < 60) return s === 1 ? 'לפני שנייה' : `לפני ${s} שניות`;
-    if (s < 3600) return `לפני ${Math.floor(s / 60)} דקות`;
-    return `לפני ${Math.floor(s / 3600)} שעות`;
+    // (in the office's language: `L(he, en)`, the runtime inlined in index.html's head — DGO-3313)
+    if (s < 10) return L('עכשיו', 'now');
+    if (s < 60) return s === 1 ? L('לפני שנייה', 'a second ago') : L(`לפני ${s} שניות`, `${s} seconds ago`);
+    if (s < 3600) return L(`לפני ${Math.floor(s / 60)} דקות`, Math.floor(s / 60) === 1 ? 'a minute ago' : `${Math.floor(s / 60)} minutes ago`);
+    return L(`לפני ${Math.floor(s / 3600)} שעות`, Math.floor(s / 3600) === 1 ? 'an hour ago' : `${Math.floor(s / 3600)} hours ago`);
   };
   /** Seconds → the way a human counts down a cache: "עוד 42 דק׳", not "2520". */
   const seconds = (n) => {
     if (n == null) return '—';
-    if (n <= 0) return 'פג';
-    if (n < 60) return `${Math.round(n)} שנ׳`;
-    if (n < 3600) return `${Math.round(n / 60)} דק׳`;
-    return `${(n / 3600).toFixed(n < 36000 ? 1 : 0)} שע׳`;
+    if (n <= 0) return L('פג', 'expired');
+    if (n < 60) return `${Math.round(n)}${L(' שנ׳', ' s')}`;
+    if (n < 3600) return `${Math.round(n / 60)}${L(' דק׳', ' min')}`;
+    return `${(n / 3600).toFixed(n < 36000 ? 1 : 0)}${L(' שע׳', ' h')}`;
   };
   /** "how old is what you are looking at" — the badge that makes a slow source trustworthy. */
   function freshness(entry) {
     if (!entry) return '';
-    if (entry.refreshing) return '<span class="fresh">מרענן…</span>';
+    if (entry.refreshing) return `<span class="fresh">${L('מרענן…', 'Refreshing…')}</span>`;
     if (entry.error) return `<span class="fresh bad">${esc(entry.error)}</span>`;
     return `<span class="fresh">${ago(entry.at)}</span>`;
   }
@@ -241,7 +246,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       }
       if (el) {
         const was = el.textContent;
-        el.textContent = 'הועתק';
+        el.textContent = L('הועתק', 'Copied');
         el.classList.add('copied');
         setTimeout(() => { el.textContent = was; el.classList.remove('copied'); }, 1200);
       }

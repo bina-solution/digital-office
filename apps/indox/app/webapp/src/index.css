@@ -60,6 +60,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -1345,6 +1347,14 @@ a.link .dg-ic{margin-inline-end:0;margin-inline-start:3px}
 .bnv-act{
   flex:none;width:26px;height:26px;padding:0;border:0;border-radius:7px;
   background:transparent;color:var(--bnv-ink-2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
+}
+/* a thumb is not a cursor (msg 2253: «תסרוק לפדיחות כאלה»): every control in the menu is 44x44 where the pointer is
+   coarse, so the copy of this block in an app's markup inherits the rule with it. */
+@media (pointer:coarse){
+  .bnv-act{width:44px;height:44px;border-radius:11px}
+  .bnv-act svg{width:19px;height:19px}
+  .bnv-collapse{width:44px;height:44px;border-radius:11px}
+  .bnv-collapse svg{width:19px;height:19px}
 }
 .bnv-act:hover{background:var(--bnv-hover);color:var(--bnv-ink)}
 .bnv-act:focus-visible{outline:2px solid var(--bnv-ink);outline-offset:-2px}

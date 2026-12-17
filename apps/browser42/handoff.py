@@ -105,6 +105,13 @@ FRONT_RETRY_S = float(os.environ.get("BROWSER42_HANDOFF_FRONT_SECONDS", "20"))
 #: a launch the window is briefly standard and about to turn compact. Looking before that would find
 #: nothing to undo; so after a launch the look waits for it.
 COMPACT_SETTLE_S = float(os.environ.get("BROWSER42_HANDOFF_SETTLE_SECONDS", "4"))
+#: How long the person's page waits for the hand-off before it answers anyway (DGO-2825). The wake, the tab to the
+#: front and the strip are the BROWSER's work, and the page used to wait for all of it: measured 2026-12-03 at load 35,
+#: wake 11-16 s, front 22-34 s, strip 23-26 s — a minute in which the console's frame stayed empty, the black screen
+#: of msg 3059. The work goes on behind the answer (Errand), and every request that arrives meanwhile joins it.
+ANSWER_WAIT_S = float(os.environ.get("BROWSER42_HANDOFF_ANSWER_SECONDS", "0.5"))
+#: The waking page reloads itself this often into the same launch: at 5 s the screen came up to 5 s after Chrome did.
+WAKING_REFRESH_S = 2
 #: The windows the hand-off made standard, one X id a line: start-browser.sh §2b never makes one of them
 #: compact again (it clears the file when no window is left).
 STANDARD_MARK = Path("/tmp/.b42-standard")
@@ -132,8 +139,8 @@ RECORD_KEYS = ("slug", "for", "state", "sentence", "id", "opened_at", "updated_a
 SENTENCE_MAX = 300
 #: What an ended record says when its writer said nothing: a console shows `failed` as a card, and a card
 #: with no sentence is the dead end this record exists to remove.
-ENDED_SENTENCE = {"done": "הושלם — חוזרים לאפליקציה.",
-                  "failed": "דפדפן הלשכה לא השלים את מה שהאפליקציה ביקשה — נסו שוב מתוך האפליקציה."}
+ENDED_SENTENCE = {"done": "הושלם — חוזרים ליישום.",
+                  "failed": "דפדפן הלשכה לא השלים את מה שהיישום ביקש — נסו שוב מתוך היישום."}
 #: A sentence is for a person; one that carries a sign-in's query is a leak, refused by name.
 SECRET_SHAPED = re.compile(r"(?:^|[?&#\s])(?:code|state|hop_nonce|access_token|id_token)=", re.IGNORECASE)
 
@@ -372,9 +379,27 @@ def _console(env=None) -> str:
     return host
 
 
+def _local(console: str) -> bool:
+    """A console only this machine reaches: `localhost` or a `.localhost` name (RFC 6761), or the loopback."""
+    host = re.sub(r"^[a-z]+://", "", console).split("/", 1)[0].rsplit(":", 1)[0].lower()
+    return host == "localhost" or host.endswith(".localhost") or host.startswith("127.")
+
+
 def handoff_link(slug: str, env=None) -> str:
-    """The absolute address the OWNER opens — a console deep link, never a bare app origin."""
-    return f"{_console(env)}{CONSOLE_MOUNT}handoff/{slug}"
+    """The absolute address the OWNER opens — a console deep link, never a bare app origin.
+
+    An office whose own console is a `.localhost` name (the HP's) gave him an address on that name, which his phone
+    cannot open (the owner, msg 2334: «תמיד תתן קישור לפעולות שצריך אותי בדפדפן לשכה», DGO-2694). Such an office links
+    the hub's console, where every link a person is given opens (apps/computers/herd.yaml `hub_console`, DGO-1433),
+    in its one form `https://<hub>/go/<alias>.<office>/handoff/<slug>` — when it declares the hub (CONSOLE_PUBLIC_URL,
+    the relay's name for it) and itself (DGO_OFFICE_ID). An office with a public console of its own links that."""
+    env = os.environ if env is None else env
+    own = _console(env)
+    hub = (env.get("CONSOLE_PUBLIC_URL") or "").strip().rstrip("/")
+    office = (env.get("DGO_OFFICE_ID") or "").strip()
+    if hub and office and _local(own) and SLUG.match(office):
+        return f"{hub if '://' in hub else 'https://' + hub}/go/{ALIAS}.{office}/handoff/{slug}"
+    return f"{own}{CONSOLE_MOUNT}handoff/{slug}"
 
 
 def view_link(env=None) -> str:
@@ -435,19 +460,32 @@ class Waker:
     def ensure(self, timeout: float):
         """{"awake", "took"} once the launch finished within `timeout`; None = still waking."""
         with self._lock:
-            if self._thread is None or not self._thread.is_alive():
+            # In flight = started and not done. Not "its thread is alive": a finished launch's thread lives a moment
+            # past `_done.set()`, and a request in that moment joined the old answer instead of asking again.
+            if self._thread is None or self._done.is_set():
                 self._done.clear()
                 self._thread = threading.Thread(target=self._run, name="browser42-wake", daemon=True)
-                self._thread.start()
+                try:
+                    self._thread.start()
+                except RuntimeError:                    # no thread to be had: nothing is in flight, the next one asks
+                    self._thread = None
+                    raise
         if not self._done.wait(timeout):
             return None
         return dict(self._result)
 
     def _run(self) -> None:
-        started = time.monotonic()
-        awake = self._wake()
-        self._result = {"awake": bool(awake), "took": time.monotonic() - started}
-        self._done.set()
+        # Done whatever the wake raised: a launch that never ends would answer "waking" to every hand-off after it.
+        started, awake = time.monotonic(), False
+        try:
+            awake = self._wake()
+        finally:
+            self._result = {"awake": bool(awake), "took": time.monotonic() - started}
+            self._done.set()
+
+    def waking(self) -> bool:
+        """A wake is in flight right now — after a restart there is no sleep marker, and Chrome is still launching."""
+        return self._thread is not None and not self._done.is_set()
 
 
 WAKER = Waker()
@@ -530,7 +568,7 @@ def present_standard(run=_run, mark=STANDARD_MARK, tool=WINDOW_TOOL, sleep=time.
 
 
 def perform(slug: str, record: dict, *, waker=None, front=front, present=present_standard,
-            touch=touch_activity, sleep=time.sleep) -> dict:
+            touch=touch_activity, sleep=time.sleep, fronted=None) -> dict:
     """The hand-off, in order: awake → use → the tab in front → the strip visible.
 
     The order is load-bearing: the activity marker is touched only AFTER the browser answered (see
@@ -542,6 +580,8 @@ def perform(slug: str, record: dict, *, waker=None, front=front, present=present
         return {"slug": slug, "waking": True}
     touch()
     answer = front(slug, record)
+    if fronted:
+        fronted(answer)                                 # the page waits for this answer, not for the strip (Errand)
     cold = bool(woke["awake"]) and woke["took"] > COLD_LAUNCH_S
     if cold:
         sleep(COMPACT_SETTLE_S)                         # the compact press lands first (COMPACT_SETTLE_S)
@@ -552,19 +592,90 @@ def perform(slug: str, record: dict, *, waker=None, front=front, present=present
             "tab_id": record.get("tab_id"), "group_id": group_id_of(record)}
 
 
+class Errand:
+    """One slug's hand-off, performed in the background: the person's page is answered once the tab's front answer is
+    in or ANSWER_WAIT_S has passed, the strip and the rest go on behind the screen, and the whole result — with how
+    long it took — is the log line."""
+
+    def __init__(self, slug: str, record: dict):
+        self.slug, self.record, self.result, self.front_answer = slug, record, None, None
+        self._done, self._fronted = threading.Event(), threading.Event()
+        threading.Thread(target=self._run, name=f"browser42-handoff-{slug}", daemon=True).start()
+
+    def _front_answered(self, answer: dict) -> None:
+        self.front_answer = answer
+        self._fronted.set()
+
+    def _run(self) -> None:
+        started, result = time.monotonic(), None
+        try:
+            result = perform(self.slug, self.record, fronted=self._front_answered)
+        except Exception as error:                      # noqa: BLE001 — he was answered; the failure is said here
+            result = {"slug": self.slug, "waking": False, "lost": True, "error": f"{type(error).__name__}: {error}"}
+        finally:
+            # Whatever happened, the slug is free again: an errand that never ends would hold every later hand-off.
+            if not isinstance(result, dict):
+                result = {"slug": self.slug, "waking": False, "lost": True, "error": f"no result ({type(result).__name__})"}
+            self.result = {**result, "took_s": round(time.monotonic() - started, 2)}
+            self._done.set()
+            self._fronted.set()
+        print(json.dumps({"handoff": self.result}, ensure_ascii=False, sort_keys=True, default=str), flush=True)
+
+    def wait(self, timeout: float):
+        """The result once performed within `timeout`; None = still at it."""
+        return self.result if self._done.wait(timeout) else None
+
+    def answer(self, timeout: float) -> dict:
+        """What the page can say after at most `timeout`: the whole result, or — still at it — whether a launch is
+        ahead (the waking page) and, once the tab's front answer is in, whether it was lost. A late "lost" is the log
+        line's, not the page's."""
+        self._fronted.wait(timeout)
+        if self._done.is_set():
+            return self.result
+        answer = self.front_answer
+        return {"slug": self.slug, "waking": answer is None and (asleep() or WAKER.waking()),
+                "lost": answer is not None and not answer.get("ok")}
+
+    def running(self) -> bool:
+        return not self._done.is_set()
+
+
+class Errands:
+    """ONE errand per slug at a time: a request while it runs joins it (the waking page's reloads, a second tap)."""
+
+    def __init__(self, make=Errand):
+        self._make, self._lock, self._by_slug = make, threading.Lock(), {}
+
+    def start(self, slug: str, record: dict):
+        with self._lock:
+            errand = self._by_slug.get(slug)
+            if errand is None or not errand.running():
+                errand = self._by_slug[slug] = self._make(slug, record)
+            return errand
+
+
+ERRANDS = Errands()
+
+
+def asleep(data: Path | None = None) -> bool:
+    """The browser sleeps (start-browser.sh §4k puts the marker down before Chrome leaves, and lifts it once a client
+    launched Chrome again): then a launch is ahead, and the page says so instead of an empty screen."""
+    return ((DATA if data is None else data) / ".sleeping").exists()
+
+
 def waking_page(slug: str) -> str:
     """What the person sees while Chrome launches (a cold start is 15-60 s): one sentence in the
     office's words, and the page reloads itself into the same launch. It names no colour of its own —
     the office's palette is theme-tokens.css's, and this is a sentence, not a screen."""
     name = escape(slug)
     return ('<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">'
-            '<meta http-equiv="refresh" content="5"><title>דפדפן הלשכה מתעורר</title></head>'
-            f"<body><p>דפדפן הלשכה מתעורר… הדף ייטען שוב בעוד 5 שניות ויעלה את הכרטיסייה «{name}» קדימה.</p>"
+            f'<meta http-equiv="refresh" content="{WAKING_REFRESH_S}"><title>דפדפן הלשכה מתעורר</title></head>'
+            f"<body><p>דפדפן הלשכה מתעורר… הדף ייטען שוב בעוד {WAKING_REFRESH_S} שניות ויעלה את הכרטיסייה «{name}» קדימה.</p>"
             "</body></html>\n")
 
 
 def notify_human(slug: str, body: str, link: str, url: str | None = None, title: str | None = None,
-                 since=None) -> bool:
+                 since=None, title_en: str | None = None, body_en: str | None = None) -> bool:
     """One notice in the office's notice centre (platform-base/notifications, POST /api/notifications):
     source `browser42`, one row per slug (`source_id`), level warning, the link both as `link` and in
     the text (the centre renders an address in the text as a link).
@@ -576,7 +687,10 @@ def notify_human(slug: str, body: str, link: str, url: str | None = None, title:
     make the same notice new again at every turn.
 
     Best-effort — a notice must never break the escape path that raised it. An empty address means
-    "no notice" (the unit tests)."""
+    "no notice" (the unit tests).
+
+    `title_en`/`body_en` are the English twin (DGO-3313): the default title has its own, and the link
+    ends the English body as it ends the Hebrew."""
     url = NOTIFICATIONS_URL if url is None else url
     if not url:
         return False
@@ -588,6 +702,12 @@ def notify_human(slug: str, body: str, link: str, url: str | None = None, title:
         "title": title or f"דפדפן הלשכה — נדרש אדם: {slug}",
         "body": f"{body}\n{link}", "link": link, "meta": meta,
     }
+    # the English twin (DGO-3313): sent only when there is one, the Hebrew above unchanged
+    title_en = title_en or (None if title else f"Office browser — a person is needed: {slug}")
+    if title_en:
+        payload["title_en"] = title_en
+    if body_en:
+        payload["body_en"] = f"{body_en}\n{link}"
     try:
         request = Request(f"{url.rstrip('/')}/api/notifications",
                           data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -757,7 +877,7 @@ class Handler(BaseHTTPRequestHandler):
             # the page says so and reloads itself into it — never a 404 in front of him (DGO-1336). It
             # does NOT wake the browser itself: the opener is waking it, and two get_or_launch calls at
             # once are two Chromes (Waker). The manifest appears once the browser is up and the tab open.
-            self._html(200, waking_page(slug), refresh=5)
+            self._html(200, waking_page(slug), refresh=WAKING_REFRESH_S)
             return
         if record is None:
             self._json(404, {"ok": False, "error": {
@@ -765,10 +885,11 @@ class Handler(BaseHTTPRequestHandler):
                 "message": f"no group or task '{slug}' was ever opened here — a closed session group leaves no "
                            f"manifest, while a task's record stays even when it is finished (dgo b42 groups)"}})
             return
-        result = perform(slug, record)
-        print(json.dumps({"handoff": result}, ensure_ascii=False, sort_keys=True), flush=True)
+        # At most ANSWER_WAIT_S: a launch ahead → the waking page, which reloads into the same errand; awake → the screen
+        # now, with the tab's front answer if it is in (Errand.answer).
+        result = ERRANDS.start(slug, record).answer(ANSWER_WAIT_S)
         if result.get("waking"):
-            self._html(200, waking_page(slug), refresh=5)
+            self._html(200, waking_page(slug), refresh=WAKING_REFRESH_S)
             return
         behind_console = bool(self.headers.get("X-Forwarded-Prefix"))
         self.send_response(302)

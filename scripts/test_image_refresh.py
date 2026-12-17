@@ -85,7 +85,7 @@ elif args[1] == "up" and "--force-recreate" in args:
 HARNESS = r'''
 set -uo pipefail
 cr="" cy="" c0=""
-say() { echo "[bbox] $*"; }
+say() { echo "[dgo] $*"; }
 dgo_self_service() { echo "${SELF:-}"; }
 _dcx_run() { python3 "$WORLD" compose "$@"; }
 '''
@@ -112,7 +112,7 @@ def run(state: dict, *up_args: str, self_service: str = "", compose_self: str = 
             dockerenv.write_text("")
         env = dict(os.environ, PATH=f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}", WORLD=str(dpath / "world.py"),
                    STATE=str(dpath / "state.json"), LOG=str(dpath / "log"), SELF=self_service,
-                   BBOX_DOCKERENV=str(dockerenv), REPO_ROOT=str(dpath / "repo"))
+                   DGO_DOCKERENV=str(dockerenv), REPO_ROOT=str(dpath / "repo"))
         script = (HARNESS.replace("set -uo pipefail", mode) + f'COMPOSE_SELF="{compose_self}"\n' + FUNCS
                   + '\nimage_refresh "$@"\necho "rc=$?"\n')
         r = subprocess.run(["bash", "-c", script, "bash", *up_args], capture_output=True, text=True, env=env, timeout=60)
@@ -147,7 +147,7 @@ def main() -> int:
     check("…and nothing is left to say in red", "still running an image" not in out and "rc=0" in out, out)
 
     out, log, _ = run(world(APITOOLS, images=IMAGES), "up", "-d")
-    check("a container on its tag's image: nothing recreated, nothing said", recreated(log) == [] and "[bbox]" not in out,
+    check("a container on its tag's image: nothing recreated, nothing said", recreated(log) == [] and "[dgo]" not in out,
           f"{log}\n{out}")
 
     out, log, _ = run(world(AUTOHEAL, APITOOLS, images=IMAGES), "up", "-d")

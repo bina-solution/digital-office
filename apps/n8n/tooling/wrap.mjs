@@ -35,19 +35,20 @@ import { createRequire } from "node:module";
 import { checkCodeLiterals } from "./literal-check.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-// 9P TAX: when this repo lives on /mnt/c (Windows checkout run through WSL — the standard bbox
+// 9P TAX: when this repo lives on /mnt/c (Windows checkout run through WSL — the standard dgo
 // path), loading 289 packages from node_modules over the 9P mount costs MINUTES per n8nac cold
 // start. So on Linux with a /mnt/* repo the toolchain self-installs to native ext4, keyed by the
 // lockfile hash (a lockfile bump = a fresh cache dir). On native Windows / Linux-native repos it
 // stays beside this file.
 import { createHash } from "node:crypto";
 //
-// BBOX_WRAP_CACHE=1 asks for the same cache from anywhere: tooling/wrap.sh runs this file from a scratch box
+// DGO_WRAP_CACHE=1 asks for the same cache from anywhere: tooling/wrap.sh runs this file from a scratch box
 // inside the office's n8n container (a host with no node, DGO-1746), and a box is removed after each run — so
 // beside this file, every push and pull would `npm ci` 289 packages inside production n8n. Keyed by the
 // lockfile, in the container's own home, it is installed once per lockfile.
 function toolHome() {
-  if (process.platform !== "win32" && (HERE.startsWith("/mnt/") || process.env.BBOX_WRAP_CACHE === "1")) {
+  const cacheAsked = (process.env.DGO_WRAP_CACHE || process.env.BBOX_WRAP_CACHE) === "1";   // a person's former name: until cli-108
+  if (process.platform !== "win32" && (HERE.startsWith("/mnt/") || cacheAsked)) {
     const lock = path.join(HERE, "package-lock.json");
     const h = createHash("sha256").update(fs.readFileSync(lock)).digest("hex").slice(0, 12);
     return path.join(os.homedir(), ".cache", "bbox-n8n-tooling", h);

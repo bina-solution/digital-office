@@ -16,6 +16,17 @@
 
 const $ = (id) => document.getElementById(id);
 
+/* ── the office's language (DGO-3313) ────────────────────────────────────────────────────────────
+ * `L(he, en)` is the runtime's, from the block at the top of index.html; the Node sandbox of
+ * tools/ui-selfcheck.mjs has no runtime, and reads the Hebrew. The service sends its words twice where it can
+ * (`*_en` beside each); a sentence it has only in Hebrew gives way, in an English office, to this screen's own. */
+var L = (typeof window !== 'undefined' && typeof window.L === 'function') ? window.L : function (he) { return he; };
+const EN = typeof window !== 'undefined' && ((window.BinaLang || {}).lang) === 'en';
+const en = (o, k) => (o && ((EN && o[k + '_en']) || o[k])) || '';
+const srv = (s) => (s && !(EN && /\p{Script=Hebrew}/u.test(String(s)))) ? s : '';
+/** An account's name: the service's English one in an English office (the forge's own default name), else as stored. */
+const acctName = (a) => (EN && a.label_en) || a.label || a.login;
+
 /* ── helpers ─────────────────────────────────────────────────────────────────────────────────── */
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g,
@@ -29,11 +40,11 @@ function timeAgo(when) {
   const t = typeof when === 'number' ? when * 1000 : Date.parse(when);
   if (!t) return '';
   const s = Math.round((Date.now() - t) / 1000);
-  if (s < 60) return 'עכשיו';
-  if (s < 3600) return `לפני ${Math.round(s / 60)} דק׳`;
-  if (s < 86400) return `לפני ${Math.round(s / 3600)} שע׳`;
-  if (s < 2592000) return `לפני ${Math.round(s / 86400)} ימים`;
-  return new Date(t).toLocaleDateString('he-IL');
+  if (s < 60) return L('עכשיו', 'just now');
+  if (s < 3600) return L(`לפני ${Math.round(s / 60)} דק׳`, `${Math.round(s / 60)} min ago`);
+  if (s < 86400) return L(`לפני ${Math.round(s / 3600)} שע׳`, `${Math.round(s / 3600)} h ago`);
+  if (s < 2592000) { const d = Math.round(s / 86400); return L(`לפני ${d} ימים`, d === 1 ? '1 day ago' : `${d} days ago`); }
+  return new Date(t).toLocaleDateString(L('he-IL', 'en-US'));
 }
 function bytes(n) {
   if (!n && n !== 0) return '';
@@ -42,20 +53,24 @@ function bytes(n) {
   if (n > 1024) return Math.round(n / 1024) + 'KB';
   return n + 'B';
 }
-const PROVIDER_HE = { github: 'GitHub', gitlab: 'GitLab', forgejo: "פורג' מקומי", generic: 'מארח אחר' };
+const PROVIDER_HE = L({ github: 'GitHub', gitlab: 'GitLab', forgejo: "פורג' מקומי", generic: 'מארח אחר' },
+                      { github: 'GitHub', gitlab: 'GitLab', forgejo: 'Local forge', generic: 'Another host' });
 /* The states the service really reports (accounts.probe_instance: ok | git_only | needs_action), plus
  * `unknown` — what the CHEAP list returns before anything is probed. Each one is a different sentence
  * to the owner, so each is its own chip; a state this app has not been taught is shown as itself
  * rather than coloured green. */
 const STATE_HE = {
-  ok: ['מחובר', 'ok'],
-  git_only: ['קוד בלבד', ''],
-  needs_action: ['דורש טיפול', 'bad'],
-  unknown: ['לא נבדק', ''],
+  ok: [L('מחובר', 'Connected'), 'ok'],
+  git_only: [L('קוד בלבד', 'Code only'), ''],
+  needs_action: [L('דורש טיפול', 'Needs attention'), 'bad'],
+  unknown: [L('לא נבדק', 'Not checked'), ''],
+  // a probe that failed on its own (accounts.probe_instance) — it showed the raw word «error» in both languages
+  error: [L('תקלה', 'Error'), 'bad'],
 };
-const MIRROR_HE = { ok: ['מסונכרן', 'ok'], new: ['עוד לא סונכרן', ''], error: ['הסנכרון נכשל', 'bad'] };
+const MIRROR_HE = { ok: [L('מסונכרן', 'Synced'), 'ok'], new: [L('עוד לא סונכרן', 'Not synced yet'), ''],
+                    error: [L('הסנכרון נכשל', 'Sync failed'), 'bad'] };
 function stateChip(a) {
-  const [txt, cls] = STATE_HE[a.state] || [a.state || 'לא ידוע', ''];
+  const [txt, cls] = STATE_HE[a.state] || [a.state || L('לא ידוע', 'Unknown'), ''];
   return `<span class="chip ${cls}">${esc(txt)}</span>`;
 }
 const ICO = {
@@ -71,7 +86,7 @@ async function jget(path) {
     const r = await fetch(path, { headers: { accept: 'application/json' } });
     return await r.json();
   } catch (e) {
-    return { ok: false, error: 'השירות אינו מגיב' };   // (it added the error's type — «(TypeError)» — which names nothing a person can act on)
+    return { ok: false, error: L('השירות אינו מגיב', 'The service is not answering') };   // (it added the error's type — «(TypeError)» — which names nothing a person can act on)
   }
 }
 /* ── state ───────────────────────────────────────────────────────────────────────────────────── */
@@ -82,6 +97,8 @@ const S = { accounts: [], active: null, loaded: false, vault_error: null, mirror
 var binaAsk, binaTell;
 (function () {
   var doc = document;
+  // the office's language (DGO-3313): the page's `L` from the bina-lang runtime when it has one, else the Hebrew
+  function L(he, en) { try { return typeof window.L === "function" ? window.L(he, en) : he; } catch (e) { return he; } }
   var CSS = ".bask{position:fixed;inset:0;z-index:2147483000;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:16px;background:var(--scrim)}"
     + ".bask-card{display:flex;flex-direction:column;width:min(440px,100%);max-height:100%;overflow:auto;box-sizing:border-box;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow-lg);font:14px/1.5 var(--font,system-ui,sans-serif);text-align:start;outline:0}"
     + ".bask-card h2{margin:0 0 8px;font-size:16px;font-weight:800;line-height:1.35}"
@@ -91,6 +108,7 @@ var binaAsk, binaTell;
     + ".bask-facts{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0 0;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:9px}"
     + ".bask-facts dt{color:var(--muted);font-size:11px;font-weight:600;line-height:1.7}"
     + ".bask-facts dd{margin:0;font-size:12.5px;font-weight:600;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:right}"
+    + ".bask-card[dir=ltr] .bask-facts dd{text-align:left}"   // an English office's card (not `start`: with plaintext each value would pick its own side)
     + ".bask-field{display:grid;gap:5px;margin-top:10px;font-size:12px;font-weight:600;color:var(--muted)}"
     + ".bask-field input{font:inherit;font-size:13px;font-weight:400;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink)}"
     + ".bask-said{margin-top:10px;padding:8px 12px;border-radius:9px;border-inline-start:4px solid var(--red);background:color-mix(in srgb,var(--red) 14%,var(--surface));font-size:12.5px;overflow-wrap:anywhere}"
@@ -130,7 +148,7 @@ var binaAsk, binaTell;
       var scrim = el("div", "bask"), card = el("div", "bask-card"), read = el("div", "bask-read"), said = el("div", "bask-said");
       card.setAttribute("role", "alertdialog");
       card.setAttribute("aria-modal", "true");
-      card.setAttribute("dir", "rtl");
+      card.setAttribute("dir", (doc.documentElement && doc.documentElement.getAttribute("dir")) || "rtl");   // the page's
       card.setAttribute("tabindex", "-1");
       said.setAttribute("role", "alert");
       card.appendChild(el("h2", "", q.title));
@@ -149,8 +167,8 @@ var binaAsk, binaTell;
         lab.appendChild(field);
         card.appendChild(lab);
       }
-      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || "ביטול"),
-          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || "אישור");
+      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || L("ביטול", "Cancel")),
+          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || L("אישור", "OK"));
       no.setAttribute("type", "button");
       yes.setAttribute("type", "button");
       acts.appendChild(no);
@@ -160,7 +178,9 @@ var binaAsk, binaTell;
       scrim.appendChild(card);
       doc.body.appendChild(scrim);
 
-      function fit() { if (must) yes.disabled = field.value.trim() !== must; }
+      // (without case: a phone writes «Delete all» where the label shows «delete all»; Hebrew has none — a caller
+      // whose service compares exactly sends its own word, not the typed one)
+      function fit() { if (must) yes.disabled = field.value.trim().toLowerCase() !== String(must).toLowerCase(); }
       function home() { (field || (q.danger ? no : yes)).focus(); }
       function done(v) {
         doc.removeEventListener("keydown", key, true);
@@ -174,14 +194,14 @@ var binaAsk, binaTell;
         var v = field ? field.value : true;
         if (!q.run) return done(v);
         yes.disabled = no.disabled = true;                // in flight: busy, and there is nothing left to cancel
-        yes.textContent = "מבצע…";
+        yes.textContent = L("מבצע…", "Working…");
         said.textContent = "";
         card.focus();
         Promise.resolve(v).then(q.run).then(function () { done(v); }, function (e) {
-          yes.textContent = q.ok || "אישור";
+          yes.textContent = q.ok || L("אישור", "OK");
           yes.disabled = no.disabled = false;
           fit();
-          said.textContent = (e && e.message) || "הפעולה נכשלה";
+          said.textContent = (e && e.message) || L("הפעולה נכשלה", "The action failed");
           home();
         });
       }
@@ -283,7 +303,7 @@ const acctById = (id) => S.accounts.find((a) => a.id === id) || null;
 /** A mirror names its source by vault id; a person reads labels. */
 const _acctLabel = (id) => {
   const a = acctById(id);
-  return a ? (a.label || a.login || id) : (id || '—');
+  return a ? (acctName(a) || id) : (id || '—');
 };
 
 async function loadAccounts(force, probe) {
@@ -311,7 +331,7 @@ function renderTop() {
 }
 
 async function viewAccounts() {
-  $('main').innerHTML = `<div class="card"><div class="skel">טוען חשבונות…</div></div>`;
+  $('main').innerHTML = `<div class="card"><div class="skel">${L('טוען חשבונות…', 'Loading accounts…')}</div></div>`;
   await loadAccounts(true, false);
   const p = await jget('providers');
   const provs = (p && p.providers) || [];
@@ -350,7 +370,14 @@ function twinsOf(a) {
   const me = loginOf(a);
   return S.accounts
     .filter((x) => x.id !== a.id && x.provider === a.provider && (!me || !loginOf(x) || loginOf(x) === me))
-    .map((x) => x.label || x.login || x.account_hint);
+    .map((x) => acctName(x) || x.account_hint);
+}
+/** What the service says of an account (a probe's failure, or a note) — in an English office its English words, and
+ *  a failure it said only in Hebrew is told in this screen's own words. */
+function acctSaid(a) {
+  if (!EN) return a.reason || a.note;
+  if (a.reason) return srv(a.reason) || 'This account needs attention — check it, or connect it again.';
+  return a.note_en || srv(a.note);
 }
 
 function renderAccounts(provs) {
@@ -358,38 +385,39 @@ function renderAccounts(provs) {
     <div class="card">
       ${S.accounts.map((a) => `
         <div class="item-row">
-          <span class="avatar">${esc(((a.login || a.label || '?')).slice(0, 1).toUpperCase())}</span>
+          <span class="avatar">${esc(((a.login || acctName(a) || '?')).slice(0, 1).toUpperCase())}</span>
           <div class="grow">
-            <div class="ttl">${esc(a.label || a.login)} ${a.id === S.active ? '<span class="chip ok">פעיל</span>' : ''}</div>
+            <div class="ttl">${esc(acctName(a))} ${a.id === S.active ? `<span class="chip ok">${L('פעיל', 'Active')}</span>` : ''}</div>
             <div class="sub">
               <span>${esc(PROVIDER_HE[a.provider] || a.provider || '')}</span>
               <span class="ltr">${esc(a.login || a.account_hint || '')}</span>
               ${stateChip(a)}
             </div>
-            ${a.reason || a.note ? `<div class="note">${esc(a.reason || a.note)}</div>` : ''}
-            ${twinsOf(a).length ? `<div class="note">אותו משתמש כמו ${twinsOf(a).map((l) => '„' + esc(l) + '”').join(', ')}</div>` : ''}
+            ${acctSaid(a) ? `<div class="note">${esc(acctSaid(a))}</div>` : ''}
+            ${twinsOf(a).length ? `<div class="note">${L('אותו משתמש כמו ', 'Same user as ')}${twinsOf(a).map((l) => L('„', '“') + esc(l) + '”').join(', ')}</div>` : ''}
           </div>
           <div class="row">
-            ${a.id === S.active ? '' : `<button class="btn sm" data-act="select" data-id="${esc(a.id)}">בחר כפעיל</button>`}
-            <button class="btn sm" data-act="probe" data-id="${esc(a.id)}">בדוק</button>
-            <button class="btn sm danger" data-act="del" data-id="${esc(a.id)}">נתק</button>
+            ${a.id === S.active ? '' : `<button class="btn sm" data-act="select" data-id="${esc(a.id)}">${L('בחר כפעיל', 'Make active')}</button>`}
+            <button class="btn sm" data-act="probe" data-id="${esc(a.id)}">${L('בדוק', 'Check')}</button>
+            <button class="btn sm danger" data-act="del" data-id="${esc(a.id)}">${L('נתק', 'Disconnect')}</button>
           </div>
         </div>`).join('') || `<div class="empty">${S.vault_error
-          ? 'לא ניתן להציג את החשבונות — ראו את השגיאה למטה.'
-          : 'לא מחובר אף חשבון. חבר אחד למטה.'}</div>`}
+          ? L('לא ניתן להציג את החשבונות — ראו את השגיאה למטה.', 'The accounts cannot be shown — see the error below.')
+          : L('לא מחובר אף חשבון. חבר אחד למטה.', 'No account is connected. Connect one below.')}</div>`}
     </div>
-    ${S.vault_error ? `<div class="card"><div class="body"><div class="err">לא ניתן לקרוא את מאגר
-      החשבונות: ${esc(S.vault_error)}</div></div></div>` : ''}
+    ${S.vault_error ? `<div class="card"><div class="body"><div class="err">${L(`לא ניתן לקרוא את מאגר
+      החשבונות: ${esc(S.vault_error)}`, `The account store cannot be read. ${esc(srv(S.vault_error) || 'The vault is not answering.')}`)}</div></div></div>` : ''}
     <div class="card">
-      <header><h2>חיבור חשבון חדש</h2></header>
+      <header><h2>${L('חיבור חשבון חדש', 'Connect a new account')}</h2></header>
       <div class="body">
         <div class="pick" id="ghsign">
-          <div class="ttl">התחברות עם GitHub · מומלץ</div>
-          <div class="note">כניסה אחת בדף הרשמי של GitHub — בלי להעתיק טוקן. כל כניסה מחברת חשבון אחד; לחשבון נוסף לוחצים שוב.</div>
+          <div class="ttl">${L('התחברות עם GitHub · מומלץ', 'Sign in with GitHub · recommended')}</div>
+          <div class="note">${L('כניסה אחת בדף הרשמי של GitHub — בלי להעתיק טוקן. כל כניסה מחברת חשבון אחד; לחשבון נוסף לוחצים שוב.',
+            'One sign-in on GitHub\'s own page — no token to copy. Each sign-in connects one account; press again for another.')}</div>
         </div>
         <div id="ghcode" class="hidden"></div>
-        <div class="note">או בדרך אחרת:</div>
-        <div class="row" id="prov">${provs.map((x) => `<button class="btn" data-p="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>
+        <div class="note">${L('או בדרך אחרת:', 'Or another way:')}</div>
+        <div class="row" id="prov">${provs.map((x) => `<button class="btn" data-p="${esc(x.id)}">${esc(en(x, 'name'))}</button>`).join('')}</div>
         <div id="method" class="hidden"></div>
         <div id="fields" class="hidden"></div>
       </div>
@@ -408,7 +436,9 @@ function renderAccounts(provs) {
         await fetch('api/accounts/' + encodeURIComponent(id) + '/probe');
         await loadAccounts(true); viewAccounts();
       } else {
-        if (!await binaAsk({ title: 'לנתק את החשבון?', body: 'הטוקן יימחק מהכספת.', ok: 'ניתוק', danger: true })) return;
+        if (!await binaAsk({ title: L('לנתק את החשבון?', 'Disconnect the account?'),
+                             body: L('הטוקן יימחק מהכספת.', 'The token will be deleted from the vault.'),
+                             ok: L('ניתוק', 'Disconnect'), danger: true })) return;
         await fetch('api/accounts/' + encodeURIComponent(id), { method: 'DELETE' });
         await loadAccounts(true); viewAccounts();
       }
@@ -418,24 +448,26 @@ function renderAccounts(provs) {
   $('ghsign').onclick = async () => {
     const box = $('ghcode');
     box.classList.remove('hidden');
-    box.innerHTML = '<div class="note">מבקש קוד מ-GitHub…</div>';
+    box.innerHTML = `<div class="note">${L('מבקש קוד מ-GitHub…', 'Asking GitHub for a code…')}</div>`;
     let r;
     try { r = await (await fetch('api/github/signin', { method: 'POST' })).json(); } catch (e) { r = { error: String(e) }; }
-    if (!r || !r.code) { box.innerHTML = `<div class="err">${esc((r && r.error) || 'GitHub לא נתן קוד')}</div>`; return; }
+    if (!r || !r.code) { box.innerHTML = `<div class="err">${esc(srv(r && r.error) || L('GitHub לא נתן קוד', 'GitHub gave no code'))}</div>`; return; }
     box.innerHTML = `
-      <div class="note">1. העתק את הקוד:</div>
+      <div class="note">${L('1. העתק את הקוד:', '1. Copy the code:')}</div>
       <div class="ttl" dir="ltr" style="font-size:28px;letter-spacing:4px;user-select:all">${esc(r.code)}</div>
-      <div class="note">2. פתח את GitHub, היכנס לחשבון שרוצים לחבר, הדבק את הקוד ואשר:</div>
+      <div class="note">${L('2. פתח את GitHub, היכנס לחשבון שרוצים לחבר, הדבק את הקוד ואשר:',
+        '2. Open GitHub, sign in to the account to connect, paste the code and approve:')}</div>
       <a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener" dir="ltr">${esc(r.url)}</a>
-      <div class="note" id="ghstate">ממתין לאישור ב-GitHub…</div>`;
+      <div class="note" id="ghstate">${L('ממתין לאישור ב-GitHub…', 'Waiting for approval on GitHub…')}</div>`;
     const poll = async () => {
       let s;
       try { s = await (await fetch('api/github/signin/' + encodeURIComponent(r.job))).json(); } catch (e) { s = { state: 'waiting' }; }
       if (s.state === 'done') {
-        $('ghstate').textContent = `מחובר: ${s.login || s.id}. לחשבון נוסף — לחץ שוב על «התחברות עם GitHub».`;
+        $('ghstate').textContent = L(`מחובר: ${s.login || s.id}. לחשבון נוסף — לחץ שוב על «התחברות עם GitHub».`,
+          `Connected: ${s.login || s.id}. For another account, press “Sign in with GitHub” again.`);
         await loadAccounts(true); viewAccounts();
       } else if (s.state === 'failed' || s.state === 'unknown') {
-        $('ghstate').innerHTML = `<span class="err">${esc(s.error || 'ההתחברות לא הושלמה')}</span>`;
+        $('ghstate').innerHTML = `<span class="err">${esc(srv(s.error) || L('ההתחברות לא הושלמה', 'The sign-in was not completed'))}</span>`;
       } else {
         setTimeout(poll, 3000);
       }
@@ -448,11 +480,11 @@ function renderAccounts(provs) {
       S.wiz.method = null;
       const box = $('method');
       box.classList.remove('hidden');
-      box.innerHTML = `<div class="note">איך להתחבר:</div>` +
+      box.innerHTML = `<div class="note">${L('איך להתחבר:', 'How to connect:')}</div>` +
         (S.wiz.provider.auth_methods || []).map((m) => `
           <div class="pick" data-m="${esc(m.id)}">
-            <div class="ttl">${esc(m.label)}${m.recommended ? ' · מומלץ' : ''}</div>
-            <div class="note">${esc(m.explain || '')}</div>
+            <div class="ttl">${esc(en(m, 'label'))}${m.recommended ? L(' · מומלץ', ' · recommended') : ''}</div>
+            <div class="note">${esc(en(m, 'explain'))}</div>
           </div>`).join('');
       box.querySelectorAll('[data-m]').forEach((row) => {
         row.onclick = () => {
@@ -468,21 +500,24 @@ function renderWizard() {
   const box = $('fields');
   const f = (S.wiz.method.fields || []).filter((x) => x.name !== 'readonly');
   box.classList.remove('hidden');
-  box.innerHTML = `<div class="field"><label>שם לחיבור (לא חובה)</label><input id="w-label"></div>` +
-    f.map((x) => `<div class="field"><label>${esc(x.label)}${x.required ? ' *' : ''}</label>
+  box.innerHTML = `<div class="field"><label>${L('שם לחיבור (לא חובה)', 'A name for the connection (optional)')}</label><input id="w-label"></div>` +
+    f.map((x) => `<div class="field"><label>${esc(en(x, 'label'))}${x.required ? ' *' : ''}</label>
       <input id="w-${esc(x.name)}" type="${x.type === 'password' ? 'password' : 'text'}"
              placeholder="${esc(x.placeholder || '')}" ${x.dir === 'ltr' ? 'dir="ltr"' : ''}></div>`).join('') +
-    `<button class="btn primary" id="w-save">אמת ושמור</button>`;
+    `<button class="btn primary" id="w-save">${L('אמת ושמור', 'Verify and save')}</button>`;
   $('w-save').onclick = async () => {
     const payload = { provider: S.wiz.provider.id, method: S.wiz.method.id, label: ($('w-label') || {}).value || '' };
     f.forEach((x) => { const el = $('w-' + x.name); if (el) payload[x.name] = el.value; });
-    $('w-save').disabled = true; $('w-save').textContent = 'מאמת…';
+    $('w-save').disabled = true; $('w-save').textContent = L('מאמת…', 'Verifying…');
     const r = await fetch('api/accounts', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
     });
     const j = await r.json().catch(() => ({}));
-    if (r.ok && j.ok !== false) { binaTell('החשבון אומת ונשמר'); await loadAccounts(true); viewAccounts(); }
-    else { binaTell(j.error || 'האימות נכשל', 'bad'); $('w-save').disabled = false; $('w-save').textContent = 'אמת ושמור'; }
+    if (r.ok && j.ok !== false) { binaTell(L('החשבון אומת ונשמר', 'The account was verified and saved')); await loadAccounts(true); viewAccounts(); }
+    else {
+      binaTell(srv(j.error) || L('האימות נכשל', 'Verification failed'), 'bad');
+      $('w-save').disabled = false; $('w-save').textContent = L('אמת ושמור', 'Verify and save');
+    }
   };
 }
 
@@ -494,60 +529,62 @@ async function loadMirrors() {
 }
 
 async function viewMirrors() {
-  $('main').innerHTML = `<div class="card"><div class="skel">טוען מראות…</div></div>`;
+  $('main').innerHTML = `<div class="card"><div class="skel">${L('טוען מראות…', 'Loading mirrors…')}</div></div>`;
   await loadAccounts();
   const meta = await loadMirrors();
   if (meta.forge) FORGE_URL = meta.forge;
   renderNav();
   const rows = S.mirrors;
-  const interval = meta.interval_seconds ? Math.round(meta.interval_seconds / 60) + ' דק׳' : '';
+  const interval = meta.interval_seconds ? L(Math.round(meta.interval_seconds / 60) + ' דק׳', Math.round(meta.interval_seconds / 60) + ' min') : '';
   $('main').innerHTML = `
     <div class="card">
-      <header><span class="note">עותק של מאגר חיצוני בפורג'${interval ? ' · מסונכרן אוטומטית כל ' + esc(interval) : ''}</span>
-        <a class="btn sm end" id="open-forge" href="${esc(FORGE_URL)}" target="_blank" rel="noopener">${ICO.ext} פתח את הפורג'</a></header>
+      <header><span class="note">${L(`עותק של מאגר חיצוני בפורג'${interval ? ' · מסונכרן אוטומטית כל ' + esc(interval) : ''}`,
+        `A copy of an outside repository in the forge${interval ? ' · synced automatically every ' + esc(interval) : ''}`)}</span>
+        <a class="btn sm end" id="open-forge" href="${esc(FORGE_URL)}" target="_blank" rel="noopener">${ICO.ext} ${L("פתח את הפורג'", 'Open the forge')}</a></header>
       ${rows.map((m) => `
         <div class="item-row">
           ${ICO.branch}
           <div class="grow">
             <div class="ttl ltr">${esc(m.source_repo)}</div>
             <div class="sub">
-              <span class="chip ${(MIRROR_HE[m.last_status] || ['', 'bad'])[1]}">${esc((MIRROR_HE[m.last_status] || [m.last_status || 'לא ידוע'])[0])}</span>
-              ${m.paused ? '<span class="chip warn">התזמון מושהה</span>' : ''}
-              ${m.consecutive_failures > 1 ? `<span class="chip warn">${esc(String(m.consecutive_failures))} כשלים ברצף</span>` : ''}
-              ${m.next_due && m.next_due * 1000 > Date.now() ? `<span>הניסיון הבא בעוד ${esc(String(Math.max(1, Math.round((m.next_due * 1000 - Date.now()) / 60000))))} דק׳</span>` : ''}
-              <span class="ltr">עותק: ${esc(m.target_owner + '/' + m.target_repo)}</span>
-              <span>מקור: ${esc(_acctLabel(m.source_account))}</span>
+              <span class="chip ${(MIRROR_HE[m.last_status] || ['', 'bad'])[1]}">${esc((MIRROR_HE[m.last_status] || [m.last_status || L('לא ידוע', 'Unknown')])[0])}</span>
+              ${m.paused ? `<span class="chip warn">${L('התזמון מושהה', 'Schedule paused')}</span>` : ''}
+              ${m.consecutive_failures > 1 ? `<span class="chip warn">${esc(String(m.consecutive_failures))}${L(' כשלים ברצף', ' failures in a row')}</span>` : ''}
+              ${m.next_due && m.next_due * 1000 > Date.now() ? `<span>${L('הניסיון הבא בעוד ', 'Next try in ')}${esc(String(Math.max(1, Math.round((m.next_due * 1000 - Date.now()) / 60000))))}${L(' דק׳', ' min')}</span>` : ''}
+              <span class="ltr">${L('עותק: ', 'Copy: ')}${esc(m.target_owner + '/' + m.target_repo)}</span>
+              <span>${L('מקור: ', 'Source: ')}${esc(_acctLabel(m.source_account))}</span>
               <span>${esc([timeAgo(m.last_run), m.bytes ? bytes(m.bytes) : ''].filter(Boolean).join(' · '))}</span>
             </div>
-            ${m.last_error ? `<div class="err">${esc(m.last_error)}</div>` : ''}
+            ${m.last_error ? `<div class="err">${esc(srv(m.last_error) || 'The last sync failed — sync again, or open the forge to see why.')}</div>` : ''}
           </div>
           <div class="row">
-            <a class="btn sm" href="${esc(m.browse_url)}" target="_blank" rel="noopener">${ICO.ext} פתח</a>
-            <button class="btn sm" data-sync="${esc(m.id)}">${ICO.sync} סנכרן</button>
-            <button class="btn sm" data-pause="${esc(m.id)}" data-on="${m.paused ? '0' : '1'}" title="${m.paused ? 'החזר את התזמון' : 'השהה את התזמון — סנכרון ידני ימשיך לעבוד'}">${m.paused ? '▶ הפעל תזמון' : '⏸ השהה תזמון'}</button>
-            <button class="btn sm danger" data-del="${esc(m.id)}">הסר</button>
+            <a class="btn sm" href="${esc(m.browse_url)}" target="_blank" rel="noopener">${ICO.ext} ${L('פתח', 'Open')}</a>
+            <button class="btn sm" data-sync="${esc(m.id)}">${ICO.sync} ${L('סנכרן', 'Sync')}</button>
+            <button class="btn sm" data-pause="${esc(m.id)}" data-on="${m.paused ? '0' : '1'}" title="${m.paused ? L('החזר את התזמון', 'Turn the schedule back on') : L('השהה את התזמון — סנכרון ידני ימשיך לעבוד', 'Pause the schedule — a manual sync keeps working')}">${m.paused ? L('▶ הפעל תזמון', '▶ Resume schedule') : L('⏸ השהה תזמון', '⏸ Pause schedule')}</button>
+            <button class="btn sm danger" data-del="${esc(m.id)}">${L('הסר', 'Remove')}</button>
           </div>
-        </div>`).join('') || '<div class="empty">אין מראות עדיין.</div>'}
+        </div>`).join('') || `<div class="empty">${L('אין מראות עדיין.', 'No mirrors yet.')}</div>`}
     </div>
     <div class="card">
-      <header><h2>הצהרת מראה חדשה</h2></header>
+      <header><h2>${L('הצהרת מראה חדשה', 'Declare a new mirror')}</h2></header>
       <div class="body">
-        <div class="field"><label>חשבון מקור</label>
+        <div class="field"><label>${L('חשבון מקור', 'Source account')}</label>
           <select id="m-acct">${S.accounts.filter((a) => a.provider !== 'forgejo')
-            .map((a) => `<option value="${esc(a.id)}">${esc(a.label || a.login)} — ${esc(PROVIDER_HE[a.provider] || a.provider)}</option>`).join('')}</select></div>
-        <div class="field"><label>מאגר (owner/repo)</label>
+            .map((a) => `<option value="${esc(a.id)}">${esc(acctName(a))} — ${esc(PROVIDER_HE[a.provider] || a.provider)}</option>`).join('')}</select></div>
+        <div class="field"><label>${L('מאגר (owner/repo)', 'Repository (owner/repo)')}</label>
           <input id="m-repo" dir="ltr" placeholder="bina-solution/digital-office"></div>
-        <div class="field check"><input type="checkbox" id="m-private" checked><label for="m-private">עותק פרטי בפורג'</label></div>
-        <div class="row"><button class="btn primary" id="m-add">${ICO.plus} צור מראה</button>
-          <span class="note">המאגר יימשך מהספק דרך ה-proxy של הלשכה — הטוקן לא נשמר בפורג'.</span></div>
+        <div class="field check"><input type="checkbox" id="m-private" checked><label for="m-private">${L("עותק פרטי בפורג'", 'A private copy in the forge')}</label></div>
+        <div class="row"><button class="btn primary" id="m-add">${ICO.plus} ${L('צור מראה', 'Create mirror')}</button>
+          <span class="note">${L("המאגר יימשך מהספק דרך ה-proxy של הלשכה — הטוקן לא נשמר בפורג'.",
+            'The repository is pulled from the provider through the office\'s proxy — the token is not kept in the forge.')}</span></div>
       </div>
     </div>`;
 
   $('m-add').onclick = async () => {
     const acct = $('m-acct').value;
     const repo = $('m-repo').value.trim();
-    if (!acct) { binaTell('אין חשבון מקור — חבר חשבון GitHub/GitLab.', 'bad'); return; }
-    if (!repo.includes('/')) { binaTell('צורת המאגר: owner/repo', 'bad'); return; }
+    if (!acct) { binaTell(L('אין חשבון מקור — חבר חשבון GitHub/GitLab.', 'No source account — connect a GitHub/GitLab account.'), 'bad'); return; }
+    if (!repo.includes('/')) { binaTell(L('צורת המאגר: owner/repo', 'Write the repository as owner/repo'), 'bad'); return; }
     $('m-add').disabled = true;
     const r = await fetch('api/mirrors', {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -555,18 +592,19 @@ async function viewMirrors() {
     });
     const j = await r.json().catch(() => ({}));
     $('m-add').disabled = false;
-    if (!r.ok || j.ok === false) { binaTell(j.error || 'יצירת המראה נכשלה', 'bad'); return; }
-    binaTell('המראה נוצרה — הסנכרון רץ ברקע');
+    if (!r.ok || j.ok === false) { binaTell(srv(j.error) || L('יצירת המראה נכשלה', 'Creating the mirror failed'), 'bad'); return; }
+    binaTell(L('המראה נוצרה — הסנכרון רץ ברקע', 'The mirror was created — the sync runs in the background'));
     viewMirrors();
   };
   $('main').querySelectorAll('[data-sync]').forEach((b) => {
     b.onclick = async () => {
-      b.disabled = true; const busy = binaTell('מסנכרן…');
+      b.disabled = true; const busy = binaTell(L('מסנכרן…', 'Syncing…'));
       const r = await fetch(`api/mirrors/${encodeURIComponent(b.dataset.sync)}/sync`, { method: 'POST' }).catch(() => null);
       const j = r ? await r.json().catch(() => ({})) : {};
       busy.remove(); b.disabled = false;
       // «הסנכרון הופעל» used to be said whatever came back - also when nothing did
-      if (r && r.ok && j.ok !== false) binaTell('הסנכרון הופעל'); else binaTell(j.error || 'הפעלת הסנכרון נכשלה', 'bad');
+      if (r && r.ok && j.ok !== false) binaTell(L('הסנכרון הופעל', 'The sync started'));
+      else binaTell(srv(j.error) || L('הפעלת הסנכרון נכשלה', 'Starting the sync failed'), 'bad');
     };
   });
   $('main').querySelectorAll('[data-pause]').forEach((b) => {
@@ -576,13 +614,14 @@ async function viewMirrors() {
                             { method: 'POST' }).catch(() => null);
       const j = r ? await r.json().catch(() => ({})) : {};
       b.disabled = false;
-      if (r && r.ok && j.ok !== false) { binaTell(j.note || 'עודכן'); viewMirrors(); }
-      else binaTell(j.error || 'עדכון התזמון נכשל', 'bad');
+      if (r && r.ok && j.ok !== false) { binaTell((EN ? (j.note_en || srv(j.note)) : j.note) || L('עודכן', 'Updated')); viewMirrors(); }
+      else binaTell(srv(j.error) || L('עדכון התזמון נכשל', 'Updating the schedule failed'), 'bad');
     };
   });
   $('main').querySelectorAll('[data-del]').forEach((b) => {
     b.onclick = async () => {
-      if (!await binaAsk({ title: 'להסיר את המראה?', body: "העותק בפורג' נשאר.", ok: 'הסרה', danger: true })) return;
+      if (!await binaAsk({ title: L('להסיר את המראה?', 'Remove the mirror?'), body: L("העותק בפורג' נשאר.", 'The copy in the forge stays.'),
+                           ok: L('הסרה', 'Remove'), danger: true })) return;
       await fetch(`api/mirrors/${encodeURIComponent(b.dataset.del)}`, { method: 'DELETE' }).catch(() => null);
       viewMirrors();
     };
@@ -621,8 +660,8 @@ function go(route) {
 async function router() {
   const mirrors = parseHash().parts[0] === 'mirrors';
   const t = $('viewTitle');
-  if (t) t.textContent = mirrors ? 'מראות' : 'חשבונות';
-  document.title = mirrors ? 'ניהול גרסאות — מראות' : 'ניהול גרסאות — חשבונות';
+  if (t) t.textContent = mirrors ? L('מראות', 'Mirrors') : L('חשבונות', 'Accounts');
+  document.title = mirrors ? L('ניהול גרסאות — מראות', 'Version control — mirrors') : L('ניהול גרסאות — חשבונות', 'Version control — accounts');
   markRoute();
   return mirrors ? viewMirrors() : viewAccounts();
 }
@@ -639,8 +678,8 @@ let NAV = null;
 /** Which account the app is acting as — the brand's context line, as bina-ds has it. */
 function brandSub() {
   const a = acctById(S.active) || S.accounts[0];
-  if (!a) return 'אין חשבון מחובר';
-  return (a.login || a.label) + ' · ' + (PROVIDER_HE[a.provider] || a.provider || '');
+  if (!a) return L('אין חשבון מחובר', 'No account connected');
+  return (a.login || acctName(a)) + ' · ' + (PROVIDER_HE[a.provider] || a.provider || '');
 }
 function openForge() { if (FORGE_URL) window.open(FORGE_URL, '_blank', 'noopener'); }
 /** The one action this app always has: connect an account. It lands ON the wizard, not near it. */
@@ -655,10 +694,10 @@ function startConnect() {
 function navSections() {
   const sections = [{
     id: 'screens',
-    title: 'מסכים',
+    title: L('מסכים', 'Screens'),
     items: [
-      { id: 'accounts', label: 'חשבונות', icon: 'key', meta: String(S.accounts.length || '') },
-      { id: 'mirrors', label: 'מראות', icon: 'repo', meta: String((S.mirrors || []).length || '') },
+      { id: 'accounts', label: L('חשבונות', 'Accounts'), icon: 'key', meta: String(S.accounts.length || '') },
+      { id: 'mirrors', label: L('מראות', 'Mirrors'), icon: 'repo', meta: String((S.mirrors || []).length || '') },
     ],
   }];
   /* The mirrors are this app's working objects, so they are rows — with the state the service
@@ -666,10 +705,11 @@ function navSections() {
      count nobody asked for is noise). */
   const rows = (S.mirrors || []).map((m) => ({
     id: 'mirror:' + m.id, label: m.source_repo, icon: 'git',
-    meta: m.last_status === 'ok' ? 'מסונכרן' : (m.last_status || ''),
+    // the state in words, as the mirror's own chip says it (it showed the raw key — «error», «new» — in both languages)
+    meta: (MIRROR_HE[m.last_status] || [m.last_status || ''])[0],
     badge: m.last_status === 'error' ? '!' : '',
   }));
-  if (rows.length) sections.push({ id: 'mirrors', title: 'מראות', items: rows });
+  if (rows.length) sections.push({ id: 'mirrors', title: L('מראות', 'Mirrors'), items: rows });
   return sections;
 }
 
@@ -692,10 +732,10 @@ function renderNav() {
   el.classList.remove('bnv');
   NAV = BinaNav.mount(el, {
     id: 'git',
-    brand: { name: 'ניהול גרסאות', sub: brandSub(), avatar: 'ג' },
-    primary: { label: 'חבר חשבון', icon: 'plus', onClick: startConnect },
+    brand: { name: L('ניהול גרסאות', 'Version control'), sub: brandSub(), avatar: L('ג', 'V') },
+    primary: { label: L('חבר חשבון', 'Connect an account'), icon: 'plus', onClick: startConnect },
     sections: navSections(),
-    footer: { items: [{ id: 'forge', label: "פתח את הפורג'", icon: 'repo', onClick: openForge }] },
+    footer: { items: [{ id: 'forge', label: L("פתח את הפורג'", 'Open the forge'), icon: 'repo', onClick: openForge }] },
     onPick: (id) => {
       if (id === 'accounts') go('accounts');
       else if (id === 'mirrors' || String(id).indexOf('mirror:') === 0) go('mirrors');

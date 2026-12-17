@@ -44,6 +44,7 @@ Plane's API is rate-limited (60 requests/minute per key); a 429 is waited out, n
 """
 from __future__ import annotations
 
+import datetime
 import html
 import json
 import os
@@ -102,6 +103,42 @@ def only_keys() -> set:
 ONLY = only_keys()
 
 
+# ── the office's language (DGO-3313) ────────────────────────────────────────────
+# The six states Plane gives a project are the PRODUCT's words (patches/hebrew-states.py), so they are in the office's
+# language: a plan that names a group by the other language's default word gets the office's — or the plan that made an
+# English office's projects would rename them back to «מלאי»…«בוטל» on its next run (bootstrap.py renames them the
+# other way). A word a plan chose for itself is kept. The office is this container's (locale.json, mounted read-only at
+# /registry); a plan sent to a linked office (REMOTE), or a file that cannot be read, keeps every word as written.
+DEFAULT_STATE_NAMES = {"backlog": ("מלאי", "Backlog"), "unstarted": ("לביצוע", "Todo"),
+                       "started": ("בתהליך", "In Progress"), "completed": ("בוצע", "Done"),
+                       "cancelled": ("בוטל", "Cancelled"), "triage": ("מיון", "Triage")}
+
+
+def office_language() -> str:
+    """«he» or «en» when this office's locale.json was read, else «» (nothing is translated)."""
+    if REMOTE:
+        return ""
+    try:
+        with open(os.environ.get("PLANE_LOCALE_FILE") or "/registry/locale.json", encoding="utf-8") as f:
+            code = str(json.load(f).get("active") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return code if code in ("he", "en") else ""
+
+
+LANGUAGE = office_language()
+
+
+def state_word(group: str, name: str) -> str:
+    """The plan's word for a state group, in the office's language when it is the product's default word."""
+    he, en = DEFAULT_STATE_NAMES.get(group, ("", ""))
+    if LANGUAGE == "en" and name == he:
+        return en
+    if LANGUAGE == "he" and name == en:
+        return he
+    return name
+
+
 # ── the cache ───────────────────────────────────────────────────────────────────
 # The project list is the slowest read in this API (tasks.py measured ~55 s under load, 2026-10-01),
 # and states, labels and modules change only when a plan or a person edits the project — yet every
@@ -130,6 +167,38 @@ def cached(key: str, fetch, fresh: bool = False):
     except Exception:                                          # noqa: BLE001 — a cache is never required
         pass
     return v
+
+
+# tasks.py keeps a project's items between its whole reads (ITEMS_DIR/<pid>.json, named by the cache's `<pid>:items`
+# generation, DGO-3095) and reads only what changed since. A run of a few keys reads them instead of the project
+# (DGO-3156): read only, never written here. Whatever the age of their last whole read — tasks.py's walk goes a page
+# or two per `list`, so it is routinely over an hour old (4,548 s at the first live run, the changes 375 s): what no
+# change shows, a deleted or archived item, is what kept_and_changed() counts against Plane. tasks.py's reader is not
+# imported: its deadline and exit belong to a `list`, not to a plan run.
+ITEMS_DIR = os.environ.get("TASKS_ITEMS_DIR") or CACHE + ".items"
+DELTA_SLACK = 300        # s: an item saved before the kept mark but committed after it (tasks.py's own)
+
+
+def updated_at(it) -> float:
+    """An item's `updated_at` as epoch seconds; 0 when it has none."""
+    try:
+        return datetime.datetime.fromisoformat(str((it or {}).get("updated_at")).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def kept_items(pid: str):
+    """tasks.py's kept state of the project ({"items": {id: item}, "mark", "whole_at", …}), or None when there is none
+    of the cache's generation."""
+    try:
+        with open(CACHE) as f:
+            gen = ((json.load(f).get(f"{pid}:items") or {}).get("v") or {}).get("gen")
+        with open(os.path.join(ITEMS_DIR, f"{pid}.json")) as f:
+            held = json.load(f)
+    except Exception:                                          # noqa: BLE001 — none kept / unreadable: as none
+        return None
+    ok = gen and isinstance(held, dict) and held.get("gen") == gen and isinstance(held.get("items"), dict)
+    return held if ok else None
 
 
 def forget_module_members(pid: str) -> None:
@@ -301,6 +370,11 @@ def esc(s: str) -> str:
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def title(name) -> str:
+    """An item's title as a person reads it: case and spacing are not a different decision."""
+    return " ".join(str(name or "").split()).casefold()
+
+
 def words(html_or_text: str) -> str:
     """The comparable content of a description: tags, entities and ALL whitespace gone.
 
@@ -457,10 +531,11 @@ def main() -> None:
     pid = proj["id"]
     P = f"/projects/{pid}"
 
-    # states — one per group, renamed to the plan's word
+    # states — one per group, renamed to the plan's word (the product's default word in the office's language)
     want = plan.get("states") or {}
     states = {s["group"]: s for s in cached(f"{pid}:states", lambda: p.page(f"{P}/states/"))}
     for group, name in want.items():
+        name = state_word(group, name)
         s = states.get(group)
         if not s:
             problems.append(f"no state in group {group} — Plane created none"); continue
@@ -521,10 +596,34 @@ def main() -> None:
             if it.get("external_source") == SOURCE and it.get("external_id"):
                 existing[it["external_id"]] = it
 
+    def kept_and_changed():
+        """The project's items from tasks.py's kept items (kept_items()) and ONE page of what changed since, newest
+        first — or None when the two cannot answer for the project: nothing kept, a page that does not reach back past
+        their mark (− DELTA_SLACK; an item with no `updated_at` reaches nowhere), or not as many items together as
+        Plane counts in the project (`total_count`, the count of the very rows it pages): an item deleted or archived
+        since, which no change shows, or one their whole read never saw. A page with nothing after it IS the project."""
+        held = kept_items(pid)
+        if not held:
+            return None
+        out = p.call("GET", f"{P}/issues/?order_by=-updated_at&per_page=100&expand=labels")
+        rows = [it for it in ((out.get("results") if isinstance(out, dict) else out) or [])
+                if isinstance(it, dict) and it.get("id")]
+        if isinstance(out, list) or not out.get("next_page_results"):
+            return {it["id"]: it for it in rows}
+        if not (rows and 0 < updated_at(rows[-1]) < float(held.get("mark") or 0) - DELTA_SLACK):
+            return None
+        items = dict(held["items"])
+        items.update({it["id"]: it for it in rows})
+        total = out.get("total_count", out.get("total_results"))
+        return items if isinstance(total, int) and len(items) == total else None
+
     def by_seq() -> dict:
-        """Every item of the project by its number — for `refs:`; read once, and only when asked."""
+        """Every item of the project by its number — for `refs:` and the title check; read once, and only when asked.
+        A run of a few keys (`--only`) takes kept_and_changed() — one page instead of the whole project, ~28 pages
+        of DGO for one title (DGO-3156) — and reads the whole project only when that cannot answer."""
         if not _seq:
-            for it in p.page(f"{P}/issues/?expand=labels"):
+            items = kept_and_changed() if ONLY else None
+            for it in (items.values() if items is not None else p.page(f"{P}/issues/?expand=labels")):
                 _seq[it.get("sequence_id")] = it
         return _seq
     if not ONLY:
@@ -588,6 +687,14 @@ def main() -> None:
                 problems.append(f"{key}: labels not declared in the plan: {missing}")
             cur = existing.get(key)
             if cur is None:
+                # One decision, one item (DGO-3090): a title the project already holds under another key IS that
+                # item — creating it again is how each bs114 decision became up to three copies, and all but one
+                # sat in the backlog looking like stuck work. Refused and named; the plan points at it with refs:.
+                same = next((x for x in by_seq().values() if title(x.get("name")) == title(it["name"])), None)
+                if same is not None:
+                    problems.append(f"{key}: not created — {ident}-{same.get('sequence_id')} already has this title "
+                                    f"({it['name']}); point at it with refs: (DGO-3090)")
+                    continue
                 if DRY:
                     log(f"would create {key}: {it['name']}"); continue
                 try:
@@ -604,19 +711,30 @@ def main() -> None:
                 cur_people = sorted(x["id"] if isinstance(x, dict) else x for x in cur.get("assignees") or [])
                 if not who:
                     ibody.pop("assignees")          # nobody to assign: never strip what a human set
+                # Labels the same way: the plan ADDS its labels and never strips one a person put on the item in Plane.
+                # Measured 2026-12-10 (DGO-3095 cell 6.1): 68 of v040's 325 items differed in labels, among them the
+                # release's blockers marked «חוסם 0.4» by hand — an apply, or a report's --only run, would have taken
+                # the mark off. A label leaves an item by hand, in Plane.
+                ibody["labels"] = sorted(set(ibody["labels"]) | set(cur_labels))
                 # Plane rewrites the HTML it stores (attributes, wrappers), so the markup never compares
                 # equal — measured 2026-09-30: every re-apply PATCHed 39 items and the bursts killed the
                 # API workers (gunicorn WORKER TIMEOUT → 502). Compare the WORDS instead.
-                changed = (cur.get("name") != ibody["name"] or cur.get("priority") != ibody["priority"]
-                           or sorted(ibody["labels"]) != cur_labels
-                           or (who and cur_people != [who])
-                           or words(cur.get("description_stripped") or cur.get("description_html") or "") != words(ibody["description_html"]))
+                # Each field that differs is NAMED (DGO-3095 cell 6.1): a dry run of v040 said «would update» for 107
+                # of 325 items and nobody could tell a stale plan from a worker's edit in Plane it would overwrite.
+                fields = [f for f, differs in (
+                    ("name", cur.get("name") != ibody["name"]),
+                    (f"priority {cur.get('priority')} → {ibody['priority']}", cur.get("priority") != ibody["priority"]),
+                    ("labels", sorted(ibody["labels"]) != cur_labels),
+                    ("assignee", bool(who and cur_people != [who])),
+                    ("description", words(cur.get("description_stripped") or cur.get("description_html") or "")
+                     != words(ibody["description_html"]))) if differs]
+                changed = bool(fields)
                 if changed and not DRY:
                     p.call("PATCH", f"{P}/issues/{cur['id']}/", ibody)
-                    updated.append(f"item:{key}"); log(f"updated {ident}-{cur.get('sequence_id')} [{key}]")
+                    updated.append(f"item:{key}"); log(f"updated {ident}-{cur.get('sequence_id')} [{key}]: {', '.join(fields)}")
                 else:
                     if changed:      # a dry run SAYS what it would change — it used to count it as kept
-                        log(f"would update {ident}-{cur.get('sequence_id')} [{key}]")
+                        log(f"would update {ident}-{cur.get('sequence_id')} [{key}]: {', '.join(fields)}")
                     kept.append(f"item:{key}")
                 if mod is not None and not DRY and str(cur["id"]) not in members:
                     new_ids.append(cur["id"])

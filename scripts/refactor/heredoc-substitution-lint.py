@@ -10,7 +10,7 @@ WHY THIS EXISTS. `dgo help` prints its help out of `usage()`, one `cat <<EOF` �
 help text names `${c1}`, `${c0}` and `${DN}` and those have to expand. What an unquoted here-document
 does is not only expand: it RUNS. One line of that help text, written the way a person writes a
 filename inside a sentence — ITSELF declares a `hooks/update` and is handed to that door instead — was
-therefore a COMMAND SUBSTITUTION, executed every time anyone asked bbox for help: `./bbox: line 478:
+therefore a COMMAND SUBSTITUTION, executed every time anyone asked dgo for help: `./dgo: line 478:
 hooks/update: No such file or directory` on stderr, and the help line printed with the word missing
 (measured 2026-10-24). `hooks/update` happened not to exist; an app's own `hooks/update` — the very
 thing that sentence is about — WOULD have been run by an unrelated `dgo help`, with whatever
@@ -27,7 +27,7 @@ never terminated is a finding too: bash then reads the REST OF THE FILE as its b
 warns "here-document at line 1 delimited by end-of-file" and carries on), so one missing `EOF`
 silently turns every later line into text that runs.
 
-SCOPE. `bbox`, every shell file under `scripts/`, `platform-base/` and `apps/` — where "shell file" is
+SCOPE. `dgo`, every shell file under `scripts/`, `platform-base/` and `apps/` — where "shell file" is
 a `*.sh`, or a file with NO extension whose shebang names a shell (`scripts/dc`, and the 106
 `apps/*/hooks/*` + `platform-base/*/hooks/*` with no suffix, which is exactly where the defect above
 was born: `apps/n8n/hooks/pull` carried two of these bodies). `dgo.cmd` is batch and is not one.
@@ -165,7 +165,7 @@ def shell_files() -> list[pathlib.Path]:
 def run(files: list[pathlib.Path], bare: bool = False) -> int:
     """Judge `files`; `bare` prints absolute paths (a --file proof run)."""
     if not files:
-        print("heredoc-substitution-lint: NO shell file found (bbox, scripts/, platform-base/, apps/ "
+        print("heredoc-substitution-lint: NO shell file found (dgo, scripts/, platform-base/, apps/ "
               "— *.sh and every no-extension file whose shebang names a shell) — a gate that reads "
               "nothing cannot pass")
         return 1

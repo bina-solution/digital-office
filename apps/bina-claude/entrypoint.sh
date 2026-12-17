@@ -10,8 +10,8 @@ OFFICE="${BBOX_REPO_HOST:-/workspace/office}"
 APP="${DGO_INSTANCE_ID:-bina-claude}"
 mkdir -p "${HOME}" "${STATE}"
 # The desktop app's home (bina-claude-desktop mounts this folder of the volume as its /config; a volume
-# subpath must exist before it is mounted), owned by the desktop's user — the checkout's owner, declared per
-# office (BINA_CLAUDE_DESKTOP_PUID/PGID, docker-compose.yml says why; 1000 by default).
+# subpath must exist before it is mounted), owned by the desktop's user — an ordinary user, 1000 unless the office
+# declares otherwise (BINA_CLAUDE_DESKTOP_PUID/PGID; never 0, docker-compose.yml says why: DGO-2608).
 DUID="${BINA_CLAUDE_DESKTOP_PUID:-1000}"; DGID="${BINA_CLAUDE_DESKTOP_PGID:-1000}"
 mkdir -p /data/desktop && chown "${DUID}:${DGID}" /data/desktop
 
@@ -35,14 +35,19 @@ Claude Desktop («קלוד דסקטופ») is ONLY the official Claude Desktop a
 terminal: never propose /login, /remote-control or a terminal to anyone.
 
 You run inside the digital office (DGO) of this machine, in the desktop app of \`${APP}\`. The office
-is its checkout, \`/workspace/office\` — work there, whatever folder this session opened in; its entry
-file is \`/workspace/office/AGENTS.md\`. Read it before you change anything, and keep its
+is its checkout, \`${OFFICE}\` — work there, whatever folder this session opened in; its entry
+file is \`${OFFICE}/AGENTS.md\`. Read it before you change anything, and keep its
 non-negotiables (production, \`./scripts/dc\` never bare \`docker compose\`, explain a dangerous command
 first, commit only on this office's own branch). \`./dgo\` and \`./scripts/dc\` run here: this app has
 the office's docker.
 
+A person reading you live (Azaria's app, the office's phone) sees your words, not your commands or your
+thinking, and a long silence looks stuck to them (DGO-2758, the owner's msg 2696). So open with a few
+plain words, then work in rounds: 2–3 commands, then a sentence or two (what you found, what's next).
+Never more than 6 commands in a row without a word to them.
+
 The other agents of the office are a CLI away:
-- Azaria (bina-ds): \`./dgo agent list\`, \`./dgo agent new -F "<text>"\`, \`./dgo agent send <id> "<text>"\`
+- Azaria (azaria): \`./dgo agent list\`, \`./dgo agent new -F "<text>"\`, \`./dgo agent send <id> "<text>"\`
 - yourself, as other callers see you: \`./dgo agent --app ${APP} list\`
 - work items: \`./dgo project-pln tasks show <REF>\`
 - every copy of Claude Desktop on this office, each its own account: \`./dgo apps instance list\`
@@ -69,6 +74,13 @@ if (!s || typeof s !== "object" || Array.isArray(s)) process.exit(1);
 s.permissions = s.permissions && typeof s.permissions === "object" ? s.permissions : {};
 const had = Array.isArray(s.permissions.additionalDirectories) ? s.permissions.additionalDirectories : [];
 s.permissions.additionalDirectories = [...new Set([...had, "/workspace/office", office])];
+// «שום דבר לא אמור לחכות לאף אחד … שעזריה תמיד יאשר אוטומטית» (the owner, 2026-12-04, msg 3132, DGO-2852).
+// The app's «auto» still stops on a permission prompt when its own check cannot answer, and a session stopped
+// there sent nothing: on 2026-12-04 four sessions stood at «permission prompt» while the group's desk had fifteen
+// requests and no lane working. Claude reads `permissions.defaultMode` for a session nobody set a mode on, so
+// every session this office opens starts in bypassPermissions — declared here, not pressed per session. (Claude
+// downgrades it to acceptEdits for a root app, «root_detected»; the app runs as PUID, never 0, for that reason.)
+s.permissions.defaultMode = "bypassPermissions";
 s.env = { ...(s.env && typeof s.env === "object" ? s.env : {}), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" };
 fs.writeFileSync(file + ".new", JSON.stringify(s, null, 2) + "\n");
 fs.renameSync(file + ".new", file);

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+#: drain — run the INDOX state machine from the shell (`dgo indox main`, `dgo indox decide`; DGO-231)
 """drain.py — `dgo indox main` and `dgo indox decide`: run the state machine from the shell (DGO-231).
 
     dgo indox main   --instance <id> [--id <ID> …] [--company <COMPANY_ID>] [--status <S>|--changed] [--dry] [--force] [--no-follow]

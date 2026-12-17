@@ -152,5 +152,87 @@ fs.writeFileSync(file, s.replace(anchor, patched))
 console.log('customize: patched (transport cause) ' + file)
 JS
 
+# ── a step that called tools without thinking is sent with an empty thinking block ──────────────
+# DGO-2758: the office's first step of a DeepSeek turn runs without reasoning (plugins/first-words), so the
+# words come before any thinking; the steps after it think again. DeepSeek refuses a request in thinking mode
+# whose history holds an assistant step with a tool call and no thinking block — HTTP 400 «The
+# `content[].thinking` in the thinking mode must be passed back to the API» (measured on the HP, 2026-11-30)
+# — and the same request with an empty thinking block first in that step is accepted, with thinking on and
+# off alike (measured: four cases). The same refusal waits for anyone who turns a conversation's thinking on
+# after a step without it, so the adapter now adds that block to such a step, and to no other.
+node - "$LLMDS" <<'JS'
+const fs = require('node:fs')
+const [file] = process.argv.slice(2)
+const anchor = 'const content = message.role === "assistant" ? assistant(message, options.model, onReplayDegrade) : '
+const patched = 'const content = message.role === "assistant" ? ((b) => b.some((x) => x.type === "tool_use") && !b.some((x) => x.type === "thinking") ? [{ type: "thinking", thinking: "" }, ...b] : b)(assistant(message, options.model, onReplayDegrade)) : '
+const s = fs.readFileSync(file, 'utf8')
+if (s.includes(patched)) { console.log('customize: already applied (empty thinking for a bare tool step) ' + file); process.exit(0) }
+const count = s.split(anchor).length - 1
+if (count !== 1) { console.error(`customize: assistant-content anchor matched ${count} times in ${file}`); process.exit(1) }
+fs.writeFileSync(file, s.replace(anchor, patched))
+console.log('customize: patched (empty thinking for a bare tool step) ' + file)
+JS
+
+# ── a file the agent creates gets the mode git and every shell give it ──────────────────────────────────
+# DGO-3331 (the owner's msg 4676: Examplen's office «stopped working in the group»): stock dsh stages every write in a
+# file it opens and forces 0600 (`writeFileAtomic`), and gives the result another mode only when it was handed one —
+# the old file's on a replace, the source's on a move — so EVERY file Azaria's file tool creates is 0600 whatever
+# the umask (what she writes from the shell already got the umask's mode).
+# Where the checkout is root's and Azaria runs as root (Examplen's office), the Claude app's ordinary user
+# (apps/bina-claude/desktop/40-root-traverse) could not read them: a 0600 mode empties the ACL's mask. On Examplen's
+# office 16 tracked files were root 600 (apps/draw, apps/voice, info-center, the office's plan, all created by
+# Azaria), the catalog failed to load in the Claude app, and its lanes ended their turns with msgs 73, 95 and 109
+# open for days (measured 2026-12-13). A new file's staging file is now opened 0666 and not forced, so the kernel
+# gives it what it gives git and a shell's `>`: the umask's mode (0644 under 022), or in a folder with a default ACL
+# the ACL's — read AND write for the app's user, which an explicit 0644 would cut to read (DGO-3331's second
+# reader). The staging folder stays 0700, so the content is private until it is published (renamed or linked into place); a replace and a
+# move keep the mode they are handed, as before. Like a shell's `>`, a file Azaria creates that must be private is
+# made so explicitly (chmod 600), as the office's keys and tokens already are.
+FSLOCAL="$(find "$ROOT/node_modules/.pnpm" -path '*/node_modules/@deepseek-ai/dsh-fs-local/lib/index.js' | head -1)"
+[ -n "$FSLOCAL" ] || { echo "customize: dsh-fs-local not found under $ROOT" >&2; exit 1; }
+node - "$FSLOCAL" <<'JS'
+const fs = require('node:fs')
+const [file] = process.argv.slice(2)
+const anchor = '\t\thandle = await open(tempPath, "wx", 384);\n\t\tawait handle.chmod(384);'
+const patched = '\t\thandle = await open(tempPath, "wx", mode === void 0 ? 438 : 384);\n\t\tif (mode !== void 0) await handle.chmod(384);'
+const s = fs.readFileSync(file, 'utf8')
+if (s.includes(patched)) { console.log('customize: already applied (new file mode as the kernel gives it) ' + file); process.exit(0) }
+const count = s.split(anchor).length - 1
+if (count !== 1) { console.error(`customize: staged-file mode anchor matched ${count} times in ${file}`); process.exit(1) }
+fs.writeFileSync(file, s.replace(anchor, patched))
+console.log('customize: patched (new file mode as the kernel gives it) ' + file)
+JS
+
+# ── a model that always thinks: no request with thinking "disabled" ────────────────────────────
+# Owner msg 4992 (DGO-3506): choosing GLM-5.3 in Azaria and writing a message failed with Z.ai's
+# INVALID_REQUEST 400, code 1210 — "This model always engages in thinking and cannot be disabled;
+# please use low, high, or max". The provider row declares the levels it offers (low/high/max, no
+# off), so the harness's model has thinkingLevelMap.off = null, and getSupportedThinkingLevels
+# already leaves "off" out. But when no effort was chosen — no reasoningEffort on the request and no
+# `reasoning` default on the provider — resolveReasoningLevel(undefined) stays undefined, pi-ai's
+# zai thinkingFormat branch then sends `thinking: {type: "disabled"}`, and a model that cannot stop
+# thinking refuses the whole request. Other thinking formats in pi-ai guard exactly this with
+# `model.thinkingLevelMap?.off !== null`; the zai branch does not.
+# Fix at the seam, generically: a model that does not offer "off" and was given no effort runs at
+# the LOWEST level it supports (low), never with thinking disabled. A model that can turn thinking
+# off, or that was given a level, is dispatched exactly as before.
+LLMPI="$(find "$ROOT/node_modules/.pnpm" -path '*/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js' | head -1)"
+[ -n "$LLMPI" ] || { echo "customize: dsh-llm-pi-ai not found under $ROOT" >&2; exit 1; }
+node - "$LLMPI" <<'JS'
+const fs = require('node:fs')
+const [file] = process.argv.slice(2)
+const anchor = '\t\t\tconst reasoning = resolveReasoningLevel(model, options.reasoningEffort ?? profile.reasoning);'
+const patched = '\t\t\tconst binaLevels = getSupportedThinkingLevels(model);\n' +
+  '\t\t\tconst binaChosen = options.reasoningEffort ?? profile.reasoning;\n' +
+  '\t\t\t// bina-ds customization: a model that cannot disable thinking gets its lowest level, not "disabled".\n' +
+  '\t\t\tconst reasoning = resolveReasoningLevel(model, binaChosen ?? (binaLevels.includes("off") ? void 0 : binaLevels[0]));'
+const s = fs.readFileSync(file, 'utf8')
+if (s.includes('const binaChosen = options.reasoningEffort')) { console.log('customize: already applied (lowest thinking level for an always-thinking model) ' + file); process.exit(0) }
+const count = s.split(anchor).length - 1
+if (count !== 1) { console.error(`customize: reasoning anchor matched ${count} times in ${file}`); process.exit(1) }
+fs.writeFileSync(file, s.replace(anchor, patched))
+console.log('customize: patched (lowest thinking level for an always-thinking model) ' + file)
+JS
+
 # The interface's language is no longer patched here: 0.2.x made the active language the `locale`
 # row's own config, so the office's Hebrew default is DECLARED in harness/profile/cordis.patch.yml.

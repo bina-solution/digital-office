@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+#: local-key add <public key> [account] [--name <text>] | list | revoke <id> | door — the keys of the apps on the office's own computer: an enrolled key signs its account in with no password, on this machine only:  ./dgo forward-auth local-key list
+# local-key — the app on the office's own computer opens the office without a password (DGO-2793,
+# platform-base/forward-auth/localkey.go).
+#
+# The owner, 2026-12-03, at the app's sign-in page on the computer the office runs on: «להוסיף כניסה עם מפתח כזה מקומי
+# ואז בהתקנה אנחנו שומרים את המפתח הזה ואז לא צריך את השם משתמש והסיסמא». The app makes a signing pair, keeps the
+# private half in the OS user's own store, and hands the PUBLIC half to this verb; the service keeps that half only.
+# Running this verb IS the proof of holding the office's machine — nothing arriving over the network enrols a key.
+#
+#   dgo forward-auth local-key add <public key, base64> [account] [--name app@this-computer]
+#                                             → key <id> for <account>, and the door's address
+#   dgo forward-auth local-key list          → <id>  <account>  <day>  <name>, one per key
+#   dgo forward-auth local-key revoke <id>   → in force at the key's next use
+#   dgo forward-auth local-key door          → http://127.0.0.1:<port>, where a program on this machine asks
+#
+# With no account named the key is for the office's one admin who is a person; an office with several is asked to
+# name one. An account that signs in with a second step gets no key. A new key under a name the account already has
+# replaces that one. The three verbs that touch the keys run the image's own binary on the service's own store (`dc
+# run`, the invite hook's way: a scratch image has no shell).
+#
+# THE DOOR'S ADDRESS IS ASKED OF THE ENGINE, never assumed: the compose publishes the door on this machine's loopback
+# at a port Docker picks (so the sign-in service never fails to start over a taken port), and it may differ after
+# every start. No address — the service is down, or the office declared no door — is said, and `add` enrols nothing.
+set -euo pipefail
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help|"") sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; [ -n "${1:-}" ]; exit $? ;; esac
+
+# Whether the door's own listener answers on this loopback port: its health question, and «200» back. Asked with
+# bash alone (no curl in a hook), and for three seconds at most.
+answers() (   # in a shell of its own: a connection that cannot be opened ends that shell, never the verb
+  exec 9<>"/dev/tcp/127.0.0.1/$1" || exit 1
+  printf 'GET /healthz HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n' >&9 || exit 1
+  line=""
+  IFS= read -r -t 3 line <&9 || true
+  case "${line}" in "HTTP/1."?" 200"*) exit 0 ;; esac
+  exit 1
+)
+# Where the door is: «http://127.0.0.1:<port>», or nothing (exit 1) when there is none.
+door() {
+  local dn port loopback='s/^127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p'
+  # The engine is asked by the container's own name (the compose's `container_name`), in a moment; where that
+  # names nothing — another engine, a name the compose no longer gives — compose itself is asked, which is slower.
+  dn="$(read_env DEPLOYMENT_NAME 2>/dev/null || true)"
+  port="$(docker port "forward-auth-${dn:-bina-deployment}" 9079/tcp 2>/dev/null | sed -n "${loopback}" | head -n 1 || true)"
+  [ -n "${port}" ] || port="$("${REPO_ROOT}/scripts/dc" port forward-auth 9079 2>/dev/null | tr -d '\r' | sed -n "${loopback}" | head -n 1 || true)"
+  [ -n "${port}" ] || return 1
+  # A published port is not yet a door: the compose maps the container's port whether or not the service listens
+  # on it — an office that declared FORWARD_AUTH_LOCAL_LISTEN empty, in whatever way its .env is written, has the
+  # mapping and nobody behind it (the second reader). So the door is ASKED, and only one that answers is said.
+  answers "${port}" 2>/dev/null || return 1
+  printf 'http://127.0.0.1:%s\n' "${port}"
+}
+no_door() {
+  echo "[forward-auth] this office has no local-key door now: its sign-in service is not running, or FORWARD_AUTH_LOCAL_LISTEN is declared empty" >&2
+  exit 1
+}
+# One run of the service's binary on its own store; its stdin is ours. Everything it and compose printed comes
+# back: each caller picks its own answer line out of it — compose's warnings come first, on the same stream.
+fa() { "${REPO_ROOT}/scripts/dc" run --rm --no-deps -T forward-auth "$@" 2>&1 | tr -d '\r' || true; }
+# the binary's own refusal for a flag («forward-auth: -flag: why»), or that nothing was said
+why_not() { local w; w="$(printf '%s\n' "$2" | sed -n "s/^forward-auth: $1: //p" | tail -n 1)"; printf '%s' "${w:-the service gave no answer}"; }
+
+verb="$1"; shift
+case "${verb}" in
+  add)
+    pub="" account="" name=""
+    while [ $# -gt 0 ]; do
+      if [ "$1" = --name ]; then
+        [ $# -ge 2 ] || { echo "[forward-auth] local-key add: --name takes a text" >&2; exit 2; }
+        name="$2"; shift 2
+      elif [ -z "${pub}" ] && [[ "$1" =~ ^[A-Za-z0-9_+/=-]{43,44}$ ]]; then
+        pub="$1"; shift                       # a key may begin with «-» (the URL alphabet): it is a key, not an option
+      elif [[ "$1" == -* ]]; then
+        echo "[forward-auth] local-key add: no option $1" >&2; exit 2
+      elif [ -z "${pub}" ]; then pub="$1"; shift
+      elif [ -z "${account}" ]; then account="$1"; shift
+      else echo "[forward-auth] local-key add: one key and at most one account" >&2; exit 2
+      fi
+    done
+    [ -n "${pub}" ] || { echo "[forward-auth] local-key add: the public key (base64) is missing" >&2; exit 2; }
+    at="$(door)" || no_door                   # no door, no key: an enrolled key nobody can use is only a line to forget
+    args=(-local-key-add); [ -n "${name}" ] && args+=(-local-key-name "${name}")
+    out="$(printf '%s %s\n' "${pub}" "${account}" | fa "${args[@]}")"
+    line="$(printf '%s\n' "${out}" | grep -E '^key [0-9a-f]{16} for [^ ]+$' | tail -n 1 || true)"
+    [ -n "${line}" ] || { echo "[forward-auth] no key was enrolled: $(why_not -local-key-add "${out}")" >&2; exit 1; }
+    printf '[forward-auth] %s\n' "${line}"
+    # a key this one replaced (the same account's, under the same name) is said, never silent
+    printf '%s\n' "${out}" | { grep -E '^replaced [0-9a-f]{16}, which ' || true; } | sed 's/^/[forward-auth] /'
+    printf '[forward-auth] door %s\n' "${at}" ;;
+  list)
+    out="$(fa -local-keys)"
+    lines="$(printf '%s\n' "${out}" | grep -E '^([0-9a-f]{16}  |\(no local key is enrolled\)$)' || true)"
+    [ -n "${lines}" ] || { echo "[forward-auth] the keys were not read: $(why_not -local-keys "${out}")" >&2; exit 1; }
+    printf '%s\n' "${lines}" | sed 's/^/[forward-auth] /' ;;
+  revoke)
+    [ -n "${1:-}" ] || { echo "[forward-auth] local-key revoke: which key? (local-key list)" >&2; exit 2; }
+    out="$(printf '%s\n' "$1" | fa -local-key-revoke)"
+    line="$(printf '%s\n' "${out}" | grep -E '^key [0-9a-f]{16} of [^ ]+ is revoked' | tail -n 1 || true)"
+    [ -n "${line}" ] || { echo "[forward-auth] nothing was revoked: $(why_not -local-key-revoke "${out}")" >&2; exit 1; }
+    printf '[forward-auth] %s\n' "${line}" ;;
+  door) door || no_door ;;
+  *) echo "[forward-auth] local-key: no verb «${verb}» (add | list | revoke | door)" >&2; exit 2 ;;
+esac

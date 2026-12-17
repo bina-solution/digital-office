@@ -121,13 +121,16 @@ def main(argv=None):
               + " — a root that moved scans nothing, and nothing is no pass")
         return 1
 
-    # The other direction: a declaration that names a file nobody has is a stale promise.
+    # The other direction: a declaration that names a file nobody has is a stale promise. A source in the office's
+    # private half is the exception: since the owner's msg 3219 (DGO-2906) context/private is in no commit, so a clone
+    # never has it and only the machine that wrote it does — absent here is that machine's, not a stale promise (the
+    # vault's compiler writes a «missing» note for a source it cannot read).
     declared = []
     for row in (man.get("notes") or []) + (man.get("herd_docs") or []):
         frm = (row or {}).get("from")
         if frm and "*" not in frm:
             p = pathlib.Path(str(frm)) if pathlib.Path(str(frm)).is_absolute() else REPO / str(frm)
-            if not p.exists():
+            if not p.exists() and not str(frm).startswith("context/private/"):
                 declared.append(str(frm))
 
     if args.json:

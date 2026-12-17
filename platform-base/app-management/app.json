@@ -1,7 +1,7 @@
 {
   "id": "app-management",
   "title": {
-    "he": "ניהול אפליקציות",
+    "he": "ניהול יישומים",
     "en": "App Management"
   },
   "layer": 1,
@@ -10,7 +10,7 @@
   "page": "base",
   "version": "1.0.0",
   "summary": {
-    "he": "מרכז הבקרה של הפלטפורמה — התקנה, הפעלה, כיבוי והסרה של אפליקציות",
+    "he": "מרכז הבקרה של הפלטפורמה — התקנה, הפעלה, כיבוי והסרה של יישומים",
     "en": "The platform control plane — install, enable, disable and uninstall apps"
   },
   "capabilities": [
@@ -45,8 +45,8 @@
         "embed": true,
         "alias": "app-management",
         "id": "apps",
-        "name": "אפליקציות",
-        "desc": "כל האפליקציות — פתיחה, הפעלה, כיבוי, התקנה והסרה",
+        "name": "יישומים",
+        "desc": "כל היישומים — פתיחה, הפעלה, כיבוי, התקנה והסרה",
         "order": 9,
         "url_env": "APP_MANAGEMENT_URL",
         "url": "http://app-management:8080"
@@ -65,7 +65,7 @@
     "on_uninstall": "keep"
   },
   "resources": {
-    "cpus": "0.5",
+    "cpus": "1.0",
     "memory": "256M"
   },
   "observability": {

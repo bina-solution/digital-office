@@ -129,6 +129,8 @@ const STYLE = `
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -253,8 +255,55 @@ body{background:var(--bg);color:var(--ink);font:13px/1.55 "Segoe UI",system-ui,-
 @media (max-height:699px){.band{padding-block:10px 4px}.band h1{font-size:17px}.band p{display:none}
   .list{margin-top:4px}.row{padding-block:8px}}`;
 
+/* ── the address is the state (gate G83, DGO-3095) ────────────────────────────────────────────────────
+   Every screen of this app already IS a path under its mount: `/` the list, `/v/<name>` one diagram,
+   `/d/<name>.html` its rendered page. What was missing is that the app never READ that path and never
+   WROTE one: a person opening a diagram did a full page load, and the console mirrored the address only
+   because the frame reloaded. So the app now routes like any web app — it reads the path it arrived on
+   (`document.baseURI` + `location.pathname`), and moving between the screens writes the path with
+   `pushState`, which is exactly what the shell listens for. A plain link stays a plain link: with this
+   script off, every screen is served whole and the addresses are the same strings. */
+const ROUTER = `
+(function () {
+  var MOUNT = (function () { try { var p = new URL(document.baseURI || location.href).pathname;
+    return p.endsWith("/") ? p : p.replace(/[^/]*$/, ""); } catch (e) { return "/"; } })();
+  function route() {                       // this app's own route, under whatever prefix it is mounted at
+    var p = location.pathname;
+    return "/" + (p.indexOf(MOUNT) === 0 ? p.slice(MOUNT.length) : p).replace(/^\/+/, "");
+  }
+  async function go(href, push) {
+    var url = new URL(href, location.href);
+    var r;
+    try { r = await fetch(url.pathname + url.search, { headers: { "x-bina-route": "1" } }); }
+    catch (e) { location.href = url.href; return; }
+    if (!r.ok) { location.href = url.href; return; }     // the server's own answer is the truth, always
+    var doc = new DOMParser().parseFromString(await r.text(), "text/html");
+    if (!doc.body) { location.href = url.href; return; }
+    document.title = doc.title || document.title;
+    document.body.replaceWith(document.body.ownerDocument.importNode(doc.body, true));
+    if (push) history.pushState({ route: route() }, "", url.pathname + url.search);
+    else history.replaceState({ route: route() }, "", url.pathname + url.search);
+    window.scrollTo(0, 0);
+  }
+  document.addEventListener("click", function (ev) {
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button) return;   // a new tab is a new tab
+    var a = ev.target && ev.target.closest && ev.target.closest("a[href]");
+    if (!a || a.target || a.hasAttribute("download")) return;
+    var url = new URL(a.href, location.href);
+    if (url.origin !== location.origin || url.pathname.indexOf(MOUNT) !== 0) return;
+    ev.preventDefault();
+    go(url.href, true);
+  });
+  addEventListener("popstate", function () { go(location.pathname + location.search, false); });
+  // the address always names the screen that is on: a frame that loaded at a bare mount says so
+  var here = route();
+  if (here !== "/" || MOUNT === "") history.replaceState({ route: here }, "", location.pathname + location.search);
+})();`;
+
+const ROUTER_JS = ROUTER.replace(/<\/script/gi, "<\\/script");   // the one place a closing tag is spelled
+
 const page = (title, body) => `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style>${STYLE}</style></head><body>${body}</body></html>`;
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style>${STYLE}</style></head><body>${body}<script>${ROUTER_JS}</script></body></html>`;
 
 /** What a diagram is called here, and whether that is its own (untranslated) title. */
 const called = (d) => ({ title: d.title, subtitle: d.subtitle, raw: !HE[d.name], ...(HE[d.name] || {}) });
@@ -270,7 +319,7 @@ function indexPage(P) {
           <ul class="why" title="מה שהבודק של Archify אמר על קובץ המקור">${d.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></span>
         <span></span></article>`).join("");
   return page("ארכיטקטורה", `<header class="band"><h1>ארכיטקטורה</h1>
-    <p>התרשימים של הלשכה ושל האפליקציות שלה. כל תרשים נוצר מקובץ מקור שבמאגר — מתקנים את הקובץ, והתרשים מתעדכן.</p></header>
+    <p>התרשימים של הלשכה ושל היישומים שלה. כל תרשים נוצר מקובץ מקור שבמאגר — מתקנים את הקובץ, והתרשים מתעדכן.</p></header>
     <main class="list">${rows || `<div class="empty">עוד אין תרשימים. קובץ מקור ראשון ב-<span class="src">apps/archify/diagrams/</span> יופיע כאן.</div>`}</main>`);
 }
 

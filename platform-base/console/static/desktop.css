@@ -29,10 +29,26 @@ html.dk-on #app,html.dk-on .bottomnav,html.dk-on .skiplink{display:none!importan
   border-bottom:1px solid var(--line);font-size:13px;z-index:9000;white-space:nowrap;
   transition:left .55s var(--ease-standard),right .55s var(--ease-standard),top .55s var(--ease-standard),border-radius .55s,height .55s}
 .dk-bar.pill{top:6px;height:30px;border-radius:var(--radius-pill);border:1px solid var(--line)}
+/* THE BAR IS THE WINDOW'S TITLE BAR (DGO-3149, wco.js): in the Digital Office app on Windows there is no title bar of
+   the system's above the desk — the window's own three buttons stand over its top, as in Claude. The bar keeps clear
+   of them (desktop.js applyBarGeom) and is where the window is held: its empty stretch, and the sky beside the pill
+   (.dk-caption), move the window, snap it and maximise it on a double-click; whatever can be pressed stays a press.
+   A full-width bar (a compact desk) is as high as the buttons, and the one window starts under it. */
+.dk-caption{display:none}
+.wco .dk-caption{display:block;position:absolute;top:0;left:0;right:0;height:var(--wco-h);app-region:drag;z-index:8990;pointer-events:none}
+.wco .dk-bar{app-region:drag}
+.wco .dk-bar :is(button,a,input,select,textarea,label,summary,[role="button"],[tabindex]),.wco .dk-menu,.wco .dk-win,.wco .dk-dock,.wco .dk-toast,.wco .dk-help,.wco .dk-snap{app-region:no-drag}
+.wco .dk-bar:not(.pill){height:var(--wco-h);padding-left:calc(10px + var(--wco-l));padding-right:calc(10px + var(--wco-r))}
+.wco .dk.compact .dk-win{top:calc(var(--wco-h) + 1px)!important;height:calc(100% - var(--wco-h) - 1px - 78px)!important}
 .dk-bar button{background:none;border:0;color:inherit;font:inherit;padding:3px 9px;border-radius:7px;cursor:default;line-height:1.4}
 .dk-bar button:hover,.dk-bar button.open{background:var(--dk-tint)}
 .dk-bar .dk-logo{width:22px;height:22px;padding:0;margin-inline-end:4px;border-radius:0;background:none}
 .dk-bar .dk-logo:hover,.dk-bar .dk-logo.open{background:none;filter:brightness(1.15)}
+/* INSIDE A BAR THE MARK HAS NO GROUND (DGO-2994, the owner, msg 3889: «התכוונתי שהרקע של הסמל החדש יהיה שקוף»): the
+   square is not drawn, the line and the screen take the bar's ink (what its words are in, so they read wherever the
+   bar stands), the apps bar keeps the mint. An image file of the mark keeps its square. */
+.dk-bar .dk-logo .t{fill:none}
+.dk-bar .dk-logo .m{fill:currentColor}
 .dk-bar .dk-appname{font-weight:700}
 /* The office the focused window belongs to, in the bar (flt-004): its animal beside its name and its
    own hue on the name. The name of the app stays in the bar's ink — the bar already says "this is the
@@ -173,6 +189,10 @@ html.dk-on #app,html.dk-on .bottomnav,html.dk-on .skiplink{display:none!importan
   display:flex;flex-direction:column;box-shadow:var(--shadow-lg),0 0 0 1px var(--dk-tint);will-change:transform}
 .dk-win>.dk-tb{border-radius:12px 12px 0 0}
 .dk-win>.dk-body{border-radius:0 0 12px 12px}
+/* an app that draws its own window bar (own-frame.js, DGO-3149): while its own bar is drawn (own-on) its window draws
+   none, no bar and no lights. Until then — the page connecting, a 502, the window asleep — the desk's bar is its handle */
+.dk-win.own.own-on:not(.sleeping)>.dk-tb{display:none}
+.dk-win.own.own-on:not(.sleeping)>.dk-body{border-radius:12px}
 .dk-win.anim{transition:left .45s var(--ease-standard),top .45s var(--ease-standard),transform .45s var(--ease-standard),width .45s var(--ease-standard),height .45s var(--ease-standard)}
 /* the window in front stands nearer: the same shadow, and a second one that falls close under it */
 .dk-win.focused{box-shadow:var(--shadow-lg),0 10px 30px var(--scrim),0 0 0 1px var(--sky-d)}

@@ -16,6 +16,13 @@
 // Hebrew is the office's language. interface_config sets LANG_DETECTION off, so a browser set to
 // English still opens in Hebrew; a person who picks another language keeps it (Jitsi stores it).
 config.defaultLanguage = 'he';
+// …but a room the services app opened (svc-…, EXF-566) is its English-speaking owner's: English there. It must be
+// config.js itself: this release (1.0.9442) re-applies config.defaultLanguage on SET_CONFIG over ?lang= and the stored
+// pick, and does not take #config.defaultLanguage from the address (not in its URL whitelist). Pages only (the phone
+// apps have no `location` and keep their own language).
+(function () {
+    if (typeof location !== 'undefined' && /^\/svc-/i.test(location.pathname || '')) { config.defaultLanguage = 'en'; }
+})();
 
 // Everything stays on the office's own servers: no third-party avatars, GIFs, analytics or STUN.
 config.disableThirdPartyRequests = true;

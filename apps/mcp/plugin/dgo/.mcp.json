@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "azaria-tools": {
+      "type": "http",
+      "url": "${user_config.office_url}"
+    }
+  }
+}

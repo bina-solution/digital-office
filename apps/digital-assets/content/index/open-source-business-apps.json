@@ -65,7 +65,7 @@
    "name_en": "Dify",
    "url": "https://dify.ai",
    "category": "ai",
-   "summary_he": "בניית אפליקציות וסוכני AI בגרירה, עם RAG.",
+   "summary_he": "בניית יישומים וסוכני AI בגרירה, עם RAG.",
    "licence": "Apache-2.0 עם תנאים · לא OSI",
    "osi": false,
    "github": {
@@ -569,7 +569,7 @@
    "name_en": "Odoo",
    "url": "https://www.odoo.com",
    "category": "accounting",
-   "summary_he": "חבילת אפליקציות עסקיות: CRM, מכירות, הנהלת חשבונות, מלאי ואתר.",
+   "summary_he": "חבילת יישומים עסקיים: CRM, מכירות, הנהלת חשבונות, מלאי ואתר.",
    "licence": "LGPL-3.0",
    "osi": true,
    "github": {
@@ -1857,7 +1857,7 @@
    "name_en": "Windmill",
    "url": "https://windmill.dev",
    "category": "automation",
-   "summary_he": "סקריפטים, תהליכים ואפליקציות פנימיות על תשתית אחת.",
+   "summary_he": "סקריפטים, תהליכים ויישומים פנימיים על תשתית אחת.",
    "licence": "Apache-2.0 / AGPL-3.0 + חלק ארגוני",
    "osi": true,
    "github": {
@@ -1969,7 +1969,7 @@
    "name_en": "Tinode",
    "url": "https://github.com/tinode/chat",
    "category": "communication",
-   "summary_he": "שרת מסרים מיידיים עם אפליקציות לנייד ולדפדפן.",
+   "summary_he": "שרת מסרים מיידיים עם יישומים לנייד ולדפדפן.",
    "licence": "GPL-3.0",
    "osi": true,
    "github": {
@@ -1997,7 +1997,7 @@
    "name_en": "Formbricks",
    "url": "https://formbricks.com",
    "category": "marketing",
-   "summary_he": "סקרים וטפסים לאתר ולאפליקציה, עם ניתוח תשובות.",
+   "summary_he": "סקרים וטפסים לאתר וליישום, עם ניתוח תשובות.",
    "licence": "AGPL-3.0 + חלק ארגוני",
    "osi": true,
    "github": {

@@ -1079,7 +1079,7 @@
    "url": "https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/article_0305045126.html",
    "category": "erp",
    "summary_he": "ה-SuiteApp של NetSuite מפיק מסמכים אלקטרוניים ושולח אותם לאישור רשות המסים, ואחרי האישור מוסיף לחשבונית ולעסקה את מספר ההקצאה.",
-   "why_israeli": "לא חברה ישראלית: מוצר של Oracle; האפליקציה והתיעוד מיועדים לדרישות רשות המסים בישראל",
+   "why_israeli": "לא חברה ישראלית: מוצר של Oracle; היישום והתיעוד מיועדים לדרישות רשות המסים בישראל",
    "allocation_numbers": {
     "supported": true,
     "how": "plugin",

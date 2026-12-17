@@ -58,19 +58,38 @@ def plane(monkeypatch):
     # the compiler's own parser is not importable from a bare copy of this file; its rule is tested there
     monkeypatch.setattr(app, "_disposition", lambda entry: (entry or {}).get("state", "disabled"))
     monkeypatch.setattr(app, "_signin_refresh", lambda: calls.append("signin") or {"ran": True, "rc": 0, "out": ""})
+    monkeypatch.setattr(app, "_go_live", lambda aid, m: None)      # the certificate/tile check, tested on its own
     monkeypatch.setattr(app, "_carry_in",
                         lambda aid, src: calls.append(f"data:{src['office']}/{src['archive']}"))
     return calls
 
 
-def test_enabling_an_app_is_its_whole_bring_up_in_the_order_bbox_run_gives_it(plane):
+def test_enabling_an_app_is_its_whole_bring_up_in_the_order_dgo_run_gives_it(plane):
     steps = []
     payload, code = app._apply("notes", APP, True, steps.append)
     assert plane == ["state:enabled", "render", "hook:prepare", "create", "answer:77",
                      "hook:onboard", "automations"]
-    assert steps == ["state", "prepare", "containers", "health", "onboard", "automations"]
+    assert steps == ["state", "prepare", "containers", "health", "onboard", "automations", "go-live"]
     assert code == 200 and payload["ok"] and payload["created"] == ["notes"]
     assert set(payload["hooks"]) == {"prepare", "onboard"}
+
+
+@pytest.mark.parametrize("was_named", [False, True])
+def test_the_enable_asks_the_main_console_whether_the_app_is_new_and_answers_its_link(plane, monkeypatch, was_named):
+    # DGO-3525: an app this office's state never named is given to the hub by the enable itself; any other is only
+    # said (test_go_live)
+    seen = {}
+
+    def hub_go_live(aid, m, new=False):
+        seen["new"] = new
+        return None, {"console": "c.test", "tiles": ["https://c.test/go/notes.hp-laptop"]}
+
+    monkeypatch.setattr(app, "_was_enabled", lambda aid: False)
+    monkeypatch.setattr(app, "_was_named", lambda aid: was_named)
+    monkeypatch.setattr(app, "_hub_go_live", hub_go_live)
+    payload, code = app._apply("notes", APP, True)
+    assert seen == {"new": not was_named}
+    assert code == 200 and payload["hub_live"]["tiles"] == ["https://c.test/go/notes.hp-laptop"]
 
 
 def test_an_app_that_never_answers_is_not_onboarded_and_the_change_fails_saying_so(plane, monkeypatch):
@@ -169,7 +188,7 @@ def test_an_app_nobody_brought_up_has_no_job_and_a_core_app_is_never_touched(pla
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the exec bit is a POSIX fact")
-def test_a_hook_runs_only_when_it_is_executable_the_rule_bbox_run_has(tmp_path, monkeypatch):
+def test_a_hook_runs_only_when_it_is_executable_the_rule_dgo_run_has(tmp_path, monkeypatch):
     # a hook runs from the checkout — which is /repo only inside this plane's own container
     monkeypatch.setattr(app, "REPO", str(tmp_path))
     hooks = tmp_path / "hooks"
@@ -252,7 +271,7 @@ def test_arriving_with_data_restores_between_the_first_answer_and_the_apps_own_b
                                restore={"office": "macbook", "archive": "mac-1-notes"})
     assert plane == ["state:enabled", "render", "hook:prepare", "create", "answer:77",
                      "data:macbook/mac-1-notes", "answer:77", "hook:onboard", "automations"]
-    assert steps == ["state", "prepare", "containers", "health", "restore", "onboard", "automations"]
+    assert steps == ["state", "prepare", "containers", "health", "restore", "onboard", "automations", "go-live"]
     assert code == 200 and payload["restored"] == {"office": "macbook", "archive": "mac-1-notes"}
 
 
@@ -357,6 +376,28 @@ def test_apply_recompiles_then_lets_compose_recreate_what_changed_then_refreshes
     r = app.app.test_client().post("/api/apps/notes/apply")
     assert r.status_code == 200 and r.get_json()["applied"] == ["notes"]
     assert plane == ["render", "up:notes", "signin"]
+
+
+def test_a_recreate_held_until_idle_answers_held_with_its_reason_never_500(plane, monkeypatch, tmp_path):
+    # DGO-2142: dc's exit 75 (a «when-idle» app at work) read as «HTTP 500 compose up failed (75)»
+    monkeypatch.setattr(app, "_load_state", lambda: {"notes": {"state": "enabled"}})
+    monkeypatch.setattr(app, "REPO", str(tmp_path))
+    (tmp_path / "data" / ".held").mkdir(parents=True)
+    (tmp_path / "data" / ".held" / "notes").write_text(
+        "2026-12-12 14:28:01 UTC\tnotes\t1 session(s) at work in notes\t-\tforce\n")
+    monkeypatch.setattr(app.subprocess, "run",
+                        lambda *a, **k: app.subprocess.CompletedProcess(a, 75, stdout="", stderr="held"))
+    r = app.app.test_client().post("/api/apps/notes/apply")
+    body = r.get_json()
+    assert r.status_code == 202 and body["ok"] is False and body["error"] is None and body["applied"] == []
+    assert body["held"] == "1 session(s) at work in notes — waits for a quiet cycle (since 2026-12-12 14:28:01 UTC)"
+    (tmp_path / "data" / ".held" / "notes").unlink()          # dc held it but its note was never written (DGO-3144)
+    r = app.app.test_client().post("/api/apps/notes/apply")
+    assert r.status_code == 500 and "nothing will bring it up by itself" in r.get_json()["error"]
+    monkeypatch.setattr(app.subprocess, "run",
+                        lambda *a, **k: app.subprocess.CompletedProcess(a, 1, stdout="", stderr="boom"))
+    r = app.app.test_client().post("/api/apps/notes/apply")
+    assert r.status_code == 500 and r.get_json()["error"] == "compose up failed (1): boom"   # a real failure stays one
 
 
 def test_apply_touches_nothing_of_an_app_that_is_switched_off_or_of_the_platform(plane, monkeypatch):
@@ -560,7 +601,7 @@ def test_what_an_app_asks_for_is_its_own_word_and_an_app_that_says_nothing_is_no
     monkeypatch.setattr(app, "_manifest", lambda aid: dict(here, id=aid))
     monkeypatch.setattr(app, "_machine_here", lambda: ROOMY)
     said = app.app.test_client().get("/api/apps/notes/room").get_json()
-    assert said["ok"] and said["undeclared"] is True and "לא מצהירה" in said["summary"]
+    assert said["ok"] and said["undeclared"] is True and "לא מצהיר" in said["summary"]
     monkeypatch.setattr(app, "_machine_here", lambda: dict(ROOMY, disk={"available": GIB}))
     assert not app.app.test_client().get("/api/apps/notes/room").get_json()["ok"]                     # disk is still judged
 
@@ -975,7 +1016,7 @@ class _Proc:
         return "  ok — supabase is up: db storage\n", None
 
 
-def test_a_provider_is_brought_up_by_the_file_bbox_update_sources(monkeypatch):
+def test_a_provider_is_brought_up_by_the_file_dgo_update_sources(monkeypatch):
     """ONE bring-up: the enable runs scripts/provider-up.sh, the file app-update.sh sources for its own providers —
     in its own process group, building only what is missing (as `_install` does)."""
     monkeypatch.setattr(app, "REPO", str(HERE.parents[1]))          # where scripts/provider-up.sh is

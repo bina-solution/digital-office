@@ -47,15 +47,17 @@ services:
       - SITES_BEAUTY_MIN=${SITES_BEAUTY_MIN:-70}
       # ── the public path (public.py) ────────────────────────────────────────────────────────────
       # The office's own copy of every site it serves, the domains a public path chooses from, and
-      # the `digital-assets` service every text and picture comes from. The last two point at a
-      # peer office when that is where the service runs — hence the optional Host header, because
-      # the link's door picks the app by it.
+      # the `digital-assets` service («זהות») every text and picture comes from. «זהות» is found in the
+      # compiled registry mounted below — this office's own, or the door of the linked office that gives
+      # it (public.assets_url, DGO-3314); DIGITAL_ASSETS_URL, when set, overrides the lookup, and
+      # DIGITAL_ASSETS_HOST is the Host a door that routes by it needs.
       - SITES_PUBLIC_DIR=${SITES_PUBLIC_DIR:-/data/public}
       - SITES_PUBLIC_SYNC_SECONDS=${SITES_PUBLIC_SYNC_SECONDS:-300}
       - SITES_PUBLIC_MAX_BYTES=${SITES_PUBLIC_MAX_BYTES:-268435456}
       - DOMAINS_URL=${DOMAINS_URL:-http://domains:8980}
-      - DIGITAL_ASSETS_URL=${DIGITAL_ASSETS_URL:-http://digital-assets:8985}
+      - DIGITAL_ASSETS_URL=${DIGITAL_ASSETS_URL:-}
       - DIGITAL_ASSETS_HOST=${DIGITAL_ASSETS_HOST:-}
+      - SITES_REGISTRY_DIR=/registry
       # IndexNow (indexnow.py): a site the office serves on https tells the search engines which pages changed —
       # a POST to api.indexnow.org. 0 turns it off for the whole office; a site says `public.indexnow: false`.
       - SITES_INDEXNOW=${SITES_INDEXNOW:-1}
@@ -71,6 +73,8 @@ services:
       - ../../data/sites/renders:/renders:ro
       # the office's ONE flow.v1 publisher (DGO-1402) — the platform's file, never a copy of it here
       - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+      # compiled registries: where «זהות» runs, here or on a linked office (public.assets_url, G9)
+      - ../../.generated/registry:/registry:ro
     networks:
       - traefik-network
     healthcheck:

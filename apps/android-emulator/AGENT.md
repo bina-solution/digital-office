@@ -39,8 +39,18 @@ an open display are a use; an open tab on a dark screen is not.
 
 The Dell switched itself off at 92°C under an emulator (2026-11-09). So: it starts only under 80°C, is paused
 (SIGSTOP, never killed) at 85°C, resumed under 80°C, and stopped at 90°C, on one physical core (cpu0 and its
-sibling). A paused device does not answer adb: wait, do not retry. Under 20 GB free on the office's disk it is
+sibling) — on every core while somebody watches it (an open display) and the package is under 75°C, back to one at
+80°C or when the display closes (`governor.spread`; the quota stays 2 cores, held by `x-cpu-floor` against the CPU
+budget). A paused device does not answer adb: wait, do not retry. Under 20 GB free on the office's disk it is
 stopped too. Each start, pause, resume and stop is on «כל מקביל» (`dgo:flow:android-emulator`).
+
+## The GPU (DGO-2871)
+
+The phone draws on the machine's GPU: `hooks/prepare` writes a free render node to .env
+(`ANDROID_EMULATOR_GPU_DEVICE`, Intel's first, never Ollama's), compose maps it, `start.sh` gives it to Xvnc
+(`-rendernode`, DRI3 — TigerVNC 1.14+, hence Ubuntu 26.04) and asks GLX what it got: a GPU → `-gpu host` (Vulkan
+off in `~/.android/advancedFeatures.ini`), anything else → the software GPU. `GET /api/status` says which (`gpu`)
+and on which cores it runs (`cpus`). On the Dell: 4 fps on the software GPU, 50–54 fps on the Intel HD 5500.
 
 ## Traps
 

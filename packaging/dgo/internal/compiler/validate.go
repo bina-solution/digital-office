@@ -3,6 +3,7 @@ package compiler
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -33,6 +34,14 @@ var yamlNonTextIDs = map[string]bool{"yes": true, "no": true, "on": true, "off":
 // `pattern`, `minimum`, `minItems`, `oneOf` in the schema are documentation to the Python validator,
 // and so they are here.
 func Validate(repo string, cat *Catalog) ([]string, map[string][]string, error) {
+	return ValidateTo(repo, cat, os.Stderr)
+}
+
+// ValidateTo is Validate with its one warning — a brief over its budget — written to stderr, the verb's own, where
+// reconcile.py's print(file=sys.stderr) lands among the verb's other lines: on the process's stderr instead, a verb
+// whose stderr is captured lost it, and every oracle that compares stderr went red once one brief passed the
+// budget (DGO-3360).
+func ValidateTo(repo string, cat *Catalog, stderr io.Writer) ([]string, map[string][]string, error) {
 	raw, err := os.ReadFile(filepath.Join(repo, "platform", "schema", "app.schema.json"))
 	if err != nil {
 		return nil, nil, fmt.Errorf("FATAL platform/schema/app.schema.json: %v", err)
@@ -228,7 +237,9 @@ func Validate(repo string, cat *Catalog) ([]string, map[string][]string, error) 
 				if err != nil || !st.Mode().IsRegular() {
 					errs = append(errs, fmt.Sprintf("%s: agent.context '%s' does not exist — the agent would never learn how to operate this app", aid, rel))
 				} else if st.Size() > maxBriefBytes {
-					errs = append(errs, fmt.Sprintf("%s: agent.context '%s' is %d bytes, over the %d budget — this file is injected into EVERY agent session, so it buys its size from every other app's brief. Cut it to what a caller cannot read off the manifest (what the app is FOR, its vocabulary, its traps).", aid, rel, st.Size(), maxBriefBytes))
+					// a WARNING, never an error, as reconcile.py: one brief's length froze every render of Examplex and
+					// of vps1 (DGO-3265); renderAgentContext injects it cut at the budget, and G114 holds the size
+					fmt.Fprintf(stderr, "WARN %s: agent.context '%s' is %d bytes, over the %d budget — injected cut at %d. It is injected into EVERY agent session, so it buys its size from every other app's brief. Cut it to what a caller cannot read off the manifest (what the app is FOR, its vocabulary, its traps).\n", aid, rel, st.Size(), maxBriefBytes, maxBriefBytes)
 				}
 			}
 		}

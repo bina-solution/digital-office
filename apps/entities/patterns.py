@@ -22,6 +22,9 @@ ENTITY_FIELDS = [
     ("phone", "טלפון", "Phone"),
     ("mobile", "נייד", "Mobile"),
     ("email", "אימייל", "Email"),
+    # the person's Telegram account (its @username or the phone it is registered to): the entity holds every way
+    # to reach a person, and an account of the office only links to it (the owner, msg 1980, DGO-2632)
+    ("telegram", "טלגרם", "Telegram"),
     ("street", "רחוב ומספר", "Street"),
     ("city", "עיר", "City"),
     ("zip", "מיקוד", "Zip code"),

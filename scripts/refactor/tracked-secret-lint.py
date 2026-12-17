@@ -84,13 +84,12 @@ ALLOWED = {
 CHAT_EXPORT = re.compile(r"(?i)(^|/)(whatsapp chat (with|-) [^/]*|צ.אט whatsapp עם [^/]*|_chat( \d+| \(\d+\))?\.txt"
                          r"|chatexport_[^/]*)(/|$)")
 ARCHIVE = re.compile(r"(?i)\.(zip|7z|rar|tar|tgz|txz|tbz2?|tlz|gz|bz2|xz|lz|lzma|zst|lz4|z)$")
-ARCHIVES = {
-    "context/private/docs/browser42-agentic-browsing-observable-ledger.jsonl.gz":
-        "browser42's agentic-browsing event ledger, the evidence of browser42-agentic-browsing-lifetime-report.md, "
-        "redacted by the session that made it (counts, hashes and redactions in the manifest beside it) — yet the "
-        "export's check found a value shaped like a generated secret inside (binaries.txt, 2026-10-22) and this "
-        "gate does not decompress it: held back from the public export, and a debt to read (DGO-1792)",
-}
+# EMPTY, and it stays that way for the private half: context/private is never in a commit, a push or a clone (the
+# owner's msg 3219, DGO-2906), so a declaration naming a file there can never be tracked — it failed every run as a
+# "stale declaration" while describing a file this gate cannot see (measured 2026-12-06 19:51Z, gates-hosted run
+# 47690028985). The file itself left the tree with that half; its debt (DGO-1792) is on the item, where a reader
+# finds the note that a ledger, if it is ever re-added, must be read before it is exported.
+ARCHIVES = {}
 RUN = re.compile(r"[A-Za-z0-9+/]{40,}")
 ARMOR = re.compile(r"^[\s>#/*'\"]*[A-Za-z][A-Za-z-]*:\s")   # Proc-Type: 4,ENCRYPTED — DEK-Info: — Version: —
 BELOW = 4

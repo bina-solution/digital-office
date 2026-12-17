@@ -75,13 +75,10 @@ $LogFile = Join-Path $LogDir 'keepalive.log'
 # scheduled tasks keep running THIS copy, on C:, on purpose: a monitor read from the disk it watches would be
 # silent exactly when WSL will not start (the move's second reader).
 function Get-OfficeRepo {
-    $here = Split-Path (Split-Path (Split-Path $PSCommandPath -Parent) -Parent) -Parent
-    $moved = Join-Path $here 'MOVED-TO.txt'
-    if (Test-Path -LiteralPath $moved) {
-        $to = (Get-Content -LiteralPath $moved -ErrorAction SilentlyContinue | Select-Object -Skip 1 -First 1)
-        if ($to) { return $to.Trim() }
-    }
-    return $here
+    # one rule for every helper on this side (scripts\windows\office-repo.ps1, DGO-2019): the folder this copy lives in,
+    # or - when the office MOVED off C: onto WSL's own disk (`dgo home move`) - the one its MOVED-TO.txt names.
+    . (Join-Path $PSScriptRoot 'office-repo.ps1')
+    return (Get-OfficeRepoFrom -ScriptPath $PSCommandPath)
 }
 
 function Write-Log {

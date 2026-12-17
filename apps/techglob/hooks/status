@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#: status — the desk: articles, today's count, the next runs, the last runs and what each wrote or skipped
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+out="$("${SCRIPT_DIR}/_call" GET /api/status)" || exit $?
+printf '%s' "${out}" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+print("techglob · %s · %s articles, %s today · runs %s × %s · next %s · model %s" % (d["base"], d["articles"], d["today"],
+      ",".join(d["run_times"]), d["per_run"], ", ".join(d["next"]) or "tomorrow", d["model"]))
+if d.get("running"): print("  running now:", d["running"])
+if d.get("error"): print("  last error:", d["error"])
+for r in d["runs"]:
+    rep = r["report"]
+    print("  run %s %s (%s): wrote %s of %s · %s items, %s stories · skipped %s · delivered %s" % (r["id"], r["started_at"],
+          r["trigger"], r["written"], r["wanted"], rep.get("items"), rep.get("stories"), len(rep.get("skipped") or []),
+          r["delivered"] or "—"))'

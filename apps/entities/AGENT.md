@@ -7,7 +7,7 @@ their parties by an entity's id and print `party(id)`. No other app keeps a list
 question about one is answered from here, and a change is made here.
 
 The model (`context/private/docs/business-domains.md`): an entity is `person` or `organization`; its own fields are phone,
-mobile, email, street, city, zip, website, notes; each role adds its pattern's fields (`./dgo entities patterns`). One
+mobile, email, telegram, street, city, zip, website, notes; each role adds its pattern's fields (`./dgo entities patterns`). One
 organization can be a customer and a supplier. A person `works_at` an organization (with a title); a salesperson
 `handles` a customer.
 
@@ -37,6 +37,16 @@ and a JSON body for a change.
 The documents' customers are these: the ledger's `/customers` answers from here once «ישויות» runs, and its own
 old list moved here by itself the first time (each entity keeps its `ledger:cus_…` source). A customer added
 from a document form is added here.
+
+## A detail the owner sends is an entity (his standing rule, msg 3392)
+
+Every time the owner sends an email address, a phone number, a name or any detail **about an entity** — in a
+sentence, next to a screenshot, inside a task about something else — the detail lands here before the task is
+finished: `list --q` by the email, the phone, the number and the name; the record that answers gets it with
+`set <id> email=…` (or another field), a record that does not is opened with `add` and the role the message shows.
+No office app is the substitute: an account in «קלוד דסקטופ», a chat in «טלגרם», a login in «חיבורים» names the
+entity, it does not hold the person's details. Never invent a field the message does not give, and say in the
+answer which entity was updated and which was opened.
 
 ## Traps
 

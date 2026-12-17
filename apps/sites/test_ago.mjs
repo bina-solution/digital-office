@@ -18,6 +18,8 @@ const grab = (re, what) => {
   return m[0];
 };
 const ago = new Function("ts", [
+  // the page's language runtime (inlined in static/index.html's head), modelled for a Hebrew office (DGO-3313)
+  "const L = (he) => he;",
   grab(/const num = [^\n]*\n/, "num"),
   grab(/const one = [^\n]*\n/, "one"),
   grab(/function ago\(ts\) \{[\s\S]*?\n\}/, "ago"),

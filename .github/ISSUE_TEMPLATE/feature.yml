@@ -1,5 +1,5 @@
-name: Idea or new app · רעיון או אפליקציה חדשה
-description: Something DGO should do, or an app it should have · משהו ש-DGO צריכה לעשות, או אפליקציה שחסרה
+name: Idea or new app · רעיון או יישום חדש
+description: Something DGO should do, or an app it should have · משהו ש-DGO צריכה לעשות, או יישום שחסר
 labels: [enhancement]
 body:
   - type: textarea
@@ -13,7 +13,7 @@ body:
     id: shape
     attributes:
       label: What it would look like · איך זה ייראה
-      description: The screen, the command, or the app — and whether an open-source tool already does it · המסך, הפקודה או האפליקציה — והאם כלי קוד פתוח כבר עושה את זה
+      description: The screen, the command, or the app — and whether an open-source tool already does it · המסך, הפקודה או היישום — והאם כלי קוד פתוח כבר עושה את זה
   - type: checkboxes
     id: help
     attributes:

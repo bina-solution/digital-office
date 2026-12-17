@@ -30,6 +30,10 @@ request → traefik `web` → router `dgo-port80` (file provider) → forwardAut
   traefik on that entrypoint, and a redirect there would break every renewal on the office.
 - The `Location` is built from traefik's own `X-Forwarded-Host`/`X-Forwarded-Uri` (a client cannot
   set them: traefik rebuilds them from the request). No host → 400, never a redirect to nowhere.
+- An app published on a domain of its own (`knesset.cloud`, DGO-3211) is outside `dgo-port80`'s rule,
+  so the compiler names its exact hosts in a second router, `dgo-port80-own` (the same answer, priority
+  and challenge exclusion), and hands the same list to this service as `HTTPS_REDIRECT_HOSTS`. The
+  service answers only the office's own names and the hosts on that list; any other host gets 400.
 
 ## Traps
 

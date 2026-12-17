@@ -489,6 +489,19 @@ def run(site: dict, max_pages: int = MAX_PAGES, deep: bool = True) -> dict:
         findings.append(H.finding("duplicate_title", "warn", f"כותרת כפולה בכמה עמודים: „{t}“",
                                   ", ".join(ps[:5]),
                                   "תן לכל עמוד כותרת ייחודית — זה מה שמופיע בתוצאות החיפוש."))
+    # the share card's title copied onto other pages: every page shared on WhatsApp, Telegram or Facebook looks like
+    # that one, and Google, rewriting a title, showed vision.html as a second home page (84 pages, DGO-3589). A page
+    # whose canonical is another page is a known duplicate, not counted.
+    shared = {}
+    for p in pages:
+        og = (p["og"].get("og:title") or "").strip()
+        if og and (not p["canonical"] or urlparse(urljoin(p["url"], p["canonical"])).path == p["path"]):
+            shared.setdefault(og, []).append(p["path"])
+    for t, ps in [(t, ps) for t, ps in shared.items() if len(ps) > 1][:5]:
+        findings.append(H.finding("duplicate_og_title", "warn", f"כותרת שיתוף אחת לכמה עמודים: „{t}“",
+                                  f"{len(ps)} עמודים: " + ", ".join(ps[:5]),
+                                  "תן לכל עמוד og:title משלו, בדרך כלל כותרת העמוד — זה מה שוואטסאפ, טלגרם "
+                                  "ופייסבוק מציגים, וגוגל לוקח אותו כשהוא משכתב כותרת."))
     soft = H.fetch(f"{base}/this-page-should-not-exist-{abs(hash(host)) % 9999}", timeout=15,
                    follow=False)
     summary["soft404"] = {"status": soft.get("status")}
@@ -583,7 +596,7 @@ def run(site: dict, max_pages: int = MAX_PAGES, deep: bool = True) -> dict:
             summary["external"] = {"error": type(e).__name__}
             findings.append(H.finding("external_failed", "info",
                                       "בדיקת הקישורים החיצוניים לא הושלמה",
-                                      "שגיאה פנימית בבדיקה. הפרטים בלוג של אפליקציית האתרים.",
+                                      "שגיאה פנימית בבדיקה. הפרטים בלוג של יישום האתרים.",
                                       "הרץ את הסריקה שוב; אם זה חוזר, בדוק את הלוג."))
 
     return _done(summary, findings)

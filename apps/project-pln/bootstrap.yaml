@@ -23,8 +23,14 @@
 
 # The workspace a fresh office starts with. `slug` is what appears in URLs and in the import hook's
 # PLANE_LOCAL_WORKSPACE, so it is short and URL-safe; `name` is what the owner reads.
+#
+# Every name a person reads has its English twin, `name_en` (DGO-3535, from DGO-3313 — the owner, msg 4658: an American
+# client sees no Hebrew, an Israeli one no English). bootstrap.py writes the one of the office's language (its
+# locale.json), finds a row by either, and renames one made in the other language while it still carries a declared
+# name — a name a person gave it is never touched.
 workspace:
   name: "המשרד"
+  name_en: "Office"
   slug: bina
 
 # The first project, with the three states a task actually moves through, and two labels.
@@ -37,22 +43,26 @@ workspace:
 projects:
   - identifier: GEN
     name: "כללי"
+    name_en: "General"
     states:
-      - { name: "לביצוע", slug: todo,    group: unstarted, color: "#3f76ff", default: true }
-      - { name: "בתהליך", slug: started, group: started,   color: "#f59e0b" }
-      - { name: "בוצע",   slug: done,    group: completed, color: "#16a34a" }
+      - { name: "לביצוע", name_en: "Todo",        slug: todo,    group: unstarted, color: "#3f76ff", default: true }
+      - { name: "בתהליך", name_en: "In Progress", slug: started, group: started,   color: "#f59e0b" }
+      - { name: "בוצע",   name_en: "Done",        slug: done,    group: completed, color: "#16a34a" }
     labels:
-      - { name: "דחוף",   color: "#ef4444" }
-      - { name: "בדיקות", color: "#8b5cf6" }
+      - { name: "דחוף",   name_en: "Urgent",  color: "#ef4444" }
+      - { name: "בדיקות", name_en: "Testing", color: "#8b5cf6" }
     # A project that opens EMPTY teaches nothing, and the alternative Plane offers is worse: its own
     # onboarding seeds a fresh workspace with English sample items ("Welcome to Plane 👋", "1. Create
     # Projects 🎯"), which is the first thing the owner sees and the first thing to be wrong in a
     # Hebrew office. These three are the Hebrew replacement for that demo — real work for one person,
     # in the states declared above — created ONCE, only when the project has no items at all.
     work_items:
-      - { name: "לפתוח פרויקט ראשון ולכתוב את שלוש המשימות הבאות", state: "לביצוע", priority: high }
-      - { name: "להזמין את מי שצריך לעקוב אחרי הפרויקט",          state: "לביצוע", labels: ["בדיקות"] }
-      - { name: "לסמן משימה כבוצעת ולבדוק שהלוח מתעדכן",           state: "בתהליך", priority: medium }
+      - { name: "לפתוח פרויקט ראשון ולכתוב את שלוש המשימות הבאות", state: "לביצוע", priority: high,
+          name_en: "Open a first project and write its next three tasks" }
+      - { name: "להזמין את מי שצריך לעקוב אחרי הפרויקט",          state: "לביצוע", labels: ["בדיקות"],
+          name_en: "Invite whoever needs to follow the project" }
+      - { name: "לסמן משימה כבוצעת ולבדוק שהלוח מתעדכן",           state: "בתהליך", priority: medium,
+          name_en: "Mark a task done and check that the board updates" }
 
 # ── the office's OWN sign-in, as Plane's sign-in (DGO-371) ──────────────────────────────────────
 #
@@ -83,7 +93,12 @@ projects:
 # (`AUTHENTIK_BOOTSTRAP_USER` in .env, minted by scripts/ci-env.sh), and its e-mail is listed beside it
 # because that is what a person sees in the identity provider — a renamed admin then still lands in
 # his own workspace. A /setup office has no `akadmin`: its owner is found by `groups`.
+#
+# `everyone: true` — every OTHER account of the office (a person the owner invited, …) opens Plane signed in as
+# THEIR OWN account, made on their first visit as `<their office username>@<Plane's host>`: a member of this
+# workspace and of every project in it (DGO-3333). Never a declared account, an admin's or an agent's.
 sso:
+  everyone: true
   users:
     - authentik: [akadmin, ci@example.com]
       groups: [admins]
@@ -96,4 +111,5 @@ sso:
 agents:
   - slug: azaria
     name: "עזריה"
+    name_en: "Azaria"
     token_label: azaria-agent

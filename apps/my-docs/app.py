@@ -192,7 +192,7 @@ def sign_start(doc_id):
                           data=form, timeout=60)
         answer = e.json()
     except (requests.RequestException, ValueError):
-        return _say('esign_unreachable', 'אפליקציית החתימות לא ענתה', 502)
+        return _say('esign_unreachable', 'יישום החתימות לא ענה', 502)
     if not answer.get('ok'):
         return _esign_refused(answer)
     env = answer['data']['envelope']
@@ -212,7 +212,7 @@ def sign_start(doc_id):
 def _esign_refused(answer):
     """esign said no: a Hebrew sentence on the screen, its own words (English: «the file is not a PDF») in the log."""
     app.logger.warning('my-docs: esign refused: %s', (answer or {}).get('detail') or (answer or {}).get('message'))
-    return _say('esign_refused', 'אפליקציית החתימות לא יצרה את הקישור — נסו שוב בעוד רגע', 502)
+    return _say('esign_refused', 'יישום החתימות לא יצר את הקישור — נסו שוב בעוד רגע', 502)
 
 
 def _close_envelope(eid, reason):
@@ -277,7 +277,7 @@ def sign_status(doc_id):
     """The envelopes this document went out in, newest first (see _envelopes)."""
     mine = _envelopes(doc_id)
     if mine is None:
-        return jsonify({'ok': False, 'envelopes': [], 'message': 'אפליקציית החתימות לא ענתה'})
+        return jsonify({'ok': False, 'envelopes': [], 'message': 'יישום החתימות לא ענה'})
     return jsonify({'ok': True, 'envelopes': mine})
 
 
@@ -287,7 +287,7 @@ def sign_download(eid):
     try:
         r = requests.get(f'{ESIGN}/api/envelopes/{eid}/download', timeout=120, stream=True)
     except requests.RequestException:
-        return _say('esign_unreachable', 'אפליקציית החתימות לא ענתה', 502)
+        return _say('esign_unreachable', 'יישום החתימות לא ענה', 502)
     out = {k: v for k, v in r.headers.items() if k.lower() not in _HOP}
     return Response(r.iter_content(chunk_size=65536), status=r.status_code, headers=out)
 
@@ -422,7 +422,7 @@ def share_start(doc_id):
     if days is None:
         return _say('bad_days', 'תוקף הקישור הוא מספר ימים', 400)
     if not _esign_up():                          # before the read: it may spend the «מקור» (the second reader)
-        return _say('esign_unreachable', 'אפליקציית החתימות לא ענתה — הקישור לא נוצר, והמסמך לא נקרא', 502)
+        return _say('esign_unreachable', 'יישום החתימות לא ענה — הקישור לא נוצר, והמסמך לא נקרא', 502)
     pdf = _doc_pdf(doc)
     if pdf is None:
         return _say('no_pdf', 'לא התקבל קובץ המסמך ממאגר המסמכים', 502)
@@ -436,7 +436,7 @@ def share_start(doc_id):
                           timeout=60)
         answer = e.json()
     except (requests.RequestException, ValueError):
-        return _say('esign_unreachable', 'אפליקציית החתימות לא ענתה', 502)
+        return _say('esign_unreachable', 'יישום החתימות לא ענה', 502)
     if not answer.get('ok'):
         return _esign_refused(answer)
     return jsonify({'ok': True, 'link': answer['data']['link'], 'envelope': answer['data']['envelope']})
@@ -459,7 +459,7 @@ def link_again(eid):
     handed out before stops working. The screen says so before it asks."""
     answered, data = _esign_call('POST', f'/api/envelopes/{eid}/link', data={'by': 'my-docs'})
     if not answered:
-        return _say('esign_unreachable', 'אפליקציית החתימות לא ענתה — לא נוצר קישור חדש', 502)
+        return _say('esign_unreachable', 'יישום החתימות לא ענה — לא נוצר קישור חדש', 502)
     if data is None:
         return _say('esign_refused', 'לא נוצר קישור חדש — ייתכן שהקישור סגור', 409)
     return jsonify({'ok': True, 'link': data.get('link'), 'envelope': data.get('envelope')})
@@ -470,7 +470,7 @@ def link_revoke(eid):
     """Close one link now: the page answers one sentence and serves no bytes. A signed envelope stays signed."""
     answered, data = _esign_call('POST', f'/api/envelopes/{eid}/cancel', data={'reason': 'הקישור בוטל מהמסמך'})
     if not answered:
-        return _say('esign_unreachable', 'אפליקציית החתימות לא ענתה — הקישור לא נסגר', 502)
+        return _say('esign_unreachable', 'יישום החתימות לא ענה — הקישור לא נסגר', 502)
     if data is None:
         return _say('esign_refused', 'הקישור לא בוטל — ייתכן שכבר נחתם', 409)
     return jsonify({'ok': True, 'envelope': data.get('envelope')})
@@ -530,7 +530,7 @@ def signatures():
     except (requests.RequestException, ValueError):
         fills = None
     if not answered or data is None or fills is None:
-        return jsonify({'ok': False, 'links': [], 'message': 'אפליקציית החתימות לא ענתה — הרשימה לא נטענה'})
+        return jsonify({'ok': False, 'links': [], 'message': 'יישום החתימות לא ענה — הרשימה לא נטענה'})
     titles = _doc_titles()
     envs = data.get('items') or []
     # a DRAFT was never sent: «מילוי וחתימה» makes one each time its editor opens on new bytes, and the drawer hides
@@ -575,7 +575,7 @@ def sign_a_file():
                           timeout=60)
         answer = e.json()
     except (requests.RequestException, ValueError):
-        return _say('esign_unreachable', 'אפליקציית החתימות לא ענתה — הקישור לא נוצר', 502)
+        return _say('esign_unreachable', 'יישום החתימות לא ענה — הקישור לא נוצר', 502)
     if not answer.get('ok'):
         return _esign_refused(answer)
     return jsonify({'ok': True, 'link': answer['data']['link'], 'envelope': answer['data']['envelope']})
@@ -626,7 +626,7 @@ def archive():
         r = requests.get(f'{DOCUMENTS}/api/documents', params=params, timeout=30)
         return Response(r.content, status=r.status_code, headers={'Content-Type': 'application/json'})
     except requests.RequestException:
-        return _say('documents_unreachable', 'אפליקציית המסמכים (האינדקס) לא ענתה', 502)
+        return _say('documents_unreachable', 'יישום המסמכים (האינדקס) לא ענה', 502)
 
 
 # THE SCREEN'S OWN PATHS, each with the methods the screen uses, and nothing else of apitools (the code audit, B: the

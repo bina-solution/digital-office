@@ -1,10 +1,11 @@
 """connections_client — this engine's view of the credential plane (connections :8990).
 
 Every account of this engine is a vault INSTANCE under one of its protocols (`drive_local` here). The
-engine reads an instance's secret per call and never keeps it on disk; it adds and removes only its own
-protocols' instances. Which instance the office's agents use by default (the BINDING) is the generic
-«קבצים»'s, never an engine's (apps/drive/ENGINES.md).
+engine holds an instance's secret in memory only while the vault's list says it has not changed, and never
+keeps it on disk; it adds and removes only its own protocols' instances. Which instance the office's agents
+use by default (the BINDING) is the generic «קבצים»'s, never an engine's (apps/drive/ENGINES.md).
 """
+import copy
 import logging
 import os
 import time
@@ -59,14 +60,31 @@ def forget():
     _inst_cache.update(at=0.0, rows=None)
 
 
+#: `cid -> (updated_at, body)`: a secret held while the instance view above (the vault's list, no grant) says it has
+#: not changed since it was read — its `updated_at` (DGO-3549). Read per op, it was 14 grants an hour at rest on the HP
+#: (2026-12-16). A vault whose list has no `updated_at`, or that cannot answer, is read as before.
+_held = {}
+
+
 def get_secret(cid):
-    """{protocol, secret} for a vault instance, or None when the vault cannot answer."""
+    """{protocol, secret} for a vault instance, or None when the vault cannot answer — unless the secret is held and
+    the 30-second view still shows its row unchanged: then the held one, through a short outage as well."""
+    try:
+        stamp = (get_instance(cid) or {}).get("updated_at")
+    except AdapterError:
+        stamp = None
+    hit = _held.get(cid)
+    if hit and stamp is not None and hit[0] == stamp:
+        return copy.deepcopy(hit[1])                     # unchanged since it was read: no grant
     try:
         r = requests.get(f"{CONNECTIONS_URL}/api/instances/{cid}/secret", timeout=_TIMEOUT)
         r.raise_for_status()
-        return r.json()
+        body = r.json()
     except (requests.RequestException, ValueError):
         return None
+    if stamp is not None and isinstance(body, dict):
+        _held[cid] = (stamp, copy.deepcopy(body))
+    return body
 
 
 def update_secret(cid, secret):
@@ -81,6 +99,10 @@ def update_secret(cid, secret):
     except requests.RequestException as e:
         log.warning("connections: secret write-back for %s failed: %s", cid, type(e).__name__)
         return False
+    finally:
+        # after the write, landed or not: nothing read before it is kept, and the next op sees the new updated_at
+        _held.pop(cid, None)
+        forget()
 
 
 def add_instance(protocol, label, secret, account_hint=None):
@@ -101,6 +123,7 @@ def add_instance(protocol, label, secret, account_hint=None):
 
 
 def delete_instance(cid):
+    _held.pop(cid, None)
     try:
         r = requests.delete(f"{CONNECTIONS_URL}/api/instances/{cid}", timeout=_TIMEOUT)
         forget()

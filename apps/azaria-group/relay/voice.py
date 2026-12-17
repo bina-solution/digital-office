@@ -32,6 +32,8 @@ import urllib.parse
 import urllib.request
 import uuid
 
+import language
+
 API = "https://api.telegram.org"
 #: the office's transcriber, on the relay's own network (traefik-network); another office's through its link door
 ASR = (os.environ.get("AZG_ASR_URL") or "http://apitools-asr:8987").rstrip("/")
@@ -51,7 +53,21 @@ PART_MAX = 3800
 #: between the parts of a long transcript, and before a part is sent again (Telegram's 429 is said as None)
 PART_GAP_S = 3
 PART_AGAIN_S = 30
-HEAD = "תמלול ההקלטה"
+#: what a transcript's reply says, in the DGO's language (DGO-3486, msg 4834): a recording has no words to tell which
+#: language its sender writes in, so the DGO's own
+WORDS = {
+    "he": {"head": "תמלול ההקלטה",
+           "big": "%s: הקובץ %.0f MB, ובוט טלגרם יכול להוריד עד 20 MB — הקלטה גדולה יותר עוברת דרך החשבון (DGO-1805)",
+           "failed": "%s: לא הצלחתי לתמלל אותה (%s)", "silent": "%s: לא נשמע בה דיבור"},
+    "en": {"head": "The recording's transcript",
+           "big": "%s: the file is %.0f MB, and a Telegram bot can download up to 20 MB — a bigger recording goes "
+                  "through the account (DGO-1805)",
+           "failed": "%s: I could not transcribe it (%s)", "silent": "%s: no speech was heard in it"},
+}
+#: a job the transcriber took, kept until its reply is out — in the relay's own store, beside its cursor — so a relay
+#: that stops while it waits (a restart, a deploy, a worker that died) delivers it when it starts again. DGO-3043: msg
+#: 3556's job completed on the transcriber at 23:11:59 on 12-06 and its transcript never reached the group.
+PENDING = os.path.join(os.getenv("AZARIA_GROUP_DATA") or "/data", "relay", "voice-pending.json")
 
 
 def log(msg: str) -> None:
@@ -92,12 +108,52 @@ def parts(text: str, limit: int = PART_MAX) -> list:
 
 
 class Transcriber:
-    def __init__(self, token_fn, reply_fn, asr: str = ASR, api: str = API, clock=time.time, sleep=time.sleep):
+    def __init__(self, token_fn, reply_fn, asr: str = ASR, api: str = API, clock=time.time, sleep=time.sleep,
+                 pending_path: str = PENDING):
         self.token_fn = token_fn                  # () -> the bot's token ("" = none)
         self.reply_fn = reply_fn                  # (chat_id, message_id, text) -> the reply's message id, or None
         self.asr, self.api, self.clock, self.sleep = asr.rstrip("/"), api.rstrip("/"), clock, sleep
+        self.pending_path = pending_path
         self.q = queue.Queue(QUEUE_MAX)
         self.tok = ""
+
+    def pending(self) -> dict:
+        """job -> {chat_id, mid, at}: the jobs taken whose reply is not out yet."""
+        try:
+            with open(self.pending_path, encoding="utf-8") as f:
+                return json.load(f) or {}
+        except (OSError, ValueError):
+            return {}
+
+    def _pending(self, job: str, entry) -> None:
+        """Keep a job (entry) or let it go (None). A store that cannot be written costs the resume, never the reply."""
+        try:
+            got = self.pending()
+            if entry is None:
+                got.pop(job, None)
+            else:
+                got[job] = entry
+            os.makedirs(os.path.dirname(self.pending_path), exist_ok=True)
+            tmp = self.pending_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(got, f)
+            os.replace(tmp, self.pending_path)
+        except OSError as e:
+            log("job %s: the pending store was not written (%s)" % (job, e))
+
+    def resume(self, stop=None) -> int:
+        """Every job a stopped relay left waiting, delivered now, oldest first. How many."""
+        n = 0
+        for job, e in sorted(self.pending().items(), key=lambda kv: (kv[1] or {}).get("at") or 0):
+            if stop is not None and stop.is_set():
+                break
+            log("msg %s: job %s resumed — the relay stopped while it waited" % ((e or {}).get("mid"), job))
+            try:
+                self.deliver((e or {}).get("chat_id"), (e or {}).get("mid"), job, self.clock())
+            except Exception as ex:                # noqa: BLE001 — one job never ends the resume
+                log("msg %s: resume broke (%s)" % ((e or {}).get("mid"), self.secret_out(str(ex))[:200]))
+            n += 1
+        return n
 
     def offer(self, msg: dict) -> str:
         """A message of the group → "queued" when it is a recording, "full" when the queue is, else "". Never waits:
@@ -115,6 +171,7 @@ class Transcriber:
         return "queued"
 
     def run(self, stop: threading.Event) -> None:
+        self.resume(stop)
         while not stop.is_set():
             try:
                 chat_id, mid, rec = self.q.get(timeout=5)
@@ -128,30 +185,45 @@ class Transcriber:
     def one(self, chat_id, mid, rec: dict) -> str:
         """One recording, to its end: the transcript replied, or why not. The text said, for the log and the tests."""
         if rec["size"] > BOT_MAX:
-            said = ("%s: הקובץ %.0f MB, ובוט טלגרם יכול להוריד עד 20 MB — הקלטה גדולה יותר עוברת דרך החשבון (DGO-1805)"
-                    % (HEAD, rec["size"] / 1048576.0))
+            w = language.words(WORDS)
+            said = w["big"] % (w["head"], rec["size"] / 1048576.0)
             self.reply_fn(chat_id, mid, said)
             log("msg %s: %d bytes, over the bot's 20 MB — said" % (mid, rec["size"]))
             return said
         started = self.clock()
         try:
             job = self.submit(rec)
-            log("msg %s: job %s (%s, %d bytes)" % (mid, job, rec["field"], rec["size"]))
+        except Exception as e:                     # noqa: BLE001 — said in the group, without the token
+            return self.failed(chat_id, mid, e)
+        log("msg %s: job %s (%s, %d bytes)" % (mid, job, rec["field"], rec["size"]))
+        self._pending(job, {"chat_id": chat_id, "mid": mid, "at": started})
+        return self.deliver(chat_id, mid, job, started)
+
+    def failed(self, chat_id, mid, e) -> str:
+        why = self.secret_out(str(e))[:200]
+        log("msg %s: not transcribed (%s)" % (mid, why))
+        w = language.words(WORDS)
+        said = w["failed"] % (w["head"], why)
+        self.reply_fn(chat_id, mid, said)
+        return said
+
+    def deliver(self, chat_id, mid, job: str, started) -> str:
+        """A taken job, to its end: the transcript replied, or why not — and then it is let go from the pending store."""
+        try:
             text = self.wait(job)
         except Exception as e:                     # noqa: BLE001 — said in the group, without the token
-            why = self.secret_out(str(e))[:200]
-            log("msg %s: not transcribed (%s)" % (mid, why))
-            said = "%s: לא הצלחתי לתמלל אותה (%s)" % (HEAD, why)
-            self.reply_fn(chat_id, mid, said)
+            said = self.failed(chat_id, mid, e)
+            self._pending(job, None)
             return said
-        got = parts(text)
+        got, w = parts(text), language.words(WORDS)
         if not got:
-            said = "%s: לא נשמע בה דיבור" % HEAD
+            said = w["silent"] % w["head"]
             self.reply_fn(chat_id, mid, said)
+            self._pending(job, None)
             return said
         lost = 0
         for i, part in enumerate(got):
-            head = HEAD if len(got) == 1 else "%s (%d/%d)" % (HEAD, i + 1, len(got))
+            head = w["head"] if len(got) == 1 else "%s (%d/%d)" % (w["head"], i + 1, len(got))
             if i:
                 self.sleep(PART_GAP_S)             # a bot may say ~20 messages a minute in a group
             if self.reply_fn(chat_id, mid, "%s:\n%s" % (head, part)) is None:
@@ -160,6 +232,7 @@ class Transcriber:
                     lost += 1
         log("msg %s: transcribed in %.0f s, %d characters, %d part(s)%s" % (
             mid, self.clock() - started, len(text), len(got), ", %d NOT sent" % lost if lost else ""))
+        self._pending(job, None)
         return "\n".join(got)
 
     def secret_out(self, text: str) -> str:
@@ -182,7 +255,8 @@ class Transcriber:
                 raise RuntimeError("Telegram did not say the file's size")
             b = uuid.uuid4().hex
             field = lambda k, v: ('--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n' % (b, k, v))
-            head = (field("language", "he") + field("response_format", "json")
+            # the recording is heard in the DGO's language (DGO-3486): an English DGO's was transcribed as Hebrew
+            head = (field("language", language.office()) + field("response_format", "json")
                     + '--%s\r\nContent-Disposition: form-data; name="file"; filename="%s"\r\n'
                       'Content-Type: application/octet-stream\r\n\r\n'
                     % (b, rec["name"].replace('"', "").replace("\r", "").replace("\n", ""))).encode("utf-8")

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+#: what the office's MCP server is, and who is connected to it
+#
+#   ./dgo mcp status           # the connection URL, the tools, the tokens, the last calls
+#   ./dgo mcp tools            # every tool, its name, whether it changes the office, its description
+#   ./dgo mcp token [label]    # mint a token for a person's own client (printed ONCE)
+#   ./dgo mcp revoke <id>      # revoke a token by the id this prints
+#
+# Runs inside the app's container through its own loopback door (server.py: /api/local/*) — there is
+# no sign-in on that hop and nothing outside the container can reach it.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"   # cn, say, colors
+
+C="$(cn mcp)"
+[ -n "${C}" ] || { say "${cy}mcp is not running here — switch it on (apps screen, or ./dgo apps enable mcp && ./dgo run mcp)${c0}"; exit 1; }
+
+docker exec -i "${C}" python3 - <<'PY'
+import json, os, urllib.request
+BASE = "http://127.0.0.1:8080"
+row = json.load(urllib.request.urlopen(BASE + "/api/local/state", timeout=10))
+print(f"\n  {row['office']} — office MCP   (writes: {'on' if row['writes'] else 'OFF — read only'})")
+print(f"  connect at: {row['base']}/mcp")
+clients = row["clients"]; tokens = row["tokens"]; calls = row["calls"]
+print(f"  clients: {len(clients)}   tokens: {len(tokens)}   calls recorded: {row['call_count']}\n")
+if clients:
+    print("  connected applications:")
+    for c in clients:
+        print(f"    · {c.get('client_name') or c['client_id'][:20]}   registered "
+              f"{__import__('datetime').datetime.fromtimestamp(c['created_at']).strftime('%Y-%m-%d %H:%M')}"
+              f"   {', '.join(c.get('redirect_uris') or [])}")
+if tokens:
+    print("  tokens:")
+    for t in tokens:
+        state = "revoked" if t.get("revoked") else ("used " + __import__("datetime").datetime.fromtimestamp(t["last_used"]).strftime("%Y-%m-%d %H:%M") if t.get("last_used") else "never used")
+        until = (__import__("datetime").datetime.fromtimestamp(t["expires_at"]).strftime("until %Y-%m-%d")
+                 if t.get("expires_at") else "until revoked")
+        print(f"    · {t['person']:<20} {t.get('label') or '-':<24} {t['id']}  {t['calls']} calls · {state}"
+              f" · {t.get('scope') or 'every tool'} · {until}")
+if calls:
+    print("  last calls:")
+    for c in calls[:10]:
+        ok = "ok  " if c.get("ok") else "FAIL"
+        print(f"    {ok} {c.get('person') or '-':<18} {c.get('tool'):<16} {c.get('ms', 0):>5}ms  "
+              f"{(c.get('note') or '')[:70]}")
+print()
+PY

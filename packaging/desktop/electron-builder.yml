@@ -41,7 +41,9 @@ electronFuses:
   enableNodeCliInspectArguments: false
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
-  # the app's own two screens are file:// pages: they get what a browser gives such a page, and no more
+  # file:// gets what a browser gives such a page, and no more — so it cannot read inside app.asar: the app's own
+  # screens are served as app://shell/<file> by the main process (src/main.js shellFile), never from file://. As file://
+  # pages they were blank in every packaged build from 2026-11-25 to 0.3.12 (DGO-3532, the owner's msg 5220)
   grantFileProtocolExtraPrivileges: false
 
 linux:
@@ -103,10 +105,25 @@ win:
       arch: [x64]
 
 nsis:
-  # one click, for this user only: no administrator's password, and the app lands in the Start menu (and on the
-  # desktop) under its Hebrew name; it uninstalls from Settings → Apps like any other
-  oneClick: true
+  # An ASSISTED installer (the owner, msg 5207, 2026-12-16: «שישאל אותי, לא כאילו לחצתי על זה ואז פשוט התחיל להתקין
+  # הכל»): one click installed everything on the press with no question and no page. It asks first — and since
+  # «חלון ההתקנה נראה מיושן — בסגנון של אפליקציות רשמיות» (the same message), in three pages, not the classic wizard's
+  # four: the asking page (what will be installed, for whom, the folder in full with «Change the folder…»; «Install»),
+  # progress, and done («Open the Digital Office»). This user only — the «all users / only me» page is gone, and no
+  # administrator's password is asked for. The pages are build/installer.nsh (why each hook); the app lands in the
+  # Start menu (and on the desktop) under its Hebrew name and uninstalls from Settings → Apps like any other.
+  oneClick: false
   perMachine: false
+  runAfterFinish: true
+  include: build/installer.nsh
+  # The app's words' rule (src/ui/i18n.js): Hebrew on a Windows that speaks Hebrew, English on any other — the first
+  # language here is the one a Windows in a third language gets. Without the list electron-builder builds its own 26,
+  # which have no Hebrew: v0.4.0's installer is English on every Windows.
+  installerLanguages: [en_US, he_IL]
+  # the office's colours beside the asking and done pages (164×314) and above the progress page (150×57), rendered
+  # from the mark and the palette by scripts/app_icons.py — NSIS's own blue ones otherwise
+  installerSidebar: build/installerSidebar.bmp
+  installerHeader: build/installerHeader.bmp
   shortcutName: הלשכה הדיגיטלית
   createStartMenuShortcut: true
   createDesktopShortcut: true

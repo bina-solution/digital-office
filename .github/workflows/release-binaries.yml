@@ -65,7 +65,7 @@ jobs:
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.27.4'   # a supported Go: 1.22 and 1.23 get no security fixes, and govulncheck found 22-47 advisories each module reaches on 1.22.12, none on 1.27.4 (DGO-2520)
+          go-version: '1.27.5'   # a supported Go: 1.22 and 1.23 get no security fixes, and govulncheck found 22-47 advisories each module reaches on 1.22.12, none on 1.27.4 (DGO-2520)
           cache: false   # stdlib-only modules: no go.sum, nothing to cache
 
       # The oracles' interpreter, pinned as go-test.yml pins it: the Go twin's tests compare dgo with

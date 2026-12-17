@@ -5,7 +5,7 @@
 > `./dgo run` on a Mac fetches a pinned, checksum-verified Lima (Apache-2.0, ~45 MB, into
 > `~/.bbox/macos`), boots an Ubuntu 24.04 arm64 guest on Apple's Virtualization.framework with
 > **Docker CE 28.5.2 pinned** (`apt-mark hold`) and the same `10-bbox-endpoint.conf` drop-in the
-> VPS has, mounts `$HOME` into the guest so the checkout is at the SAME path, and hands every bbox
+> VPS has, mounts `$HOME` into the guest so the checkout is at the SAME path, and hands every dgo
 > verb across as root — the exact design of `dgo.cmd → WSL`. No admin, no Docker Desktop, no
 > Homebrew. Files: [`engine.yaml`](macos/engine.yaml) (the guest, pinned image digest + provisioning),
 > [`engine.sh`](macos/engine.sh) (`dgo engine start|stop|status|shell|socket|doctor|destroy`),

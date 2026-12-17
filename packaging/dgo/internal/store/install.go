@@ -62,7 +62,7 @@ func header(w io.Writer, v *verified) {
 }
 
 // verify is `dgo index verify`: the signature, then every artifact against the hash the signed index
-// names — catalog.py's `bbox catalog verify`, its per-entry lines word for word.
+// names — catalog.py's `dgo catalog verify`, its per-entry lines word for word.
 func verify(dir, rootFile, baseURL string, stdout, stderr io.Writer) int {
 	v, err := loadVerified(dir, rootFile, baseURL)
 	if err != nil {

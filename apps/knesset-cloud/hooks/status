@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#: status — the network's last refresh: when, how many accounts and posts, how many removed at their request, what failed:  ./dgo knesset-cloud status
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T knesset-cloud python3 -c "import urllib.request,json;print(json.dumps(json.load(urllib.request.urlopen('http://127.0.0.1:8989/api/state',timeout=5)),ensure_ascii=False,indent=1))"

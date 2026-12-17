@@ -20,8 +20,8 @@ import urllib.request
 API = (os.environ.get("MEET_ZOOM_API") or "http://127.0.0.1:8992").rstrip("/")
 STATES = {"seen": "Zoom עוד כותב", "ready": "מחכה ל«פגישות»", "taken": "ב«פגישות»", "failed": "נכשל"}
 WHY = {"key-missing": "המפתח עוד לא מולא: השורה meet-zoom-s2s ב«חיבורים ומפתחות»",
-       "key-refused": "Zoom סירב לערכי האפליקציה (לא הופעלה, או הוקלדו שגוי)",
-       "scope-missing": "לאפליקציה ב-Zoom חסרה הרשאה",
+       "key-refused": "Zoom סירב לערכי היישום (לא הופעל, או הוקלדו שגוי)",
+       "scope-missing": "ליישום ב-Zoom חסרה הרשאה",
        "rate-limited": "Zoom ביקש לחכות", "unreachable": "אין תשובה (Zoom, או «חיבורים ומפתחות»)",
        "busy": "סבב כבר רץ עכשיו", "never-polled": "עוד לא רץ סבב",
        "disk-low": "אין מספיק מקום בדיסק — ההקלטות מחכות בענן של Zoom לסבב הבא"}

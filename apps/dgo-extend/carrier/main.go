@@ -530,6 +530,8 @@ type pairState struct {
 	Error    string  `json:"error,omitempty"`
 	// Relayed: the session crosses the hub's relay, not a path of its own (relay.go).
 	Relayed bool `json:"relayed,omitempty"`
+	// ParkS: its peer measured absent, the pair waits at the hub this long at a time (relay.go, DGO-2247).
+	ParkS int64 `json:"park_s,omitempty"`
 }
 
 // relayState is what this office's door relays for OTHER offices: the pairs it may join, the sides
@@ -574,10 +576,13 @@ func (c *Carrier) snapshot() stateDoc {
 		s := p.sess
 		st.Ups, st.Remember, st.Error = p.ups, p.lastGood, p.lastErr
 		dials := len(p.dial) > 0 || len(p.scan) > 0 || p.relay != ""
+		if p.park > parkFor {
+			st.ParkS = int64(p.park / time.Second)
+		}
 		p.mu.Unlock()
 		switch {
 		case s != nil && s.alive():
-			st.State, st.Via, st.Dialed, st.Since, st.Error = "up", s.via, s.dialed, s.since.Unix(), ""
+			st.State, st.Via, st.Dialed, st.Since, st.Error, st.ParkS = "up", s.via, s.dialed, s.since.Unix(), "", 0
 			st.Relayed = s.relayed
 			heard := int64(time.Since(time.Unix(0, s.lastRx.Load())).Seconds())
 			st.HeardS = &heard

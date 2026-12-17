@@ -1,0 +1,10 @@
+{
+  "about": "Who the office's sign-in opens n8n as (office-identity.js beside this file, msg 2811). Each entry maps office users (`authentik`: a username, e-mail or uid the provider answers) and, on a forward-auth office only, groups (`groups`) to ONE n8n account (`n8n`: an e-mail, or `owner` for n8n's own owner). Names are asked before groups. The group `people` never maps to a declared account. Anyone not named here gets their OWN n8n account, made on first open and keyed by the provider's uid (DGO-3333, msg 4823) — never another person's, and never n8n's owner's.",
+  "users": [
+    {
+      "authentik": ["akadmin"],
+      "groups": ["admins"],
+      "n8n": "owner"
+    }
+  ]
+}

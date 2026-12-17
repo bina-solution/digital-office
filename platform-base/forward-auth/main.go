@@ -29,6 +29,7 @@ func main() {
 	healthAt := flag.String("health", "", "GET this URL and exit 0 iff it answers 2xx, then exit (for a HEALTHCHECK on a scratch image)")
 	firstRunOnly := flag.Bool("first-run", false, "read a first-run code on stdin; while there is no users file, keep its sha256 as the setup file (setup.go), then exit")
 	inviteOnly := flag.Bool("invite", false, "read «user email [display]» on stdin; keep an invitation's sha256 and print its one-time code (invite.go), then exit")
+	inviteAdmin := flag.Bool("invite-admin", false, "with -invite: the person joins admins, not people — the lines that are admins only by the fallback are named admins in the same write (invite.go)")
 	invitesOnly := flag.Bool("invites", false, "print the live invitations — user, email, display, expiry; never a code (invite.go), then exit")
 	revokeOnly := flag.Bool("revoke-invite", false, "read a user name on stdin and drop its invitation (invite.go), then exit")
 	importOnly := flag.Bool("import-users", false, "read a users file on stdin and keep it as the users file where there is none yet (setup.go), then exit")
@@ -36,7 +37,32 @@ func main() {
 	enterOnly := flag.Bool("enter-link", false, "print a one-time link that signs the browser opening it in as the office's agent (enter.go), then exit")
 	enterRd := flag.String("enter-rd", "", "with -enter-link: where the signed-in browser goes (an address of this office)")
 	secondReset := flag.String("second-reset", "", "forget this account's second step (a lost phone); it enrols again at its next sign-in (second.go), then exit")
+	localAdd := flag.Bool("local-key-add", false, "read «public key (base64) [account]» on stdin and enrol it as a key of the app on this computer (localkey.go), then exit")
+	localName := flag.String("local-key-name", "", "with -local-key-add: what the key is called in the list")
+	localList := flag.Bool("local-keys", false, "print the enrolled local keys — id, account, day, name (localkey.go), then exit")
+	localRevoke := flag.Bool("local-key-revoke", false, "read a local key's id on stdin and revoke it (localkey.go), then exit")
+	tgLink := flag.Bool("telegram-link", false, "read «user telegram-user-id» (or «user -») on stdin and link (unlink) the account's sign-in code to that Telegram chat (code_telegram.go), then exit")
+	tgList := flag.Bool("telegram-links", false, "print every account's linked Telegram chat (code_telegram.go), then exit")
 	flag.Parse()
+	if *tgLink || *tgList {
+		l := &tgLinks{path: linksPath(env("FORWARD_AUTH_CODE_FILE", defaultCodeFile))}
+		if *tgList {
+			os.Exit(listTelegram(l, os.Stdout))
+		}
+		os.Exit(linkTelegram(l, env("FORWARD_AUTH_USERS_FILE", defaultUsersFile), os.Stdin, os.Stdout))
+	}
+	if *localAdd || *localList || *localRevoke {
+		lk := &localKeys{path: env("FORWARD_AUTH_LOCAL_KEYS_FILE", defaultLocalKeysFile)}
+		switch {
+		case *localAdd:
+			os.Exit(addLocalKey(lk, env("FORWARD_AUTH_USERS_FILE", defaultUsersFile), *localName,
+				secondAccounts(env("FORWARD_AUTH_SECOND_STEP", "")), os.Stdin, os.Stdout, time.Now()))
+		case *localList:
+			os.Exit(listLocalKeys(lk, os.Stdout))
+		default:
+			os.Exit(revokeLocalKey(lk, os.Stdin, os.Stdout))
+		}
+	}
 	if *secondReset != "" {
 		os.Exit(resetSecond(env("FORWARD_AUTH_SECOND_FILE", defaultSecondFile), *secondReset))
 	}
@@ -59,7 +85,7 @@ func main() {
 		iv := &invites{path: env("FORWARD_AUTH_INVITES_FILE", defaultInvitesFile), usersFile: env("FORWARD_AUTH_USERS_FILE", defaultUsersFile)}
 		switch {
 		case *inviteOnly:
-			os.Exit(mintInvite(iv, os.Stdin, os.Stdout, time.Now()))
+			os.Exit(mintInvite(iv, os.Stdin, os.Stdout, time.Now(), *inviteAdmin))
 		case *invitesOnly:
 			os.Exit(listInvites(iv, os.Stdout, time.Now()))
 		default:
@@ -134,18 +160,31 @@ func main() {
 		legacy:       cfg.legacySessions,
 		legacyKey:    legacySigningKey(cfg.legacySecretKey),
 		edgeToken:    []byte(cfg.edgeToken),
+		// «חשבונות» reads the accounts here (accounts_api.go); unset = the door is not there
+		accountsToken: []byte(cfg.accountsToken),
 		// the address gate (access.go, v040-106): the security app's list; unset = no gate
 		access: newAccessGate(env("FORWARD_AUTH_ACCESS_FILE", "")),
 		doors:  &doorCodes{path: env("FORWARD_AUTH_DOOR_FILE", defaultDoorFile)},
 		enters: &enterCodes{path: env("FORWARD_AUTH_ENTER_FILE", defaultEnterFile)},
-		// signing in with a mailed code (code.go): the relay and sender the mail app contributes; empty = off
+		// signing in with a code (code.go): the relay and sender the mail app contributes, empty = off; the sender the
+		// telegram app contributes, kept only where the office's setting says on (off by default)
 		codes: newMailCodes(env("FORWARD_AUTH_CODE_FILE", defaultCodeFile),
-			env("FORWARD_AUTH_CODE_SMTP", ""), env("FORWARD_AUTH_CODE_FROM", "")),
+			env("FORWARD_AUTH_CODE_SMTP", ""), env("FORWARD_AUTH_CODE_FROM", "")).
+			withTelegram(env("FORWARD_AUTH_CODE_TELEGRAM", ""), env("FORWARD_AUTH_CODE_TELEGRAM_ON", "")),
 	}
-	if s.codes.on() {
+	if s.codes.mailOn() {
 		log.Printf("forward-auth: sign-in by a mailed code: on, through %s as %s", s.codes.relay, s.codes.from)
 	} else {
 		log.Printf("forward-auth: sign-in by a mailed code: off (no relay, or a sender the world cannot answer)")
+	}
+	if s.codes.tgOn() {
+		log.Printf("forward-auth: sign-in by a code on Telegram: on, through %s, to the chats linked in %s", s.codes.tg, s.codes.links.path)
+		s.codes.botName() // asked now, off the first request
+	} else {
+		log.Printf("forward-auth: sign-in by a code on Telegram: off (FORWARD_AUTH_CODE_TELEGRAM_ON is not on, or no telegram app)")
+	}
+	if len(s.accountsToken) > 0 {
+		log.Printf("forward-auth: the accounts are read at %s by the accounts app's token, on the office's network only", accountsAPIPath)
 	}
 	s.sign.loadSignouts(time.Now()) // sign-outs kept from before this start (v040-122)
 	// the trusted intermediaries in front of the edge (limit.go clientIP, v040-113): empty — none — by default
@@ -189,7 +228,8 @@ func main() {
 	if len(secondStep) > 0 {
 		log.Printf("forward-auth: a second step at sign-in for %d account(s)", len(secondStep))
 	}
-	handler := s.withSecondStep(s.routes(), newSecondBook(env("FORWARD_AUTH_SECOND_FILE", defaultSecondFile)), secondStep)
+	s.secondBook = newSecondBook(env("FORWARD_AUTH_SECOND_FILE", defaultSecondFile))
+	handler := s.withSecondStep(s.routes(), s.secondBook, secondStep)
 	srv := &http.Server{
 		Addr:              cfg.listen,
 		Handler:           handler,
@@ -201,6 +241,29 @@ func main() {
 	ln, err := listen(cfg.listen)
 	if err != nil {
 		log.Fatalf("forward-auth: %v", err)
+	}
+	// The local-key door (localkey.go, DGO-2793): a second listener, published on the machine's loopback only and
+	// never routed by the edge. Unset — the default — and there is no such door. One that is asked for and cannot
+	// open is fatal: an app that was promised the door would otherwise meet a refused connection for ever.
+	if at := env("FORWARD_AUTH_LOCAL_LISTEN", ""); at != "" {
+		s.localKeys = &localKeys{path: env("FORWARD_AUTH_LOCAL_KEYS_FILE", defaultLocalKeysFile)}
+		lln, err := listen(at)
+		if err != nil {
+			log.Fatalf("forward-auth: the local-key door: %v", err)
+		}
+		enrolled, err := s.localKeys.list()
+		if err != nil {
+			log.Printf("forward-auth: the local-key door: the keys were not read (%v): no key signs in until they are", err)
+		}
+		log.Printf("forward-auth: the local-key door: listening on %s · %d key(s)", at, len(enrolled))
+		lsrv := &http.Server{
+			Handler:           s.localDoor(),
+			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       15 * time.Second,
+			WriteTimeout:      15 * time.Second,
+			IdleTimeout:       30 * time.Second,
+		}
+		go func() { log.Fatal(lsrv.Serve(lln)) }()
 	}
 	log.Fatal(srv.Serve(ln))
 }
@@ -274,6 +337,7 @@ type config struct {
 	legacySessions   *legacySessions
 	legacySessionsAt string
 	edgeToken        string // FORWARD_AUTH_EDGE_TOKEN: the phone's native core's (handlers.go fromCore)
+	accountsToken    string // FORWARD_AUTH_ACCOUNTS_TOKEN: the accounts app's, for GET /api/accounts (accounts_api.go)
 }
 
 const (
@@ -321,6 +385,12 @@ func configFromEnv() (*config, error) {
 	// the phone's machine, behind its native core (fromCore): a token as strong as a signing key, or none
 	if c.edgeToken = env("FORWARD_AUTH_EDGE_TOKEN", ""); c.edgeToken != "" && len(c.edgeToken) < minSecretLen {
 		return nil, fmt.Errorf("FORWARD_AUTH_EDGE_TOKEN is %d bytes; it needs at least %d", len(c.edgeToken), minSecretLen)
+	}
+	// the accounts app's (accounts_api.go): a token as strong as a signing key, or none — and none closes no sign-in, so
+	// a short one is said and left off rather than refusing to start
+	if c.accountsToken = env("FORWARD_AUTH_ACCOUNTS_TOKEN", ""); c.accountsToken != "" && len(c.accountsToken) < minSecretLen {
+		log.Printf("forward-auth: FORWARD_AUTH_ACCOUNTS_TOKEN is %d bytes, under %d: the accounts door stays closed", len(c.accountsToken), minSecretLen)
+		c.accountsToken = ""
 	}
 	if !strings.HasPrefix(c.external, "http://") && !strings.HasPrefix(c.external, "https://") {
 		return nil, errors.New("FORWARD_AUTH_EXTERNAL_URL must be an absolute http(s) URL, e.g. http://auth.localhost")

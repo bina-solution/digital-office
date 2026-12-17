@@ -1,0 +1,91 @@
+/* THE WINDOWS INSTALLER, DRAWN (DGO-3530, the owner's msg 5207) — what sim/setup.js puts on the simulated desktop.
+   The window is NSIS's Modern UI 2 as electron-builder builds it, at 100% on Windows 10: its numbers are MUI2's own
+   dialog units (Pages/Welcome.nsh, Finish.nsh) at 1u = 1.5 px across and 1.627 px down — what makes the sidebar's
+   109u × 193u the 164 × 314 px electron-builder names. Windows' own parts (the frame, the buttons, a checkbox, the
+   bar) are the browser's controls in the system's colours, standing in for Windows'; the office's colours are only
+   in the two real bitmaps (build/installerSidebar.bmp, build/installerHeader.bmp). Every class is ns- (the window)
+   or ws- (around it): the app's own sheet, src/ui/shell.css, has a .page, a .back, a .field of its own. */
+.ws-layer{position:absolute;inset:0 0 48px 0;display:grid;place-items:center;z-index:3}
+.ws-layer[hidden]{display:none}
+.ws-note{position:absolute;inset-block-end:16px;inset-inline-start:16px;max-width:520px;padding:10px 12px;border-radius:8px;
+  background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow-lg);font-size:13px;line-height:1.5;color:var(--ink)}
+.ws-note b{display:block;margin-block-end:2px}
+
+/* the window */
+.nsis{position:relative;width:497px;height:392px;background:Canvas;color:CanvasText;border:1px solid GrayText;
+  box-shadow:var(--shadow-lg);font:11px Tahoma,"Segoe UI",system-ui,sans-serif;overflow:hidden;text-align:start}
+.nsis .ns-tb{height:31px;display:flex;align-items:center;gap:8px;padding-inline-start:8px;direction:ltr;font-size:12px;
+  font-family:"Segoe UI",system-ui,sans-serif;background:Canvas}
+.nsis .ns-tb img{width:16px;height:16px}
+.nsis .ns-cap{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nsis .ns-ctl{width:46px;height:31px;display:grid;place-items:center;color:CanvasText}
+.nsis .ns-client{position:absolute;top:31px;left:0;width:495px;height:360px;background:ButtonFace}
+.nsis .ns-page{position:absolute;inset:0 0 46px 0;background:Canvas}
+.nsis .ns-page.ns-head{background:ButtonFace}
+.nsis .ns-sep{position:absolute;inset-inline:0;top:314px;border-top:1px solid color-mix(in srgb,GrayText 45%,Canvas)}
+.nsis .ns-brand{position:absolute;top:307px;inset-inline-start:6px;padding-inline:2px;background:ButtonFace;color:GrayText}
+
+/* a full-window page (welcome / finish): the sidebar, then the title and the text at 120u */
+.nsis .ns-side{position:absolute;top:0;inset-inline-start:0;width:164px;height:314px;display:block}
+.nsis .ns-ttl{position:absolute;top:16px;inset-inline-start:180px;width:293px;height:46px;font-size:16px;font-weight:700;line-height:1.25}
+.nsis .ns-txt{position:absolute;top:73px;inset-inline-start:180px;width:293px;height:211px;white-space:pre-line;line-height:1.35}
+.nsis .ns-path{direction:ltr;unicode-bidi:isolate}    /* broken where Windows' label breaks it: at a space */
+.nsis .ns-opt{position:absolute;inset-inline-start:180px;width:293px;display:flex;align-items:center;gap:6px}
+.nsis .ns-opt input{margin:0}
+
+/* a page with a header: its title and subtitle, the header picture at the far side, then the inner page at 22, 71 */
+.nsis .ns-hdr{position:absolute;inset:0 0 auto 0;height:57px;background:Canvas;border-bottom:1px solid color-mix(in srgb,GrayText 45%,Canvas)}
+.nsis .ns-hdr b{position:absolute;top:10px;inset-inline-start:10px}
+.nsis .ns-hdr span{position:absolute;top:27px;inset-inline-start:20px}
+.nsis .ns-hdr img{position:absolute;top:0;inset-inline-end:0;width:150px;height:57px}
+.nsis .ns-inner{position:absolute;top:71px;inset-inline-start:22px;width:450px;height:228px}
+.nsis .ns-at{position:absolute;inset-inline-start:0}
+.nsis .ns-inner progress{position:absolute;top:16px;inset-inline-start:0;width:450px;height:18px}
+.nsis fieldset{position:absolute;top:66px;inset-inline-start:0;width:450px;height:62px;margin:0;padding:0;border:1px solid color-mix(in srgb,GrayText 45%,Canvas);box-sizing:border-box}
+.nsis fieldset legend{margin-inline-start:6px;padding-inline:2px}
+.nsis .ns-field{position:absolute;top:18px;inset-inline-start:12px;width:315px;height:21px;box-sizing:border-box;border:1px solid GrayText;background:Field;color:FieldText;padding:3px 4px;white-space:nowrap;overflow:hidden;direction:ltr;text-align:left}
+
+/* the buttons at the bottom: «Cancel» at the far side, «Next» beside it, «Back» against «Next» */
+.nsis button{position:absolute;height:23px;width:75px;padding:0;font:inherit;background:ButtonFace;color:ButtonText;
+  border:1px solid ButtonBorder;border-radius:0;cursor:default}
+.nsis button.ns-go{outline:1px solid Highlight;outline-offset:-2px}
+.nsis button:disabled{color:GrayText}
+.nsis .ns-bottom{position:absolute;inset:auto 0 0 0;height:46px}
+.nsis .ns-bottom button{top:12px}
+.nsis .ns-cancel{inset-inline-end:11px}
+.nsis .ns-next{inset-inline-end:97px}
+.nsis .ns-back{inset-inline-end:172px}
+.nsis button.ns-change{width:135px;top:288px;inset-inline-start:180px}
+.nsis button.ns-browse{width:100px;top:17px;inset-inline-start:337px}
+
+/* the folder of downloads, and the file in it */
+.ws-files{width:640px;background:Canvas;color:CanvasText;border:1px solid GrayText;box-shadow:var(--shadow-lg);font:12px "Segoe UI",system-ui,sans-serif}
+.ws-files .ws-tb{height:31px;display:flex;align-items:center;gap:8px;padding-inline:10px;border-bottom:1px solid color-mix(in srgb,GrayText 30%,Canvas)}
+.ws-row,.ws-cols{display:grid;grid-template-columns:1fr 110px 90px;align-items:center;gap:8px;padding:6px 12px}
+.ws-cols{color:GrayText;border-bottom:1px solid color-mix(in srgb,GrayText 30%,Canvas)}
+.ws-row{cursor:default;margin:4px}
+.ws-row:hover,.ws-row.ws-sel{background:color-mix(in srgb,Highlight 18%,Canvas)}
+.ws-fname{display:flex;align-items:center;gap:8px;direction:ltr;justify-content:flex-end}
+.ws-fname img{width:24px;height:24px}
+
+/* nothing is installed yet: no app on the taskbar, nothing in the tray */
+body.ws-on .taskbar .app,body.ws-on .tray button{visibility:hidden}
+
+/* before and after, side by side: each window at 62% */
+.ws-compare{width:1300px;display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start;margin-block-end:110px}
+.ws-compare h2{margin:0 0 4px;font-size:18px;color:var(--desk-ink)}
+.ws-compare p{margin:0 0 10px;font-size:13px;line-height:1.45;color:var(--desk-ink)}
+.ws-grid{display:grid;grid-template-columns:repeat(2,auto);gap:12px;justify-content:start}
+.ws-compare .nsis{zoom:.62}
+
+/* a phone: the windows one under another, each as wide as the screen (sim/setup.js sets the zoom) */
+@media (max-width:820px){
+  body.ws-on{width:auto;height:auto;overflow:auto}
+  body.ws-on .win,body.ws-on .taskbar{display:none}
+  body.ws-on .scenes{position:static;overflow-x:auto;padding:10px 16px 0}
+  body.ws-on .ws-layer{position:static;display:block;padding:16px}
+  body.ws-on .ws-note{position:static;margin-block-start:14px;max-width:none;box-shadow:none}
+  body.ws-on .ws-compare{width:auto;grid-template-columns:1fr;gap:18px;margin:0}
+  body.ws-on .ws-grid{grid-template-columns:1fr}
+  body.ws-on .ws-files{width:auto}
+}

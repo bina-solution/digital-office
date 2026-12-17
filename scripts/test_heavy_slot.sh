@@ -22,17 +22,20 @@ TMP="$(mktemp -d)"; trap 'rm -rf "${TMP}"' EXIT
 # heavy_admit also asks the readiness rule (scripts/ops/heavy-ready.sh) and may SAY something on stderr: every case
 # runs on a fixture machine — plenty of memory, up for hours, no heat sensor, no desk reading until a case writes
 # one — and nothing in this shell's environment may move a verdict
-unset BBOX_HEAVY_CPUS HEAVY_DESK HEAVY_NOW HEAVY_RESERVE_MB HEAVY_MIN_UPTIME_S CI_MIN_UPTIME_S HEAVY_MAX_START_C \
-      CI_MAX_START_C DESK_STALE_S DESK_SMALL_MB ADMISSION_MIN_AVAIL_MIB BBOX_HEAVY_HELD BBOX_HEAVY_FD BBOX_HEAVY_PID BBOX_HEAVY
+unset DGO_HEAVY_CPUS HEAVY_DESK HEAVY_NOW HEAVY_RESERVE_MB HEAVY_MIN_UPTIME_S CI_MIN_UPTIME_S HEAVY_MAX_START_C \
+      CI_MAX_START_C DESK_STALE_S DESK_SMALL_MB ADMISSION_MIN_AVAIL_MIB DGO_HEAVY_HELD DGO_HEAVY_FD DGO_HEAVY_PID DGO_HEAVY
+for s in HEAVY HEAVY_HELD HEAVY_FD HEAVY_PID HEAVY_WAIT HEAVY_FIRST HEAVY_CPUS; do
+  unset "BBOX_${s}"     # …and under the former names, which lib.sh would move in (cli-105c, until cli-108)
+done
 mkdir -p "${TMP}/data/power" "${TMP}/proc"
 printf 'MemAvailable:   %d kB\n' $(( 12000 * 1024 )) > "${TMP}/proc/meminfo"
 printf '5000.00 1.00\n' > "${TMP}/proc/uptime"; printf '1.00 1.00 1.00 1/1 1\n' > "${TMP}/proc/loadavg"
 export HEAVY_PROC="${TMP}/proc" HEAVY_SYS="${TMP}/nosys"
 
-# Another process tree asks for the slot and answers at once: "admitted" or "busy" (BBOX_HEAVY_WAIT=0 —
+# Another process tree asks for the slot and answers at once: "admitted" or "busy" (DGO_HEAVY_WAIT=0 —
 # a busy slot is `die`, so the ask runs in a subshell of its own).
 other_job() {
-  env -u BBOX_HEAVY_HELD -u BBOX_HEAVY_FD BBOX_HEAVY_WAIT=0 bash -c "
+  env -u DGO_HEAVY_HELD -u DGO_HEAVY_FD DGO_HEAVY_WAIT=0 bash -c "
     . '${ROOT}/scripts/lib.sh' >/dev/null 2>&1; REPO_ROOT='${TMP}'
     ( heavy_admit 'the other job' 0 ) >/dev/null 2>&1 && echo admitted || echo busy" 2>/dev/null
 }
@@ -63,7 +66,7 @@ answer="$(
   . "${ROOT}/scripts/lib.sh" >/dev/null 2>&1; REPO_ROOT="${TMP}"
   heavy_admit "a baseline" 0
   nested="$(bash -c ". '${ROOT}/scripts/lib.sh' >/dev/null 2>&1; REPO_ROOT='${TMP}'; heavy_release
-            ( BBOX_HEAVY_WAIT=0 heavy_admit 'its next build' 0 ) >/dev/null 2>&1 && echo covered || echo waited")"
+            ( DGO_HEAVY_WAIT=0 heavy_admit 'its next build' 0 ) >/dev/null 2>&1 && echo covered || echo waited")"
   echo "${nested} $(other_job)"
 )"
 [ "${answer}" = "covered busy" ] && ok "a nested job's release leaves the parent's slot held, and the nested job covered" \
@@ -81,7 +84,7 @@ said="$( (
 # admitted at once (warn only). The fixture machine above, now with somebody at the desk.
 desk() { printf '{"at": %d, "in_use": %s, "idle_s": 3, "how": "gnome"}\n' "$(date +%s)" "$1" > "${TMP}/data/power/desk.json"; }
 asked() { ( . "${ROOT}/scripts/lib.sh" >/dev/null 2>&1; REPO_ROOT="${TMP}"
-            BBOX_HEAVY_WAIT=0 heavy_admit "$1" 0 && echo "admitted" >&2; heavy_release ) 2>&1 >/dev/null; }
+            DGO_HEAVY_WAIT=0 heavy_admit "$1" 0 && echo "admitted" >&2; heavy_release ) 2>&1 >/dev/null; }
 desk true;  said="$(asked "a build")"
 case "${said}" in *"'a build' would wait under the readiness rule"*"the desk:"*admitted*) ok "somebody at the desk: the rule says why a build would wait, and the build is admitted (warn only)" ;;
   *) no "the readiness rule was not asked, not said, or held the job (got: ${said:-nothing})" ;; esac
@@ -114,7 +117,7 @@ rm -f "${would}"
 # polls it like everybody, lost every release and gave its cycles away; the office stayed a day behind its line.
 first_word() { mkdir -p "${TMP}/data/.locks"; printf '%s %s %s\n' "$1" "$2" "follow the-office" > "${TMP}/data/.locks/heavy.first"; }
 build_job() {   # from another process tree: <floor MB, empty = a build's> [<env word>] — admitted at once, or busy
-  env -u BBOX_HEAVY_HELD -u BBOX_HEAVY_FD -u BBOX_HEAVY_FIRST BBOX_HEAVY_WAIT=0 bash -c "
+  env -u DGO_HEAVY_HELD -u DGO_HEAVY_FD -u DGO_HEAVY_FIRST DGO_HEAVY_WAIT=0 bash -c "
     . '${ROOT}/scripts/lib.sh' >/dev/null 2>&1; REPO_ROOT='${TMP}'
     ( ${2:-} heavy_admit 'a build' ${1:-} ) >/dev/null 2>&1 && echo admitted || echo busy" 2>/dev/null
 }
@@ -124,7 +127,7 @@ first_word "${now}" "${now}"
   || no "a build took the slot from a waiting follow cycle"
 [ "$(build_job 400)" = admitted ] && ok "a recreate (its smaller floor) is never held by a waiting follow — a heal goes at once" \
   || no "a recreate was held by a waiting follow"
-[ "$(build_job '' BBOX_HEAVY_FIRST=1)" = admitted ] && ok "the follow cycle's own build is not held by its own word" \
+[ "$(build_job '' DGO_HEAVY_FIRST=1)" = admitted ] && ok "the follow cycle's own build is not held by its own word" \
   || no "the cycle's own build waited on itself"
 first_word "$(( now - 60 ))" "$(( now - 60 ))"
 [ "$(build_job)" = admitted ] && ok "a word nobody rewrote for a minute is nobody's: a killed cycle holds no one up" \
@@ -136,7 +139,7 @@ rm -f "${TMP}/data/.locks/heavy.first"
 answer="$(
   . "${ROOT}/scripts/lib.sh" >/dev/null 2>&1; REPO_ROOT="${TMP}"
   heavy_first_begin "follow the-office"; sleep 1
-  during="$(build_job)"; first="${BBOX_HEAVY_FIRST:-}"
+  during="$(build_job)"; first="${DGO_HEAVY_FIRST:-}"
   heavy_first_end
   echo "${during} ${first} $(build_job) $([ -e "${TMP}/data/.locks/heavy.first" ] && echo left || echo gone)"
 )"
@@ -161,6 +164,29 @@ else
   no "the beat of a cycle killed with kill -9 still runs (pid ${beat:-?})"; kill "${beat}" 2>/dev/null
 fi
 rm -f "${TMP}/data/.locks/heavy.first" "${TMP}/beat.pid"
+
+# THE HOST'S MEMORY under WSL (DGO-3095, S1): the VM's MemAvailable said 4.3 GB while Windows had 438–729 MB free —
+# the band the VM froze in. A build waits for the keepalive's fresh fact; a stale one, another OS's, or a recreate's
+# lower floor never waits on it. DGO_HEAVY_WAIT=0: a wait is SAID and the job starts at once, so the words are read.
+host_job() {   # <mem_free MB> <age s> <os> <need MB> → what heavy_admit said about the host
+  printf '{"updated_at":%d,"os":"%s","mem_total":17000000000,"mem_free":%d}' \
+    "$(( $(date +%s) - $2 ))" "$3" "$(( $1 * 1048576 ))" > "${TMP}/data/power/host.json"
+  ( . "${ROOT}/scripts/lib.sh" >/dev/null 2>&1; REPO_ROOT="${TMP}"
+    DGO_HEAVY_WAIT=0 heavy_admit "a build" "$4" 2>&1 >/dev/null; heavy_release ) | grep -o "on the host\|the host's memory" | head -1
+}
+[ -n "$(host_job 500 10 windows 1200)" ] && ok "a build on a host with 500 MB free (fresh) waits for the host's memory, and says so" \
+  || no "a build was admitted silently while Windows had 500 MB free"
+[ -z "$(host_job 3000 10 windows 1200)" ] && ok "…with 3000 MB free it does not" || no "a build waited on a host with 3000 MB free"
+[ -z "$(host_job 500 2000 windows 1200)" ] && ok "…nor on a fact 33 minutes old (the keepalive stopped)" || no "a stale host fact held a build"
+[ -z "$(host_job 500 10 darwin 1200)" ] && ok "…nor on another OS's figure" || no "a Mac's free memory held a build"
+[ -z "$(host_job 500 10 windows 400)" ] && ok "…nor a recreate's lower floor: a full box can always bring itself up" || no "a recreate waited on the host"
+# …and a build waiting for the host does NOT hold the slot (the second reader): a recreate is admitted meanwhile
+( . "${ROOT}/scripts/lib.sh" >/dev/null 2>&1; REPO_ROOT="${TMP}"; DGO_HEAVY_WAIT=20 heavy_admit "a waiting build" 1200 >/dev/null 2>&1; heavy_release ) &
+waiter=$!; sleep 3
+[ "$(other_job)" = admitted ] && ok "while a build waits for the host's memory the slot stays free: a recreate goes" \
+  || no "a build waiting for the host held the slot"
+wait "${waiter}" 2>/dev/null
+rm -f "${TMP}/data/power/host.json"
 
 [ "${fails}" -eq 0 ] && { echo; echo "0 failing"; exit 0; }
 echo; echo "${fails} failing"; exit 1

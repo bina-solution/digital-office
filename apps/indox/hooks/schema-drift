@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: schema-drift — does schema.sql still build the tenant actually running?
 # schema-drift — does `schema.sql` still build the tenant we actually run?
 #
 #   apps/indox/hooks/schema-drift <instance-id>     # default: the first enabled instance

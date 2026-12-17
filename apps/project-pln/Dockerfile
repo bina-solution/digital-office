@@ -47,6 +47,7 @@ RUN mkdir -p /app/data /app/logs/access /app/logs/error
 # an image that claims to be silent and is not.
 COPY patches /app/patches
 COPY spans.py /app/spans.py
+COPY dbstats.py /app/dbstats.py
 RUN python3 /app/patches/no-phone-home.py
 # The timezone half of "Hebrew defaults": every timezone field in the models defaults to UTC.
 RUN python3 /app/patches/hebrew-defaults.py
@@ -86,10 +87,17 @@ RUN python3 /app/patches/api-door-identity.py
 #
 # Guarded, not blind: if upstream moves the line, the build FAILS here rather than shipping an image
 # labelled Hebrew that opens in English.
+#
+# …and it is the OFFICE's language, not always Hebrew (DGO-3535, from DGO-3313): an English office's new account
+# opened in Hebrew. entrypoint.sh exports PLANE_LANGUAGE from the office's locale.json; unset, it is Hebrew, as before.
 RUN grep -q 'language = models.CharField(max_length=255, default="en")' /app/backend/plane/db/models/user.py \
- && sed -i 's/language = models.CharField(max_length=255, default="en")/language = models.CharField(max_length=255, default="he")/' /app/backend/plane/db/models/user.py \
- && grep -q 'language = models.CharField(max_length=255, default="he")' /app/backend/plane/db/models/user.py \
- && echo "Profile.language default: en -> he" \
+ && grep -q '^import random$' /app/backend/plane/db/models/user.py \
+ && sed -i -e 's/language = models.CharField(max_length=255, default="en")/language = models.CharField(max_length=255, default=os.environ.get("PLANE_LANGUAGE") or "he")/' \
+           -e 's/^import random$/import os\nimport random/' /app/backend/plane/db/models/user.py \
+ && grep -q 'language = models.CharField(max_length=255, default=os.environ.get("PLANE_LANGUAGE") or "he")' /app/backend/plane/db/models/user.py \
+ && grep -q '^import os$' /app/backend/plane/db/models/user.py \
+ && python3 -m py_compile /app/backend/plane/db/models/user.py /app/backend/plane/db/models/state.py \
+ && echo "Profile.language default: en -> the office's language (PLANE_LANGUAGE, else he); user.py and state.py compile" \
  || { echo "REFUSING: Profile.language default not found in plane/db/models/user.py — upstream moved it, and an image that claims Hebrew but opens in English is worse than no image." >&2; exit 1; }
 
 # The Hebrew interface is a REBUILT frontend, not a setting: upstream ships the SPA as a prebuilt
@@ -109,6 +117,13 @@ RUN if [ -n "$PLANE_HE_WEB_URL" ]; then \
       echo "PLANE_HE_WEB_URL is empty — serving upstream's English build"; \
     fi
 
+# ── …and the English office's frontend, copied BEFORE any Hebrew is patched in ──────────────────
+# One image serves every office, and an English office (EXW) opened Plane in Hebrew and right-to-left (DGO-3535, from
+# DGO-3313; the owner, msg 4658: no Hebrew anywhere for an American client). /app/web-en is this same bundle with its
+# Hebrew language defaults made English (patches/english-bundle.py) and none of the Hebrew patches below; entrypoint.sh
+# serves it when the office's locale.json says `en`. /app/web goes on exactly as before, for every Hebrew office.
+RUN cp -a /app/web /app/web-en && PLANE_WEB_DIR=/app/web-en python3 /app/patches/english-bundle.py
+
 # ── the English that no catalogue can reach ────────────────────────────────────────────────────
 # `plane-he` translates Plane through i18n, and on this deployment that catalogue is COMPLETE (0 of
 # 3035 keys missing, measured against v1.4.2). What the owner still read in English — `Work Items`
@@ -119,6 +134,11 @@ RUN if [ -n "$PLANE_HE_WEB_URL" ]; then \
 # in front of it proves it is copy a person reads, and the build FAILS if an entry stops matching —
 # a table that quietly stops applying is an office that quietly goes back to English.
 RUN python3 /app/patches/hebrew-strings.py
+# …and what it still DRAWS in English (group msg 2242, «תחפש איפה עוד פספסת»): a literal the table's position rule
+# cannot read (a ternary's far side, an option beside a translated one, a sentence joined from parts) is matched on
+# the SCREEN instead — a text node or a placeholder whose whole text is one of 1150 words, from the catalogue's own
+# Hebrew and patches/hebrew-screen.tsv. The editor and what people wrote are never touched; a stale entry fails here.
+RUN python3 /app/patches/hebrew-screen.py
 
 # ── …and a layout that fits a phone ──────────────────────────────────────────────────────────────
 # The owner opens Plane on his phone through the console; upstream's top bar ran past a 375px screen (msg
@@ -128,14 +148,26 @@ RUN python3 /app/patches/mobile-fit.py
 # …and a tap in the side menu's «עוד» panels is not «outside» the menu, which a phone closed on (msgs 2258–2259)
 RUN python3 /app/patches/mobile-taps.py
 
+# ── …and a layout that fits a phone ──────────────────────────────────────────────────────────────
+# The owner opens Plane on his phone through the console; upstream's top bar ran past a 375px screen (msg
+# 2179). patches/mobile.css is appended to the bundle's stylesheet, below Tailwind's `md` only, and the
+# build FAILS if a class it leans on is gone. Before the next step, so the hash covers it.
+RUN python3 /app/patches/mobile-fit.py
+# …and a tap in the side menu's «עוד» panels is not «outside» the menu, which a phone closed on (msgs 2258–2259)
+RUN python3 /app/patches/mobile-taps.py
+# …the same phone fit for the English office's frontend (DGO-3535)
+RUN PLANE_WEB_DIR=/app/web-en python3 /app/patches/mobile-fit.py \
+ && PLANE_WEB_DIR=/app/web-en python3 /app/patches/mobile-taps.py
+
 # ── …and the patched bundle gets an address made of its own bytes ──────────────────────────────
 # A patched chunk keeps the name Vite gave the source it was built from, so a browser that already
 # holds that name has no reason to ask for it again — measured 2026-10-08, the owner refreshed after
 # the patch above and read the same English screens. This step renames the directory to
 # `assets-<hash of its contents>` and rewrites every reference to it, refusing to finish unless the
 # result is consistent; the Caddyfile then serves that directory `immutable` and everything else
-# `no-cache`. Last step of the build, because the hash must be of the bytes that ship.
-RUN python3 /app/patches/bundle-version.py
+# `no-cache`. Last step of the build, because the hash must be of the bytes that ship. Both frontends (DGO-3535).
+RUN python3 /app/patches/bundle-version.py \
+ && PLANE_WEB_DIR=/app/web-en python3 /app/patches/bundle-version.py
 
 EXPOSE 80
 

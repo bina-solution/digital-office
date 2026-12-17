@@ -29,8 +29,8 @@ body:
   - type: input
     id: app
     attributes:
-      label: App · אפליקציה
-      description: "The app the problem is in (its folder under apps/ or platform-base/), if you know it · האפליקציה שבה הבעיה, אם ידוע"
+      label: App · יישום
+      description: "The app the problem is in (its folder under apps/ or platform-base/), if you know it · היישום שבו הבעיה, אם ידוע"
   - type: textarea
     id: steps
     attributes:

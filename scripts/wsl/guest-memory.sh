@@ -69,9 +69,13 @@ LOW="$(num "${DGO_GUEST_BLOCKS_LOW:-}" 64)"
 MIN="$(num "${DGO_GUEST_BLOCKS_MIN:-}" 16)"
 DROP_EVERY="$(num "${DGO_GUEST_DROP_EVERY_S:-}" 600)"
 DROP_MAX=21600                            # the longest wait between two cache drops that did not hold: six hours
-WIN_LOW_MB="$(num "${DGO_GUEST_WIN_LOW_MB:-}" 800)"     # Windows' free memory under this, by the keepalive's facts…
+# 1536 / 300 since DGO-3095 (800 / 600 before): Windows sat at 402–779 MB free on 2026-12-06/07, under the old floor's
+# reach for hours, and froze; one drop gave Windows 1.1 GB back within 40 s (measured 2026-12-09 14:28, commit 22.17 →
+# 21.10 GB) and the cache refilled ~0.7 GB in the next 40 s under load — so the floor is higher and the drop may come
+# as often as the keepalive's facts change (every 5 minutes), never more often than they do
+WIN_LOW_MB="$(num "${DGO_GUEST_WIN_LOW_MB:-}" 1536)"    # Windows' free memory under this, by the keepalive's facts…
 CACHE_MB="$(num "${DGO_GUEST_CACHE_MB:-}" 1024)"        # …while this guest holds more page cache than this…
-WIN_DROP_S="$(num "${DGO_GUEST_WIN_DROP_S:-}" 600)"     # …drops the clean page cache, at most once in this long
+WIN_DROP_S="$(num "${DGO_GUEST_WIN_DROP_S:-}" 300)"     # …drops the clean page cache, at most once in this long
 THP_WANT="${DGO_GUEST_THP:-madvise}"
 case "${THP_WANT}" in always|madvise|never|keep) ;; *) THP_WANT=madvise ;; esac
 # <the host's folder>/guest-memory.json: install wrote the name into its own one-line file, and where that file is,

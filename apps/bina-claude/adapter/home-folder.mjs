@@ -21,6 +21,39 @@ export function currentAccount(desk) {
   }
 }
 
+// The record files of the sessions the app can open: the signed-in account's store only — another account's stay on
+// disk after a switch, and the app cannot open them (2026-12-04, the HP: the group's answerer was one of them). An
+// account the config does not name keeps every store, as before.
+export function sessionFiles(desk) {
+  const account = currentAccount(desk);
+  return fs.globSync(path.join(desk, ".config/Claude/claude-code-sessions", account || "*", "*", "local_*.json"));
+}
+
+// The records themselves, by session id — each parsed again only when its file changed (DGO-2818). The adapter read
+// them all every 5 s (adoptLate) and every second while a turn is followed: on the HP, the signed-in account's 31
+// records (2.1 MB) cost 17–34 ms of CPU a pass, and 0.6–1.8 ms so. `cache` (file → its time, size and record) is the
+// caller's; a file written in the last second is not kept (two writes in one tick of the clock can share time and
+// size), and the records are shared, not copied: nothing that reads them writes into one.
+export function recordsOf(desk, cache = new Map(), now = Date.now) {
+  const out = new Map(), seen = new Set();
+  for (const f of sessionFiles(desk)) {
+    seen.add(f);
+    try {
+      const st = fs.statSync(f);
+      let c = cache.get(f);
+      if (!c || c.mtimeMs !== st.mtimeMs || c.size !== st.size) {
+        c = { mtimeMs: st.mtimeMs, size: st.size, rec: JSON.parse(fs.readFileSync(f, "utf8")) };
+        if (now() - st.mtimeMs > 1000) cache.set(f, c); else cache.delete(f);
+      }
+      if (c.rec.sessionId) out.set(c.rec.sessionId, c.rec);
+    } catch {
+      cache.delete(f);                                       // mid-write, or gone: read again next time
+    }
+  }
+  for (const f of [...cache.keys()]) if (!seen.has(f)) cache.delete(f);
+  return out;
+}
+
 // Whether the account has worked here in a folder: any session record of it (the app keeps them per account) that
 // was started somewhere other than the app's own scratch workspace. A session started with no folder chosen runs
 // in `<home>/.config/Claude/scratch-workspaces/…`. That is the «No folder» screen this module exists to replace,

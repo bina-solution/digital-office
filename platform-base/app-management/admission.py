@@ -21,7 +21,7 @@ What it is measured against, and why each number is the one it is
   disk, which a placement really takes.
 * **Disk** — the destination's free space must stay above `DGO_PLACE_MIN_FREE_MB` after the images
   this office would pull. Images are not in the apps' declarations (an app names its image, not its
-  size), so this is a floor rather than a sum: the same shape `bbox` uses before it builds anything
+  size), so this is a floor rather than a sum: the same shape `dgo` uses before it builds anything
   ("`df -h /` < 6GB → do not build"). A measured floor beats an invented per-app size table.
 
 The refusals are sentences with numbers in them — "there is 1.1 GB, you asked for 2.4 GB" is
@@ -48,7 +48,7 @@ from __future__ import annotations
 import os
 import re
 
-#: Free disk the destination must keep AFTER the placement. Same order as `bbox`'s own floor before a
+#: Free disk the destination must keep AFTER the placement. Same order as `dgo`'s own floor before a
 #: build: an image pull that fills the destination's disk takes down the office that lives there.
 MIN_FREE_MB = 4096
 #: Memory headroom, in percent of the apps' declared limits. A limit is a ceiling, not a working set.
@@ -186,7 +186,7 @@ def check(machine: dict, apps: list[dict], *, min_free_mb: float | None = None,
                        f"ויש {_gb(h['disk_available_mb'])}")})
 
     if not apps:
-        problems.append({"code": "empty", "he": "לא נבחרה אפליקציה להצבה"})
+        problems.append({"code": "empty", "he": "לא נבחר יישום להצבה"})
 
     ok = not problems
     return {
@@ -195,7 +195,7 @@ def check(machine: dict, apps: list[dict], *, min_free_mb: float | None = None,
         "have": h,
         "limits": {"min_free_mb": min_free, "mem_headroom_pct": headroom},
         "problems": problems,
-        "summary": (f"אפשר להציב {n['apps']} אפליקציות ב{_gb(n['memory_mb'])} זיכרון"
+        "summary": (f"אפשר להציב {n['apps']} יישומים ב{_gb(n['memory_mb'])} זיכרון"
                     if ok else " · ".join(p["he"] for p in problems)),
     }
 

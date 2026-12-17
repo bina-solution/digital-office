@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: apply-schema — apply INDOX's schema into one instance schema
 # apply-schema — apply INDOX's schema INTO ONE INSTANCE SCHEMA.
 #
 #   apps/indox/hooks/apply-schema <instance-id>       # e.g. example

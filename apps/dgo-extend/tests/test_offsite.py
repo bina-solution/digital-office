@@ -83,7 +83,8 @@ def test_room_counts_what_is_taken():
     with tempfile.TemporaryDirectory() as t:
         # the left-out ones are big and the kept ones small, so a count that took either left-out volume is
         # unmistakable; `du -sm` rounds each directory up to a MB (and ext4 adds its directory blocks), so
-        # the kept 2 + 3 MB read as 5 to 9
+        # the kept 2 + 3 MB read as 5 and up — 10 on the Dell's runner (proof of 32e3b9d6d, 2026-12-03) — and
+        # either 20 MB volume counted makes it 25 or more: under 20 says what the test is for
         for name, mb in (("dgo-offsite-examplef", 20), ("examplef_apitools_asr_data", 20), ("examplef_db", 2),
                          ("examplef_meet_recordings", 3)):
             Path(t, name, "_data").mkdir(parents=True)
@@ -94,8 +95,8 @@ def test_room_counts_what_is_taken():
         r = subprocess.run(["bash", "-c", "set -e\n" + here + 'echo "VOL=$vol_mb"'], capture_output=True, text=True,
                            timeout=30)
         got = int(re.search(r"VOL=(\d+)", r.stdout).group(1)) if "VOL=" in r.stdout else -1
-        check(r.returncode == 0 and here != part and 5 <= got <= 9,
-              f"only the db and the recordings are counted (5–9 MB), not the staging archive or the cache: "
+        check(r.returncode == 0 and here != part and 5 <= got < 20,
+              f"only the db and the recordings are counted (5 to under 20 MB), not the staging archive or the cache: "
               f"{got} MB {r.stderr!r}")
     check('dgo-offsite*|apitools_asr_data|*_apitools_asr_data) return 0' in s,
           "the cache the copy leaves out is left out of the count too")
@@ -738,7 +739,9 @@ def main() -> int:
               test_backup_waits, test_secret_on_stdin):
         before = len(FAIL)
         t()
-        print(("PASS " if len(FAIL) == before else "FAIL ") + t.__name__)
+        # a failure says its first reason on its own line: G72 shows a test's first FAIL line and no more, and the
+        # Dell's red on test_room_counts_what_is_taken (195–206) said only the name
+        print("PASS " + t.__name__ if len(FAIL) == before else f"FAIL {t.__name__}: {FAIL[before][:300]}")
     for f in FAIL:
         print("FAIL", f)
     return 1 if FAIL else 0

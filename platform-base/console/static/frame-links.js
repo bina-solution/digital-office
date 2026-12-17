@@ -37,6 +37,50 @@
     return /^#\/[^#]*$/.test(u.hash || "");
   }
 
+  // A LINK THAT SENDS THE WHOLE WINDOW TO ANOTHER APP (DGO-3149). `<a href="/a/browser42/" target="_top">` in an app's
+  // frame puts that app's bare page where the console was: the desk and its windows gone, and in the Digital Office
+  // app — no address bar, no back button — no way back at all. The owner pressed Internic's «תצוגת הדפדפן» and was
+  // left there. Five apps link to another app that way (telegram's account, computers, connections, meetings, social
+  // networks). Such a link — target _top or _parent, to `/a/<alias>/<tail>` on this console — is the shell's to open,
+  // as that app's own screen: `#/m/<alias><tail>`, which route() opens as a window on the desk or in the frame. A link
+  // that carries a #fragment of its own is left as it was (two fragments do not make one address), and so is an app's
+  // link to ITSELF (`from`: the frame's own path) — its sign-in or sign-out, a page that will not be framed.
+  function appRouteOf(href, target, origin, from) {
+    if (!/^_(top|parent)$/i.test(String(target || ""))) return "";
+    let u;
+    try { u = new URL(href, origin); } catch (e) { return ""; }
+    if (String(u.origin) !== String(origin) || u.hash) return "";
+    const base = (window.DGO_MOUNT || "") + "/a/";
+    if (u.pathname.indexOf(base) !== 0) return "";
+    const m = /^([a-z0-9][a-z0-9._-]*)(\/[^#]*)?$/i.exec(u.pathname.slice(base.length));
+    if (!m) return "";
+    const own = String(from || "");
+    if (own === base + m[1] || own.indexOf(base + m[1] + "/") === 0) return "";
+    const tail = m[2] && m[2] !== "/" ? m[2].replace(/\/$/, "") : "";
+    return "#/m/" + m[1] + tail + u.search;
+  }
+
+  // THE OFFICE'S ONE LINK, `/go/<ref>` (links.py, DGO-1433), in an app's frame (DGO-3149). An app's ref —
+  // `/go/<tile>[/<route>]`: `browser42`, `bina-claude.hp-laptop` — is the shell's route `#/m/<tile>[/<route>]`, the same
+  // 302 the console's /go/ answers, opened in place as a console link is: followed, the frame would load the console
+  // inside itself, and through _top the whole office would load again. A work item's key, in any case, and a meeting
+  // (`/go/DGO-1433`, `/go/dgo-1433`, `/go/meet/<room>`) are the server's to resolve, and a link that asks for a new tab
+  // keeps it. links.py takes a name shaped like a key for the tile of that name when there is one (`sms-019`): so does
+  // this, by `isTile`.
+  function goRouteOf(href, target, origin, isTile) {
+    if (!/^(|_self|_top|_parent)$/i.test(String(target || ""))) return "";
+    let u;
+    try { u = new URL(href, origin); } catch (e) { return ""; }
+    if (String(u.origin) !== String(origin) || u.hash) return "";
+    const base = (window.DGO_MOUNT || "") + "/go/";
+    if (u.pathname.indexOf(base) !== 0) return "";
+    const m = /^([a-z0-9][a-z0-9._-]*)(\/[^#]*)?$/.exec(u.pathname.slice(base.length));
+    if (!m || m[1] === "meet") return "";
+    if (/^[a-z][a-z0-9]{1,9}-[0-9]{1,7}$/.test(m[1]) && !(typeof isTile === "function" && isTile(m[1]))) return "";
+    const tail = m[2] && m[2] !== "/" ? m[2].replace(/\/$/, "") : "";
+    return "#/m/" + m[1] + tail + u.search;
+  }
+
   // A person who holds ctrl/⌘/shift, or clicks with the middle button, asked for their own tab —
   // and that is a request the shell does not overrule.
   function wantsOwnTab(e) {
@@ -54,10 +98,21 @@
     doc.addEventListener("click", function (e) {
       const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
       if (!a) return;
-      if (!isConsoleLink(a.href, location.origin)) return;
+      let to = isConsoleLink(a.href, location.origin) ? a.href : "";
+      if (!to) {
+        // a.href: resolved against the app's own page; its target, or the page's `<base target>` when it names none
+        const b = a.getAttribute("target") ? null : doc.querySelector("base[target]");
+        const tgt = a.getAttribute("target") || (b && b.getAttribute("target")) || "";
+        const from = doc.location ? doc.location.pathname : "";
+        // the shell's tiles (app.js `MODULES`, a binding of the page's, not of window)
+        const isTile = id => typeof MODULES !== "undefined" && Array.isArray(MODULES) && MODULES.some(x => x && x.id === id);
+        const r = appRouteOf(a.href, tgt, location.origin, from) || goRouteOf(a.href, tgt, location.origin, isTile);
+        if (r) to = location.origin + (window.DGO_MOUNT || "") + "/" + r;
+      }
+      if (!to) return;
       if (wantsOwnTab(e)) return;
       e.preventDefault();
-      open(a.href);
+      open(to);
     });
     return true;
   }
@@ -72,5 +127,5 @@
     document.querySelectorAll("iframe").forEach(one);
   }
 
-  window.BinaFrameLinks = { isConsoleLink, wantsOwnTab, attach, watch };
+  window.BinaFrameLinks = { isConsoleLink, appRouteOf, goRouteOf, wantsOwnTab, attach, watch };
 })();

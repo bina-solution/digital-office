@@ -1,0 +1,99 @@
+# telegram-desktop — Telegram Desktop wrapped as an app of the office (msg 2184, DGO-2690; context/dgo/wrapped-official-app.md).
+# The SCREEN: its headless side is the office's telegram app (app.json `wraps.headless_app`), which keeps the user
+# account and the bots of the vault and answers the CLI, the API and the stream. Two services and one volume, from
+# apps/_template-wrapped:
+#   telegram-desktop       Telegram Desktop under Selkies: the screen (routing.service in app.json). amd64 only
+#   telegram-desktop-home  one shot that makes the desktop's folder in the volume before the desktop mounts it
+#   telegram_desktop_home  the ONE volume (data.volumes): `desktop` is the desktop's home — tdata, Telegram's sign-in
+services:
+  telegram-desktop:
+    image: ghcr.io/bina-solution/digital-office/telegram-desktop:${IMAGE_TAG:-latest}
+    pull_policy: missing
+    build:
+      context: .
+      dockerfile: Dockerfile.desktop
+    container_name: telegram-desktop-${DEPLOYMENT_NAME:-bina-deployment}
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      # nginx on the container's loopback (Dockerfile.desktop); the front door, desktop/gate.mjs, holds :3000.
+      - CUSTOM_PORT=3100
+      - CUSTOM_HTTPS_PORT=3101
+      - TZ=${TZ:-Asia/Jerusalem}
+      - TITLE=Telegram
+      - SELKIES_UI_TITLE=Telegram
+      - SELKIES_UI_SHOW_LOGO=false
+      - PIXELFLUX_WAYLAND=false     # X11 (Xvfb + Openbox): Telegram's Qt build takes its xcb platform
+      - NO_DECOR=true
+      - SUBFOLDER=/                 # at the root: this console's /a/telegram-desktop/ and a linked office's shared host
+      # Who may frame it: this console, plus each linked office's console that shows the tile (per office in
+      # .env, the whole value in DOUBLE quotes — bina-claude's compose says why).
+      - SELKIES_FRAME_ANCESTORS=${TELEGRAM_DESKTOP_FRAME_ANCESTORS:-'self'}
+      - SELKIES_ENABLE_RESIZE=true
+      - SELKIES_ENABLE_CLIPBOARD=true
+      - PASSWORD=                   # the office's sign-in is the door; never a second password
+      - START_DOCKER=false
+      - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+    volumes:
+      - type: volume
+        source: telegram_desktop_home
+        target: /config
+        volume:
+          subpath: desktop
+    depends_on:
+      telegram-desktop-home:
+        condition: service_completed_successfully
+    shm_size: 1gb                   # the stream's encoder and Qt's shared buffers; docker's 64 MB default is short
+    networks: [traefik-network]
+    # desktop/health: the door answers and Telegram's process runs (a door alone stays green with no client under it)
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/telegram-desktop-health"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-8s}
+      retries: 5
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: '${TELEGRAM_DESKTOP_CPUS:-1}'
+          memory: ${TELEGRAM_DESKTOP_MEMORY:-1536m}
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+  # The desktop's home, made before it is mounted: Docker refuses a subpath that does not exist, and a container
+  # whose start failed stays Created for good. No container_name: a fixed name collides on a re-run.
+  telegram-desktop-home:
+    image: ghcr.io/bina-solution/digital-office/telegram-desktop:${IMAGE_TAG:-latest}
+    pull_policy: missing
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["mkdir -p /config/desktop && chown 1000:1000 /config/desktop"]
+    # nocopy: this can be the volume's first mount, and Docker would copy the image's own /config into its root
+    volumes:
+      - type: volume
+        source: telegram_desktop_home
+        target: /config
+        volume:
+          nocopy: true
+    network_mode: none
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 32m
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 1m
+        max-file: '2'
+
+volumes:
+  telegram_desktop_home:
+
+networks:
+  traefik-network:
+    external: true

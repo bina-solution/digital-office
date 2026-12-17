@@ -21,7 +21,7 @@ Allow reactions	אפשר תגובות
 Allow voting	אפשר הצבעה
 Analytics + reports	אנליטיקה + דוחות
 Anyone with the link can access	כל מי שיש לו את הקישור יכול לגשת
-Application Error!	שגיאה באפליקציה!
+Application Error!	שגיאה ביישום!
 Approvals	אישורים
 Apr - Jun	אפר׳ - יוני
 April	אפריל
@@ -89,6 +89,7 @@ Create page	יצירת דף
 Create your first project	צרו את הפרויקט הראשון שלכם
 Create your profile.	צרו את הפרופיל שלכם.
 Created By	נוצר על ידי
+Created on	נוצר בתאריך
 Custom Properties	מאפיינים מותאמים אישית
 Custom Reports	דוחות מותאמים
 Custom SLAs	SLA מותאמים אישית
@@ -121,7 +122,7 @@ Delete token	מחיקת טוקן
 Delete webhook	מחיקת Webhook
 Dependencies in Gantt	תלויות בגאנט
 Designer	מעצב
-Digital Ocean Marketplace app	אפליקציית Digital Ocean Marketplace
+Digital Ocean Marketplace app	יישום Digital Ocean Marketplace
 Divider	קו מפריד
 Document with pages	מסמך עם דפים
 Domain Security	אבטחת דומיין
@@ -232,7 +233,7 @@ Heading 3	כותרת 3
 Heading 4	כותרת 4
 Heading 5	כותרת 5
 Heading 6	כותרת 6
-Heroku Platform app	אפליקציית Heroku Platform
+Heroku Platform app	יישום Heroku Platform
 Hide in more menu	הסתרה בתפריט נוסף
 Highlights	הדגשות
 Hindsight, On-demand insights, Foresights.	תובנות עבר, תובנות לפי דרישה, תובנות עתיד.
@@ -532,7 +533,7 @@ Theme updated	ערכת הנושא עודכנה
 This filter is not properly configured and cannot be applied	המסנן הזה אינו מוגדר כראוי ולא ניתן להחיל אותו
 This invitation link is not active anymore.	קישור ההזמנה הזה אינו פעיל עוד.
 This is how you will appear in Plane.	כך תופיעו ב-Plane.
-This will change how all calendars in your app look.	זה ישנה את המראה של כל היומנים באפליקציה שלכם.
+This will change how all calendars in your app look.	זה ישנה את המראה של כל היומנים ביישום שלכם.
 Thursday	חמישי
 Time Tracking + Worklogs	מעקב שעות + יומני עבודה
 Timezone updated successfully	אזור הזמן עודכן בהצלחה

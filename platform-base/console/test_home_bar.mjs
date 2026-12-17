@@ -20,10 +20,13 @@ const fnOf = (name) => {
   return start < 0 || end < 0 ? "" : src.slice(start, end + 2);
 };
 const constOf = (name) => (src.match(new RegExp(`^const ${name} = .*;$`, "m")) || [""])[0];
+// …and one that runs over lines (AZARIA_MARK's string is two): from its line to the first that ends the statement
+const constLines = (name) => (src.match(new RegExp(`^const ${name} = [\\s\\S]*?;$`, "m")) || [""])[0];
 const parts = {
   CENTER_GO: constOf("CENTER_GO"), CENTER_VIDEO: constOf("CENTER_VIDEO"), HOME_BAR_AGENT: constOf("HOME_BAR_AGENT"), kindOf: constOf("kindOf"),
   ownHerd: constOf("ownHerd"), remoteInfo: fnOf("remoteInfo"), rather: fnOf("rather"), homeModel: fnOf("homeModel"),
   remoteTip: fnOf("remoteTip"), brandSvg: fnOf("brandSvg"), homeBar: fnOf("homeBar"),
+  AZARIA_MARK: constLines("AZARIA_MARK"),   // homeBar's composer draws it since a2b4b0972
 };
 const missing = Object.keys(parts).filter((k) => !parts[k]);
 if (missing.length) {
@@ -31,9 +34,18 @@ if (missing.length) {
   process.exit(1);
 }
 const AGENT = (parts.HOME_BAR_AGENT.match(/"([^"]+)"/) || [])[1];
-const bar = (MODULES) => new Function("MODULES", "mIcon", "esc", "document",
+// `modName` and `officeName` are shell-lang.js's (loaded before app.js; app.js reads them since 893aa8686), given here
+// as test_bottom_nav gives modName — in Hebrew, shell-lang's own path when the page is not English
+const officeName = (r) => {
+  if (!r) return "";
+  const l = r.label;
+  return l && typeof l === "object" ? (l.he || l.en || "") : (l || "");
+};
+// …and `t`, shell-lang's too: Hebrew, or the English office when a case says so (DGO-3311)
+const bar = (MODULES, en = false) => new Function("MODULES", "mIcon", "esc", "document", "modName", "officeName", "t",
   `${Object.values(parts).join("\n")}\nreturn homeBar(homeModel().kinds);`)(
-  MODULES, (n) => `<svg data-icon="${n}"></svg>`, (s) => String(s), { getElementById: () => null });
+  MODULES, (n) => `<svg data-icon="${n}"></svg>`, (s) => String(s), { getElementById: () => null },
+  (m) => (m && ((en && m.name_en) || m.name)) || "", officeName, (he, e) => (en && e ? e : he));
 const hrefs = (html) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
 
 let bad = 0;
@@ -59,6 +71,10 @@ check("the agent's copy is the home's: this office's own, wherever it stands",
 check("…else a machine of the herd whose office answers",
   hrefs(bar([H(AGENT, "mac", { ok: false }), H(AGENT, "dell")]))[0], `#/m/${AGENT}.dell`);
 check("the line names the agent by its tile's name", bar([agent()]).includes("כתבו לthe-agent, או דברו איתו"), true);
+const enBar = bar([agent({ name: "עזריה", name_en: "Azaria" }), T("t-rec", { tab: "center", icon: "mic", name: "הקלטות", name_en: "Recorder" })], true);
+check("an English office's bar is English: the line, the mic's and the camera's names, by the tiles' English names (DGO-3311)",
+  [enBar.includes(">Write or talk to Azaria<"), enBar.includes('aria-label="Voice message to Azaria" title="Recorder: Voice message to Azaria"'),
+    enBar.includes('aria-label="Video to Azaria"'), /[֐-׿]/.test(enBar)], [true, true, true, false]);
 check("the camera stands beside the mic, as the demo's (msg 2392): two actions, the camera last, on its own round",
   [...bar([agent(), T("t-rec", { tab: "center", icon: "mic" })]).matchAll(/class="(hb-act[^"]*)"[^>]*><svg data-icon="([^"]+)"/g)].map((m) => `${m[1]}:${m[2]}`),
   ["hb-act:mic", "hb-act hb-vid:video"]);

@@ -30,7 +30,8 @@ const fake = http.createServer(async (req, res) => {
   const send = (code, j) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(j)); };
   if (fakes.hang && (url === "/v1/health" || url === "/v1/models")) return;          // took the request, never answers
   // the real app answers its health before its token gate (apps/bina-claude/adapter/server.mjs)
-  if (req.method === "GET" && url === "/v1/health") return send(200, { ok: true, provider: "bina-claude", max_turns: 8, active: 6, queued: 1 });
+  if (req.method === "GET" && url === "/v1/health") return send(200, { ok: true, provider: "bina-claude", max_turns: 8, active: 6, queued: 1,
+                                                                       ...(fakes.ownerOutside ? { owner_outside: true, running: 9 } : {}) });
   if (req.headers.authorization !== `Bearer ${fakes.token[app]}`) return send(401, { error: "missing or wrong bearer token", code: "token" });
   if (req.method === "GET" && url === "/v1/sessions") return send(200, { sessions: [{ id: `local_${app.length}aa`, title: `of ${app}` }] });
   if (req.method === "POST" && url === "/v1/sessions") {
@@ -99,6 +100,8 @@ check((await ask("POST", "/v1/sessions", { text: "hi" })).json, { id: "session-h
 check((await ask("GET", "/v1/sessions")).json, { sessions: [{ id: "session-h1", title: "harness" }], partial: false }, "no choice made: the list is the harness's alone, whole");
 check([await eng.models(), await eng.turns()], [null, null], "no choice made: the door's catalog and turns are the harness's alone");
 check(fakes.calls.length, 0, "no choice made: no Claude app is asked");
+check([(await eng.models("claude")).map((m) => m.id), last().app], [["claude-opus-5-5", "claude-sonnet-5-5"], "bina-claude"],
+  "no choice made, the Claude app's catalog asked for (engine «claude»): the app's models — the group's «/sonnet» on any default (DGO-3134)");
 
 // 2. a wrong choice is refused in words, and nothing is written
 check((await ask("PUT", "/v1/engine", { engine: "gpt" })).status, 400, "an engine that is not one of the two is refused");
@@ -110,6 +113,10 @@ check((await ask("PUT", "/v1/engine", { engine: "claude" })).json, { engine: "cl
 check(JSON.parse(readFileSync(eng.file, "utf8")), { engine: "claude", app: "bina-claude" }, "the choice is one file in Azaria's home");
 check((await eng.models()).map((m) => m.id), ["claude-opus-5-5", "claude-sonnet-5-5"], "on Claude the door's catalog carries the app's models (a desk lane picks opus/sonnet there)");
 check([await eng.turns(), last().auth], [{ max_turns: 8, active: 6, queued: 1 }, ""], "on Claude the door's health carries the app's cap of running turns, asked without a token");
+fakes.ownerOutside = true;
+check(await eng.turns(), { max_turns: 8, active: 6, queued: 1, owner_outside: true },
+  "an app whose cap is the workers' only says so (DGO-3169): the relay keeps no slot for the group's answerer");
+fakes.ownerOutside = false;
 fakes.noModels = true;
 check(await eng.models(), null, "an empty catalog of the app is no catalog: the harness's alone");
 fakes.noModels = false;

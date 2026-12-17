@@ -90,7 +90,7 @@ def exec_on(machine_id: str, command: str, timeout: int = DEFAULT_TIMEOUT) -> di
     except requests.RequestException as e:
         return {"code": None, "stdout": "", "stderr": str(e), "timed_out": False, "state": "error",
                 "reason": "שירות המחשבים אינו זמין",
-                "action": "בדוק שהאפליקציה „מחשבים” פועלת."}
+                "action": "בדוק שהיישום „מחשבים” פועל."}
     if r.status_code >= 300:
         try:
             detail = r.json()

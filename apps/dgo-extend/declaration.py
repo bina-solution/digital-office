@@ -100,7 +100,7 @@ def apply_link_plane(body: dict, d: dict) -> tuple[dict, str | None]:
                 return d, f"link.office {link.get('office')!r} אינו מזהה לשכה תקין"
             direction = (link.get("direction") or "use").strip()
             if direction not in ("use", "serve", "both"):
-                return d, ("link.direction הוא use (הלשכה הזו משתמשת באפליקציות של האחרת), "
+                return d, ("link.direction הוא use (הלשכה הזו משתמשת ביישומים של האחרת), "
                            "serve (האחרת משתמשת בשלנו) או both (שניהם — קישור דו-כיווני)")
             out.append({"office": oid, "direction": direction,
                         "token_ref": (link.get("token_ref") or "").strip() or None})
@@ -111,17 +111,17 @@ def apply_link_plane(body: dict, d: dict) -> tuple[dict, str | None]:
     if "serve" in body:
         srv = body.get("serve") or {}
         if not isinstance(srv, dict):
-            return d, "serve חייב להיות מפה של אפליקציה → {port}"
+            return d, "serve חייב להיות מפה של יישום → {port}"
         clean = {}
         for app_id, spec in srv.items():
             if not re.match(r"^[a-z0-9-]+\Z", app_id):    # DGO-615: `\Z` like every rule here — `$` passed "bina-ds\n"
-                return d, f"serve.{app_id!r} אינו מזהה אפליקציה תקין"
+                return d, f"serve.{app_id!r} אינו מזהה יישום תקין"
             port = (spec or {}).get("port") if isinstance(spec, dict) else spec
             try:
                 port = int(port)
             except (TypeError, ValueError):
-                return d, (f"serve.{app_id} חייב לשאת port — הפורט שהאפליקציה מאזינה עליו "
-                           f"ברשת של הלשכה שמגישה אותה")
+                return d, (f"serve.{app_id} חייב לשאת port — הפורט שהיישום מאזין עליו "
+                           f"ברשת של הלשכה שמגישה אותו")
             if not 1 <= port <= 65535:
                 return d, f"serve.{app_id}.port מחוץ לטווח"
             clean[app_id] = {"port": port}

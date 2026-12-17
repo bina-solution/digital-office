@@ -7,4 +7,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 . "${REPO_ROOT}/scripts/lib.sh"
 case "${1:-}" in -h|--help|"") sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
-dcx exec -T telegram python - chat "$@" < "$(npath "${REPO_ROOT}")/apps/telegram/cli.py"
+errf="$(mktemp)"
+if dcx exec -T telegram python - chat "$@" < "$(npath "${REPO_ROOT}")/apps/telegram/cli.py" 2>"${errf}"; then
+  rm -f -- "${errf}"; exit 0
+fi
+# the office's group's thread is read through its bot when the account does not answer, as `telegram history` does
+# (the owner, msg 3144: «פעם השתמשנו בחיבור חשבון עכשו כל פעם אתה נתקע על זה», DGO-2854)
+if [ "${2:-}" = history ] && n="$(TG_GROUP_NAME="${1}" bash "${SCRIPT_DIR}/group" --id 2>/dev/null)" && [ -n "${n}" ]; then
+  rm -f -- "${errf}"
+  case "${3:-}" in ''|*[!0-9]*) set -- "${n}" ;; *) set -- "${n}" "${3}" ;; esac
+  exec bash "${SCRIPT_DIR}/history" "$@"
+fi
+cat -- "${errf}" >&2; rm -f -- "${errf}"; exit 1

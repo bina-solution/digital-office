@@ -300,6 +300,10 @@
 var BinaNav = (function () {
   "use strict";
 
+  // The office's language (context/dgo/platform-language.md): the page's `L` when it carries bina-lang.js,
+  // the Hebrew when it does not — so a page that has not loaded the runtime yet reads exactly as before.
+  function L(he, en) { try { return typeof window.L === "function" ? window.L(he, en) : he; } catch (e) { return he; } }
+
   // Feather glyphs, one path each — the same vocabulary the hand-written menus use, so a
   // section row and a route row are the same object to a reader. Anything unknown falls
   // back to a neutral dot rather than a missing glyph.
@@ -362,8 +366,9 @@ var BinaNav = (function () {
     dot: "M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
   };
 
-  var LABELS = { more: "הצג עוד", less: "הצג פחות", open: "פתיחת התפריט", close: "סגירת התפריט",
-                 rail: "התפריט: מלא, או פס של סמלים" };
+  var LABELS = { more: L("הצג עוד", "Show more"), less: L("הצג פחות", "Show less"),
+                 open: L("פתיחת התפריט", "Open the menu"), close: L("סגירת התפריט", "Close the menu"),
+                 rail: L("התפריט: מלא, או פס של סמלים", "The menu: full, or a strip of icons") };
 
   // Every mounted menu, by `id` — so a toggle anywhere in the document can name the one it opens.
   var NAVS = {};
@@ -511,13 +516,13 @@ var BinaNav = (function () {
       if (spec.search) {
         var toggle = el("button", "bnv-act", svg("search"));
         toggle.type = "button";
-        toggle.title = (spec.search.placeholder || "חיפוש");
+        toggle.title = (spec.search.placeholder || L("חיפוש", "Search"));
         toggle.setAttribute("aria-label", toggle.title);
         toggle.setAttribute("aria-expanded", spec.search.always ? "true" : "false");
         head.appendChild(toggle);
         g.appendChild(head);
 
-        var sb = searchBox(spec.search.placeholder || "חיפוש", spec.search.value, ctx.openMenu);
+        var sb = searchBox(spec.search.placeholder || L("חיפוש", "Search"), spec.search.value, ctx.openMenu);
         var box = sb.box, input = sb.input;
         if (!spec.search.always) box.hidden = true;
         g.appendChild(box);
@@ -581,7 +586,7 @@ var BinaNav = (function () {
     });
     if (q && !shown && !state.empty) {
       state.empty = el("div", "bnv-empty");
-      state.empty.textContent = "לא נמצאו פריטים";
+      state.empty.textContent = L("לא נמצאו פריטים", "No items found");
       state.el.appendChild(state.empty);
     } else if (state.empty) {
       state.empty.hidden = !!shown || !q;
@@ -750,7 +755,7 @@ var BinaNav = (function () {
 
     // a nav-level search: one box that filters every group, in the menu and not on the page
     if (cfg.search) {
-      var nsb = searchBox(cfg.search.placeholder || "חיפוש", cfg.search.value, ctx.openMenu);
+      var nsb = searchBox(cfg.search.placeholder || L("חיפוש", "Search"), cfg.search.value, ctx.openMenu);
       var nbox = nsb.box, ninput = nsb.input;
       navSearch = ninput;
       scroll.appendChild(nbox);
@@ -818,7 +823,7 @@ var BinaNav = (function () {
       if (scrim) return scrim;
       scrim = el("button", "bnv-scrim");
       scrim.type = "button";
-      scrim.setAttribute("aria-label", ctx.labels.less === "הצג פחות" ? "סגירת התפריט" : "close");
+      scrim.setAttribute("aria-label", ctx.labels.less === LABELS.less ? LABELS.close : "close");
       scrim.addEventListener("click", function () { api.close(); });
       document.body.appendChild(scrim);
       return scrim;
@@ -831,8 +836,8 @@ var BinaNav = (function () {
        wiring are here — two screens had each written both for themselves, and three had no button
        at all, so on a phone their menu could not be opened. */
     function bindToggles() {
-      [["data-nav-toggle", "menu", "תפריט", function () { api.toggle(); }],
-       ["data-nav-find", "search", "חיפוש", function () { api.open(); if (navSearch) navSearch.focus({ preventScroll: true }); }]
+      [["data-nav-toggle", "menu", L("תפריט", "Menu"), function () { api.toggle(); }],
+       ["data-nav-find", "search", L("חיפוש", "Search"), function () { api.open(); if (navSearch) navSearch.focus({ preventScroll: true }); }]
       ].forEach(function (kind) {
         var nodes = document.querySelectorAll("[" + kind[0] + "]");
         for (var i = 0; i < nodes.length; i++) {

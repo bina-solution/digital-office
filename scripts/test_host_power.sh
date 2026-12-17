@@ -41,14 +41,60 @@ echo 61000 > "$T/sys/class/hwmon/hwmon3/temp2_input"
 bash "$HP" guard --once >/dev/null
 check "cooled to 65°C: back to 75%" '[ "$(cat "$T/sys/devices/system/cpu/intel_pstate/max_perf_pct")" = 75 ]'
 
-# 3. install writes exactly the declared files, once
+# 2b. what a look costs (DGO-3095: 2.3 % of a core on the Dell, 10–15 processes a look): 25 looks of the running guard
+#     with `cat` counted and `sleep` stubbed on PATH (the stub acts between looks: after look 2 something else writes
+#     99, after look 4 the sensors are renumbered and the CPU is at 84°C) — no look starts a `cat`; what something else
+#     wrote is put back at the next look (the second reader: a minute of it was the window the guard is for); sensors
+#     that read nothing are found again at once, not 20 looks later; and a look whose settings are right writes nothing
+L="$(mktemp -d)"; PCT="$T/sys/devices/system/cpu/intel_pstate/max_perf_pct"; HW="$T/sys/class/hwmon"
+printf '#!/bin/sh\necho x >> "%s/cats"\nexec /bin/cat "$@"\n' "$L" > "$L/cat"
+cat > "$L/sleep" <<EOF
+#!/bin/sh
+n=\$(( \$(/bin/cat "$L/n" 2>/dev/null || echo 0) + 1 )); echo "\$n" > "$L/n"
+[ "\$n" = 2 ] && echo 99 > "$PCT"
+[ "\$n" = 3 ] && /bin/cat "$PCT" > "$L/at3"
+[ "\$n" = 4 ] && { mv "$HW/hwmon0" "$HW/hwmon9"; mv "$HW/hwmon3" "$HW/hwmon5"; echo 84000 > "$HW/hwmon5/temp2_input"; }
+[ "\$n" = 5 ] && /bin/cat "$PCT" > "$L/at5"
+[ "\$n" = 8 ] && stat -c %y "$PCT" > "$L/mt8"
+[ "\$n" = 15 ] && stat -c %y "$PCT" > "$L/mt15"
+[ "\$n" -ge 25 ] && kill -TERM "\$PPID"
+exit 0
+EOF
+chmod 755 "$L/cat" "$L/sleep"; : > "$L/cats"
+PATH="$L:$PATH" timeout 60 bash "$HP" guard >/dev/null 2>&1
+check "25 looks start no cat ($(wc -l < "$L/cats") started)" '[ "$(wc -l < "$L/cats")" = 0 ] && [ "$(cat "$L/n")" = 25 ]'
+check "what something else wrote is put back at the next look ($(cat "$L/at3" 2>/dev/null))" '[ "$(cat "$L/at3" 2>/dev/null)" = 75 ]'
+check "renumbered sensors are found again at once: 84°C → 40% at the next look ($(cat "$L/at5" 2>/dev/null))" \
+  '[ "$(cat "$L/at5" 2>/dev/null)" = 40 ]'
+check "a look whose settings are right writes nothing (looks 9–15)" '[ -s "$L/mt8" ] && cmp -s "$L/mt8" "$L/mt15"'
+mv "$HW/hwmon9" "$HW/hwmon0"; mv "$HW/hwmon5" "$HW/hwmon3"; echo 61000 > "$HW/hwmon3/temp2_input"
+rm -rf "$L"
+
+# 3. install writes exactly the declared files, once — and takes the Dell's hand-made sampler (DGO-1122) off a user's
+#    crontab, that line only (msg 825 ask 7: the machine app records its minute)
+mkdir -p "$T/var/spool/cron/crontabs"
+printf '%s\n' '# m h dom mon dow command' '* * * * * sh $HOME/dgo-memlog/sample.sh # DGO-1122: memory evidence' \
+  '30 4 * * * $HOME/backup.sh' > "$T/var/spool/cron/crontabs/owner"
 out1="$(bash "$HP" install 2>&1)"; rc1=$?
+check "install retires the hand-made sampler and keeps the user's other lines" '! grep -q dgo-memlog "$T/var/spool/cron/crontabs/owner" && grep -qx "30 4 \* \* \* \$HOME/backup.sh" "$T/var/spool/cron/crontabs/owner" && grep -q "retired owner" <<<"$out1"'
 check "install on a laptop folder succeeds (rc $rc1)" '[ "$rc1" = 0 ]'
 for f in /etc/systemd/system/dgo-heat-guard.service /etc/sysctl.d/90-dgo-recover.conf \
          /etc/modules-load.d/dgo-watchdog.conf /etc/systemd/system.conf.d/90-dgo-watchdog.conf \
-         /etc/systemd/logind.conf.d/90-dgo-laptop.conf /usr/local/lib/dgo/host-power.sh; do
+         /etc/systemd/logind.conf.d/90-dgo-laptop.conf /etc/systemd/system/docker.service.d/30-dgo-quiet-outage.conf \
+         /usr/local/lib/dgo/host-power.sh; do
   check "wrote $f" '[ -s "$T$f" ]'
 done
+# the engine's outage flood (DGO-3095): the drop-in's one pattern drops the measured line and keeps every other
+Q="$T/etc/systemd/system/docker.service.d/30-dgo-quiet-outage.conf"
+pat="$(sed -n 's/^LogFilterPatterns=~//p' "$Q")"
+flood='level=warning msg="[resolver] connect failed: dial udp 1.1.1.1:53: connect: network is unreachable"'
+kept1='level=error msg="Handler for POST /v1.24/containers/x/start returned error: network is unreachable"'
+kept2='level=info msg="ignoring event" container=abc module=libcontainerd namespace=moby topic=/tasks/delete'
+check "the quiet-outage drop-in denies one pattern, in [Service], with no \$ or % for systemd to expand" \
+  '[ "$(grep -c "^LogFilterPatterns=~" "$Q")" = 1 ] && grep -qx "\[Service\]" "$Q" && ! grep "^LogFilterPatterns" "$Q" | grep -q "[$%\\\\]"'
+check "…it drops the flood's line" '[ -n "$pat" ] && ! [[ "$pat" == *" "* ]] && printf "%s\n" "$flood" | grep -qP -- "$pat"'
+check "…and keeps the engine's other lines, an unreachable network said by anything else too" \
+  '! printf "%s\n" "$kept1" "$kept2" | grep -qP -- "$pat"'
 check "the unit runs the guard from its own copy" 'grep -q "^ExecStart=/bin/bash /usr/local/lib/dgo/host-power.sh guard$" "$T/etc/systemd/system/dgo-heat-guard.service"'
 check "the unit restarts always" 'grep -q "^Restart=always$" "$T/etc/systemd/system/dgo-heat-guard.service"'
 check "the unit starts before the engine, not after the office" 'grep -q "^Before=docker.service$" "$T/etc/systemd/system/dgo-heat-guard.service" && ! grep -q "^After=multi-user" "$T/etc/systemd/system/dgo-heat-guard.service"'

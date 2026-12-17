@@ -1,0 +1,51 @@
+{{- /* An office beside this one on the same server (DGO-3588, context/dgo/offices-on-one-server.md): every name under
+       its domain passes through this edge untouched — TLS by SNI to its own edge (it keeps its own certificates, by
+       DNS-01: this edge's own ACME router takes every HTTP-01 challenge), with a PROXY v2 header so it sees the real
+       client and not this edge's private address (its edge trusts that header from here alone:
+       EDGE_PROXY_PROTOCOL_FROM); plain HTTP (its redirect) by Host. EDGE_NEIGHBOURS="<domain>=<host>:<https
+       port>:<http port> …"; empty, nothing is routed. Only a whole, well-formed entry is used: a template that fails to
+       render makes traefik drop EVERY file of this directory (measured on v3.3, 2026-12-17: an entry without its
+       ports left the edge with no forward-auth and no redirect), so a malformed entry is skipped here, never indexed. */ -}}
+{{- $ok := list -}}
+{{- range $e := splitList " " (env "EDGE_NEIGHBOURS" | trim | lower) -}}
+{{- if regexMatch "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?=[A-Za-z0-9.-]+:[0-9]{1,5}:[0-9]{1,5}$" $e -}}
+{{- $ok = append $ok $e -}}
+{{- end -}}
+{{- end -}}
+{{- if $ok }}
+tcp:
+  routers:
+{{- range $i, $e := $ok }}{{ $d := index (splitList "=" $e) 0 }}
+    neighbour-{{ $i }}:
+      entryPoints: [websecure]
+      rule: "HostSNI(`{{ $d }}`) || HostSNIRegexp(`^.+\\.{{ regexReplaceAll "\\." $d "\\\\." }}$`)"
+      service: neighbour-{{ $i }}
+      tls:
+        passthrough: true
+{{- end }}
+  services:
+{{- range $i, $e := $ok }}{{ $a := splitList ":" (index (splitList "=" $e) 1) }}
+    neighbour-{{ $i }}:
+      loadBalancer:
+        proxyProtocol:
+          version: 2
+        servers:
+        - address: "{{ index $a 0 }}:{{ index $a 1 }}"
+{{- end }}
+http:
+  routers:
+{{- range $i, $e := $ok }}{{ $d := index (splitList "=" $e) 0 }}
+    neighbour-{{ $i }}:
+      entryPoints: [web]
+      rule: "Host(`{{ $d }}`) || HostRegexp(`^.+\\.{{ regexReplaceAll "\\." $d "\\\\." }}$`)"
+      priority: 100000
+      service: neighbour-{{ $i }}
+{{- end }}
+  services:
+{{- range $i, $e := $ok }}{{ $a := splitList ":" (index (splitList "=" $e) 1) }}
+    neighbour-{{ $i }}:
+      loadBalancer:
+        servers:
+        - url: "http://{{ index $a 0 }}:{{ index $a 2 }}"
+{{- end }}
+{{- end }}

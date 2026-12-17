@@ -72,7 +72,9 @@ class HerdOffices(unittest.TestCase):
     def test_the_real_herd_is_its_four_offices_by_their_keys(self):
         rc.REPO = HERE.parent.parent
         got = rc.herd_offices()
-        self.assertEqual(sorted(got["offices"]), ["dell", "hp-laptop", "macbook", "vps1"])
+        # the HP's key is `white-laptop` since the owner's msg 3674 (86de7024f); its old name still answers for it
+        self.assertEqual(sorted(got["offices"]), ["dell", "macbook", "vps1", "white-laptop"])
+        self.assertIn("hp-laptop", got["offices"]["white-laptop"]["aliases"])
         self.assertEqual(got["offices"]["dell"]["aliases"], ["portable-ubuntu", "portable"])
         self.assertEqual(len(got["keys"]), 4)
         self.assertNotIn("portable", json.dumps(got["keys"]))   # a name is never an identity

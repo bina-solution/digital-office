@@ -594,3 +594,45 @@ func TestFirstRunCreatesTheStateLikePython(t *testing.T) {
 		t.Fatalf("the created state files differ:\n%q\n%q", a, b)
 	}
 }
+
+// TestFirstRunTakesTheMachinesLanguageLikePython (DGO-3007, «ברירת מחדל לפי המכונה»): a NEW office's state takes
+// its machine's language, the locale's language part (LC_ALL, then LC_MESSAGES, then LANG), once, at the first
+// run — and the same bytes and the same line from both twins. A locale with no dictionary (C) adds nothing, and a
+// default that declares its language keeps it.
+func TestFirstRunTakesTheMachinesLanguageLikePython(t *testing.T) {
+	for _, c := range []struct {
+		name, lcAll, lang, head, tail, want string
+	}{
+		{"an English machine", "", "en_US.UTF-8", stateHead, "\n", "\nlanguage: en\n"},
+		{"a Hebrew machine, a default that ends with no newline", "", "he_IL.UTF-8", stateHead, "", "\nlanguage: he\n"},
+		{"CRLF lines: read as Python reads them", "", "en_US.UTF-8", "schema_version: 1\r\napps:\r\n", "\r\n", "\nlanguage: en\n"},
+		{"LC_ALL=C over an English LANG: no language added", "C", "en_US.UTF-8", stateHead, "\n", ""},
+		{"a default that declares its language keeps it", "", "en_US.UTF-8", "language: he\n" + stateHead, "\n", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("LC_ALL", c.lcAll)
+			t.Setenv("LC_MESSAGES", "")
+			t.Setenv("LANG", c.lang)
+			files := map[string]string{
+				"apps/a/app.json":             manifest("a", 3, ""),
+				"platform.state.default.yaml": c.head + "  a: { enabled: true }" + c.tail,
+			}
+			pyRepo, goRepo := pyFixture(t, files, ""), fixture(t, files, "")
+			verb := argv("required-by", "--app", "a")
+			want, got := pythonAnswers(t, pyRepo, []call{verb})[0], dgoAnswer(goRepo, verb)
+			if got != want {
+				t.Fatalf("dgo %+v\nreconcile.py %+v", got, want)
+			}
+			a, _ := os.ReadFile(filepath.Join(pyRepo, stateName))
+			b, _ := os.ReadFile(filepath.Join(goRepo, stateName))
+			if !bytes.Equal(a, b) {
+				t.Fatalf("the created state files differ:\n%q\n%q", a, b)
+			}
+			added := c.want != "" && strings.HasSuffix(string(b), "  a: { enabled: true }"+c.want)
+			if (c.want != "") != added || (c.want != "") != strings.Contains(got.Stdout, "in the machine's language") ||
+				(c.want == "" && strings.Count(string(b), "language:") > strings.Count(c.head, "language:")) {
+				t.Fatalf("want %q added (said: %v):\n%s\n%s", c.want, c.want != "", b, got.Stdout)
+			}
+		})
+	}
+}

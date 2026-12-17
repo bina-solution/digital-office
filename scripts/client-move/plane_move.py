@@ -59,7 +59,20 @@ PACE = float(os.environ.get("PLANE_MOVE_PACE") or 1.1)   # seconds between reque
 #                       (PLANE_API_KEY_RATE_LIMIT: 60 upstream, 300 on our offices since 5c9ee7fd0), and an office's
 #                       agents share its one key
 GONE = (429, 502, 503, 504)
-OTHER = "[לקוח אחר]"
+#: The words this tool writes ITSELF into the target's Plane — in the TARGET DGO's language (DGO-3486, the owner's msg
+#: 4834: what a DGO keeps is in its language): DGO_LANGUAGE names it, Hebrew when unset (the platform's default). A move
+#: into an English DGO (EXW) runs export (the redaction's mark) and import with DGO_LANGUAGE=en. A comment is found
+#: again by its identity (`origin:<id>`), never by these words, so a run in the other language never doubles one.
+WORDS = {
+    "he": {"other": "[לקוח אחר]", "from": "מלשכת בינה {ident}", "rehearsal": "בדיקת העברה {name} {ident}",
+           "origin": "הועבר מלשכת בינה: {src} (נוצר {day}).", "parent": "פריט האב בלשכת בינה: {parent}.",
+           "related": "קשור בלשכת בינה ל: {keys}."},
+    "en": {"other": "[another client]", "from": "From Bina DGO {ident}", "rehearsal": "Move rehearsal {name} {ident}",
+           "origin": "Moved from Bina's DGO: {src} (created {day}).", "parent": "Parent item in Bina's DGO: {parent}.",
+           "related": "Related in Bina's DGO to: {keys}."},
+}
+SAY = WORDS.get(os.environ.get("DGO_LANGUAGE") or "he", WORDS["he"])
+OTHER = SAY["other"]
 REVERSE = {"blocked_by": "blocking", "blocking": "blocked_by", "start_before": "start_after",
            "start_after": "start_before", "finish_before": "finish_after", "finish_after": "finish_before"}
 
@@ -415,9 +428,9 @@ def ensure_project(t: Target, r: dict) -> None:
         return
     # a rehearsal (--as) is a scratch project nobody may take for the client's own; items carried into a project of
     # another name (DGO:…=BINA) are «from Bina's office». Plane refuses a name with marks (· ( ) — HTTP 400).
-    name = f"מלשכת בינה {pr['identifier']}" if pr.get("renamed") else pr["name"]
+    name = SAY["from"].format(ident=pr["identifier"]) if pr.get("renamed") else pr["name"]
     if pr.get("rehearsal"):
-        name = f"בדיקת העברה {name} {t.ident}"
+        name = SAY["rehearsal"].format(name=name, ident=t.ident)
     name = re.sub(r"[^\w\s-]", " ", name)
     name = " ".join(name.split())
     if t.dry:
@@ -549,7 +562,7 @@ def wanted_comments(pr: dict, it: dict, inside: set) -> list:
     src = f"{pr['identifier']}-{it['seq']}"
     out = []
     if not pr["whole"]:
-        out.append((f"origin:{it['id']}", f"<p>הועבר מלשכת בינה: {src} (נוצר {it['created_at'][:10]}).</p>"))
+        out.append((f"origin:{it['id']}", "<p>%s</p>" % SAY["origin"].format(src=src, day=it["created_at"][:10])))
     for c in it["comments"]:
         who = html.escape(c["actor"] or "")
         out.append((c["id"], f"<p><em>— {who + ', ' if who else ''}{c['created_at'][:16].replace('T', ' ')}</em></p>"
@@ -558,9 +571,9 @@ def wanted_comments(pr: dict, it: dict, inside: set) -> list:
     parent = it.get("parent")
     lines = []
     if parent and parent not in inside:
-        lines.append(f"פריט האב בלשכת בינה: {parent}.")
+        lines.append(SAY["parent"].format(parent=parent))
     if outside:
-        lines.append(f"קשור בלשכת בינה ל: {', '.join(outside)}.")
+        lines.append(SAY["related"].format(keys=", ".join(outside)))
     if lines:
         out.append((f"relations:{it['id']}", "".join(f"<p>{html.escape(x)}</p>" for x in lines)))
     return out

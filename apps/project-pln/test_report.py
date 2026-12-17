@@ -68,7 +68,7 @@ class Report(unittest.TestCase):
         self.assertNotEqual(first, second)
 
     def test_the_words_arrive_as_written(self):
-        title = 'דו"ח: ה-`bbox` לא עובד # {לא} \'שלום\' ׳גרש׳ $HOME --- ...'
+        title = 'דו"ח: ה-`dgo` לא עובד # {לא} \'שלום\' ׳גרש׳ $HOME --- ...'
         body = "שורה ראשונה\n\n# לא הערה\n- לא רשימה\n  מוזח: כן\n\tטאב\n$(echo no)\n---\n..."
         report.add("hp", title, body, "urgent", self.path, NOW)
         it = self.items()[0]

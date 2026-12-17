@@ -66,6 +66,39 @@ class CoreAndCommand(unittest.TestCase):
         self.assertEqual(argv[argv.index("-gpu") + 1], "swiftshader_indirect")
         self.assertEqual((argv[argv.index("-memory") + 1], argv[argv.index("-partition-size") + 1]), ("3072", "4096"))
 
+    def test_the_machines_gpu_when_the_display_has_one_and_the_cpus_otherwise(self):
+        gpu = lambda said: (lambda a: a[a.index("-gpu") + 1])(g.emulator_argv("dgo", 3072, 4096, said))
+        self.assertEqual(gpu("host"), "host")
+        for said in ("", "swiftshader_indirect", "auto", "host; rm -rf /", None):
+            self.assertEqual(gpu(said), "swiftshader_indirect", said)   # never a word the display did not prove
+
+    def test_core_sets_as_taskset_and_sysfs_say_them(self):
+        self.assertEqual(g.cpu_set("0,2"), {0, 2})
+        self.assertEqual(g.cpu_set("0-3"), {0, 1, 2, 3})
+        self.assertEqual(g.cpu_set("0-1,4"), {0, 1, 4})
+        self.assertEqual(g.cpu_set("0;rm"), set())
+        self.assertEqual(g.cpu_set(""), set())
+        if hasattr(os, "sched_getaffinity"):
+            self.assertEqual(g.cpu_set(g.machine_cpus()), os.sched_getaffinity(0))
+
+
+class Cores(unittest.TestCase):
+    """Every core while somebody watches a cool device; its one physical core otherwise (DGO-2871)."""
+
+    def test_the_rule(self):
+        cases = [
+            # viewers, °C, state, wide now → wide
+            (1, 70, g.RUNNING, False, True), (1, 70, g.BOOTING, False, True),
+            (0, 60, g.RUNNING, True, False),                       # the last display closed: back to one core
+            (1, 76, g.RUNNING, False, False), (1, 76, g.RUNNING, True, True),   # given under 75, kept until 80
+            (1, 80, g.RUNNING, True, False), (1, 74, g.RUNNING, False, True),
+            (1, None, g.RUNNING, True, False),                     # an unreadable package is never cool
+            (2, 60, g.PAUSED, True, False), (1, 60, g.WAITING, False, False), (1, 60, g.STOPPING, True, False),
+            (1, 60, g.OFF, False, False),
+        ]
+        for viewers, temp, state, wide, want in cases:
+            self.assertEqual(g.spread(viewers, temp, state, wide), want, (viewers, temp, state, wide))
+
 
 if __name__ == "__main__":
     unittest.main()

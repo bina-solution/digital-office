@@ -182,7 +182,9 @@ def read_env(name, default=""):
 def docker_env():
     """The PROJECT engine, never Docker Desktop's — the same decision scripts/lib.sh makes."""
     e = dict(os.environ)
-    e.setdefault("DOCKER_HOST", f"unix://{os.environ.get('BBOX_DOCKER_SOCK', '/run/bbox-docker.sock')}")
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from engine_sock import chosen   # lib.sh's one definition of the engine socket (DGO-2484)
+    e.setdefault("DOCKER_HOST", f"unix://{os.environ.get('BBOX_DOCKER_SOCK') or chosen() or '/var/run/docker.sock'}")
     return e
 
 

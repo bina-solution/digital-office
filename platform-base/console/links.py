@@ -110,7 +110,7 @@ def one_of(tiles: list, wanted: tuple) -> tuple:
     if len(found) == 1:
         return found[0], [], ""
     if not found:
-        return None, [], "האפליקציה שהקישור הזה פותח לא נמצאת בלשכה הזאת, ולא באף לשכה שמקושרת אליה."
+        return None, [], "היישום שהקישור הזה פותח לא נמצא בלשכה הזאת, ולא באף לשכה שמקושרת אליה."
     return None, sorted(found, key=lambda m: m["id"]), "כמה לשכות מקושרות מריצות את מה שהקישור הזה פותח — בחרו באיזו:"
 
 
@@ -169,7 +169,7 @@ def resolve(ref: str, query: str, tiles: list, own_office: str = "", workspace: 
                 "ref": key}
     name = head.lower()
     if not NAME_RE.fullmatch(name):
-        return {"why": "הקישור לא נראה כמו שם של משימה, פגישה או אפליקציה.", "kind": "", "ref": raw}
+        return {"why": "הקישור לא נראה כמו שם של משימה, פגישה או יישום.", "kind": "", "ref": raw}
     tile, found = find_all(tiles, name, own_office)
     more, bad = inner(rest, trailing)
     if more is None:

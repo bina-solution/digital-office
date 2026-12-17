@@ -167,6 +167,37 @@ for p in d.get("problems") or []:
     print("  problem: %s" % p)
 sys.exit(1 if d.get("problems") else 0)'
 RC=$?
+# The ledger of applied plans (DGO-3471): the blob of each plan file last applied in full, so the hourly can name a
+# plan that changed and was not applied — seven plans sat unapplied for up to five weeks and nothing said so. Not for
+# a dry run, an --only run or a refused one. Machine state under data/ (ignored by git), written whole and renamed.
+if [ "${RC}" -eq 0 ] && [ "${DRY}" = 0 ] && [ -z "${ONLY}" ]; then
+  LEDGER="${REPO_ROOT}/data/project-pln/plans-applied.json"
+  REAL_ROOT="$(cd "${REPO_ROOT}" && pwd -P)"; REAL_FILE="$(realpath "${FILE}" 2>/dev/null)"
+  case "${REAL_FILE}" in
+    "${REAL_ROOT}"/*)        # a plan of this checkout (a hub's --put copy lands outside it: that office keeps no line)
+      BLOB="$(git -C "${REAL_ROOT}" hash-object "${REAL_FILE}" 2>/dev/null)"
+      if [ -z "${BLOB}" ]; then
+        say "[project-pln] the ledger of applied plans was not written: no blob for ${REAL_FILE}"
+      else
+        mkdir -p "$(dirname "${LEDGER}")" && LEDGER="${LEDGER}" REL="${REAL_FILE#"${REAL_ROOT}"/}" BLOB="${BLOB}" python3 -c '
+import datetime, fcntl, json, os, tempfile
+p = os.environ["LEDGER"]
+with open(p + ".lock", "a") as lock:             # two applies at once: one read-modify-write at a time
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    try:
+        led = json.load(open(p, encoding="utf-8"))
+    except (OSError, ValueError):
+        led = {}
+    led[os.environ["REL"]] = {"blob": os.environ["BLOB"],
+                              "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(p), prefix=".plans-applied.")
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(led, fh, indent=1, sort_keys=True)
+    os.replace(tmp, p)' || say "[project-pln] the ledger of applied plans was not written (${LEDGER})"
+      fi ;;
+    *) say "[project-pln] the ledger of applied plans keeps plans of this checkout only — ${FILE} is not one" ;;
+  esac
+fi
 ORIGIN="$(read_env PROJECT_PLN_BASE_URL)"; ORIGIN="${ORIGIN:-plane.localhost:8080}"
 IDENT="$(printf '%s' "${RESULT}" | python3 -c 'import json,sys;print((json.load(sys.stdin).get("project") or {}).get("identifier") or "")')"
 # An unset protocol is http, the local default; `read_env … || printf http` never got there, because

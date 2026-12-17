@@ -66,6 +66,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -288,6 +290,7 @@ body.tl-full .stage{margin:8px}
 .badge{font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px}
 .b-success{background:var(--accent-soft);color:var(--accent-d)} .b-running{background:var(--info-soft);color:var(--blue)}
 .b-error{background:var(--red-soft);color:var(--red)} .b-unknown{background:var(--bg);color:var(--muted)}
+.b-waiting{background:var(--warn-soft);color:var(--warn)}
 
 /* drawer */
 .scrim{position:fixed;inset:0;background:var(--scrim);opacity:0;pointer-events:none;transition:.16s;z-index:44}
@@ -459,14 +462,38 @@ button.pg-live{cursor:pointer}
   .pg-actions{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-width:100%}
   .pg-actions::-webkit-scrollbar{display:none}
   .pg-actions .btn,.pg-actions button,.pg-actions a.btn,.pg-actions select{white-space:nowrap}
-  /* …and the row's own status line ellipsises instead of stacking: `span.live` («2 אתרים · הכל עונה»)
-     was 59px WIDE and 83px TALL — the row's height was one line of text wrapping letter by letter. */
-  .pg-actions .live{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  /* …and the row's own status line (`span.live` or `.pg-live`, «4 אתרים · הכל עונה») is a line of its OWN, whole, under the
+     heading. In the row it was 59px wide and 83px tall (a line wrapping letter by letter), then ellipsised to «4…»
+     at 384px (the owner's phone, msg 2803; DGO-2693): the row scrolls and gives it no room. It leaves the row by
+     position — its containing block is the heading, not the row, so the row's overflow does not clip it — and
+     spans the heading's width, in the room the heading keeps for it below (msg 2804: under the title, not gone). */
+  .pg-head:has(.pg-actions :is(.live,.pg-live)){position:relative;padding-bottom:36px}
+  .pg-actions :is(.live,.pg-live){position:absolute;inset-inline:0;bottom:4px;justify-content:flex-start;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   /* …and a line that reports (`data-live`) shares that line with them, as far as it fits */
   .pg-head:has(.pg-sub[data-live]){flex-wrap:nowrap}
   .pg-head>:first-child:has(.pg-sub[data-live]){flex:1 1 0;min-width:0}
   .pg-sub[data-live]{margin-top:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .pg-head:has(.pg-sub[data-live]) .pg-actions{flex:none;flex-wrap:nowrap}
+}
+/* …but A PHONE IS NOT THE SMALLEST WINDOW. Every rule above describes a window in desktop mode, held
+   380 × 224 by a mouse. A phone in portrait is ≤430 wide and — once the address bar has taken its part
+   of the screen — ≤699 tall, so it fell into the same block: its title and its row of actions were
+   held on ONE line, the row was given `overflow-x:auto` with the bar hidden, and what did not fit was
+   cut mid-word with nothing to show that it scrolls. The owner photographed it on the computers screen
+   (2026-12-07, msg 3677): the active tab «משאבים» was half a word, its other half behind the title.
+   A coarse pointer wraps instead — the title on its own line, then the actions, the segmented control
+   taking the line whole in four even cells — which costs a line of a screen that is 700 tall, not 224. */
+@media (max-height:699px) and (max-width:430px) and (pointer:coarse){
+  /* …and `:has(...)` above outranks a bare `.pg-head`, so the reporting-line rules are undone by
+     name too — a screen that later puts a live line beside tabs keeps its title on its own line. */
+  .pg-head,.pg-head:has(.pg-sub[data-live]){flex-wrap:wrap}
+  .pg-head:has(.pg-sub[data-live]) .pg-actions{flex:1 1 auto;flex-wrap:wrap}
+  .pg-head>:first-child,.pg-head>:first-child:has(.pg-sub[data-live]){flex:1 1 100%;min-width:0}
+  .pg-actions{flex-wrap:wrap;overflow-x:visible;width:100%;max-width:100%;justify-content:flex-end}
+  .pg-actions .seg{flex:1 1 100%;display:flex;min-width:0;max-width:100%}
+  .pg-actions .seg button{flex:1 1 0;min-width:0;padding-inline:8px;white-space:nowrap;
+                          overflow:hidden;text-overflow:ellipsis}
 }
 /* …and there, and at a phone's width, the leading numbers are one STRIP rather than tiles: a
    hairline grid, key over value, in the columns the screen declares (`--pg-kpi-cols`). Four tiles
@@ -482,6 +509,59 @@ button.pg-live{cursor:pointer}
   .pg-live .beat{animation:none}
 }
 /* @bina-page:end */
+
+/* ── «גרסאות» (DGO-2612, msg 1949): a long press on the title (a right click, or the pill) opens the screen's menu —
+   «ציר הזמן» is the screen as it was, «גרסאות» the map of the offices and what the line published. While it shows,
+   the timeline's parts are hidden, never torn down. */
+.pg-head h1{cursor:pointer;-webkit-touch-callout:none;touch-action:manipulation}
+.vpill{border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:12.5px;font-weight:700;
+  padding:5px 12px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:30px}
+.vpill .gi{width:14px;height:14px}
+.vmenu{position:fixed;z-index:60;top:64px;inset-inline-start:16px;width:min(340px,calc(100vw - 32px));background:var(--surface);
+  border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow-lg);padding:8px;display:none}
+.vmenu.show{display:block}
+.vmenu .mh{font-size:12px;color:var(--muted);padding:6px 10px 4px}
+.vmenu button{all:unset;box-sizing:border-box;display:flex;gap:12px;align-items:center;width:100%;padding:10px;border-radius:12px;cursor:pointer}
+.vmenu button:hover,.vmenu button.on{background:var(--surface-2)}
+.vmenu .mi{width:38px;height:38px;border-radius:11px;border:1px solid var(--line);display:grid;place-items:center;flex:none;background:var(--surface)}
+.vmenu b{display:block;font-size:15px}
+.vmenu small{display:block;color:var(--muted);font-size:12.5px;line-height:17px}
+#versions{display:none;flex:1;overflow:auto;padding:4px 22px 40px;user-select:text}
+body.v-versions #versions{display:block}
+body.v-versions .hudrow,body.v-versions .ctrls,body.v-versions .stage,body.v-versions .pg-live{display:none}
+.vgrid{display:grid;gap:14px;max-width:980px;margin:0 auto}
+.vcard{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:16px}
+.vcard h2{margin:0 0 10px;font-size:15px;display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
+.vcard h2 small{font-weight:600;color:var(--muted);font-size:12.5px}
+.vhere h2{font-size:18px}
+.vrow{display:flex;gap:10px;padding:7px 0;border-top:1px solid var(--line);align-items:flex-start}
+.vrow:first-of-type{border-top:0}
+.vrow .k{color:var(--muted);min-width:86px;font-size:13px;line-height:20px}
+.vrow .v{flex:1;font-size:13.5px;line-height:20px;min-width:0;overflow-wrap:anywhere}
+.vtag{display:inline-block;font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.t-ok{color:var(--accent-d);background:var(--accent-soft)} .t-warn{color:var(--amber);background:var(--warn-soft)}
+.t-bad{color:var(--danger);background:var(--danger-soft)} .t-mut{color:var(--muted);background:var(--surface-2)}
+.vmap svg{width:100%;max-width:560px;height:auto;display:block;margin:0 auto}
+.vmap .node{cursor:pointer}
+.vmap .ring{fill:none;stroke:var(--ink);stroke-width:2.5}
+.vmap .c-line{fill:var(--accent)} .vmap .c-ok{fill:var(--ok)} .vmap .c-warn{fill:var(--warn)} .vmap .c-bad{fill:var(--danger)}
+.vmap .c-mut{fill:var(--muted)}
+.vmap .nm{fill:var(--surface);font-weight:800;font-size:12px}
+.vmap .sub{fill:var(--muted);font-size:11px;font-weight:600}
+.vmap .edge{stroke:var(--muted);stroke-width:1.6} .vmap .edge.off{stroke-dasharray:3 4;opacity:.6}
+.vlegend{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px;align-items:center}
+.vb{padding:10px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:82px 1fr;gap:2px 12px}
+.vb:first-of-type{border-top:0}
+.vb .n{font-weight:800;font-size:14px;white-space:nowrap} .vb .d{color:var(--muted);font-size:12px}
+.vb .s{font-size:13.5px;line-height:20px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.vb .m{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.vw{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:13.5px}
+.vw:first-of-type{border-top:0}
+.vw .f{color:var(--muted);white-space:nowrap}
+.vmore{all:unset;cursor:pointer;color:var(--accent-d);font-weight:700;font-size:13px;padding-top:8px;display:inline-block}
+.vnote{color:var(--muted);font-size:12.5px;line-height:18px;margin-top:8px}
+.verr{color:var(--danger)}
+@media (max-width:640px){ #versions{padding:4px 12px 32px} .vrow .k{min-width:68px} .vb{grid-template-columns:70px 1fr} }
 </style></head>
 <body>
   <div class="top">
@@ -491,6 +571,7 @@ button.pg-live{cursor:pointer}
         <div class="pg-sub">מבט חי על כל מה שרץ במקביל במערכת</div>
       </div>
       <div class="pg-actions">
+        <button class="vpill" id="vpill" aria-haspopup="menu" title="לחיצה ארוכה על הכותרת פותחת את אותו התפריט"><span>ציר הזמן</span><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
         <span class="pg-live" id="live"><span class="beat"></span><span id="liveTxt">חי</span></span>
       </div>
     </header>
@@ -518,6 +599,12 @@ button.pg-live{cursor:pointer}
     </div>
     <div class="hint">גלגלת — גלילה · מקשי החיצים — הזזה · פלוס ומינוס — זום</div></div>
 
+  <div id="versions"><div class="vgrid" id="vBody"><div class="vcard">טוען…</div></div></div>
+  <div class="vmenu" id="vmenu" role="menu">
+    <div class="mh">כל מקביל</div>
+    <button role="menuitem" data-view="timeline"><span class="mi"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg></span><span><b>ציר הזמן</b><small>מה רץ במקביל עכשיו</small></span></button>
+    <button role="menuitem" data-view="versions"><span class="mi"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></span><span><b>גרסאות</b><small>מפת הלשכות, באיזו גרסה כל אחת, והעדכונים שפרסמו</small></span></button>
+  </div>
   <div class="tip" id="tip"></div>
   <div class="scrim" id="scrim"></div>
   <div class="drawer" id="drawer"><div class="dh"><div><h3 id="dTitle"></h3><div class="sub mono" id="dSub"></div></div><button class="x" id="dX" title="סגירה" aria-label="סגירה"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="dact" id="dAct"><a class="dbtn" id="dN8nBtn" target="_blank" rel="noopener noreferrer"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg> פתח ב-n8n</a><div class="dnote" id="dN8nNote"></div></div><div class="db" id="dBody"></div></div>
@@ -562,13 +649,14 @@ const procName=(r)=>isFlow(r.g.src)?(FLOW_HE[r.p.name]||heName(r.p.name)):r.p.na
 // theme block) each time the data is loaded — so a theme that turns is followed.
 //   a run's state: done is olive, in motion is sky, failed is plum — each a fill and the ink on it
 //   a source: its place in the list above, taken round the palette's line steps (neighbours differ)
-const P={}, ST={success:["ok","surface"],running:["sky-d","surface"],error:["red","surface"],unknown:["muted","surface"]};
+// waiting: a connection the edge held open (an upgrade, a link waiting at the hub) — neither done nor failed (DGO-2247)
+const P={}, ST={success:["ok","surface"],running:["sky-d","surface"],error:["red","surface"],waiting:["lime-d","surface"],unknown:["muted","surface"]};
 const SRC_STEP=["sky-d","olive-d","plum-d","lime-d","violet","muted"];
 function readPalette(){ const cs=getComputedStyle(document.documentElement);
   for(const n of ["surface","surface-2","ink","line","ok","red",...SRC_STEP]) P[n]=cs.getPropertyValue("--"+n).trim(); }   // --ok and --red: olive's and plum's steps that are lifted on the dark ground
 readPalette();
 const srcColor=s=>{ const i=Object.keys(HE_SRC).indexOf(s); return P[i<0?"muted":SRC_STEP[i%SRC_STEP.length]]; };
-const ST_HE={success:"הצלחה",running:"רץ",error:"שגיאה",unknown:"—"};
+const ST_HE={success:"הצלחה",running:"רץ",error:"שגיאה",waiting:"ממתין",unknown:"—"};
 const WINS=[["15 דק׳",0.25],["30 דק׳",0.5],["שעה",1],["6 שעות",6],["יממה",24],["7 ימים",168]];
 const STATS=[["all","הכל"],["running","רץ"],["success","הצלחה"],["error","שגיאה"]];
 
@@ -583,7 +671,8 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
    talks to the console. The state of this screen that is worth an address is its WINDOW: "look at
    the last two hours" is what a person sends, and `/` opens the screen's own default (15 minutes).
    See context/dgo/build-your-first-app.md § "the address is the state". */
-const MOUNT = new URL(document.baseURI).pathname.replace(/\/+$/, "");
+// «versions» is a screen of its own (DGO-2612): opened at /versions with no <base>, the page's own URL is not the mount
+const MOUNT = new URL(document.baseURI).pathname.replace(/\/+$/, "").replace(/\/versions$/, "");
 const routeOf = () => {
   const p = location.pathname;
   if (!MOUNT) return p === "/" ? "" : p.replace(/^\/+/, "");
@@ -1030,5 +1119,155 @@ document.addEventListener("visibilitychange",()=>{ if(!document.hidden && wakeLo
 (async function loop(){ for(;;){ await load(); drawPulse(); await new Promise(r=>{ wakeLoop=r; setTimeout(r, S.live&&shownNow()?3500:60000); }); wakeLoop=null; } })();
 setInterval(()=>{ if(S.live) drawPulse(); },1500);
 setTimeout(hideHint,7000);
+</script>
+<script>
+"use strict";
+/* ── «גרסאות» (DGO-2612, msg 1949) ───────────────────────────────────────────────────────────────────────────────────
+   The owner: «ללחוץ לחיצה ארוכה על "כל מקביל" למעלה ולבחור בגרסאות ואז אני רואה מפה של כל מי שאני עוקב אחריו ואת העדכונים
+   שהם פרסמו». Everything shown is api/versions (versions.py): git as this office last fetched it, and the follow's last
+   cycle. The address is the screen: /versions, written and read like the timeline's w/<hours>. */
+(function(){
+  const V={view:"timeline", data:null, timer:null, moreW:false, moreB:false};
+  const menu=$("#vmenu"), pill=$("#vpill"), h1=document.querySelector(".pg-head h1"), body=$("#vBody");
+  const RESULT={took:"עודכנה", current:"מעודכנת — אין חדש", skipped:"דילגה", waiting:"ממתינה", blocked:"נחסמה",
+    failed:"נכשלה", held:"הושהתה"};
+  const KIND={herd:"שלי", client:"לקוחות", sandbox:"ניסוי", other:"אחרות"};
+  const fmt=s=>{ if(!s) return ""; const d=new Date(String(s).replace(" UTC","Z").replace(" ","T"));
+    return isNaN(d)?String(s):d.toLocaleString("he-IL",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}); };
+  const fresh=o=>o.behind<0?"mut":o.batches_behind<=0?"ok":o.batches_behind<=10?"warn":"bad";
+  const behindTxt=o=>o.error?"לא נקרא":o.behind<0?"מחוץ לקו":o.batches_behind<=0?"מעודכנת":`${o.batches_behind} עדכונים מאחור`;
+  const tag=(cls,t)=>`<span class="vtag t-${cls}">${esc(t)}</span>`;
+  const appName=id=>(typeof NAMES==="object"&&NAMES&&NAMES[id])||id;
+  const areaName=w=>w.kind==="app"?appName(w.id):w.kind==="core"?(w.id==="core"?"ליבת הלשכה":`ליבה · ${w.id}`):"מסמכים והקשר";
+  // a name the map's circle can hold (measured at the phone profile: «EXW · השרת» was cut on both sides)
+  const SHORT={"EXW · השרת":"EXW","EXW · הטאבלט":"טאבלט","claude-cloud":"claude"};
+  const shortName=n=>SHORT[n]||(n.length>8?n.slice(0,7)+"…":n);
+  // the core first, then each app, and every other folder (context, docs, issues…) folded into one line
+  function waitingRows(ws){
+    const rank={core:0,app:1}, rows=ws.filter(w=>w.kind!=="other").sort((a,b)=>rank[a.kind]-rank[b.kind]||b.files-a.files);
+    const docs=ws.filter(w=>w.kind==="other").reduce((n,w)=>n+w.files,0);
+    return docs?rows.concat([{kind:"other",id:"",files:docs}]):rows;
+  }
+
+  function openMenu(){ menu.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("on",b.dataset.view===V.view));
+    menu.classList.add("show"); }
+  function closeMenu(){ menu.classList.remove("show"); }
+  function setView(v, write){
+    V.view=v; document.body.classList.toggle("v-versions", v==="versions");
+    pill.querySelector("span").textContent=v==="versions"?"גרסאות":"ציר הזמן";
+    if(write) showRoute(v==="versions"?"versions":"", false);
+    clearInterval(V.timer); V.timer=null;
+    if(v==="versions"){ loadVersions(); V.timer=setInterval(()=>{ if(shownNow()) loadVersions(); }, 60000); }
+    else { layout(); drawPulse(); }
+  }
+  // a long press on the title — or a right click, or the pill — opens the menu; a short tap changes nothing
+  let lp=null;
+  h1.addEventListener("pointerdown",()=>{ clearTimeout(lp); lp=setTimeout(()=>{ lp=null; openMenu();
+    try{ navigator.vibrate&&navigator.vibrate(12); }catch(e){} },450); });
+  ["pointerup","pointerleave","pointercancel"].forEach(t=>h1.addEventListener(t,()=>{ clearTimeout(lp); lp=null; }));
+  h1.addEventListener("contextmenu",e=>{ e.preventDefault(); openMenu(); });
+  pill.onclick=e=>{ e.stopPropagation(); menu.classList.contains("show")?closeMenu():openMenu(); };
+  menu.onclick=e=>{ const b=e.target.closest("[data-view]"); if(!b) return; closeMenu(); setView(b.dataset.view,true); };
+  document.addEventListener("pointerdown",e=>{ if(menu.classList.contains("show")&&!menu.contains(e.target)
+    &&!pill.contains(e.target)&&!h1.contains(e.target)) closeMenu(); });
+  addEventListener("keydown",e=>{ if(e.key==="Escape"&&menu.classList.contains("show")) closeMenu(); });
+  addEventListener("popstate",()=>{ const v=routeOf()==="versions"?"versions":"timeline"; if(v!==V.view) setView(v,false); });
+
+  async function loadVersions(){
+    if(V.loading) return;                  // one ask at a time: the first reading can take a minute on the HP
+    V.loading=true;
+    try{ const r=await fetch("api/versions"); if(!r.ok) throw new Error("status "+r.status); V.data=await r.json(); }
+    catch(e){ if(!V.data) V.data={ok:false,error:String(e.message||e)}; }
+    finally{ V.loading=false; }
+    render();
+  }
+
+  function followLine(fs){
+    if(!fs||!fs.last_result) return "לא נמדד מחזור עדכון";
+    let d=fs.last_detail||"";
+    const m=/^local changes in (.+)$/.exec(d);
+    if(m){ const files=m[1].trim().split(/\s+/);
+      const where=[...new Set(files.map(f=>{ const p=f.split("/"); return p[0]==="apps"||p[0]==="platform-base"?p[1]:p[0]; }))];
+      d=`שינויים מקומיים שלא נשמרו ב${files.length===1?"קובץ אחד":`-${files.length} קבצים`} (${where.join(", ")})`; }
+    return `${RESULT[fs.last_result]||fs.last_result} ${fmt(fs.last_at)}${d?" — "+d:""}`;
+  }
+
+  function mapSvg(d){
+    const offs=d.offices.filter(o=>!o.here), me=d.offices.find(o=>o.here);
+    const W=360, H=330, cx=180, cy=165, R=118, n=Math.max(offs.length,1);
+    const node=(o,x,y,r)=>{ const c=fresh(o);
+      return `<g class="node" data-branch="${esc(o.branch)}" tabindex="0" role="button" aria-label="${esc(o.name)}">
+        <circle cx="${x}" cy="${y}" r="${r}" class="c-${c}"/>${o.here?`<circle cx="${x}" cy="${y}" r="${r+4}" class="ring"/>`:""}
+        <text x="${x}" y="${y+4}" text-anchor="middle" class="nm">${esc(shortName(o.name))}</text>
+        <text x="${x}" y="${y+r+14}" text-anchor="middle" class="sub">${esc(o.holds||"מחוץ לקו")}</text></g>`; };
+    let edges="", nodes="";
+    offs.forEach((o,i)=>{ const a=-Math.PI/2+i*2*Math.PI/n, x=Math.round(cx+R*Math.cos(a)), y=Math.round(cy+R*Math.sin(a));
+      edges+=`<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" class="edge${o.behind<0?" off":""}"/>`; nodes+=node(o,x,y,25); });
+    const centre=me?node(me,cx,cy,34):`<circle cx="${cx}" cy="${cy}" r="34" class="c-line"/>`;
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="מפת הלשכות">${edges}${nodes}${centre}</svg>`;
+  }
+
+  function render(){
+    const d=V.data;
+    if(!d){ body.innerHTML=`<div class="vcard">טוען…</div>`; return; }
+    if(!d.ok){ body.innerHTML=`<div class="vcard"><h2>גרסאות</h2><div class="verr">הקריאה נכשלה: <span class="ltr">${esc(d.error||"")}</span></div>
+      <div class="vnote">${esc(followLine(d.follow_state))}</div></div>`; return; }
+    const me=d.offices.find(o=>o.here);
+    const byOffice=Object.create(null); d.batches.forEach(b=>(b.by||[]).forEach(n=>byOffice[n]=(byOffice[n]||0)+1));
+    let h="";
+    // this office
+    h+=`<div class="vcard vhere"><h2><span>הלשכה הזאת · ${esc(me?me.name:(d.office_id||d.here||"?"))}</span>${me?tag(fresh(me),behindTxt(me)):""}</h2>
+      <div class="vrow"><span class="k">ליבה</span><span class="v">${me&&me.holds?`מחזיקה <b class="ltr">${esc(me.holds)}</b> מ-${esc(fmt(me.holds_at))} · הקו כבר ב-<b class="ltr">${esc(d.line.label)}</b> (${esc(fmt(d.line.at))})`:"לא נמצא בקו"}</span></div>
+      <div class="vrow"><span class="k">עוקבת אחרי</span><span class="v"><b class="ltr">${esc(d.follow)}</b> — הקו שכל לשכה מפרסמת אליו את העבודה שלה, באצוות</span></div>
+      <div class="vrow"><span class="k">עדכון אחרון</span><span class="v">${esc(followLine(d.follow_state))}</span></div>
+      <div class="vrow"><span class="k">ענף</span><span class="v"><span class="ltr">${esc(d.here)} · ${esc(me?me.tip:"")}</span>${me&&me.ahead?` · ${me.ahead} שינויים משלה שעוד לא בקו`:""}</span></div>
+      <div class="vnote">נקרא מ-git כפי שהלשכה משכה אותו לאחרונה (${esc(fmt(d.fetched_at))}) · נבדק ${esc(fmt(d.read_at))}${d.refreshing?" · מתעדכן…":""}</div>
+      ${d.last_error?`<div class="vnote verr">הבדיקה האחרונה נכשלה, ומוצגת הקודמת: <span class="ltr">${esc(d.last_error)}</span></div>`:""}</div>`;
+    // the map
+    h+=`<div class="vcard vmap"><h2><span>המפה</span><small>${one(d.offices.length,"לשכה אחת","לשכות")} · הקו ב-${esc(d.line.label)}</small></h2>${mapSvg(d)}
+      <div class="vlegend">${tag("ok","מעודכנת")} ${tag("warn","עד 10 עדכונים מאחור")} ${tag("bad","יותר מ-10")} ${tag("mut","מחוץ לקו")}</div>
+      <div class="vnote">לחיצה על לשכה מראה באיזו גרסה היא ומה פרסמה.</div></div>`;
+    // the offices as rows, read without the map
+    h+=`<div class="vcard"><h2><span>הלשכות</span><small>מה כל אחת מחזיקה</small></h2>${d.offices.map(o=>`
+      <div class="vrow node" data-branch="${esc(o.branch)}" role="button" tabindex="0"><span class="k">${esc(o.name)}</span><span class="v">${tag(fresh(o),behindTxt(o))}
+        ${o.holds?` <span class="ltr">${esc(o.holds)}</span>`:""} · ${esc(KIND[o.kind]||"")} · עדכון אחרון ${esc(fmt(o.tip_at))}${byOffice[o.name]?` · פרסמה ב-${byOffice[o.name]} מ-${d.batches.length} העדכונים האחרונים`:""}</span></div>`).join("")}</div>`;
+    // what waits here, per app
+    if(me&&me.batches_behind>0&&d.waiting.length){
+      const all=waitingRows(d.waiting), rows=V.moreW?all:all.slice(0,10);
+      h+=`<div class="vcard"><h2><span>מה מחכה כאן</span><small>${me.batches_behind} עדכונים · הליבה וכל יישום</small></h2>${rows.map(w=>`
+        <div class="vw"><span>${esc(areaName(w))}</span><span class="f">${w.files} קבצים</span></div>`).join("")}
+        ${all.length>10?`<button class="vmore" data-more="w">${V.moreW?"פחות":`עוד ${all.length-10}`}</button>`:""}</div>`;
+    }
+    // what the line published
+    const bs=V.moreB?d.batches:d.batches.slice(0,12);
+    h+=`<div class="vcard"><h2><span>עדכונים שפורסמו</span><small>מהקו ${esc(d.follow)}</small></h2>${bs.map(b=>`
+      <div class="vb"><div><div class="n ltr">${esc(b.label)}</div><div class="d">${esc(fmt(b.at))}</div></div>
+        <div><div class="s" dir="auto">${esc(b.summary)}</div><div class="m">${b.here?tag("ok","כבר כאן"):tag("warn","ממתין כאן")}${(b.by||[]).map(n=>tag("mut",n)).join("")}</div></div></div>`).join("")}
+      ${d.batches.length>12?`<button class="vmore" data-more="b">${V.moreB?"פחות":`עוד ${d.batches.length-12}`}</button>`:""}</div>`;
+    body.innerHTML=h;
+  }
+
+  function showOffice(branch){
+    const d=V.data, o=d&&d.offices.find(x=>x.branch===branch); if(!o) return;
+    const pub=d.batches.filter(b=>(b.by||[]).includes(o.name));
+    $("#dTitle").innerHTML=`${tag(fresh(o),behindTxt(o))} ${esc(o.name)}`;
+    $("#dSub").textContent=`${o.branch} · ${o.tip}`;
+    $("#dAct").style.display="none";
+    const R=[["גרסה",o.holds||"מחוץ לקו"],["מאחור",o.behind<0?"—":`${o.batches_behind} עדכונים (${o.behind} שינויים בקו)`],
+      ["משלה",`${o.ahead} שינויים שעוד לא בקו`],["עדכון אחרון",fmt(o.tip_at)],["נקרא מ",o.from==="local"?"הלשכה הזאת":o.from]];
+    $("#dBody").innerHTML=R.map(([k,v])=>`<div class="drow"><span class="k">${esc(k)}</span><b style="text-align:start">${esc(v)}</b></div>`).join("")
+      +`<h3 style="margin:16px 0 6px;font-size:14px">פרסמה ב-${pub.length} ${d.batches.length===1?"מהעדכון האחרון":`מ-${d.batches.length} העדכונים האחרונים`}</h3>`
+      +pub.map(b=>`<div class="drow"><span class="k ltr">${esc(b.label)}</span><b style="text-align:start;font-weight:500">${esc(b.summary)}</b></div>`).join("");
+    $("#scrim").classList.add("show"); $("#drawer").classList.add("show");
+  }
+  body.addEventListener("click",e=>{
+    const m=e.target.closest("[data-more]"); if(m){ if(m.dataset.more==="w") V.moreW=!V.moreW; else V.moreB=!V.moreB; render(); return; }
+    const n=e.target.closest("[data-branch]"); if(n) showOffice(n.dataset.branch); });
+  body.addEventListener("keydown",e=>{ const n=e.target.closest("[data-branch]"); if(n&&(e.key==="Enter"||e.key===" ")){ e.preventDefault(); showOffice(n.dataset.branch); } });
+  // the process drawer's own opener shows its action row again
+  const od=openDrawer; window.openDrawer=function(sp){ $("#dAct").style.display=""; return od(sp); };
+
+  if(routeOf()==="versions") setView("versions",false);
+})();
 </script>
 </body></html>

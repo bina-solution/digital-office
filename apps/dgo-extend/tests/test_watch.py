@@ -70,8 +70,8 @@ def main() -> int:
     check(app._watch_once(t0 - 5 * DAY, start) == ["started:examplef"],
           "a clock that went back makes the check due, never blocked until the clock returns")
 
-    told = []
-    notify = lambda sid, title, body, level: told.append((sid, level, body)) or True  # noqa: E731
+    told, twins = [], []                                # twins: each notice's English twin (DGO-3313)
+    notify = lambda sid, title, body, level, en=None: twins.append(en) or told.append((sid, level, body)) or True  # noqa: E731
     hist = app.STATE_DIR / "watch-examplef.jsonl"
     if hist.exists():
         hist.unlink()
@@ -80,6 +80,8 @@ def main() -> int:
                             notify)
     check(row["status"] == "failed" and row["reason"] == "ssh refused" and told == [("watch-health-failed-examplef-100", "error", "ssh refused")],
           f"a failed check says the step that failed, and is told once: {row} {told}")
+    check(twins[-1] == ("The daily health check of Example shop failed", "The server could not be reached."),
+          f"the failed check's English twin is written from its facts (DGO-3313): {twins[-1]}")
     # 2. still failing next day: not told again
     app._watch_record(run_of(200, "failed", health={"status": "failed", "error": {"reason": "compose invalid"}}), notify)
     check(len(told) == 1, f"a check still failing is not told again: {told}")
@@ -87,6 +89,7 @@ def main() -> int:
     row = app._watch_record(run_of(300, "ok", health={"status": "ok", "result": {"summary": "42/42 בריאים"}}), notify)
     check(row["summary"] == "42/42 בריאים" and told[-1][:2] == ("watch-health-back-examplef-100", "info"),
           f"its return is told once, with the step's own summary: {row} {told}")
+    check(twins[-1] == ("Example shop is healthy again", "Healthy."), f"…and its English twin: {twins[-1]}")
     # 4. a warned check (a dead host) rings the bell too, at warning level, with what it warned
     row = app._watch_record(run_of(400, "ok", health={"status": "warn", "result": {
         "summary": "41/42", "warnings": ["כתובות שאינן עונות: services.exf"]}}), notify)
@@ -174,7 +177,7 @@ def main() -> int:
          "warnings": ["כתובות שאינן עונות: services.exf.digital-office.co.il → 502"],
          "dead_hosts": ["services.exf.digital-office.co.il"], "unhealthy": ["mailapi-examplef"]},
         {"t": t0 - 1 * DAY, "status": "failed", "step": "dns",
-         "reason": "ה־DNS של exf.digital-office.co.il אינו מצביע על המחשב (93.184.216.4)"},
+         "reason": "ה־DNS של exf.digital-office.co.il אינו מצביע על המחשב (93.184.216.6)"},
         {"t": t0, "status": "ok", "summary": "43/43 בריאים", "healthy": "43", "total": "43"}]
     bad = [b'{"t": "abc", "status": "ok"}', b'{"t": 1e20, "status": "ok"}', b'{"t": [], "status": "ok"}',
            b'{"t": 1e400, "status": "ok"}', b'{"t": Infinity, "status": "ok"}',
@@ -188,7 +191,7 @@ def main() -> int:
     check("6 of" not in text and "5 daily checks — 3 healthy, 1 with warnings, 1 failed" in text
           and "not answering: services.exf.digital-office.co.il" in text and "unhealthy: mailapi-examplef" in text
           and "the office's address (DNS) did not point at the server" in text, f"the report's facts: {text!r}")
-    check(not any("֐" <= ch <= "׿" for ch in text) and "93.184.216.4" not in text,
+    check(not any("֐" <= ch <= "׿" for ch in text) and "93.184.216.6" not in text,
           f"never a Hebrew sentence, never an address from a reason: {text!r}")
     check("no daily check" in app.watch_report("nobody", 7, t0)["text"], "an office with no checks says so")
     hist.write_text(json.dumps({"t": t0, "status": "ok", "healthy": "43", "total": "43"}) + "\n")
@@ -234,6 +237,14 @@ def main() -> int:
           and "x-db" in told[-1][2], f"a backup with a part missing is a warning: {wrow} {told}")
     app._watch_record({**wrun, "started": 960}, notify)
     check(len(told) == 3, f"…told once: {told}")
+    check(twins[-3:] == [("The daily off-server backup of Example shop failed",
+                          "The off-server backup could not be completed."),
+                         ("The off-server backup of Example shop works again", ""),
+                         ("The daily backup of Example shop is missing part of the office",
+                          "An encrypted backup was copied off the server, but part of the office was not in it.")],
+          f"a backup's notices carry their English twin (DGO-3313): {twins[-3:]}")
+    check(all(t and t[0] and not any("֐" <= ch <= "׿" for ch in t[0] + t[1]) for t in twins),
+          f"every notice told has an English twin with no Hebrew letter: {twins}")
     hist.write_text("\n".join(ln for ln in hist.read_text().splitlines() if '"warn"' not in ln) + "\n")
     rep = app.watch_report("examplef", 7, 1000)
     check(rep["counts"]["backups_ok"] == 1 and rep["counts"]["backups_failed"] == 1 and rep["counts"]["ok"] == 1

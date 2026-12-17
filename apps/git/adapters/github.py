@@ -158,7 +158,9 @@ class GitHubAdapter:
                 "auth_kind": "github-app",
                 "expires_in": self.cred.expires_in,
                 "base_url": self.base_url,
-                "note": "GitHub App: ההרשאות נקבעות בהתקנה, וטוקן ההתקנה מונפק מחדש בכל שעה."}
+                "note": "GitHub App: ההרשאות נקבעות בהתקנה, וטוקן ההתקנה מונפק מחדש בכל שעה.",
+                "note_en": "GitHub App: the permissions are set by the installation, and its token is reissued "
+                           "every hour."}
 
     # ── repositories ────────────────────────────────────────────────────────────────────────────
     def list_repos(self, limit: int = 50, search: str = "") -> dict:
@@ -470,22 +472,33 @@ class GitHubAdapter:
                 "prerelease": bool(r.get("prerelease")),
                 "published_at": r.get("published_at"), "created_at": r.get("created_at"),
                 "author": (r.get("author") or {}).get("login"), "url": r.get("html_url"),
-                "tarball_url": r.get("tarball_url")}
+                "tarball_url": r.get("tarball_url"),
+                "assets": [a.get("name") for a in (r.get("assets") or [])]}
 
     def list_releases(self, repo: str, limit: int = 20) -> dict:
         raw = self._paged(f"/repos/{repo}/releases", None, limit=limit)
         return {"releases": [self._norm_release(r) for r in raw]}
 
-    def list_runs(self, repo: str, branch: str = "", limit: int = 20) -> dict:
+    def list_runs(self, repo: str, branch: str = "", limit: int = 20, workflow: str = "") -> dict:
         """The repository's Actions runs, newest first — which workflow, on which commit, how it ended (DGO-2623: the
-        office follows only a green dgo-stable, and the night has to see what is red without a browser)."""
+        office follows only a green dgo-stable, and the night has to see what is red without a browser). `workflow`
+        (a file such as gates-hosted.yml) narrows it to that workflow's runs: a page of 100 of ALL workflows covers
+        only a handful of pushes (DGO-3101, the second reader)."""
         params = {"per_page": max(1, min(int(limit or 20), 100))}
         if branch:
             params["branch"] = branch
-        raw = self._req("GET", f"/repos/{repo}/actions/runs", params=params) or {}
+        path = (f"/repos/{repo}/actions/workflows/{workflow}/runs" if workflow else f"/repos/{repo}/actions/runs")
+        raw = self._req("GET", path, params=params) or {}
+        # `head_sha` whole and `path` (the workflow's FILE) beside the short forms: an office's follow decides by them —
+        # it reads GitHub only through this app when its origin is the app, and matches commits exactly (DGO-3101)
+        # `started_at`, `updated_at` and `attempt`: when this attempt began and last moved — a run asked again keeps its
+        # id, so a reader that keeps what it read of a run knows it by them (DGO-3579)
         return {"runs": [{"id": r.get("id"), "workflow": r.get("name"), "sha": (r.get("head_sha") or "")[:12],
+                          "head_sha": r.get("head_sha") or "", "path": r.get("path") or "",
                           "branch": r.get("head_branch"), "event": r.get("event"), "status": r.get("status"),
                           "conclusion": r.get("conclusion"), "created_at": r.get("created_at"),
+                          "started_at": r.get("run_started_at"), "updated_at": r.get("updated_at"),
+                          "attempt": r.get("run_attempt"),
                           "url": r.get("html_url")} for r in (raw.get("workflow_runs") or [])]}
 
     def job_log_tail(self, repo: str, job_id: int, lines: int = 80) -> dict:
@@ -501,11 +514,18 @@ class GitHubAdapter:
         return {"job": int(job_id), "lines": tail}
 
     def list_run_jobs(self, repo: str, run_id: int) -> dict:
-        """One run's jobs and, for each, the steps that did not succeed — where a red run is red."""
+        """One run's jobs and, for each, the steps that did not succeed — where a red run is red — and EVERY step as
+        GitHub recorded it: its name, when it began and ended, how it ended (DGO-3579: the release page lists the
+        line's last run whole, from the run's own record)."""
         raw = self._req("GET", f"/repos/{repo}/actions/runs/{int(run_id)}/jobs", params={"per_page": 100}) or {}
         return {"jobs": [{"id": j.get("id"), "name": j.get("name"), "conclusion": j.get("conclusion"), "url": j.get("html_url"),
+                          "status": j.get("status"), "started_at": j.get("started_at"),
+                          "completed_at": j.get("completed_at"), "runner": j.get("runner_name") or "",
                           "failed_steps": [s.get("name") for s in (j.get("steps") or [])
-                                           if s.get("conclusion") not in (None, "success", "skipped")]}
+                                           if s.get("conclusion") not in (None, "success", "skipped")],
+                          "steps": [{"number": s.get("number"), "name": s.get("name"), "status": s.get("status"),
+                                     "conclusion": s.get("conclusion"), "started_at": s.get("started_at"),
+                                     "completed_at": s.get("completed_at")} for s in (j.get("steps") or [])]}
                          for j in (raw.get("jobs") or [])]}
 
     def create_release(self, repo: str, tag: str, *, name: str = "", body: str = "",
@@ -522,6 +542,71 @@ class GitHubAdapter:
         rel = self._req("GET", f"/repos/{repo}/releases/tags/{tag}")
         self._req("DELETE", f"/repos/{repo}/releases/{rel.get('id')}", allow=(204,))
         return {"deleted": tag, "note": "התג נשאר במאגר — מחיקת release אינה מוחקת את התג."}
+
+    def get_release_by_tag(self, repo: str, tag: str) -> dict:
+        """A tag's release, a draft included (DGO-2737). GitHub's /releases/tags/<tag> answers a published release only,
+        and a version tag's run (desktop-app.yml) makes a DRAFT; the list holds drafts for an account that can push, so
+        the tag is looked for there, among the newest 100 — and past them a PUBLISHED release is still found by its tag
+        (hp-dgo's a97823b2a, its second reader). Two releases on one tag are said, never one picked."""
+        found = [r for r in self._paged(f"/repos/{repo}/releases", None, limit=100) if r.get("tag_name") == tag]
+        if len(found) > 1:
+            ids = ", ".join(str(r.get("id")) for r in found)
+            raise GitError(f"לתג {tag} יש {len(found)} releases ({ids}) — לא נבחר אחד מהם.", status=409, kind="input")
+        if found:
+            return self._norm_release(found[0])
+        try:
+            return self._norm_release(self._req("GET", f"/repos/{repo}/releases/tags/{tag}"))
+        except GitError as e:
+            if e.status != 404:
+                raise
+        raise GitError(f"לא נמצא release לתג {tag}.", status=404, kind="input")
+
+    def publish_release(self, repo: str, tag: str, *, name: str = "", body: str = "",
+                        make_latest: str = "") -> dict:
+        """A tag's release published: one PATCH on its id, draft false, and whether it becomes «latest» (DGO-2737: the
+        draft a tag's run made, published once its page is checked — on 2026-12-03 the drafts of 0.3.8–0.3.12 waited
+        34 hours on the owner's «פרסם», msg 2723). The name and the notes change only when given, in the same PATCH
+        (0.3.12's draft held one line), and `make_latest` only when asked — GitHub makes a newly published release
+        «latest» by itself. A release already published is left as it is when nothing else is asked of it: `applied`
+        «already», nothing sent. `was_draft` says which it was."""
+        rel = self.get_release_by_tag(repo, tag)
+        if not rel["draft"] and not name and not body:
+            return {**rel, "was_draft": False, "applied": "already"}
+        payload: dict = {"draft": False}
+        if make_latest:
+            payload["make_latest"] = make_latest
+        if name:
+            payload["name"] = name
+        if body:
+            payload["body"] = body
+        out = self._norm_release(self._req("PATCH", f"/repos/{repo}/releases/{rel['id']}", json=payload))
+        if out["draft"]:
+            raise GitError(f"GitHub השאיר את ה-release של {tag} טיוטא.", status=502, kind="provider")
+        out["was_draft"] = rel["draft"]
+        out["applied"] = "native"
+        return out
+
+    def rerun_failed_jobs(self, repo: str, run_id: int) -> dict:
+        """A run's failed jobs, asked again on the same commit — a release's job that failed where the same code passed
+        the run before (v0.3.12's Linux desktop job, DGO-2737) is built again without a new tag."""
+        self._req("POST", f"/repos/{repo}/actions/runs/{int(run_id)}/rerun-failed-jobs", allow=(201,))
+        return {"run": int(run_id), "asked": "failed jobs"}
+
+    def cancel_run(self, repo: str, run_id: int) -> dict:
+        """A run stopped where it stands (GitHub answers 202). A dgo-stable candidate whose gates had already failed held
+        the Dell's one runner with an hour of APK work nobody could ship, every go-test queued behind it; with no verb, it
+        was cancelled through the adapter by hand (2026-12-10 06:03, DGO-3095). `rerunFailedJobs` asks it again."""
+        self._req("POST", f"/repos/{repo}/actions/runs/{int(run_id)}/cancel", allow=(202,))
+        return {"run": int(run_id), "asked": "cancel"}
+
+    def dispatch_workflow(self, repo: str, workflow: str, ref: str, inputs: dict | None = None) -> dict:
+        """A workflow RUN NOW on a ref, with no push (DGO-2918). GitHub answers 204 and the run appears a moment later,
+        so the answer is what was asked, not a run id: the caller polls `list_runs` for the ref."""
+        payload = {"ref": ref}
+        if inputs:
+            payload["inputs"] = inputs
+        self._req("POST", f"/repos/{repo}/actions/workflows/{workflow}/dispatches", json=payload, allow=(204, 201))
+        return {"repo": repo, "workflow": workflow, "ref": ref, "asked": "a run now"}
 
     # ── helpers ─────────────────────────────────────────────────────────────────────────────────
     def _login(self) -> str:

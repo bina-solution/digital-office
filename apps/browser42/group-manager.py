@@ -41,6 +41,7 @@ import shutil
 import signal
 import sys
 import tempfile
+import threading
 import time
 import uuid
 import base64
@@ -198,6 +199,29 @@ def broker_command_fast(command: dict, timeout: int = 3) -> dict:
     with websocket_connect(BROKER, open_timeout=timeout, close_timeout=1) as socket:
         socket.send(json.dumps({"role": "client", "command": {"protocolVersion": TASK_PROTOCOL_VERSION, **command}}))
         return json.loads(socket.recv(timeout=timeout + 2))
+
+
+#: How long `task start` waits for the browser's extension to answer ONE `list` before it refuses by name.
+EXTENSION_PROBE_S = int(os.environ.get("BROWSER42_EXTENSION_PROBE_SECONDS") or 15)
+
+
+def require_extension() -> None:
+    """Refuse a start at once when the extension does not answer a `list`: in EXTENSION_PROBE_S seconds, not in
+    the runner's 300. The broker forwards every command to the extension and waits up to 240 s for its reply; a
+    wedged extension (a starved Chrome) never answers, so each `allocate` held the runner's ONE work slot for the
+    whole budget — measured 2026-12-03 on the HP: `runner_timeout` after 300 s for every start, and every other
+    command queued behind it (`tab list` timed out at 300–600 s). A cheap `list` tells «answering» from «wedged»
+    at once, and the refusal names the cause instead of a timeout."""
+    try:
+        broker_command_fast({"action": "list"}, timeout=EXTENSION_PROBE_S)
+    except TimeoutError:
+        raise BrowserTaskError("extension_unresponsive",
+                               f"the browser's extension did not answer a list in {EXTENSION_PROBE_S} s: "
+                               "Chrome is starved or its extension is wedged — nothing was opened") from None
+    except Exception:                                        # noqa: BLE001
+        return        # a refused socket, a closed one: not silence — the start's own broker call retries and names it, as before
+    # ANY reply, a refusal too, is an answer: `extension_unavailable` (not connected) may be a browser ASLEEP, which the
+    # start's own CDP read (page_targets) wakes. Only SILENCE is refused here.
 
 
 def release_tabs(slug: str, created_at: int, status: str = "ok") -> None:
@@ -781,13 +805,36 @@ def open_group(slug, url) -> dict:
 
 #: What a person reads on the hand-off while an app waits for him (handoff.write_record): said once
 #: here for an app that names nothing of its own.
-HANDOFF_SENTENCE = "דפדפן הלשכה פתח את הדף ש{app} צריך — המשיכו בו, והאפליקציה תמשיך מעצמה."
+HANDOFF_SENTENCE = "דפדפן הלשכה פתח את הדף ש{app} צריך — המשיכו בו, והיישום ימשיך מעצמו."
 
 
 #: How long an open (or a close by episode) waits for the slug's lock, and how long a whole open may run —
 #: inside the opener's own 300 s, so an open its caller gave up on never holds the slug after it.
 HANDOFF_LOCK_S = float(os.environ.get("BROWSER42_HANDOFF_LOCK_SECONDS") or 150)
 HANDOFF_OPEN_S = int(os.environ.get("BROWSER42_HANDOFF_OPEN_SECONDS") or 270)
+#: A SECOND clock for the open, and the seconds it waits beyond HANDOFF_OPEN_S. `_open_deadline` is a SIGALRM
+#: handler: it runs only when the interpreter next executes bytecode, and a Playwright call blocked on a dead
+#: driver pipe never returns to it (reaper.py, «SUPERVISED SINCE 2026-11-09»). Measured 2026-12-03 on the HP: a
+#: `handoff-open … --slug exw-hostinger` outlived its 270 s alarm by 2 h 28 min, holding the slug's lock, a
+#: Playwright driver and CPU while the shared browser starved. A timer THREAD owns this clock and ends the process.
+HANDOFF_HARD_GRACE_S = 20
+
+
+def arm_hard_deadline(seconds: float, episode: str) -> threading.Timer:
+    """End THIS process `seconds` from now whatever its main thread is blocked in: one JSON line naming the
+    episode (so the caller can end the hand-off it opened), exit 2 — a refusal, like every other way an open
+    stops. Cancel the timer when the command finishes."""
+    def expire() -> None:
+        try:
+            emit({"ok": False, "episode": episode, "error": {
+                "code": "open_deadline", "message": f"the open did not finish in {seconds:g} s — the process was ended"}}, 2)
+        finally:                    # a closed pipe (docker exec -i, the caller gone) must not leave the process alive
+            os._exit(2)
+
+    timer = threading.Timer(seconds, expire)
+    timer.daemon = True
+    timer.start()
+    return timer
 
 
 @contextmanager
@@ -872,6 +919,7 @@ def cmd_handoff_open(argv: list) -> None:
 
     signal.signal(signal.SIGALRM, _open_deadline)
     signal.alarm(HANDOFF_OPEN_S)
+    hard_deadline = arm_hard_deadline(HANDOFF_OPEN_S + HANDOFF_HARD_GRACE_S, record["id"])
     try:
         with handoff_lock(slug):
             superseded()                   # a newer press, waiting for this lock, owns the tabs now
@@ -898,10 +946,12 @@ def cmd_handoff_open(argv: list) -> None:
         # …whatever stopped it (a refusal, a CDP error, the deadline): whoever ends the hand-off ends THIS
         # episode, never a newer one. Only the error's name and code travel; a page's address never does.
         signal.alarm(0)
+        hard_deadline.cancel()      # `done` below takes seconds (a span, a census): one JSON line, never two
         ours = isinstance(error, (BrowserTaskError, RuntimeError, ValueError))   # this module's own sentences
         done({"ok": False, "episode": record["id"], "error": {
             "code": error_code(error), "message": str(error) if ours else type(error).__name__}}, 2)
     signal.alarm(0)
+    hard_deadline.cancel()
     emit({"ok": True, "slug": slug, "for": app, "tab_id": opened["tab_id"], "group_id": opened["group_id"],
           "handoff": record, "link": handoff.handoff_link(slug)})
 
@@ -1670,6 +1720,7 @@ def task_start(slug: str, url: str, requirements: dict) -> dict:
     # page count: the latter includes the anchor page, chrome://, the extension page
     # and blank tabs, so a browser with 2 task tabs can report "7 tabs" and false-
     # positive the cap, blocking a valid second parallel lane.
+    require_extension()                 # a wedged extension is a refusal NOW, not a 300 s hold of the runner's slot
     census = tab_census()
     live_tabs = int(census.get("openTabs", 0))
     if live_tabs > HARD_TAB_CAP:
@@ -2214,18 +2265,18 @@ def _captcha_tiles(task: dict, page, options, stamp: str) -> None:
             option["tile"] = saved["path"]
 
 
-def human_handoff(slug: str, body: str, since=None) -> str:
+def human_handoff(slug: str, body: str, since=None, body_en: str | None = None) -> str:
     """A HUMAN must take over: the address the refusal carries, and the owner's notice with it.
 
     Both are handoff.py's (the link wakes the browser and brings this slug's tab to the front); this
     returns only the address to name in the message. `body` is the notice's Hebrew sentence; `since`
     is the episode (the task's start): a refusal repeated in the same episode refreshes the notice
-    instead of surfacing it as new again.
+    instead of surfacing it as new again. `body_en` is its English twin (DGO-3313).
     """
     if handoff is None:
         return "/a/browser42/"
     link = handoff.handoff_link(slug)
-    handoff.notify_human(slug, body, link, since=since)
+    handoff.notify_human(slug, body, link, since=since, body_en=body_en)
     return link
 
 
@@ -2254,7 +2305,11 @@ def task_captcha(slug: str, sub: str, argument: str) -> dict:
         # and brings this task's tab to the front, and the owner is told the same way, once.
         link = human_handoff(slug, f"אימות אנושי (captcha) במשימה «{slug}» לא נפתר אחרי "
                                    f"{CAPTCHA_MAX_ATTEMPTS} סבבים. פתח את הקישור: הדפדפן מתעורר "
-                                   f"והכרטיסייה של המשימה עולה קדימה.", since=task.get("created_at"))
+                                   f"והכרטיסייה של המשימה עולה קדימה.", since=task.get("created_at"),
+                             # the English twin (DGO-3313)
+                             body_en=f"Human verification (captcha) in the task «{slug}» was not solved after "
+                                     f"{CAPTCHA_MAX_ATTEMPTS} rounds. Open the link: the browser wakes and the "
+                                     f"task's tab comes to the front.")
         raise BrowserTaskError(
             "captcha_attempts_exhausted",
             f"{CAPTCHA_MAX_ATTEMPTS} rounds were already spent on '{slug}'. Stop clicking: hand the "
@@ -2713,7 +2768,9 @@ def _sign_in(task: dict, slug: str, site: str, flow: dict, page, landed, secret:
         # ONE shape for a person's step, in every flow (v04b-306): the named stop, the notice «נדרש אדם» with the link
         # that brings this tab forward (a phone too), and `dgo b42 await` continues the same task once it is done
         link = human_handoff(slug, f"{_host(page.url)}: {what} — משלימים בדפדפן של הלשכה, והמשימה ממשיכה",
-                             since=task.get("created_at"))
+                             since=task.get("created_at"),
+                             body_en=f"{_host(page.url)}: {what} — finish it in the office browser, and the task "
+                                     "continues")                    # the English twin (DGO-3313)
         return BrowserTaskError("second_step_needed",
                                 f"'{site}' asks for {what} ({_host(page.url)}{urlparse(page.url).path}) — a person's "
                                 f"step: finish it in the office browser ({link}), then `await` continues this task")

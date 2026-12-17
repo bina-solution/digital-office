@@ -73,3 +73,20 @@ print(json.dumps([c for c in range(0x110000) if chr(c).isspace()]))`
 	}
 	t.Logf("%d states as reconcile.disposition() reads them; str.strip()'s %d whitespace characters, exactly", len(entries), len(space))
 }
+
+// TestALongIdIsARowYAMLParses: a new app's row is YAML whatever its id's length. An id of 17 characters filled
+// the 20-column key and was written `bina-claude-willi:{ …` — the Dell's state stopped parsing (DGO-2868).
+func TestALongIdIsARowYAMLParses(t *testing.T) {
+	state := "apps:\n  traefik:          { enabled: true }   # the edge\n"
+	next, changed, err := setDisposition(state, "bina-claude-willi", "disabled", "cli", true)
+	if err != nil || !changed {
+		t.Fatalf("setDisposition: changed %v, %v", changed, err)
+	}
+	if want := "  bina-claude-willi: { state: disabled, by: cli }   # added by cli\n"; !strings.Contains(next, want) {
+		t.Errorf("the row is %q, want %q", next, want)
+	}
+	short, _, _ := setDisposition(state, "meet", "disabled", "cli", true)
+	if want := "  meet:             { state: disabled, by: cli }   # added by cli\n"; !strings.Contains(short, want) {
+		t.Errorf("a short id moved its column: %q, want %q", short, want)
+	}
+}

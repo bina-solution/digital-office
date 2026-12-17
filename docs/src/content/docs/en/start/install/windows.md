@@ -46,8 +46,16 @@ This is the only way to run the office on Windows.
    dgo.cmd run
    ```
 
-   `dgo.cmd` passes the command to the `bbox` inside WSL's `Ubuntu` distribution, on exactly the same folder. There is no second copy to keep in sync.
+   `dgo.cmd` passes the command to the `dgo` inside WSL's `Ubuntu` distribution, on exactly the same folder. There is no second copy to keep in sync.
    On `run` it also registers a scheduled task in Windows (Task Scheduler) that keeps WSL awake, so the office comes back by itself after a restart.
+
+5. Move the office onto WSL's own disk, once:
+
+   ```
+   dgo.cmd home move
+   ```
+
+   On `C:` the office reads its files through a bridge that is slow and fails under load. The move stops the office for a few minutes, copies the folder onto WSL's own disk, checks the copy file by file, and brings the office up from there. The folder on `C:` stays, marked as moved: `dgo.cmd` there hands every command to the new folder, and Explorer reaches it at `\\wsl.localhost\Ubuntu\home\<user>\<folder>`. Until the move, every `dgo.cmd run` reminds you.
 
 ## How to check it worked
 

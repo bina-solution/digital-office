@@ -13,8 +13,11 @@ reaches_people: true
 acts: true
 check: 'the answer carries "id" or "ok": true'
 ---
-1. Write valid JSON with the file tool to the file /tmp/mail.json: `{"to": "<to>", "subject": "<subject>", "body": "<body>"}` — a line break in the body is `\n`, a double quote is `\"`.
-2. Send that file, with bash:
-   - here: `if [ -n "$(find /tmp/mail.json -mmin -5 2>/dev/null)" ]; then curl -s -X POST http://mailview:8976/api/send -H 'content-type: application/json' -d @/tmp/mail.json; else echo "NOT SENT: /tmp/mail.json was not written just now"; fi; rm -f /tmp/mail.json`
-   - linked: `if [ -n "$(find /tmp/mail.json -mmin -5 2>/dev/null)" ]; then ./dgo remote <office> <alias> /api/send -d @/tmp/mail.json; else echo "NOT SENT: /tmp/mail.json was not written just now"; fi; rm -f /tmp/mail.json`
-3. Say it was sent, with the id it returned — or the answer exactly as it came. If writing the file failed, nothing is sent.
+1. Send it with ONE bash command, exactly these three lines, each starting at the line's start — the message is JSON between the two MAIL lines (a line break in the body is `\n`, a double quote is `\"`):
+```
+./dgo mail send <<'MAIL'
+{"to": "<to>", "subject": "<subject>", "body": "<body>"}
+MAIL
+```
+The command itself finds the office of the company whose mail sends it: never look for it, never read code first.
+2. Say it was sent, with the id it returned — or the answer exactly as it came. A line that says nothing was sent means nothing was sent.

@@ -226,7 +226,7 @@ def _dispatch(pid: str, it: dict, slot: dict, asset: dict, actor: str, watch: bo
                                          actor=actor, client=pid)
         if code == 404 and "slots" not in str(body):
             store.update_publication(pid, state="failed",
-                                     result={"error": "אפליקציית האתרים עוד לא תומכת במשבצות (data-da)"})
+                                     result={"error": "יישום האתרים עוד לא תומך במשבצות (data-da)"})
             return
         _absorb(pid, code, body)
 
@@ -325,6 +325,8 @@ def bundle(only: list[str] | None = None, public_base: str | None = None) -> dic
         if not asset:
             continue
         entry = {"kind": s["kind"], "label": (s.get("label") or {}).get("he")}
+        if s.get("lang"):
+            entry["lang"] = s["lang"]       # a text in one language reaches only pages in it (site_kit.fits)
         if asset.get("file_sha"):
             entry.update({"url": f"{base}/files/{asset['file_sha']}.{asset['file_ext']}",
                           "sha": asset["file_sha"], "mime": asset.get("mime"),

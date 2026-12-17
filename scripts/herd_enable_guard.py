@@ -85,20 +85,31 @@ def homes(me: str, declared: str = "", herd_file: str | None = None) -> dict:
         if not isinstance(there, str) or not there.strip() or me in names(key(there)):
             continue
         k = key(there)
-        out[str(app)] = (k, str((offices.get(k) or {}).get("label") or k))
+        label = (offices.get(k) or {}).get("label")
+        if isinstance(label, dict):             # {he, en}: the owner names the home offices in Hebrew (msg 2808)
+            label = label.get("he") or label.get("en")
+        out[str(app)] = (k, str(label or k))
     return out
 
 
 def refusals(apps: list[str], me: str, declared: str = "", herd_file: str | None = None,
              state_file: str | None = None) -> list[str]:
     away = homes(me, declared, herd_file)
+    offices, _ = herd_home.herd(herd_file or os.path.join(REPO, "apps", "computers", "herd.yaml"))
     out = []
     for app in apps:
         if app not in away or enabled_here(app, state_file or os.path.join(REPO, "platform.state.yaml")):
             continue
-        out.append(f"{app}: the herd runs {app} on {away[app][0]} (apps/computers/herd.yaml, apps:) — this office "
-                   f"reaches it through the link. To start a second one here on purpose: "
-                   f"dgo apps enable --anyway {app}")
+        # the way to THAT office first (DGO-2629: an agent asked to install kolnoa read only `--anyway`, a second 4.8 GB
+        # studio on the machine the herd keeps light): its link id, the first alias — the id the office declares
+        there = away[app][0]
+        via = next(iter((offices.get(there) or {}).get("aliases") or []), there)
+        # (`apps enable` there, and the bring-up THERE: a `run` through `via` ends with via's timeout, 600 s at most,
+        # and a first bring-up that builds or waits for the heavy-job slot is longer — second reader, DGO-2629)
+        out.append(f"{app}: the herd runs {app} on {there} (apps/computers/herd.yaml, apps:) — this office "
+                   f"reaches it through the link. To install it there: dgo via {via} apps enable {app}, then bring "
+                   f"it up on {there} (its apps screen, or `dgo run {app}` on it). To start a second one here on "
+                   f"purpose: dgo apps enable --anyway {app}")
     return out
 
 

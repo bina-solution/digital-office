@@ -98,6 +98,8 @@ jobs:
             target: --linux deb rpm AppImage --x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    permissions:
+      contents: write       # attaching the installers and their digests to the tag's release
     defaults:
       run:
         shell: bash
@@ -190,6 +192,16 @@ jobs:
           Start-Sleep 5
           $p = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
           if (-not $p -or $p.MainWindowHandle -eq 0) { throw 'the app closed its window again' }
+          # …and its window DREW its first screen, by the app's own log: a window alone was all this asked, and 0.3.12
+          # passed here white — its screens, file:// pages, could not be read inside app.asar (DGO-3532, msg 5220)
+          $log = Join-Path $env:APPDATA 'Digital Office\logs\main.log'
+          $drawn = $null
+          for ($i = 0; $i -lt 20 -and -not $drawn; $i++) {
+            if (Test-Path $log) { $drawn = Select-String -Path $log -SimpleMatch '[shell] welcome.html ran' | Select-Object -First 1 }
+            if (-not $drawn) { Start-Sleep 1 }
+          }
+          if (-not $drawn) { if (Test-Path $log) { Get-Content $log -Tail 30 }; throw "the window is up, but its first screen never loaded ($log)" }
+          "first screen: $($drawn.Line)"
           "the app's window: «$($p.MainWindowTitle)»"
           Shot 'windows-app-window.png'
           # no browser involved: none of the app's own processes started one (Edge on a runner may run by itself)
@@ -226,6 +238,11 @@ jobs:
           pgrep -f 'Digital Office.app/Contents/MacOS' >/dev/null || { echo "::error::the app did not start"; exit 1; }
           sleep 10
           pgrep -f 'Digital Office.app/Contents/MacOS' >/dev/null || { echo "::error::the app stopped after it started"; exit 1; }
+          # its first screen DREW, by the app's own log (0.3.12's window was up and white: DGO-3532, msg 5220)
+          log="${HOME}/Library/Logs/Digital Office/main.log"
+          for i in $(seq 20); do grep -qF '[shell] welcome.html ran' "${log}" 2>/dev/null && break; sleep 1; done
+          grep -F '[shell] welcome.html ran' "${log}" 2>/dev/null | head -1 | grep . \
+            || { tail -30 "${log}" 2>/dev/null || true; echo "::error::the window is up, but its first screen never loaded (${log})"; exit 1; }
           screencapture -x proof/macos-app-window.png || echo "::warning::no picture of the window"
           after=$(browsers)
           [ "${after:-0}" -le "${before:-0}" ] || { echo "::error::a browser started with the app"; exit 1; }
@@ -248,6 +265,11 @@ jobs:
           echo "the app's window: «$(DISPLAY=:99 xdotool getwindowname "${win}")»"
           sleep 8
           kill -0 "${app}" 2>/dev/null || { cat app.log; echo "::error::the app stopped after it opened"; exit 1; }
+          # its first screen DREW, by the app's own log (0.3.12's window was up and white: DGO-3532, msg 5220)
+          log="${HOME}/.config/Digital Office/logs/main.log"
+          for i in $(seq 20); do grep -qF '[shell] welcome.html ran' "${log}" 2>/dev/null && break; sleep 1; done
+          grep -F '[shell] welcome.html ran' "${log}" 2>/dev/null | head -1 | grep . \
+            || { cat app.log; tail -30 "${log}" 2>/dev/null || true; echo "::error::the window is up, but its first screen never loaded (${log})"; exit 1; }
           DISPLAY=:99 import -window root proof/linux-app-window.png || echo "::warning::no picture of the window"
           after=$(pgrep -c -x 'chrome|firefox|chromium' || true)
           [ "${after:-0}" -le "${before:-0}" ] || { echo "::error::a browser started with the app"; exit 1; }
@@ -261,6 +283,33 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+      # Each installer's digest in a file beside it (`<installer>.sha256`, sha256sum's own format), attached with it: a
+      # person checks what they downloaded against what this run built (DGO-2843, the review: the digests were only
+      # in the run's summary).
+      - name: Each installer's digest, beside it
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for f in dist/dgo-desktop-*.exe dist/dgo-desktop-*.dmg dist/dgo-desktop-*.deb dist/dgo-desktop-*.rpm dist/dgo-desktop-*.AppImage; do
+            ( cd dist && { sha256sum "${f#dist/}" 2>/dev/null || shasum -a 256 "${f#dist/}"; } > "${f#dist/}.sha256" )
+            cat "${f}.sha256"
+          done
+      # the installers handed to the job that signs where they came from (`attest`, below): only on a tag's run that
+      # attaches them — this job runs npm's packages, and never holds the signing permission itself (DGO-2843)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ needs.release.outputs.tag != '' && (needs.release.outputs.published != 'true' || inputs.replace) }}
+        with:
+          name: dgo-desktop-dist-${{ runner.os }}
+          # (an action's paths are the workspace's, not the steps' working-directory)
+          path: |
+            packaging/desktop/dist/dgo-desktop-*.exe
+            packaging/desktop/dist/dgo-desktop-*.dmg
+            packaging/desktop/dist/dgo-desktop-*.deb
+            packaging/desktop/dist/dgo-desktop-*.rpm
+            packaging/desktop/dist/dgo-desktop-*.AppImage
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Attached to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -272,6 +321,7 @@ jobs:
           shopt -s nullglob
           files=(dist/dgo-desktop-*.exe dist/dgo-desktop-*.dmg dist/dgo-desktop-*.deb dist/dgo-desktop-*.rpm dist/dgo-desktop-*.AppImage)
           [ "${#files[@]}" -gt 0 ] || { echo "::error::the build made no installer"; exit 1; }
+          sums=(); for f in "${files[@]}"; do sums+=("${f}.sha256"); done
           # the download page's links name these files with no version: a tag built before that rule (its own
           # electron-builder.yml) would attach names nothing links to
           for f in "${files[@]}"; do
@@ -292,11 +342,35 @@ jobs:
             have="$(gh release view "${TAG}" -R "${GITHUB_REPOSITORY}" --json assets \
               --jq '.assets[] | select(.state == "uploaded") | .name')"
             add=()
-            for f in "${files[@]}"; do grep -qxF "${f#dist/}" <<<"${have}" || add+=("$f"); done
+            # an installer the release lacks goes up with ITS digest; a digest never goes up beside an installer this
+            # run did not attach (the builds are not byte-identical: it would describe another file)
+            for f in "${files[@]}"; do grep -qxF "${f#dist/}" <<<"${have}" || add+=("$f" "${f}.sha256"); done
             if [ "${#add[@]}" -eq 0 ]; then echo "${TAG} has these installers already" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
             gh release upload "${TAG}" "${add[@]}" -R "${GITHUB_REPOSITORY}"
             echo "added to the published ${TAG}: ${add[*]#dist/}" | tee -a "$GITHUB_STEP_SUMMARY"
           else
-            gh release upload "${TAG}" "${files[@]}" -R "${GITHUB_REPOSITORY}" --clobber
+            gh release upload "${TAG}" "${files[@]}" "${sums[@]}" -R "${GITHUB_REPOSITORY}" --clobber
             echo "attached to ${TAG}: ${files[*]#dist/}" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
+
+  # Where each attached installer came from, signed by GitHub for this repository, this workflow and this commit —
+  # checked with `gh attestation verify <file> -R bina-solution/digital-office` (DGO-2843). Its own job: the
+  # signing permission is never held where npm's packages run (the build), only here, where nothing runs but this.
+  attest:
+    needs: [release, build]
+    # the systems that built: one failed runner (fail-fast is off) does not leave the others' installers unsigned
+    if: ${{ !cancelled() && needs.release.outputs.tag != '' && (needs.release.outputs.published != 'true' || inputs.replace) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: dgo-desktop-dist-*
+          merge-multiple: true
+          path: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/dgo-desktop-*

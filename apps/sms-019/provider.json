@@ -1,0 +1,25 @@
+{
+  "for": "sms",
+  "id": "019",
+  "kind": "external",
+  "service": "https://019sms.co.il",
+  "why_external": "019 Mobile is a telecom operator's SMS gateway, not software the office can run: the app bridges its API",
+  "docs": "https://docs.019sms.co.il/",
+  "ladder": [
+    {
+      "rung": "official-api",
+      "state": "in-use",
+      "evidence": "POST https://019sms.co.il/api with a JSON body whose root key names the action (sms, bulk, cancel, dlr, contact lists, blacklist, … : sms019.py), the account's user name in user.username and `Authorization: Bearer <token>` (docs.019sms.co.il/guide/, /sms/send-sms.html, /sms/get-balance.html, /sms/reports.html, read 2026-11-24). https://019sms.co.il/api/test answers the same request without performing it. Not yet proven on a live account: the office holds no 019 credential (2026-11-24)"
+    },
+    {
+      "rung": "webapp-api",
+      "state": "not-needed",
+      "evidence": "the official API covers every action this app offers"
+    },
+    {
+      "rung": "browser",
+      "state": "not-needed",
+      "evidence": "the official API covers every action this app offers"
+    }
+  ]
+}

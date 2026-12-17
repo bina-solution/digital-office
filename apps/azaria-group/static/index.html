@@ -13,23 +13,80 @@
   <span class="chip" id="health">…</span>
 </header>
 <nav id="tabs">
+  <!-- a phone takes the short names: at 395 px the last tab was cut (the owner's photo, msg 2959) -->
   <button data-t="feed">הקבוצה</button>
-  <button data-t="azaria">עזריה בקבוצה</button>
-  <button data-t="access">ניהול גישה</button>
-  <button data-t="reports">דוחות מתוזמנים</button>
+  <button data-t="azaria" aria-label="עזריה בקבוצה"><span class="l">עזריה בקבוצה</span><span class="s">עזריה</span></button>
+  <button data-t="access" aria-label="ניהול גישה"><span class="l">ניהול גישה</span><span class="s">גישה</span></button>
+  <!-- «דוחות» became «עדכונים» (the owner, msg 4661 — DGO-3317); its address stays #/reports, so an old link opens it -->
+  <button data-t="reports" aria-label="עדכונים"><span class="l">עדכונים</span><span class="s">עדכונים</span></button>
   <button data-t="setup">הגדרה</button>
 </nav>
 <main>
-  <div class="note" id="enforce" hidden>המתגים נשמרים, אבל המאזין של הלשכה עוד לא קורא אותם — הם ייכנסו לתוקף כשהוא יעבור ליישום הזה (azg-301). עד אז הם לא משנים את מה שקורה בקבוצה.</div>
+  <!-- what a new office still lacks for Azaria to answer in its group, step by step (DGO-2790): shown on every tab until
+       nothing is missing -->
+  <div class="card setup" id="setup" hidden>
+    <h2 id="st-title">להפעיל את עזריה בקבוצה</h2>
+    <p class="muted" id="st-intro">עזריה שומע ועונה בקבוצה בטלגרם דרך בוט של הלשכה הזו. שלושה שלבים, ואז הוא מתחיל להקשיב — מה שמסומן ✓ כבר נעשה.</p>
+    <div class="note bad" id="st-error" hidden></div>
+    <ol class="steps">
+      <li data-step="token">
+        <b>הטוקן של הבוט</b>
+        <div class="done-note muted" id="st-token-done"></div>
+        <div class="todo">
+          <div class="muted">בטלגרם, אצל <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer"><bdi dir="ltr">@BotFather</bdi></a>: שולחים <bdi dir="ltr">/newbot</bdi>, נותנים לבוט שם, והוא עונה בטוקן. מעתיקים את הטוקן לכאן.</div>
+          <div class="note">רק בוט חדש של הלשכה הזו — לא הבוט של הלשכה הראשית. טלגרם מוסר את ההודעות של בוט לקורא אחד בלבד: בוט שכבר עובד במקום אחר יפסיק לעבוד שם.</div>
+          <form class="tok" id="tok-form" autocomplete="off">
+            <input class="field" id="tok-in" type="password" autocomplete="new-password" spellcheck="false" dir="ltr"
+                   placeholder="123456789:AAE…" aria-label="הטוקן של הבוט" maxlength="100">
+            <button class="btn" type="submit">שמור ב«סודות»</button>
+          </form>
+          <div class="muted">הטוקן נבדק מול טלגרם ונשמר ישר ב«סודות» של הלשכה — הוא לא מוצג שוב ולא עובר בשום צ׳אט.</div>
+          <div class="muted" id="st-tgapp" hidden>יש חשבון טלגרם מחובר ללשכה? אפשר גם לבקש מ-BotFather דרכו:
+            <a href="/a/telegram/account" target="_top">«טוקן של בוט לחיבורים» ביישום טלגרם</a></div>
+        </div>
+      </li>
+      <li data-step="in_group">
+        <b>הבוט בקבוצה</b>
+        <div class="done-note muted" id="st-in-done"></div>
+        <div class="todo">
+          <div class="muted">בטלגרם: פותחים את הקבוצה ← «הוספת חברים» ← הבוט. כדאי גם למנות אותו למנהל בקבוצה — כך הוא שומע כל הודעה, לא רק פניות אליו.</div>
+          <a class="btn" id="st-add" target="_blank" rel="noopener noreferrer" hidden>הוסף את הבוט לקבוצה</a>
+        </div>
+      </li>
+      <li data-step="group">
+        <b>בחירת הקבוצה</b>
+        <div class="done-note muted" id="st-group-done"></div>
+        <div class="todo">
+          <div class="muted" id="st-pick-note">הקבוצות שהבוט נוסף אליהן מופיעות כאן תוך דקה — לוחצים «בחר».</div>
+          <div id="st-chats"></div>
+        </div>
+      </li>
+      <li data-step="listening">
+        <b>עזריה מקשיב בקבוצה</b>
+        <div class="done-note muted" id="st-listen-done"></div>
+        <div class="todo"><div class="muted" id="st-listen-note">מתחיל מעצמו אחרי שהקבוצה נבחרה.</div></div>
+      </li>
+    </ol>
+    <!-- the owner, msg 2959: «שאני שם טוקן יהיה אפשרות בדיקה» — every link checked, and a message to the group -->
+    <div class="test" id="st-test" hidden>
+      <button class="btn" type="button" data-test="st-test-out">בדוק את החיבור</button>
+      <span class="muted">בודק כל חוליה ושולח הודעת בדיקה לקבוצה</span>
+      <ul class="checks" id="st-test-out" hidden></ul>
+    </div>
+    <button type="button" class="link" id="st-close" hidden>סגור</button>
+  </div>
+  <div class="note" id="enforce" hidden>המתגים נשמרים, אבל המאזין של הלשכה עוד לא קורא אותם — הם ייכנסו לתוקף כשהוא יעבור ליישום הזה. עד אז הם לא משנים את מה שקורה בקבוצה.</div>
   <section data-p="feed">
     <div class="card">
-      <h2>מצב הערוץ <span class="pill" dir="ltr">./dgo azaria-group status</span></h2>
-      <div class="stats">
-        <div class="stat"><b id="s-open">–</b><span>בקשות פתוחות</span></div>
-        <div class="stat"><b id="s-unans">–</b><span>בלי תשובה</span></div>
-        <div class="stat"><b id="s-over">–</b><span>הבטחות שעברו</span></div>
-        <div class="stat"><b id="s-ren">–</b><span>החלפות שיחה</span></div>
+      <!-- no command on the owner's screen, and no tile that says «–» without a word (msg 2959) -->
+      <h2>מצב הערוץ</h2>
+      <div class="stats" id="s-stats" hidden>
+        <div class="stat"><b id="s-open">–</b><span>בקשות פתוחות</span><small>עזריה עובד עליהן</small></div>
+        <div class="stat"><b id="s-unans">–</b><span>בלי תשובה</span><small>הודעות שעוד לא נענו</small></div>
+        <div class="stat"><b id="s-over">–</b><span>הבטחות שעברו</span><small>הובטחו ועוד לא נעשו</small></div>
+        <div class="stat"><b id="s-ren">–</b><span>החלפות שיחה</span><small>פעמים שהשיחה של עזריה התחדשה</small></div>
       </div>
+      <div class="muted" id="s-wait" hidden>הספירה של הבקשות והתשובות מתחילה כשעזריה מקשיב בקבוצה.</div>
       <ul class="lines" id="s-lines"></ul>
     </div>
     <div class="card">
@@ -48,8 +105,11 @@
       <div class="row"><div class="grow"><b>עזריה עונה בקבוצה</b><div class="muted">כל הודעה נמסרת לשיחה של עזריה, והתשובה חוזרת כתגובה</div></div><button class="sw" data-set="azaria.on" aria-label="עזריה עונה בקבוצה"></button></div>
       <div class="row"><div class="grow"><b>על מה הוא עונה</b><div class="muted" id="mode-note"></div></div>
         <div class="seg" data-set="azaria.mode"><button data-v="all">כל הודעה</button><button data-v="addressed">רק כשפונים אליו</button></div></div>
-      <div class="row"><div class="grow"><b>דרך מה הוא עונה</b><div class="muted" id="door-note"></div></div>
-        <div class="seg" data-set="azaria.door"><button data-v="claude">Claude ישירות</button><button data-v="ds">יישום עזריה</button></div></div>
+      <div class="row"><div class="grow"><b>מי עונה בקבוצה</b><div class="muted" id="model-note"></div></div></div>
+      <form class="row" id="model-form">
+        <select class="field grow" id="model-in" aria-label="המודל של הקבוצה"></select>
+        <button class="btn" type="submit">שמור מודל</button>
+      </form>
       <div class="row"><div class="grow"><b>שולחן הבקשות</b><div class="muted">כל בקשה נרשמת עד שרואים אותה עובדת: התקבלה · בעבודה · הושלמה · נסגרה</div></div><button class="sw" data-set="azaria.desk" aria-label="שולחן הבקשות"></button></div>
       <div class="row"><div class="grow"><b>שיחה חדשה כשהשיחה מתה</b><div class="muted">10 דקות שהיא לא מקבלת הודעות → שיחה חדשה עם כל הפתוח</div></div><button class="sw" data-set="azaria.renew" aria-label="שיחה חדשה כשהשיחה מתה"></button></div>
     </div>
@@ -77,6 +137,18 @@
   </section>
 
   <section data-p="reports" hidden>
+    <!-- a new public version: this DGO's, the latest, what it changes, and the office's choice (server/release.py,
+         DGO-3510); drawn by app.js in the office's language -->
+    <div class="card" id="ver-card" hidden aria-live="polite"></div>
+    <!-- every item event in short batched lines, no model (relay/updates.py, DGO-3317) -->
+    <div class="card" id="upd-card">
+      <h2>עדכוני משימות</h2>
+      <div class="row"><div class="grow"><b>הודעה קצרה בקבוצה על כל מה שקורה במשימות</b><div class="muted">הכול נאסף להודעה אחת · מספר המשימה הוא הקישור · בלי מודל, כך שזה עובד גם כשהדלת למטה</div></div><button class="sw" data-set="updates.on" aria-label="עדכוני משימות"></button></div>
+      <div class="row"><div class="grow"><b>לכל היותר הודעה אחת כל <input class="num" id="upd-window" type="number" min="1" max="60" step="1" inputmode="numeric" aria-label="כל כמה דקות"> דקות</b><div class="muted">האירוע הראשון פותח חלון, ובסופו יוצאת הודעה אחת עם כל מה שנאסף · בשבת הכול נאסף ויוצא בצאת השבת</div></div></div>
+      <div class="muted upd-sub">מה נכנס להודעה</div>
+      <div id="upd-kinds"></div>
+      <p class="muted" id="upd-state"></p>
+    </div>
     <div class="card"><h2>דוחות מתוזמנים</h2><div id="reports"></div><p class="muted" id="rep-zone"></p></div>
     <div class="card">
       <h2>התראות לפי כלל</h2>
@@ -93,6 +165,14 @@
       <div class="row"><div class="grow"><b>שומעים את הקבוצה דרך</b><div class="muted" id="src-note"></div></div>
         <div class="seg" data-set="group.source"><button data-v="account">החשבון של הבעלים</button><button data-v="bot">הבוט של הלשכה</button></div></div>
       <div class="row" id="bot-row" hidden><div class="grow"><b>הבוט</b><div class="muted" id="bot-note"></div></div><span class="chip" id="bot-chip"></span></div>
+      <!-- the token's own field, here too, while it is missing or refused (msg 2915, DGO-2790) -->
+      <form class="row tok" id="tok-form-2" autocomplete="off" hidden>
+        <input class="field" type="password" autocomplete="new-password" spellcheck="false" dir="ltr"
+               placeholder="123456789:AAE…" aria-label="הטוקן של הבוט" maxlength="100">
+        <button class="btn" type="submit">שמור ב«סודות»</button>
+      </form>
+      <div class="row" id="test-row" hidden><div class="grow"><b>בדיקת החיבור</b><div class="muted">בודק כל חוליה ושולח הודעת בדיקה לקבוצה</div>
+        <ul class="checks" id="test-out" hidden></ul></div><button class="btn" type="button" data-test="test-out">בדוק</button></div>
       <div class="row" id="priv-row" hidden><div class="grow"><b>מצב פרטיות של טלגרם</b><div class="muted" id="priv"></div></div><span class="chip" id="priv-chip"></span></div>
       <div class="row"><div class="grow"><b>הקבוצה</b><div class="muted" id="g-note"></div></div><b id="g-title"></b></div>
       <div class="row"><div class="grow"><b>מזהה הקבוצה</b></div><b id="g-id" dir="ltr"></b></div>

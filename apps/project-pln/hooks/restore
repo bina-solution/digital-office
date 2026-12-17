@@ -94,7 +94,7 @@ load() {  # load <dump file>
   sql "create database ${D} owner ${U};" >/dev/null || return 1
   docker exec -i "${DB}" pg_restore -U "${U}" -d "${D}" --no-owner --exit-on-error < "$1"
 }
-ERR="${BBOX_TMP}/project-pln-restore.err"
+ERR="${DGO_TMP}/project-pln-restore.err"
 if ! load "${DUMP}" 2>"${ERR}"; then
   echo "[project-pln/restore] loading plane.dump FAILED:" >&2
   head -5 "${ERR}" >&2

@@ -86,12 +86,17 @@ def _auth_header(user: str, password: str) -> str:
     return "Basic " + base64.b64encode(raw).decode("ascii")
 
 
-def _resolve(code: str, account_id: str) -> tuple[dict, dict, dict | None]:
+#: A push reads an account's secret no older than this: its read-only flag can be set on the Secrets page, outside
+#: this service, and a push it forbids must be refused within the minute, not the kept secret's hour (DGO-3520).
+PUSH_SECRET_MAX_AGE = 60.0
+
+
+def _resolve(code: str, account_id: str, max_age: float | None = None) -> tuple[dict, dict, dict | None]:
     """(instance, secret, error-response) for one proxy call. Never falls back to the active account."""
     provider = CODES.get(code)
     if not provider:
         return {}, {}, JSONResponse({"error": f"ספק לא מוכר בכתובת: {code!r}"}, status_code=404)
-    inst, sec, err = accounts.resolve(account_id)
+    inst, sec, err = accounts.resolve(account_id, max_age)
     if err:
         return {}, {}, JSONResponse({"error": err}, status_code=409)
     actual, _kind = accounts.provider_kind(inst.get("protocol") or "")
@@ -160,7 +165,7 @@ def _repo_path(repo_path: str) -> str | None:
 async def _proxy(request: Request, code: str, account_id: str, repo_path: str,
                  kind: str) -> Response:
     """One proxied exchange. `kind` is upload (fetch/clone) or receive (push)."""
-    inst, sec, bad = _resolve(code, account_id)
+    inst, sec, bad = _resolve(code, account_id, PUSH_SECRET_MAX_AGE if kind == "receive" else None)
     if bad is not None:
         return bad
     path = _repo_path(repo_path)
@@ -174,19 +179,33 @@ async def _proxy(request: Request, code: str, account_id: str, repo_path: str,
         return Response("החשבון מוגדר לקריאה בלבד — דחיפה נדחתה.", status_code=403,
                         media_type="text/plain; charset=utf-8")
 
-    base = _upstream_base(provider, sec)
     # The tail is the git verb, and the query (for `info/refs`) carries the service. Both are
     # forwarded untouched: a proxy that "normalizes" `?service=` breaks the handshake silently.
     tail = "info/refs" if request.url.path.endswith("/info/refs") \
         else request.url.path.rsplit("/", 1)[-1]
-    url = f"{base}/{path}/{tail}"
-    if request.url.query:
-        url += f"?{request.url.query}"
+
+    def target(sec: dict) -> str:
+        return f"{_upstream_base(provider, sec)}/{path}/{tail}" + (f"?{request.url.query}" if request.url.query else "")
+
+    url = target(sec)
     try:
         headers = _headers_for(provider, sec, request, inst.get("id"))
-    except GitProxyError as e:
-        return Response(e.he_message, status_code=e.status,
-                        media_type="text/plain; charset=utf-8")
+    except GitProxyError:
+        # The kept secret may be one whose refresh token was rotated by another process (bootstrap, the Secrets
+        # page): it is forgotten and the account read once more before the error is the answer.
+        accounts.forget_secret(inst.get("id"))
+        inst, sec, bad = _resolve(code, account_id, 0)
+        if bad is not None:
+            return bad
+        if kind == "receive" and sec.get("readonly"):
+            return Response("החשבון מוגדר לקריאה בלבד — דחיפה נדחתה.", status_code=403,
+                            media_type="text/plain; charset=utf-8")
+        url = target(sec)                                # the host too is the re-read secret's
+        try:
+            headers = _headers_for(provider, sec, request, inst.get("id"))
+        except GitProxyError as e:
+            return Response(e.he_message, status_code=e.status,
+                            media_type="text/plain; charset=utf-8")
 
     client = httpx.AsyncClient(timeout=httpx.Timeout(600.0, connect=15.0),
                                follow_redirects=False)
@@ -205,6 +224,7 @@ async def _proxy(request: Request, code: str, account_id: str, repo_path: str,
     if resp.status_code in (401, 403):
         await resp.aclose()
         await client.aclose()
+        accounts.forget_secret(inst.get("id"))           # a token replaced in the vault is read on the next try
         # No WWW-Authenticate on purpose: with one, git stops and PROMPTS for a username, and a
         # prompt inside a container is a hang, not a question. Fail loudly instead.
         return Response(f"הספק דחה את האימות (HTTP {resp.status_code}) עבור {path}.",

@@ -9,7 +9,7 @@
 #   UI   — bina-claude-desktop below, streamed into the console's «קלוד דסקטופ» tile.
 #   CLI  — `./dgo agent --app bina-claude list|new|send|follow|cancel …` and `./dgo bina-claude …` (hooks/).
 #   API  — agent.v1 on :3091 (adapter/server.mjs), the service `bina-claude` here, published on the docker
-#          HOST's loopback only — the same shape as bina-ds's :3081. It reads the app's own session files and
+#          HOST's loopback only — the same shape as azaria's :3081. It reads the app's own session files and
 #          moves the app with its own entry points (desktop/drive); it runs no Claude of its own.
 #   FLOW — the office timeline's lane `bina_claude` (adapter/spans.mjs, SPAN_SOURCE_BINA_CLAUDE in app.json).
 services:
@@ -20,7 +20,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        COMPOSE_VERSION: ${BBOX_COMPOSE_VERSION:-2.40.3}
+        COMPOSE_VERSION: ${DGO_COMPOSE_VERSION:-2.40.3}
     container_name: bina-claude-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: bina-claude
     restart: unless-stopped
@@ -69,11 +69,11 @@ services:
         target: ${BBOX_REPO_HOST:-/workspace/office}
       # THE OFFICE'S VAULT (DGO-1642): a session opened on the office folder is opened on the vault
       # beside it — «בינה קלוד שנפתח על תיקיית הלשכה קורא ממנה בתחילת הסשן». Read-write for the same
-      # reason bina-ds's is: the operative's Run log is the agent's to keep, and the app's own AGENT.md
+      # reason azaria's is: the operative's Run log is the agent's to keep, and the app's own AGENT.md
       # draws the line (the notes are the owner's, except `Operatives/`).
       - ${OBSIDIAN_VAULT_HOST:-obsidian_vault}:/workspace/vault
       - ${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
-    # Never 0.0.0.0: the token is the only gate on the agent door (bina-ds's compose file says why).
+    # Never 0.0.0.0: the token is the only gate on the agent door (azaria's compose file says why).
     ports:
       - "${BINA_CLAUDE_AGENT_BIND:-127.0.0.1}:${BINA_CLAUDE_AGENT_PORT:-3091}:3091"
     networks:
@@ -86,11 +86,20 @@ services:
       start_period: 30s
     # One node process: the adapter, its timeline lane and the sign-in watch. The Claude sessions run in the
     # desktop app's container, not here.
+    # THE CPU FLOOR (gate G65, DGO-2818): scaled to 0.29 of a core on the HP, the kernel held the door back in 51.0%
+    # of its periods (cpu.stat, 2026-12-03) — every message the group hands to a Claude session passes through it.
+    # Held at its whole cap of 0.5 it was still throttled in 53.9% (150 s, same evening): driving the app's window
+    # is work, and the cap itself was the fault: one core. The floor is said per office (BINA_CLAUDE_CPU_FLOOR in
+    # .env — the HP says 1; 0 = the scaled cap stands, and a floor held is taken from the rest of the budget).
+    x-cpu-floor: ${BINA_CLAUDE_CPU_FLOOR:-0}
     deploy:
       resources:
         limits:
-          cpus: '0.5'
-          memory: ${BINA_CLAUDE_MEMORY:-384m}
+          cpus: '1.0'
+          # 768m, not 384m: measured 2026-12-05 on Examplen's office, the adapter's cgroup at 333 MiB with a peak of 387
+          # (the cap) and 6 kernel kills since 12-03 — an office with more sessions outgrows 384 (the HP's sits at
+          # 152). A ceiling, not a reservation; inside the app's declared 1536m.
+          memory: ${BINA_CLAUDE_MEMORY:-768m}
     logging:
       driver: ${LOGGING_DRIVER:-json-file}
       options:
@@ -107,7 +116,7 @@ services:
       context: .
       dockerfile: Dockerfile.desktop
       args:
-        COMPOSE_VERSION: ${BBOX_COMPOSE_VERSION:-2.40.3}
+        COMPOSE_VERSION: ${DGO_COMPOSE_VERSION:-2.40.3}
     container_name: bina-claude-desktop-${DEPLOYMENT_NAME:-bina-deployment}
     # The machine name the Claude app shows under every session (phone and desktop): the office's branch
     # (hp-dgo, mac-dgo…), so a session tells at a glance which DGO it runs in.
@@ -115,14 +124,13 @@ services:
     restart: unless-stopped
     # The base image's own init (s6) is PID 1; docker's init would sit in front of it.
     environment:
-      # THE APP WORKS IN THE OFFICE AS THE CHECKOUT'S OWNER (DGO-1684). Its sessions read and WRITE the
-      # checkout, which is mounted at its host path below; the app's user `abc` is this uid:gid. Declared per
-      # office in .env as the owner of the checkout (`stat -c %u:%g <checkout>`): 1000 where a person's home
-      # holds it (the HP), 0 on a server office whose checkout is root's under /root — measured on Exampleu,
-      # 2026-11-09: as 1000 the app could not even list /root/digital-office (Permission denied), so no
-      # session could work there and the folder picker could not show it. Root here adds no power the app does
-      # not have: it already holds the engine's socket, which is root on the host (DGO-1323, the owner's
-      # decision). Changing it re-owns the app's home once (bina-claude-desktop-home below).
+      # THE APP WORKS IN THE OFFICE AS AN ORDINARY USER (DGO-1684, DGO-2608). Its sessions read and WRITE the
+      # checkout, which is mounted at its host path below; the app's user `abc` is this uid:gid — 1000, never 0:
+      # Claude refuses the owner's Bypass to root («bypassPermissions → acceptEdits — root_detected», Exampleu
+      # 2026-11-26), so every session stopped on «Allow». A checkout that is root's under /root is read through
+      # 40-root-traverse below (/root 711; without it, as on Examplen's office 2026-12-03, the app could not even list
+      # the office, DGO-2844), and written through the ACL the same script gives, outside data/ and private files.
+      # Changing it re-owns the app's home once (bina-claude-desktop-home below).
       - PUID=${BINA_CLAUDE_DESKTOP_PUID:-1000}
       - PGID=${BINA_CLAUDE_DESKTOP_PGID:-1000}
       # nginx on the container's loopback (Dockerfile.desktop); the front door, gate.mjs, holds :3000.
@@ -187,6 +195,18 @@ services:
       # been red since (issues/bina-claude-test-asserts-hop-and-open-url-mounts-…; DGO-2039).
       - ./desktop/open-url:/usr/local/bin/bina-claude-open-url:ro
       - ./desktop/hop:/usr/local/bin/bina-claude-hop:ro
+      # The app's own command, over the image's copy (Dockerfile.desktop keeps it for a run without this file): every
+      # start of the app runs it, and its flags open the accessibility tree from the start (DGO-3300). A file bind
+      # keeps the inode it was given (G119): a change to the launcher goes live at this container's recreate.
+      - ./desktop/claude-desktop:/usr/local/bin/claude-desktop:ro
+      # A checkout under /root (Exampleu: /root/digital-office) is reached by the app's user (abc, PUID) only through a
+      # /root it may pass: this start script opens /root to passing (711) and has git trust the checkout for abc, so
+      # the app runs as an ordinary user and its sessions keep the owner's Bypass (DGO-2608: Claude refuses Bypass to
+      # root). A single file beside the image's own /custom-cont-init.d scripts, which it must not hide.
+      - type: bind
+        source: ./desktop/40-root-traverse
+        target: /custom-cont-init.d/40-root-traverse
+        read_only: true
     depends_on:
       bina-claude:
         condition: service_started
@@ -257,7 +277,10 @@ services:
       resources:
         limits:
           cpus: '0.1'
-          memory: 32m
+          # the whole tree is walked when every file is the user's, and the kernel charges each inode and dentry the
+          # walk reads to this limit: at 32m, Examplex's home (N files, 1.7 GB) was killed by the OOM killer after
+          # 7 s (exit 137) and its desktop never started (DGO-1801, 2026-12-03). A one-shot; 256m is only a ceiling.
+          memory: 256m
     logging:
       driver: ${LOGGING_DRIVER:-json-file}
       options:

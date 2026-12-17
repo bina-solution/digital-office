@@ -15,21 +15,27 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "${T}"' EXIT
 mkdir -p "${T}/scripts" "${T}/apps/project-pln/hooks" "${T}/apps/project-pln/plans" \
          "${T}/apps/computers" "${T}/.generated/registry"
-for f in hooks/tasks hooks/plan where.sh outbox.py; do
+for f in hooks/tasks hooks/plan where.sh outbox.py plan_office.py report.py; do
   tr -d '\r' < "${HERE}/${f}" > "${T}/apps/project-pln/${f}"
+done
+for f in herd_enable_guard.py herd_home.py; do                # hooks/plan asks whose the plan is (DGO-3565)
+  tr -d '\r' < "${HERE}/../../scripts/${f}" > "${T}/scripts/${f}"
 done
 printf 'workspace:\n  slug: bina\n' > "${T}/apps/project-pln/bootstrap.yaml"
 : > "${T}/apps/project-pln/tasks.py"          # the applier's body is never reached: dcx is a stand-in
-printf 'apps:\n  project-pln: hp-laptop\n' > "${T}/apps/computers/herd.yaml"
+# this office is the herd's vps1 (DN below), so hooks/plan applies the herd's plans here, as on the real one
+printf 'offices:\n  vps1: {}\napps:\n  project-pln: hp-laptop\n' > "${T}/apps/computers/herd.yaml"
+printf 'DGO_OFFICE_ID=vps1\n' > "${T}/.env"
 printf 'plan: {}\n' > "${T}/apps/project-pln/plans/x.yaml"
 : > "${T}/apps/project-pln/plan.py"      # idem: the plan applier is never reached
 LOG="${T}/calls.log"; : > "${LOG}"
 # ── the stand-ins ────────────────────────────────────────────────────────────────────────────────
 cat > "${T}/scripts/lib.sh" <<'EOF'
-say()  { echo "[bbox] $*"; }
+say()  { echo "[dgo] $*"; }
 c0=""; c1=""; cr=""; cg=""; cy=""; DN=vps1
 npath() { printf '%s' "$1"; }
 read_env() { grep -E "^$1=" "${REPO_ROOT}/.env" 2>/dev/null | head -1 | cut -d= -f2-; }
+read_env_value() { read_env "$1"; }
 running() { [ "${STUB_RUNNING:-0}" = 1 ]; }            # a local project-pln container?
 dcx() {                                                # every call is answered, from STUB_*_RC
   echo "dcx $*" >> "${STUB_LOG}"
@@ -43,6 +49,14 @@ cat > "${T}/dgo" <<'EOF'
 #!/usr/bin/env bash
 echo "dgo $*" >> "${STUB_LOG}"
 [ "${STUB_BBOX_RC:-0}" = 0 ] || { echo "  [project-pln] Plane refused (HTTP 500)" >&2; exit "${STUB_BBOX_RC}"; }
+case " $* " in *" ${STUB_MISSING_REF:-<none>} "*)        # an item Plane answers does not exist (tasks.py `find`)
+  echo "  [project-pln] no work item ${STUB_MISSING_REF} in DGO — Plane answered «The requested resource does not exist.»" >&2
+  exit 4 ;;
+esac
+case " $* " in *" ${STUB_FOREIGN_REF:-<none>} "*)        # the hub refuses a replay for its language (DGO-3486)
+  echo "  [project-pln] Refused (tasks comment ${STUB_FOREIGN_REF} — the comment): not in the DGO's language" >&2
+  exit 6 ;;
+esac
 case " $* " in *" attach "*)                           # an attach Plane answers by refusing part of it
   [ -z "${STUB_ATTACH_RC:-}" ] || { echo "  [project-pln] mock.html: NOT attached — Plane refused it (HTTP 400)" >&2; exit "${STUB_ATTACH_RC}"; } ;;
 esac
@@ -60,7 +74,9 @@ run() {   # run <name> <want exit> <want in output> <must not be in output|-> --
   out="$(cd "${T}" && env ${UNSET_SESSION[@]+"${UNSET_SESSION[@]}"} -u PLANE_API_URL -u PLN_OUTBOX_DIR \
          -u PLN_OUTBOX_REPLAY STUB_LOG="${LOG}" STUB_RUNNING="${RUNNING:-0}" \
          STUB_PROBE_RC="${PROBE_RC:-0}" STUB_DCX_RC="${DCX_RC:-0}" STUB_BBOX_RC="${BBOX_RC:-0}" \
-         STUB_DCX_SAY="${DCX_SAY:-}" STUB_ATTACH_RC="${ATTACH_RC:-}" bash "${T}/apps/project-pln/hooks/tasks" "$@" 2>&1)"; rc=$?
+         STUB_DCX_SAY="${DCX_SAY:-}" STUB_ATTACH_RC="${ATTACH_RC:-}" STUB_MISSING_REF="${MISSING_REF:-}" \
+         STUB_FOREIGN_REF="${FOREIGN_REF:-}" \
+         bash "${T}/apps/project-pln/hooks/tasks" "$@" 2>&1)"; rc=$?
   if [ "${rc}" = "${want}" ] && { [ -z "${must}" ] || printf '%s' "${out}" | grep -qF -- "${must}"; } \
      && { [ "${mustnot}" = "-" ] || ! printf '%s' "${out}" | grep -qF -- "${mustnot}"; }; then
     echo "PASS  ${name}"
@@ -156,12 +172,87 @@ ATTACH_RC=4 RUNNING=1 run "a replay Plane refused in part is said, and leaves th
 [ "$(entries)" = 0 ] && grep -q '^dgo project-pln tasks comment DGO-1 after' "${LOG}" \
   && echo "PASS  a refused attach does not hold the queue: the comment behind it went out" \
   || { echo "FAIL  after a refused attach: $(entries) waiting, replayed «$(grep '^dgo' "${LOG}" | tr '\n' '|')»"; FAILS=$((FAILS + 1)); }
-# …and only an ATTACH may say so: a 4 from any other verb keeps its entry, as every other failure does
+# …a 4 from any other verb is Plane's answer that the item it names does not exist (tasks.py `find`): nothing landed
+#   and no replay can change it, so the write is set aside in held/, KEPT, and the next write still goes out. Kept
+#   first in line, one comment on «DGO-3581» (a msg id taken for a ref) held every Plane write of the HP from 08:01 UTC
+#   on 2026-12-07 (21 of them; DGO-3094).
+clean
+run "offline: a comment on a ref that does not exist is kept" 0 "בתור, 1 ממתין" - -- comment DGO-3581 "lost"
+run "offline: a comment after it" 0 "בתור, 2 ממתין" - -- comment DGO-1 "after"
+: > "${LOG}"
+MISSING_REF=DGO-3581 RUNNING=1 run "Plane: no such item — set aside in held/, said" 0 "held/000001-comment-DGO-3581" - -- flush
+[ "$(entries)" = 0 ] && grep -q '^dgo project-pln tasks comment DGO-1 after' "${LOG}" \
+  && grep -q 'lost' "${T}/.state/outbox/project-pln/held/000001-comment-DGO-3581/entry.json" \
+  && echo "PASS  a write on a missing item does not hold the queue, and its words are kept in held/" \
+  || { echo "FAIL  a write on a missing item: $(entries) waiting, replayed «$(grep '^dgo' "${LOG}" | tr '\n' '|')»"; FAILS=$((FAILS + 1)); }
+#   …the queue emptied, so the next write is 000001 again: a second one on the same missing item is held beside the
+#   first, under a name of its own — a rename onto the held one would fail and hold the line (the second reader)
+run "offline: the same missing ref again, numbered 000001 again" 0 "בתור, 1 ממתין" - -- comment DGO-3581 "lost again"
+run "offline: and a comment after it" 0 "בתור, 2 ממתין" - -- comment DGO-1 "after again"
+: > "${LOG}"
+MISSING_REF=DGO-3581 RUNNING=1 run "Plane: no such item, a second time — held under its own name" 0 "held/000001-comment-DGO-3581-" - -- flush
+[ "$(entries)" = 0 ] && grep -q '^dgo project-pln tasks comment DGO-1 after again' "${LOG}" \
+  && [ "$(ls "${T}/.state/outbox/project-pln/held" | grep -c '^000001-comment-DGO-3581')" = 2 ] \
+  && echo "PASS  a second write on the same missing item is held beside the first, and the queue goes on" \
+  || { echo "FAIL  a second missing-item write: $(entries) waiting, held «$(ls "${T}/.state/outbox/project-pln/held" | tr '\n' '|')»"; FAILS=$((FAILS + 1)); }
+# …an ATTACH on an item that does not exist landed nothing: it is set aside in held/ with its copy, never deleted
+clean
+printf 'receipt\n' > "${T}/receipt.txt"
+run "offline: an attach on a ref that does not exist is kept" 0 "בתור, 1 ממתין" - -- attach DGO-3581 "${T}/receipt.txt"
+: > "${LOG}"
+MISSING_REF=DGO-3581 RUNNING=1 run "Plane: no such item for an attach — kept in held/" 0 "held/000001-attach-DGO-3581" - -- flush
+[ "$(entries)" = 0 ] && [ -f "${T}/.state/outbox/project-pln/held/000001-attach-DGO-3581/files/0/receipt.txt" ] \
+  && echo "PASS  an attach on a missing item keeps its copy in held/" \
+  || { echo "FAIL  an attach on a missing item: $(entries) waiting, held «$(ls -R "${T}/.state/outbox/project-pln/held" 2>/dev/null | tr '\n' '|')»"; FAILS=$((FAILS + 1)); }
+# …a 1 is still a failure that may pass: kept first in line, as before
 clean
 run "offline: a comment is kept" 0 "בתור, 1 ממתין" - -- comment DGO-1 "kept"
-BBOX_RC=4 RUNNING=1 run "a 4 from a comment is a failure: kept (flush exits 3, as for any failure)" 3 "נשאר בתור, 1 ממתין" - -- flush
-[ "$(entries)" = 1 ] && echo "PASS  a 4 from another verb does not drop its write" \
-  || { echo "FAIL  a 4 from a comment left $(entries) entries, wanted 1"; FAILS=$((FAILS + 1)); }
+BBOX_RC=1 RUNNING=1 run "a 1 from a comment is a failure: kept (flush exits 3)" 3 "נשאר בתור, 1 ממתין" - -- flush
+[ "$(entries)" = 1 ] && echo "PASS  a failure that may pass does not drop its write" \
+  || { echo "FAIL  a 1 from a comment left $(entries) entries, wanted 1"; FAILS=$((FAILS + 1)); }
+# …a kept write whose words are no command (desk.to_items queued `[DGO-3086, --comment, …]`, 2026-12-07) is never
+#   sent — `tasks DGO-3086 …` cannot succeed — but set aside, kept; and `queue` refuses such a write at the door
+clean
+mkdir -p "${T}/.state/outbox/project-pln/pending/000001/files"
+printf '{"seq": 1, "verb": "comment", "args": ["DGO-3086", "--comment", "x"], "files": {}}' \
+  > "${T}/.state/outbox/project-pln/pending/000001/entry.json"
+: > "${LOG}"
+RUNNING=1 run "a kept write that is no command is set aside, not sent" 0 "held/000001-comment-DGO-3086" - -- flush
+[ "$(entries)" = 0 ] && ! grep -q '^dgo ' "${LOG}" && echo "PASS  a write that is no command is never replayed" \
+  || { echo "FAIL  a write that is no command: $(entries) waiting, sent «$(grep '^dgo' "${LOG}" | tr '\n' '|')»"; FAILS=$((FAILS + 1)); }
+out="$(python3 "${T}/apps/project-pln/outbox.py" --dir "${T}/.state/outbox/project-pln" queue --verb comment \
+       -- DGO-3086 --comment x 2>&1)"; rc=$?
+[ "${rc}" = 2 ] && printf '%s' "${out}" | grep -qF "verb first" && [ "$(entries)" = 0 ] \
+  && echo "PASS  queue refuses a tasks write without its verb, and says why" \
+  || { echo "FAIL  queue without the verb: exit ${rc}, $(entries) kept: ${out}"; FAILS=$((FAILS + 1)); }
+# …an entry this run could send but not take out of the queue (another user's: the HP's root in bina-ds shares it) is
+#   not sent from here — it would stay first in line, and its owner's run would send it again
+if [ "$(id -u)" != 0 ]; then
+  clean
+  run "offline: a comment is kept (another user's, below)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "theirs"
+  chmod a-w "${T}/.state/outbox/project-pln/pending/000001"
+  : > "${LOG}"
+  RUNNING=1 run "another user's entry waits for its owner's run" 3 "משתמש אחר" - -- flush
+  [ "$(entries)" = 1 ] && ! grep -q '^dgo ' "${LOG}" && echo "PASS  another user's entry is not sent from here" \
+    || { echo "FAIL  another user's entry: $(entries) waiting, sent «$(grep '^dgo' "${LOG}" | tr '\n' '|')»"; FAILS=$((FAILS + 1)); }
+  chmod u+w "${T}/.state/outbox/project-pln/pending/000001"
+fi
+# …and root (Azaria in bina-ds) keeps its writes as the OUTBOX's owner's: the owner's run can send them and take them
+#   out, and set aside in a held/ root made. Root-owned, 15 writes waited 2026-12-07 14:02 → 12-09 for a root run with
+#   a path to Plane (DGO-3094). Proved only where the test runs as root.
+if [ "$(id -u)" = 0 ]; then
+  clean
+  mkdir -p "${T}/.state/outbox/project-pln" && chown -R 1000:1000 "${T}/.state/outbox/project-pln"
+  run "offline: root keeps a comment" 0 "בתור, 1 ממתין" - -- comment DGO-1 "root's"
+  run "offline: root keeps a comment on a missing ref" 0 "בתור, 2 ממתין" - -- comment DGO-3581 "root's lost"
+  bad="$(find "${T}/.state/outbox/project-pln/pending" ! -uid 1000 | head -3)"
+  [ -z "${bad}" ] && [ "$(entries)" = 2 ] && echo "PASS  what root keeps is the outbox owner's" \
+    || { echo "FAIL  root kept its own: ${bad}"; FAILS=$((FAILS + 1)); }
+  MISSING_REF=DGO-3581 RUNNING=1 run "root sends one and sets one aside" 0 "held/000002-comment-DGO-3581" - -- flush
+  bad="$(find "${T}/.state/outbox/project-pln/held" ! -uid 1000 | head -3)"
+  [ -z "${bad}" ] && [ "$(entries)" = 0 ] && echo "PASS  what root sets aside is the outbox owner's" \
+    || { echo "FAIL  root set aside its own: ${bad}"; FAILS=$((FAILS + 1)); }
+fi
 
 # ── a queued PLAN carries a copy of the plan file, and replays as `plan` ────────────────────────────
 clean
@@ -197,7 +288,7 @@ except subprocess.TimeoutExpired:
     sys.exit(124)' "$@"
 }
 clean
-cp "${T}/dgo" "${T}/bbox.stand-in"            # put back after this case: the next one may want it
+cp "${T}/dgo" "${T}/dgo.stand-in"            # put back after this case: the next one may want it
 cat > "${T}/dgo" <<'EOF'
 #!/usr/bin/env bash
 echo "dgo $*" >> "${STUB_LOG}"
@@ -224,12 +315,12 @@ else
     printf '%s\n' "${out}" | sed 's/^/        /'; FAILS=$((FAILS + 1))
   fi
 fi
-mv "${T}/bbox.stand-in" "${T}/dgo"
+mv "${T}/dgo.stand-in" "${T}/dgo"
 
 # ── 9–11. nothing waits on the queue without end (DGO-2578): one replayed attach that never ended held every Plane
 #          write of the HP for half an hour, because every verb flushes first and the replay had no time limit
-slow_bbox() {   # slow_bbox <seconds>: a Plane that answers after <seconds>, its own child logged (it must die with it)
-  cp "${T}/dgo" "${T}/bbox.stand-in"
+slow_dgo() {   # slow_dgo <seconds>: a Plane that answers after <seconds>, its own child logged (it must die with it)
+  cp "${T}/dgo" "${T}/dgo.stand-in"
   cat > "${T}/dgo" <<EOF
 #!/usr/bin/env bash
 echo "dgo \$*" >> "\${STUB_LOG}"
@@ -255,7 +346,7 @@ seen_child() {   # seen_child: wait until the slow Plane's child is logged (a re
 #    every next verb (each flushes first) before its retry time
 clean
 run "offline: a comment is kept (to be replayed slowly)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "slow"
-slow_bbox 30
+slow_dgo 30
 : > "${LOG}"; s=$(date +%s)
 out="$(flush_now PLN_OUTBOX_REPLAY_S=2)"; rc=$?; took=$(( $(date +%s) - s ))
 child="$(child_of_log)"
@@ -275,13 +366,13 @@ else
   echo "FAIL  …the next flush, before the retry time: exit ${rc}, sent «$(grep '^dgo' "${LOG}" | tr '\n' '|')»:"
   printf '%s\n' "${out}" | sed 's/^/        /'; FAILS=$((FAILS + 1))
 fi
-mv "${T}/bbox.stand-in" "${T}/dgo"
+mv "${T}/dgo.stand-in" "${T}/dgo"
 # 10. another run is sending: a flush says so at once (BUSY, 5); a WRITE is kept behind it and goes out with that run,
 #     after what was before it (order is the contract)
 clean
 run "offline: a comment is kept (to be sent slowly)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "first"
 RELEASE="${T}/release"; rm -f "${RELEASE}"
-cp "${T}/dgo" "${T}/bbox.stand-in"
+cp "${T}/dgo" "${T}/dgo.stand-in"
 cat > "${T}/dgo" <<EOF
 #!/usr/bin/env bash
 echo "dgo \$*" >> "\${STUB_LOG}"
@@ -315,12 +406,12 @@ if [ "$(entries)" = 0 ] && [ "${order}" = "dgo project-pln tasks comment DGO-1 f
 else
   echo "FAIL  …the write kept behind: $(entries) waiting, sent in the order «${order}»"; FAILS=$((FAILS + 1))
 fi
-mv "${T}/bbox.stand-in" "${T}/dgo"
+mv "${T}/dgo.stand-in" "${T}/dgo"
 # 11. one flush has a budget for all it sends: past it, what is left stays in line, in order
 clean
 run "offline: a first comment is kept" 0 "בתור, 1 ממתין" - -- comment DGO-1 "one"
 run "offline: a second comment is kept" 0 "בתור, 2 ממתין" - -- comment DGO-1 "two"
-slow_bbox 2
+slow_dgo 2
 : > "${LOG}"
 out="$(flush_now PLN_OUTBOX_FLUSH_S=1)"; rc=$?
 if [ "${rc}" = 3 ] && printf '%s' "${out}" | grep -qF "נשלחו 1, 1 נשארו בתור" && [ "$(entries)" = 1 ] \
@@ -330,7 +421,7 @@ else
   echo "FAIL  a flush past its budget: exit ${rc}, $(entries) waiting, sent «$(grep '^dgo' "${LOG}" | tr '\n' '|')»:"
   printf '%s\n' "${out}" | sed 's/^/        /'; FAILS=$((FAILS + 1))
 fi
-mv "${T}/bbox.stand-in" "${T}/dgo"
+mv "${T}/dgo.stand-in" "${T}/dgo"
 # 12. a write kept after a partial flush comes AFTER what still waits — never into the gap the sent ones left
 clean
 for w in one two three; do run "offline: «${w}» kept" 0 "ממתין" - -- comment DGO-1 "${w}"; done
@@ -352,7 +443,7 @@ flush_bg() {   # the outbox's own flush in the background, its pid in FPID (env 
 }
 clean
 run "offline: a comment is kept (for a flush that is stopped)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "stopped"
-slow_bbox 30
+slow_dgo 30
 : > "${LOG}"; flush_bg
 if seen_child "a flush told to stop"; then
   child="$(child_of_log)"; kill -TERM "${FPID}"; wait "${FPID}" 2>/dev/null
@@ -371,16 +462,16 @@ if seen_child "a flush told to stop"; then
     printf '%s\n' "${out}" | sed 's/^/        /'; FAILS=$((FAILS + 1))
   fi
 fi
-mv "${T}/bbox.stand-in" "${T}/dgo"
+mv "${T}/dgo.stand-in" "${T}/dgo"
 clean
 run "offline: a comment is kept (for a flush that is killed)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "killed"
-slow_bbox 30
+slow_dgo 30
 : > "${LOG}"; flush_bg
 if seen_child "a flush killed outright"; then
   child="$(child_of_log)"; kill -KILL "${FPID}"; wait "${FPID}" 2>/dev/null
   alive "${child}" && echo "PASS  a flush killed outright leaves its replay running (what the next flush must end)" \
     || { echo "FAIL  the killed flush's replay did not outlive it — this case proves nothing"; FAILS=$((FAILS + 1)); }
-  mv "${T}/bbox.stand-in" "${T}/dgo"
+  mv "${T}/dgo.stand-in" "${T}/dgo"
   out="$(flush_now)"; rc=$?
   if [ "${rc}" = 3 ] && ! alive "${child}" && printf '%s' "${out}" | grep -qF "שליחה של ריצה שנקטעה עוד רצה" \
      && printf '%s' "${out}" | grep -qF "נקטע בניסיון הקודם" && [ "$(entries)" = 1 ] \
@@ -392,7 +483,7 @@ if seen_child "a flush killed outright"; then
     printf '%s\n' "${out}" | sed 's/^/        /'; FAILS=$((FAILS + 1))
   fi
 else
-  mv "${T}/bbox.stand-in" "${T}/dgo"
+  mv "${T}/dgo.stand-in" "${T}/dgo"
 fi
 # 14. a replay named by a run in ANOTHER PID namespace (the HP's root in bina-ds shares this outbox): it cannot be seen
 #     from here, so the queue waits for it — but not longer than ORPHAN_S after it began
@@ -414,6 +505,54 @@ else
   echo "FAIL  …a replay of 30 minutes ago: exit ${rc}, $(entries) waiting:"; printf '%s\n' "${out}" | sed 's/^/        /'
   FAILS=$((FAILS + 1))
 fi
+
+# 15. what the DGO keeps is in its language (DGO-3486): refused on THIS machine before any path, the hub or the outbox —
+#     the real tasks.py (its own reading of the words, PLN_CHECK_ONLY) and the rule beside it, the DGO's language «he»
+tr -d '\r' < "${HERE}/tasks.py" > "${T}/apps/project-pln/tasks.py"
+tr -d '\r' < "${HERE}/kept_language.py" > "${T}/apps/project-pln/kept_language.py"
+printf '{"active": "he"}\n' > "${T}/.generated/registry/locale.json"
+export OFFICE_LOCALE_FILE="${T}/.generated/registry/locale.json"
+EN="Reproduced: the session fails without effort; the fix is already committed and the helper started"
+clean
+run "offline: an English comment is refused with its own exit, in both languages" 6 "Write it again in Hebrew" \
+  "בתור" -- comment DGO-1 "${EN}"
+[ "$(entries)" = 0 ] && echo "PASS  offline: the refused comment is not kept (no replay lands it later)" \
+  || { echo "FAIL  offline: a refused comment left $(entries) in the outbox"; FAILS=$((FAILS + 1)); }
+run "offline: a Hebrew comment is kept as before" 0 "בתור, 1 ממתין" - -- comment DGO-1 "שוחזר: הסשן נכשל בלי effort, והתיקון כבר ב-commit"
+: > "${LOG}"
+RUNNING=1 run "path: an English closing comment is refused" 6 "כתוב אותו מחדש בעברית" - -- done DGO-1 --comment "${EN}"
+! grep -q 'python3 - ' "${LOG}" && ! grep -q '^dgo ' "${LOG}" \
+  && echo "PASS  path: the refused write reached neither the applier nor the queue's replay" \
+  || { echo "FAIL  path: a refused write was sent: $(tr '\n' '|' < "${LOG}")"; FAILS=$((FAILS + 1)); }
+RUNNING=1 run "--json: the refusal is JSON on stdout too" 6 '"refused": "language"' - -- comment DGO-1 "${EN}" --json
+RUNNING=1 run "batch: one English line refuses the batch, named by its number" 6 "batch #2: tasks comment DGO-2" - -- \
+  batch "$(printf '%s\n%s\n' '{"verb":"comment","ref":"DGO-1","comment":"הערה בעברית"}' \
+                            "{\"verb\":\"comment\",\"ref\":\"DGO-2\",\"comment\":\"${EN}\"}")"
+RUNNING=1 run "a short English word is no text: start with «done» goes on" 0 "" "Refused" -- start DGO-1 --comment "done"
+: > "${LOG}"
+out="$(cd "${T}" && env ${UNSET_SESSION[@]+"${UNSET_SESSION[@]}"} -u PLANE_API_URL -u PLN_OUTBOX_DIR PLN_OUTBOX_REPLAY=1 \
+       STUB_LOG="${LOG}" STUB_RUNNING=1 bash "${T}/apps/project-pln/hooks/tasks" comment DGO-1 "${EN}" 2>&1)"; rc=$?
+if [ "${rc}" = 0 ] && printf '%s' "${out}" | grep -qF "WARNING — kept before the rule" && grep -q 'python3 - ' "${LOG}"; then
+  echo "PASS  replay: a write kept before the rule only warns, and is sent (the queue never jams on it)"
+else
+  echo "FAIL  replay: exit ${rc}, sent: $(grep -c 'python3 - ' "${LOG}")"; printf '%s\n' "${out}" | sed 's/^/        /'
+  FAILS=$((FAILS + 1))
+fi
+#   …but a replay that goes through the HUB is refused there (the hub does not know it is one), and so is one where the
+#   rule or the language differs: exit 6 is set aside in held/, kept and said — never first in line for good (the
+#   second reader)
+clean
+python3 "${T}/apps/project-pln/outbox.py" --dir "${T}/.state/outbox/project-pln" queue --verb comment -- \
+  comment DGO-7 "${EN}" >/dev/null
+run "offline: a Hebrew comment behind a write kept before the rule" 0 "בתור, 2 ממתין" - -- comment DGO-1 "הערה אחריו"
+: > "${LOG}"
+FOREIGN_REF=DGO-7 RUNNING=1 run "a replay refused for its language (6) is set aside in held/, said" 0 \
+  "held/000001-comment-DGO-7" - -- flush
+[ "$(entries)" = 0 ] && grep -q '^dgo project-pln tasks comment DGO-1 הערה אחריו' "${LOG}" \
+  && grep -q 'helper started' "${T}/.state/outbox/project-pln/held/000001-comment-DGO-7/entry.json" \
+  && echo "PASS  a write refused for its language does not hold the queue, and its words are kept in held/" \
+  || { echo "FAIL  a refused replay: $(entries) waiting, replayed «$(grep '^dgo' "${LOG}" | tr '\n' '|')»"; FAILS=$((FAILS + 1)); }
+unset OFFICE_LOCALE_FILE
 
 echo
 [ "${FAILS}" = 0 ] && { echo "outbox: all cases passed"; exit 0; }

@@ -59,6 +59,11 @@ graceful_timeout = int(os.getenv("GUNICORN_GRACEFUL_TIMEOUT", "30"))
 def post_worker_init(worker):
     """The ledger's re-check loop (app.py `start_links_recheck`, DGO-1433) runs in the server's worker only — never in
     a process that merely imports app.py (the builder's `docker exec … import app`). One worker by default (above), so
-    one loop; a second worker would only open the links twice."""
+    one loop; a second worker would only open the links twice.
+
+    The sign-in hops' first read starts here too: on an office without DGO Extend it takes 15 s (app.py
+    `_SIGNIN_HOPS`, DGO-2761), and done here it is over before a person's first page has to wait for it."""
+    import threading
     import app as console
     console.start_links_recheck()
+    threading.Thread(target=console._signin_hops, daemon=True, name="signin-hops-first").start()

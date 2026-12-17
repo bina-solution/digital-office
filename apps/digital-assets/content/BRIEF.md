@@ -34,7 +34,7 @@ Read this whole file, then [FACTS.md](FACTS.md). Every piece you write follows b
   - An installation is a «לשכה» (plural «לשכות»), never «משרד». «משרד» means a physical office
     only.
   - DGO takes feminine agreement, like «הלשכה»: «DGO חינמית», «הלשכה עלתה».
-  - עזריה, the office agent, is masculine: «עזריה חי באפליקציה «בינה»».
+  - עזריה, the office agent, is masculine: «עזריה חי ביישום «בינה»».
 - **Address the reader as «אתם».**
 - **«אנחנו»** speaks only for facts from FACTS.md. Example: «אצלנו Plane רץ על מחשב ה-HP ונפתח
   מהקונסול של ה-MacBook».
@@ -127,7 +127,7 @@ own line:
 
 ```
 [[image: מה התמונה מראה | alt: טקסט חלופי בעברית | source: screenshot-from-the-office / project-site / diagram / photo]]
-[[screenshot: האפליקציה והמסך | alt: טקסט חלופי בעברית]]
+[[screenshot: היישום והמסך | alt: טקסט חלופי בעברית]]
 [[diagram: מה התרשים מסביר | alt: טקסט חלופי בעברית]]
 [[video: youtube | מה הסרטון צריך להראות, או חיפוש שמוצא סרטון רשמי | url: ]]
 [[icon: שם אייקון (check, shield, folder, layers, clock, link…) | for: מה הוא מסמן]]

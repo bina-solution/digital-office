@@ -2,14 +2,14 @@
 //
 // This slice is the CLI: it finds the checkout, answers the compiler's twenty verbs by DELEGATING to
 // `platform/manager/reconcile.py` (the Python compiler stays the implementation until step 2 ports
-// it verb by verb), dispatches every app's verbs from its `hooks/` directory exactly as `bbox` does,
-// and hands everything else (`run`, `status`, `apps`, …) to `bbox` until a later step absorbs it.
+// it verb by verb), dispatches every app's verbs from its `hooks/` directory exactly as `dgo` does,
+// and hands everything else (`run`, `status`, `apps`, …) to `dgo` until a later step absorbs it.
 // Nothing an app, a gate or a hook calls today changes: the contract measured in the plan's §6 is
 // answered under the same names, with the same arguments and the same exit codes.
 //
 // WHY A BINARY THAT DELEGATES IS WORTH SHIPPING NOW: it is the surface. The day the compiler is Go
 // (step 2) nothing that calls `dgo validate` notices; the day the engine provisioning moves in
-// (`bbox.cmd`'s WSL hand-off, `bbox engine` on a Mac), `dgo run` is the one thing a person runs on
+// (`dgo.cmd`'s WSL hand-off, `dgo engine` on a Mac), `dgo run` is the one thing a person runs on
 // any OS — and the installer (packaging/installer) already hands over to "DGO core", which is this.
 //
 // Build (release): go build -trimpath -ldflags "-s -w" . && go test ./...
@@ -88,12 +88,12 @@ var nativeVerbs = map[string]func(root string, args []string, stdout, stderr io.
 
 // children are the office's own long-running processes, `dgo be-child <name>` (the architecture's
 // §5.1): native on every OS, each with its own rollback inside it, resolved by child() — which main()
-// asks before it looks for a checkout. `be-child` is no app id, no cli.alias and no bbox verb, so it
-// shadows nothing (TestBeChildShadowsNoAppAndNoBboxVerb, TestBeChildRunsTheConsoleServerAndShadowsNoApp).
+// asks before it looks for a checkout. `be-child` is no app id, no cli.alias and no dgo verb, so it
+// shadows nothing (TestBeChildShadowsNoAppAndNoDgoVerb, TestBeChildRunsTheConsoleServerAndShadowsNoApp).
 var children = map[string]func(root string, args []string, stderr io.Writer) int{
 	"adb":     adb.Main,     // the phone's app granting itself AVF's permissions through Wireless debugging (DGO-1328)
 	"console": console.Main, // the shell's files and file-only routes; DGO_CONSOLE=container hands them all back
-	"control": serve.Main,   // app-management's routes; BBOX_CONTROL_PLANE=container hands them all back
+	"control": serve.Main,   // app-management's routes; DGO_CONTROL_PLANE=container hands them all back
 	"edge":    edge.Main,    // the edge where there is no traefik: by host, gated through forward-auth (DGO-1090)
 	"native":  native.Main,  // the phone's core in one process: edge, console, control, on its own sockets (DGO-1090)
 }
@@ -106,7 +106,7 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "be-child" {
 		// before the checkout is looked for: the office's own processes start without one (the
 		// console's rollback must reach its container from anywhere), and are given it when there is
-		// one — and before plan(), so no OS hands them to bbox
+		// one — and before plan(), so no OS hands them to dgo
 		root, _ := findRoot(mustCwd(), executableDir())
 		if dir := os.Getenv("DGO_OFFICE_ROOT"); root == "" && dir != "" {
 			// no checkout: a phone's office root, when the app names one (DGO-1090) — and why not, when
@@ -155,7 +155,7 @@ func findRoot(starts ...string) (string, error) {
 	for _, s := range starts {
 		for d := s; d != ""; {
 			if isFile(filepath.Join(d, "platform", "manager", "reconcile.py")) &&
-				(isFile(filepath.Join(d, "dgo")) || isFile(filepath.Join(d, "bbox"))) {
+				(isFile(filepath.Join(d, "dgo")) || isFile(filepath.Join(d, "bbox"))) { // bbox: older code, until cli-108
 				return d, nil
 			}
 			parent := filepath.Dir(d)
@@ -172,9 +172,9 @@ func findRoot(starts ...string) (string, error) {
 
 // plan turns a command line into what to run. Order: a native compiler verb, the office's own
 // processes (be-child), the store (index), versions, ci, `engine doctor|plan`, a compiler verb delegated to
-// reconcile.py, then — on Windows — the bbox.cmd hand-off, then an app (by id or by its `cli.alias`)
-// with one of its hook verbs, then bbox — which is also where a name nobody knows ends up, because
-// bbox's own help is the one that lists it.
+// reconcile.py, then — on Windows — the dgo.cmd hand-off, then an app (by id or by its `cli.alias`)
+// with one of its hook verbs, then the bash dispatcher (./dgo) — which is also where a name nobody knows
+// ends up, because its own help is the one that lists it.
 func plan(root string, args []string, goos string) (invocation, error) {
 	verb := args[0]
 	if fn, ok := nativeVerbs[verb]; ok && os.Getenv("DGO_COMPILER") != "python" {
@@ -199,10 +199,11 @@ func plan(root string, args []string, goos string) (invocation, error) {
 			why: "ci verb, native"}, nil
 	}
 	// `engine doctor|plan` read the engine natively, on every OS — so before the Windows hand-off below.
-	// Every other `engine` verb (start, stop, shell …) stays bbox's; DGO_ENGINE=bbox hands these two back.
-	if verb == "engine" && len(args) == 2 && engine.Owns(args[1]) && os.Getenv("DGO_ENGINE") != "bbox" {
+	// Every other `engine` verb (start, stop, shell …) stays the bash dispatcher's; DGO_ENGINE=bash hands these two
+	// back (and so does its former value, until cli-108).
+	if e := os.Getenv("DGO_ENGINE"); verb == "engine" && len(args) == 2 && engine.Owns(args[1]) && e != "bash" && e != "bbox" {
 		return invocation{native: func(out, _ io.Writer) int { return engine.Main(root, args[1], engine.Real(), out) },
-			why: "engine verb, native (DGO_ENGINE=bbox hands it to bbox)"}, nil
+			why: "engine verb, native (DGO_ENGINE=bash hands it to the bash dispatcher)"}, nil
 	}
 	for _, v := range compilerVerbs {
 		if verb == v {
@@ -216,14 +217,14 @@ func plan(root string, args []string, goos string) (invocation, error) {
 	}
 	// On Windows the office runs INSIDE the project's own WSL engine (context/dgo/running-on-wsl.md):
 	// a hook or `run` started by the host's own bash would address an engine that is not there. So
-	// everything but the compiler's verbs goes through bbox.cmd, which hands itself to WSL — until
+	// everything but the compiler's verbs goes through dgo.cmd, which hands itself to WSL — until
 	// step 1b moves that hand-off in here.
 	if goos == "windows" {
-		return invocation{argv: append([]string{"cmd", "/c", filepath.Join(root, "bbox.cmd")}, args...),
-			why: "handed to bbox.cmd (the WSL hand-off)"}, nil
+		return invocation{argv: append([]string{"cmd", "/c", dispatcher(root, "dgo.cmd", "bbox.cmd")}, args...), // until cli-108
+			why: "handed to dgo.cmd (the WSL hand-off)"}, nil
 	}
 	if aid, dir := appOf(root, verb); aid != "" {
-		// `cli.fallback`, as bbox reads it: a word that is not a hook of the app's own — or no word at all —
+		// `cli.fallback`, as dgo reads it: a word that is not a hook of the app's own — or no word at all —
 		// goes to the app's one door, the word first (`dgo drive -p admin files list` → hooks/cli -p admin …)
 		fb := cliFallback(dir, verb)
 		if len(args) < 2 {
@@ -245,8 +246,17 @@ func plan(root string, args []string, goos string) (invocation, error) {
 		argv := append(append([]string{}, runner...), hook)
 		return invocation{argv: append(argv, args[2:]...), why: "app verb " + aid + "/" + args[1]}, nil
 	}
-	return invocation{argv: append([]string{"bash", filepath.Join(root, "bbox")}, args...),
-		why: "handed to bbox (not absorbed yet)"}, nil
+	return invocation{argv: append([]string{"bash", dispatcher(root, "dgo", "bbox")}, args...),
+		why: "handed to the bash dispatcher (not absorbed yet)"}, nil
+}
+
+// dispatcher is the checkout's bash dispatcher by its name since cli-102 (DGO-2484), or by the alias in a checkout on
+// older code (until cli-108) — this binary may be newer than the office it is run in, as findRoot says.
+func dispatcher(root, name, former string) string {
+	if p := filepath.Join(root, name); isFile(p) {
+		return p
+	}
+	return filepath.Join(root, former)
 }
 
 // pythonFor finds the compiler's interpreter the way each OS has it: `python3` where it exists,
@@ -267,7 +277,7 @@ func pythonFor(goos string, look func(string) (string, error)) ([]string, error)
 }
 
 // appOf resolves a token to an app directory: the app's id, the `cli.alias` its manifest declares, or — when no app
-// has the token now — the alias an app had before (`cli.was.alias`, cli-103), as bbox's app_resolve reads it.
+// has the token now — the alias an app had before (`cli.was.alias`, cli-103), as dgo's app_resolve reads it.
 func appOf(root, token string) (string, string) {
 	for _, r := range roots {
 		d := filepath.Join(root, r, token)
@@ -320,7 +330,7 @@ func cliOf(appDir string) cliManifest {
 func cliAlias(appDir string) string { return cliOf(appDir).Alias }
 
 // cliFallback is the hook a manifest names for every word that is not a hook of its own (`cli.fallback`,
-// read as bbox's app_resolve reads it): "" when the app declares none. Reached by the alias the app had before
+// read as dgo's app_resolve reads it): "" when the app declares none. Reached by the alias the app had before
 // (`cli.was`), it is the fallback the app had then — «dgo dgo status» still reaches hooks/state.
 func cliFallback(appDir, token string) string {
 	c := cliOf(appDir)
@@ -330,7 +340,7 @@ func cliFallback(appDir, token string) string {
 	return c.Fallback
 }
 
-// appVerbs lists an app's verbs the way bbox's app_verbs does: the BASE names of the files in its
+// appVerbs lists an app's verbs the way dgo's app_verbs does: the BASE names of the files in its
 // hooks/ directory — `doc-trace`, whether the file is doc-trace, doc-trace.py or doc-trace.mjs —
 // sorted, deduplicated, `__pycache__` ignored.
 func appVerbs(appDir string) []string {
@@ -357,7 +367,7 @@ func appVerbs(appDir string) []string {
 	return out
 }
 
-// resolveHook finds the file behind a verb in bbox's order — bare, .sh, .py, .mjs — and names the
+// resolveHook finds the file behind a verb in dgo's order — bare, .sh, .py, .mjs — and names the
 // runner its extension wants. A bare file is run by bash, not executed directly: a checkout on a
 // Windows drive has no execute bit to speak of.
 func resolveHook(appDir, verb string) (string, []string, error) {
@@ -401,7 +411,7 @@ func run(root string, inv invocation) int {
 	return 0
 }
 
-// help is generated from the tree, like bbox's: the compiler's verbs, then every app that has hooks.
+// help is generated from the tree, like dgo's: the compiler's verbs, then every app that has hooks.
 func help(root string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "dgo %s — the office's one binary (checkout: %s)\n\n", version, root)
@@ -435,7 +445,7 @@ func help(root string) string {
 		}
 	}
 	fmt.Fprintf(&b, "\nthe office's own processes: dgo be-child %s\n", childNames())
-	b.WriteString("\neverything else (run, status, apps, …) is handed to bbox until dgo absorbs it: dgo run\n")
+	b.WriteString("\neverything else (run, status, apps, …) is handed to the bash dispatcher until the core absorbs it: dgo run\n")
 	return b.String()
 }
 
@@ -482,7 +492,7 @@ func executableDir() string {
 
 // officeRoot is a phone's office root (DGO-1090; context/dgo/research/android-path.md): a directory the
 // app unpacks into its own storage with the core's state file and the core apps' manifests — no
-// compiler, no bbox — marked by `.dgo-office-root`. Only `be-child` looks for one, and only where no
+// compiler, no dgo — marked by `.dgo-office-root`. Only `be-child` looks for one, and only where no
 // checkout was found: a stray marker inside a checkout never wins, and the CLI's verbs, which need the
 // compiler, never run against a root that has none. What it holds is what this office answers, so a
 // root others may write to is none, and its two files must be regular ones (a FIFO would hang every

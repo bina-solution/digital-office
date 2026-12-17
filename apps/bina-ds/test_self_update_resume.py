@@ -2,7 +2,7 @@
 """After a bina-ds update, no conversation is told to continue by itself (the owner's rule; issues/after-every-bina-ds-
 update-the-harness-tells-recent-sessions-to-continue-and-re-arm-their-goals.yaml).
 
-Runs the REAL `resume_sessions` and `RESUME_MODE` of apps/bina-ds/self-update.sh in bash, with `bbox`, `curl`,
+Runs the REAL `resume_sessions` and `RESUME_MODE` of apps/bina-ds/self-update.sh in bash, with `dgo`, `curl`,
 `notify` and `log` stubbed: by default the cut conversations are named in one notice and none is sent a turn; only
 an explicit BINA_DS_SELF_UPDATE_RESUME=send writes into them — and even then never «continue without approval»
 and never «re-arm your goal».

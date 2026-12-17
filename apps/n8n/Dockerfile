@@ -55,7 +55,9 @@ RUN mkdir -p /opt/community-nodes && cd /opt/community-nodes \
 # hands off to the stock entrypoint. Workers override entrypoint in compose but share the n8n_storage
 # volume and start after main is healthy, so they inherit the seeded nodes.
 COPY --chmod=0755 ./seed-community-nodes.sh /seed-community-nodes.sh
-# --chmod above needs BuildKit; a plain build leaves the file 0644 and tini exits 126 (fresh-install v0.3.11)
+# …and the bit again, by hand: `COPY --chmod` is BuildKit's. A build without it copies the file as the checkout has
+# it — git had it 100644 — and v0.3.11's public install left n8n-local restarting: «[FATAL tini (7)] exec
+# /seed-community-nodes.sh failed: Permission denied» ×9. Still root here; G31 keeps the file 100755 in git too.
 RUN chmod 0755 /seed-community-nodes.sh
 ENTRYPOINT ["tini", "--", "/seed-community-nodes.sh"]
 

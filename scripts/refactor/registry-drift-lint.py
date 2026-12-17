@@ -5,12 +5,11 @@
     python3 scripts/refactor/registry-drift-lint.py --self-test
 
 The compiler owns the compose lane (include list, routing labels, the old central override).
-Three registries are still HAND-MAINTAINED, and each one is a list of apps written by a human
-in a second place:
+Two registries are still HAND-MAINTAINED, and each one is a list of apps written by a human
+in a second place (a third, authentik's SSO blueprint, left with authentik — DGO-3309):
 
     platform-base/console/modules.yaml                     the console's module tiles
     platform-base/console/app.py  APP_BASES                the /a/<alias>/ reverse-proxy table
-    platform-base/authentik/blueprints/deployment-apps.yaml SSO providers + applications
 
 Hand-maintained means they drift. They did: `feature-validation` was parked in `attic/` (not an
 app, not in platform.state.yaml, no container), yet the console still shipped a tile for it and
@@ -27,7 +26,7 @@ a container name any app's compose defines — registries legitimately use all f
 (`/a/incoming/` -> the indox app, `/a/alerts/` -> the notifications app's `alerts-svc`).
 
 A FOURTH REGISTRY (2026-10-07): the credential plane's own files. A provider row that carries an
-`app:` block is a login — a name and an address to open, drawn under «סיסמאות אפליקציות» — and
+`app:` block is a login — a name and an address to open, drawn under «סיסמאות יישומים» — and
 `platform-base/connections/providers/*.yaml` is layer 1: its rows are in EVERY office's catalog.
 hp-laptop runs neither GlitchTip nor chat and its screen offered both logins, each with an address.
 So such a row may live there only when an app that can never be switched off (`system: true`)

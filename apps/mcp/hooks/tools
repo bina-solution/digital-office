@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+#: every tool this office's MCP server offers — the same registry a client receives
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+
+C="$(cn mcp)"
+[ -n "${C}" ] || { say "${cy}mcp is not running here — switch it on first${c0}"; exit 1; }
+docker exec -i "${C}" python3 - <<'PY'
+import json, urllib.request
+row = json.load(urllib.request.urlopen("http://127.0.0.1:8080/api/local/state", timeout=10))
+for t in row["tools"]:
+    kind = "read " if t["read_only"] else "WRITE"
+    print(f"\n  [{kind}] {t['name']}  — {t['title']}")
+    print(f"   {t['description']}")
+print()
+PY

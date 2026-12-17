@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: run — one command inside the studio, in upstream's folder (its tools, ffmpeg, npx remotion):  ./dgo kolnoa run -- python3 -c "from tools.tool_registry import registry; …"
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help|"") sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+[ "${1:-}" = "--" ] && shift
+. "${SCRIPT_DIR}/../where.sh"
+running "kolnoa-${DN}" || { echo "[kolnoa] the studio is not running here — $(kolnoa_way run "$@")" >&2; exit 3; }
+dcx exec -T kolnoa "$@"

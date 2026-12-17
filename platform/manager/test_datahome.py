@@ -13,9 +13,12 @@ What this holds:
 The copy itself — tar, compare, health, the app's own state — is proven against a real engine on a throwaway copy
 (the item's notes, DGO-2019), not here.
 """
+import contextlib
+import io
 import json
 import os
 import pathlib
+import re
 import sys
 import tempfile
 
@@ -56,15 +59,17 @@ def _tree():
 
 
 class Engine:
-    """A faked docker: which volumes exist and hold data, which folders hold data, their fingerprints."""
+    """A faked docker: which volumes exist and hold data, which folders hold data, their fingerprints, when each was
+    last written."""
 
-    def __init__(self, vols=(), full=(), fp=None):
-        self.vols, self.full, self.fp = set(vols), set(full), dict(fp or {})
+    def __init__(self, vols=(), full=(), fp=None, at=None):
+        self.vols, self.full, self.fp, self.at = set(vols), set(full), dict(fp or {}), dict(at or {})
 
     def install(self):
         dh.volume_exists = lambda v: v in self.vols
         dh.is_empty = lambda s: s not in self.full
         dh.fingerprint = lambda s: self.fp.get(s, "fp-" + s)
+        dh.newest = lambda s: self.at.get(s, 0)
 
 
 def test_stores_of_reads_only_its_own_home():
@@ -119,9 +124,20 @@ def test_decide():
     # a rollback ran on the volume after the move: moved again — the folder is untouched since
     assert case(Engine(vols=[vol], full=[folder, vol], fp={vol: "written"}), moved) == "MOVE"
     assert case(Engine(vols=[vol], full=[folder, vol], fp={vol: "written"}), moved, refusal="drvfs") == "WAIT"
-    # …and the folder was written too: both moved on, never guessed
-    assert case(Engine(vols=[vol], full=[folder, vol], fp={vol: "w1", folder: "w2"}), moved) == "CONFLICT"
-    # a move that failed waits until someone looked (`bbox data retry`), even when the volume changed since: the app
+    # …and the folder was written too: both moved on, never merged — it keeps the one written last
+    both = {vol: "w1", folder: "w2"}
+    assert case(Engine(vols=[vol], full=[folder, vol], fp=both, at={folder: 20, vol: 10}), moved) == "CONFLICT"
+    assert st["keeps"] == "folder", st                                # vps1's sites: never back to a copy it left
+    assert case(Engine(vols=[vol], full=[folder, vol], fp=both, at={folder: 10, vol: 20}), moved) == "CONFLICT"
+    assert st["keeps"] == "volume", st                                # a rollback ran on it last
+    case(Engine(vols=[vol], full=[folder, vol], fp=both, at={folder: 20, vol: 20}), moved)
+    assert st["keeps"] == "folder", st                                # the same second: where the move put it
+    case(Engine(vols=[vol], full=[folder, vol], fp=both, at={folder: 20}), moved)
+    assert st["keeps"] == "volume", st                                # a time not read decides nothing: as before
+    assert dh.on_volume({"action": "CONFLICT", "keeps": "folder"}) is False
+    assert dh.on_volume({"action": "CONFLICT"}) and dh.on_volume({"action": "WAIT"})
+    assert not dh.on_volume({"action": "READY"})
+    # a move that failed waits until someone looked (`dgo data retry`), even when the volume changed since: the app
     # writes on it every run, and each retry stops the app and copies again
     failed = {"failed": "differs", "source_fp": "fp-" + vol}
     assert case(Engine(vols=[vol], full=[vol]), failed) == "WAIT"
@@ -212,7 +228,7 @@ def test_a_volume_compose_never_made_goes_by_its_whole_name():
 def test_a_move_says_what_it_stopped_for_it_to_come_back_at_once():
     """The office's sign-in was down from the move to the run's `up`, after every hook and build — and stayed down
     when a run was cut short: ensure says what its moves stopped (the store's services and its readers'), held or
-    not, and bbox brings exactly those up at once."""
+    not, and dgo brings exactly those up at once."""
     import contextlib, io
     d, apps = _tree()
     dh.os.environ["COMPOSE_PROJECT_NAME"] = "office"
@@ -299,7 +315,7 @@ def test_the_no_engine_pass_keeps_what_the_run_said_of_a_volume():
 
 
 def test_the_run_of_a_moving_office_holds_every_store():
-    """`bbox home move` runs the office from its new folder with DGO_DATA_HOLD: every store stays on its volume — a
+    """`dgo home move` runs the office from its new folder with DGO_DATA_HOLD: every store stays on its volume — a
     move that goes back loses nothing — and the copy into data/ is the next run's (the second reader, H1)."""
     d, apps = _tree()
     dh.os.environ["COMPOSE_PROJECT_NAME"] = "office"
@@ -310,7 +326,7 @@ def test_the_run_of_a_moving_office_holds_every_store():
         assert {s["rel"]: s["action"] for s in dh.plan(apps)}["data/app"] == "MOVE"
         dh.os.environ["DGO_DATA_HOLD"] = "1"
         st = next(s for s in dh.plan(apps) if s["rel"] == "data/app")
-        assert st["action"] == "WAIT" and "bbox home move" in st["why"], st
+        assert st["action"] == "WAIT" and "dgo home move" in st["why"], st
     finally:
         dh.os.environ.pop("DGO_DATA_HOLD", None)
         dh.fs_type = real
@@ -344,11 +360,11 @@ def test_a_move_that_c_cannot_hold_waits_before_it_stops_anything():
 def test_a_move_never_takes_the_disk_under_the_offices_floor():
     """Off Windows too: the old volume stays, so a move costs its store's size for good. Until DGO-2188 a move asked
     for 1 GiB to spare — vps1, with 7.9 GB free of 99, would have been left with about 1 GB after one take. What is
-    left after the copy is the office's own disk floor (BBOX_DISK_MIN_GB, else 5 GiB), decided before anything stops."""
+    left after the copy is the office's own disk floor (DGO_DISK_MIN_GB, else 5 GiB), decided before anything stops."""
     d, apps = _tree()
     dh.os.environ["COMPOSE_PROJECT_NAME"] = "office"
     st = dh.stores_of("app", apps["app"])[0]
-    real = (dh.size_of, dh.windows_drive_free, dh.users_of, dh.folder_free, dh.os.environ.get("BBOX_DISK_MIN_GB"), dh.sh)
+    real = (dh.size_of, dh.windows_drive_free, dh.users_of, dh.folder_free, dh.os.environ.get("DGO_DISK_MIN_GB"), dh.sh)
     stopped = []
     GiB = 1 << 30
 
@@ -359,7 +375,7 @@ def test_a_move_never_takes_the_disk_under_the_offices_floor():
         raise Went()                                   # the room check passed: the move's next step asks the engine
 
     try:
-        dh.os.environ.pop("BBOX_DISK_MIN_GB", None)
+        dh.os.environ.pop("DGO_DISK_MIN_GB", None)
         dh.windows_drive_free = lambda: None           # not WSL
         dh.size_of = lambda v: 1 * GiB
         dh.users_of = lambda v, **k: stopped.append(v) or []
@@ -380,14 +396,14 @@ def test_a_move_never_takes_the_disk_under_the_offices_floor():
                 raise AssertionError("move() returned without stopping anything")
         # the office's own floor decides: 20 GiB declared, and 7.9 free is no room; 0 declared is the old 1 GiB
         dh.folder_free = lambda: int(7.9 * GiB)
-        dh.os.environ["BBOX_DISK_MIN_GB"] = "20"
+        dh.os.environ["DGO_DISK_MIN_GB"] = "20"
         try:
             dh.move(st)
         except dh.Waiting as e:
             assert "20 GiB floor" in str(e), e
         else:
             raise AssertionError("moved under a declared 20 GiB floor")
-        dh.os.environ["BBOX_DISK_MIN_GB"] = "0"
+        dh.os.environ["DGO_DISK_MIN_GB"] = "0"
         dh.folder_free = lambda: int(2.2 * GiB)        # 1.1 + 1 <= 2.2
         try:
             dh.move(st)
@@ -399,14 +415,14 @@ def test_a_move_never_takes_the_disk_under_the_offices_floor():
         dh.size_of, dh.windows_drive_free, dh.users_of, dh.folder_free = real[:4]
         dh.sh = real[5]
         if real[4] is None:
-            dh.os.environ.pop("BBOX_DISK_MIN_GB", None)
+            dh.os.environ.pop("DGO_DISK_MIN_GB", None)
         else:
-            dh.os.environ["BBOX_DISK_MIN_GB"] = real[4]
+            dh.os.environ["DGO_DISK_MIN_GB"] = real[4]
 
 
 def test_the_image_is_named_as_compose_names_it():
     """`ghcr.io/…/forward-auth:${IMAGE_TAG:-latest}` is no image: a new store was never seeded from it, and the folder
-    had the umask's mode and the bbox user's owner (the second reader). The office's value, else the default."""
+    had the umask's mode and the office user's owner (the second reader). The office's value, else the default."""
     d, apps = _tree()
     (d / "apps" / "app" / "docker-compose.yml").write_text(
         "services:\n  app:\n    image: ghcr.io/x/app:${IMAGE_TAG:-latest}\n    volumes:\n      - ../../data/app:/data\n",
@@ -515,7 +531,7 @@ def test_every_moving_store_is_read_before_any_move_stops_its_app():
 
 def test_a_folder_with_nothing_from_the_image_is_an_empty_volume():
     """Nothing at the target in the image: a store that was a volume is root:root 755, as docker's empty volume — never
-    the unprivileged bbox user's, which security's root without capabilities cannot write. No image yet (a `build:`
+    the unprivileged office user's, which security's root without capabilities cannot write. No image yet (a `build:`
     one is built at the run's `up`): a store that was a volume WAITS on it, which docker fills from the image at its
     first mount — owner included, n8n's `node` — and no folder is made. A store that was always a host folder (no
     moved_from: browser42's, written by its host hooks) is made empty, as before, and its owner is not touched."""
@@ -681,7 +697,7 @@ def test_a_store_that_was_a_host_folder_moves_like_a_volume():
 
 
 def test_waits_before_any_run_decides():
-    """No engine: what compose reads between a change landing and the next `bbox run`."""
+    """No engine: what compose reads between a change landing and the next `dgo run`."""
     d, apps = _tree()
     dh.os.environ["COMPOSE_PROJECT_NAME"] = "office"
     (d / "apps" / "app" / "app.json").write_text(json.dumps({k: v for k, v in apps["app"].items() if k != "_dir"}),
@@ -742,8 +758,8 @@ def test_a_reader_waits_with_the_store_it_reads():
 
 
 def test_a_targeted_run_never_moves_what_it_only_reads():
-    """`bbox run lan-console` must not move forward-auth's store: it would stop the sign-in and only bring up the
-    reader. And `bbox run forward-auth` moves it only when every service that uses it comes up with it."""
+    """`dgo run lan-console` must not move forward-auth's store: it would stop the sign-in and only bring up the
+    reader. And `dgo run forward-auth` moves it only when every service that uses it comes up with it."""
     d, apps = _tree()
     dh.os.environ["COMPOSE_PROJECT_NAME"] = "office"
     (d / "apps" / "peek").mkdir(parents=True)
@@ -813,6 +829,51 @@ def test_a_reader_of_an_app_that_is_off():
         dh.write_override([st])
         doc = dh.yaml.safe_load((d / "data" / ".moves" / "wait" / "peek.yml").read_text(encoding="utf-8"))
         assert doc["services"]["peek"]["volumes"][0]["source"] == "app_data"
+    finally:
+        dh.fs_type = real
+
+
+def test_a_conflict_keeps_the_store_written_last():
+    """Both copies written after a recorded move (vps1's sites, 2026-12-17: a hand wrote into its old volume on 12-06):
+    the run fails and says so, but the app keeps running from the copy written last — the folder it ran on for four
+    weeks, not the volume it left — and `waits` (every compose command) never puts it back either (DGO-3589)."""
+    d, apps = _tree()
+    dh.os.environ["COMPOSE_PROJECT_NAME"] = "office"
+    st = dh.stores_of("app", apps["app"])[0]
+    folder, vol = st["abs"], st["volume"]
+    pathlib.Path(folder).mkdir(parents=True, exist_ok=True)
+    dh.write_ledger(st, {"moved_at": "t", "source_fp": "fp-" + vol, "dest_fp": "fp-" + folder})
+    (d / "apps" / "app" / "app.json").write_text(json.dumps({k: v for k, v in apps["app"].items() if k != "_dir"}),
+                                                 encoding="utf-8")
+    (d / ".generated").mkdir()
+    (d / ".generated" / "compose.yml").write_text("include:\n  - apps/app/docker-compose.yml\n", encoding="utf-8")
+    wait = d / "data" / ".moves" / "wait" / "app.yml"
+    real = dh.fs_type
+    try:
+        dh.fs_type = lambda p: "ext4"
+        Engine(vols=[vol], full=[folder, vol], fp={vol: "w1", folder: "w2"}, at={folder: 20, vol: 10}).install()
+        wait.parent.mkdir(parents=True, exist_ok=True)
+        wait.write_text("services: {}\n", encoding="utf-8")              # what the run of 07:54Z left on vps1
+        assert dh.ensure(apps=apps) == 1                                  # said, and the run fails
+        led = dh.read_ledger(st)
+        assert led["keeps"] == "folder" and "written last" in led["conflict"], led
+        assert not wait.exists()                                          # back on its folder
+        dh.waits()
+        assert not wait.exists()                                          # …at every compose command too
+        # the volume written last: the app stays on it, as before
+        Engine(vols=[vol], full=[folder, vol], fp={vol: "w1", folder: "w2"}, at={folder: 10, vol: 20}).install()
+        assert dh.ensure(apps=apps) == 1
+        assert dh.read_ledger(st)["keeps"] == "volume" and wait.exists()
+        wait.unlink()
+        dh.waits()
+        assert wait.exists()
+        # a conflict recorded before `keeps` existed waits on its volume, as it did
+        led = dh.read_ledger(st)
+        led.pop("keeps")
+        dh.write_ledger(st, led)
+        wait.unlink()
+        dh.waits()
+        assert wait.exists()
     finally:
         dh.fs_type = real
 
@@ -972,6 +1033,36 @@ def test_the_backup_carries_a_volume_until_its_move_is_proven():
     assert datamoves.carried_folders(d, "app", f) == []
 
 
+def test_the_backup_carries_the_volume_a_new_store_waits_in():
+    """A store with no old volume waits in the one datahome makes for it (auto_key): on the HP data/accounting/book ran
+    from mydgo_dh_accounting_book, which no backup carried and the screen called nobody's (DGO-2864). It is the app's —
+    carried while it is the store, restorable always — and not once the folder is the store."""
+    import datamoves
+    d, apps = _tree()
+    m = {**apps["app"], "data": {"paths": ["data/app", "data/app/cache", "data/app2", "../../data/app/x"],
+                                 "moved_from": {"data/app": "app_data"}}}
+    assert dh.auto_key("data/app/state-db") == datamoves.auto_key("data/app/state-db") == "dh_app_state_db"
+    n = {**m, "data": {**m["data"], "moved_from": {}}}
+    assert datamoves.new_stores(n) == ["data/app"], "the outer store alone, and only the app's own home"
+    assert datamoves.new_stores(m) == [], "a store with an old volume waits in that one"
+    assert datamoves.carried_volumes(d, "app", n) == ["dh_app"]               # a wait records nothing: carried
+    assert datamoves.old_volumes(n) == ["dh_app"]                              # …and a restore may write it
+    st = {"app": "app", "rel": "data/app"}
+    # a conflict runs from its volume; a store found ready or seeded once may wait again, and a wait records nothing
+    # (the second reader) — carried by the moved_from rule: until its move is proven
+    for rec in ({"conflict": "both hold data", "conflict_at": "t"}, {"ready_at": "t"}, {"seeded_at": "t", "seeded": "x"},
+                {"seeded_at": "t", "failed": "MOVE: copy", "verified": False}, {"moved_at": "t", "verified": False}):
+        dh.write_ledger(st, rec)
+        assert datamoves.carried_volumes(d, "app", n) == ["dh_app"], rec
+        # …and the old copy a move left is not one until the move is proven, of either kind
+        assert datamoves.moved_volumes(d, "app", n) == [] and datamoves.moved_volumes(d, "app", m) == [], rec
+    dh.write_ledger(st, {"moved_at": "t", "verified": True})
+    assert datamoves.carried_volumes(d, "app", n) == []
+    assert datamoves.old_volumes(n) == ["dh_app"], "a restore may write it whatever this office decided"
+    # once it is, the old volume — kept as it was — is named the old copy it is
+    assert datamoves.moved_volumes(d, "app", n) == ["dh_app"] and datamoves.moved_volumes(d, "app", m) == ["app_data"]
+
+
 def test_verify_gives_a_slow_app_its_own_deadline():
     """Plane boots in 21 minutes (its reader): a moved store is given its app's `progress_deadline_seconds` to come up
     healthy when that is longer than verify's own wait — never sent back to its volume over a boot still running."""
@@ -999,7 +1090,7 @@ def test_verify_gives_a_slow_app_its_own_deadline():
 def test_verify_never_waits_on_what_it_stopped_itself():
     """Two stores of one app: the first fails its check, and its containers are stopped for it. The second is not
     judged now — still moved and unverified, for the next run — never waited on for a container verify itself
-    stopped (the folder reader: Plane's state and logs, an hour of `bbox run`)."""
+    stopped (the folder reader: Plane's state and logs, an hour of `dgo run`)."""
     d, apps = _tree()
     dh.os.environ["COMPOSE_PROJECT_NAME"] = "office"
     (d / "apps" / "app" / "docker-compose.yml").write_text(
@@ -1194,6 +1285,105 @@ def test_a_failed_write_leaves_no_tmp():
         assert not list(dh.ledger_path(st).parent.glob("*.tmp"))
     finally:
         dh.fs_type, dh.os.replace = real, real_replace
+
+
+def test_an_unreadable_manifest_is_named_not_raised():
+    """DGO-2803: root's file tool left apps/accounting/app.json 0600 in the office user's checkout, and `waits` died on
+    its PermissionError — a traceback names no app, so compose_args refused every app of the office. The app is named
+    in the words compose_args reads (scripts/lib.sh), `waits` fails for it, and its wait file is left as it is. The
+    same for a manifest caught half-written."""
+    real, real_read = dh.fs_type, pathlib.Path.read_text
+    dh.fs_type = lambda p: "ext4"
+    try:
+        d, w = _waiting_tree()
+        mf = d / "apps" / "app" / "app.json"
+        before = (w / "app.yml").read_bytes()
+
+        def denied(self, *a, **kw):                           # root's 0600 file, read by the office's user
+            if self == mf:
+                raise PermissionError(13, "Permission denied", str(self))
+            return real_read(self, *a, **kw)
+        for broken, text in (("denied", None), ("half-written", '{"id": "app", "data": {'), ("not an object", "[]")):
+            if text is None:
+                pathlib.Path.read_text = denied
+            else:
+                pathlib.Path.read_text = real_read
+                mf.write_text(text, encoding="utf-8")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                assert dh.waits() == 1, broken
+            said = err.getvalue()
+            named = re.search(r"^\[data-home\] ([A-Za-z0-9._-]*): its .* could not be read", said, re.M)
+            assert named and named.group(1) == "app", (broken, said)
+            assert (w / "app.yml").read_bytes() == before, broken
+    finally:
+        dh.fs_type, pathlib.Path.read_text = real, real_read
+
+
+def test_a_manifest_missing_for_a_moment_is_read_again():
+    """drvfs answers ENOENT in its bursts too: an app's manifest is read again before it is taken for absent, so the app
+    is still decided. The office's own compose at the root has no manifest, and is passed over without a word."""
+    real, real_read = dh.fs_type, pathlib.Path.read_text
+    dh.fs_type = lambda p: "ext4"
+    try:
+        d, w = _waiting_tree()
+        mf = d / "apps" / "app" / "app.json"
+        (d / ".generated" / "compose.yml").write_text(
+            "include:\n  - docker-compose.yml\n  - apps/app/docker-compose.yml\n", encoding="utf-8")
+        (w / "app.yml").unlink()
+        gone = [2]
+
+        def flaky(self, *a, **kw):
+            if self == mf and gone[0]:
+                gone[0] -= 1
+                raise FileNotFoundError(2, "No such file or directory", str(self))
+            return real_read(self, *a, **kw)
+        pathlib.Path.read_text = flaky
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            assert dh.waits() == 0
+        assert err.getvalue() == "", err.getvalue()
+        assert not gone[0] and (w / "app.yml").is_file()      # read on the third try, and still waits
+    finally:
+        dh.fs_type, pathlib.Path.read_text = real, real_read
+
+
+def test_an_unreadable_manifest_holds_its_readers_and_no_other_app():
+    """The app whose manifest cannot be read is compiled, not off: what reads its store is named and held with it, and
+    every other waiting store still gets its readers — the unreadable manifest is never read again by owners_off,
+    whose failure dropped the readers of the whole office while compose_args held only the named app."""
+    real, real_read = dh.fs_type, pathlib.Path.read_text
+    dh.fs_type = lambda p: "ext4"
+    try:
+        d, w = _waiting_tree()
+        for aid, binds in (("peek", ["../../data/app/sub:/seen:ro"]), ("rd", ["../../data/x:/x:ro"]),
+                           ("x", ["../../data/x:/data"])):
+            (d / "apps" / aid).mkdir(parents=True)
+            (d / "apps" / aid / "docker-compose.yml").write_text(
+                f"services:\n  {aid}:\n    image: alpine:3.20\n    volumes:\n"
+                + "".join(f"      - {b}\n" for b in binds), encoding="utf-8")
+            (d / "apps" / aid / "app.json").write_text(json.dumps({"id": aid, "compose": "docker-compose.yml"}),
+                                                       encoding="utf-8")
+        (d / ".generated" / "compose.yml").write_text(
+            "include:\n" + "".join(f"  - apps/{a}/docker-compose.yml\n" for a in ("app", "peek", "rd", "x")),
+            encoding="utf-8")
+        mf = d / "apps" / "x" / "app.json"
+
+        def denied(self, *a, **kw):
+            if self == mf:
+                raise PermissionError(13, "Permission denied", str(self))
+            return real_read(self, *a, **kw)
+        pathlib.Path.read_text = denied
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            assert dh.waits() == 1
+        said = err.getvalue()
+        named = set(re.findall(r"^\[data-home\] ([A-Za-z0-9._-]*): its .* could not be read", said, re.M))
+        assert named == {"x", "rd"}, said                     # the app and its reader; never peek, never app
+        assert "readers of the waiting stores" not in said, said
+        assert (w / "peek.yml").is_file()                     # app's reader still waits with app's store
+    finally:
+        dh.fs_type, pathlib.Path.read_text = real, real_read
 
 
 def test_ledger_names():

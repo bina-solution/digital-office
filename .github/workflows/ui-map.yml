@@ -149,7 +149,7 @@ jobs:
       - name: Bring up the UI stack
         run: |
           . ./scripts/lib.sh && ensure_network   # one implementation (scripts/lib.sh)
-          BBOX_WAIT_TIMEOUT=600 ./dgo run --wait $SERVICES || \
+          DGO_WAIT_TIMEOUT=600 ./dgo run --wait $SERVICES || \
             ./scripts/dc up -d $SERVICES
 
       - name: "TIMED: capture UI map + coverage"
@@ -165,7 +165,7 @@ jobs:
           # GitHub log DOWNLOAD is not granted to this integration (get_job_logs 404s even on
           # COMPLETED jobs), so the only way to see what a run does is to have the run publish its
           # own progress somewhere git can read. Every 15s, snapshot the capture log into an ORPHAN
-          # commit (plumbing only — never touches the index/worktree, so it can't disturb bbox
+          # commit (plumbing only — never touches the index/worktree, so it can't disturb dgo
           # ui-map) and force-push it to the throwaway branch `ci-ui-map-progress`. Read it with:
           #   git fetch origin ci-ui-map-progress && git show FETCH_HEAD:progress.log
           push_progress() {

@@ -22,7 +22,7 @@ const fnOf = (name) => {
   return start < 0 || end < 0 ? "" : src.slice(start, end + 2);
 };
 const constOf = (name) => (src.match(new RegExp(`^const ${name} = .*;$`, "m")) || [""])[0];
-const parts = { FRAME_WAIT_MS: constOf("FRAME_WAIT_MS"), externalFallback: fnOf("externalFallback"), showEmbed: fnOf("showEmbed") };
+const parts = { FRAME_WAIT_MS: constOf("FRAME_WAIT_MS"), externalFallback: fnOf("externalFallback"), aimFrame: fnOf("aimFrame"), showEmbed: fnOf("showEmbed") };
 const missing = Object.keys(parts).filter((k) => !parts[k]);
 if (missing.length) {
   console.log(`FAIL  static/app.js has no top-level ${missing.join(", ")}`);
@@ -47,7 +47,7 @@ const BLANK = { location: { href: "about:blank" }, body: { childElementCount: 0 
 const APP = { location: { href: "https://console.example/a/drive/" }, body: { childElementCount: 3 } };
 
 // The shipped functions over one frame and a clock run by hand: `at(ms)` runs every timer due by then.
-function shell(frame, { hash = M.id } = {}) {
+function shell(frame, { hash = M.id, refused = false } = {}) {
   const timers = []; let now = 0; const cards = [];
   const panes = { "#embedwrap": pane(), "#content": pane() };
   const env = {
@@ -56,9 +56,11 @@ function shell(frame, { hash = M.id } = {}) {
     parseModuleHash: () => (hash ? ["m", hash] : null),
     BinaModuleRef: { resolve: (_mods, id) => ({ id }) },
     MODULES: [],
+    // as the shell's: what /api/frame-check said of this address's origin — kept only when it refused (#63)
+    frameKnown: () => (refused ? { verdict: "refused", why: "X-Frame-Options: SAMEORIGIN" } : null),
     // as the shell's: the card in #content, the frame's pane hidden
     renderExternalNotice: (m) => { cards.push({ id: m.id, at: now }); panes["#embedwrap"].classList.add("hidden"); panes["#content"].classList.remove("hidden"); },
-    watchFrameRoute() {}, syncShellSearch() {}, themeIntoFrame() {}, officeLinksIntoFrame() {},
+    watchFrameRoute() {}, syncShellSearch() {}, themeIntoFrame() {}, officeLinksIntoFrame() {}, frameAllowInto() {},
   };
   const names = Object.keys(env);
   const api = new Function(...names, `${Object.values(parts).join("\n")}\nreturn { externalFallback, showEmbed };`)(
@@ -130,6 +132,11 @@ const check = (name, got, want) => {
   const f = frameOf(APP); const s = shell(f);
   s.open(); s.at(60000);
   check("a frame showing content gets no card", s.cards, []);
+}
+{ // an app that refuses a frame (exwpq.com, SAMEORIGIN — DGO-3321): its «open in a tab» card is the screen
+  const f = frameOf(BLANK); const s = shell(f, { refused: true });
+  s.open(); s.at(1000); f.load(); s.at(60000);
+  check("a frame whose origin refused framing gets no «did not answer» card at 2.5 s", s.cards, []);
 }
 { // showEmbed resets `loaded` for the new address, and its load names that address
   const f = frameOf(BLANK); f.dataset.loaded = "https://other.example/"; const s = shell(f);

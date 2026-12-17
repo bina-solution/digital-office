@@ -11,7 +11,30 @@
 # that drops a commit a remote-tracking ref already holds (a reset, rebase or amend of pushed history). Not judged: a
 # detached HEAD (probe worktrees, converge's deploys), tags (a fetch writes them; pushing one is refused by pre-push),
 # remote-tracking refs, stash, ORIG_HEAD and every other ref.
-if [ "${1:-}" != prepared ]; then cat >/dev/null; exit 0; fi
+#
+# Once a move of HEAD, a branch or a version tag is DONE (`committed`), whoever ran it: the version this DGO is on now,
+# for the apps that show it (scripts/version_fact.py → .generated/registry/version.json, DGO-3510). Every way HEAD
+# moves comes through here — a commit, a merge, a rebase and its abort (REBASE_HEAD's deletion, on any git), a checkout
+# of a tag, and a follow's `git reset --keep`, which runs no other hook — except a switch that changes only HEAD's
+# branch on a git before 2.46, which post-checkout writes. Its exit status is ignored by git: nothing it does can stop a
+# move.
+if [ "${1:-}" != prepared ]; then
+  INPUT="$(cat)"
+  if [ "${1:-}" = committed ]; then
+    case "${INPUT}" in
+      *" HEAD"*|*"/HEAD"*|*" refs/heads/"*|*" refs/tags/v"*)
+        v="$(git rev-parse --show-toplevel 2>/dev/null)/scripts/version_fact.py"
+        [ -f "${v}" ] && python3 "${v}" write </dev/null >/dev/null ;;
+      # REBASE_HEAD's deletion that ends an ABORT comes after HEAD is back on its branch: on a git before 2.46, which
+      # reports no symbolic ref, it is what writes the fact an abort leaves (a completed rebase: post-rewrite). It is
+      # deleted at every pick too, HEAD detached then — written only once HEAD is on a branch (DGO-3520's reader)
+      *" REBASE_HEAD"*)
+        v="$(git rev-parse --show-toplevel 2>/dev/null)/scripts/version_fact.py"
+        git symbolic-ref -q HEAD >/dev/null && [ -f "${v}" ] && python3 "${v}" write </dev/null >/dev/null ;;
+    esac
+  fi
+  exit 0
+fi
 INPUT="$(cat)"
 case "${INPUT}" in *" HEAD"*|*"/HEAD"*|*" refs/heads/"*) ;; *) exit 0 ;; esac   # most transactions touch neither
 . "$(dirname "$0")/_office_branch.sh"

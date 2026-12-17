@@ -231,11 +231,11 @@ def validate(body: dict, existing: dict | None) -> tuple[dict | None, str | None
     if "apps" in body:
         apps = body.get("apps") or {}
         if not isinstance(apps, dict):
-            return None, "apps חייב להיות מפה של אפליקציה → enabled/disabled"
+            return None, "apps חייב להיות מפה של יישום → enabled/disabled"
         # DGO-622: a key that is not an app id is REFUSED, not dropped — `$` passed "drive\n" into the far state file.
         wrong = [k for k in apps if not APP_ID_RE.match(str(k))]
         if wrong:
-            return None, (f"מזהה אפליקציה לא תקין ב-apps: {wrong[0]!r} — אותיות לטיניות קטנות, ספרות ומקף "
+            return None, (f"מזהה יישום לא תקין ב-apps: {wrong[0]!r} — אותיות לטיניות קטנות, ספרות ומקף "
                           f"(2–31 תווים)")
         d["apps"] = {k: ("enabled" if v in (True, "enabled") else "disabled") for k, v in apps.items()}
     if "placement" in body:
@@ -295,7 +295,7 @@ def validate(body: dict, existing: dict | None) -> tuple[dict | None, str | None
     d.setdefault("engine", {"replace_docker": False})
     not_here = [a for a in d["placement"] if d["apps"].get(a) != "enabled"]
     if not_here:
-        return None, ("אפליקציה שמוצהרת כ־placement חייבת גם להיות מופעלת בלשכה הזו: " +
+        return None, ("יישום שמוצהר כ־placement חייב גם להיות מופעל בלשכה הזו: " +
                       ", ".join(not_here))
     d.setdefault("label", d["id"])
     return d, None
@@ -462,7 +462,7 @@ _home_source_lock = threading.Lock()
 def home_source(max_age: float = HOME_SOURCE_TTL) -> dict:
     """This office's own code: repository, branch, commit — read on the machine that runs it."""
     if not HOME_REPO:
-        return {"error": "DGO_HOME_REPO לא הוגדר (bbox מגדיר אותו)"}
+        return {"error": "DGO_HOME_REPO לא הוגדר (dgo מגדיר אותו)"}
     # Cached, and for minutes rather than seconds. These six git commands run on the MACHINE through
     # `computers`, and on Windows the checkout is on C: behind the 9p bridge: `git status` alone was
     # measured at 9.1 s there (2026-10-06), this function is asked by every /api/context and by the
@@ -591,9 +591,24 @@ def _dial_endpoint(office: dict) -> str:
     if host:
         return host
     try:
-        return cv._dial_address(declared)
+        # …nor one every pass when the container cannot resolve the name: the host's answer is kept DIAL_HOST_TTL
+        # seconds (~800 root sign-ins an hour for 32 hours after the HP's 2026-12-08 boot, DGO-3095)
+        return cv._dial_address(declared, host_ttl=DIAL_HOST_TTL)
     except Exception:                                   # noqa: BLE001 — falls back to the declaration
         return declared
+
+
+# How long the plane reuses the host's answer for a peer's name (converge._dial_address): a peer that moved is dialled
+# at its new address after at most this long; 0 asks the host on every pass, as before DGO-3095. A value that is no
+# number is the default, never a plane that cannot start.
+def _dial_host_ttl(default: float = 900.0) -> float:
+    try:
+        return max(0.0, float(os.environ.get("DGO_EXTEND_DIAL_HOST_TTL_S") or default))
+    except ValueError:
+        return default
+
+
+DIAL_HOST_TTL = _dial_host_ttl()
 
 
 # ── the one hop this office does not control: the source port of its own tunnel ──────────────────
@@ -602,7 +617,7 @@ def _dial_endpoint(office: dict) -> str:
 # other flow from the same machine crosses normally. Measured TWICE on this office, the same way both
 # times: 2026-10-04 on port 51820 and 2026-10-06 on 51832 — the tunnel counted its handshake
 # initiations as sent, `tcpdump` on the office's own machine showed every 148-byte initiation leaving
-# (`192.168.5.15.<port> > 93.184.216.1.51820`), the server's `tcpdump` saw NONE of them while 13-byte
+# (`192.168.5.15.<port> > 93.184.216.2.51820`), the server's `tcpdump` saw NONE of them while 13-byte
 # control packets on other source ports arrived, and `wg set wg0 listen-port 51830` (respectively
 # `wg set wg2 listen-port 51900`) handshook within seconds.
 #
@@ -1465,13 +1480,33 @@ QUICK_RETRY_SECONDS = float(os.environ.get("DGO_PROJECTION_RETRY_SECONDS", "8"))
 _silent: dict = {}                                      # office → passes in a row it did not answer
 
 
+def _own_herd_label() -> dict | None:
+    """The herd file's {he, en} for THIS office when it is the herd's by its KEY (`_herd_ctx`), else None."""
+    import give
+    doc, me, _home = _herd_ctx()
+    return give.herd_label(doc, me) if me else None
+
+
+def _label_over(home: dict) -> dict | None:
+    """The herd name a person renamed this office over, while that name still stands in the herd file — the mark the
+    catalog carries so a console of the herd keeps the rename too (projection.herd_names); None otherwise."""
+    herd = _own_herd_label()
+    return home.get("label_over") if herd and home.get("label_over") == herd else None
+
+
 def _home_label(home: dict) -> dict:
     """This office's name for the far console, as the catalog's `label` (he/en).
 
-    The office's own record keeps ONE string (`dgo link label`, the name a person recognizes on
-    the other side); the catalog publishes it under both keys, because a consumer renders one of them
+    An office of the herd (by its key) is called what the herd file calls it, in Hebrew and English (the owner,
+    msg 2808: one declared name) — unless a person renamed it on the link screen while that same herd name stood
+    (`label_over`, converge.set_home_label): the rename is newer than the file. A herd name changed after the
+    rename stands again. Any other office: its own record keeps ONE string (`dgo link label`, the name a person
+    recognizes on the other side); the catalog publishes it under both keys, because a consumer renders one of them
     and an office with no English name should still say something rather than nothing.
     """
+    herd = _own_herd_label()
+    if herd and home.get("label_over") != herd:
+        return dict(herd)
     label = home.get("label")
     if isinstance(label, dict):
         return {"he": str(label.get("he") or label.get("en") or home.get("id")),
@@ -1704,7 +1739,7 @@ def build_catalog(now: int | None = None, office: str = "") -> dict:
     # animal are the office's (flt-001) — not a per-link setting.
     _mark = (_identity.public() or {}).get("mark")
     out = catalog.build({"apps": rows}, home.get("id") or "local", _home_label(home),
-                        commit=_home_commit(), exclude=catalog.excluded(home.get("serve")),
+                        label_over=_label_over(home), commit=_home_commit(), exclude=catalog.excluded(home.get("serve")),
                         now=now, mark=_mark, herd=_home_herd(), one_port=one_port,
                         link_port=linkproxy.door_port(slot) if slot else 0,
                         # the doors with no tile `serve.services` names for THIS office (DGO-945)
@@ -1947,7 +1982,7 @@ def api_link_agent(alias: str, request: Request):
         return _err("נדרשים הלשכה של הדלת וסוד הזוג", 403)
     home = cv.home_office()
     try:
-        held = links.pair_tokens(str(home.get("id") or "local"), office)
+        held = links.pair_tokens(str(home.get("id") or "local"), office, fresh=True)   # authorizes: the vault now
     except links.LinkError as e:
         return _err(str(e), 503)
     if not any(hmac.compare_digest(presented.encode(), tok.encode()) for _n, tok in held):
@@ -2022,7 +2057,7 @@ def _link_peer(request: Request) -> tuple[str, JSONResponse | None]:
     if not office or not presented:
         return "", _err("נדרשים הלשכה של הדלת וסוד הזוג", 403)
     try:
-        held = links.pair_tokens(str(cv.home_office().get("id") or "local"), office)
+        held = links.pair_tokens(str(cv.home_office().get("id") or "local"), office, fresh=True)   # authorizes
     except links.LinkError as e:
         return "", _err(str(e), 503)
     if not any(hmac.compare_digest(presented.encode(), tok.encode()) for _n, tok in held):
@@ -2268,6 +2303,16 @@ try:                                                    # a bad value is the def
 except ValueError:
     LINK_ALERT_AFTER, _LINK_ALERT_ENV = 600.0, False
 LINK_ALERT_AFTER = LINK_ALERT_AFTER if LINK_ALERT_AFTER > 0 else 600.0
+#: …and an office told «connected, the check did not answer» (`link-slow-`, a warning) that still does not answer
+#: this long after it stopped is told as an office that does not answer: an error, `link-down-` (so the group's link rule
+#: and the phones take it, and its return is the link coming back). Measured 2026-12-07/08 (DGO-3095): the HP's VM hung
+#: at 12:07Z with its kernel still answering WireGuard, vps1 told the warning at 12:12Z — and nothing more for 15 hours,
+#: until the tunnel itself fell at 03:06Z; a warning reaches neither the group nor a phone. Thirty minutes is longer than
+#: any restart or busy build seen on the herd, and never sooner than twice the pair's own alert time.
+try:
+    LINK_SLOW_IS_DOWN = max(0.0, float(os.environ.get("DGO_LINK_SLOW_IS_DOWN") or "1800")) or 1800.0
+except ValueError:
+    LINK_SLOW_IS_DOWN = 1800.0
 
 
 def _link_alert_after(oid: str, doc: dict | None = None, home: str = "") -> float:
@@ -2296,14 +2341,17 @@ LINK_ALERTS_FILE = "link-alerts.json"
 NOTIFICATIONS_URL = os.environ.get("NOTIFICATIONS_URL", "http://notifications:8977").rstrip("/")
 
 
-def _notify(source_id: str, title: str, body: str, level: str) -> bool:
+def _notify(source_id: str, title: str, body: str, level: str, en: tuple[str, str] | None = None) -> bool:
     """One row in the office's notifications, deduplicated by `source_id` (one per outage).
 
     A return ends its outage (DGO-2111). «link-up-<office>-<since>» names the «link-down-…» and «link-slow-…» rows
     of the same episode in `resolves`, and says `state: resolved`, so the board marks them read. On vps1, 217 of
-    218 unread dgo-extend rows were outages long over. A board too old to know `resolves` ignores it."""
+    218 unread dgo-extend rows were outages long over. A board too old to know `resolves` ignores it.
+    `en` is the English twin (DGO-3313), (title_en, body_en): sent only when given."""
     payload = {"source": "dgo-extend", "source_id": source_id, "title": title,
                "body": body, "level": level, "link": "/#/m/dgo-extend"}
+    if en:
+        payload["title_en"], payload["body_en"] = en
     if source_id.startswith("link-up-"):
         episode = source_id[len("link-up-"):]
         payload["resolves"] = [f"link-down-{episode}", f"link-slow-{episode}"]
@@ -2344,10 +2392,20 @@ def _alert_link_drops(items: list[dict], now: int | None = None, notify=_notify,
                 if rec.get("alerted"):
                     minutes = max(1, round((now - int(rec["down_since"])) / 60))
                     sid = f"link-up-{oid}-{int(rec['down_since'])}"
-                    said = ((f"הבדיקה של {label} עונה שוב", f"אחרי {minutes} דקות שבהן הייתה מחוברת אבל לא ענתה לבדיקה.")
+                    said = ((f"הבדיקה של {label} עונה שוב", f"אחרי {minutes} דקות של חיבור בלי תשובה לבדיקה.")
                             if rec.get("kind") == "slow" else
-                            (f"הקישור ל{label} חזר", f"אחרי {minutes} דקות שבהן לא ענתה."))
-                    if notify(sid, said[0], said[1], "info"):
+                            (f"{label} עונה שוב", f"אחרי {minutes} דקות של מנהרה חיה בלי תשובה לבדיקה.")
+                            if rec.get("stuck") else
+                            (f"הקישור ל{label} חזר", f"אחרי {minutes} דקות בלי תשובה."))
+                    # the English twin (DGO-3313)
+                    said_en = ((f"{label} answers the check again",
+                                f"After {minutes} minutes of a connection with no answer to the check.")
+                               if rec.get("kind") == "slow" else
+                               (f"{label} answers again",
+                                f"After {minutes} minutes of a live tunnel with no answer to the check.")
+                               if rec.get("stuck") else
+                               (f"The link to {label} is back", f"After {minutes} minutes with no answer."))
+                    if notify(sid, said[0], said[1], "info", en=said_en):
                         told.append(sid)
                 state.pop(oid, None)
                 changed = True
@@ -2357,12 +2415,30 @@ def _alert_link_drops(items: list[dict], now: int | None = None, notify=_notify,
             changed = True
             continue
         if rec.get("alerted") and rec.get("kind") == "slow":
-            # told «connected, the check did not answer», and now the tunnel is gone too: a real fall, told as one
+            # told «connected, the check did not answer», and it stays so past LINK_SLOW_IS_DOWN: told as an office that
+            # does not answer (below). Or the tunnel is gone too: a real fall, told as one
             # once it has lasted the alert time like any fall — one stale pass is not news (second readers; a busy
             # office that answers late and then dies is the usual order, the Dell's heat)
             if (v.get("hop") or "") == "office":
                 if rec.pop("hop_since", None) is not None:
                     state[oid], changed = rec, True
+                # still connected and still silent: past LINK_SLOW_IS_DOWN it is an office that does not answer — seen so
+                # on two passes in a row, so the first pass after a restart of this app never tells it on its own
+                if now - int(rec["down_since"]) >= max(LINK_SLOW_IS_DOWN, 2 * _link_alert_after(oid, herd, home)):
+                    if not rec.get("stuck_seen"):
+                        rec["stuck_seen"] = now
+                        state[oid], changed = rec, True
+                        continue
+                    minutes = round((now - int(rec["down_since"])) / 60)
+                    since = time.strftime("%H:%M", time.localtime(int(rec["down_since"])))
+                    sid = f"link-down-{oid}-{int(rec['down_since'])}"
+                    if notify(sid, f"{label} לא עונה כבר {minutes} דקות",
+                              f"מאז {since}. המנהרה אליה חיה, אבל הלשכה לא עונה לבדיקה.", "error",
+                              en=(f"{label} has not answered for {minutes} minutes",     # the English twin (DGO-3313)
+                                  f"Since {since}. The tunnel to it is alive, but the office does not answer the check.")):
+                        rec["kind"], rec["stuck"] = "down", True
+                        state[oid], changed = rec, True
+                        told.append(sid)
                 continue
             if not rec.get("hop_since"):
                 rec["hop_since"] = now
@@ -2372,7 +2448,8 @@ def _alert_link_drops(items: list[dict], now: int | None = None, notify=_notify,
                 continue
             since = time.strftime("%H:%M", time.localtime(int(rec["hop_since"])))
             sid = f"link-down-{oid}-{int(rec['down_since'])}"
-            if notify(sid, f"הקישור ל{label} נפל", f"מאז {since}. {v.get('why') or ''}".strip(), "error"):
+            if notify(sid, f"הקישור ל{label} נפל", f"מאז {since}. {v.get('why') or ''}".strip(), "error",
+                      en=(f"The link to {label} is down", f"Since {since}. {_why_en(v)}".strip())):  # the English twin (DGO-3313)
                 rec["kind"] = "down"
                 state[oid] = rec
                 changed = True
@@ -2385,13 +2462,17 @@ def _alert_link_drops(items: list[dict], now: int | None = None, notify=_notify,
             # a warning in those words, never a disconnect (DGO-1782). Every other hop is a real one.
             if (v.get("hop") or "") == "office":
                 sid = f"link-slow-{oid}-{int(rec['down_since'])}"
-                title, body, level = (f"{label} מחוברת, אבל הבדיקה לא ענתה",
+                title, body, level = (f"{label}: יש חיבור, אבל הבדיקה לא ענתה",
                                       f"מאז {since}: המנהרה אליה חיה, והלשכה לא ענתה לבדיקת הקטלוג בזמן. זה לא ניתוק.",
                                       "warning")
+                en = (f"{label}: connected, but the check did not answer",       # the English twin (DGO-3313)
+                      f"Since {since}: the tunnel to it is alive, and the office did not answer the catalog check "
+                      "in time. This is not a disconnect.")
             else:
                 sid = f"link-down-{oid}-{int(rec['down_since'])}"
                 title, body, level = (f"הקישור ל{label} נפל", f"מאז {since}. {v.get('why') or ''}".strip(), "error")
-            if notify(sid, title, body, level):
+                en = (f"The link to {label} is down", f"Since {since}. {_why_en(v)}".strip())
+            if notify(sid, title, body, level, en=en):
                 rec["alerted"] = True
                 rec["kind"] = "slow" if level == "warning" else "down"
                 state[oid] = rec
@@ -2631,13 +2712,26 @@ def _watch_record(run: dict, notify=None) -> dict:
                 title = (f"בדיקת הבריאות היומית של {label} נכשלה" if status == "failed"
                          else f"בבדיקת הבריאות היומית של {label} יש אזהרות")
             body = row["reason"] if status == "failed" else "; ".join(row["warnings"][:3])
+            # the English twin (DGO-3313): written from the check's FACTS (_check_en), never its Hebrew sentences
+            if kind == "backup":
+                title_en = (f"The daily off-server backup of {label} failed" if status == "failed"
+                            else f"The daily backup of {label} is missing part of the office")
+            else:
+                title_en = (f"The daily health check of {label} failed" if status == "failed"
+                            else f"The daily health check of {label} has warnings")
+            body_en = _check_en(row) if body else "Open DGO Extend for details."
             if notify(f"watch-{kind}-{status}-{oid}-{run.get('started')}", title,
-                      body or "פתח את DGO Extend לפרטים.", "error" if status == "failed" else "warning"):
+                      body or "פתח את DGO Extend לפרטים.", "error" if status == "failed" else "warning",
+                      en=(title_en, body_en[:1].upper() + body_en[1:])):
                 rec[fk] = rec.get(fk) or run.get("started")
                 rec[lk] = status
         elif status == "ok" and rec.get(fk):
             back = f"הגיבוי של {label} מחוץ לשרת חזר לעבוד" if kind == "backup" else f"{label} בריאה שוב"
-            if notify(f"watch-{kind}-back-{oid}-{rec[fk]}", back, row["summary"], "info"):
+            # the English twin (DGO-3313), from the check's facts (_check_en)
+            back_en = f"The off-server backup of {label} works again" if kind == "backup" else f"{label} is healthy again"
+            said_en = _check_en(row) if row["summary"] else ""
+            if notify(f"watch-{kind}-back-{oid}-{rec[fk]}", back, row["summary"], "info",
+                      en=(back_en, said_en[:1].upper() + said_en[1:])):
                 rec.pop(fk, None)
                 rec.pop(lk, None)
         state[oid] = rec
@@ -2962,19 +3056,9 @@ _HERD_GOOD: dict = {"doc": None}
 
 
 def _herd_entry(doc: dict, oid: str) -> str:
-    """The herd file's name for the office called `oid` — its key under `offices:` or one of that key's
-    `aliases` (the Dell declares `portable-ubuntu`) — or ""."""
-    who = str(oid or "").strip().lower()
-    offices = doc.get("offices") if isinstance(doc.get("offices"), dict) else {}
-    if not who:
-        return ""
-    for name, o in offices.items():
-        aliases = o.get("aliases") if isinstance(o, dict) else None
-        names = {str(name).strip().lower()} | ({str(a).strip().lower() for a in aliases}
-                                               if isinstance(aliases, list) else set())
-        if who in names:
-            return str(name)
-    return ""
+    """The herd file's name for the office called `oid` — give.entry_of, the one copy (it was written here twice)."""
+    import give
+    return give.entry_of(doc, oid)
 
 
 def _herd_key(doc: dict, entry: str) -> str:
@@ -3136,7 +3220,7 @@ _HOP_HE = {
     "tunnel": "המנהרה אליה לא מעבירה תנועה: היא כבויה, מנותקת מהרשת, או שהקישור נפל.",
     # connected: the tunnel answers and the office's catalog check did not, in time — never said as a disconnect
     "office": "מחוברת: המנהרה אליה חיה, אבל הלשכה לא ענתה לבדיקה בזמן (עמוסה או מופעלת מחדש). זה לא ניתוק.",
-    "door": "הדלת של הקישור בלשכה הזאת לא עונה, ולכן אף אפליקציה שלה לא נפתחת מכאן.",
+    "door": "הדלת של הקישור בלשכה הזאת לא עונה, ולכן אף יישום שלה לא נפתח מכאן.",
     # Not a hop that fell but a pair that never could carry anything: this office dials a private
     # address that is not on any network of ours. Nothing here can be repaired — the pair is written
     # the wrong way round and has to be made again (measured 2026-10-12, lnk-032).
@@ -3145,6 +3229,27 @@ _HOP_HE = {
     "listen": "הלשכה הזאת היא זו שמחייגים אליה בזוג הזה, אבל הפורט שלה לא מפורסם — שום חבילה של "
               "הלשכה האחרת לא מגיעה. `dgo run` מפרסם אותו מרשומת הזוג.",
 }
+#: `_HOP_HE`, in English: the English twin (DGO-3313) of a fallen hop, for the notices an English office reads.
+_HOP_EN = {
+    "carry": "This link goes over the TCP path, and the path to it is not connected: the other computer is off or "
+             "not on the same network, its office does not run dgo-carry, or only one office moved to TCP — "
+             "`dgo link transport <office> tcp` must be run in both offices.",
+    "tunnel": "The tunnel to it carries no traffic: it is off, off the network, or the link is down.",
+    "office": "Connected: the tunnel to it is alive, but the office did not answer the check in time (busy or "
+              "restarting). This is not a disconnect.",
+    "door": "This office's door for the link does not answer, so none of its apps opens from here.",
+    "pair": "This pairing was written in a direction that cannot be dialed: the address it dials is a local address "
+            "that is not on this office's network. Pair again — this office will listen, and the other office "
+            "will dial it.",
+    "listen": "This office is the one dialed in this pair, but its port is not published — no packet from the other "
+              "office arrives. `dgo run` publishes it from the pair's record.",
+}
+
+
+def _why_en(v: dict) -> str:
+    """A verdict's `why` in English (`_HOP_EN` by its hop), else as it came: the English twin (DGO-3313)."""
+    why = str(v.get("why") or "")
+    return (_HOP_EN.get(str(v.get("hop") or ""), "") or why) if why else ""
 
 
 def _mispaired(d: dict, home: dict) -> bool:
@@ -3427,7 +3532,7 @@ def _peer_label(decl: dict, cat: dict, oid: str, ctx: tuple | None = None) -> st
     if me:
         if give.herd_peer(doc, home, decl):
             entry = (doc.get("offices") or {}).get(give.entry_of(doc, oid))
-            label = clients._text((entry if isinstance(entry, dict) else {}).get("label"))
+            label = clients.label_text((entry if isinstance(entry, dict) else {}).get("label"))
             if label:
                 return label
         cid = clients.entry_for(doc, decl)
@@ -3685,7 +3790,7 @@ def _map_clients(items: list, ctx: tuple | None = None) -> list:
             continue
         host = c["host"].lower()
         names = [give.entry_of(doc, b) for b in c["by"]]
-        via = [clients._text(((doc.get("offices") or {}).get(n) or {}).get("label")) or n
+        via = [clients.label_text(((doc.get("offices") or {}).get(n) or {}).get("label")) or n
                for n in names if n and n != me]
         out.append({"office": cid, "label": c["label"] or c["herd"], "herd": c["herd"], "kind": "client",
                     "direction": None, "state": "unlinked", "via": via if me not in names else [],
@@ -3879,7 +3984,7 @@ async def api_link_serve(request: Request):
     body = (await request.json()) if await request.body() else {}
     serve = body.get("serve")
     if not isinstance(serve, dict):
-        return _err("serve חייב להיות מפה של אפליקציה → פורט", 400)
+        return _err("serve חייב להיות מפה של יישום → פורט", 400)
     for app, spec in serve.items():
         if app == "exclude":
             # The one reserved key (DGO-37): the apps this office does NOT publish to a peer. It is
@@ -3931,12 +4036,12 @@ async def api_link_serve(request: Request):
                 return _err('serve["*"] חייב להיות אובייקט (למשל {})', 400)
             continue
         if not APP_ID_RE.match(str(app)):     # DGO-624: a key is an app id — it reaches the firewall's rule text
-            return _err(f"serve: {app!r} אינו מזהה אפליקציה (אותיות לטיניות קטנות, ספרות ומקף)", 400)
+            return _err(f"serve: {app!r} אינו מזהה יישום (אותיות לטיניות קטנות, ספרות ומקף)", 400)
         port = spec.get("port") if isinstance(spec, dict) else spec
         try:
             port = int(port)
         except (TypeError, ValueError):
-            return _err(f"לאפליקציה {app} אין פורט מספרי", 400)
+            return _err(f"ליישום {app} אין פורט מספרי", 400)
         if not 1 <= port <= 65535:
             return _err(f"הפורט של {app} מחוץ לטווח", 400)
         if not isinstance(spec, dict):
@@ -3974,7 +4079,7 @@ async def api_link_serve(request: Request):
         label = str(body["label"]).strip()
         if not 1 <= len(label) <= 60:
             return _err("ה-label של הלשכה חייב להיות באורך 1–60 תווים", 400)
-        cv.set_home_label(label)
+        cv.set_home_label(label, over=_own_herd_label())       # a person's name, over the herd's (`_home_label`)
     before = await run_in_threadpool(_given_now)
     saved = cv.set_home_serve(serve)
     # A port is a door, and declaring one re-renders BOTH halves of it here rather than at the next
@@ -4168,10 +4273,11 @@ def _render_link_proxy_on_start() -> None:
     _start_projection()
     # the daily checks offices declared (`watch: {health: daily}`, EXF-26)
     _start_watch()
-    # An office that DECLARED a join (`DGO_JOIN`) carries it out by itself, and keeps it carried
-    # out: a sandbox reborn with new keys asks again the moment it is up (join_api.py).
-    if join_api.declared():
-        threading.Thread(target=JOINER.run_forever, daemon=True, name="dgo-join").start()
+    # An office that DECLARED a join (`DGO_JOIN`, or a code a person gave its screen — v04b-101) carries it
+    # out by itself, and keeps it carried out: a sandbox reborn with new keys asks again the moment it is up
+    # (join_api.py). A code given on the screen later starts the loop itself.
+    if JOINER.has_declaration():
+        JOINER.ensure_running()
     # …and the client offices the herd file gives this office to join one way (clients.py)
     threading.Thread(target=_clients_loop, daemon=True, name="dgo-join-clients").start()
 
@@ -4401,7 +4507,7 @@ async def peer_proxy(request: Request, oid: str, alias: str, sub: str = ""):
     o = load(oid)
     doc = peers.read(oid, alias) if o else None
     if not o or not doc:
-        return _err("אין אפליקציה כזו בלשכה הזאת", 404)
+        return _err("אין יישום כזה בלשכה הזאת", 404)
     token = peers.token_for(oid, create=False)
     if not token:
         return _err("ללשכה הזאת אין אסימון peer — הרץ converge ללשכה", 503)
@@ -4419,7 +4525,7 @@ async def peer_proxy(request: Request, oid: str, alias: str, sub: str = ""):
     try:
         r = await run_in_threadpool(_call)
     except requests.RequestException as e:
-        return _err("האפליקציה בלשכה המרוחקת אינה עונה", 502,
+        return _err("היישום בלשכה המרוחקת אינו עונה", 502,
                     detail=str(e)[:300])
     out = {k: v for k, v in r.headers.items() if k.lower() not in _HOP}
     if r.is_redirect and out.get("Location"):
@@ -4447,7 +4553,7 @@ async def api_move(oid: str, request: Request):
     body = (await request.json()) if await request.body() else {}
     app_id = (body or {}).get("app") or ""
     if not app_id:
-        return _err("חסר app — איזו אפליקציה להעביר", 400)
+        return _err("חסר app — איזה יישום להעביר", 400)
     # A PAIRED office has no machine record for move.py's steps to act on (they died on
     # `office["machine"]`), and it has a mover of its own: the control plane's, which asks the
     # office itself whether it has room and takes the app's data over the link. One mover per kind
@@ -4457,7 +4563,7 @@ async def api_move(oid: str, request: Request):
         # strip where it came from, and the control plane is the one that decides what a linked
         # office may ask of this one.
         if request.headers.get("x-dgo-office"):
-            return _err("בקשה שהגיעה מלשכה מקושרת מעבירה אפליקציה ממסך האפליקציות של הלשכה הזאת, לא מכאן.", 403)
+            return _err("בקשה שהגיעה מלשכה מקושרת מעבירה יישום ממסך היישומים של הלשכה הזאת, לא מכאן.", 403)
         r = cv._http("POST", f"{projection.CONTROL_URL}/api/apps/{app_id}/move",
                      {"to": oid, **{k: body[k] for k in ("wake", "force") if k in (body or {})}}, timeout=120)
         return JSONResponse({k: v for k, v in r.items() if k != "_status"}, status_code=int(r.get("_status") or 200))
@@ -4489,7 +4595,7 @@ async def api_move_office(oid: str, request: Request):
     # …and there is no "the whole office" to a paired one: it runs itself, and apps go to it one at
     # a time, each asked about by the office that receives it.
     if declaration.is_paired(o):
-        return _err("זו לשכה מצומדת: אפליקציות עוברות אליה אחת־אחת, ממסך האפליקציות — "
+        return _err("זו לשכה מצומדת: יישומים עוברים אליה אחד־אחד, ממסך היישומים — "
                     "היא מנהלת את עצמה, ואין «העברת כל הלשכה» אליה.", 409)
     with _runs_lock:
         if oid in _runs:
@@ -4633,7 +4739,7 @@ class _PairPorts:
         return pair_api.dial_only_why()
 
     def set_label(self, label: str) -> None:
-        cv.set_home_label(label)
+        cv.set_home_label(label, over=_own_herd_label())       # the link screen: a person's name, over the herd's
 
     def serve(self) -> dict:
         # what home.json HOLDS: `give()` copies an app's entry from it and writes the whole map back, so the

@@ -98,8 +98,14 @@ class PullTest(unittest.TestCase):
         imp.run, imp.FINALIZE, imp.JIBRI_HEALTH = ffmpeg_stand_in, os.path.join(self.tmp.name, "no-finalize.sh"), ""
         self.lines = []
         pull.say = lambda *w: self.lines.append(" ".join(str(x) for x in w))
+        # the machine's own free disk is not what these tests are about: a round refuses a recording below DISK_RESERVE
+        # free, and the Dell's runner had less than that during a proof — 12 of these failed there (217's proof,
+        # 2026-12-03). The test of that rule sets its own (test_no_room_on_the_disk_is_said_before_a_byte_moves).
+        self._disk_usage = pull.shutil.disk_usage
+        pull.shutil.disk_usage = lambda p: type("U", (), {"free": imp.DISK_RESERVE + (1 << 40)})()
 
     def tearDown(self):
+        pull.shutil.disk_usage = self._disk_usage
         self.tmp.cleanup()
 
     def left_beside_the_store(self):
@@ -109,7 +115,7 @@ class PullTest(unittest.TestCase):
     def recording(self):
         live = os.path.join(self.store, "live-session")
         os.mkdir(live)
-        with open(os.path.join(live, "room108_2026-11-24-10-00-00.mp4"), "wb") as f:
+        with open(os.path.join(live, "exu108_2026-11-24-10-00-00.mp4"), "wb") as f:
             f.write(b"being written now")
 
     def test_an_office_with_no_provider_is_asked_one_small_question(self):

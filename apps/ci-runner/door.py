@@ -200,18 +200,19 @@ def _record(kind: str, job: dict, said: str) -> None:
 
 def _env(repo: str) -> dict:
     """What a job's process gets: a path, a home, a language and the office's checkout — nothing of the agent's
-    own environment (no token, no registration, nothing a job step of GitHub's would see either). BBOX_VIA=1: the job
+    own environment (no token, no registration, nothing a job step of GitHub's would see either). DGO_VIA=1: the job
     came from another office, so a verb never goes on to a second hop (the mark `dgo via` sets the same way)."""
     # BBOX_DOCKER_SOCK names the engine's socket as mounted here: without it dgo looks for its own project engine at
     # /run/bbox-docker.sock and, root with dockerd in the image, STARTS one — in a session of its own the job's timeout
     # never reaches (the second reader measured it outliving the job)
     sock = os.environ.get("DOCKER_HOST", "unix:///var/run/docker.sock")
     return {"PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"), "HOME": os.environ.get("HOME", "/root"),
-            "LANG": "C.UTF-8", "TERM": "dumb", "BBOX_HEAVY": "off", "BBOX_VIA": "1", "BBOX_REPO_HOST": repo,
+            "LANG": "C.UTF-8", "TERM": "dumb", "DGO_HEAVY": "off", "DGO_VIA": "1", "BBOX_REPO_HOST": repo,
+            "BBOX_HEAVY": "off", "BBOX_VIA": "1",   # a job of a commit before cli-105c/e reads these names: until cli-108
             "DOCKER_HOST": sock, "BBOX_DOCKER_SOCK": sock.split("unix://", 1)[-1],
-            # …and BBOX_DOCKER_HOST, which dgo takes as it is and never probes: with the socket alone, an engine too
-            # busy to answer `docker info` sent bbox to start its own (the same reader, second round)
-            "BBOX_DOCKER_HOST": sock}
+            # …and DGO_DOCKER_HOST, which dgo takes as it is and never probes: with the socket alone, an engine too
+            # busy to answer `docker info` sent dgo to start its own (the same reader, second round)
+            "DGO_DOCKER_HOST": sock, "BBOX_DOCKER_HOST": sock}   # a job of an older commit reads the former: until cli-108
 
 
 def run(state: Path, job: dict, repo: str, path: Path | None = None) -> dict:
@@ -233,7 +234,7 @@ def run(state: Path, job: dict, repo: str, path: Path | None = None) -> dict:
     timeout = max(1, min(int(spec.get("timeout_s") or 300), 600))
     t0 = time.time()
     _write(d / "state.json", {"state": "running", "started": int(t0)})
-    _record("started", job, f"{job.get('office')} asked: bbox {' '.join(job.get('argv') or [])}"[:300])
+    _record("started", job, f"{job.get('office')} asked: dgo {' '.join(job.get('argv') or [])}"[:300])
     argv = ["./dgo", *argv]
     state_now, code = "failed", None
     with open(d / "log", "wb") as log:

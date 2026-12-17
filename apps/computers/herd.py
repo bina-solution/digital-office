@@ -89,9 +89,12 @@ class Herd:
             if not office:
                 continue
             lab = rem.get("label") or {}
+            # `label` stays the Hebrew one (the screen matches an SSH machine by it); `label_en` is the office's
+            # English name beside it, which the screen shows in an English office (DGO-3313)
             o = out.setdefault(office, {
                 "office": office,
                 "label": (lab.get("he") if isinstance(lab, dict) else lab) or office,
+                "label_en": (lab.get("en") if isinstance(lab, dict) else "") or "",
                 "address": rem.get("address") or "", "commit": rem.get("commit") or "", "apps": {}})
             alias = d.get("alias") or d.get("app")
             o["apps"][alias] = {"app": d.get("app"), "port": d.get("port"), "link_port": d.get("link_port")}
@@ -99,10 +102,10 @@ class Herd:
 
     def computers(self) -> list:
         """This office's computer first, then one per linked office, each with what it gives."""
-        rows = [{"where": "local", "office": self.office, "label": "המחשב הזה", "local": True,
+        rows = [{"where": "local", "office": self.office, "label": "המחשב הזה", "label_en": "This computer", "local": True,
                  "gives": {svc: bool(self.local.get(svc)) for svc in ALLOW}}]
         for o in self.offices().values():
-            rows.append({"where": o["office"], "office": o["office"], "label": o["label"], "local": False,
+            rows.append({"where": o["office"], "office": o["office"], "label": o["label"], "label_en": o["label_en"], "local": False,
                          "address": o["address"], "commit": o["commit"],
                          "gives": {svc: svc in o["apps"] for svc in ALLOW}})
         return rows
@@ -129,14 +132,25 @@ class Herd:
             return 404, None, ("השירות לא מותקן במחשב הזה" if where == "local"
                                else "הלשכה הזאת לא נותנת את השירות הזה דרך הקישור")
         q = {k: str(v) for k, v in (query or {}).items() if k in QUERY_KEYS and v not in (None, "")}
-        if q:
-            url += "?" + urllib.parse.urlencode(q)
+        whole = url + ("?" + urllib.parse.urlencode(q) if q else "")
+        # the brief view draws no services (`_lean_overview` drops them): asked without them — security 10 KB through
+        # the link in 0.17 s instead of 42 KB in 0.31–0.80 s (vps1 → the HP), machine's few KB instead of 362 (an
+        # older machine ignores the word and answers whole) (DGO-2886)
+        lean = (svc, path) in (("security", "api/host/overview"), ("machine", "api/overview")) \
+            and str((query or {}).get("brief")) == "1"
+        if lean:
+            q["containers"] = "0"
+        url += "?" + urllib.parse.urlencode(q) if q else ""
         now = time.time()
         with self.lock:
             hit = self.cache.get(url)
             if hit and now - hit[0] < ttl:
                 return hit[1], hit[2], hit[3]
         status, body, why = self._fetch(url, timeout, local=where == "local")
+        if lean and status == 200 and isinstance(body, dict) and not (body.get("docker") or {}).get("containers_total"):
+            # a security from before DGO-2886 answers containers=0 with no count — «מכולות 0/0» on the card: asked
+            # whole, as before, until that office has the change (the second reader)
+            status, body, why = self._fetch(whole, timeout, local=where == "local")
         with self.lock:
             self.cache[url] = (time.time(), status, body, why)
             if len(self.cache) > 400:                      # an hour of a busy screen, never more

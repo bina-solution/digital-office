@@ -1,0 +1,10 @@
+{
+  "about": "Who the office's sign-in opens GlitchTip as, on the office's own host (middleware.py beside this file, DGO-3333, msg 4696). Each entry maps office users (`office`: a username, e-mail or uid the provider answers) and, on a forward-auth office only, groups (`groups`) to ONE GlitchTip account (`glitchtip`: an e-mail, or `main` for the main account, the admin .env holds as GLITCHTIP_ADMIN_EMAIL). The provider asked is the office's admins gate, so only the office's admins can be mapped. Everyone starts on the main account. Names are asked before groups. The group `people` never maps. Anyone not named here gets GlitchTip's own sign-in page.",
+  "users": [
+    {
+      "office": ["akadmin"],
+      "groups": ["admins"],
+      "glitchtip": "main"
+    }
+  ]
+}

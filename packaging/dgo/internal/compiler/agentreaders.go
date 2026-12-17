@@ -5,13 +5,15 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/bina-solution/digital-office/packaging/dgo/internal/pyval"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/yamlish"
 )
 
 // agentTokenReaders is agent_token_readers(cat, order) (DGO-1152): {agent service: [the compose services that may
 // read its action token from the vault]}. An agent service is a service of an enabled app whose environment names
 // AGENT_TOKEN_FILE; its readers are the services of an enabled app the provider names (token_readers) for a capability the agent's
-// app is the ONE provider of here (an ambiguous capability, or an app using itself, hands out nothing).
+// app is the ONE provider of here — copies of one app (instance_of) count as one (DGO-2504) — (an ambiguous capability,
+// or an app using itself, hands out nothing).
 func agentTokenReaders(repo string, cat *Catalog, order []string) (*yamlish.Map, error) {
 	holders := map[string][]string{}
 	for _, aid := range order {
@@ -62,28 +64,43 @@ func agentTokenReaders(repo string, cat *Catalog, order []string) (*yamlish.Map,
 					}
 				}
 			}
-			if len(provs) != 1 || provs[0] == aid || len(holders[provs[0]]) == 0 {
+			// copies of ONE app (`app_instances:`, each manifest says `instance_of`) are not an ambiguity: the
+			// reader asks the vault for one NAMED service's token, and the template app is the one authority naming
+			// its readers (reconcile.py's `bases`, DGO-2504) — every copy that holds a token gives it to the reader
+			bases := map[string]bool{}
+			for _, p := range provs {
+				bases[instanceBase(cat.Apps[p].doc, p)] = true
+			}
+			if !(len(bases) == 1 && len(provs) > 1) && len(provs) != 1 {
 				continue
 			}
-			// …and only where the PROVIDER names this app for this capability (token_readers): a consumer's `use`
-			// never grants itself the token
-			if !providerNames(cat.Apps[provs[0]].doc, cap, aid) {
+			if contains(provs, aid) {
 				continue
 			}
-			svcs, err := composeServiceMap(repo, cat.Apps[aid])
-			if err != nil {
-				return nil, err
-			}
-			for _, agent := range holders[provs[0]] {
-				if readers[agent] == nil {
-					readers[agent] = map[string]bool{}
-				}
-				if svcs == nil {
+			for _, prov := range provs {
+				if len(holders[prov]) == 0 {
 					continue
 				}
-				for _, s := range svcs.Keys() {
-					if _, isText := svcs.TypedKey(s).(string); isText {
-						readers[agent][s] = true
+				// …and only where the PROVIDER names this app for this capability (token_readers): a consumer's
+				// `use` never grants itself the token
+				if !providerNames(cat.Apps[prov].doc, cap, aid) {
+					continue
+				}
+				svcs, err := composeServiceMap(repo, cat.Apps[aid])
+				if err != nil {
+					return nil, err
+				}
+				for _, agent := range holders[prov] {
+					if readers[agent] == nil {
+						readers[agent] = map[string]bool{}
+					}
+					if svcs == nil {
+						continue
+					}
+					for _, s := range svcs.Keys() {
+						if _, isText := svcs.TypedKey(s).(string); isText {
+							readers[agent][s] = true
+						}
 					}
 				}
 			}
@@ -111,6 +128,19 @@ func agentTokenReaders(repo string, cat *Catalog, order []string) (*yamlish.Map,
 		out.Set(agent, list)
 	}
 	return out, nil
+}
+
+// instanceBase is `cat[p].get("instance_of") or p`: the app a copy is of, else the app itself. A text template id
+// is itself; any other value is kept apart by its repr, as a Python set keeps 1 and "1" apart.
+func instanceBase(doc *yamlish.Map, p string) string {
+	v := get(doc, "instance_of")
+	if !truthy(v) {
+		return "\x00" + p
+	}
+	if s, isText := v.(string); isText {
+		return "\x00" + s
+	}
+	return pyval.Repr(v)
 }
 
 // providerNames is `any(isinstance(n, list) and aid in n for n in named)`: one of the provider's entries for

@@ -1,10 +1,14 @@
 {
   "id": "dgo-cloud",
   "title": {
-    "he": "DGO Cloud",
+    "he": "לשכה בענן",
     "en": "DGO Cloud"
   },
   "layer": 3,
+  "accounts": {
+    "users": "own",
+    "why": "Its accounts are DGO net's own customers (e-mail and password, or Google) on a public route; no office account is one of them."
+  },
   "kind": "service",
   "version": "0.1.0",
   "summary": {

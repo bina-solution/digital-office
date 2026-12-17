@@ -110,13 +110,47 @@ test('a grant with no value in it is not kept: the next read asks again', async 
   vault.forget('deepseek-key')
 })
 
-test('a kept lease is renewed in the background, before a request needs it', async () => {
-  const { vault, calls } = source((_, n) => ({ ok: true, env: { DEEPSEEK_API_KEY: `sk-${n}` } }), { cacheSeconds: 0.04 })
+test('a kept lease that is read is renewed in the background, before a request needs it', async () => {
+  const { vault, calls } = source((_, n) => ({ ok: true, env: { DEEPSEEK_API_KEY: `sk-${n}` } }), { cacheSeconds: 0.2 })
   assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-1')
-  await new Promise((resolve) => setTimeout(resolve, 30))   // past half its life: the renewal ran
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-1', 'read inside its life')
+  await new Promise((resolve) => setTimeout(resolve, 130))  // past half its life: the renewal ran
   assert.deepEqual(calls, ['deepseek-key', 'deepseek-key'])
   assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-2', 'served from the renewal, not asked again')
   vault.forget('deepseek-key')
+})
+
+test('a lease nobody reads is not renewed: at rest the vault is not asked (DGO-3549)', async () => {
+  // 2026-12-17: three keys renewed every 150 s, read or not, were 72 of the HP's 84 vault reads an hour at rest
+  const { vault, calls } = source((_, n) => ({ ok: true, env: { DEEPSEEK_API_KEY: `sk-${n}` } }), { cacheSeconds: 0.2 })
+  assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-1')
+  await new Promise((resolve) => setTimeout(resolve, 120))  // past half its life, nobody read it (80 ms to its end)
+  assert.deepEqual(calls, ['deepseek-key'], 'its renewal did not ask')
+  assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-1', 'read inside its life: served as kept…')
+  assert.deepEqual(calls, ['deepseek-key', 'deepseek-key'], '…and renewed in the background at once')
+  await new Promise((resolve) => setTimeout(resolve, 300))  // past the renewed lease's life, nobody reading
+  assert.equal(calls.length, 2, 'nothing asked at rest')
+  assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-3', 'a read after its life asks, as the first did')
+  vault.forget('deepseek-key')
+})
+
+test('a renewal the vault does not answer keeps the grant to the end of its life; a refusal drops it', async () => {
+  // DGO-2758, 19:44Z: the loaded HP's broker answered after the timeout for minutes, and each renewal dropped a valid key
+  const silent = source((_, n) => (n === 1 ? { ok: true, env: { DEEPSEEK_API_KEY: 'sk-1' } }
+    : { ok: false, reason: 'the connections app did not answer', passing: true }), { cacheSeconds: 30 })
+  assert.equal(await silent.vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-1')
+  await silent.vault.ask('deepseek-key')                           // the renewal: no answer
+  assert.equal(await silent.vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-1', 'still inside its 30 s')
+  assert.deepEqual(silent.calls, ['deepseek-key', 'deepseek-key'])
+  silent.vault.forget('deepseek-key')
+
+  const refusing = source((_, n) => (n === 1 ? { ok: true, env: { DEEPSEEK_API_KEY: 'sk-1' } }
+    : { ok: false, reason: "'deepseek-key' is not in bina-ds's declared connections[]" }), { cacheSeconds: 30 })
+  assert.equal(await refusing.vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-1')
+  await refusing.vault.ask('deepseek-key')                         // the renewal: refused
+  await assert.rejects(() => refusing.vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), /not in bina-ds/u)
+  refusing.vault.forget('deepseek-key')
 })
 
 test('a forgotten lease is asked again, and an ask begun before it is not kept', async () => {

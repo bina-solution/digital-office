@@ -11,7 +11,9 @@ name: public-copy
 #
 # NOTHING HERE PUSHES: publishing the copy is the office's step after the readers (scripts/release/push-public.sh,
 # written in the Shabbat run's phase 9: it checks green, the counted tree file by file, and a fast-forward of the
-# public main).
+# public main). It runs twice (DGO-3578): `--stage` first, which leaves the very commit as release/vX.Y.Z in the
+# public repository's PRIVATE copy (apps/bs-group/company.yaml product.stage) with a PR the owner reads beside the
+# release page's approve button, and `--publish --approval` after his approval, which pushes that same commit.
 on:
   push:
     branches: [mac-dgo, dgo-stable]

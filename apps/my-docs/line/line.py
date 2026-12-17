@@ -21,7 +21,7 @@ customer's data is the business's own file: it lives in the drive beside the PDF
 
 The PDF is rendered by the first renderer that WORKS, in order: WeasyPrint (the ledger's own, in apitools), a
 Chromium of this machine (DGO_CHROME, Playwright's chrome-headless-shell, Google Chrome, chromium on the PATH), the
-Chromium of the office's browser42 image in a throwaway, named container (what `bbox` gets on the MacBook, whose
+Chromium of the office's browser42 image in a throwaway, named container (what `dgo` gets on the MacBook, whose
 hooks run in the engine's guest). `--html` writes the HTML only; `--drive "/folder/"` then puts the PDF into the
 office's drive (`dgo drive put`).
 
@@ -85,15 +85,12 @@ P = {"ink": "#1f2a17", "muted": "#6a7068", "line": "#dcdfde", "bg": "#f3f5f7", "
 
 # The i0 mark (digital-office/brand/io/final/logo-1.svg's geometry) on a light tile, as on the bs101 cover.
 MARK = (
-    '<svg viewBox="53.57 53.57 892.86 892.86" role="img" aria-label="הלשכה הדיגיטלית">'
-    '<rect fill="{mark_tile}" x="53.57" y="53.57" width="892.86" height="892.86" rx="196.43"/>'
-    '<rect x="267.32" y="276.79" width="71.25" height="71.25" rx="19.24" fill="{mark_accent}"/>'
-    '<rect x="267.32" y="419.29" width="71.25" height="285" rx="19.24" fill="{mark_glyph}"/>'
-    '<path d="M429.06 276.79H675.59A19.24 19.24 0 0 1 694.82 296.02V685.05A19.24 19.24 0 0 1 675.59 704.29H429.06'
-    'A19.24 19.24 0 0 1 409.82 685.05V296.02A19.24 19.24 0 0 1 429.06 276.79ZM500.31 348.04A19.24 19.24 0 0 0 481.07'
-    ' 367.27V613.8A19.24 19.24 0 0 0 500.31 633.04H604.34A19.24 19.24 0 0 0 623.57 613.8V367.27A19.24 19.24 0 0 0'
-    ' 604.34 348.04Z" fill="{mark_glyph}"/>'
-    '<rect x="516.7" y="419.29" width="71.25" height="142.5" rx="19.24" fill="{mark_accent}"/></svg>')
+    '<svg viewBox="215 215 570 570" role="img" aria-label="הלשכה הדיגיטלית">'
+    '<rect fill="{mark_tile}" x="215" y="215" width="570" height="570"/>'
+    ''
+    '<rect x="286.25" y="643.42" width="427.5" height="71.25" rx="19.24" fill="{mark_glyph}"/>'
+    '<path d="M305.49 287.17H694.51A19.24 19.24 0 0 1 713.75 306.41V552.93A19.24 19.24 0 0 1 694.51 572.17H305.49A19.24 19.24 0 0 1 286.25 552.93V306.41A19.24 19.24 0 0 1 305.49 287.17ZM376.74 358.42A19.24 19.24 0 0 0 357.5 377.66V481.68A19.24 19.24 0 0 0 376.74 500.92H623.26A19.24 19.24 0 0 0 642.5 481.68V377.66A19.24 19.24 0 0 0 623.26 358.42Z" fill="{mark_glyph}"/>'
+    '<rect x="428.75" y="394.04" width="142.5" height="71.25" rx="19.24" fill="{mark_accent}"/></svg>')
 
 CSS = """
 @page {

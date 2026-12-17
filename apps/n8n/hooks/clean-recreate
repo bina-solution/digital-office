@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: clean-recreate — wipe n8n then restore exactly from the blueprint: [--force]
 set -euo pipefail
 # Prevent Git-Bash/MSYS from rewriting container paths. No-op on real Linux.
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'

@@ -4,7 +4,7 @@
     python3 scripts/refactor/compose-pin-lint.py
     python3 scripts/refactor/compose-pin-lint.py --self-test
 
-WHY THIS EXISTS. Compose is run from more than one place in an office: the host (`bbox`), and every
+WHY THIS EXISTS. Compose is run from more than one place in an office: the host (`dgo`), and every
 container that brings other containers up — the control plane for an install from the apps screen,
 the agent's shell for `./dgo run`. Each carries its own copy of the plugin, and a container's
 identity is the hash of what compose made of its service: two VERSIONS of compose normalise the same
@@ -19,7 +19,7 @@ re-created the sign-in's worker. hp-laptop: host 5.3.1 (its package had moved of
 number), control plane 5.6.0, agent and archiver 2.40.3 — three versions among four callers.
 
 THE RULE. The compose a HOST runs is the fact (scripts/lib.sh exports its version as
-BBOX_COMPOSE_VERSION); an image that installs the plugin is BUILT WITH THAT VERSION — its
+DGO_COMPOSE_VERSION); an image that installs the plugin is BUILT WITH THAT VERSION — its
 Dockerfile takes `ARG COMPOSE_VERSION`, its compose file passes the host's. Nothing is installed,
 downgraded or held on a machine to match a number written in a file: a host's package may be shared
 with another stack. What a number in a file IS good for is the default — what a fresh machine gets
@@ -30,7 +30,7 @@ WHAT IT CHECKS, statically:
     packaging/linux/fetch-runtime.sh;
   * a Dockerfile that installs `docker-compose-plugin` declares `ARG COMPOSE_VERSION=<that version>`,
     installs by it (or by that same literal), never unpinned — and the compose file beside it hands
-    the build `${BBOX_COMPOSE_VERSION:-<that version>}`;
+    the build `${DGO_COMPOSE_VERSION:-<that version>}`;
   * a Dockerfile that COPIES the plugin out of an image stage names the exact docker CLI release
     debian-install.sh installs (`docker:28-cli` is a moving tag).
 A running office is asked by `scripts/config-by-caller.sh`, which compares what every caller compiles.
@@ -88,7 +88,13 @@ def dockerfile(text, pin, engine):
 
 def hands_it(compose_text, pin):
     """Does this compose file hand its build the host's compose version (default: the pin)?"""
-    return re.search(r"^\s*%s:\s*\$\{BBOX_COMPOSE_VERSION:-%s\}\s*$" % (ARG, re.escape(pin)), compose_text, re.M) is not None
+    return re.search(r"^\s*%s:\s*\$\{DGO_COMPOSE_VERSION:-%s\}\s*$" % (ARG, re.escape(pin)), compose_text, re.M) is not None
+
+
+def exports_it(lib_text):
+    """Does lib.sh export the name the compose files read? One misspelled there builds every image with the
+    default on a host that runs another compose, and no other gate would see it (the second reader, DGO-2484)."""
+    return re.search(r"^export DGO_COMPOSE_VERSION=", lib_text, re.M) is not None
 
 
 def check(repo=REPO):
@@ -106,6 +112,10 @@ def check(repo=REPO):
     if len(set(pins.values())) > 1:
         problems.append("the installers install different versions: " + "; ".join(f"{r} {v}" for r, v in sorted(pins.items())))
     pin = next(iter(pins.values()), "")
+    lib = repo / "scripts" / "lib.sh"
+    if not exports_it(lib.read_text(encoding="utf-8") if lib.is_file() else ""):
+        problems.append("scripts/lib.sh: exports no DGO_COMPOSE_VERSION — the compose files hand their builds a name "
+                        "nobody sets, so every image keeps the default")
     built = 0
     for path in sorted(repo.rglob("Dockerfile*")):
         if any(part in SKIP for part in path.relative_to(repo).parts) or not path.is_file():
@@ -118,7 +128,7 @@ def check(repo=REPO):
             beside = path.parent / "docker-compose.yml"
             if not beside.is_file() or not hands_it(beside.read_text(encoding="utf-8"), pin):
                 problems.append(f"{rel}: the compose file beside it does not hand the build "
-                                f"`{ARG}: ${{BBOX_COMPOSE_VERSION:-{pin}}}` — the image would keep the default "
+                                f"`{ARG}: ${{DGO_COMPOSE_VERSION:-{pin}}}` — the image would keep the default "
                                 f"on a host that runs another compose")
     return problems, pin, built
 
@@ -150,9 +160,12 @@ def selftest():
                        ("another default than the installers'", other), ("a moving CLI image", moving)):
         if not dockerfile(text, "2.40.3", "28.5.2")[1]:
             bad.append(f"{name} must be a finding, got {dockerfile(text, '2.40.3', '28.5.2')}")
-    if not hands_it("      args:\n        COMPOSE_VERSION: ${BBOX_COMPOSE_VERSION:-2.40.3}\n", "2.40.3") \
+    if not hands_it("      args:\n        COMPOSE_VERSION: ${DGO_COMPOSE_VERSION:-2.40.3}\n", "2.40.3") \
             or hands_it("      args:\n        COMPOSE_VERSION: 2.40.3\n", "2.40.3"):
         bad.append("a compose file hands the build the HOST's version, with the pin as the default — a literal is not that")
+    if not exports_it('export DGO_COMPOSE_VERSION="${DGO_COMPOSE_VERSION:-2.40.3}"\n') \
+            or exports_it('export DGO_COMPOSE_VERSON="${DGO_COMPOSE_VERSON:-2.40.3}"\n'):
+        bad.append("lib.sh exports the name the compose files read — a misspelled one is not that")
     for rel, pattern in INSTALLERS + (ENGINE,):
         if (REPO / rel).is_file() and not named((REPO / rel).read_text(encoding="utf-8"), pattern):
             bad.append(f"{rel}: the pattern for its version matches nothing in the file")

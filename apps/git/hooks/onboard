@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#: every bring-up, once the stack is up: the office's forge account, where a cold start's prepare could not reach the vault
+# onboard — run by `dgo run` for every enabled app after the stack is up (run_app_hooks; dgo names no app). The
+# forge's credential lives in the vault, and `hooks/prepare` runs before the containers start: on a cold start the
+# vault does not answer there yet, and prepare leaves the forge as it is (DGO-2818). Here it answers. The same hook,
+# idempotent: «nothing to mint» when the account and its password already work.
+exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/prepare"

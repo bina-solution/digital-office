@@ -30,7 +30,7 @@ printf 'workspace:\n  slug: bina\n' > "${T}/apps/project-pln/bootstrap.yaml"
 printf 'apps:\n  project-pln: hp-laptop\n' > "${T}/apps/computers/herd.yaml"
 LOG="${T}/calls.log"
 cat > "${T}/scripts/lib.sh" <<'EOF'
-say()  { echo "[bbox] $*"; }
+say()  { echo "[dgo] $*"; }
 c0=""; c1=""; cr=""; cg=""; cy=""; DN=vps1
 npath() { printf '%s' "$1"; }
 read_env() { grep -E "^$1=" "${REPO_ROOT}/.env" 2>/dev/null | head -1 | cut -d= -f2-; }
@@ -121,5 +121,20 @@ printf '%s\n' '{"verb":"comment","ref":"DGO-1","comment":"@empty.md"}' > "${T}/d
 out="$(hook batch @d.jsonl)"; rc=$?
 [ "${rc}" = 2 ] && printf '%s' "${out}" | grep -qF 'line 1: comment @empty.md: the file is empty' && [ ! -s "${LOG}" ]
 check "batch: an empty comment file is refused" $? "rc=${rc} ${out} | applier got: $(cat "${LOG}")"
+
+# 12. `-F <file>` (how `dgo agent new -F` takes a file) is `--comment @<file>`: the text, never «-F <path>»
+out="$(hook comment DGO-1 -F report.md)"; rc=$?
+[ "${rc}" = 0 ] && grep -qF 'דו"ח מלא: שורה ראשונה' "${LOG}" && ! grep -qF 'report.md' "${LOG}" && ! grep -qxF -- '-F' "${LOG}"
+check "comment <REF> -F <file> sends the file's text" $? "rc=${rc} ${out} | applier got: $(cat "${LOG}")"
+
+# 13. `-F <missing>` is refused, nothing sent
+out="$(hook comment DGO-1 -F nope.md)"; rc=$?
+[ "${rc}" = 2 ] && printf '%s' "${out}" | grep -qF -- '--comment @nope.md: no such file' && [ ! -s "${LOG}" ]
+check "comment <REF> -F <missing> is refused, nothing sent" $? "rc=${rc} ${out} | applier got: $(cat "${LOG}")"
+
+# 14. any other one-letter flag is refused, never posted as a word
+out="$(hook comment DGO-1 -m "words")"; rc=$?
+[ "${rc}" = 2 ] && printf '%s' "${out}" | grep -qF -- '-m: no such flag' && [ ! -s "${LOG}" ]
+check "comment <REF> -m <text> is refused, nothing sent" $? "rc=${rc} ${out} | applier got: $(cat "${LOG}")"
 
 echo; [ "${FAILS}" = 0 ] && echo "ALL PASS" || { echo "${FAILS} FAILED"; exit 1; }

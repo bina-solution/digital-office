@@ -26,7 +26,7 @@ name:
   en: Startup marketing site
 summary:
   he: אתר תדמית של מוצר צעיר — עמוד נחיתה אחד שמסביר את הבעיה, המוצר, ההתחלה והמחיר, ועמודי יכולות,
-    אפליקציות, תמחור, הדגמה, תיעוד, אודות, חזון, רישיון וקהילה. הזהות היא של המוצר, בנפרד מהחברה שמאחוריו.
+    יישומים, תמחור, הדגמה, תיעוד, אודות, חזון, רישיון וקהילה. הזהות היא של המוצר, בנפרד מהחברה שמאחוריו.
   en: A young product's marketing site — one landing page (problem, product, getting started, price)
     plus features, apps, pricing, demo, docs, about, vision, licence and community. The identity is
     the PRODUCT's, kept apart from the company behind it.
@@ -37,6 +37,24 @@ summary:
 # fact in one place: the assets screen shows those slots once, with the value the business already has.
 extends:
 - startup-tail
+# How Google shows the site: the «תוצאת חיפוש» page of the assets screen builds the result from these slots
+# (`/api/search-result`), and the site's head reads the same slots (`data-da`, `data-da-json`) — so the
+# result he edits is the result the site declares (DGO-3314). `pages` are the site's main pages, the ones
+# its navigation leads to: the candidates Google may show as sections under the result.
+search:
+  url: identity.product.website-url
+  name: identity.product.name
+  alternate: identity.product.alternate-names
+  title: content.website.startup.seo-title
+  description: content.website.startup.seo-meta
+  logo: identity.product.logo
+  founder: identity.founders
+  profiles: identity.product.profiles
+  pages:
+  - {path: demo.html, title: content.website.startup.demo.title}
+  - {path: apps/, title: content.website.startup.apps.title}
+  - {path: pricing.html, title: content.website.startup.pricing.title}
+  - {path: docs/, title: content.website.startup.docs.title}
 slots:
 - key: identity.product.tagline
   section: identity
@@ -69,6 +87,44 @@ slots:
   - channel: website
   - channel: brand
     brand: product
+- key: identity.product.alternate-names
+  section: identity
+  group: product
+  kind: list
+  label:
+    he: שמות נוספים של המוצר
+    en: The product's other names
+  constraints:
+    note: 'one per line: the short name, the English name, a spelling people search. The site''s structured
+      data gives them as alternateName beside the product''s name, which is the name Google shows (DGO-3314)'
+  targets:
+  - channel: website
+  - channel: google-search
+- key: identity.product.profiles
+  section: identity
+  group: product
+  kind: list
+  label:
+    he: הפרופילים של המוצר ברשת
+    en: The product's profiles
+  constraints:
+    note: 'one full URL per line — the repository, the product''s own accounts. The site''s structured data
+      gives them as sameAs (DGO-3314)'
+  targets:
+  - channel: website
+  - channel: google-search
+- key: identity.product.website-url
+  section: identity
+  group: product
+  kind: link
+  label:
+    he: כתובת אתר המוצר
+    en: Product website URL
+  constraints:
+    note: the home page as the world reaches it, with https:// and the host the site answers on (www or not)
+  targets:
+  - channel: website
+  - channel: google-search
 
 # ── the landing page ─────────────────────────────────────────────────────────────────────────────
 - key: content.website.startup.home.hero
@@ -116,7 +172,7 @@ slots:
   group: home
   kind: text
   label:
-    he: האפליקציות
+    he: היישומים
     en: What is inside
   targets:
   - channel: website
@@ -245,19 +301,19 @@ slots:
   section: content
   group: apps
   kind: text
-  label: {he: כותרת עמוד האפליקציות, en: Apps page title}
+  label: {he: כותרת עמוד היישומים, en: Apps page title}
   targets: [{channel: website}]
 - key: content.website.startup.apps.heading
   section: content
   group: apps
   kind: text
-  label: {he: הכותרת הראשית באפליקציות, en: Apps heading}
+  label: {he: הכותרת הראשית ביישומים, en: Apps heading}
   targets: [{channel: website}]
 - key: content.website.startup.apps.intro
   section: content
   group: apps
   kind: richtext
-  label: {he: פסקת הפתיחה באפליקציות, en: Apps intro}
+  label: {he: פסקת הפתיחה ביישומים, en: Apps intro}
   targets: [{channel: website}]
 - key: content.website.startup.pricing.title
   section: content

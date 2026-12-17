@@ -4,12 +4,16 @@
 const $ = (s, r = document) => r.querySelector(s);
 const api = (p, opt) => fetch('api' + p, opt);
 /* @bina-said:start */
-var binaSaid = (status) => (!status ? "אין תשובה מהשירות"
-  : status < 300 ? "התשובה אינה מה שהמסך ציפה לו — רענן את הדף"
-  : status === 401 ? "הכניסה פגה — רענן את הדף" : status === 403 ? "אין הרשאה לפעולה הזאת"
-  : status === 404 ? "השירות לא מכיר את הבקשה הזאת"
-  : status > 501 && status < 505 ? "השירות אינו זמין כרגע" : status >= 500 ? "השירות נתקל בשגיאה"
-  : "הבקשה נדחתה");
+// (in the office's language: the page's `L` from the bina-lang runtime when it has one, else the Hebrew — DGO-3313)
+var binaSaid = (status) => ((L) => (!status ? L("אין תשובה מהשירות", "The service did not answer")
+  : status < 300 ? L("התשובה אינה מה שהמסך ציפה לו — רענן את הדף", "The response wasn't what this page expected — refresh the page")
+  : status === 401 ? L("הכניסה פגה — רענן את הדף", "Your sign-in expired — refresh the page")
+  : status === 403 ? L("אין הרשאה לפעולה הזאת", "You don't have permission to do this")
+  : status === 404 ? L("השירות לא מכיר את הבקשה הזאת", "The service doesn't recognize this request")
+  : status > 501 && status < 505 ? L("השירות אינו זמין כרגע", "The service is not available right now")
+  : status >= 500 ? L("השירות נתקל בשגיאה", "The service ran into an error")
+  : L("הבקשה נדחתה", "The request was refused")))(
+    (typeof window !== "undefined" && typeof window.L === "function") ? window.L : (he) => he);
 // a request that could not even be sent answers like one that was refused, with status 0
 var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: async () => "" });
 /* @bina-said:end */
@@ -36,6 +40,8 @@ const read = async (p) => {
 const ICONS = {
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
   send:     '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/>',
+  share:    '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"/><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"/>',
+  link:     '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
   tick:     '<polyline points="20 6 9 17 4 12"/>',
   ban:      '<circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>',
   x:        '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
@@ -67,7 +73,7 @@ const EVENT_HE = { create: 'נוצר', update: 'עודכן', issue: 'הופק', 
 const SIG_HE = { secured: 'חתימה מאובטחת', certified: 'חתימה מאושרת' };
 // …and the system a history was imported from, where the import writes it — «morning · <file>», «… (morning)» —
 // and nowhere else: an address or a name holding the word stays as it is (DGO-2042; the trail read «import · morning ·
-// 40001.pdf», and a first cut drew «person42@example.com» as «office@מורנינג.co»). The file after it keeps its own
+// 40001.pdf», and a first cut drew «person57@example.com» as «office@מורנינג.co»). The file after it keeps its own
 // direction, all of it (U+2068…U+2069): in the Hebrew line «40001.pdf» was drawn «pdf.40001»
 const SOURCE_HE = { morning: 'מורנינג' };
 const FSI = String.fromCharCode(0x2068), PDI = String.fromCharCode(0x2069);
@@ -112,6 +118,8 @@ const BIZ_FIELDS = [
 var binaAsk, binaTell;
 (function () {
   var doc = document;
+  // the office's language (DGO-3313): the page's `L` from the bina-lang runtime when it has one, else the Hebrew
+  function L(he, en) { try { return typeof window.L === "function" ? window.L(he, en) : he; } catch (e) { return he; } }
   var CSS = ".bask{position:fixed;inset:0;z-index:2147483000;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:16px;background:var(--scrim)}"
     + ".bask-card{display:flex;flex-direction:column;width:min(440px,100%);max-height:100%;overflow:auto;box-sizing:border-box;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow-lg);font:14px/1.5 var(--font,system-ui,sans-serif);text-align:start;outline:0}"
     + ".bask-card h2{margin:0 0 8px;font-size:16px;font-weight:800;line-height:1.35}"
@@ -121,6 +129,7 @@ var binaAsk, binaTell;
     + ".bask-facts{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0 0;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:9px}"
     + ".bask-facts dt{color:var(--muted);font-size:11px;font-weight:600;line-height:1.7}"
     + ".bask-facts dd{margin:0;font-size:12.5px;font-weight:600;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:right}"
+    + ".bask-card[dir=ltr] .bask-facts dd{text-align:left}"   // an English office's card (not `start`: with plaintext each value would pick its own side)
     + ".bask-field{display:grid;gap:5px;margin-top:10px;font-size:12px;font-weight:600;color:var(--muted)}"
     + ".bask-field input{font:inherit;font-size:13px;font-weight:400;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink)}"
     + ".bask-said{margin-top:10px;padding:8px 12px;border-radius:9px;border-inline-start:4px solid var(--red);background:color-mix(in srgb,var(--red) 14%,var(--surface));font-size:12.5px;overflow-wrap:anywhere}"
@@ -160,7 +169,7 @@ var binaAsk, binaTell;
       var scrim = el("div", "bask"), card = el("div", "bask-card"), read = el("div", "bask-read"), said = el("div", "bask-said");
       card.setAttribute("role", "alertdialog");
       card.setAttribute("aria-modal", "true");
-      card.setAttribute("dir", "rtl");
+      card.setAttribute("dir", (doc.documentElement && doc.documentElement.getAttribute("dir")) || "rtl");   // the page's
       card.setAttribute("tabindex", "-1");
       said.setAttribute("role", "alert");
       card.appendChild(el("h2", "", q.title));
@@ -179,8 +188,8 @@ var binaAsk, binaTell;
         lab.appendChild(field);
         card.appendChild(lab);
       }
-      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || "ביטול"),
-          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || "אישור");
+      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || L("ביטול", "Cancel")),
+          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || L("אישור", "OK"));
       no.setAttribute("type", "button");
       yes.setAttribute("type", "button");
       acts.appendChild(no);
@@ -190,7 +199,9 @@ var binaAsk, binaTell;
       scrim.appendChild(card);
       doc.body.appendChild(scrim);
 
-      function fit() { if (must) yes.disabled = field.value.trim() !== must; }
+      // (without case: a phone writes «Delete all» where the label shows «delete all»; Hebrew has none — a caller
+      // whose service compares exactly sends its own word, not the typed one)
+      function fit() { if (must) yes.disabled = field.value.trim().toLowerCase() !== String(must).toLowerCase(); }
       function home() { (field || (q.danger ? no : yes)).focus(); }
       function done(v) {
         doc.removeEventListener("keydown", key, true);
@@ -204,14 +215,14 @@ var binaAsk, binaTell;
         var v = field ? field.value : true;
         if (!q.run) return done(v);
         yes.disabled = no.disabled = true;                // in flight: busy, and there is nothing left to cancel
-        yes.textContent = "מבצע…";
+        yes.textContent = L("מבצע…", "Working…");
         said.textContent = "";
         card.focus();
         Promise.resolve(v).then(q.run).then(function () { done(v); }, function (e) {
-          yes.textContent = q.ok || "אישור";
+          yes.textContent = q.ok || L("אישור", "OK");
           yes.disabled = no.disabled = false;
           fit();
-          said.textContent = (e && e.message) || "הפעולה נכשלה";
+          said.textContent = (e && e.message) || L("הפעולה נכשלה", "The action failed");
           home();
         });
       }
@@ -1501,7 +1512,7 @@ async function loadLinks(d) {
   // another document opened meanwhile: its links are its own (A's late answer drew A's «סגירת הקישור» in B's drawer)
   if (host.dataset.doc !== d.id || $('#drawer').classList.contains('hidden')) return null;
   const rows = (j && j.links) || [];
-  if (!rows.length) { host.innerHTML = j && j.ok === false ? '<h3>קישורים</h3><p class="muted">אפליקציית החתימות לא ענתה — הקישורים לא נטענו.</p>' : ''; return j && j.ok === false ? null : rows; }
+  if (!rows.length) { host.innerHTML = j && j.ok === false ? '<h3>קישורים</h3><p class="muted">יישום החתימות לא ענה — הקישורים לא נטענו.</p>' : ''; return j && j.ok === false ? null : rows; }
   host.innerHTML = '<h3>קישורים</h3><ul>' + rows.map((e, i) => {
     const open = ['sent', 'opened'].includes(e.state);
     return `<li><div class="lk-h"><b>${e.kind === 'view' ? 'לצפייה' : 'לחתימה'}</b> · ${esc(e.signer_name || '—')}
@@ -1542,12 +1553,15 @@ async function customerPhone(d) {
 }
 const docTitle = d => (TYPE_HE[d.doc_type] || 'מסמך') + (d.doc_number ? ' ' + d.doc_number : '') + (d.customer_name ? ' — ' + d.customer_name : '');
 /** «קישור לצפייה»: for whom, for how long, a password if wanted — then the link, ready to send. */
-async function shareDoc(d) {
+async function shareDoc(d, quick) {
   const c = (d.model && d.model.customer) || {};
   // a document of the books carries what a download carries: its «מקור» the first time it is served, «העתק» after —
   // the link is that serving, so the form says which before the link is made (Instruction 36)
   const books = BOOKS.has(d.doc_type) && d.status !== 'draft';
-  const v = await formCard({ title: 'קישור לצפייה', ok: 'צור קישור',
+  // «קישור» of the document's own row (msg 2970): the link at once, for its customer, 30 days, no password — the form
+  // with its choices is «קישור עם תוקף או סיסמה» under «עוד פעולות»; the card that shows the link says the «מקור»
+  const v = quick ? { to: c.contact_person || c.name || d.customer_name || '', days: 30, password: '' }
+    : await formCard({ title: 'קישור לצפייה', ok: 'צור קישור',
     body: 'מי שמקבל את הקישור רואה את המסמך ויכול להוריד אותו, בלי כניסה ללשכה. הקישור אינו חותם על דבר, ונסגר בתאריכו או כשסוגרים אותו.'
           + (d.status === 'draft' ? ' טיוטה נשלחת כ«טיוטה», והקישור יראה כל שמירה שלה עד שתופק.' : '')
           + (books ? (d.original_served_at ? ' המסמך יוצא כ«העתק»: המקור שלו כבר הופק.'
@@ -1560,13 +1574,72 @@ async function shareDoc(d) {
     body: JSON.stringify({ to: v.to, days: Number(v.days) || 30, password: v.password }) }).catch(binaNoAnswer);
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.link) return binaTell(j.message || 'הקישור לא נוצר', 'bad', { more: binaSaid(r.status) });
+  // the link was made by serving the document (app.py's _doc_pdf): its «מקור» is out now — said once, here, and the
+  // next «הורדה» of this drawer is an «העתק» without the question (the second reader of msg 2970)
+  const first = books && !d.original_served_at;
+  if (books && !d.original_served_at) d.original_served_at = new Date().toISOString();
   await linkCard({ title: 'הקישור לצפייה מוכן', link: j.link, to: 'out', email: c.email || '', subject: docTitle(d),
                    phone: c.phone || await customerPhone(d), name: v.to || c.contact_person || c.name || '',
-                   note: v.password ? 'את הסיסמה מוסרים בנפרד מהקישור — בשיחה או בהודעה אחרת.' : '',
+                   note: v.password ? 'את הסיסמה מוסרים בנפרד מהקישור — בשיחה או בהודעה אחרת.'
+                     : quick && first ? 'זה מסמך חשבונאי שהמקור שלו טרם הופק: הקישור הזה נושא את ה«מקור» — שולחים אותו ללקוח.' : '',
                    // the date the link itself keeps (esign's), never the number typed: 500 was said, 365 was kept — and
                    // «1 ימים» (the reader; G89 does not see a count inside brackets)
                    facts: [['אל', v.to || '—'], ['בתוקף עד', (j.envelope && whenFullHe(j.envelope.expires_at)) || '—']] });
   loadLinks(d); linksChanged();
+}
+/** THE DOCUMENT AS A FILE (msg 2970, the owner: «לחיצה על הורדת pdf מובילה לעוד דף במקום פשוט להוריד את המסמך»). It was
+ *  `window.open(…/download, '_blank')`: on a phone a second page, not a file. Now the screen fetches it and keeps it
+ *  as a file named for the document. A document of the books is asked about once — the first time it is served it
+ *  goes out as its «מקור», every time after as «העתק» (it asked at every download). → the File, or null. */
+async function docFile(d, id) {
+  const books = BOOKS.has(d.doc_type) && !['draft', 'cancelled'].includes(d.status);
+  if (books && !d.original_served_at) {
+    if (!await binaAsk({ title: 'המקור של המסמך', ok: 'המשך',
+        body: 'זו הפעם הראשונה שהמסמך יוצא, ולכן הוא יוצא כ«מקור». כל פעם אחריה הוא מסומן «העתק».' })) return null;
+    d.original_served_at = new Date().toISOString();   // from the «המשך» on: another act of this drawer meanwhile is «העתק»
+  }
+  const r = await fetch('api/documents/' + encodeURIComponent(id) + '/download').catch(() => null);
+  if (!r || !r.ok) { binaTell('המסמך לא ירד', 'bad', { more: binaSaid(r ? r.status : 0) }); return null; }
+  const blob = await r.blob();
+  const name = (docTitle(d).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'מסמך') + '.pdf';
+  return new File([blob], name, { type: 'application/pdf' });
+}
+/** The file saved where the phone or the computer keeps downloads — never a page of its own. */
+function saveFile(f) {
+  const url = URL.createObjectURL(f), a = document.createElement('a');
+  a.href = url; a.download = f.name; a.hidden = true;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  binaTell('ירד: ' + f.name);
+}
+async function saveDoc(d, id) { const f = await docFile(d, id); if (f) saveFile(f); }
+/** «שיתוף»: the PDF itself to the phone's share sheet (WhatsApp, mail, …). Where the browser has none — a computer, or a
+ *  frame it does not let share — the file is saved instead, and said: never a click that does nothing. */
+async function shareFile(d, id) {
+  const f = await docFile(d, id); if (!f) return;
+  const data = { files: [f], title: docTitle(d) };
+  if (navigator.canShare && navigator.canShare(data)) {
+    try { await navigator.share(data); return; }
+    catch (e) {
+      if (e && e.name === 'AbortError') return;                // the person closed the sheet: nothing more to do
+      // a phone opens its sheet only right after a tap, and the file may take longer than that to come: one tap more,
+      // on a card that says the file is ready, and the sheet opens (a frame that may not share refuses again: saved)
+      if (e && e.name === 'NotAllowedError') {
+        if (!await binaAsk({ title: 'המסמך מוכן', body: f.name, ok: 'שיתוף' })) return;   // «ביטול» is nothing, not a file
+        try { await navigator.share(data); return; } catch (e2) { if (e2 && e2.name === 'AbortError') return; }
+      }
+    }
+  }
+  saveFile(f);
+  binaTell('אין כאן חלון שיתוף — המסמך ירד, ומשם משתפים אותו', 'warn');
+}
+/** The row every open document leads with (msg 2970: «מסמכים > מסמך > הורדה / שיתוף / שיתוף קישור … בלי להעביר סתם
+ *  לעוד מסכים»). A cancelled document is still a file; it is not sent as a link (as «קישור לצפייה» was not). */
+function quickRow(d) {
+  return `<button class="ghost sm" data-act="download" title="הקובץ, ישר להורדות">${icon('download')}הורדה</button>`
+    + `<button class="ghost sm" data-act="sharefile" title="הקובץ עצמו — לוואטסאפ, למייל או לכל יישום">${icon('share')}שיתוף</button>`
+    + (d.status !== 'cancelled'
+      ? `<button class="ghost sm" data-act="quicklink" title="קישור לצפייה ללקוח, בלי כניסה ללשכה — 30 יום">${icon('link')}קישור</button>` : '');
 }
 /** «הפק ושלח לחתימה» from a draft: one question, the draft issued — a signature is on a document that no longer
  *  changes — and then «מילוי וחתימה» opens on it, the office's one signing link for every side (DGO-2139). */
@@ -1596,7 +1669,7 @@ async function openDoc(id, replace) {
   $('#dNum').textContent = '…'; $('#dStatus').className = 'chip'; $('#dStatus').textContent = 'נטען';
   $('#dConv').textContent = ''; $('#dSign').textContent = ''; $('#dSign').className = 'chip'; $('#dSign').title = '';
   $('#dHead').innerHTML = '<div class="lst-sk dp-sk" aria-label="טוען"><div></div><div></div></div>';
-  $('#dNext').innerHTML = ''; $('#dActions').innerHTML = ''; $('#dMore').hidden = true;
+  $('#dQuick').innerHTML = ''; $('#dNext').innerHTML = ''; $('#dActions').innerHTML = ''; $('#dMore').hidden = true;
   $('#dEvents').innerHTML = '<p class="muted">טוען…</p>';
   if (window.DocList) DocList.mark(id);            // the list marks the row it opened
   // the previous document's links and «מילוי וחתימה» rows go too, and their boxes are THIS document's at once: their
@@ -1662,13 +1735,14 @@ async function openDoc(id, replace) {
     $('#dEvents').innerHTML = DocPanel.timeline(evs, links, ctx);
     // an act in flight keeps its buttons as they are: redrawn, a disabled «סימון כשולם» came back live and a second
     // click posted /pay twice (the reader). The next opening of the document draws them fresh
-    if (links && $('#drawer').querySelector('#dNext [data-act]:disabled, #dActions [data-act]:disabled, [data-act].is-loading')) return;
+    if (links && $('#drawer').querySelector('#dQuick [data-act]:disabled, #dNext [data-act]:disabled, #dActions [data-act]:disabled, [data-act].is-loading')) return;
     const nx = DocPanel.next(d, ctx);
+    $('#dQuick').innerHTML = quickRow(d);
     $('#dNext').innerHTML = nx.html;
     const rest = actions(d, env, nx.acts);
     const wasOpen = links ? $('#dMore').open : !nx.acts.length;   // a redraw keeps «עוד פעולות» as the owner left it
     $('#dActions').innerHTML = rest; $('#dMore').hidden = !rest; $('#dMore').open = wasOpen;
-    $('#drawer').querySelectorAll('#dNext [data-act], #dActions [data-act]').forEach(b => b.onclick = () => act(id, b.dataset.act, b, d, env));
+    $('#drawer').querySelectorAll('#dQuick [data-act], #dNext [data-act], #dActions [data-act]').forEach(b => b.onclick = () => act(id, b.dataset.act, b, d, env));
   };
   draw(null);
   if (window.FillEditor) FillEditor.status(d);   // each side's state of the document's «מילוי וחתימה» links (DGO-2139)
@@ -1740,10 +1814,9 @@ function actions(d, env, skip) {
   // every side signs on one link — also a document an old one-signer link already closed (DGO-2139)
   if (live && SIGNABLE.has(d.doc_type))
     b.push(['fill', icon('send') + ' מילוי וחתימה', b.length ? 'ghost' : 'primary', 'קישור אחד לכל הצדדים: כל אחד בוחר את הצד שלו, ממלא וחותם (DGO-2139)']);
-  if (d.status !== 'cancelled') b.push(['share', 'קישור לצפייה', 'ghost', 'קישור שהלקוח פותח בלי כניסה: רואה את המסמך ומוריד אותו']);
+  // the file and the plain link are the row above every document (quickRow, msg 2970); here the link with its choices
+  if (d.status !== 'cancelled') b.push(['share', 'קישור עם תוקף או סיסמה', 'ghost', 'קישור לצפייה: למי, לכמה ימים, וסיסמה אם צריך']);
   if (env && env.status === 'signed') b.push(['signed:' + env.id, icon('download') + ' העותק החתום', 'ghost', 'המסמך, החתימה ותעודת החתימה']);
-  b.push(['download', icon('download') + ' PDF', 'ghost',
-          BOOKS.has(d.doc_type) && live ? 'ההורדה הראשונה היא ה«מקור»; כל הורדה אחריה — «העתק»' : 'הורדת המסמך']);
   // each mark only while it still says something: «סימון כנשלח» on an issued document, «סימון כשולם» until it is paid —
   // both stayed after they were done, and the ledger takes a second pay on a paid document (the code audit, A.9)
   if (d.status === 'issued' && !SIGNABLE.has(d.doc_type)) b.push(['send', icon('send') + ' סימון כנשלח', 'ghost', 'רושם ביומן שהמסמך נשלח ולמי']);
@@ -1759,13 +1832,10 @@ function actions(d, env, skip) {
 }
 async function act(id, a, btn, d, env) {
   if (a === 'fill') return window.FillEditor && FillEditor.open(d);   // «מילוי וחתימה» (DGO-2139): fill-editor.js
-  if (a === 'download') {
-    if (BOOKS.has(d.doc_type) && !['draft', 'cancelled'].includes(d.status)) {
-      const go = await binaAsk({ title: 'הורדת המסמך', body: 'ההורדה הראשונה של מסמך חשבונאי היא ה«מקור». כל הורדה אחריה מסומנת «העתק».', ok: 'הורדה' });
-      if (!go) return;
-    }
-    window.open('api/documents/' + id + '/download', '_blank'); return;
-  }
+  // the row above every document (msg 2970): the file to the downloads, the file to the share sheet, the link at once
+  if (a === 'download') return guard(btn, () => saveDoc(d, id));
+  if (a === 'sharefile') return guard(btn, () => shareFile(d, id));
+  if (a === 'quicklink') return guard(btn, () => shareDoc(d, true));
   if (a.startsWith('signed:')) { window.open('api/sign/envelope/' + a.slice(7) + '/download', '_blank'); return; }
   if (a === 'sign') return guard(btn, async () => {
     const who = await binaAsk({ title: 'שליחה לחתימה', ok: 'צור קישור',

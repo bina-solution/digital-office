@@ -38,7 +38,7 @@
  "menu.copyFailed": "ההעתקה נכשלה. ודאו שהתוכן זמין ונסו שוב.",
  "menu.copyLink": "העתקת כתובת הקישור",
  "menu.copyPath": "העתקת נתיב הקובץ",
- "menu.defaultApp": "פתיחה באפליקציית ברירת המחדל",
+ "menu.defaultApp": "פתיחה ביישום ברירת המחדל",
  "menu.external": "פתיחה בדפדפן חיצוני",
  "menu.finder": "הצגה ב-Finder",
  "menu.openIn": "פתיחה ב",
@@ -48,7 +48,7 @@
  "open.title": "פתיחה ב-{app}",
  "open.tooltip": "פתיחה מקומית",
  "path.appDefault": "{app} (ברירת מחדל)",
- "path.appsError": "לא ניתן היה לטעון את האפליקציות",
+ "path.appsError": "לא ניתן היה לטעון את היישומים",
  "path.more": "דרכים נוספות לפתוח",
  "path.open": "פתיחה",
  "path.openError": "הפתיחה נכשלה. נסו שוב.",
@@ -57,5 +57,5 @@
  "path.revealError": "לא ניתן היה להציג את מיקום הקובץ. נסו שוב.",
  "path.revealed": "מיקום הקובץ הוצג במכשיר אחר",
  "shortcut.busy": "פותח את סביבת העבודה",
- "shortcut.unavailable": "סביבת העבודה הנוכחית או האפליקציה המקומית אינן זמינות"
+ "shortcut.unavailable": "סביבת העבודה הנוכחית או היישום המקומי אינם זמינים"
 }

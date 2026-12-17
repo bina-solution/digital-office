@@ -131,7 +131,7 @@ platforms:
         protocol: social_facebook_page_token
         needs: [page_id, page_token]
         help_url: "https://developers.facebook.com/docs/pages-api/getting-started"
-        note: {he: "טוקן עמוד עם pages_manage_posts, pages_read_engagement, pages_manage_metadata. אפליקציית Meta במצב פיתוח שהבעלים מנהל אותה — כנראה בלי בדיקת אפליקציה (לא אומת)."}
+        note: {he: "טוקן עמוד עם pages_manage_posts, pages_read_engagement, pages_manage_metadata. יישום Meta במצב פיתוח שהבעלים מנהל אותו — כנראה בלי בדיקת יישום (לא אומת)."}
     profile:
       fields:
         name:   {max_len: 75, note: {he: "שינוי שם עמוד הוא בקשה שפייסבוק מאשרת"}}
@@ -157,7 +157,7 @@ platforms:
       post.create.text:      {api: "yes", browser: "yes"}
       post.create.image:     {api: "yes", browser: "yes"}
       post.create.video:     {api: "yes", browser: "no", why: {he: "העלאת וידאו בדפדפן עוד לא נבנתה"}}
-      post.update:           {api: "limited", browser: "yes", why: {he: "ב-API — רק פוסטים שאותה אפליקציה יצרה"}}
+      post.update:           {api: "limited", browser: "yes", why: {he: "ב-API — רק פוסטים שאותו יישום יצר"}}
       post.delete:           {api: "yes", browser: "yes"}
       comment.list:          {api: "yes", browser: "limited"}
       comment.create:        {api: "yes", browser: "limited"}
@@ -459,7 +459,7 @@ platforms:
       profile.update.bio:    {api: "yes", browser: "yes"}
       profile.update.avatar: {api: "yes", browser: "yes"}
       profile.update.banner: {api: "no",  browser: "no", na: true, why: {he: "לוואטסאפ אין תמונת נושא"}}
-      profile.update.links:  {api: "yes", browser: "no", why: {he: "אתרים בפרופיל העסקי — רק באפליקציה בטלפון"}}
+      profile.update.links:  {api: "yes", browser: "no", why: {he: "אתרים בפרופיל העסקי — רק ביישום בטלפון"}}
       profile.update.handle: {api: "no",  browser: "no", na: true}
       post.list:             {api: "no",  browser: "no"}
       post.create.text:      {api: "no",  browser: limited, why: {he: "סטטוס טקסט"}}

@@ -52,11 +52,11 @@ RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 
 # ── the office's hands ─────────────────────────────────────────────────────────────────────────
 # The agent that lives here (עזריה, see harness/profile/agents/) operates the office itself: it runs
-# `./bbox`, `./scripts/dc`, reconcile.py and git against the checkout that docker-compose.yml
-# mounts at its HOST path, over the engine's socket. So the container carries exactly what bbox
+# `./dgo`, `./scripts/dc`, reconcile.py and git against the checkout that docker-compose.yml
+# mounts at its HOST path, over the engine's socket. So the container carries exactly what dgo
 # needs on a Linux host — the Docker CLI, its compose and buildx plugins at the engine's own release
 # (docker:28.5.2-cli: 28.5.2 / compose 2.40.3 / buildx 0.29.1, copied below; Docker 29 breaks traefik
-# v3.3, CLAUDE.md; the compose replaced by the host's own at the end of this file), python3 + PyYAML for the
+# v3.3, context/dgo/running-the-stack.md; the compose replaced by the host's own at the end of this file), python3 + PyYAML for the
 # compiler, git, ssh for the machines it manages, jq/curl.
 # Owner decision 2026-09-17: the agent has full access to the deployment — this is that access.
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -76,15 +76,16 @@ COPY adapter /opt/bina/adapter
 COPY web /opt/bina/web
 COPY harness/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
-# `bbox` from ANY directory (DGO-977): the agent's shell is wherever its last task left it, and a bare `bbox …`
+# `dgo` from ANY directory (DGO-977): the agent's shell is wherever its last task left it, and a bare `dgo …`
 # outside the checkout was "command not found" — the one failure of the local benchmark (gemma4:e2b, 15/16). An
-# exec wrapper, not a symlink: bbox finds its checkout from its own path (BASH_SOURCE), and /workspace/office is
-# the checkout, mounted there or linked there by the entrypoint.
-RUN printf '#!/bin/sh\nexec /workspace/office/bbox "$@"\n' > /usr/local/bin/bbox && chmod 0755 /usr/local/bin/bbox
+# exec wrapper, not a symlink: dgo finds its checkout from its own path (BASH_SOURCE), and /workspace/office is
+# the checkout, mounted there or linked there by the entrypoint. The alias's wrapper beside it, as long as the alias.
+RUN printf '#!/bin/sh\nexec /workspace/office/dgo "$@"\n' > /usr/local/bin/dgo && chmod 0755 /usr/local/bin/dgo \
+ && printf '#!/bin/sh\nexec /workspace/office/bbox "$@"\n' > /usr/local/bin/bbox && chmod 0755 /usr/local/bin/bbox   # until cli-108
 
-# THE COMPOSE IN THIS IMAGE IS THE HOST'S. The agent's `./bbox run` brings containers up, and a
+# THE COMPOSE IN THIS IMAGE IS THE HOST'S. The agent's `./dgo run` brings containers up, and a
 # container is the hash of what compose made of its service — another version than the host's makes
-# another container of the same file, so the agent and `bbox run` on the host each re-created what
+# another container of the same file, so the agent and `dgo run` on the host each re-created what
 # the other had made. Whoever builds hands in the version its own compose has (docker-compose.yml
 # `build.args`); the default is the one copied above, which is what the installers install (gate
 # G74). LAST, and a no-op when they already agree: a host that runs another compose (vps1's 2.38.2;

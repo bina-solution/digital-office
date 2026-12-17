@@ -67,6 +67,12 @@ rc() { docker exec "${C}" redis-cli ${PW:+-a "${PW}"} --no-auth-warning "$@" 2>/
 #                               names this one's outposts. Measured 2026-11-10 on vps1 (DGO-1512): one
 #                               such list, no TTL, left behind in db1 with no authentik running — it
 #                               never drains, so this check counted it on every export there.
+#   dgo:flow:*                  the office's own event stream: every app that publishes (newsflow, assets, drive,
+#                               computers, esign) XADDs to `dgo:flow:<app>` with `MAXLEN ~ 1000` — a rolling window
+#                               of the newest thousand events per app, not a store. Nothing reads an event past the
+#                               cap, and a restored office starts its streams anew (the next event re-opens one).
+#                               Measured 2026-12-07 on the HP: the key this hook failed the office's first nightly
+#                               over (`dgo:flow:newsflow`, TTL -1) is that window, and its five siblings are the same.
 #   dgo:telegram:relay:status   (the exact key) the group relay's live status JSON (apps/azaria-group/relay/
 #                               relay_group.py Status): rewritten at least once a minute while the relay runs and
 #                               never read back by it; its readers (`dgo telegram channel status`, grade.py) judge
@@ -86,7 +92,8 @@ repeat
             or k:find("^n8n%.process_lock%.") or k:find("^incoming_docs_actions:")
             or k:find("^authentik_proxy_session_") or k:find("^_kombu%.binding%.")
             or k == "unacked" or k == "unacked_index" or k:find("^public:authentik_cache:")
-            or k == "authentik" or k == "dgo:telegram:relay:status") then
+            or k == "authentik" or k == "dgo:telegram:relay:status"
+            or k:find("^dgo:flow:")) then
       if redis.call("TTL", k) == -1 then
         n = n + 1
         if #s < 8 then s[#s+1] = k end

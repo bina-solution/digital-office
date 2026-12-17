@@ -11,12 +11,16 @@
    Everything is relative (the console embeds the app at /a/<alias>/): no URL here starts with "/".
    ═══════════════════════════════════════════════════════════════════════════════════════════════ */
 /* @bina-said:start */
-var binaSaid = (status) => (!status ? "אין תשובה מהשירות"
-  : status < 300 ? "התשובה אינה מה שהמסך ציפה לו — רענן את הדף"
-  : status === 401 ? "הכניסה פגה — רענן את הדף" : status === 403 ? "אין הרשאה לפעולה הזאת"
-  : status === 404 ? "השירות לא מכיר את הבקשה הזאת"
-  : status > 501 && status < 505 ? "השירות אינו זמין כרגע" : status >= 500 ? "השירות נתקל בשגיאה"
-  : "הבקשה נדחתה");
+// (in the office's language: the page's `L` from the bina-lang runtime when it has one, else the Hebrew — DGO-3313)
+var binaSaid = (status) => ((L) => (!status ? L("אין תשובה מהשירות", "The service did not answer")
+  : status < 300 ? L("התשובה אינה מה שהמסך ציפה לו — רענן את הדף", "The response wasn't what this page expected — refresh the page")
+  : status === 401 ? L("הכניסה פגה — רענן את הדף", "Your sign-in expired — refresh the page")
+  : status === 403 ? L("אין הרשאה לפעולה הזאת", "You don't have permission to do this")
+  : status === 404 ? L("השירות לא מכיר את הבקשה הזאת", "The service doesn't recognize this request")
+  : status > 501 && status < 505 ? L("השירות אינו זמין כרגע", "The service is not available right now")
+  : status >= 500 ? L("השירות נתקל בשגיאה", "The service ran into an error")
+  : L("הבקשה נדחתה", "The request was refused")))(
+    (typeof window !== "undefined" && typeof window.L === "function") ? window.L : (he) => he);
 // a request that could not even be sent answers like one that was refused, with status 0
 var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: async () => "" });
 /* @bina-said:end */
@@ -24,6 +28,8 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
 var binaAsk, binaTell;
 (function () {
   var doc = document;
+  // the office's language (DGO-3313): the page's `L` from the bina-lang runtime when it has one, else the Hebrew
+  function L(he, en) { try { return typeof window.L === "function" ? window.L(he, en) : he; } catch (e) { return he; } }
   var CSS = ".bask{position:fixed;inset:0;z-index:2147483000;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:16px;background:var(--scrim)}"
     + ".bask-card{display:flex;flex-direction:column;width:min(440px,100%);max-height:100%;overflow:auto;box-sizing:border-box;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow-lg);font:14px/1.5 var(--font,system-ui,sans-serif);text-align:start;outline:0}"
     + ".bask-card h2{margin:0 0 8px;font-size:16px;font-weight:800;line-height:1.35}"
@@ -33,6 +39,7 @@ var binaAsk, binaTell;
     + ".bask-facts{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0 0;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:9px}"
     + ".bask-facts dt{color:var(--muted);font-size:11px;font-weight:600;line-height:1.7}"
     + ".bask-facts dd{margin:0;font-size:12.5px;font-weight:600;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:right}"
+    + ".bask-card[dir=ltr] .bask-facts dd{text-align:left}"   // an English office's card (not `start`: with plaintext each value would pick its own side)
     + ".bask-field{display:grid;gap:5px;margin-top:10px;font-size:12px;font-weight:600;color:var(--muted)}"
     + ".bask-field input{font:inherit;font-size:13px;font-weight:400;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink)}"
     + ".bask-said{margin-top:10px;padding:8px 12px;border-radius:9px;border-inline-start:4px solid var(--red);background:color-mix(in srgb,var(--red) 14%,var(--surface));font-size:12.5px;overflow-wrap:anywhere}"
@@ -72,7 +79,7 @@ var binaAsk, binaTell;
       var scrim = el("div", "bask"), card = el("div", "bask-card"), read = el("div", "bask-read"), said = el("div", "bask-said");
       card.setAttribute("role", "alertdialog");
       card.setAttribute("aria-modal", "true");
-      card.setAttribute("dir", "rtl");
+      card.setAttribute("dir", (doc.documentElement && doc.documentElement.getAttribute("dir")) || "rtl");   // the page's
       card.setAttribute("tabindex", "-1");
       said.setAttribute("role", "alert");
       card.appendChild(el("h2", "", q.title));
@@ -91,8 +98,8 @@ var binaAsk, binaTell;
         lab.appendChild(field);
         card.appendChild(lab);
       }
-      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || "ביטול"),
-          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || "אישור");
+      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || L("ביטול", "Cancel")),
+          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || L("אישור", "OK"));
       no.setAttribute("type", "button");
       yes.setAttribute("type", "button");
       acts.appendChild(no);
@@ -102,7 +109,9 @@ var binaAsk, binaTell;
       scrim.appendChild(card);
       doc.body.appendChild(scrim);
 
-      function fit() { if (must) yes.disabled = field.value.trim() !== must; }
+      // (without case: a phone writes «Delete all» where the label shows «delete all»; Hebrew has none — a caller
+      // whose service compares exactly sends its own word, not the typed one)
+      function fit() { if (must) yes.disabled = field.value.trim().toLowerCase() !== String(must).toLowerCase(); }
       function home() { (field || (q.danger ? no : yes)).focus(); }
       function done(v) {
         doc.removeEventListener("keydown", key, true);
@@ -116,14 +125,14 @@ var binaAsk, binaTell;
         var v = field ? field.value : true;
         if (!q.run) return done(v);
         yes.disabled = no.disabled = true;                // in flight: busy, and there is nothing left to cancel
-        yes.textContent = "מבצע…";
+        yes.textContent = L("מבצע…", "Working…");
         said.textContent = "";
         card.focus();
         Promise.resolve(v).then(q.run).then(function () { done(v); }, function (e) {
-          yes.textContent = q.ok || "אישור";
+          yes.textContent = q.ok || L("אישור", "OK");
           yes.disabled = no.disabled = false;
           fit();
-          said.textContent = (e && e.message) || "הפעולה נכשלה";
+          said.textContent = (e && e.message) || L("הפעולה נכשלה", "The action failed");
           home();
         });
       }
@@ -228,10 +237,10 @@ var binaAsk, binaTell;
   // ── words ──────────────────────────────────────────────────────────────────────────────────────
   var KIND = { "public": "ציבורי", "private": "פרטי", "remote": "לשכה מקושרת", "auth": "כניסה", "door": "דלת הקישור",
                "none": "ללא נתב", "link": "דרך הקישור", "acme": "אימות תעודה" };
-  var KIND_HINT = { "public": "אתר או אפליקציה בלי הכניסה של הלשכה", "private": "אפליקציה מאחורי הכניסה של הלשכה",
-                    "remote": "אפליקציה של לשכה אחרת שנפתחה כאן דרך הקישור", "auth": "דף הכניסה עצמו",
+  var KIND_HINT = { "public": "אתר או יישום בלי הכניסה של הלשכה", "private": "יישום מאחורי הכניסה של הלשכה",
+                    "remote": "יישום של לשכה אחרת שנפתח כאן דרך הקישור", "auth": "דף הכניסה עצמו",
                     "door": "לשכה אחרת שמחברת את הקישור דרך 443", "none": "בקשה שאף נתב לא קיבל — סריקה של הכתובת או שם שאיש לא הגדיר",
-                    "link": "לשכה אחרת פתחה אפליקציה שלנו",
+                    "link": "לשכה אחרת פתחה יישום שלנו",
                     "acme": "בקשת האימות של Let's Encrypt לתעודה של הלשכה — של הקצה, לא של הקורא" };
   var STATE = { banned: ["חסום", "bad"], would: ["היה נחסם", "warn"], trusted: ["מחובר", "ok"], allowed: ["מותר", "ok"],
                 herd: ["העדר", "ok"], own: ["הלשכה", "ok"], seen: ["נראה", "muted"], blocked: ["חסום", "bad"] };
@@ -302,8 +311,8 @@ var binaAsk, binaTell;
   // ── the navigator ──────────────────────────────────────────────────────────────────────────────
   var VIEWS = [
     { id: "", label: "סקירה", icon: "home", title: "אבטחה", sub: "כל מי שניגש ללשכה וכל מה שהלשכה קוראת החוצה — על מפה, עם חסימה מובנית." },
-    { id: "in", label: "נכנס", icon: "users", title: "מי ניגש ללשכה", sub: "כל כתובת שפנתה לאתר ציבורי, לאפליקציה פרטית או לדלת הקישור — מאיפה, דרך מי, ומה קרה." },
-    { id: "out", label: "יוצא", icon: "send", title: "לאן הלשכה פונה", sub: "כל חיבור שהמכונה והאפליקציות שלה פתחו החוצה — יעד, שם, מי פנה ומתי." },
+    { id: "in", label: "נכנס", icon: "users", title: "מי ניגש ללשכה", sub: "כל כתובת שפנתה לאתר ציבורי, ליישום פרטי או לדלת הקישור — מאיפה, דרך מי, ומה קרה." },
+    { id: "out", label: "יוצא", icon: "send", title: "לאן הלשכה פונה", sub: "כל חיבור שהמכונה והיישומים שלה פתחו החוצה — יעד, שם, מי פנה ומתי." },
     { id: "signins", label: "כניסות", icon: "key", title: "כניסות", sub: "כניסות ללשכה וכניסות SSH למכונה — מי, מאיפה, ובאיזה מפתח." },
     { id: "links", label: "קישורים", icon: "share", title: "תנועה בין הלשכות", sub: "מה לשכות אחרות פתחו כאן דרך הקישור, ומה נפתח מכאן אצלן." },
     { id: "bans", label: "חסימות", icon: "lock", title: "חסימות", sub: "fail2ban מובנה: הכללים, החסימות שבתוקף, רשימת המותרים וחסימות היציאה." },
@@ -464,7 +473,7 @@ var binaAsk, binaTell;
       ["both", "in", "out"].map(function (x) { return '<button type="button" data-mm="' + x + '" aria-pressed="' + (S.mapMode === x) + '">' + { both: "שניהם", "in": "נכנס", out: "יוצא" }[x] + "</button>"; }).join("") +
       "</div></div></div>" +
       '<div class="map" id="map">' + mapSvg(res[2], m) + "</div>" +
-      '<div class="legend"><span><i class="in"></i>ניגשו לאתרים ולדלתות הציבוריים</span><span><i class="pv"></i>נכנסו לאפליקציות הפרטיות</span>' +
+      '<div class="legend"><span><i class="in"></i>ניגשו לאתרים ולדלתות הציבוריים</span><span><i class="pv"></i>נכנסו ליישומים הפרטיים</span>' +
       '<span><i class="bn"></i>חסומים</span><span><i class="out"></i>הלשכה פנתה אליהם</span><span class="attr">מיקום הכתובות: DB-IP (CC BY 4.0)</span></div></section>';
     html += '<div class="cols">' + topApps(s) + topCountries(s) + "</div>";
     html += '<section class="pg-card" style="margin-top:14px"><div class="pg-cardhead"><h3>מה עובד</h3><span class="hint">המקורות שהמסך הזה נשען עליהם</span></div>' + health(s) + "</section>";
@@ -486,10 +495,10 @@ var binaAsk, binaTell;
   var TRIED = {
     secrets: { t: "חיפשו קבצי סודות", s: "‎/.env, /.git, xmlrpc.php‎ ועוד", who: "ציידי סודות שעוברים על כל שרת באינטרנט",
       why: "מחפשים שרת ששכח קובץ הגדרות פתוח", did: "נרשמו; במצב אכיפה הם נחסמים לשעה" },
-    signin: { t: "ביקרו באפליקציות ונשלחו לכניסה", s: "כל כתובת של הלשכה שהתפרסמה", who: "סורקי אינטרנט",
+    signin: { t: "ביקרו ביישומים ונשלחו לכניסה", s: "כל כתובת של הלשכה שהתפרסמה", who: "סורקי אינטרנט",
       why: "כל כתובת חדשה מתפרסמת ביומן התעודות הציבורי ונבדקת בתוך דקות", did: "כלום — זה התפקיד של הכניסה" },
-    bare: { t: "פנו לכתובת בלי אפליקציה", s: "סריקה של הכתובת עצמה", who: "סורקי כתובות", why: "סורקים את כל האינטרנט",
-      did: "‏404, בלי שום אפליקציה" },
+    bare: { t: "פנו לכתובת בלי יישום", s: "סריקה של הכתובת עצמה", who: "סורקי כתובות", why: "סורקים את כל האינטרנט",
+      did: "‏404, בלי שום יישום" },
     door: { t: "דפקו על דלת הקישור", s: "הדלת שדרכה הלשכות מתחברות", who: "סורקים", why: "הדלת פתוחה ב-443",
       did: "בלי מפתח של לשכה אין חיבור" },
     ssh: { t: "ניסו להיכנס ב-SSH", s: "השרת מקבל רק מפתחות", who: "רובוטים שמנחשים סיסמאות", why: "פורט 22 פתוח בכל שרת",
@@ -513,25 +522,25 @@ var binaAsk, binaTell;
       d: d, pill: pillHtml, needs: !!t["in"] };
   }
   var DOOR = {
-    web: ["אתר ואפליקציות", "443 · 80", function (d) { return d.n ? n(d.n) + " תשובות פרטיות יצאו החוצה" : "מאחורי הכניסה"; }],
+    web: ["אתר ויישומים", "443 · 80", function (d) { return d.n ? n(d.n) + " תשובות פרטיות יצאו החוצה" : "מאחורי הכניסה"; }],
     ssh: ["SSH", "22", function (d) { return d["in"] ? n(d["in"]) + " כניסות שאינן שלנו" : d.measured === false ? "המפתחות לא נקראו" : d.unnamed ? n(d.unnamed) + " מפתחות בלי שם" : n(d.n) + " מפתחות, כולם עם שם"; }],
     media: ["פגישות: וידאו", "UDP 10000", function (d) { return d.open ? "פתוח לפגישות" : "סגור"; }],
     // a door the sensor does not watch yet says so: never «0» about what was not measured
     ipv6: ["IPv6", "", function (d) { return d.measured === false ? "לא נמדד עדיין" : d.open ? (d.state === "ok" ? "אותה חומה כמו IPv4" : "פתוח, בלי חומה של השרת") : "לא בשימוש"; }],
     closed: ["פורטים סגורים", "", function (d) { return d.fence === "error" ? "החומה לא נקראה" : d.measured === false ? "לא נמדד עדיין" : d.fence === "absent" ? "אין חומה של השרת" : n(d.n) + " דפיקות נחסמו מאז ההפעלה"; }],
-    docker: ["Docker בתוך הלשכה", "", function (d) { return d.value === "open" ? "אפליקציה יכולה לקרוא סודות של אחרת" : d.value === "closed" ? "אפליקציה לא קוראת סודות של אחרת" : "לא נבדק"; }],
+    docker: ["Docker בתוך הלשכה", "", function (d) { return d.value === "open" ? "יישום יכול לקרוא סודות של אחר" : d.value === "closed" ? "יישום לא קורא סודות של אחר" : "לא נבדק"; }],
     provider: ["הסוכן של ספק השרת", "", function (d) { return d.measured === false ? "לא נמדד עדיין" : d.agent === false ? "אין סוכן כזה בשרת" : d.n || d.files ? n(d.n) + " פקודות כ-root" + (d.files ? " · " + n(d.files) + " קבצים נכתבו" : "") : "לא הריץ כלום"; }],
     console: ["המסוף של הספק", "VNC · serial", function (d) { return d.measured === false ? "לא נמדד עדיין" : d.n ? n(d.n) + " כניסות במסוף" : "אין כניסות"; }]
   };
   function verdictHtml(v, s) {
     var w = v.who || {}, you = w.you || {}, off = w.office || {}, net = w.internet || {}, si = v.signins || {};
     var sshIn = ((si.ssh_in || {}).ok) || 0, inside = v.got_in > 0 || sshIn > 0;
-    var say = v.got_in > 0 ? "כתובת מבחוץ קיבלה תשובה מאפליקציה פרטית." : sshIn ? "מישהו שאינו מהמכונות שלנו נכנס ב-SSH." : "אף אחד מבחוץ לא נכנס.";
+    var say = v.got_in > 0 ? "כתובת מבחוץ קיבלה תשובה מיישום פרטי." : sshIn ? "מישהו שאינו מהמכונות שלנו נכנס ב-SSH." : "אף אחד מבחוץ לא נכנס.";
     // the proof counts what it checked, in the window it checked — never the day table's total (the second reader)
     var cover = v.raw_hours < v.hours ? " ב-" + n(Math.round(v.raw_hours)) + " השעות האחרונות (הבקשות עצמן נשמרות שלושה ימים)" : "";
-    var proof = v.got_in > 0 ? "<b>" + n(v.got_in) + " תשובות</b> של אפליקציה פרטית יצאו ל-" + n(v.got_in_addrs) + " כתובות מבחוץ" + cover + ". הכתובות ברשימת «נכנס»."
+    var proof = v.got_in > 0 ? "<b>" + n(v.got_in) + " תשובות</b> של יישום פרטי יצאו ל-" + n(v.got_in_addrs) + " כתובות מבחוץ" + cover + ". הכתובות ברשימת «נכנס»."
       : sshIn ? "<b>" + n(sshIn) + " כניסות SSH</b> מ-" + n((si.ssh_in || {}).addrs) + " כתובות, לא במפתח עם שם ולא מכתובת שלנו. הכתובות ברשימת «כניסות»."
-      : "באפליקציות הפרטיות: <b>0 תשובות</b> לכתובת מבחוץ, מתוך <b>" + n(v.checked) + "</b> בקשות של האינטרנט שנבדקו" + cover + ". כולן נעצרו בכניסה או קיבלו דף ציבורי.";
+      : "ביישומים הפרטיים: <b>0 תשובות</b> לכתובת מבחוץ, מתוך <b>" + n(v.checked) + "</b> בקשות של האינטרנט שנבדקו" + cover + ". כולן נעצרו בכניסה או קיבלו דף ציבורי.";
     var learn = v.age_days < v.learning_days ? '<div class="v-learn">' + pill("לשכה חדשה · יום " + n(Math.max(1, Math.ceil(v.age_days))), "info") +
       "<span>בשבועיים הראשונים האינטרנט מגלה כתובות חדשות ביומן הציבורי של התעודות וסורק אותן. זה צפוי, ונרגע.</span></div>" : "";
     var html = '<section class="pg-card v-verdict" data-state="' + (inside ? "bad" : "ok") + '"><span class="v-mark">' + ICON(inside ? "alert" : "shield") + "</span><div>" +
@@ -545,7 +554,7 @@ var binaAsk, binaTell;
     S.data.tried = rows;
     html += '<section class="pg-card"><div class="pg-cardhead"><h3>מה האינטרנט ניסה</h3><span class="hint">לחיצה על שורה מסבירה אותה</span></div>' +
       (rows.length ? '<ul class="v-rows">' + rows.map(function (r) { return r.html; }).join("") + "</ul>" : '<div class="empty">אף כתובת מבחוץ בחלון הזה.</div>') +
-      '<p class="v-how"><b>איך מוצאים לשכה חדשה בתוך דקות:</b> כל אפליקציה מקבלת תעודת אבטחה, וכל תעודה מתפרסמת ביומן ציבורי. סורקים קוראים אותו ומגיעים לכל כתובת חדשה כדקה או שתיים אחרי שהתעודה שלה הונפקה. כך זה בכל שרת חדש.</p></section>';
+      '<p class="v-how"><b>איך מוצאים לשכה חדשה בתוך דקות:</b> כל יישום מקבל תעודת אבטחה, וכל תעודה מתפרסמת ביומן ציבורי. סורקים קוראים אותו ומגיעים לכל כתובת חדשה כדקה או שתיים אחרי שהתעודה שלה הונפקה. כך זה בכל שרת חדש.</p></section>';
     html += '<section class="pg-card"><div class="pg-cardhead"><h3>כניסות</h3><span class="hint">אנשים, מכונות וזרים בנפרד</span></div><div class="v-split">' +
       '<div><span class="pg-kpi-k">אנשים</span><span class="v-n num">' + n((si.people || {}).ok) + '</span><span class="sub">כניסות ללשכה' + ((si.people || {}).typo ? " · " + n(si.people.typo) + " סיסמאות שגויות שלך" : "") + "</span></div>" +
       '<div><span class="pg-kpi-k">המחשבים שלנו</span><span class="v-n num">' + n((si.machines || {}).ok) + '</span><span class="sub">בדיקות SSH במפתח עם שם' + ((si.machines || {}).fail ? " · " + n(si.machines.fail) + " נכשלו" : "") + "</span></div>" +
@@ -565,7 +574,7 @@ var binaAsk, binaTell;
       if (x.key === "ssh-in") return '<li class="v-row"><span class="v-what">כניסות SSH שאינן שלנו<small>' + n(x.n) + " כניסות מ-" + n(x.addrs) + ' כתובות, בלי מפתח עם שם. אם אחת מהן שלך — לתת שם למפתח; אם לא — להחליף מפתחות וסיסמאות.</small></span><span></span><a class="btn danger" href="#/signins">לכניסות</a></li>';
       if (x.key === "provider") return '<li class="v-row"><span class="v-what">ספק השרת מריץ פקודות כ-root בתוך המכונה<small>' + n(x.n) + ' פקודות בחלון הזה. להשאיר, או להגביל לגיבויים ולכיבוי בלבד — במדיניות השרת.</small></span><span></span>' + pill("החלטה שלך", "need") + "</li>";
       if (x.key === "keys") return '<li class="v-row"><span class="v-what">מפתח SSH בלי שם<small>' + n(x.n) + ' מפתחות מורשים כ-root שאף רשומה לא מסבירה. לתת שם או להסיר.</small></span><span></span><a class="btn ghost" href="#/net">לרשת</a></li>';
-      if (x.key === "docker") return '<li class="v-row"><span class="v-what">הדלת של Docker פתוחה<small>אפליקציה בלשכה יכולה לקרוא סודות וקבצים של אחרת. הלשכה צריכה את העדכון של DGO-1647.</small></span><span></span>' + pill("דחוף", "bad") + "</li>";
+      if (x.key === "docker") return '<li class="v-row"><span class="v-what">הדלת של Docker פתוחה<small>יישום בלשכה יכול לקרוא סודות וקבצים של אחר. הלשכה צריכה את העדכון של DGO-1647.</small></span><span></span>' + pill("דחוף", "bad") + "</li>";
       return "";
     }).join("");
     if (needs) html += '<section class="pg-card"><div class="pg-cardhead"><h3>צריך אותך</h3></div><ul class="v-rows">' + needs + "</ul></section>";
@@ -584,7 +593,7 @@ var binaAsk, binaTell;
   }
   function modeCallout(s, k) {
     if (s.mode === "enforce") {
-      return '<div class="callout ok"><div class="txt"><b>אכיפה פעילה.</b> מי שנחסם נעצר בליבת המחשב, לפני כל אפליקציה. ' + n(k.bans) + " כתובות חסומות עכשיו.</div>" +
+      return '<div class="callout ok"><div class="txt"><b>אכיפה פעילה.</b> מי שנחסם נעצר בליבת המחשב, לפני כל יישום. ' + n(k.bans) + " כתובות חסומות עכשיו.</div>" +
         '<a class="btn ghost" href="#/bans">לחסימות</a></div>';
     }
     return '<div class="callout warn"><div class="txt"><b>מצב צפייה.</b> האבטחה רואה ורושמת הכול, ומי שהיה נחסם מסומן «היה נחסם» — אף אחד לא נחסם בפועל עד שעוברים לאכיפה. ' +
@@ -594,7 +603,7 @@ var binaAsk, binaTell;
   function topApps(s) {
     var rows = (s.top && s.top.apps) || [];
     var body = rows.length ? table("topapps", [
-      { key: "title", label: "אפליקציה", html: function (r) { return "<b>" + esc(r.title || r.app || "ללא נתב") + "</b>" + (r.office ? '<span class="t2">לשכה ' + esc(r.office) + "</span>" : ""); }, sortVal: function (r) { return r.title || r.app; } },
+      { key: "title", label: "יישום", html: function (r) { return "<b>" + esc(r.title || r.app || "ללא נתב") + "</b>" + (r.office ? '<span class="t2">לשכה ' + esc(r.office) + "</span>" : ""); }, sortVal: function (r) { return r.title || r.app; } },
       { key: "kind", label: "סוג", html: function (r) { return kindPill(r.kind); } },
       { key: "addrs", label: "כתובות", html: function (r) { return '<span class="num">' + n(r.addrs) + "</span>"; } },
       { key: "n", label: "בקשות", html: function (r) { return '<span class="num">' + n(r.n) + "</span>"; } }
@@ -668,7 +677,7 @@ var binaAsk, binaTell;
     var kinds = withKinds ? '<div class="seg" id="kinds" role="group" aria-label="סוג">' + [["", "הכול"], ["public", "ציבורי"], ["private", "פרטי"], ["remote", "לשכה מקושרת"], ["auth", "כניסה"], ["door", "דלת"], ["none", "ללא נתב"]].map(function (x) {
       return '<button type="button" data-kind="' + x[0] + '" aria-pressed="' + (S.kind === x[0]) + '" title="' + esc(KIND_HINT[x[0]] || "כל הסוגים") + '">' + x[1] + "</button>";
     }).join("") + "</div>" : "";
-    return '<div class="toolbar"><input type="search" id="q" placeholder="חיפוש: כתובת, מדינה, רשת, אפליקציה, משתמש…" value="' + esc(S.q) + '">' + kinds + "</div>";
+    return '<div class="toolbar"><input type="search" id="q" placeholder="חיפוש: כתובת, מדינה, רשת, יישום, משתמש…" value="' + esc(S.q) + '">' + kinds + "</div>";
   }
 
   async function vOutbound() {
@@ -743,7 +752,7 @@ var binaAsk, binaTell;
     html += '<div class="cols"><section class="pg-card"><div class="pg-cardhead"><h3>מה לשכות אחרות פתחו כאן</h3></div>' +
       ((d.served || []).length ? table("served", [
         { key: "office", label: "לשכה", html: function (x) { return "<b>" + office(x.office) + "</b>"; } },
-        { key: "title", label: "אפליקציה", html: function (x) { return esc(x.title || x.app); } },
+        { key: "title", label: "יישום", html: function (x) { return esc(x.title || x.app); } },
         { key: "user", label: "בתור", html: function (x) { return esc(x.user || "—"); } },
         { key: "n", label: "בקשות", html: function (x) { return '<span class="num">' + n(x.n) + "</span>" + (x.fails ? '<span class="t2">' + n(x.fails) + " נכשלו</span>" : ""); } },
         { key: "last", label: "אחרון", html: function (x) { return esc(ago(x.last)); } }
@@ -751,17 +760,17 @@ var binaAsk, binaTell;
       '<section class="pg-card"><div class="pg-cardhead"><h3>מה נפתח מכאן אצל לשכות אחרות</h3></div>' +
       ((d.used || []).length ? table("used", [
         { key: "office", label: "לשכה", html: function (x) { return "<b>" + office(x.office) + "</b>"; } },
-        { key: "title", label: "אפליקציה", html: function (x) { return esc(x.title || x.app); } },
+        { key: "title", label: "יישום", html: function (x) { return esc(x.title || x.app); } },
         { key: "addrs", label: "כתובות", html: function (x) { return '<span class="num">' + n(x.addrs) + "</span>"; } },
         { key: "n", label: "בקשות", html: function (x) { return '<span class="num">' + n(x.n) + "</span>"; } },
         { key: "last", label: "אחרון", html: function (x) { return esc(ago(x.last)); } }
-      ], d.used, { sort: "n" }) : '<div class="empty">אף אפליקציה של לשכה אחרת לא נפתחה כאן בחלון הזה.</div>') + "</section></div>";
+      ], d.used, { sort: "n" }) : '<div class="empty">אף יישום של לשכה אחרת לא נפתח כאן בחלון הזה.</div>') + "</section></div>";
     var rec = d.recent || [];
     html += '<section class="pg-card" style="margin-top:14px"><div class="pg-cardhead"><h3>הבקשות האחרונות דרך הדלת</h3></div>' +
       (rec.length ? table("door", [
         { key: "ts", label: "מתי", html: function (x) { return '<span title="' + esc(when(x.ts)) + '">' + esc(ago(x.ts)) + "</span>"; } },
         { key: "office", label: "לשכה", html: function (x) { return office(x.office); } },
-        { key: "title", label: "אפליקציה", html: function (x) { return esc(x.title || x.app); } },
+        { key: "title", label: "יישום", html: function (x) { return esc(x.title || x.app); } },
         { key: "path", label: "בקשה", html: function (x) { return '<span class="mono small ltr">' + esc(x.method + " " + (x.path || "").slice(0, 80)) + "</span>"; } },
         { key: "status", label: "תשובה", html: function (x) { return pill(String(x.status), x.status >= 500 ? "bad" : x.status >= 400 ? "warn" : "ok"); } },
         { key: "ms", label: "זמן", html: function (x) { return '<span class="num">' + n(x.ms) + " ms</span>"; } }
@@ -814,7 +823,7 @@ var binaAsk, binaTell;
       ], watching, { sort: "fails", href: function (w) { return "#/in/" + w.ip; } }) + "</section>";
     }
     html += '<div class="cols">' + ruleCard("allow", "מותרים תמיד", "כתובת או טווח שלעולם לא נחסמים", rules.allow || []) +
-      ruleCard("block", "חסימות יציאה", "יעד שהלשכה לא תגיע אליו — המכונה והאפליקציות שלה", rules.block || []) + "</div>";
+      ruleCard("block", "חסימות יציאה", "יעד שהלשכה לא תגיע אליו — המכונה והיישומים שלה", rules.block || []) + "</div>";
     var hist = d.history || [];
     html += '<section class="pg-card" style="margin-top:14px"><div class="pg-cardhead"><h3>היסטוריה</h3></div>' + (hist.length ? table("hist", [
       { key: "ts", label: "מתי", html: function (x) { return '<span title="' + esc(when(x.ts)) + '">' + esc(ago(x.ts)) + "</span>"; } },
@@ -991,7 +1000,7 @@ var binaAsk, binaTell;
       }
       html += '<div class="facts">' + fact("כתובת", x.ip) + fact("דגם (לפי דף הניהול)", hdr.title || "—") + fact("שרת", hdr.server || "—") +
         fact("פורטי ניהול פתוחים", (x.open || []).join(" ")) +
-        fact("UPnP", up ? (up.device ? [up.device.manufacturer, up.device.modelName].filter(Boolean).join(" ") || "עונה" : "עונה") : "כבוי — אף אפליקציה ברשת לא יכולה לפתוח פורט בנתב") +
+        fact("UPnP", up ? (up.device ? [up.device.manufacturer, up.device.modelName].filter(Boolean).join(" ") || "עונה" : "עונה") : "כבוי — אף יישום ברשת לא יכול לפתוח פורט בנתב") +
         fact("כתובת חיצונית", (up && up.external_ip) || "—") + "</div>";
       if (up && (up.mappings || []).length) {
         html += '<h4 style="margin:12px 0 6px">פורטים שהנתב מעביר פנימה</h4>' + table("upnp", [
@@ -1060,7 +1069,7 @@ var binaAsk, binaTell;
     body += '<h3 style="margin:16px 0 8px;font-size:15px">הבקשות האחרונות</h3>' + (hits.length ? table("ip-hits", [
       { key: "ts", label: "מתי", html: function (h) { return '<span title="' + esc(when(h.ts)) + '">' + esc(ago(h.ts)) + "</span>"; } },
       { key: "kind", label: "סוג", html: function (h) { return kindPill(h.kind); } },
-      { key: "title", label: "אפליקציה", html: function (h) { return esc(h.title || h.app || "—") + (h.office ? '<span class="t2">לשכה ' + esc(h.office) + "</span>" : ""); } },
+      { key: "title", label: "יישום", html: function (h) { return esc(h.title || h.app || "—") + (h.office ? '<span class="t2">לשכה ' + esc(h.office) + "</span>" : ""); } },
       { key: "path", label: "בקשה", html: function (h) { return '<span class="mono small ltr" title="' + esc(h.ua || "") + '">' + esc((h.method || "") + " " + (h.path || "").slice(0, 70)) + "</span>"; } },
       { key: "status", label: "תשובה", html: function (h) { return pill(String(h.status), h.status >= 500 ? "bad" : h.status >= 400 ? "warn" : "ok"); } }
     ], hits, { sort: "ts" }) : '<div class="empty">אין בקשות שמורות (נשמרות שלושה ימים).</div>');
@@ -1081,7 +1090,7 @@ var binaAsk, binaTell;
     var bb = $("dBan"), ub = $("dUnban"), al = $("dAllow");
     if (bb) bb.onclick = async function () {
       var minutes = Number($("dMinutes").value);
-      var ok = await binaAsk({ title: "לחסום את " + addr + "?", body: S.data.summary && S.data.summary.mode !== "enforce" ? "המסך במצב צפייה: החסימה תירשם ותיאכף רק אחרי מעבר לאכיפה." : "הכתובת תיעצר בליבת המחשב, לפני כל אפליקציה.",
+      var ok = await binaAsk({ title: "לחסום את " + addr + "?", body: S.data.summary && S.data.summary.mode !== "enforce" ? "המסך במצב צפייה: החסימה תירשם ותיאכף רק אחרי מעבר לאכיפה." : "הכתובת תיעצר בליבת המחשב, לפני כל יישום.",
         ok: "חסימה", danger: true, facts: [["כתובת", addr], ["מקום", placeText(a) || "לא ידוע"], ["רשת", a.org || "—"], ["משך", $("dMinutes").selectedOptions[0].textContent], ["בקשות שמורות", n(hits.length)]] });
       if (!ok) return;
       try { await send("POST", "api/bans", { ip: addr, minutes: minutes, reason: "חסימה ידנית" }); binaTell("הכתובת נחסמה", "ok"); dInbound(addr); }
@@ -1119,7 +1128,7 @@ var binaAsk, binaTell;
     var bl = $("dBlock"), ub = $("dUnblock");
     if (bl) bl.onclick = async function () {
       var apps = Array.from(new Set((d.flows || []).map(function (f) { return f.app === "@host" ? "המכונה עצמה" : f.app; })));
-      var ok = await binaAsk({ title: "לחסום יציאה ל־" + addr + "?", body: "אף אפליקציה של הלשכה, וגם לא המכונה עצמה, לא תגיע ליעד הזה. מה שעובד מולו יפסיק לעבוד.",
+      var ok = await binaAsk({ title: "לחסום יציאה ל־" + addr + "?", body: "אף יישום של הלשכה, וגם לא המכונה עצמה, לא יגיע ליעד הזה. מה שעובד מולו יפסיק לעבוד.",
         ok: "חסימה", danger: true, facts: [["יעד", ((d.names || [])[0] || {}).name || addr], ["כתובת", addr], ["מי פונה אליו", apps.join(", ") || "—"]] });
       if (!ok) return;
       try { await send("POST", "api/rules", { kind: "block", value: addr, note: ((d.names || [])[0] || {}).name || "" }); binaTell("היציאה ליעד נחסמה", "ok"); dOutbound(addr); }
@@ -1159,7 +1168,7 @@ var binaAsk, binaTell;
     }
     if (e.target.id === "toEnforce") {
       var d = S.data.bans || {}, would = (d.active || []).filter(function (b) { return b.mode !== "enforce"; });
-      var ok = await binaAsk({ title: "לעבור לאכיפה?", body: "מכאן והלאה כל כתובת שעוברת סף נעצרת בליבת המחשב, לפני כל אפליקציה. הכתובות שהיו נחסמות נחסמות עכשיו.",
+      var ok = await binaAsk({ title: "לעבור לאכיפה?", body: "מכאן והלאה כל כתובת שעוברת סף נעצרת בליבת המחשב, לפני כל יישום. הכתובות שהיו נחסמות נחסמות עכשיו.",
         ok: "מעבר לאכיפה", danger: true, facts: [["ייחסמו מיד", n(would.length) + " כתובות"], ["לעולם לא נחסמים", "הלשכה, העדר, מי שנכנס בהצלחה, רשימת המותרים"], ["אפשר לחזור", "כן, בכל רגע"]] });
       if (!ok) return;
       try { await send("PUT", "api/settings", { mode: "enforce" }); binaTell("האכיפה פעילה", "ok"); route(true); } catch (er) { binaTell(er.message, "bad"); }
@@ -1231,7 +1240,7 @@ var binaAsk, binaTell;
     e.preventDefault();
     var kind = f.getAttribute("data-rule"), value = f.value.value.trim(), note = f.note.value.trim();
     if (kind === "block") {
-      var ok = await binaAsk({ title: "לחסום יציאה ל־" + value + "?", body: "אף אפליקציה של הלשכה לא תגיע ליעד הזה.", ok: "חסימה", danger: true, facts: [["יעד", value], ["הערה", note || "—"]] });
+      var ok = await binaAsk({ title: "לחסום יציאה ל־" + value + "?", body: "אף יישום של הלשכה לא יגיע ליעד הזה.", ok: "חסימה", danger: true, facts: [["יעד", value], ["הערה", note || "—"]] });
       if (!ok) return;
     }
     try { await send("POST", "api/rules", { kind: kind, value: value, note: note }); f.reset(); binaTell(kind === "allow" ? "נוסף לרשימת המותרים" : "היציאה נחסמה", "ok"); route(true); }
@@ -1316,7 +1325,7 @@ var binaAsk, binaTell;
     if (!document.hidden && $("drawer").classList.contains("hidden") && !STILL[S.view]) route(true);
   }, 60000);
 
-  // The console opens an app at a PATH (`#/m/security/out/1.2.3.4` is `/a/security/out/1.2.3.4`,
+  // The console opens an app at a PATH (`#/m/security/out/93.184.216.4` is `/a/security/out/93.184.216.4`,
   // G83), and this screen keeps its views in the hash. So a path that arrives under the app's mount
   // is the view, moved into the hash before the first paint.
   (function () {

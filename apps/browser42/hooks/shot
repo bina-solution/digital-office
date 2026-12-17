@@ -12,6 +12,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 URL="${1:-}"
 [ -n "${URL}" ] || { echo "usage: dgo b42 shot <url> [full]" >&2; exit 2; }
+# A flag is never a page: `shot --help` opened «https://--help» in the office browser (2026-12-04 — the
+# pattern of telegram's media hook, 7607b766b). And a second word that is not `full` is refused, not ignored:
+# `shot <url> --full` took the small picture without a word.
+case "${URL}" in
+  -h|--help) echo "usage: dgo b42 shot <url> [full]"; exit 0 ;;
+  -*) echo "usage: dgo b42 shot <url> [full] — '${URL}' is a flag, not a page" >&2; exit 2 ;;
+esac
+case "${2:-}" in
+  ""|full) ;;
+  *) echo "usage: dgo b42 shot <url> [full] — not '${2}'" >&2; exit 2 ;;
+esac
 case "${URL}" in http://*|https://*) ;; *) URL="https://${URL}" ;; esac
 FULL=()
 [ "${2:-}" = "full" ] && FULL=(full)

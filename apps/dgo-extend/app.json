@@ -2,7 +2,7 @@
   "id": "dgo-extend",
   "title": {
     "he": "הרחבת הלשכה",
-    "en": "Office extension"
+    "en": "DGO Extend"
   },
   "layer": 3,
   "people": "admins",
@@ -14,7 +14,7 @@
   },
   "version": "0.1.0",
   "summary": {
-    "he": "יצירה, חיבור והרצה של לשכות דיגיטליות נוספות — הכל מוצהר מכאן: לשכה היא הצהרה, קישור הוא אמון חד־כיווני, ואפליקציה שמונחת בלשכה אחרת מופיעה כאן כחיבור נוסף של אותה יכולת",
+    "he": "יצירה, חיבור והרצה של לשכות דיגיטליות נוספות — הכל מוצהר מכאן: לשכה היא הצהרה, קישור הוא אמון חד־כיווני, ויישום שמונח בלשכה אחרת מופיע כאן כחיבור נוסף של אותה יכולת",
     "en": "Create, link and run further digital office instances from here — an office is a declaration, a link is a one-way trust, and an app placed on another office appears here as one more connection of the same capability"
   },
   "capabilities": [
@@ -72,12 +72,12 @@
       "auth": "sso",
       "module": {
         "group": "ניהול הלשכה",
-        "icon": "building",
+        "icon": "network",
         "embed": true,
         "alias": "dgo-extend",
         "id": "dgo-extend",
         "name": "הרחבת הלשכה",
-        "desc": "לשכות נוספות, קישורים ואפליקציות שמונחות עליהן",
+        "desc": "לשכות נוספות, קישורים ויישומים שמונחים עליהן",
         "order": 10,
         "url_env": "DGO_EXTEND_URL",
         "url": "http://dgo-extend:8983"
@@ -110,7 +110,7 @@
     "on_uninstall": "prompt"
   },
   "resources": {
-    "cpus": "0.3",
+    "cpus": "0.5",
     "memory": "160M"
   },
   "observability": {
@@ -130,6 +130,9 @@
       "security": {
         "SECURITY_DOOR_SOURCE": "http://dgo-extend:8983/api/link/access",
         "SECURITY_LINK_SOURCE": "http://dgo-extend:8983/api/link"
+      },
+      "app-management": {
+        "APP_GO_LIVE_HUB_CATALOG": "http://dgo-extend:8984/api/link/catalog"
       }
     }
   },

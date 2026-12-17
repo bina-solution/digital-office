@@ -68,9 +68,9 @@ if wrap_run compile "${T}/src" "${T}/out" >/dev/null 2>"${T}/err" && [ "$(cat "$
 else
   say FAIL "no node here: compile did not come back from the container ($(cat "${T}/err"))"; fails=$((fails + 1))
 fi
-grep -q 'container=n8n-test \[-e BBOX_WRAP_CACHE=1 -w [^]]*\] node .*/tooling/wrap.mjs compile' "${CALLS}" \
+grep -q 'container=n8n-test \[-e DGO_WRAP_CACHE=1 -w [^]]*\] node .*/tooling/wrap.mjs compile' "${CALLS}" \
   && say PASS "the container ran node with the carried-in wrap.mjs, its toolchain kept in the container's cache" \
-  || { say FAIL "the container never ran wrap.mjs with BBOX_WRAP_CACHE=1:"; cat "${CALLS}"; fails=$((fails + 1)); }
+  || { say FAIL "the container never ran wrap.mjs with DGO_WRAP_CACHE=1:"; cat "${CALLS}"; fails=$((fails + 1)); }
 # pull's shape: render a directory of exported JSON into itself — the .ts arrive and the JSON stay
 mkdir -p "${T}/pulled" && echo '{}' > "${T}/pulled/wf1.json"
 if wrap_run render "${T}/pulled" "${T}/pulled" >/dev/null 2>"${T}/err" && [ -f "${T}/pulled/wf1.workflow.ts" ] && [ -f "${T}/pulled/wf1.json" ]; then

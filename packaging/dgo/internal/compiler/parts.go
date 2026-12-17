@@ -26,7 +26,7 @@ import (
 //  1. on, when an app the plan runs uses a capability the part `serves`;
 //  2. on, when a store of the part holds data — its folder has an entry or cannot be listed, or the app's
 //     data-move wait file names a service of the part — so no line points n8n at an empty database;
-//  3. off, when the office chose it off (a line with `state:` or `by:`, what `bbox apps disable` writes);
+//  3. off, when the office chose it off (a line with `state:` or `by:`, what `dgo apps disable` writes);
 //  4. on, when the office's previous compile ran it by its own line (the app in resolved.json's `migrated`, the
 //     part neither in parts.off nor in parts.served): a running office keeps what it runs against the product
 //     default's `{ enabled: false }`;

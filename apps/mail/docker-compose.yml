@@ -240,6 +240,8 @@ services:
       - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
       # in-app edge: the UI reads the CONNECTED account through the abstraction, never a backend
       - GMAIL_IMAP_URL=http://mailapi:8970
+      # whom mailview asks who a browser is (office_identity.py, DGO-3561): the provider the edge asks
+      - DGO_IDENTITY=${DGO_IDENTITY:-}
     networks:
       - traefik-network
     labels:
@@ -281,7 +283,7 @@ services:
   #
   # This replaced GreenMail, and the reason is not features — it is honesty. GreenMail is a TEST
   # double: it accepts every recipient, and for an address it has never seen it CREATES a local
-  # mailbox and files the message there. So `POST /send {"to":"person9@example.com"}` answered
+  # mailbox and files the message there. So `POST /send {"to":"person16@example.com"}` answered
   # {"ok":true,"via":"smtp"} while the mail sat in a fake inbox inside the container. Every layer
   # above it — the app, n8n, the operator — was told mail had been sent that had not been sent.
   #
@@ -621,8 +623,8 @@ services:
         # config store (data/mail/config) outlives .env. Re-point a machine at another company (new COMPANY_SLUG,
         # so new MAIL_DOMAIN) without wiping volumes and postfix-accounts.cf still lists the old
         # company's addresses. Measured on staging 2026-07-29: five accounts, ONE of them belonged
-        # to this deployment — person30@example.com, person31@example.com
-        # and person32.x-x@example.com were the previous tenant's, and they were on the
+        # to this deployment — person39@example.com, person40@example.com
+        # and person41.x-x@example.com were the previous tenant's, and they were on the
         # new company's mailbox screen. No MX points here for those domains, so they could not
         # receive a single message; they were pure leakage of one customer's names to the next.
         #
@@ -669,6 +671,12 @@ services:
           case "$$served" in *" $$ad "*) ours=1 ;; esac
           if [ "$$ours" = 0 ] || { [ -f "$$led" ] && grep -qxF "$$a" "$$led"; }; then
             echo "mailserver-init: removing $$a — not declared by this deployment (mail kept in /var/mail)"
+            # A domain this server still holds a signing key for was served here once — a moved office
+            # whose .env never named it (EXW's exwpq.com, DGO-3189). Say the one line that keeps it,
+            # so a removal that was not meant reads as a decision to make, not a log line to miss.
+            if [ "$$ours" = 0 ] && ls "$$cfg/opendkim/keys/$$ad/"*.private >/dev/null 2>&1; then
+              echo "mailserver-init: WARNING $$ad holds a DKIM key here but is not in MAIL_DOMAINS — add it there to keep its mailboxes" >&2
+            fi
             dropped=$$((dropped + 1))
             continue
           fi
@@ -786,7 +794,7 @@ services:
         # address) and SPF (the domain authorises that address). BOTH are per-address, and a dual-
         # stacked host has two addresses. Measured on staging 2026-07-29:
         #
-        #   IPv4 93.184.216.1        PTR mail.staging.digital-office.co.il   correct, matches HELO
+        #   IPv4 93.184.216.2        PTR mail.staging.digital-office.co.il   correct, matches HELO
         #   IPv6 2606:2800:220:1::1  PTR srv000001.example.net             the PROVIDER'S default
         #   SPF  "v=spf1 mx ~all"    -> `mx` expands to the MX host's A record only; with no AAAA
         #                               published, the v6 address is not authorised by anything
@@ -812,7 +820,7 @@ services:
         #
         # Side effect worth having: today, with the mailserver on an IPv4-only docker bridge,
         # `inet_protocols = all` still makes Postfix resolve AAAA and dial it first —
-        #     connect to gmail-smtp-in.l.google.com[2a00:1450:400c:c07::1a]:25: Network is unreachable
+        #     connect to gmail-smtp-in.l.google.com[2606:2800:220:1::2]:25: Network is unreachable
         # — on nearly every outbound message, which is where the 2.2s connect delay in those log
         # lines comes from. Not asking for an address we cannot use removes it.
         #
@@ -902,19 +910,41 @@ services:
         # a `: >` into it ends the init — which, through mailserver's
         # `depends_on: service_completed_successfully`, keeps the mail server from starting at all.
         mkdir -p "$$cfg/opendkim"
+        # The selector is PER DOMAIN: the one its existing key already has. MAIL_DKIM_SELECTOR only
+        # names a key that does not exist yet. One selector for every domain gave a domain whose key
+        # was made under another name (EXW: `example` for its own domain, `mail` for exwpq.com and
+        # llc.exwpq.com) a NEW key its DNS does not publish, and its mail failed DKIM (DGO-3189).
+        # Which key, in order: the one the previous KeyTable signed with (what DNS was told), the
+        # one under MAIL_DKIM_SELECTOR, the only key the domain has (the first by name, said, when
+        # it has several) — and only when it has none, a new one under MAIL_DKIM_SELECTOR. An empty
+        # key file is no key (OpenDKIM would refuse it and Postfix answer 451). So changing
+        # MAIL_DKIM_SELECTOR no longer rotates a domain's key: rotating means removing the old one.
+        oldkt=/tmp/mailserver-init.keytable
+        cat "$$cfg/opendkim/KeyTable" > "$$oldkt" 2>/dev/null || : > "$$oldkt"
         : > "$$cfg/opendkim/KeyTable"          # rebuilt from the keys that exist on every run
         : > "$$cfg/opendkim/SigningTable"      # …so a domain that is no longer served leaves no line
         for dom in $$dkdoms; do
           kd="$$cfg/opendkim/keys/$$dom"
-          if [ -s "$$kd/$$sel.private" ]; then
-            echo "mailserver-init: DKIM key for $$dom (selector $$sel) already exists — leaving it alone"
+          dsel="$$(awk -v d="$$dom" '{n = split($$2, f, ":"); if (n >= 2 && tolower(f[1]) == d) { print f[2]; exit }}' "$$oldkt")"
+          [ -n "$$dsel" ] && [ -s "$$kd/$$dsel.private" ] || dsel=""
+          if [ -z "$$dsel" ] && [ -s "$$kd/$$sel.private" ]; then dsel="$$sel"; fi
+          if [ -z "$$dsel" ]; then
+            have="$$(find "$$kd" -maxdepth 1 -name '*.private' -size +0 2>/dev/null | sed 's|.*/||; s/\.private$$//' | sort)"
+            dsel="$$(printf '%s\n' "$$have" | sed -n 1p)"
+            if [ "$$(printf '%s\n' "$$have" | grep -c .)" -gt 1 ]; then
+              echo "mailserver-init: $$dom has several DKIM keys ($$(echo $$have)) and no KeyTable line — signing with $$dsel" >&2
+            fi
+          fi
+          if [ -n "$$dsel" ]; then
+            echo "mailserver-init: DKIM key for $$dom (selector $$dsel) already exists — leaving it alone"
           else
+            dsel="$$sel"
             mkdir -p "$$kd"
             # 2048 is the floor receivers expect now; 1024 still verifies but is increasingly distrusted.
-            opendkim-genkey -b 2048 -s "$$sel" -d "$$dom" -D "$$kd"
-            echo "mailserver-init: generated DKIM key for $$dom (selector $$sel)"
+            opendkim-genkey -b 2048 -s "$$dsel" -d "$$dom" -D "$$kd"
+            echo "mailserver-init: generated DKIM key for $$dom (selector $$dsel)"
           fi
-          echo "mailserver-init: publish TXT $$sel._domainkey.$$dom (the public half: $$kd/$$sel.txt)"
+          echo "mailserver-init: publish TXT $$dsel._domainkey.$$dom (the public half: $$kd/$$dsel.txt)"
           # Rewritten every run on purpose: these are DERIVED from the key that exists, so they
           # cannot drift from it. Regenerating a table is free; regenerating a key would invalidate
           # every signature already published in DNS, which is why the key above is create-only.
@@ -928,12 +958,12 @@ services:
           # message. That does not degrade to unsigned mail — OpenDKIM fails the milter, Postfix
           # answers 451, and the deployment cannot send AT ALL. Caught only by actually sending one.
           printf '%s._domainkey.%s %s:%s:/etc/opendkim/keys/%s/%s.private\n' \
-            "$$sel" "$$dom" "$$dom" "$$sel" "$$dom" "$$sel" >> "$$cfg/opendkim/KeyTable"
+            "$$dsel" "$$dom" "$$dom" "$$dsel" "$$dom" "$$dsel" >> "$$cfg/opendkim/KeyTable"
           # refile: (regex) rather than a plain lookup — a plain SigningTable matches the envelope
           # address EXACTLY, so mail from any address other than the one listed goes out UNSIGNED.
           # That is the failure this hit in production: the server signed nothing and looked fine.
-          printf '*@%s %s._domainkey.%s\n' "$$dom" "$$sel" "$$dom" >> "$$cfg/opendkim/SigningTable"
-          chmod 600 "$$kd/$$sel.private" 2>/dev/null || true
+          printf '*@%s %s._domainkey.%s\n' "$$dom" "$$dsel" "$$dom" >> "$$cfg/opendkim/SigningTable"
+          chmod 600 "$$kd/$$dsel.private" 2>/dev/null || true
         done
         { printf '127.0.0.1\nlocalhost\n172.16.0.0/12\n192.168.0.0/16\n10.0.0.0/8\n'
           for dom in $$dkdoms; do printf '%s\n' "$$dom"; done

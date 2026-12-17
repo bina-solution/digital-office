@@ -58,7 +58,42 @@ export BROWSER
 # Chromium picks its secret store from the desktop it sees; under openbox it sees none and falls back to
 # basic_text, so the app keeps no OAuth token and every recreate signs out (DGO-1335). Name the keyring.
 export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-GNOME}"
+#
+# ONE APP, AND NO SPIN (DGO-3095). The app is single-instance: a launch while another copy holds its lock
+# (~/.config/Claude/SingletonLock → «<host>-<pid>») exits at once. On the Dell, 2026-12-09, a desktop's openbox
+# session started again 35 minutes after the container did; the first copy of the app lived on (its window still on
+# the display), and this loop started a second copy every ~5 s for three days — each exiting at the lock — 35–50 % of
+# a core, 50,810 log lines, with nobody connected. So: while the copy that holds the lock lives, wait for it instead of
+# starting another; and an app that exits within QUICK_S of its start waits twice as long each time (3 s → 5 min), so
+# whatever makes it fail at once costs a start every five minutes, not every five seconds.
+# The app is alive while its process's command is the app: the first word of its command line (the app writes its
+# whole line into the first argument), by name. A pid that is gone, a zombie (exited, not yet reaped — `kill -0` still
+# answers for it, but its command line is empty), and a pid reused by another program — this launcher (`/bin/sh …`)
+# and its window watcher included, after a restart renumbered the pids under a lock left behind — are not the app. A
+# lock another host wrote names a pid of another machine: it holds nothing back (the second reader).
+alive() {
+  local a
+  a="$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null)"; a="${a%% *}"
+  [ "${a##*/}" = claude-desktop ]
+}
+held() {
+  local t p
+  t="$(readlink "${HOME}/.config/Claude/SingletonLock" 2>/dev/null)" || return 1
+  [ "${t%-*}" = "$(cat /proc/sys/kernel/hostname 2>/dev/null)" ] || return 1
+  p="${t##*-}"
+  case "${p}" in ''|*[!0-9]*) return 1 ;; esac
+  alive "${p}" && echo "${p}"
+}
+quick="${DGO_DESKTOP_QUICK_S:-10}"; pause=3
 while :; do
+  if p="$(held)"; then
+    echo "$(date '+%F %T') the app is already running (pid ${p}, it holds the lock): waiting for it to end" \
+      >>"${HOME}/.claude-desktop.log"
+    while alive "${p}"; do sleep 5; done
+    continue
+  fi
+  began="$(date +%s)"                                    # /bin/sh (dash) has no $SECONDS
   claude-desktop --no-sandbox --disable-gpu --password-store=gnome-libsecret >>"${HOME}/.claude-desktop.log" 2>&1
-  sleep 3
+  if [ $(($(date +%s) - began)) -lt "${quick}" ]; then pause=$((pause * 2 > 300 ? 300 : pause * 2)); else pause=3; fi
+  sleep "${pause}"
 done

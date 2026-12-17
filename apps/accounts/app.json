@@ -1,0 +1,93 @@
+{
+  "id": "accounts",
+  "title": { "he": "חשבונות", "en": "Accounts" },
+  "summary": {
+    "he": "החשבונות של הלשכה: לכל חשבון שם המשתמש, הישות שהוא — ושם כל הפרטים של האדם — ההרשאות, ודרכי הכניסה שלו",
+    "en": "The office's accounts: each one's user name, the entity it is — where everything about the person is kept — its permissions, and its ways in"
+  },
+  "layer": 3,
+  "accounts": {
+    "users": "office",
+    "why": "An accounts row links one of the office's own accounts to its entity (and the role an invitation carries); it is not a sign-in. The user names, the roles in force and the ways in are forward-auth's, read live and never copied (office.py), and invitations go through `dgo forward-auth`."
+  },
+  "people": "admins",
+  "kind": "service",
+  "page": "services",
+  "version": "0.1.0",
+  "compose": "docker-compose.yml",
+  "capabilities": [
+    {
+      "name": "accounts",
+      "type": "protocol",
+      "interface": "accounts.v1",
+      "endpoint": "http://accounts:8974",
+      "required_ops": ["accounts", "account"],
+      "optional_ops": ["link", "unlink", "people", "events"]
+    }
+  ],
+  "ops": [
+    {"id": "accounts", "method": "GET", "path": "/api/accounts", "access": "read",
+     "summary": {"he": "כל החשבונות: מצב, הרשאות, הישות, דרכי הכניסה ומה חסר",
+                 "en": "every account: state, permissions, its entity, its ways in and what is missing"}},
+    {"id": "account", "method": "GET", "path": "/api/accounts/{name}", "access": "read",
+     "summary": {"he": "חשבון אחד", "en": "one account"}},
+    {"id": "link", "method": "PUT", "path": "/api/accounts/{name}", "access": "write",
+     "summary": {"he": "הישות של החשבון, וההרשאות שההזמנה שלו תיתן",
+                 "en": "the account's entity, and the role its invitation is to carry"}},
+    {"id": "unlink", "method": "DELETE", "path": "/api/accounts/{name}", "access": "write",
+     "summary": {"he": "הסרת הקישור בלבד — הכניסה של החשבון לא משתנה",
+                 "en": "remove the link only — the account's sign-in is not touched"}},
+    {"id": "people", "method": "GET", "path": "/api/people", "access": "read",
+     "summary": {"he": "האנשים שב«ישויות», לבחירת הישות של חשבון", "en": "the persons of «ישויות», to choose an account's entity"}},
+    {"id": "events", "method": "GET", "path": "/api/events", "access": "read",
+     "summary": {"he": "מה השתנה, לחשבון אחד או לכולם (limit)", "en": "what changed, for one account or all (limit)"}}
+  ],
+  "use": [
+    { "capability": "identity", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "entities", "strength": "wants", "after": false, "dependency": "weak" }
+  ],
+  "contributes": {
+    "env": {
+      "forward-auth": {
+        "FORWARD_AUTH_ACCOUNTS_TOKEN": "${ACCOUNTS_API_TOKEN:-}"
+      }
+    }
+  },
+  "routing": [
+    {
+      "host": "accounts",
+      "port": 8974,
+      "auth": "sso",
+      "module": {
+        "group": "ניהול הלשכה",
+        "icon": "users",
+        "embed": true,
+        "alias": "accounts",
+        "id": "accounts",
+        "name": "חשבונות",
+        "desc": "מי נכנס ללשכה: שם המשתמש, הישות שהוא, ההרשאות ודרכי הכניסה",
+        "order": 6,
+        "service": "accounts",
+        "url_env": "ACCOUNTS_URL",
+        "url": "http://accounts:8974"
+      },
+      "sso": {
+        "slug": "accounts",
+        "display_name": "Accounts",
+        "default_host": "accounts.localhost",
+        "base_url_env": "ACCOUNTS_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": { "structural": "auto", "probe": { "http": "http://accounts:8974/healthz", "interval": "30s" } },
+  "resources": { "cpus": "0.2", "memory": "128M" },
+  "data": {
+    "volumes": [],
+    "paths": ["data/accounts/state"],
+    "on_uninstall": "keep",
+    "note": "Each account's link to the entity it is, the role its invitation is to carry, and the audit of every change — one SQLite file, accounts.db. No password, code or session: those are the sign-in's."
+  },
+  "cli": { "alias": "accounts", "fallback": "cli" },
+  "agent": { "context": "AGENT.md", "order": 6 }
+}

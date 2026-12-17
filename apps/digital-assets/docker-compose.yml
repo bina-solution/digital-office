@@ -24,6 +24,8 @@ services:
       - APP_STATE_DIR=/data
       # the in-network address other apps fetch files from (social-list downloads the logo from here)
       - DIGITAL_ASSETS_URL=http://digital-assets:8985
+      # the address the OWNER opens the app at — what /api/where's ready links point to (msg 2929)
+      - DIGITAL_ASSETS_PUBLIC_URL=${DIGITAL_ASSETS_PUBLIC_URL:-http://digital-assets.localhost}
       - SOCIAL_URL=${SOCIAL_URL:-http://social-list:8986}
       - SITES_URL=${SITES_URL:-http://sites:8979}
     volumes:

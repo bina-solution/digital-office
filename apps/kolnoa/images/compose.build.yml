@@ -1,0 +1,12 @@
+# «קולנוע» — the two images the CLI runs ON DEMAND (kolnoa/tools.py: `docker run --rm`, capped, offline), built here
+# and never brought up: they are not services of the app, so they are not in its docker-compose.yml (G22: a compose
+# profile there would be a second switch for whether the app runs). What a run binds — the weights under
+# data/kolnoa/models, read-only — is said by tools.py's own `docker run`, not here.
+#   OVERLAYS=apps/kolnoa/images/compose.build.yml ./scripts/dc build kolnoa-render kolnoa-audio
+services:
+  kolnoa-render:
+    build: { context: render, dockerfile: Dockerfile }
+    image: digital-office-kolnoa-render:latest
+  kolnoa-audio:
+    build: { context: audio, dockerfile: Dockerfile }
+    image: digital-office-kolnoa-audio:latest

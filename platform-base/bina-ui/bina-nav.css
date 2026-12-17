@@ -182,6 +182,14 @@
   flex:none;width:26px;height:26px;padding:0;border:0;border-radius:7px;
   background:transparent;color:var(--bnv-ink-2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
 }
+/* a thumb is not a cursor (msg 2253: «תסרוק לפדיחות כאלה»): every control in the menu is 44x44 where the pointer is
+   coarse, so the copy of this block in an app's markup inherits the rule with it. */
+@media (pointer:coarse){
+  .bnv-act{width:44px;height:44px;border-radius:11px}
+  .bnv-act svg{width:19px;height:19px}
+  .bnv-collapse{width:44px;height:44px;border-radius:11px}
+  .bnv-collapse svg{width:19px;height:19px}
+}
 .bnv-act:hover{background:var(--bnv-hover);color:var(--bnv-ink)}
 .bnv-act:focus-visible{outline:2px solid var(--bnv-ink);outline-offset:-2px}
 .bnv-act svg{width:15px;height:15px}

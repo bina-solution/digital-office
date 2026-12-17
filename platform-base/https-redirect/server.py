@@ -48,6 +48,10 @@ SUFFIX = (os.environ.get("HTTPS_REDIRECT_SUFFIX") or "").strip().lower().lstrip(
 # The office's FORMER names (DGO-2013), comma-separated; empty = the office never moved.
 FORMER = tuple(d for d in (p.strip().lower().strip(".") for p in
                            (os.environ.get("HTTPS_REDIRECT_FORMER") or "").split(",")) if d)
+# The exact hosts an app of the office publishes on a domain of its own (DGO-3211), comma-separated: the
+# compiler's overlay writes them from the list `dgo-port80-own` routes here. Exact names, never a suffix.
+HOSTS = frozenset(h for h in (p.strip().lower().rstrip(".") for p in
+                              (os.environ.get("HTTPS_REDIRECT_HOSTS") or "").split(",")) if h)
 
 
 def moved(host):
@@ -72,11 +76,12 @@ def allowed_host(host):
     stranger's Host header must not be able to choose it (DNS rebinding, a caching proxy in front).
 
     With no suffix configured nothing is refused here — the app is told its domain by the compose file
-    (`HTTPS_REDIRECT_SUFFIX`), and a check that cannot run must not reject a real caller."""
+    (`HTTPS_REDIRECT_SUFFIX`), and a check that cannot run must not reject a real caller. An app's own
+    domain is the office's too, host by host, when the compiler names it (`HTTPS_REDIRECT_HOSTS`)."""
     if not SUFFIX:
         return True
-    bare = host.split(":", 1)[0].lower()
-    return bare == SUFFIX or bare.endswith("." + SUFFIX)
+    bare = host.split(":", 1)[0].lower().rstrip(".")    # `Host: knesset.cloud.` is the same name
+    return bare == SUFFIX or bare.endswith("." + SUFFIX) or bare in HOSTS
 
 
 def target(headers, path):
@@ -104,6 +109,10 @@ def target(headers, path):
         host = host.split(":", 1)[0].lower().rstrip(".")
     elif not allowed_host(host):
         return None
+    elif cleartext:
+        # the port a client wrote is port 80's, never https's: `Host: console.<domain>:80` was sent to
+        # `https://console.<domain>:80/`, and `knesset.cloud:1234` let the client choose one (DGO-3211)
+        host = host.split(":", 1)[0]
     uri = headers.get("X-Forwarded-Uri") or path or "/"
     if not uri.startswith("/"):
         uri = "/" + uri

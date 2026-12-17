@@ -57,16 +57,16 @@ check "live: answered before the bound — nothing of the bound held the pipe (t
 check "a live tunnel whose check did not answer: «connected», never down" 'grep -q "answers: connected - the check did not answer (מחובר, הבדיקה לא ענתה)" "${T}/out"'
 check "an office not measured yet: «not measured» by name" 'grep -q "answers: not measured (לא נמדד)" "${T}/out"'
 check "a dead tunnel is still down" '[ "$(grep -c "answers: down" "${T}/out")" = 1 ]'
-check "the reading is kept, privately" '[ -n "$(ls "${T}/tmp"/bbox-link-status-*.link 2>/dev/null)" ] && [ "$(mode_of "${T}"/tmp/bbox-link-status-*.link)" = 600 ]'
+check "the reading is kept, privately" '[ -n "$(ls "${T}/tmp"/dgo-link-status-*.link 2>/dev/null)" ] && [ "$(mode_of "${T}"/tmp/dgo-link-status-*.link)" = 600 ]'
 # 2. the app hangs: the last reading, its age, within ten seconds, exit 3
 echo hang > "${T}/mode"; run
 check "the app hangs: answered within 10 s (took ${took} s)" '[ "${took}" -le 10 ]'
 check "…from the last reading, with its age, exit 3" '[ "${rc}" = 3 ] && grep -q "^measured: [0-9]*s ago" "${T}/out" && grep -q "answers: connected" "${T}/out"'
 # 3. the app answers with an error page: it never replaces the kept reading
 echo error > "${T}/mode"; run
-check "an error page: the kept reading shown, not the page" '[ "${rc}" = 3 ] && grep -q "^home: macbook" "${T}/out" && grep -q "\"home\"" "${T}"/tmp/bbox-link-status-*.link'
+check "an error page: the kept reading shown, not the page" '[ "${rc}" = 3 ] && grep -q "^home: macbook" "${T}/out" && grep -q "\"home\"" "${T}"/tmp/dgo-link-status-*.link'
 # 4. nothing kept and nothing answers: «לא נמדד», exit 1, within ten seconds
-rm -f "${T}"/tmp/bbox-link-status-*; echo hang > "${T}/mode"; run
+rm -f "${T}"/tmp/dgo-link-status-*; echo hang > "${T}/mode"; run
 check "nothing kept, the app hangs: «לא נמדד», exit 1, within 10 s (took ${took} s)" '[ "${rc}" = 1 ] && grep -q "לא נמדד" "${T}/out" && [ "${took}" -le 10 ]'
 
 echo

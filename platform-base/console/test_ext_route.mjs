@@ -47,11 +47,11 @@ const desktop = fs.readFileSync(path.join(HERE, "static/desktop.js"), "utf8");
 const check2 = (name, ok) => { if (!ok) bad++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}`); };
 check2("desktop.js frames an app's own host through BinaExtRoute.framedUrl",
   /const extSrc = w => BinaExtRoute\.framedUrl\(/.test(desktop)
-  && /frame\.src\s*=\s*extSrc\(w\)/.test(desktop));
+  && /aimFrame\(w\.frame, extSrc\(w\)\)/.test(desktop));
 check2("desktop.js writes its address bar through BinaExtRoute.deepLink",
   /BinaExtRoute\.deepLink\(/.test(desktop));
 check2("no path frames an own-host window by its bare url",
-  !/frame\.src\s*=\s*w\.ext\.url/.test(desktop));
+  !/(?:frame\.src\s*=\s*|aimFrame\(\s*w\.frame,\s*)w\.ext\.url/.test(desktop));
 check2("the inner route reaches the window that opens",
   /openExternal\(\{[^}]*route:\s*rest/.test(desktop));
 

@@ -21,7 +21,7 @@ carrier pings every 10 s, so a live one never is). It needs no admin, and macOS'
 firewall is off on this Mac (`socketfilterfw --getglobalstate`); where it is on, macOS asks once
 whether python3 may accept incoming connections.
 
-LIFETIME. Started by `dgo engine start` and by every `bbox` hand-off (packaging/macos/engine.sh),
+LIFETIME. Started by `dgo engine start` and by every `dgo` hand-off (packaging/macos/engine.sh),
 one per Mac. It watches the engine's host-agent PID and exits when the engine stops, like the power
 agent — also while it is still waiting for the port to be free.
 

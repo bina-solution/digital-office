@@ -75,6 +75,10 @@ NOVNC_DIR = os.path.realpath(os.environ.get("EMU_NOVNC") or "/usr/share/novnc")
 SCREEN_DIR = os.path.realpath(os.environ.get("EMU_SCREEN")
                               or os.path.join(os.path.dirname(os.path.abspath(__file__)), "screen"))
 IDLE_STOP_MIN = int(os.environ.get("EMU_IDLE_STOP_MIN") or g.IDLE_STOP_MIN)
+# what the device draws with — start.sh asked the display's GL (glxinfo) and says it: `host` where that is the
+# machine's GPU (DGO-2871), the software GPU otherwise; and the GL renderer it named, for the status
+GPU = os.environ.get("EMU_GPU") if os.environ.get("EMU_GPU") in g.GPUS else g.GPUS[-1]
+GPU_RENDERER = (os.environ.get("EMU_GPU_RENDERER") or "")[:120]
 KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css",
          ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json"}
 
@@ -86,19 +90,35 @@ def adb(*args, timeout=30) -> subprocess.CompletedProcess:
 #: Android's three animation scales, off: every screen change draws half the frames, and on a software GPU every frame
 #: is the CPU's (the owner, 2026-11-13: «still pretty slow»). Settings persist on the device; set once per boot.
 ANIMATIONS = ("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
+#: …and the display stays on, with no lock screen, while the device runs. Android slept 10 s after the last touch (its
+#: keyguard's own timeout), so a booted phone showed the owner a black screen and Android's own screenshot was black
+#: (msg 825 ask 5, measured on the Dell 2026-12-04: mWakefulness=Asleep, «Screen off timeout: 10000 ms»). The device
+#: stops by itself after IDLE_STOP_MIN nobody used it, so its screen never has to sleep to spare the machine.
+AWAKE = (("settings", "put", "system", "screen_off_timeout", "2147483647"),
+         ("input", "keyevent", "KEYCODE_WAKEUP"),
+         ("wm", "dismiss-keyguard"))
+TUNING = tuple(("settings", "put", "global", key, "0") for key in ANIMATIONS) + AWAKE
+#: The swipe lock off, so the next boot needs no dismiss — last, and asked once: a lock someone set with a PIN stays
+#: (Android refuses without it), and that refusal must neither hold the wake nor be asked again every poll.
+UNLOCK = ("locksettings", "set-disabled", "true")
 _tuned = threading.Event()
 
 
 def tune() -> None:
-    """All three, or the next poll tries again (a service not yet up answers «Can't find service: settings»)."""
-    for key in ANIMATIONS:
+    """All of TUNING, or the next poll tries again (a service not yet up answers «Can't find service: settings»);
+    then UNLOCK, whatever it answers."""
+    for argv in TUNING:
         try:
-            ok = adb("shell", "settings", "put", "global", key, "0", timeout=15).returncode == 0
+            ok = adb("shell", *argv, timeout=15).returncode == 0
         except (OSError, subprocess.SubprocessError):
             ok = False
         if not ok:
             _tuned.clear()
             return
+    try:
+        adb("shell", *UNLOCK, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def booted() -> bool:
@@ -185,9 +205,10 @@ def ask_exit() -> bool:
 
 
 def make_supervisor(pub=None) -> Supervisor:
-    return Supervisor(g.emulator_argv(AVD, MEMORY_MB, PARTITION_MB), booted=booted, temp=g.package_temp,
+    return Supervisor(g.emulator_argv(AVD, MEMORY_MB, PARTITION_MB, GPU), booted=booted, temp=g.package_temp,
                       pub=pub, cpus=g.pinned_cpus(), disk_free=avd_free, log=EMU_LOG, ask_exit=ask_exit,
-                      idle_s=IDLE_STOP_MIN * 60)
+                      idle_s=IDLE_STOP_MIN * 60, wide_cpus=g.machine_cpus(),
+                      gpu=f"{GPU} · {GPU_RENDERER}" if GPU_RENDERER else GPU)
 
 
 def asker(headers, fallback: str) -> str:

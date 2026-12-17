@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: status — is the 019 key set and checked, the balance, what was sent:  ./dgo 019sms status [--check] [--json]
+#: --check asks 019 now (a balance request: it sends nothing and costs nothing) instead of the last 5 minutes' answer.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+sms_cli status "$@"

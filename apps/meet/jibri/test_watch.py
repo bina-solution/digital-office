@@ -7,7 +7,9 @@ finishes the file. That silence was judged a stall, so all 14 «ההקלטה ה�
 
     python3 test_watch.py          (from this directory; stdlib only)
 """
+import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -54,6 +56,34 @@ class StoppedAtTest(unittest.TestCase):
         stop = self.rec("aaa-111").stopped_at()
         self.assertLess(stop - (stop - 2), watch.FROZE)            # progress 2 s before the stop: the end
         self.assertGreaterEqual(stop - (stop - 210), watch.FROZE)  # 3.5 min silent before it (exf107): a freeze
+
+
+class NotifyTwinTest(unittest.TestCase):
+    """The English twin (DGO-3313): notify carries title_en/body_en to meet-start only when it is given one."""
+
+    def setUp(self):
+        self.sent = []
+        self.saved = watch.SECRET, watch.http
+        watch.SECRET = "s3cret"
+        watch.http = lambda url, body=None, headers=None, timeout=20, method=None: (
+            self.sent.append((url, json.loads(body.decode("utf-8")))) or (200, b"{}"))
+
+    def tearDown(self):
+        watch.SECRET, watch.http = self.saved
+
+    def test_the_twin_travels_to_meet_start(self):
+        watch.notify("degraded", "⚠️ ההקלטה של r1 מאבדת קול/תמונה", "slow. {}", "s1", "r1",
+                     en=("⚠️ The recording of r1 is losing sound/video", "slow. {}"))
+        url, doc = self.sent[-1]
+        self.assertTrue(url.endswith("/api/recorder/health"))
+        self.assertEqual(doc["title"], "⚠️ ההקלטה של r1 מאבדת קול/תמונה")
+        self.assertEqual(doc["title_en"], "⚠️ The recording of r1 is losing sound/video")
+        self.assertEqual(doc["body_en"], "slow. {}")
+        self.assertIsNone(re.search(r"[֐-׿]", doc["title_en"]))
+
+    def test_without_a_twin_nothing_is_added(self):
+        watch.notify("ok", "✅ תקין", "fine", "s1", "r1")
+        self.assertNotIn("title_en", self.sent[-1][1])
 
 
 if __name__ == "__main__":

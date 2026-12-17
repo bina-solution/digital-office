@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -r
 RUN pip install --no-cache-dir "flask>=3.1,<4" "gunicorn>=23,<24" "psycopg2-binary>=2.9.10,<3" \
     "requests>=2.32,<3" "sentry-sdk>=2,<3" "Pillow>=11" "pillow-heif>=0.18" "pypdfium2>=4.30"
 COPY engine.py engine_rpc.py local.py opsupport.py media.py media_jobs.py profiles.py db.py bootstrap.py \
-     connections_client.py gunicorn.conf.py provider.json ./
+     connections_client.py gunicorn.conf.py provider.json viewer.py ./
 # app.json is the ONLY place engine profiles are declared, and bootstrap.py reads it at start
 COPY app.json ./app.json
 EXPOSE 8988

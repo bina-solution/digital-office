@@ -29,8 +29,6 @@ EXEMPT_PREFIXES = (".generated/", "data/", "ci-artifacts/", ".refactor/")
 # reasoned, like G1's __expected_diffs__, and stale entries are reported — an exemption list that
 # nobody has to justify is just a slower way of deleting the gate.
 EXEMPT = {
-    "platform-base/authentik/blueprints/zz-generated-apps.yaml":
-        "compiled by reconcile.py from app.json before authentik reads it",
     "apps/portainer/portainer_password.txt":
         "secret, generated on first `dgo run`; committing it would publish a credential",
     "platform-base/traefik/config/acme.json":

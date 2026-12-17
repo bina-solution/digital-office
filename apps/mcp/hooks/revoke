@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+#: revoke one token, by the id `dgo mcp status|token` prints
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+
+ID="${1:-}"
+[ -n "${ID}" ] || { say "usage: ./dgo mcp revoke <token id>   (ids are in ./dgo mcp status)"; exit 2; }
+C="$(cn mcp)"
+[ -n "${C}" ] || { say "${cy}mcp is not running here — switch it on first${c0}"; exit 1; }
+docker exec -i -e ID="${ID}" "${C}" python3 - <<'PY'
+import json, os, urllib.request
+body = json.dumps({"id": os.environ["ID"]}).encode()
+req = urllib.request.Request("http://127.0.0.1:8080/api/local/revoke", data=body, method="POST",
+                             headers={"Content-Type": "application/json"})
+row = json.load(urllib.request.urlopen(req, timeout=10))
+print("revoked" if row.get("revoked") else "no token with that id")
+PY

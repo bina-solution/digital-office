@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#: azaria — Azaria in the group: on or off, every message or only when addressed, his door (one section of `settings`; a change is `set azaria.<key>=<value>`):  ./dgo azaria-group azaria
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T azaria-group python - azaria "$@" < "$(npath "${REPO_ROOT}")/apps/azaria-group/cli.py"

@@ -29,7 +29,7 @@ FIXTURE = {
     "dirs": (["      2 ", "     14 /srv/acme-office"], [], 0),
     "checkout": (["path /srv/acme-office", f"commit {COMMIT}", "branch main", "describe v0.3.2-4-g0123456",
                   "date 2026-11-20T09:14:30+00:00"], [], 0),
-    "local": ([" M apps/widgets/app.py", "M  bbox", "R  docs/old.md -> docs/new.md", 'A  "caf\\303\\251 menu.txt"',
+    "local": ([" M apps/widgets/app.py", "M  dgo", "R  docs/old.md -> docs/new.md", 'A  "caf\\303\\251 menu.txt"',
                "?? apps/acme-only/", "?? notes.txt"], [], 0),
     "excluded": (["exclude .claude/local/", "skip-worktree platform.state.yaml"], [], 0),
     "containers": (["web-acme\tacme/web:1.2\tUp 3 hours (healthy)\tacme",
@@ -40,7 +40,7 @@ FIXTURE = {
                     "old-acme\tacme/old:0.9\tExited (137) 8 days ago\tacme",
                     "loop-acme\tacme/loop:1.2\tRestarting (1) 5 seconds ago\tacme",
                     "helper\tbusybox\tCreated\t"], [], 0),
-    "follow": (["\x1b[1m[bbox]\x1b[0m [follow] declared: DGO_FOLLOW=main  DGO_BRANCH=main  gates: gates-hosted.yml",
+    "follow": (["\x1b[1m[dgo]\x1b[0m [follow] declared: DGO_FOLLOW=main  DGO_BRANCH=main  gates: gates-hosted.yml",
                 "[follow] HEAD 0123456 on main — 0 commit(s) of origin/main not in it (as of the last fetch)",
                 "", "[follow] last cycle: 2026-11-28 12:26:47 UTC current — nothing new"], [], 0),
     "room": (["Filesystem     1-blocks        Used   Available Capacity Mounted on",
@@ -113,7 +113,7 @@ class Parsers(unittest.TestCase):
     def test_local(self):
         got = T.parse_local(FIXTURE["local"][0])
         self.assertEqual(got["modified"], [
-            {"path": "apps/widgets/app.py", "xy": " M"}, {"path": "bbox", "xy": "M "},
+            {"path": "apps/widgets/app.py", "xy": " M"}, {"path": "dgo", "xy": "M "},
             {"path": "docs/new.md", "xy": "R ", "from": "docs/old.md"}, {"path": "café menu.txt", "xy": "A "}])
         self.assertEqual(got["untracked"], ["apps/acme-only/", "notes.txt"])
         self.assertEqual(got["counts"], {"modified": 4, "untracked": 2})
@@ -156,7 +156,7 @@ class Parsers(unittest.TestCase):
 
     def test_follow(self):
         got = T.parse_follow(FIXTURE["follow"][0])
-        self.assertEqual(got["lines"][0], "[bbox] [follow] declared: DGO_FOLLOW=main  DGO_BRANCH=main  gates: "
+        self.assertEqual(got["lines"][0], "[dgo] [follow] declared: DGO_FOLLOW=main  DGO_BRANCH=main  gates: "
                                           "gates-hosted.yml")
         self.assertEqual(len(got["lines"]), 3)                 # the empty line is dropped
         with self.assertRaises(ValueError):
@@ -201,7 +201,7 @@ class Record(unittest.TestCase):
         self.assertEqual(set(rec), {"tool", "office", "at", "door", *T.FIELDS})
         self.assertEqual(rec["tool"], T.TOOL)
         self.assertEqual(rec["at"], "2026-11-27T17:20:00Z")
-        self.assertEqual(rec["door"], {"how": "bbox via macbook via acme computers exec computer_local-local",
+        self.assertEqual(rec["door"], {"how": "dgo via macbook via acme computers exec computer_local-local",
                                        "exit": 0, "complete": True})
         self.assertEqual(rec["checkout"]["commit"], COMMIT)
         self.assertEqual(rec["checkout"]["dirs"], {"(no compose project)": 2, "/srv/acme-office": 14})
@@ -219,7 +219,7 @@ class Record(unittest.TestCase):
 
     def test_door_forms(self):
         hp = T.door_argv("exampleu", None, None, 120)
-        self.assertEqual(hp[1:7], [os.path.join(T.REPO, "bbox"), "computers", "exec", "computer_local-local.exampleu",
+        self.assertEqual(hp[1:7], [os.path.join(T.REPO, "dgo"), "computers", "exec", "computer_local-local.exampleu",
                                    "--timeout", "120"])
         mac = T.door_argv("examplex", "macbook", None, 120)
         self.assertEqual(mac[2:15], ["via", "macbook", "--timeout", "210", "via", "examplex", "--timeout", "165",

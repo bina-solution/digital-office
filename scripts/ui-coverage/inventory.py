@@ -126,13 +126,29 @@ def _office() -> dict:
                 if mod.get("embed") and mod.get("alias"):      # a tile the shell frames at /a/<alias>/
                     tiles.append({"app": app.get("id"), "host": r.get("host"),
                                   "module": mod.get("id", app.get("id")), "proxy": mod["alias"]})
+        # instances/: an app's further copies (DGO-1920), generated per office from platform.state.yaml
+        # `app_instances:`, each manifest saying `instance_of`. A copy's screen is its template's — the rule
+        # embed-route-lint already keeps ("judged by the template's own folder") — so its framed module is
+        # explained by the template's tile, never a tile of its own (the Dell's two Claude Desktops, DGO-3266).
+        copies = {}
+        for mf in sorted(ROOT.glob("instances/*/app.json")):
+            try:
+                app = json.loads(mf.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(app.get("instance_of"), str):
+                continue
+            for r in app.get("routing") or []:
+                mod = r.get("module") or {}
+                if mod.get("embed") and mod.get("alias") and mod.get("tile") is not False:
+                    copies[mod.get("id", app.get("id"))] = app["instance_of"]
         try:
             r = subprocess.run([sys.executable, str(ROOT / "platform/manager/reconcile.py"), "enabled-apps"],
                                capture_output=True, text=True, cwd=str(ROOT), timeout=120)
             on = {ln.split()[1] for ln in r.stdout.splitlines() if len(ln.split()) == 2}
         except (OSError, subprocess.TimeoutExpired):
             on = set()
-        _OFFICE = {"owner": owner, "on": on or None, "tiles": tiles}
+        _OFFICE = {"owner": owner, "on": on or None, "tiles": tiles, "copies": copies}
     return _OFFICE
 
 
@@ -205,8 +221,8 @@ def embed_index(man) -> dict:
                              f"compiled embed {embed_path!r}")
         # A tile the shell does NOT frame, even though the compiler emitted an embed for it: an
         # `external` module is one that stands on a host of its own, and on a `.localhost` office the
-        # console cannot nest that host — it shows a card with a link instead ("האפליקציה לא נטענה
-        # בתוך הלשכה — אפשר לפתוח אותה בחלון נפרד", and the address it names). That is the screen a
+        # console cannot nest that host — it shows a card with a link instead ("היישום לא נטען
+        # בתוך הלשכה — אפשר לפתוח אותו בחלון נפרד", and the address it names). That is the screen a
         # person gets, so the map photographs THAT, not a frame that stays `about:blank`: measured
         # 2026-10-10, `project-pln/main` came back `embedded app near-empty (3 nodes)` — reported as
         # a broken app when it was the console's deliberate card.
@@ -214,7 +230,13 @@ def embed_index(man) -> dict:
         idx[app] = {**spec, "group": by_module[mid].get("group"),
                     "name": by_module[mid].get("name", mid), "framed": framed_here}
     covered = {s["module"] for s in declared.values()}
-    missing = [mid for mid in by_module if mid not in covered]
+    # a copy (instances/, DGO-1920) is explained by its template's tile when that tile is declared and runs
+    # here: the same screen, so the map photographs it once, as the template — a copy whose template has
+    # no tile here is still named below
+    templates = {s.get("app") for s in declared.values()}
+    copies = _office().get("copies") or {}
+    missing = [mid for mid in by_module
+               if mid not in covered and not (mid in copies and copies[mid] in templates)]
     if missing:
         raise DriftError(f"the compiled registry frames modules no manifest tile explains: "
                          f"{missing} — they would be captured on their standalone host, "
@@ -551,6 +573,21 @@ def x_notifications(man) -> list[dict]:
     ]
 
 
+def x_accounts(man) -> list[dict]:
+    """accounts (חשבונות) — the list of the office's accounts, and ONE account (`/u/<name>`, its own address:
+    app.js pushes it and reads it back on popstate). The shell frames it, and until 2026-12-14 it had no view here,
+    so embed-coverage-lint was red. The account view is PARAMETERISED, filled at capture time like notifications'."""
+    rel = "apps/accounts/static/app.js"
+    src = _read(rel)
+    if "'u/' + encodeURIComponent(name)" not in src or "popstate" not in src:
+        raise DriftError(f"{rel}: the account's own address (`/u/<name>`, read on popstate) is gone — the account view "
+                         f"below is a screen this app no longer has")
+    return [
+        _view("accounts", "list", "חשבונות — רשימת החשבונות", kind="route", url="/", source=rel),
+        _view("accounts", "account", "חשבונות — חשבון אחד", kind="route", url="/u/{name}", source=rel),
+    ]
+
+
 def x_any_concurrency(man) -> list[dict]:
     """any-concurrency (כל מקביל) — the timeline, and one WINDOW of it.
 
@@ -616,6 +653,36 @@ def x_data_management(_m) -> list[dict]:
     return out
 
 
+def x_kolnoa(_m) -> list[dict]:
+    """kolnoa (קולנוע) — the studio's own nav, one view per place: renders, engines, pipelines.
+
+    Framed in the rail where the office runs it (the Dell, DGO-3266) and never in the map: G78 said so the
+    day the two Claude Desktop copies stopped hiding it. It is not one page — a nav row writes
+    `history.pushState(base + place)`, `popstate` draws again, `routeOf()` reads the place back from the path,
+    and montage/server.py serves every path but /api/ and /renders/<file> as this screen, so a deep link is
+    a screen and never a 404.
+
+    Read OUT OF THE PAGE, never typed here: each place and its title are a row of its own `<nav id="nav">`
+    (`<a href="…" data-r="…">title</a>`). `/` is NOT a fourth view: `routeOf()` answers `renders` for the
+    bare mount, the same screen, so counting it again would count one screen twice.
+    """
+    rel = "apps/kolnoa/montage/static/index.html"
+    src = _read(rel)
+    # the GRAMMAR, not one revision's spelling: the writer of an address, the reader of one, the drawer on back
+    if ("history.pushState" not in src or 'addEventListener("popstate"' not in src
+            or "const routeOf" not in src):
+        raise DriftError(f"{rel}: the place router (pushState + popstate + routeOf) is gone — the addresses "
+                         f"below are not screens this app has")
+    nav = re.search(r'<nav id="nav">(.*?)</nav>', src, re.S)
+    if not nav:
+        raise DriftError(f"{rel}: no <nav id=\"nav\"> — the app's own view model changed")
+    places = re.findall(r'<a [^>]*data-r="([\w-]+)"[^>]*>([^<]+)</a>', nav.group(1))
+    if len(places) < 2:
+        raise DriftError(f"{rel}: the nav parsed {len(places)} place(s) — expected >=2")
+    return [_view("kolnoa", place, f"קולנוע — {title.strip()}", kind="route", url=f"/{place}",
+                  source=f"{rel}:nav") for place, title in places]
+
+
 def x_single_view(man) -> list[dict]:
     out = []
     probes = {
@@ -643,6 +710,12 @@ def x_single_view(man) -> list[dict]:
         "android-emulator": "apps/android-emulator/server/screen/index.html",
         # [2026-11-14] Azaria's own screen (EXU-64): one list, one conversation (`?s=` is data).
         "bina": "apps/bina-ds/web/app.js",
+        # [2026-12-12] the local models (DGO-3266): one page — the models held, which are loaded, the memory in use;
+        # its rows do not open (the smell probe over it was empty when it was declared)
+        "ollama": "apps/ollama/front/index.html",
+        # [2026-12-12] the CI runner (DGO-3266): one page — the state now, the last jobs, GitHub's queue; its rows do
+        # not open, and `?run=<id>` marks one run's rows (data, read from the link, never written)
+        "ci-runner": "apps/ci-runner/static/index.html",
     }
     for app, spec in man["single_view"].items():
         rel = probes.get(app)
@@ -769,7 +842,7 @@ def x_app_management(_m) -> list[dict]:
     src = _read(rel)
     out = []
     for k, label in _tab_rows(src, rel):
-        out.append(_view("app-management", f"tab-{k}", f"אפליקציות — {label}", kind="dom-state",
+        out.append(_view("app-management", f"tab-{k}", f"יישומים — {label}", kind="dom-state",
                          url="/", steps=[{"js": f"var b=document.querySelector('#sideNav [data-bnv-id=\"{k}\"]');"
                                                 f"if(b)b.click();"}],
                          source=f"{rel}:TABS"))
@@ -986,7 +1059,7 @@ def x_reveal_states(_m) -> list[dict]:
     # console (the shell itself — NOT reframed): the apps catalog, and the first-run install wizard —
     # its own page (static/install.html, core-004), served instead of the shell on a fresh office and
     # reachable by its address on any office, so the map photographs it as it is first met.
-    S += [("console", "state-apps", "המרכז · אפליקציות", None),
+    S += [("console", "state-apps", "המרכז · יישומים", None),
           ("console", "install-wizard", "המרכז · אשף ההתקנה", None)]
 
     out = []
@@ -1146,6 +1219,169 @@ def x_computers(_m) -> list[dict]:
     return out
 
 
+def x_nav_links(rel: str, pattern: str, app: str, prefix: str) -> list[dict]:
+    """An app whose screen list is its own NAV — `<a href="…">label</a>` rows — parsed, never written here.
+
+    A first-party route in this file by hand is what the manifest forbids; what it allows is reading the
+    app's own table. The pattern is a regex over one row that yields (href, label); an app that redesigns
+    its nav raises instead of quietly shrinking the map."""
+    src = _read(rel)
+    rows = re.findall(pattern, src)
+    if len(rows) < 2:
+        raise DriftError(f"{rel}: the nav did not read ({len(rows)} row(s)) — the app's own table changed")
+    out = []
+    for href, label in rows:
+        href = href.strip()
+        url = "/" + href.lstrip("./") if href not in ("./", "", "/") else "/"
+        out.append(_view(app, "page-" + (url.strip("/") or "home").replace("/", "-"),
+                         f"{prefix} — {re.sub(r'<[^>]*>', '', label).strip()}",
+                         kind="route", url=url, source=f"{rel}:nav"))
+    return out
+
+
+def x_accounting(_m) -> list[dict]:
+    """accounting: its own rail — ראשי, יומן, כרטסת, מע״מ, דוחות, לוח חשבונות, הקורס — and ONE ACCOUNT's card
+    (`/ledger/<id>`), which the app's own router answers with three parts."""
+    rel = "apps/accounting/static/app.js"
+    src = _read(rel)
+    if "parts.length === 3 && parts[0] === 'ledger'" not in src:
+        raise DriftError(f"{rel}: the /ledger/<account> card route is gone — grammar changed")
+    out = x_nav_links("apps/accounting/static/index.html",
+                      r'<a href="([^"]+)">([^<]+)</a>', "accounting", "הנהלת חשבונות")
+    out.append(_view("accounting", "account-card", "הנהלת חשבונות — כרטיס חשבון", kind="route",
+                     url="/ledger/{account}", source=f"{rel}:route"))
+    return out
+
+
+def x_azaria_group(_m) -> list[dict]:
+    """azaria-group: its TABS table (`feed`, `azaria`, `access`, `reports`, `setup`) and the label each tab
+    carries on the screen — read off the app, not listed here."""
+    rel = "apps/azaria-group/static/app.js"
+    src = _read(rel)
+    m = re.search(r"const TABS = \[([^\]]+)\]", src)
+    if not m:
+        raise DriftError(f"{rel}: the TABS table is gone — the app's view model changed")
+    tabs = re.findall(r'"([\w-]+)"', m.group(1))
+    if len(tabs) < 2:
+        raise DriftError(f"{rel}: TABS parsed {len(tabs)} rows — expected >=2")
+    labels2 = {k: (a or b) for (k, a, b) in re.findall(
+        r'<button data-t="([\w-]+)"[^>]*>(?:<span class="l">([^<]+)</span>|([^<]+))',
+        _read("apps/azaria-group/static/index.html"))}
+    out = []
+    for tab in tabs:
+        label = labels2.get(tab, tab)
+        out.append(_view("azaria-group", "tab-" + tab, f"עזריה בקבוצה — {label}",
+                         kind="hash", url=("/" if tab == "feed" else "/" + tab), source=f"{rel}:TABS"))
+    return out
+
+
+def x_telegram(_m) -> list[dict]:
+    """telegram: the places its own nav names — `./`, `account`, `chats`, `flow` — as PATHs under the mount
+    (the anchors' own hrefs; `data-route` is the same string)."""
+    return x_nav_links("apps/telegram/static/index.html",
+                       r'<a class="tab" href="([^"]+)"[^>]*>([^<]+)</a>', "telegram", "טלגרם")
+
+
+def x_newsflow(_m) -> list[dict]:
+    """newsflow: the feed and ONE CATEGORY of it — `/c/<category>` (gate G83: a category is a place). The
+    categories are the app's own table in its server, not a list written here."""
+    rel = "apps/newsflow/main.py"
+    src = _read(rel)
+    m = re.search(r"CATEGORIES\s*=\s*\[(.*?)\n\]", src, re.S)
+    if not m:
+        raise DriftError(f"{rel}: the CATEGORIES table is gone — the screen's places changed")
+    cats = re.findall(r'\("([\w-]+)"\s*,\s*"([^"]+)"\)', m.group(1))
+    if len(cats) < 3:
+        raise DriftError(f"{rel}: CATEGORIES parsed {len(cats)} rows — expected >=3")
+    out = [_view("newsflow", "feed", "זרימת חדשות — ראשי", kind="route", url="/", source=f"{rel}:screen")]
+    for cid, he in cats:
+        out.append(_view("newsflow", "cat-" + cid, f"זרימת חדשות — {he}", kind="route",
+                         url=f"/c/{cid}", source=f"{rel}:CATEGORIES"))
+    return out
+
+
+def x_calculator(_m) -> list[dict]:
+    """calculator: the pad, and ONE CALCULATION as a place — `/expr/<the sum>` (gate G83). Two screens is
+    what this app has; the sum itself is the data the second one carries."""
+    rel = "apps/calculator/static/index.html"
+    src = _read(rel)
+    if "goExpr" not in src or "routeOf" not in src:
+        raise DriftError(f"{rel}: the /expr/<sum> route is gone — grammar changed")
+    return [_view("calculator", "pad", "מחשבון", kind="route", url="/", source=f"{rel}:pad"),
+            _view("calculator", "sum", "מחשבון — חישוב מקושר", kind="route", url="/expr/{sum}",
+                  source=f"{rel}:routeOf")]
+
+
+def x_cameras(_m) -> list[dict]:
+    """cameras: the camera's own screen (`/` — the shutter, the exposure, the last photograph) and the LIVE
+    VIEW (`/live`), which is a place of its own since gate G83."""
+    rel = "apps/cameras/static/index.html"
+    src = _read(rel)
+    if "goLive" not in src or "onLive" not in src:
+        raise DriftError(f"{rel}: the /live route is gone — grammar changed")
+    return [_view("cameras", "screen", "מצלמות — הצילום וההגדרות", kind="route", url="/",
+                  source=f"{rel}:screen"),
+            _view("cameras", "live", "מצלמות — התצוגה החיה", kind="route", url="/live",
+                  source=f"{rel}:onLive")]
+
+
+def x_office_routes(_m) -> list[dict]:
+    """office-routes: the routes screen, and ONE ADDRESS being checked (`/check/<host:port>`) — the question
+    the app can be sent to answer (gate G83)."""
+    rel = "apps/office-routes/static/app.js"
+    src = _read(rel)
+    if "goCheck" not in src or "routeOf" not in src:
+        raise DriftError(f"{rel}: the /check/<address> route is gone — grammar changed")
+    return [_view("office-routes", "routes", "ניהול רשת — הנתיבים של הלשכה", kind="route", url="/",
+                  source=f"{rel}:render"),
+            _view("office-routes", "check", "ניהול רשת — בדיקת כתובת", kind="route",
+                  url="/check/{address}", source=f"{rel}:goCheck")]
+
+
+def x_kadima(_m) -> list[dict]:
+    """kadima: the page, and ONE INTENSITY as a place — `/preset/<id>` (gate G83). The presets are the app's
+    own table in its server (what «כבוי» and «מקסימום» MEAN, in the numbers the engine reasons with)."""
+    rel = "apps/kadima/server.py"
+    src = _read(rel)
+    m = re.search(r"PRESETS\s*=\s*\{(.*?)\n\}", src, re.S)
+    if not m:
+        raise DriftError(f"{rel}: the PRESETS table is gone — the screen's places changed")
+    presets = re.findall(r'"(\w+)":\s*\{\s*"he":\s*"([^"]+)"', m.group(1))
+    if len(presets) < 3:
+        raise DriftError(f"{rel}: PRESETS parsed {len(presets)} rows — expected >=3")
+    out = [_view("kadima", "page", "קדימה — הקצב, המכשולים והתכנון", kind="route", url="/",
+                 source=f"{rel}:screen")]
+    for pid, he in presets:
+        out.append(_view("kadima", "preset-" + pid, f"קדימה — עצימות {he}", kind="route",
+                         url=f"/preset/{pid}", source=f"{rel}:PRESETS"))
+    return out
+
+
+def _data_tab_routes(app, rel, prefix, source=None) -> list[dict]:
+    """The views of an app whose screen is a row of `data-tab="<id>">label` links that each push their own path
+    (attendance's `go({tab})`: MOUNT + tab). One generic reader for that shape: a tab added to the page is a view the
+    map counts the same night, and a page whose tabs are gone refuses to build instead of counting nothing."""
+    html = _read(rel)
+    tabs = re.findall(r'data-tab="([a-z0-9-]+)"[^>]*>\s*([^<]+?)\s*<', html)
+    if not tabs:
+        raise DriftError(f"{rel}: no data-tab links — the screen's tabs changed")
+    return [_view(app, tid, f"{prefix} — {label}", kind="route", url=f"/{tid}", source=source or rel)
+            for tid, label in tabs]
+
+
+def x_attendance(_m) -> list[dict]:
+    """attendance «נוכחות» (DGO-3503): five tabs, each its own path (static/app.js go(): MOUNT + tab)."""
+    js = _read("apps/attendance/static/app.js")
+    m = re.search(r"const TABS\s*=\s*\[([^\]]*)\]", js)
+    if not m or "history.pushState" not in js:
+        raise DriftError("apps/attendance/static/app.js: TABS or go()'s path gone — a tab may no longer have its own path")
+    views = _data_tab_routes("attendance", "apps/attendance/static/index.html", "נוכחות")
+    routed, drawn = set(re.findall(r"[\"']([a-z0-9-]+)[\"']", m.group(1))), {v["id"] for v in views}
+    if routed != drawn:     # only TABS ids are routed (parseRoute): a tab dropped or mis-read from the page is said
+        raise DriftError(f"apps/attendance: the page's tabs {sorted(drawn)} are not app.js TABS {sorted(routed)}")
+    return views
+
+
 EXTRACTORS = [
     ("console", x_console),
     ("security", x_security),
@@ -1158,16 +1394,31 @@ EXTRACTORS = [
     ("chat", x_chat),
     # [2026-09-27] five apps that shipped enabled + embedded and were never in the denominator.
     ("social-list", x_social_list),
+    # [2026-12-09] nine framed apps the map had no row for at all — it refused to build for two of them
+    # (kadima, mcp had no `hosts` row) and then counted the other seven as unseen screens (DGO-3095). Each
+    # extractor reads the APP's own table — its nav, its tabs, its routes, its server's presets.
+    ("accounting", x_accounting),
+    ("azaria-group", x_azaria_group),
+    ("telegram", x_telegram),
+    ("newsflow", x_newsflow),
+    ("calculator", x_calculator),
+    ("cameras", x_cameras),
+    ("office-routes", x_office_routes),
+    ("kadima", x_kadima),
     ("digital-assets", x_digital_assets),
     ("entities", x_entities),
     ("sites", x_sites),
     ("domains", x_domains),
     ("telegram-tv", x_telegram_tv),
     ("app-management", x_app_management),
+    # [2026-12-16] the time clock (DGO-3503), framed since ec6e957b2 with no view: G78 refused the map
+    ("attendance", x_attendance),
     ("archify", x_archify),
     ("data-management", x_data_management),
+    ("kolnoa", x_kolnoa),
     ("single-view apps", x_single_view),
     ("notifications", x_notifications),
+    ("accounts", x_accounts),
     ("any-concurrency", x_any_concurrency),
     ("third-party", x_third_party),
     ("reveal states", x_reveal_states),

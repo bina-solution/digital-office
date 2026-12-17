@@ -69,12 +69,20 @@ services:
     # security's netparse reads it (edge_client).
     - --entrypoints.web.forwardedHeaders.trustedIPs=${EDGE_TRUSTED_PROXIES:-}
     - --entrypoints.websecure.forwardedHeaders.trustedIPs=${EDGE_TRUSTED_PROXIES:-}
+    # AN OFFICE BEHIND ANOTHER'S EDGE ON THE SAME SERVER (DGO-3588): the front passes its TLS through untouched, with a
+    # PROXY v2 header naming the real client (config/neighbours.yaml). Taken from the front's address alone — without
+    # it every client would read as the front's private address, and the private-range guard of local-names.yaml would
+    # pass the whole internet. The default is loopback, never empty: traefik refuses to START with an empty list («error
+    # creating proxy protocol listener: no trusted IPs provided», measured on this image 2026-12-17). A header is
+    # optional: plain TLS from any peer, and from loopback, is served as before (measured: 418 from a noop route each
+    # way; through a front, the neighbour's access log names the real client, not the front)
+    - --entrypoints.websecure.proxyProtocol.trustedIPs=${EDGE_PROXY_PROTOCOL_FROM:-127.0.0.1/32}
     - --serversTransport.forwardingTimeouts.dialTimeout=30s
     - --serversTransport.forwardingTimeouts.responseHeaderTimeout=600s
     - --serversTransport.forwardingTimeouts.idleConnTimeout=600s
     - --certificatesresolvers.myresolver.acme.httpchallenge=true
     - --certificatesresolvers.myresolver.acme.httpchallenge.entrypoint=web
-    - --certificatesresolvers.myresolver.acme.email=${TRAEFIK_ACME_EMAIL:-person65.x@example.com}
+    - --certificatesresolvers.myresolver.acme.email=${TRAEFIK_ACME_EMAIL:-person88.x@example.com}
     - --certificatesresolvers.myresolver.acme.storage=/etc/traefik/acme.json
     # ONE CERTIFICATE FOR THE WHOLE OFFICE (DGO-2614). `myresolver` orders a certificate per app address over HTTP-01,
     # so Let's Encrypt must reach port 80 from abroad — which an office closed to abroad never lets in (Exampleu,
@@ -85,9 +93,15 @@ services:
     # `myresolver` orders nothing for a name it covers, so a new app's address is served the moment it appears.
     - --certificatesresolvers.wild.acme.dnschallenge=true
     - --certificatesresolvers.wild.acme.dnschallenge.provider=httpreq
-    - --certificatesresolvers.wild.acme.email=${TRAEFIK_ACME_EMAIL:-person65.x@example.com}
+    - --certificatesresolvers.wild.acme.email=${TRAEFIK_ACME_EMAIL:-person88.x@example.com}
     - --certificatesresolvers.wild.acme.storage=/etc/traefik/acme.json
     - --providers.docker.exposedbydefault=false
+    # TWO OFFICES ON ONE SERVER (DGO-3588). The edge reads the whole docker daemon, so beside a second office it would
+    # also take that office's labelled containers — the same router names from both, which traefik then refuses on
+    # both sides (the first office's console with them). An office that shares its server declares its own scope:
+    # TRAEFIK_DOCKER_CONSTRAINTS=Label(`com.docker.compose.project`,`<its project>`). Empty — the default — is no
+    # constraint, as before (measured on this image, 2026-12-17: own project 150 routers of 150, another project 0)
+    - --providers.docker.constraints=${TRAEFIK_DOCKER_CONSTRAINTS:-}
     # WHICH ADDRESS of an app the edge dials: the one on the network the edge itself is on (below, its
     # only network), for every container, not one picked at random. A routed container on two networks
     # (meet-start: traefik-network and meet-net) got whichever address traefik's map iteration met first,
@@ -122,6 +136,8 @@ services:
     - HTTPREQ_ENDPOINT=${TRAEFIK_WILDCARD_ENDPOINT:-}
     - HTTPREQ_USERNAME=${TRAEFIK_WILDCARD_USER:-}
     - HTTPREQ_PASSWORD=${TRAEFIK_WILDCARD_SECRET:-}
+    # the offices beside this one on the same server, whose names this edge passes on untouched (config/neighbours.yaml)
+    - EDGE_NEIGHBOURS=${EDGE_NEIGHBOURS:-}
     logging:
       driver: json-file
       options:

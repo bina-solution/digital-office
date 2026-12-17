@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: wake-cut [--apply] [--max N] [--within H] [--json] — the sessions the account's usage limit cut, each woken once after its reset; without --apply what it would wake:  ./dgo bina-claude wake-cut
+# Pipes the app's own waker (apps/bina-claude/wake-cut.py, DGO-2887) into its container, where the app's files and its
+# contract are. The adapter runs the same file with --apply every 5 minutes (adapter/server.mjs wakeCut).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+# This copy's adapter: an instance's is bina-claude-2 (dgo sets DGO_INSTANCE_ID, DGO-1920).
+dcx exec -T "${DGO_INSTANCE_ID:-bina-claude}" python3 -I - "$@" < "$(npath "${REPO_ROOT}")/apps/bina-claude/wake-cut.py"

@@ -2,6 +2,8 @@ package console
 
 import (
 	"compress/zlib"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"hash/adler32"
 	"io"
@@ -41,6 +43,7 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	f, refused := s.tree.find(rel)
+	asked := f != nil // the file the path names, not the shell it falls back to: only it can be versioned
 	if f == nil && !refused {
 		rel = "index.html"
 		f, refused = s.tree.find(rel)
@@ -93,6 +96,9 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) bool {
 		set("Last-Modified", time.Unix(lastMod, 0).UTC().Format(http.TimeFormat))
 	}
 	set("Cache-Control", "no-cache")
+	if v := r.URL.Query().Get("v"); asked && v != "" && v == assetVersion(f.body) {
+		set("Cache-Control", "private, max-age=31536000, immutable") // app.py spa(): a URL that names its content
+	}
 	set("Accept-Ranges", "bytes")
 	set("Vary", "Accept-Encoding")
 	if coding != "" {
@@ -118,6 +124,13 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // notFound is werkzeug's NotFound as app.py answers it — its page, and the Vary flask-compress adds.
+// assetVersion is app.py's asset_version: the first 12 hex digits of the content's sha256 — the `?v=` that
+// stamp_assets.py writes into the shell's pages at the image's build, kept a year by the browser (DGO-3095 cell 5.8).
+func assetVersion(body []byte) string {
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])[:12]
+}
+
 func notFound(w http.ResponseWriter, r *http.Request) bool {
 	h := w.Header()
 	h["Content-Type"] = []string{"text/html; charset=utf-8"}

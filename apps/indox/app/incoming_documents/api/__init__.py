@@ -5512,7 +5512,7 @@ def create_blueprint(
 
         Order matters:
           1. ``indoxDrainOn=false`` — no new feeding (drainer quota lane + hourly sweep).
-          2. n8n owner login (the same flow bbox's verify hook uses) → stop every running/
+          2. n8n owner login (the same flow dgo's verify hook uses) → stop every running/
              queued execution via the internal ``POST /rest/executions/<id>/stop``.
           3. Flush the Bull queue lists, 3 passes over ~4s — self-POST continuations that
              were mid-flight land in the queue and must die there, not get picked up.

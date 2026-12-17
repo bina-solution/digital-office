@@ -447,6 +447,12 @@ def test_two_sides_sign_on_one_link_and_the_copy_is_sealed(app, stub):
     # the office hears of this signature at once, not only when the last side signs
     notes = [json.loads(c_[3]) for c_ in stub.calls if c_[0] == "POST" and c_[1].endswith("/api/notifications")]
     assert any("דנה כהן" in n["title"] and "1 מתוך 2" in n["body"] for n in notes)
+    # the English twin (DGO-3313): the same notice in English; only the names it carries are Hebrew
+    one = next(n for n in notes if "1 מתוך 2" in n["body"])
+    assert one["body_en"].startswith("1 of 2 parties have signed.")
+    assert " signed " in one["title_en"] and " on behalf of " in one["title_en"]
+    names = one["title"].split(" חתם/ה על ")[0], ev["event"]["title"], CLIENT
+    assert not re.search("[א-ת]", re.sub("|".join(map(re.escape, names)), "", one["title_en"]))
     # the office's side, from another browser, on the SAME link: it sees the client's signature in place
     b2 = boot(bina, token)
     assert side(b2, CLIENT)["state"] == "signed"
@@ -774,6 +780,10 @@ def test_the_sides_ceiling_of_wrong_codes_tells_the_office(app, stub, monkeypatc
     assert r.get_json()["verdict"] == "closed"                 # the sixth from anywhere: the side is closed
     notes = [json.loads(x[3]) for x in stub.calls if x[0] == "POST" and x[1].endswith("/api/notifications")]
     assert any(n["level"] == "warn" and CLIENT in n["body"] and "קישור חדש" in n["body"] for n in notes)
+    # the English twin (DGO-3313), from _warn_office: its title too
+    warn = next(n for n in notes if n["level"] == "warn" and "קישור חדש" in n["body"])
+    assert warn["title"].startswith("מילוי וחתימה: ") and warn["title_en"].startswith("Fill & sign: ")
+    assert "«New link»" in warn["body_en"] and CLIENT in warn["body_en"] and "6 wrong codes" in warn["body_en"]
     # a fresh browser every five tries meets the same ceiling: closed even for the right code — until a new link
     fresh = app.test_client()
     boot(fresh, token)
@@ -804,6 +814,7 @@ def test_a_copy_made_but_not_delivered_is_delivered_again_and_a_gap_is_said(app,
     # «קבצים» said no without raising: the office is warned and pointed at the button, not told it was saved
     notes = [json.loads(x[3]) for x in stub.calls if x[0] == "POST" and x[1].endswith("/api/notifications")]
     assert notes[-1]["level"] == "warn" and "מסירה מחדש" in notes[-1]["body"]
+    assert "«Redeliver»" in notes[-1]["body_en"] and "not delivered to Files" in notes[-1]["title_en"]   # DGO-3313
     stub.status = 200
     r = office.post("/api/events/%s/complete" % ev["event"]["id"])
     assert r.status_code == 200 and r.get_json()["drive"]["ok"]
@@ -813,9 +824,9 @@ def test_a_copy_made_but_not_delivered_is_delivered_again_and_a_gap_is_said(app,
         e["trail_gaps"] = 2
         assert "2 פעולות לא נרשמו" in fill_mod.certificate(e, True)["certificate"]["verdict"]
         # the door's address is not shown as the signer's; a signer's own address on the internet is
-        e["parties"][0]["signer_ip"], e["parties"][1]["signer_ip"] = "172.18.0.28", "93.184.216.2"
+        e["parties"][0]["signer_ip"], e["parties"][1]["signer_ip"] = "172.18.0.28", "93.184.216.3"
         cert = fill_mod.certificate(e, True)["certificate"]
-        assert [s["ip"] for s in cert["signers"]] == ["", "93.184.216.2"] and "כתובת פנימית" in cert["verdict"]
+        assert [s["ip"] for s in cert["signers"]] == ["", "93.184.216.3"] and "כתובת פנימית" in cert["verdict"]
 
 
 def test_a_copy_that_failed_is_said_and_made_again_from_the_office(app, monkeypatch):

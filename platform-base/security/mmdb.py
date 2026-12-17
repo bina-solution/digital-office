@@ -8,7 +8,7 @@ tree, decodes the record, and caches answers per network. It reads DB-IP's free 
 (CC BY 4.0 — the UI credits them) and any other file in the same format.
 
     db = Reader('/data/geo/dbip-city-lite.mmdb')
-    db.get('93.184.216.1')  -> {'city': {...}, 'country': {...}, 'location': {...}, ...} | None
+    db.get('93.184.216.2')  -> {'city': {...}, 'country': {...}, 'location': {...}, ...} | None
 """
 from __future__ import annotations
 

@@ -80,7 +80,11 @@ def test_an_installed_office_is_remembered_and_then_asked_again(monkeypatch):
     assert app._first_run() is False
     assert len(asked) == 1 and asked[0].endswith("/api/office")
     app._OFFICE["at"] = 0.0                                  # the memory expired
-    assert app._first_run() is False and len(asked) == 2
+    # …and the wizard's signature is never taken back: an office the plane has called installed stays
+    # installed, which is what keeps the home's first byte off the plane (1.5 s on the HP, 2026-12-04).
+    # This assertion said `== 2` until 2026-12-07, one ask per TTL window; that contract was removed
+    # with the reason above, and test_office_installed.py has guarded the latch since.
+    assert app._first_run() is False and len(asked) == 1
 
 
 def test_a_fresh_office_is_asked_on_every_entry_so_the_wizards_last_step_is_seen_at_once(monkeypatch):

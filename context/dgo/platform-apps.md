@@ -108,7 +108,7 @@ relative paths resolve against `--project-directory`.
 |---|---|---|
 | `compose.yml` | each enabled app's `compose` | docker compose |
 | `routing.override.yml` | `routing[]` labels + all `contributes` | docker compose |
-| `glitchtip.projects.yml` | `observability{}` | `scripts/glitchtip-push` |
+| `glitchtip.projects.yml` | `observability{}` | `platform-base/glitchtip/hooks/push` |
 | `registry/console.modules.yaml` | `routing[].module{}` | console (mounted `/app/generated`) |
 | `registry/console.app_bases.json` | `routing[].module.alias/url` | console |
 | `registry/connections.consumers.yaml` | `connections[]` | connections (mounted) |

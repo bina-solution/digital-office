@@ -19,13 +19,45 @@ case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; es
 # report goes out after it. On the protocol's first Shabbat (2026-11-27) the desk's lanes posted through it (msgs
 # 2137–2146, one of them a question): nothing on this path knew the clock. The clock is offline (scripts/shabbat.py).
 # Every caller is an agent session (the lanes' brief, commands.py, desk.py); DGO_SHABBAT_SAY=1 posts anyway.
+# The rule is «nothing reaches his phone UNASKED»: a reply (--for N) to a message he wrote inside this Shabbat goes out
+# — refusing those too left him unanswered all Shabbat (bs114 «הקבוצה לא ענתה בשבת», DGO-2981). The desk keeps every
+# member's request with the moment it came (`at`): N is HIS — his account's (`out`) or his id in GROUP_OWNER_IDS, as
+# commands.owns() reads him — and came inside the window, or the post waits (a member's question reaches him too).
 if [ "${DGO_SHABBAT_SAY:-}" != "1" ]; then
   SHABBAT="$(python3 "$(npath "${REPO_ROOT}/scripts/shabbat.py")" --now 2>/dev/null </dev/null)"
-  case "${SHABBAT}" in *'"in_shabbat": true'*)
+  # `quiet`, not `in_shabbat`: a declared (daily) run is a work clock — on it the group is answered as on any day
+  case "${SHABBAT}" in *'"quiet": true'*)
     END="$(printf '%s' "${SHABBAT}" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("shabbat_end", ""))' 2>/dev/null)"
-    echo "say: not sent — Shabbat until ${END}: nothing reaches the owner's phone (context/private/docs/shabbat-protocol.md)." >&2
-    echo "say: keep it for the report after Shabbat: ./dgo telegram desk promise <N> \"<what he will be told>\" --hours <to the end>." >&2
-    exit 5 ;;
+    FOR="" PREV=""
+    for a in "$@"; do
+      case "${a}" in --for=*) FOR="${a#--for=}" ;; esac
+      [ "${PREV}" = "--for" ] && FOR="${a}"
+      PREV="${a}"
+    done
+    ASKED=""
+    case "${FOR}" in ''|*[!0-9]*) ;;
+      *) OWNERS="${GROUP_OWNER_IDS:-$(read_env_value GROUP_OWNER_IDS)}"
+         ASKED="$("${SCRIPT_DIR}/desk" show "${FOR}" </dev/null 2>/dev/null | python3 -c 'import datetime, json, sys
+at = lambda s: datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+rec, clock = json.load(sys.stdin), json.loads(sys.argv[1])
+his = rec.get("out") is True or str(rec.get("sender_id")) in {x.strip() for x in sys.argv[2].split(",") if x.strip()}
+if his and rec.get("at") and at(rec["at"]) >= at(clock["shabbat_start"]):
+    print(rec["at"])' "${SHABBAT}" "${OWNERS}" 2>/dev/null)" ;;
+    esac
+    # --silent never rings his phone: it waits in the group. The owner asked for one each hour of this Shabbat
+    # (2026-12-11: «כל שעה בשבת אתה צריך לשלוח הודעה שמסכמת…», DGO-3244) — the one unasked post that may go
+    SILENT=""
+    for a in "$@"; do [ "${a}" = "--silent" ] && SILENT=1; done
+    if [ -n "${SILENT}" ]; then
+      echo "say: Shabbat — silent (no notification): it waits in the group, his phone does not ring." >&2
+    elif [ -n "${ASKED}" ]; then
+      echo "say: Shabbat — a reply to his msg ${FOR} (he wrote it at ${ASKED}), so it goes out." >&2
+    else
+      [ -n "${FOR}" ] && echo "say: msg ${FOR} is not a message he wrote inside this Shabbat (\`desk show ${FOR}\`)." >&2
+      echo "say: not sent — Shabbat until ${END}: nothing reaches the owner's phone (context/private/docs/shabbat-protocol.md)." >&2
+      echo "say: keep it for the report after Shabbat: ./dgo telegram desk promise <N> \"<what he will be told>\" --hours <to the end>." >&2
+      exit 5
+    fi ;;
   esac
 fi
 TELEGRAM_GROUP="${TELEGRAM_GROUP:-$(read_env_value TELEGRAM_GROUP)}"
@@ -71,6 +103,7 @@ if ! getent hosts connections >/dev/null 2>&1 || { [ "${SOURCE}" = "bot" ] && ! 
   case " $* " in
     *" --attach "*|*" --attach="*) ;;
     *) dcx exec -T -e "TELEGRAM_GROUP=${TELEGRAM_GROUP}" -e "AZARIA_GROUP_CHAT_ID=${CHAT_ID}" \
+         -e "DSH_SESSION_ID=${DSH_SESSION_ID:-}" \
          azaria-group-relay python /app/relay/say_group.py "$@"; exit $? ;;     # dcx is a function: no exec
   esac
 fi

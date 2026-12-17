@@ -41,20 +41,51 @@
     return "";
   }
 
+  // Which way a drag on the handle is going, once it is going somewhere: "x" along it, "y" up, null not yet (or down,
+  // which is nothing here). Decided once per drag, by the first 10 px, as the simulation's `drag` does.
+  function axis(dx, dy) {
+    if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return null;
+    return Math.abs(dx) > Math.abs(dy) ? "x" : dy < 0 ? "y" : null;
+  }
+
+  // Where the app stands while a finger drags the handle — the approved simulation's numbers (pixel-mode-mock.src.html,
+  // the bottom zone's `move`): along it the app follows at 0.9 of the finger and gives up to 6% of its size, or a
+  // quarter of the way when no app is that way (it springs back); up, it rises at a third of the finger and shrinks
+  // toward half as the finger nears 55% of the screen's height. → {x, y, s}: px, px and the scale.
+  function pose(ax, dx, dy, w, h, can) {
+    if (ax === "x") return { x: dx * (can ? 0.9 : 0.25), y: 0, s: 1 - Math.min(0.06, Math.abs(dx) / 2000) };
+    if (ax === "y") {
+      const g = Math.min(1, Math.max(0, -dy / (h * 0.55)));
+      return { x: dx * 0.3, y: Math.min(0, dy) * 0.35, s: 1 - 0.5 * g };
+    }
+    return { x: 0, y: 0, s: 1 };
+  }
+
   // The hand on a strip. `on(kind)` is told each swipe; a swipe's own click (the browser still sends one when the
   // finger lifts over a tab) is swallowed, so a swipe never also opens the tab it ended on.
   // The swallowing has a deadline, not a flag: a touch swipe may send no click at all, and a flag left up would eat the
   // next Enter on a tab, which comes with no pointerdown to clear it (the second reader).
   // A swipe up whose finger rested before it lifted is told as "hold" — a Pixel's swipe up and hold, the recents
   // (msg 2255); a swipe up that flies off is "up", the home.
-  function strip(node, on) {
-    let x0 = 0, y0 = 0, id = null, eatUntil = 0, lx = 0, ly = 0, still = 0;
+  // `follow(dx, dy, end)`, when given, is told where the finger is on every move (`end` undefined), and once when it
+  // lifts, with what that was (`end` the kind, "" a tap or a slant) — before `on`, so what follows the finger knows the
+  // way it is going (DGO-1883: the app moves under the finger, as the approved simulation's). Once the finger moves,
+  // the strip holds the pointer: one that leaves it over an app's frame is still its own until it lifts. Not before —
+  // a tap is a tap's, and a strip with links in it (the desk's bar, the home's bar) keeps their clicks.
+  function strip(node, on, follow) {
+    let x0 = 0, y0 = 0, id = null, eatUntil = 0, lx = 0, ly = 0, still = 0, held = false;
     node.style.touchAction = "none";
     node.addEventListener("pointerdown", (e) => {
-      id = e.pointerId; x0 = lx = e.clientX; y0 = ly = e.clientY; still = e.timeStamp; eatUntil = 0;
+      id = e.pointerId; x0 = lx = e.clientX; y0 = ly = e.clientY; still = e.timeStamp; eatUntil = 0; held = false;
     });
     node.addEventListener("pointermove", (e) => {
-      if (e.pointerId !== id || Math.abs(e.clientX - lx) + Math.abs(e.clientY - ly) <= 6) return;
+      if (e.pointerId !== id) return;
+      if (!held && Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 6) {
+        held = true;
+        try { node.setPointerCapture(id); } catch (err) { /* a pointer the browser no longer has */ }
+      }
+      if (follow) follow(e.clientX - x0, e.clientY - y0);
+      if (Math.abs(e.clientX - lx) + Math.abs(e.clientY - ly) <= 6) return;
       lx = e.clientX; ly = e.clientY; still = e.timeStamp;
     });
     node.addEventListener("pointerup", (e) => {
@@ -62,13 +93,18 @@
       id = null;
       let k = kind(e.clientX - x0, e.clientY - y0);
       if (k === "up" && e.timeStamp - still >= HOLD_MS) k = "hold";
+      if (follow) follow(e.clientX - x0, e.clientY - y0, k);
       if (k) { eatUntil = e.timeStamp + 400; on(k); }
     });
-    node.addEventListener("pointercancel", () => { id = null; });
+    node.addEventListener("pointercancel", (e) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      if (follow) follow(0, 0, "");
+    });
     node.addEventListener("click", (e) => {
       if (e.timeStamp <= eatUntil) { eatUntil = 0; e.preventDefault(); e.stopPropagation(); }
     }, true);
   }
 
-  window.BinaGestures = { step, kind, strip, WALK_MS, SWIPE_PX, TUCK_MS, HOLD_MS };
+  window.BinaGestures = { step, kind, axis, pose, strip, WALK_MS, SWIPE_PX, TUCK_MS, HOLD_MS };
 })(window);

@@ -73,7 +73,7 @@ def _serving(monkey: dict):
     home = {"id": "hp-laptop", "label": {"he": "HP", "en": "HP"}, "serve": monkey.get("serve", {"*": {}})}
     app.cv.home_office = lambda: home
     app.build_catalog = lambda now=None, office="": CATALOG if office == "macbook" else {"apps": []}
-    links.pair_tokens = lambda home, peer: [("dgo_link-macbook", SECRET)] if (home, peer) == ("hp-laptop", "macbook") else []
+    links.pair_tokens = lambda home, peer, fresh=False: [("dgo_link-macbook", SECRET)] if (home, peer) == ("hp-laptop", "macbook") else []
     app.cv.vault_agent_token = monkey.get("agent_token") or (lambda service: AGENT if service == "bina-ds" else "")
     return app, saved
 
@@ -151,7 +151,7 @@ def test_a_container_inside_the_office_is_refused_whatever_it_writes():
 def test_a_vault_that_fails_is_a_503_never_a_wrong_secret():
     app, saved = _serving({})
     try:
-        def down(home, peer):
+        def down(home, peer, fresh=False):
             raise links.LinkError("כספת האישורים אינה זמינה", 0)
         links.pair_tokens = down
         r = app.api_link_agent("bina", _Req({"x-dgo-office": "macbook", "authorization": f"Bearer {SECRET}"}))
@@ -190,7 +190,7 @@ class _Cv:
 def _consuming(have=None):
     stored = dict(have or {})
     saved = (links.pair_tokens, links.put)
-    links.pair_tokens = lambda home, peer: [("dgo_link-hp-laptop", SECRET)] if (home, peer) == ("macbook", "hp-laptop") else []
+    links.pair_tokens = lambda home, peer, fresh=False: [("dgo_link-hp-laptop", SECRET)] if (home, peer) == ("macbook", "hp-laptop") else []
 
     def put(instance):
         changed = stored.get(instance["id"]) != instance["secret"]["token"]
@@ -202,7 +202,7 @@ def _consuming(have=None):
     return stored, saved
 
 
-def test_the_peer_keeps_it_under_the_name_bbox_agent_looks_for_and_asks_again_an_hour_later():
+def test_the_peer_keeps_it_under_the_name_dgo_agent_looks_for_and_asks_again_an_hour_later():
     stored, saved = _consuming()
     try:
         cv = _Cv([{"office": "hp-laptop", "label": "HP", "app": "bina-ds", "alias": "bina",
@@ -258,7 +258,7 @@ def test_a_peer_with_no_pair_secret_here_is_not_asked_of_the_vault_every_pass():
     stored, saved = _consuming()
     try:
         asked = []
-        links.pair_tokens = lambda home, peer: asked.append(peer) or []
+        links.pair_tokens = lambda home, peer, fresh=False: asked.append(peer) or []
         url = "http://dgo-net:9406/api/link/catalog"
         projection.pull_agents(_Cv([]), {"id": "macbook"}, "examplef", CATALOG, url, now=1000)
         assert projection.pull_agents(_Cv([]), {"id": "macbook"}, "examplef", CATALOG, url, now=1060) == {}
@@ -270,7 +270,7 @@ def test_a_peer_with_no_pair_secret_here_is_not_asked_of_the_vault_every_pass():
 def test_a_stale_secret_is_followed_by_the_next_one_the_vault_holds():
     stored, saved = _consuming()
     try:
-        links.pair_tokens = lambda home, peer: [("dgo_link-hp-laptop", "o" * 64), ("dgo_link-macbook-hp-laptop-use", SECRET)]
+        links.pair_tokens = lambda home, peer, fresh=False: [("dgo_link-hp-laptop", "o" * 64), ("dgo_link-macbook-hp-laptop-use", SECRET)]
         cv = _Cv([{"error": "not the pair's secret", "_status": 403},
                   {"office": "hp-laptop", "label": "HP", "port": 3081, "token": AGENT}])
         got = projection.pull_agents(cv, {"id": "macbook"}, "hp-laptop", CATALOG,
@@ -303,7 +303,7 @@ def test_an_agent_the_serving_office_stopped_naming_is_dropped_here_too():
     gone = []
     links.forget = lambda iid, office: gone.append((iid, office)) or True
     try:
-        links.pair_tokens = lambda home, peer: [("dgo_link-hp-laptop", SECRET), ("dgo_link-macbook-hp-laptop-use", "o" * 64)]
+        links.pair_tokens = lambda home, peer, fresh=False: [("dgo_link-hp-laptop", SECRET), ("dgo_link-macbook-hp-laptop-use", "o" * 64)]
         cv = _Cv([{"error": "only under *", "code": "not_named", "_status": 403}])
         got = projection.pull_agents(cv, {"id": "macbook"}, "hp-laptop", CATALOG,
                                      "http://dgo-net:9405/api/link/catalog", now=1000)
@@ -342,7 +342,7 @@ def test_a_pair_unpaired_while_it_was_asked_is_not_written_and_its_pulls_are_for
     try:
         calls = []
 
-        def pairs(home, peer):
+        def pairs(home, peer, fresh=False):
             calls.append(peer)
             return [("dgo_link-hp-laptop", SECRET)] if len(calls) == 1 else []     # gone before the write
         links.pair_tokens = pairs
@@ -392,7 +392,7 @@ def test_the_readers_take_an_agent_credential_only_for_the_office_its_secret_nam
     # `hp` + `laptop-bina-ds` writes `dgo_link-serve-hp-laptop-bina-ds-agent` first: `dgo agent` and
     # `dgo remote` asked for hp-laptop must not take hp's token, or its address (the second reader).
     sys.path.insert(0, str(ROOT / "scripts"))
-    from bbox_agent import client
+    from dgo_agent import client
     import remote
     claimed = {"id": "dgo_link-serve-hp-laptop-bina-ds-agent",
                "secret": {"token": "h" * 64, "office": "hp", "label": "HP small", "app": "laptop-bina-ds",
@@ -466,7 +466,7 @@ def test_a_host_off_the_office_network_reaches_the_link_through_a_relay():
     import threading
     import urllib.request
     sys.path.insert(0, str(ROOT / "scripts"))
-    from bbox_agent import client
+    from dgo_agent import client
 
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):

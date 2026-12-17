@@ -44,8 +44,13 @@ Log "restart: before, $((& wsl.exe @docker ps -q 2>$null | Measure-Object).Count
 $end = (Get-Date).AddMinutes($WaitMinutes)
 # the query goes in on stdin: a double quote inside a native argument does not survive Windows PowerShell 5.1
 $q = 'select count(*) from execution_entity where "stoppedAt" is null and status in (''running'', ''new'');'
+# the office's database, found by its compose service, never by a name that carries one office's deployment (it asked
+# for n8n-postgres-hp on every office, and elsewhere the wait was skipped without a word — DGO-2843); none: no wait
+$db = @(& wsl.exe @docker ps -q --filter label=com.docker.compose.service=n8n-postgres 2>$null |
+        Where-Object { $_ -match '^[0-9a-f]{6,}$' }) | Select-Object -First 1
+if (-not $db) { Log "  n8n: this office runs no n8n database - nothing to wait for"; $end = Get-Date }
 while ((Get-Date) -lt $end) {
-    $n = $q | & wsl.exe @docker exec -i n8n-postgres-hp sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB -tA' 2>$null
+    $n = $q | & wsl.exe @docker exec -i $db sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB -tA' 2>$null
     $n = ("$n").Trim()
     if ($n -eq '0' -or $n -eq '') { break }
     Log "  n8n: $n execution(s) running - waiting"
@@ -60,7 +65,12 @@ Log "wsl --shutdown"
 & wsl.exe --shutdown
 Start-Sleep -Seconds 8
 & wsl.exe -d $Distro -u root -e true 2>$null
-Start-ScheduledTask -TaskName 'Platform-OS-Keepalive' -ErrorAction SilentlyContinue
+# the keepalive task by its own place and name since the office's tasks moved into «\Digital Office\» (the old root
+# name is the one -Install removes: started silently in vain — DGO-2843); the old name too, for an office not moved yet
+$kept = Get-ScheduledTask -TaskPath '\Digital Office\' -TaskName 'Keepalive' -ErrorAction SilentlyContinue
+if ($kept) { Start-ScheduledTask -TaskPath '\Digital Office\' -TaskName 'Keepalive' -ErrorAction SilentlyContinue }
+else { Start-ScheduledTask -TaskName 'Platform-OS-Keepalive' -ErrorAction SilentlyContinue }
+Log "keepalive task started: $(if ($kept) { '\Digital Office\Keepalive' } else { 'Platform-OS-Keepalive (the old name)' })"
 Log ("WSL up again: " + ((& wsl.exe -d $Distro -e free -m 2>$null | Select-String '^Mem:') -replace '\s+', ' '))
 for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep -Seconds 20

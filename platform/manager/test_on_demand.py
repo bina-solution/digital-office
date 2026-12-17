@@ -87,11 +87,31 @@ def test_a_route_with_no_sign_in_is_woken_with_the_header_alone():
     assert "traefik.http.routers.pub-wake-https.middlewares=pub-wake" in waker
 
 
-def test_a_route_that_is_not_on_demand_renders_as_before():
+def test_a_route_that_is_not_on_demand_keeps_its_labels_and_is_woken_too():
+    # DGO-3573 (msg 5440): this test said the waker carried nothing for such a route. Examplex's «קלוד דסקטופ», stopped
+    # by hand, answered a bare 404 / «לא ענתה» for two days — every app's routes are woken now; only the idle
+    # window stays the on-demand one's.
     cat = {"app-management": WAKER, "cad": app("cad", 3000)}
     svcs = services(cat, ["app-management", "cad"])
-    assert svcs["cad"]["labels"] == rc.routing_labels("cad", cat["cad"]["routing"][0])
-    assert not any("wake" in l for l in svcs["app-management"]["labels"])
+    assert svcs["cad"]["labels"] == rc.routing_labels("cad", cat["cad"]["routing"][0])     # no idle label
+    woke = {l.split("=", 1)[0]: l.split("=", 1)[1] for l in svcs["app-management"]["labels"]}
+    assert woke["traefik.http.routers.cad-wake-https.service"] == "dgo-wake"
+    assert woke["traefik.http.routers.cad-wake-https.middlewares"] == "authentik@file,cad-wake"
+    assert not any(l.startswith("traefik.http.routers.app-management-wake") for l in woke)   # never the waker's own
+
+
+def test_a_twin_never_ties_with_its_router_nor_names_what_leaves_with_the_app():
+    labels = ["traefik.http.routers.x-ui.rule=Host(`x`)", "traefik.http.routers.x-ui.priority=1",
+              "traefik.http.routers.x-api.rule=Host(`x`) && PathPrefix(`/api`)", "traefik.http.routers.x-api.priority=200",
+              "traefik.http.routers.x-api.middlewares=authentik@file,x-embed@docker,x-strip",
+              "traefik.http.routers.x-zero.rule=Host(`z`)", "traefik.http.routers.x-zero.priority=0"]
+    out = rc.on_demand_labels("x", {"host": "x"}, labels)
+    assert not any(l.startswith("traefik.http.routers.x-wake-ui.") for l in out)           # its own priority is 1
+    assert "traefik.http.routers.x-wake-zero.priority=1" in out                              # 0 is traefik's default
+    assert sum(".priority=" in l for l in out if "x-wake-api." in l) == 1                     # one priority, the twin's
+    assert "traefik.http.routers.x-wake-api.middlewares=authentik@file,x-wake" in out       # the app's own left out
+    only_low = ["traefik.http.routers.x-ui.rule=Host(`x`)", "traefik.http.routers.x-ui.priority=1"]
+    assert rc.on_demand_labels("x", {"host": "x"}, only_low) == []                          # nothing copied, nothing
 
 
 def test_a_window_that_is_not_a_duration_of_5_minutes_to_30_days_is_refused():

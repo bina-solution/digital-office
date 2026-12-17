@@ -234,7 +234,7 @@ def test_a_link_given_is_a_record_and_is_opened_again(tmp_path):
 
 
 def test_a_link_that_stopped_opening_is_a_notice_and_one_that_came_back_closes_it(tmp_path):
-    app, posted = _ledger_console(tmp_path, [{"ok": False, "why": "דלת הקישור ענתה במקום האפליקציה (404, no-app)"},
+    app, posted = _ledger_console(tmp_path, [{"ok": False, "why": "דלת הקישור ענתה במקום היישום (404, no-app)"},
                                              {"ok": False, "why": "same"}, {"ok": True, "checks": []}])
     app.links_record({"path": "/go/bina-claude.hp-laptop", "link": "https://c.example/go/bina-claude.hp-laptop",
                       "for": "owner", "as": "akadmin", "given_at": 1, "ok": True})

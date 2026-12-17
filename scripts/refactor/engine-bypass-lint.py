@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""engine-bypass-lint — gate G32: nothing may address the engine or compose except through bbox's.
+"""engine-bypass-lint — gate G32: nothing may address the engine or compose except through dgo's.
 
     python3 scripts/refactor/engine-bypass-lint.py [--self-test]
 
@@ -7,7 +7,7 @@ Two bypasses, one consequence: work silently lands on Docker Desktop's engine in
 project's, or on Desktop's compose plugin instead of the pinned one.
 
   1. `docker compose` is a plugin SEARCH, not a binary. Where Docker Desktop is installed it
-     resolves to Desktop's plugin, which speaks to Desktop's daemon. Use ${BBOX_COMPOSE}, or
+     resolves to Desktop's plugin, which speaks to Desktop's daemon. Use ${DGO_COMPOSE}, or
      scripts/dc / dcx() which wrap it.
   2. `/var/run/docker.sock` as a HOST-side bind source is Desktop's socket wherever Desktop's WSL
      integration is on — the exact hijack that made traefik discover zero routers while reporting
@@ -44,11 +44,11 @@ SKIP = ("/node_modules/", "/_archive/", "/attic/", "/legacy/", "/.git/", "/ci-ar
 # Command position = start of line, or immediately after a shell operator. Inside a quote, after a
 # word, or in a comment is prose.
 # NOTE: `(` is deliberately NOT a command start. `echo "This DESTROYS all data (docker compose
-# down -v)"` is a warning message, and treating the paren as a subshell flagged bbox for describing
+# down -v)"` is a warning message, and treating the paren as a subshell flagged dgo for describing
 # what it is about to do. `$(` still covers real command substitution.
 CMD_START = r"""(?:^|[;&|]|\$\(|&&|\|\||^\s*RUN\s+|\bthen\s+|\bdo\s+|\belse\s+)\s*"""
 #: ACTIONS only. `docker compose version` is a capability PROBE — debian-install.sh asks it before
-#: BBOX_COMPOSE can possibly exist, and app-management's Dockerfile asserts with it at build time.
+#: DGO_COMPOSE can possibly exist, and app-management's Dockerfile asserts with it at build time.
 #: Neither addresses this stack, so neither is a bypass.
 COMPOSE_ACTIONS = {"up", "down", "build", "config", "ps", "restart", "exec", "logs", "pull",
                    "run", "stop", "start", "rm", "kill", "create", "images", "cp", "top"}
@@ -141,7 +141,7 @@ def scan_text(rel, text):
         code = line.split(" #", 1)[0]
         m = BARE_COMPOSE.search(code)
         if m and _is_bypass(m.group("rest")) and not prose_exempt:
-            out.append((rel, i, s[:104], "bare `docker compose` — use ${BBOX_COMPOSE} / scripts/dc"))
+            out.append((rel, i, s[:104], "bare `docker compose` — use ${DGO_COMPOSE} / scripts/dc"))
         elif not sock_exempt and HOST_SOCK.search(code) and "BBOX_DOCKER_SOCK" not in line:
             out.append((rel, i, s[:104], "/var/run/docker.sock — use ${BBOX_DOCKER_SOCK}"))
     return out
@@ -173,7 +173,7 @@ SELF_TEST = [
     ("host socket as a bind source", "apps/_probe/docker-compose.yml",
      '      - /var/run/docker.sock:/var/run/docker.sock\n', True),
     # must allow — the correct forms, capability probes, and every shape of prose
-    ("compose via BBOX_COMPOSE", "scripts/_probe.sh", '"${BBOX_COMPOSE}" up -d\n', False),
+    ("compose via DGO_COMPOSE", "scripts/_probe.sh", '"${DGO_COMPOSE}" up -d\n', False),
     ("compose via scripts/dc", "scripts/_probe.sh", 'bash scripts/dc up -d\n', False),
     ("socket from the variable", "apps/_probe/docker-compose.yml",
      '      - ${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock\n', False),
@@ -215,7 +215,7 @@ def main():
             print(f"    {rel}:{i}  {why}")
             print(f"        {s}")
         return 1
-    print("G32 PASS — every compose call and engine address goes through bbox's.")
+    print("G32 PASS — every compose call and engine address goes through dgo's.")
     return 0
 
 

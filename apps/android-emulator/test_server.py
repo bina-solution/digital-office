@@ -23,6 +23,12 @@ srv = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(srv)
 g = srv.g
 
+# the machine's own free disk is not what these tests are about: the door keeps no APK that would leave under
+# ROOM_LEFT (1 GiB) free, and the Dell's runner had less than that during a proof — «507 Insufficient Storage» there
+# (219's proof, 2026-12-03). A fixed figure, never ROOM_LEFT's own: the test of that rule raises ROOM_LEFT past it.
+_FREE = srv.ROOM_LEFT + (1 << 40)
+srv.shutil.disk_usage = lambda p: type("U", (), {"free": _FREE})()
+
 
 #: how long a test waits on an EVENT before it calls the code hung — never a measure of speed: every wait below ends
 #: the moment its event happens, so a loaded runner only waits longer, it never fails (batch 49's red, 2026-11-13)
@@ -193,8 +199,20 @@ class Door(unittest.TestCase):
         self.assertEqual(self.sup.held, [1, -1, 1, -1, 1, -1])
 
 
+#: what a boot asks of the device, in order: the animations off, then the display that never sleeps (Android's 10 s sleep
+#: showed the owner a black phone, msg 825, 2026-12-04), woken after its timeout is gone, and the swipe lock off last
+TUNED = [("shell", "settings", "put", "global", "window_animation_scale", "0"),
+         ("shell", "settings", "put", "global", "transition_animation_scale", "0"),
+         ("shell", "settings", "put", "global", "animator_duration_scale", "0"),
+         ("shell", "settings", "put", "system", "screen_off_timeout", "2147483647"),
+         ("shell", "input", "keyevent", "KEYCODE_WAKEUP"),
+         ("shell", "wm", "dismiss-keyguard"),
+         ("shell", "locksettings", "set-disabled", "true")]
+
+
 class Tuning(unittest.TestCase):
-    """Android's animations are switched off once per boot, outside the supervisor's lock (a thread)."""
+    """Android's animations are switched off, and its display kept on, once per boot, outside the supervisor's lock
+    (a thread)."""
 
     def test_once_per_boot_and_again_after_a_new_boot(self):
         said, up = [], [b"1"]
@@ -214,12 +232,12 @@ class Tuning(unittest.TestCase):
                     t.join(timeout=5)
             self.assertTrue(srv.booted()); settle()
             self.assertTrue(srv.booted()); settle()
-            self.assertEqual(said, [("shell", "settings", "put", "global", k, "0") for k in srv.ANIMATIONS])   # once
+            self.assertEqual(said, TUNED)                                        # once
             up[0] = b""
             self.assertFalse(srv.booted())                                       # off: the next boot is tuned again
             up[0] = b"1"
             self.assertTrue(srv.booted()); settle()
-            self.assertEqual(len(said), 2 * len(srv.ANIMATIONS))
+            self.assertEqual(len(said), 2 * len(TUNED))
             # a put that fails (settings not yet up): the next poll tries again
             said.clear(); srv._tuned.clear(); fail = [True]
             def failing_adb(*args, timeout=30):
@@ -232,7 +250,32 @@ class Tuning(unittest.TestCase):
             self.assertEqual(len(said), 1)                                       # stopped at the first failure
             fail[0] = False
             srv.booted(); settle()
-            self.assertEqual(len(said), 1 + len(srv.ANIMATIONS))                # …and tried again, all three
+            self.assertEqual(len(said), 1 + len(TUNED))                         # …and tried again, all of it
+        finally:
+            srv.adb = old
+            srv._tuned.clear()
+
+    def test_a_lock_with_a_pin_neither_holds_the_wake_nor_is_asked_every_poll(self):
+        """Android refuses `locksettings set-disabled` while a PIN is set: the screen is still woken, and the boot
+        counts as tuned (no five adb calls every 2 s for the rest of it)."""
+        said = []
+
+        def pin_adb(*args, timeout=30):
+            if args[:2] == ("shell", "getprop"):
+                return subprocess.CompletedProcess(args, 0, b"1", b"")
+            said.append(args)
+            return subprocess.CompletedProcess(args, 255 if args[1] == "locksettings" else 0, b"", b"")
+
+        old = srv.adb
+        srv.adb = pin_adb
+        srv._tuned.clear()
+        try:
+            def settle():
+                for t in [t for t in threading.enumerate() if t.name.startswith("Thread") and t.daemon]:
+                    t.join(timeout=5)
+            srv.booted(); settle()
+            srv.booted(); settle()
+            self.assertEqual(said, TUNED)                                        # woken, unlock asked once
         finally:
             srv.adb = old
             srv._tuned.clear()

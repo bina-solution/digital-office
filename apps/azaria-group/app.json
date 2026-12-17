@@ -1,6 +1,6 @@
 {
   "id": "azaria-group",
-  "title": { "he": "עזריה בקבוצה", "en": "Azaria group" },
+  "title": { "he": "עזריה בקבוצה", "en": "Azaria chat" },
   "summary": {
     "he": "הקבוצה של הלשכה בטלגרם (ובהמשך וואטסאפ): רואים אותה, עזריה קבועה בה ועונה, ניהול גישה ודוחות מתוזמנים — אותו יישום בכל לשכה",
     "en": "The office's group on Telegram (WhatsApp next): see it, keep Azaria in it answering, manage who may speak and the door's requests, and scheduled reports — the same app in every office"
@@ -23,12 +23,13 @@
   "use": [
     { "capability": "identity", "strength": "requires", "after": true },
     { "capability": "telegram", "strength": "wants", "after": false, "dependency": "weak" },
-    { "capability": "office-agent", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "office-agent", "strength": "requires", "after": false },
     { "capability": "claude-agent", "strength": "wants", "after": false, "dependency": "weak" },
     { "capability": "notify", "strength": "wants", "after": false, "dependency": "weak" },
-    { "capability": "kv", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "kv", "strength": "requires", "after": false },
     { "capability": "security", "strength": "wants", "after": false, "dependency": "weak" },
-    { "capability": "computers", "strength": "wants", "after": false, "dependency": "weak" }
+    { "capability": "computers", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "browser", "strength": "wants", "after": false, "dependency": "weak" }
   ],
   "connections": [],
   "compose": "docker-compose.yml",
@@ -39,7 +40,7 @@
       "auth": "sso",
       "module": {
         "group": "תקשורת",
-        "icon": "message",
+        "icon": "users",
         "embed": true,
         "alias": "azaria-group",
         "id": "azaria-group",

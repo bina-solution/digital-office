@@ -681,7 +681,7 @@ function ReconcileModal({ entries, initial, onPick, onClose }: {
           <button className="icbtn" onClick={onClose} aria-label="סגירה" title="סגירה (Esc)" disabled={running}><Ic p={IC.x} /></button>
         </div>
         <div className="muted small" style={{ marginBottom: 10, lineHeight: 1.6 }}>
-          הדפדפן קורא את {he(RECON_SOURCE_N)} הפריטים החדשים ביותר מהמקור (דרך אפליקציית הדרייב או המייל) ובודק
+          הדפדפן קורא את {he(RECON_SOURCE_N)} הפריטים החדשים ביותר מהמקור (דרך יישום הדרייב או המייל) ובודק
           כמה מהם מוכרים לספר הסנכרון של המקור. בדיקה צנועה: היא עונה «מה במקור ואינו אצלנו», לא להפך.
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
@@ -1030,7 +1030,7 @@ export default function SyncStatePage() {
 
       {syncOn === false && <div className="callout warn">הסנכרון מושהה (indoxSyncOn=false). המקורות מוצגים, אך שום סבב לא ירוץ עד להפעלה.</div>}
       {err && <div className="callout bad">{err}</div>}
-      {connErrors.length > 0 && <div className="callout warn">חלק מרשימת החיבורים לא נקרא מהאפליקציות השכנות: {connErrors.join(' · ')}</div>}
+      {connErrors.length > 0 && <div className="callout warn">חלק מרשימת החיבורים לא נקרא מהיישומים השכנים: {connErrors.join(' · ')}</div>}
       {loading && <div className="spin">טוען…</div>}
 
       {!loading && registry.length > 0 && (

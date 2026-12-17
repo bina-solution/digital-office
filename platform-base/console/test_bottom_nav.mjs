@@ -29,7 +29,8 @@ const parts = {
   BOTTOM_PICKS: constOf("BOTTOM_PICKS"), CENTER_GO: constOf("CENTER_GO"), GROUPS: constOf("GROUPS"), GROUP_HUE: constOf("GROUP_HUE"),
   GROUP_WAS: constOf("GROUP_WAS"), groupOf: fnOf("groupOf"), kindOf: constOf("kindOf"), ownHerd: constOf("ownHerd"),
   remoteInfo: fnOf("remoteInfo"), rather: fnOf("rather"), homeModel: fnOf("homeModel"), homeTiles: constOf("homeTiles"),
-  paletteMods: constOf("paletteMods"), buildBottomNav: fnOf("buildBottomNav"),
+  moduleMatches: fnOf("moduleMatches"), searchRows: fnOf("searchRows"), paletteMods: constOf("paletteMods"),
+  buildBottomNav: fnOf("buildBottomNav"),
 };
 const missing = Object.keys(parts).filter((k) => !parts[k]);
 if (missing.length) {
@@ -44,9 +45,11 @@ function shipped(MODULES, run) {
                                         appendChild(c) { this.children.push(c); return c; },
                                         setAttribute(k, v) { this.attrs[k] = String(v); } });
   const document = { querySelector: () => null, body: { appendChild: (b) => { bar = b; } } };
+  // `modName` and `t` are shell-lang.js's (loaded before app.js): in Hebrew, the tile's own name and the Hebrew words
   const out = new Function("MODULES", "el", "document", "mIcon", "esc", "remoteCls", "remoteTip", "location",
-               "renderSwitcher", "openPalette", `${Object.values(parts).join("\n")}\nreturn (${run})();`)(
-    MODULES, el, document, () => "", (s) => String(s), () => "", () => "", {}, () => {}, () => {});
+               "renderSwitcher", "openPalette", "modName", "t", `${Object.values(parts).join("\n")}\nreturn (${run})();`)(
+    MODULES, el, document, () => "", (s) => String(s), () => "", () => "", {}, () => {}, () => {}, (m) => (m && m.name) || "",
+    (he) => he);
   return run.includes("buildBottomNav") ? bar : out;
 }
 const build = (MODULES) => shipped(MODULES, "() => buildBottomNav()");

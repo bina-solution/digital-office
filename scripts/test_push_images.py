@@ -193,7 +193,7 @@ class PushImages(unittest.TestCase):
 
     def test_an_image_that_fails_is_named_by_no_list(self):
         # the reader (DGO-2123): a changed image whose build failed kept the last green's digest, so a take pulled the
-        # code from before the change, built nothing (BBOX_PREBUILT), and ran it
+        # code from before the change, built nothing (DGO_PREBUILT), and ran it
         self.named({"a": {"digest": "sha256:" + "a" * 64, "name": PREFIX + "/a", "built_from": self.green}})
         self.change("apps/a/Dockerfile", "apps/b/Dockerfile")
         for fail, what in (("build:a", "did not build"), ("push:a", "was built and not pushed"),

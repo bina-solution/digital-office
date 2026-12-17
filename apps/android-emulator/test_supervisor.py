@@ -194,6 +194,25 @@ class Supervise(unittest.TestCase):
             self.assertIn("qemu says hello", text)
             self.assertNotIn("an older start", text)
 
+    def test_the_emulator_waits_for_its_whole_save_as_long_as_a_stop_does(self):
+        """Its own 20 s kill cut every save after the RAM, before the disks: every start was cold (msg 825, 2026-12-04)."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            said = os.path.join(d, "env")
+            sup = s.Supervisor([sys.executable, "-c", "import os, sys, time; open(sys.argv[1], 'w').write("
+                                                      "os.environ.get('ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL', '')); "
+                                                      "time.sleep(60)", said],
+                               booted=lambda: False, temp=lambda: 60, taskset=False, save_s=120)
+            sup.start("owner")
+            sup.tick()
+            for _ in range(50):
+                if os.path.exists(said) and os.path.getsize(said):
+                    break
+                time.sleep(0.1)
+            sup.stop("test over")
+            with open(said) as f:
+                self.assertEqual(f.read(), "120")
+
 
 class StopsAndIdles(unittest.TestCase):
     """A running device asked to stop saves its snapshot first (quick boot); one nobody watches or uses stops by
@@ -352,6 +371,136 @@ class StopsAndIdles(unittest.TestCase):
         self.assertEqual(sup.state, g.RUNNING)
         self.assertIsNone(sup.status()["idle_in"])
         sup.stop("test over")
+
+
+class Spreads(unittest.TestCase):
+    """A device somebody watches runs on every core while it is cool, and goes back to its one physical core when the
+    display closes, the package reaches 80°C or it pauses (DGO-2871: the cores while he holds the phone, given back)."""
+
+    def setUp(self):
+        self.temp = [70]
+        self.moves = []
+        self.moved = [1]                               # threads a move moves (0: none could be)
+
+    def make(self):
+        sup = s.Supervisor([sys.executable, "-c", "import time; time.sleep(60)"], booted=lambda: True,
+                           temp=lambda: self.temp[0], taskset=False, cpus="0,2", wide_cpus="0,1,2,3",
+                           pin=lambda sid, cpus: self.moves.append((sid, sorted(cpus))) or self.moved[0])
+        self.addCleanup(lambda: sup.proc and sup.proc.poll() is None and sup.proc.kill())
+        sup.start("owner")
+        sup.tick()
+        sup.tick()
+        self.assertEqual(sup.state, g.RUNNING)
+        return sup
+
+    def test_watched_and_cool_every_core_and_back_to_one(self):
+        sup = self.make()
+        self.assertEqual((self.moves, sup.status()["cpus"]), ([], "0,2"))   # nobody watches: its one core
+        sup.watch(+1)
+        sup.tick()
+        self.assertEqual(self.moves, [(sup.proc.pid, [0, 1, 2, 3])])
+        self.assertEqual(sup.status()["cpus"], "0,1,2,3")
+        sup.tick()
+        self.assertEqual(len(self.moves), 1)                                 # moved once, not every turn
+        self.temp[0] = 80
+        sup.tick()
+        self.assertEqual(self.moves[1:], [(sup.proc.pid, [0, 2])] * 2)       # the start's line: back to one, twice
+        self.temp[0] = 77
+        sup.tick()
+        self.assertEqual(len(self.moves), 3)                                 # not given again until under 75
+        self.temp[0] = 74
+        sup.tick()
+        self.assertEqual(self.moves[-1][1], [0, 1, 2, 3])
+        sup.watch(-1)
+        sup.tick()
+        self.assertEqual((self.moves[-1][1], sup.status()["cpus"]), ([0, 2], "0,2"))
+        sup.stop("test over")
+        self.assertEqual((sup.wide, sup.status()["cpus"]), (False, ""))
+
+    def test_never_moved_in_the_turn_it_is_spawned(self):
+        sup = s.Supervisor([sys.executable, "-c", "import time; time.sleep(60)"], booted=lambda: False,
+                           temp=lambda: 60, taskset=False, cpus="0,2", wide_cpus="0,1,2,3",
+                           pin=lambda sid, cpus: self.moves.append(sorted(cpus)) or 1)
+        self.addCleanup(lambda: sup.proc and sup.proc.poll() is None and sup.proc.kill())
+        sup.watch(+1)                                  # a display already open when it starts
+        sup.start("owner")
+        self.assertEqual(sup.tick(), "start")
+        self.assertEqual(self.moves, [])               # taskset pins it first…
+        sup.tick()
+        self.assertEqual(self.moves, [[0, 1, 2, 3]])   # …the next turn spreads it (booting counts)
+        sup.stop("test over")
+
+    def test_a_device_saving_its_snapshot_goes_back_to_one_core(self):
+        sup = s.Supervisor([sys.executable, "-c", "import time; time.sleep(60)"], booted=lambda: True,
+                           temp=lambda: 60, taskset=False, cpus="0,2", wide_cpus="0,1,2,3", ask_exit=lambda: True,
+                           pin=lambda sid, cpus: self.moves.append(sorted(cpus)) or 1)
+        self.addCleanup(lambda: sup.proc and sup.proc.poll() is None and sup.proc.kill())
+        sup.start("owner")
+        sup.tick()
+        sup.watch(+1)
+        sup.tick()
+        self.assertTrue(sup.wide)
+        self.assertEqual(sup.stop()["state"], g.STOPPING)
+        sup.tick()                                     # saving (the stand-in never exits by itself)
+        self.assertEqual((self.moves[-1], sup.wide), ([0, 2], False))
+
+    def test_a_pause_goes_back_to_one_core_and_a_move_that_moved_nothing_is_asked_again(self):
+        sup = self.make()
+        sup.watch(+1)
+        self.moved[0] = 0
+        sup.tick()
+        sup.tick()
+        self.assertEqual((len(self.moves), sup.wide), (2, False))            # asked each turn until it moves
+        self.moved[0] = 3
+        sup.tick()
+        self.assertTrue(sup.wide)
+        self.temp[0] = 86
+        self.assertEqual(sup.tick(), "pause")
+        self.assertEqual((self.moves[-1][1], sup.wide), ([0, 2], False))
+        sup.stop("test over")
+
+    def test_a_machine_that_cannot_say_its_cores_never_spreads(self):
+        sup = s.Supervisor([sys.executable, "-c", "import time; time.sleep(60)"], booted=lambda: True,
+                           temp=lambda: 60, taskset=False, wide_cpus="",
+                           pin=lambda sid, cpus: self.moves.append(cpus) or 1)
+        self.addCleanup(lambda: sup.proc and sup.proc.poll() is None and sup.proc.kill())
+        sup.start("owner")
+        sup.watch(+1)
+        for _ in range(3):
+            sup.tick()
+        self.assertEqual(self.moves, [])
+        sup.stop("test over")
+
+    @unittest.skipUnless(hasattr(os, "sched_setaffinity") and len(os.sched_getaffinity(0)) > 1, "Linux, 2+ cores")
+    def test_every_thread_of_the_emulators_session_is_moved(self):
+        # a launcher and its child (qemu's shape), each with a second thread, in a session of their own
+        code = ("import subprocess, sys, threading, time; threading.Thread(target=time.sleep, args=(60,), "
+                "daemon=True).start(); subprocess.Popen([sys.executable, '-c', 'import threading, time; "
+                "threading.Thread(target=time.sleep, args=(60,), daemon=True).start(); time.sleep(60)']); "
+                "time.sleep(60)")
+        p = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
+        self.addCleanup(lambda: (os.killpg(p.pid, 9), p.wait()))
+        threads = lambda: sum(len(os.listdir(f"/proc/{pid}/task")) for pid in os.listdir("/proc")
+                              if pid.isdigit() and self.in_session(pid, p.pid))
+        deadline = time.time() + 30
+        while threads() < 4 and time.time() < deadline:   # both processes up, each with its second thread
+            time.sleep(0.1)
+        mine = os.sched_getaffinity(0)
+        one = {sorted(mine)[0]}
+        self.assertGreaterEqual(s.pin_group(p.pid, one), 4)            # two processes × two threads
+        tids = [int(t) for pid in os.listdir("/proc") if pid.isdigit()
+                for t in (os.listdir(f"/proc/{pid}/task") if self.in_session(pid, p.pid) else [])]
+        self.assertTrue(tids and all(os.sched_getaffinity(t) == one for t in tids), tids)
+        self.assertEqual(os.sched_getaffinity(0), mine)                # nothing outside its session moved
+
+    @staticmethod
+    def in_session(pid, sid):
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                stat = f.read()
+            return int(stat[stat.rindex(")") + 2:].split()[3]) == sid
+        except (OSError, ValueError, IndexError):
+            return False
 
 
 if __name__ == "__main__":

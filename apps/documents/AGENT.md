@@ -50,3 +50,11 @@ are written once, when it is synced (`folded`).
 - An `id` names its provider: `local:<id>` is the ledger's document, `indox:<instance>:<ID>` is INDOX's row in that
   instance (מופע). For operator work on an incoming document (extraction, sync state) use INDOX's own screen.
 - No tile yet: pick the mock on DGO-1630, then add the tile.
+
+## The books are NOT here (DGO-2753)
+
+This app has no accounting in it and must not grow any: it is an index of documents. The double-entry book —
+journal, ledger, trial balance, מע"מ תקופתי, מבנה אחיד 874/611/1214, closing a period — is «הנהלת חשבונות»
+(`accounting`, `http://accounting:8982`). That app READS this one (`documents.v1` list) and decides which
+document is an accounting event; a quote, an order or a delivery note stays here and is never posted. So:
+"why is this invoice not in the books" is answered by accounting's `/api/state` and `/api/journal`, not here.

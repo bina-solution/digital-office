@@ -132,7 +132,7 @@
     if (one && where !== "details" && where !== "widget") out.push({ icon: "info", label: L("פרטים", "Details"), kbd: "I", run: () => set({ details: true, sel: [one.id] }) });
     out.push({ sep: true });
     out.push({ icon: "trash", label: L("העברה לאשפה", "Move to trash"), kbd: "Del", danger: true, disabled: sys, run: () => D.trash(items),
-      title: sys ? L("אפליקציה כותבת לתיקייה הזאת — היא נשארת", "An app writes into this folder — it stays") : "" });
+      title: sys ? L("יישום כותב לתיקייה הזאת — היא נשארת", "An app writes into this folder — it stays") : "" });
     return out;
   }
 

@@ -15,12 +15,16 @@
   "use strict";
 
 /* @bina-said:start */
-var binaSaid = (status) => (!status ? "אין תשובה מהשירות"
-  : status < 300 ? "התשובה אינה מה שהמסך ציפה לו — רענן את הדף"
-  : status === 401 ? "הכניסה פגה — רענן את הדף" : status === 403 ? "אין הרשאה לפעולה הזאת"
-  : status === 404 ? "השירות לא מכיר את הבקשה הזאת"
-  : status > 501 && status < 505 ? "השירות אינו זמין כרגע" : status >= 500 ? "השירות נתקל בשגיאה"
-  : "הבקשה נדחתה");
+// (in the office's language: the page's `L` from the bina-lang runtime when it has one, else the Hebrew — DGO-3313)
+var binaSaid = (status) => ((L) => (!status ? L("אין תשובה מהשירות", "The service did not answer")
+  : status < 300 ? L("התשובה אינה מה שהמסך ציפה לו — רענן את הדף", "The response wasn't what this page expected — refresh the page")
+  : status === 401 ? L("הכניסה פגה — רענן את הדף", "Your sign-in expired — refresh the page")
+  : status === 403 ? L("אין הרשאה לפעולה הזאת", "You don't have permission to do this")
+  : status === 404 ? L("השירות לא מכיר את הבקשה הזאת", "The service doesn't recognize this request")
+  : status > 501 && status < 505 ? L("השירות אינו זמין כרגע", "The service is not available right now")
+  : status >= 500 ? L("השירות נתקל בשגיאה", "The service ran into an error")
+  : L("הבקשה נדחתה", "The request was refused")))(
+    (typeof window !== "undefined" && typeof window.L === "function") ? window.L : (he) => he);
 // a request that could not even be sent answers like one that was refused, with status 0
 var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: async () => "" });
 /* @bina-said:end */
@@ -29,6 +33,9 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   // an answer that will not parse (the sign-in page, with a 200) is named, not quoted
   const read = (r) => r.json().catch(() => { throw new Error(binaSaid(200)); });
   const POLL_MS = 15000;
+  // the office's language, as shell-lang.js says it (`window.t`, read when the card draws); Hebrew without it. In
+  // English: what a server office sees and the two faults (DGO-3311); a laptop's agent and its setup are still Hebrew.
+  const say = (he, en) => (window.t ? window.t(he, en) : he);
 
   const THERMAL_HE = { nominal: "תקין", fair: "חם מעט", serious: "חם", critical: "חם מאוד" };
   const CAUSE_HE = {
@@ -106,12 +113,15 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
 
   // the card's subtitle on a computer that sleeps — a laptop, an engine's VM on one; a server's own is said in draw()
   const SUB = "כשהמחשב שהלשכה רצה עליו נכנס לשינה, הכל נעצר — גם הסוכנים — עד שהוא מתעורר. כאן בוחרים מה הלשכה עושה בכל מצב.";
+  const SUB_EN = "When the computer the DGO runs on goes to sleep, everything stops — the agents too — until it wakes. " +
+    "Here you choose what the DGO does in each case.";
 
   function render(host) {
     injectCss();
     const card = document.createElement("div");
     card.className = "wcard dk-set pw";
-    card.innerHTML = '<h3>חשמל ושינה</h3><div class="sub">' + SUB + '</div><div class="pw-body"><div class="pw-live">טוען את מצב המחשב…</div></div>';
+    card.innerHTML = '<h3>' + say("חשמל ושינה", "Power and sleep") + '</h3><div class="sub">' + say(SUB, SUB_EN) +
+      '</div><div class="pw-body"><div class="pw-live">' + say("טוען את מצב המחשב…", "Reading the computer's state…") + "</div></div>";
     host.appendChild(card);
     const body = card.querySelector(".pw-body");
     let data = null, saved = null, timer = 0;
@@ -126,8 +136,9 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
         // …and ONLY here is the sentence the service's. Everything below this is this screen's own
         // drawing: a fault there used to land in the same catch and be printed as «שירות «מכונה»: …»,
         // which is how a JavaScript message reached the owner wearing another service's name (DGO-520).
-        body.innerHTML = '<div class="pw-callout bad"><h4>לא ניתן לקרוא את מצב החשמל</h4><p>שירות «מכונה»: ' +
-          esc(e.message) + ". נסה שוב בעוד רגע.</p></div>";
+        body.innerHTML = '<div class="pw-callout bad"><h4>' + say("לא ניתן לקרוא את מצב החשמל", "The power state could not be read") +
+          "</h4><p>" + say("שירות «מכונה»: ", "The machine service: ") + esc(e.message) + ". " +
+          say("נסה שוב בעוד רגע.", "Try again in a moment.") + "</p></div>";
         return;
       }
       data = fresh;
@@ -136,8 +147,10 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       } catch (e) {
         // Named for what it is, kept off «טוען…», and left in the console for whoever reads it next.
         console.error("power-settings: the card could not be drawn", e);
-        body.innerHTML = '<div class="pw-callout bad"><h4>המסך לא הוצג</h4><p>הקריאה מהמחשב הצליחה ' +
-          "והציור נכשל. רענן את החלון; אם זה חוזר, פרטי השגיאה בקונסול של הדפדפן.</p></div>";
+        body.innerHTML = '<div class="pw-callout bad"><h4>' + say("המסך לא הוצג", "The card was not drawn") + "</h4><p>" +
+          say("הקריאה מהמחשב הצליחה והציור נכשל. רענן את החלון; אם זה חוזר, פרטי השגיאה בקונסול של הדפדפן.",
+            "The computer answered and the drawing failed. Reload the window; if it happens again, the error is in the " +
+            "browser's console.") + "</p></div>";
       }
     }
 
@@ -177,11 +190,13 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       const server = agent === "absent" && !data.host_os && data.battery === false && data.engine_vm === "";
       // the subtitle is said on EVERY draw, both ways: a draw that changed it must not leave it for the next one
       const sub = card.querySelector(".sub");
-      if (sub) sub.textContent = server ? "הלשכה רצה כאן על שרת." : SUB;
+      if (sub) sub.textContent = server ? say("הלשכה רצה כאן על שרת.", "The DGO runs on a server here.") : say(SUB, SUB_EN);
       if (server) {
         card.classList.remove("pw-idle");
-        body.innerHTML = '<div class="pw-callout calm"><h4>אין כאן שינה</h4><p>המחשב הזה הוא שרת, בלי סוללה ובלי סוכן חשמל. ' +
-          "הוא לא נכנס לשינה, והלשכה פועלת בו כל הזמן, ולכן אין כאן מה להגדיר.</p></div>";
+        body.innerHTML = '<div class="pw-callout calm"><h4>' + say("אין כאן שינה", "No sleep here") + "</h4><p>" +
+          say("המחשב הזה הוא שרת, בלי סוללה ובלי סוכן חשמל. הוא לא נכנס לשינה, והלשכה פועלת בו כל הזמן, ולכן אין כאן מה להגדיר.",
+            "This computer is a server, with no battery and no power agent. It does not sleep, and the DGO runs on it all " +
+            "the time, so there is nothing to set here.") + "</p></div>";
         return;
       }
       // What is not enforced does not look in force: the switches stayed bright green right over

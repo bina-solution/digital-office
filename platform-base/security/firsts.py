@@ -56,5 +56,6 @@ def rings(place, user, known_places, banned_places=()):
 
 def ban_answer(ip):
     """The «חסום» a notice offers: this office's own ban (the security app's POST /api/bans), executed HERE — a linked
-    office may read this office's security and never write it (app.py guard_write)."""
-    return [{"id": "block", "label": "חסום", "op": "security.ban", "args": {"ip": ip}}]
+    office may read this office's security and never write it (app.py guard_write). `label_en`: the English twin
+    (DGO-3313)."""
+    return [{"id": "block", "label": "חסום", "label_en": "Block", "op": "security.ban", "args": {"ip": ip}}]

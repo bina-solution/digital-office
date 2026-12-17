@@ -10,9 +10,9 @@ The verbs are a CLOSED list — nothing the front sends can run an arbitrary com
   claim {email, name}   the buyer becomes an admin of this office (an authentik superuser) with a fresh password,
                         which goes back to the front ONCE and is shown to the buyer once
   password {email}      a fresh password for that admin
-  suspend               `bbox stop`: every container stops, every volume stays
-  resume                `bbox run`
-  update                `bbox follow`: take the public release now, rather than at the next timer
+  suspend               `dgo stop`: every container stops, every volume stays
+  resume                `dgo run`
+  update                `dgo follow`: take the public release now, rather than at the next timer
   health                report now
 Once a day: renew the certificate when it has under 30 days left.
 """
@@ -52,6 +52,12 @@ def sh(cmd, timeout=1800, env=None):
     p = subprocess.run(cmd, cwd=OFFICE, capture_output=True, text=True, timeout=timeout,
                        env=dict(os.environ, **(env or {})))
     return p.returncode, (p.stdout + p.stderr)[-1500:]
+
+
+def cli():
+    # the office's command: ./dgo since 0.4. This agent comes from the front, not from the node's checkout, so a node
+    # still on an older release has only the alias (until cli-108).
+    return "./dgo" if os.path.isfile(os.path.join(OFFICE, "dgo")) else "./bbox"
 
 
 def new_password():
@@ -98,11 +104,11 @@ def do(job):
     if SIM:
         return {"simulated": v}
     if v == "suspend":
-        code, out = sh(["bash", "./bbox", "stop"])
+        code, out = sh(["bash", cli(), "stop"])
     elif v == "resume":
-        code, out = sh(["bash", "./bbox", "run"], env={"BBOX_WAIT_TIMEOUT": "900"})
+        code, out = sh(["bash", cli(), "run"], env={"DGO_WAIT_TIMEOUT": "900", "BBOX_WAIT_TIMEOUT": "900"})   # a checkout before cli-105e: until cli-108
     elif v == "update":
-        code, out = sh(["bash", "./bbox", "follow"])
+        code, out = sh(["bash", cli(), "follow"])
     else:
         raise RuntimeError(f"unknown verb {v}")
     if code != 0:

@@ -8,6 +8,7 @@ Written 2026-10-19, after three links fell and were found by the owner days late
 of this app had measured them.
 """
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -30,14 +31,16 @@ import app  # noqa: E402
 
 app.STATE_DIR = Path(STATE)
 sent = []
+every = []                                              # all that was told, never cleared
 
 
-def told(sid, title, body, level):
-    sent.append({"sid": sid, "title": title, "body": body, "level": level})
+def told(sid, title, body, level, en=None):            # en: the English twin (DGO-3313)
+    sent.append({"sid": sid, "title": title, "body": body, "level": level, "en": en})
+    every.append(sent[-1])
     return True
 
 
-def refused(*_a):
+def refused(*_a, **_k):
     return False
 
 
@@ -59,6 +62,8 @@ app._alert_link_drops(item(False), now=T0 + AFTER + 60, notify=told)
 if len(sent) != 1 or sent[0]["level"] != "error" or "HP" not in sent[0]["title"]:
     problems.append(f"a fall that lasts is told once, as an error, by name — and a delivery that failed "
                     f"is tried again the next pass; got {sent}")
+elif (sent[0]["en"] or ("", ""))[0] != "The link to HP is down" or not sent[0]["en"][1].endswith(app._HOP_EN["carry"]):
+    problems.append(f"a fall's English twin names the link and says its hop's reason in English (DGO-3313); got {sent[0]}")
 app._alert_link_drops(item(False), now=T0 + 5 * AFTER, notify=told)
 if len(sent) != 1:
     problems.append("an outage is told ONCE, not on every pass")
@@ -114,7 +119,8 @@ sent.clear()
 slow = [{"office": "hp-laptop", "label": "HP", "verdict": {"ok": False, "hop": "office", "why": "x"}}]
 app._alert_link_drops(slow, now=T0 + 40 * AFTER, notify=told)
 app._alert_link_drops(slow, now=T0 + 41 * AFTER, notify=told)
-if (len(sent) != 1 or sent[0]["level"] != "warning" or "נפל" in sent[0]["title"] or "מחוברת" not in sent[0]["title"]
+# «יש חיבור», not «מחוברת»: an office's name is masculine (המחשב הלבן, הדל), so no state agrees with it (msg 2882)
+if (len(sent) != 1 or sent[0]["level"] != "warning" or "נפל" in sent[0]["title"] or "יש חיבור" not in sent[0]["title"]
         or not sent[0]["sid"].startswith("link-slow-")):
     problems.append(f"a live tunnel whose check did not answer is told as connected (a warning), never «נפל»; got {sent}")
 app._alert_link_drops(item(True), now=T0 + 42 * AFTER, notify=told)
@@ -138,6 +144,53 @@ app._alert_link_drops(item(True), now=T0 + 64 * AFTER, notify=told)
 if ([s["level"] for s in sent] != ["warning", "error", "info"] or "נפל" not in sent[1]["title"]
         or "חזר" not in sent[2]["title"]):
     problems.append(f"connected-but-slow, then the tunnel dies: warning, then ONE «נפל», then «חזר»; got {sent}")
+
+# DGO-3095: one told as connected that STAYS connected and silent (the HP's hung VM, 2026-12-07: its kernel answered
+# WireGuard for 15 hours while vps1 had told only the warning, which reaches neither the group nor a phone) is told,
+# past LINK_SLOW_IS_DOWN, as an office that does not answer: once, an error, a `link-down-` the group's rule takes, its
+# body «מאז HH:MM» as the relay reads it — a tunnel that dies after adds no second fall, and the return is «חזר»
+app._alert_link_drops(item(True), now=T0 + 69 * AFTER, notify=told)
+sent.clear()
+S0, STUCK = T0 + 70 * AFTER, int(app.LINK_SLOW_IS_DOWN)
+if STUCK < 2 * AFTER:
+    problems.append(f"LINK_SLOW_IS_DOWN ({STUCK} s) is at least twice the alert time by default")
+for dt in (0, AFTER, 2 * AFTER, STUCK - 1):
+    app._alert_link_drops(slow, now=S0 + dt, notify=told)
+if [s["level"] for s in sent] != ["warning"]:
+    problems.append(f"connected and silent for less than LINK_SLOW_IS_DOWN: the warning only; got {sent}")
+app._alert_link_drops(slow, now=S0 + STUCK, notify=told)            # the first look past it: seen, not yet told
+if len(sent) != 1:
+    problems.append(f"one look past LINK_SLOW_IS_DOWN is not enough (a restart's first pass): got {sent}")
+app._alert_link_drops(slow, now=S0 + STUCK + 60, notify=refused)
+app._alert_link_drops(slow, now=S0 + STUCK + 120, notify=told)
+app._alert_link_drops(slow, now=S0 + 3 * STUCK, notify=told)
+app._alert_link_drops(mixed, now=S0 + 3 * STUCK + 60, notify=told)
+app._alert_link_drops(mixed, now=S0 + 4 * STUCK, notify=told)
+app._alert_link_drops(item(True), now=S0 + 4 * STUCK + 60, notify=told)
+if ([s["level"] for s in sent] != ["warning", "error", "info"] or not sent[1]["sid"].startswith("link-down-")
+        or "לא עונה" not in sent[1]["title"] or not re.match(r"^מאז \d{1,2}:\d\d\. ", sent[1]["body"])
+        or "עונה שוב" not in sent[2]["title"] or not sent[2]["sid"].startswith("link-up-")):
+    problems.append(f"connected and silent past LINK_SLOW_IS_DOWN: warning, then ONE «לא עונה» (an error, link-down-, "
+                    f"«מאז HH:MM.» as the relay reads it, tried again after a failed delivery), then «עונה שוב»; got {sent}")
+
+# …and never sooner than twice the pair's own alert time: an office that declares 20 minutes is told stuck at 40
+keep = (app._LINK_ALERT_ENV, app.LINK_ALERT_AFTER)
+app._LINK_ALERT_ENV, app.LINK_ALERT_AFTER = True, 1200.0
+sent.clear()
+S1 = S0 + 10 * STUCK
+for dt in (0, 1200, STUCK + 60, STUCK + 120, 2400 - 1):
+    app._alert_link_drops(slow, now=S1 + dt, notify=told)
+early = [s["level"] for s in sent]
+app._alert_link_drops(slow, now=S1 + 2400, notify=told)
+app._alert_link_drops(slow, now=S1 + 2460, notify=told)
+if early != ["warning"] or [s["level"] for s in sent] != ["warning", "error"]:
+    problems.append(f"an alert time of 1200 s: stuck is told at 2400 s, not at LINK_SLOW_IS_DOWN; got {sent}")
+app._alert_link_drops(item(True), now=S1 + 2520, notify=told)
+app._LINK_ALERT_ENV, app.LINK_ALERT_AFTER = keep
+# every notice told above carries its English twin, with no Hebrew letter in it (DGO-3313)
+untwinned = [s for s in every if not (s["en"] and s["en"][0] and not re.search(r"[֐-׿]", s["en"][0] + s["en"][1]))]
+if len(every) < 10 or untwinned:
+    problems.append(f"a notice told without an English twin, or with Hebrew in it: {untwinned}")
 
 print("link_alerts selftest:", "PASS" if not problems else "FAIL")
 for p in problems:

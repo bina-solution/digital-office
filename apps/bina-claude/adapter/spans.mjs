@@ -7,10 +7,10 @@
 // drives and the app's own session records name (.config/Claude/claude-code-sessions). Bina Claude is ONLY
 // that app, with ONE sign-in; there is no terminal. A store may take more homes (`roots`), the tests do.
 // The adapter already reads these files for agent.v1, so this reads them once more as spans and writes
-// nothing. bina-ds keeps a ledger of its own (apps/bina-ds/plugins/timeline-lanes/README.md) because
+// nothing. azaria keeps a ledger of its own (apps/bina-ds/plugins/timeline-lanes/README.md) because
 // its harness HANDS it events that are gone afterwards; here the transcript already is the ledger.
 //
-// THE READER RULES ARE bina-ds's, so any-concurrency reads both lanes the same way:
+// THE READER RULES ARE azaria's, so any-concurrency reads both lanes the same way:
 //   GET ?hours=<h>   every span of the window (24 h when not given; 7 days at most)
 //   GET ?since=<ms>  every span that started, ended or CHANGED after <ms>, plus every running one —
 //                    a bracket that closes now, or turns out to have crashed, must reach the timeline
@@ -48,7 +48,7 @@ const FORGET_MS = 26 * 3600000;
 // all again from the start.
 const WIDE_KEEP_MS = 10 * 60000;
 // A bracket whose transcript got no line for this long is not running, whatever a live file says: a Claude
-// Code killed under the desktop app (its memory cap) leaves a `busy` file the adapter cannot test (bina-ds's
+// Code killed under the desktop app (its memory cap) leaves a `busy` file the adapter cannot test (azaria's
 // lane has the same bound, BINA_TIMELINE_STALE_HOURS).
 const STALE_MS = 12 * 3600000;
 // A prompt after this long a silence, while a turn never closed, starts a new turn: the open one ended

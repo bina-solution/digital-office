@@ -81,6 +81,50 @@ def need(name: str, default: str = "") -> str:
     return (os.environ.get(name) or default).strip()
 
 
+def office_language() -> tuple[str, bool]:
+    """(«he» or «en», whether it was READ) — the office's language, from the compiled locale.json mounted read-only at
+    /registry (DGO-3535, from DGO-3313): what an account opens in, and which of a declared row's names it carries.
+    Hebrew when the file cannot be read, as before — and then nothing already stored is changed in its name."""
+    try:
+        with open(os.environ.get("PLANE_LOCALE_FILE") or "/registry/locale.json", encoding="utf-8") as f:
+            code = str(json.load(f).get("active") or "")
+    except (OSError, ValueError, AttributeError):
+        return "he", False
+    return (code if code in ("he", "en") else "he"), True
+
+
+LANGUAGE, LANGUAGE_READ = office_language()
+
+
+def named(cfg: dict, fallback: str = "") -> str:
+    """A declared row's name in this office's language: `name_en` in an English office when it is declared, else
+    `name` — so an American client's Plane is not born with «המשרד», «כללי» and «לביצוע» (msg 4658)."""
+    return ((cfg.get("name_en") if LANGUAGE == "en" else None) or cfg.get("name") or fallback).strip()
+
+
+def declared_names(cfg: dict) -> list[str]:
+    """Every name a row is declared by: it is FOUND by any of them, whichever language made it."""
+    return [str(n).strip() for n in (cfg.get("name"), cfg.get("name_en")) if n and str(n).strip()]
+
+
+def speak(rows, cfg: dict, what: str, taken=None) -> str | None:
+    """A declared row still named in the other language takes this office's name — the row found by its DECLARED names
+    only, so a name a person chose is never touched, nor renamed onto a name another row already holds (`taken`: the
+    rows that name must be free among, `rows` when not given — a project's name is unique in its workspace). Only when
+    the office's language was read: a file that could not be read never renames anything. Returns the new name, or
+    None when nothing moved."""
+    want = named(cfg)
+    if not LANGUAGE_READ or not want:
+        return None
+    row = rows.filter(name__in=declared_names(cfg)).exclude(name=want).first()
+    if row is None or (rows if taken is None else taken).filter(name=want).exists():
+        return None
+    rows.filter(pk=row.pk).update(name=want)
+    created.append(f"renamed:{what}")
+    log(f"{what} «{row.name}» is «{want}» in this office's language ({LANGUAGE})")
+    return want
+
+
 def stop(code: int = 1) -> None:
     """Leave through the front door: the hook reads this line, and the exit code is its verdict."""
     print("RESULT|" + json.dumps({**result, "created": created, "kept": kept,
@@ -199,7 +243,7 @@ def declared_values() -> dict:
     `format=env` and NOT the route's default JSON body, which is MASKED on purpose
     (`env={k: mask(v)}`, `mask()` being `v[:3] + "…" + v[-2:]`). This function used to read the
     mask as if it were the declaration, and on 2026-10-01 that is exactly what happened: the owner
-    arrived here as `sol…om` (`person44@example.com` under `mask()`), so the bootstrap CREATED a
+    arrived here as `sol…om` (`person8@example.com` under `mask()`), so the bootstrap CREATED a
     user with that address, made him the instance administrator and the owner of the declared
     workspace, and released the real owner — all while reporting success. A masked value is a
     rendering of a secret, never the secret.
@@ -249,7 +293,7 @@ if problems:
     stop()
 
 ws_cfg = cfg.get("workspace") or {}
-ws_name = (ws_cfg.get("name") or "Office").strip()
+ws_name = named(ws_cfg, "Office")
 ws_slug = (ws_cfg.get("slug") or "office").strip()
 
 # ── the guard that comes before everything else ─────────────────────────────────────────────────
@@ -322,10 +366,10 @@ else:
             f"(set PLANE_OWNER_SET_PASSWORD=1 to rotate it)")
 
 # A profile that exists but never finished onboarding opens on Plane's own onboarding screen, and its
-# stored language overrides the Hebrew default. Both are corrected here rather than by a person.
+# stored language overrides the office's (Hebrew, or English — DGO-3535). Both are corrected here rather than by a person.
 profile, made = Profile.objects.get_or_create(
     user=user,
-    defaults={"company_name": ws_name, "language": "he", "is_onboarded": True,
+    defaults={"company_name": ws_name, "language": LANGUAGE, "is_onboarded": True,
               "onboarding_step": ONBOARDING_DONE, "is_tour_completed": True,
               "is_navigation_tour_completed": True, "is_mobile_onboarded": True,
               "mobile_onboarding_step": MOBILE_ONBOARDING_DONE},
@@ -334,10 +378,12 @@ if made:
     created.append("profile")
 else:
     fixed = []
-    for field, value in (("is_onboarded", True), ("language", "he"), ("is_tour_completed", True),
+    for field, value in (("is_onboarded", True), ("language", LANGUAGE), ("is_tour_completed", True),
                          ("is_navigation_tour_completed", True), ("is_mobile_onboarded", True),
                          ("onboarding_step", ONBOARDING_DONE),
                          ("mobile_onboarding_step", MOBILE_ONBOARDING_DONE)):
+        if field == "language" and not LANGUAGE_READ:
+            continue                     # a language never read is never written over the one the account has
         if getattr(profile, field) != value:
             setattr(profile, field, value)
             fixed.append(field)
@@ -382,9 +428,13 @@ for entry in ((cfg.get("sso") or {}).get("users") or []):
                         f"Plane account on this instance — not written")
         continue
     sso_users.append({"plane": who, "authentik": names, "groups": groups})
+# Every office account the map does not claim gets a Plane account of its OWN in this workspace (DGO-3333) — made by
+# the middleware on that person's first visit, since the office's accounts come and go after this run.
+sso_everyone = (cfg.get("sso") or {}).get("everyone") is True
 try:
     with open(SSO_MAP, "w", encoding="utf-8") as handle:
-        json.dump({"users": sso_users, "source": "apps/project-pln/bootstrap.yaml"},
+        json.dump({"users": sso_users, "everyone": sso_everyone, "workspace": ws_slug,
+                   "source": "apps/project-pln/bootstrap.yaml"},
                   handle, ensure_ascii=False, indent=1)
         handle.write("\n")
     kept.append(f"sso_identity({len(sso_users)})")
@@ -456,6 +506,8 @@ ws, made = Workspace.objects.get_or_create(
               "timezone": TIMEZONE},
 )
 (created if made else kept).append("workspace")
+if speak(Workspace.objects.filter(pk=ws.pk), ws_cfg, "workspace"):
+    ws.name = ws_name                    # the object too: a later ws.save() would write the old name back
 WorkspaceMember.objects.get_or_create(workspace=ws, member=user,
                                       defaults={"role": 20, "created_by": user})
 # The DECLARED workspace belongs to the DECLARED owner. `Workspace.owner` is what the workspace
@@ -498,9 +550,17 @@ for p_cfg in cfg.get("projects") or []:
     ident = (p_cfg.get("identifier") or "GEN").strip()
     project, made = Project.objects.get_or_create(
         workspace=ws, identifier=ident,
-        defaults={"name": p_cfg.get("name") or ident, "created_by": user, "timezone": TIMEZONE},
+        defaults={"name": named(p_cfg, ident), "created_by": user, "timezone": TIMEZONE},
     )
     (created if made else kept).append(f"project:{ident}")
+    renamed = speak(Project.objects.filter(pk=project.pk), p_cfg, f"project:{ident}",
+                    taken=Project.objects.filter(workspace=ws).exclude(pk=project.pk))
+    if renamed:
+        project.name = renamed           # the project.save() below would write the old name back
+    # A declared state or label is found by any of its names and carries the office's (DGO-3535): a starting item names
+    # them as bootstrap.yaml does, in Hebrew, and is wired to the row whatever language it now speaks.
+    state_names = {n: named(s) for s in p_cfg.get("states") or [] for n in declared_names(s)}
+    label_names = {n: named(lb) for lb in p_cfg.get("labels") or [] for n in declared_names(lb)}
     # Project membership is not a formality: every project-scoped endpoint answers 403 for a
     # workspace member without this row, and the row's own save() is what creates the matching
     # ProjectUserProperty (it aggregates the member's project sort order).
@@ -508,14 +568,15 @@ for p_cfg in cfg.get("projects") or []:
                                        defaults={"role": 20, "created_by": user})
     default_state = None
     for s_cfg in p_cfg.get("states") or []:
+        speak(State.objects.filter(workspace=ws, project=project), s_cfg, "state")
         state, made = State.objects.get_or_create(
-            workspace=ws, project=project, name=s_cfg["name"],
+            workspace=ws, project=project, name=named(s_cfg),
             defaults={"group": s_cfg.get("group") or "backlog",
                       "color": s_cfg.get("color") or "#60646C",
                       "default": bool(s_cfg.get("default")),
                       "created_by": user},
         )
-        (created if made else kept).append(f"state:{s_cfg['name']}")
+        (created if made else kept).append(f"state:{named(s_cfg)}")
         # State.save() derives the slug from the name, and slugify() strips Hebrew — so a Hebrew
         # state keeps an empty slug unless it is filled after the fact.
         if not state.slug and s_cfg.get("slug"):
@@ -526,11 +587,12 @@ for p_cfg in cfg.get("projects") or []:
         project.default_state = default_state
         project.save()
     for l_cfg in p_cfg.get("labels") or []:
+        speak(Label.objects.filter(workspace=ws, project=project), l_cfg, "label")
         _label, made = Label.objects.get_or_create(
-            workspace=ws, project=project, name=l_cfg["name"],
+            workspace=ws, project=project, name=named(l_cfg),
             defaults={"color": l_cfg.get("color") or "#60646C", "created_by": user},
         )
-        (created if made else kept).append(f"label:{l_cfg['name']}")
+        (created if made else kept).append(f"label:{named(l_cfg)}")
     # The starting work items. ONCE, and only into an EMPTY project: this is a starting state, not a
     # content sync — re-creating them on every bring-up (or after the owner deletes one) would be the
     # hook fighting him. Wiring is deliberately minimal (name, state, priority) and a failure here is
@@ -543,14 +605,15 @@ for p_cfg in cfg.get("projects") or []:
         except Exception:                                            # noqa: BLE001
             IssueLabel = None
         for idx, i_cfg in enumerate(items, start=1):
-            state = states.get(i_cfg.get("state")) or default_state
+            state = states.get(state_names.get(i_cfg.get("state"), i_cfg.get("state"))) or default_state
             try:
-                issue = Issue(workspace=ws, project=project, name=i_cfg["name"], state=state,
+                issue = Issue(workspace=ws, project=project, name=named(i_cfg), state=state,
                               priority=i_cfg.get("priority") or "none", created_by=user)
                 issue.save(created_by_id=user.id, disable_auto_set_user=True)
-                created.append(f"work_item:{i_cfg['name'][:18]}")
+                created.append(f"work_item:{named(i_cfg)[:18]}")
                 for lname in i_cfg.get("labels") or []:
-                    label = Label.objects.filter(workspace=ws, project=project, name=lname).first()
+                    label = Label.objects.filter(workspace=ws, project=project,
+                                                 name=label_names.get(lname, lname)).first()
                     if label and IssueLabel is not None:
                         IssueLabel.objects.get_or_create(workspace=ws, project=project, issue=issue,
                                                          label=label, defaults={"created_by": user})
@@ -558,6 +621,32 @@ for p_cfg in cfg.get("projects") or []:
                 problems.append(f"could not create the starting item {i_cfg.get('name')!r}: "
                                 f"{type(e).__name__}: {e}")
                 break
+    # …and a starting item made earlier in the other language, still under its declared name, speaks the office's.
+    for i_cfg in items:
+        speak(Issue.objects.filter(workspace=ws, project=project), i_cfg, "work_item")
+
+# ── every project's default states in the office's language (DGO-3313) ───────────────────────────
+# The six states Plane gives a project are the PRODUCT's words (patches/hebrew-states.py), not a person's — and the plans
+# wrote «מלאי»…«בוטל» into an English office's twelve projects (EXW, measured 2026-12-17). A state still carrying the
+# other language's default word for its group takes the office's, in every project; plan.py's state_word() keeps it so.
+# A state a person renamed is never touched, nor one whose project already holds the office's word (Plane: one name
+# per project). Only when the office's language was read.
+DEFAULT_STATE_NAMES = {"backlog": ("מלאי", "Backlog"), "unstarted": ("לביצוע", "Todo"),
+                       "started": ("בתהליך", "In Progress"), "completed": ("בוצע", "Done"),
+                       "cancelled": ("בוטל", "Cancelled"), "triage": ("מיון", "Triage")}
+if LANGUAGE_READ:
+    _states = getattr(State, "all_state_objects", State.objects).filter(deleted_at__isnull=True)
+    _moved = 0
+    for _group, (_he, _en) in DEFAULT_STATE_NAMES.items():
+        _want, _other = (_en, _he) if LANGUAGE == "en" else (_he, _en)
+        for _st in list(_states.filter(group=_group, name=_other)):
+            if _states.filter(project_id=_st.project_id, name=_want).exists():
+                continue
+            _states.filter(pk=_st.pk).update(name=_want)
+            _moved += 1
+    if _moved:
+        created.append(f"renamed:states:{_moved}")
+        log(f"{_moved} default state(s) in the office's language ({LANGUAGE})")
 
 instances: dict = {}
 _listing, _code = vault("/api/instances")
@@ -615,7 +704,7 @@ for a_cfg in cfg.get("agents") or []:
     slug = (a_cfg.get("slug") or "").strip().lower()
     if not slug:
         continue
-    a_name = a_cfg.get("name") or slug
+    a_name = named(a_cfg, slug)
     a_email = (a_cfg.get("email") or f"{slug}@{web_host}").lower()
     a_label = a_cfg.get("token_label") or f"{slug}-agent"
     # AN AGENT IS THE SAME AGENT WHEREVER THE INSTANCE RUNS: it is found by the label of its own key
@@ -633,11 +722,17 @@ for a_cfg in cfg.get("agents") or []:
         a_user.save()
         created.append(f"user:{slug}")
         log(f"created the agent account {a_email} ({a_name})")
+    elif a_user.display_name != a_name and a_user.display_name in declared_names(a_cfg) and LANGUAGE_READ:
+        # made in the other language and still under its declared name: it speaks the office's (an assignee is
+        # found by its vault account, never by this name — plan.py user_id_of)
+        User.objects.filter(pk=a_user.pk).update(display_name=a_name, first_name=a_name)
+        created.append(f"renamed:user:{slug}")
+        log(f"agent «{a_user.display_name}» is «{a_name}» in this office's language ({LANGUAGE})")
     else:
         kept.append(f"user:{slug}")
     Profile.objects.get_or_create(
         user=a_user,
-        defaults={"company_name": ws_name, "language": "he", "is_onboarded": True,
+        defaults={"company_name": ws_name, "language": LANGUAGE, "is_onboarded": True,
                   "onboarding_step": ONBOARDING_DONE, "is_tour_completed": True,
                   "is_navigation_tour_completed": True, "is_mobile_onboarded": True,
                   "mobile_onboarding_step": MOBILE_ONBOARDING_DONE})
@@ -669,7 +764,19 @@ if not instance.is_setup_done:
     created.append("is_setup_done")
 else:
     kept.append("is_setup_done")
-if instance.instance_name in ("", "Plane Community Edition") and ws_name:
+# ── every account in the office's language (DGO-3535) ───────────────────────────────────────────
+# An account opens in the language its profile names, and Plane writes it into the browser on every load: an English
+# office whose accounts were made «he» drew Hebrew inside its English frontend. So every profile speaks the office's
+# language, and names the declared workspace in it — only when the language was read.
+if LANGUAGE_READ:
+    moved = Profile.objects.exclude(language=LANGUAGE).update(language=LANGUAGE)
+    if moved:
+        created.append(f"language:{moved}")
+        log(f"{moved} account(s) set to the office's language ({LANGUAGE})")
+    Profile.objects.filter(company_name__in=declared_names(ws_cfg)).exclude(company_name=ws_name) \
+        .update(company_name=ws_name)
+if ws_name and (instance.instance_name in ("", "Plane Community Edition")
+                or (LANGUAGE_READ and instance.instance_name in declared_names(ws_cfg))):
     instance.instance_name = ws_name
 # Telemetry is off at the model default AND at both call sites (patches/no-phone-home.py); this keeps
 # a row created before that patch honest too.
@@ -677,6 +784,15 @@ if instance.is_telemetry_enabled:
     instance.is_telemetry_enabled = False
     problems.append("telemetry was enabled on the instance row — turned it off")
 instance.save()
+# …and Plane's own cache of what was just written (DGO-3566): /api/instances/ answers from a two-hour cache, so a probe
+# that asked before this ran kept a set-up office on Plane's «Set up your instance» screen. Plane's helper and keys —
+# the ones its own admin views clear (plane/license/api/views/admin.py).
+try:
+    from plane.utils.cache import invalidate_cache_directly
+    for _path in ("/api/instances/", "/api/instances/configurations/"):
+        invalidate_cache_directly(path=_path, user=False)
+except Exception as e:                                               # noqa: BLE001
+    problems.append(f"could not clear Plane's cached instance answer: {type(e).__name__}: {e}")
 
 result.update({
     "workspace": {"slug": ws.slug, "name": ws.name},

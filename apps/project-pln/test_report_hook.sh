@@ -16,7 +16,7 @@ mkdir -p "${T}/scripts" "${T}/apps/project-pln/hooks" "${T}/apps/project-pln/pla
 tr -d '\r' < "${HERE}/hooks/report" > "${T}/apps/project-pln/hooks/report"
 cp "${HERE}/report.py" "${T}/apps/project-pln/report.py"
 cat > "${T}/scripts/lib.sh" <<'EOF'
-say() { echo "[bbox] $*"; }
+say() { echo "[dgo] $*"; }
 c0=""; c1=""; cr=""; cg=""; cy=""; DN="hp"
 npath() { printf '%s' "$1"; }
 EOF
@@ -26,7 +26,7 @@ cat > "${T}/apps/project-pln/hooks/plan" <<'EOF'
 touch "$(dirname "$0")/../plan-called"
 case "${STUB_PLAN:-created}" in
   created) echo "  created label דיווח"; echo "  created DGO-99 [$3] the title"; echo "  created=2" ;;
-  refused) echo "[bbox] [project-pln] applying $1 to workspace 'bina' (only: $3)"; echo "  Plane refused the token (HTTP 401)"; exit 1 ;;
+  refused) echo "[dgo] [project-pln] applying $1 to workspace 'bina' (only: $3)"; echo "  Plane refused the token (HTTP 401)"; exit 1 ;;
   late)    echo "  created DGO-99 [$3] the title"; echo "  module-issues POST → HTTP 500"; exit 1 ;;
   updated) echo "  updated DGO-98 [$3]"; echo "  updated=1" ;;
 esac

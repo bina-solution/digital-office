@@ -22,7 +22,7 @@ func TestVersionsIsNativeOnEveryOS(t *testing.T) {
 	}
 }
 
-// The word is nobody else's in the real checkout: not an app id, not a cli.alias, not a verb bbox answers.
+// The word is nobody else's in the real checkout: not an app id, not a cli.alias, not a verb dgo answers.
 func TestVersionsIsNobodyElsesWord(t *testing.T) {
 	wd, _ := os.Getwd()
 	root, err := findRoot(wd)
@@ -37,6 +37,6 @@ func TestVersionsIsNobodyElsesWord(t *testing.T) {
 		t.Errorf("dgo versions would shadow the app %s (%s)", aid, dir)
 	}
 	if loc := regexp.MustCompile(`(?m)^\s*(?:[a-z0-9-]+\|)*versions(?:\|[a-z0-9-]+)*\)`).FindIndex(raw); loc != nil {
-		t.Errorf("dgo versions would shadow bbox's own verb: %q", strings.TrimSpace(string(raw[loc[0]:loc[1]])))
+		t.Errorf("dgo versions would shadow dgo's own verb: %q", strings.TrimSpace(string(raw[loc[0]:loc[1]])))
 	}
 }

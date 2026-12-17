@@ -164,6 +164,47 @@ class RelayTest(unittest.TestCase):
             server._providers_cache.update(at=0.0, found={})
             self.assertEqual(server.providers(), {"zoom": "http://meet-zoom:8992"}, order)
 
+    def test_a_provider_a_linked_office_gives_is_found_ours_first(self):
+        """DGO-2118: the group's bot is the HP's and «פגישות» is vps1's — the HP gives meet-telegram, and it is found in
+        the compiled `remote.<office>.<alias>.json` at its link door, as `domains` finds `domain-internic`. Ours first;
+        only the app's own tile; a provider two offices give is asked of neither."""
+        reg = os.path.join(TMP, "registry-linked")
+        os.makedirs(reg, exist_ok=True)
+
+        def remote(office, app, alias):
+            with open(os.path.join(reg, "remote.%s.%s.json" % (office, alias)), "w", encoding="utf-8") as f:
+                json.dump({"app": app, "alias": alias, "port": 8973, "link_port": 9004,
+                           "module": {"kind": "external", "host": "%s.%s" % (alias, office)}, "remote": {"office": office}}, f)
+        with open(os.path.join(reg, "office.apps.json"), "w", encoding="utf-8") as f:
+            json.dump({"apps": [{"app": "meet-zoom", "service": "meet-zoom", "port": 8992}]}, f)
+        remote("hp-laptop", "meet-telegram", "meet-telegram")
+        remote("hp-laptop", "meet-zoom", "meet-zoom")               # ours runs here: never replaced by a linked one
+        remote("hp-laptop", "meet-zoom", "zoom-desktop")            # a second tile of a linked app: not its provider
+        remote("hp-laptop", "meet-x", "meet-x")
+        remote("macbook", "meet-x", "meet-x")                       # two offices give it: neither is guessed
+        remote("hp-laptop", "domain-internic", "domain-internic")   # not a meeting provider
+        server.PROVIDER_REGISTRY = reg
+        server._providers_cache.update(at=0.0, found={})
+        self.assertEqual(server.providers(), {"zoom": "http://meet-zoom:8992",
+                                              "telegram": "http://meet-telegram.hp-laptop:9004"})
+
+    def test_taken_tells_the_provider_where_the_meeting_is(self):
+        """DGO-2118: the group is answered with the meeting's page — meet knows its own console, the provider does not."""
+        was = server.CONSOLE_URL
+        server.CONSOLE_URL = "https://console.example.test"
+        try:
+            code, body, _ = self.ask({"op": "taken", "provider": "zoom", "id": "r1", "session": "telegram-abc",
+                                      "file": "telegram-261210-0915_2026-12-10-09-15-00.mp4"})
+            self.assertEqual((code, json.loads(body)["state"]), (200, "taken"))
+            code, body, _ = self.ask({"op": "taken", "provider": "zoom", "id": "r1", "session": "s", "file": "../odd.mp4"})
+        finally:
+            server.CONSOLE_URL = was
+        self.assertEqual(Provider.told, [
+            ("/v1/outbox/r1/taken", {"session": "telegram-abc", "file": "telegram-261210-0915_2026-12-10-09-15-00.mp4",
+                                     "room": "telegram-261210-0915",
+                                     "link": "https://console.example.test/a/meet/flow/telegram-261210-0915/"}),
+            ("/v1/outbox/r1/taken", {"session": "s", "file": "../odd.mp4"})])   # not the tool's name: no link is made up
+
     def test_a_recreated_recorder_is_let_in_at_once(self):
         server.RECORDER_PEERS = ["192.0.2.7"]                     # the recorder as it was: another address
         server._recorder_cache.update(at=0.0, ips=set())

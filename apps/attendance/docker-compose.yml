@@ -1,0 +1,34 @@
+# attendance — «נוכחות», the office's time clock (DGO-3503, msg 4979): hours per person per project,
+# a start/stop timer, manual entries, journal, month calendar, reports and paid/unpaid.
+# The screen (app.json routing, behind the office's sign-in) is one page; the data is one SQLite file in
+# data/attendance/state. People are «חשבונות» (accounts API), projects are this app's fixed list.
+services:
+  attendance:
+    image: attendance:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    pull_policy: missing
+    container_name: attendance-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: attendance
+    restart: unless-stopped
+    environment:
+      - ATTENDANCE_DATA=/data
+      - ATTENDANCE_PORT=9020
+      # the office's people and accounts («חשבונות»): the accounts' names, their entities and roles
+      - ACCOUNTS_URL=${ACCOUNTS_URL:-http://accounts:8974}
+      - ACCOUNTS_API_TOKEN=${ACCOUNTS_API_TOKEN:-}
+      - ATTENDANCE_OWNER=${ATTENDANCE_OWNER:-akadmin}
+      - TZ=${ATTENDANCE_TZ:-Asia/Jerusalem}
+    volumes:
+      # the hours: data/attendance/state (data.on_uninstall: keep)
+      - ../../data/attendance/state:/data
+    networks: [traefik-network]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:9020/healthz',timeout=3)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: 5s
+      retries: 3
+networks:
+  traefik-network:
+    external: true

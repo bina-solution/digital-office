@@ -247,15 +247,16 @@ def test_the_card_in_the_frame_is_the_card_the_shell_draws():
     from the files the shell serves; a status code is one click away, not in the sentence."""
     shell = (pathlib.Path(app.STATIC) / "app.js").read_text(encoding="utf-8")
     css = (pathlib.Path(app.STATIC) / "style.css").read_text(encoding="utf-8")
-    real = app._modules
+    real, real_locale = app._modules, app._locale
     app._modules = lambda: [{"id": "notes", "name": "פתקים"}]
+    app._locale = lambda: app._LOCALE_FALLBACK            # a Hebrew office, whatever office runs the test (DGO-3313)
     try:
         asleep = app._remote_asleep({"name": "דרייב", "office": "המקבוק"})
-        answered = app._remote_asleep({"name": "דרייב", "office": "המקבוק"}, "הלשכה ענתה בלי האפליקציה.", raw="404")
+        answered = app._remote_asleep({"name": "דרייב", "office": "המקבוק"}, "הלשכה ענתה בלי היישום.", raw="404")
         no_screen = app._app_no_screen("notes", 401, "who are you")
         silent = app._app_no_screen("notes")
     finally:
-        app._modules = real
+        app._modules, app._locale = real, real_locale
 
     rules = css.split("/* @card:start */", 1)[1].split("/* @card:end */", 1)[0]
     alert = shell.split("alert:", 1)[1].split("'", 2)[1]
@@ -268,14 +269,45 @@ def test_the_card_in_the_frame_is_the_card_the_shell_draws():
     live = '${need === "opening" ? \' role="status" aria-live="polite"\' : ""}'
     assert '<div class="xn"><div class="xn-card">' in shell.replace(live, "") and ".xn-card{" in rules
     # which case this is, on the line under the title — and no status code in what a person reads
-    assert '<div class="xn-sub">המקבוק לא זמינה כרגע</div>' in asleep
-    assert '<div class="xn-sub">המקבוק · האפליקציה לא זמינה</div>' in answered
-    assert '<div class="xn-sub">אין לה מסך להציג</div>' in no_screen and '<div class="xn-sub">האפליקציה לא ענתה</div>' in silent
+    assert '<div class="xn-sub">המקבוק — אין חיבור כרגע</div>' in asleep   # a masculine name, no agreement to miss (msg 2882)
+    assert '<div class="xn-sub">המקבוק · היישום לא זמין</div>' in answered
+    assert '<div class="xn-sub">אין לו מסך להציג</div>' in no_screen and '<div class="xn-sub">היישום לא ענה</div>' in silent
     said = lambda page: page.split("<p>", 1)[1].split("<details>", 1)[0]          # noqa: E731
     assert "401" not in said(no_screen) and "<pre>401 who are you</pre>" in no_screen
     assert "404" not in said(answered) and "<pre>404</pre>" in answered
     assert "<details>" not in asleep and "<details>" not in silent
     assert 'http-equiv="refresh"' in asleep and 'http-equiv="refresh"' not in no_screen
+
+
+def test_the_card_speaks_the_offices_language():
+    """DGO-3313 (msg 4658): an English office read «קלוד דסקטופ · היישום לא ענה» on a tile whose app did not
+    answer (EXW's crawl, 2026-12-16). The card's words, its title (the tile's English name) and its lang/dir
+    are the office's language; a Hebrew office keeps the Hebrew the test above reads."""
+    import re
+    real_modules, real_locale = app._modules, app._locale
+    app._modules = lambda: [{"id": "bina-claude", "name": "קלוד דסקטופ", "name_en": "Claude Desktop"}]
+    app._locale = lambda: {"active": "en", "default": "en", "dir": "ltr", "available": []}
+    try:
+        silent = app._app_no_screen("bina-claude")
+        no_screen = app._app_no_screen("bina-claude", 403, "no")
+        asleep = app._remote_asleep({"name": "Drive", "office": "MacBook"})
+        refused = app._remote_refusal({"name": "Drive", "office": "MacBook"}, "app-down", 502, True).get_data(as_text=True)
+        # DGO-3573's cards: starting, stopped by hand, and a linked office's app being started
+        waking = app._app_waking("bina-claude", {"state": "starting"})
+        held = app._app_waking("bina-claude", {"state": "held", "hold": {"by": "willy", "why": "memory test",
+                                                                          "at_text": "17.12 13:05", "until_text": "17.12 15:05"}})
+        far = app._remote_refusal({"name": "Drive", "office": "MacBook"}, "app-waking", 503, True).get_data(as_text=True)
+    finally:
+        app._modules, app._locale = real_modules, real_locale
+    assert '<div class="xn-sub">Starting…</div>' in waking and '<div class="xn-sub">Stopped by hand</div>' in held
+    assert "MacBook · starting…" in far
+    for page in (silent, no_screen, asleep, refused, waking, held, far):
+        assert '<html lang="en" dir="ltr" data-card>' in page
+        assert not re.search("[֐-׿]", page.split("<body>", 1)[1]), page   # no Hebrew letter a person reads
+    assert "<h2>Claude Desktop</h2>" in silent and '<div class="xn-sub">The app did not answer</div>' in silent
+    assert "This account has no access to it." in no_screen
+    assert '<div class="xn-sub">MacBook — no connection right now</div>' in asleep
+    assert "it is off or restarting" in refused
 
 
 
@@ -314,10 +346,10 @@ def test_an_app_of_this_office_with_no_screen_to_show_gets_a_card_and_keeps_its_
 
     text = page.get_data(as_text=True)
     assert page.status_code == 401 and "text/html" in page.content_type and 'dir="rtl"' in text
-    assert "פתקים" in text and "לא זיהתה את הכניסה" in text
+    assert "פתקים" in text and "לא זיהה את הכניסה" in text
     assert "&lt;dsh&gt;" in text and "<dsh>" not in text            # its own words, escaped, one click away
     assert call.status_code == 401 and call.get_data(as_text=True).startswith("dsh web")
-    assert gone.status_code == 502 and "לא ענתה כרגע" in gone.get_data(as_text=True)
+    assert gone.status_code == 502 and "לא ענה כרגע" in gone.get_data(as_text=True)
     assert gone_call.status_code == 502 and gone_call.get_json()["error"] == "app_unreachable"
 
 
@@ -418,7 +450,7 @@ def test_a_linked_office_that_answers_without_the_app_gets_the_card_and_keeps_it
 
     text = page.get_data(as_text=True)
     assert page.status_code == 404 and "text/html" in page.content_type
-    assert "המקבוק" in text and "לא זמינה בה כרגע" in text and "404" in text
+    assert "המקבוק" in text and "לא זמין בה כרגע" in text and "404" in text
     assert call.status_code == 404 and "הלשכה" not in call.get_data(as_text=True)
 
 
@@ -453,13 +485,59 @@ def test_what_the_links_own_door_said_becomes_this_consoles_card():
         app._remote_doors, app.requests.request = real
 
     assert seen["app-down"][0] == 502 and "לא עונה בה כרגע" in seen["app-down"][1]
-    assert seen["no-app"][0] == 404 and "לא נותנת את האפליקציה" in seen["no-app"][1]
+    assert seen["no-app"][0] == 404 and "לא נותנת את היישום" in seen["no-app"][1]
     assert seen["unreachable"][0] == 502 and "הלשכה לא ענתה" in seen["unreachable"][1]
     assert all("המקבוק" in page and "the door's own card" not in page for _s, page in seen.values())
     said = call.get_json()
     assert call.status_code == 502 and said["code"] == "unreachable" and said["office"] == "macbook"
     assert "המקבוק" in said["error"] and "הלשכה לא ענתה" in said["error"] and said["message"] == said["error"]
     assert "the door's own card" not in call.get_data(as_text=True)
+
+
+def test_an_app_that_does_not_answer_is_asked_to_start_and_its_tile_says_starting_or_who_stopped_it():
+    """DGO-3573 (msg 5440: «פותחים את זה, זה אמור להידלק, להיפתח»): Examplex's «קלוד דסקטופ» was stopped by hand and
+    its tile said «לא ענה» for two days. A page of an app of THIS office that does not answer asks the control plane
+    to start it: while it starts the tile says «מדליק…» and asks again every 3 s; stopped by hand it says who, why
+    and until when; switched off, missing or no answer, the card it had. A CALL asks nothing. A linked office's
+    door that started the app says `app-waking`, and that card says «מדליק…» too."""
+    def down(*a, **k):
+        raise app.requests.ConnectionError("refused")
+
+    hold = {"by": "claude@hp-laptop", "why": "בודק <זיכרון>", "at_text": "17.12 13:02", "until_text": "17.12 15:02"}
+    asked = []
+    real = (app._app_bases, app._modules, app.requests.request, app._wake_local)
+    app._app_bases = lambda: {"notes": "http://notes:3081"}
+    app._modules = lambda: [{"id": "notes", "name": "פתקים"}]
+    app.requests.request = down
+    seen = {}
+    try:
+        client = app.app.test_client()
+        for state in ("starting", "running", "held", "off", "missing", "unhealthy", None):
+            app._wake_local = lambda name, _s=state: (asked.append(name) or
+                                                      ({"state": _s, "hold": hold} if _s else {}))
+            seen[state] = client.get("/a/notes/", headers={"Accept": "text/html"})
+        asked.clear()
+        call = client.get("/a/notes/api/sessions", headers={"Accept": "application/json"})
+    finally:
+        app._app_bases, app._modules, app.requests.request, app._wake_local = real
+
+    page = seen["starting"].get_data(as_text=True)
+    assert seen["starting"].status_code == 503 and seen["starting"].headers["Retry-After"] == "3"
+    assert '<div class="xn-sub">מדליק…</div>' in page and 'content="3"' in page and "פתקים" in page
+    assert 'role="status"' in page and "היה כבוי, ועכשיו הוא נדלק" in page
+    held = seen["held"].get_data(as_text=True)
+    assert seen["held"].status_code == 503 and '<div class="xn-sub">נעצר ביד</div>' in held
+    assert "claude@hp-laptop" in held and "בודק &lt;זיכרון&gt;" in held and "17.12 15:02" in held
+    assert 'content="60"' in held and seen["held"].headers["Retry-After"] == "60"
+    for state in ("running", "off", "missing", "unhealthy", None):     # running and not answering: a hung app
+        page = seen[state].get_data(as_text=True)
+        assert seen[state].status_code == 502 and "לא ענה כרגע" in page and "מדליק" not in page, state
+    assert call.status_code == 502 and call.get_json()["error"] == "app_unreachable" and asked == []
+
+    waking = app._remote_refusal({"name": "Drive", "office": "המקבוק"}, "app-waking", 503, True)
+    text = waking.get_data(as_text=True)
+    assert waking.status_code == 503 and "המקבוק · מדליק…" in text and 'content="4"' in text
+    assert "היה כבוי בה, ועכשיו הוא נדלק" in text
 
 
 def test_a_call_to_an_office_nobody_answered_for_is_told_so_in_json():
@@ -975,3 +1053,77 @@ def test_the_shade_shows_the_offices_newest_unread_notifications_and_says_when_i
             assert client.get("/api/shade-notes").get_json() == {"ok": False, "notes": []}
     finally:
         app.requests.get = real
+
+
+def test_the_compiled_registry_is_parsed_once_per_change(tmp_path, monkeypatch):
+    """MEASURED 2026-12-06 (msg 3059: «זה איטי מידיי … חייב לייעֵל הכל מהשורש»): /api/modules answered in 1.23 s and
+    every one of them was `yaml.safe_load` of the 93 KB compiled registry (1.60 s of the 1.8 s the tiles took; every
+    other step 0–27 ms). The parse is kept by the file's own mtime now, and it goes through libyaml when the image has
+    it. This holds both halves: the same file is parsed ONCE, and a newer one is parsed again."""
+    import os as _os
+    path = tmp_path / "console.modules.yaml"
+    path.write_text("- id: t-one\n  name: one\n", encoding="utf-8")
+    monkeypatch.setattr(app, "_YAML_BY_MTIME", {})
+
+    calls = []
+    real_loader = app.yaml.load
+
+    def counted(stream, Loader=None):
+        calls.append(Loader)
+        return real_loader(stream, Loader=Loader)
+    monkeypatch.setattr(app.yaml, "load", counted)
+
+    first = app._yaml_cached(str(path))
+    second = app._yaml_cached(str(path))
+    assert first == second == [{"id": "t-one", "name": "one"}]
+    assert len(calls) == 1, "the same file was parsed twice"
+
+    path.write_text("- id: t-two\n  name: two\n", encoding="utf-8")
+    _os.utime(str(path), (1, 1))                      # a rendered registry: a newer mtime, never the same bytes
+    third = app._yaml_cached(str(path))
+    assert third == [{"id": "t-two", "name": "two"}] and len(calls) == 2, "a changed file was not parsed again"
+
+    assert app._yaml_cached(str(tmp_path / "missing.yaml")) is None
+
+
+def test_an_office_state_never_agrees_with_the_office_name():
+    """The owner, msg 2882: «המחשב הלבן לא זמינה כרגע» on every tile of the HP — the state agreed with «לשכה» while
+    the offices' names are masculine (המחשב הלבן, הדל הישן, המקבוק). Every screen says it with no agreement:
+    «<name> — אין חיבור כרגע», «<name> — אין תשובה»."""
+    import pathlib
+    here = pathlib.Path(__file__).resolve().parent
+    for f in ("static/app.js", "static/desktop.js", "app.py"):
+        s = (here / f).read_text(encoding="utf-8")
+        assert "לא זמינה כרגע" not in s and '"לא ענתה"' not in s, f
+
+
+def test_an_apps_links_to_the_console_are_not_made_its_own():
+    # DGO-3149: Internic's «תצוגת הדפדפן» (href="/a/browser42/" target="_top") was rewritten to
+    # /a/domain-internic/a/browser42/ — Internic's own page, over the whole console. A link to any app's mount or to a
+    # console route means the console; the app's own root-relative assets still go under its mount.
+    rw = app._rewrite_abs
+    assert rw('<a href="/a/browser42/" target="_top">', "domain-internic") == '<a href="/a/browser42/" target="_top">'
+    assert rw('<a href="/#/m/concurrency" target="_top">', "ci-runner") == '<a href="/#/m/concurrency" target="_top">'
+    assert rw('<a href="/a/ci-runner/x">', "ci-runner") == '<a href="/a/ci-runner/x">'
+    assert rw('<script src="/app.js">', "ci-runner") == '<script src="/a/ci-runner/app.js">'
+    assert rw("<form action='/api/save'>", "ci-runner") == "<form action='/a/ci-runner/api/save'>"
+    assert rw('<a href="/">', "ci-runner") == '<a href="/a/ci-runner/">'
+    assert rw('<a href="/#top">', "ci-runner") == '<a href="/a/ci-runner/#top">'
+    assert rw('<link href="//cdn.example/x.css">', "ci-runner") == '<link href="//cdn.example/x.css">'
+
+
+def test_a_linked_offices_links_stay_in_that_office():
+    # the second reader of DGO-3149: through vps1, the Mac's «מחשבים» (/a/computers/) must be the Mac's, not vps1's
+    rw = app._rewrite_abs
+    assert rw('<a href="/a/computers/" target="_top">', "dgo-extend.macbook") == '<a href="/a/computers.macbook/" target="_top">'
+    assert rw('<a href="/#/m/computers" target="_top">', "dgo-extend.macbook") == '<a href="/#/m/computers.macbook" target="_top">'
+    assert rw('<a href="/#/m/computers/x">', "dgo-extend.macbook") == '<a href="/#/m/computers.macbook/x">'
+    assert rw('<a href="/a/dgo-extend/x">', "dgo-extend.macbook") == '<a href="/a/dgo-extend.macbook/x">'
+    assert rw('<script src="/app.js">', "dgo-extend.macbook") == '<script src="/a/dgo-extend.macbook/app.js">'
+    assert rw('<a href="/a/computers.mac/">', "dgo-extend.macbook") == '<a href="/a/computers.mac/">'
+    assert rw('<a href="/a/computers?x=1">', "dgo-extend.macbook") == '<a href="/a/computers.macbook?x=1">'
+    assert rw('<a href="/a/computers">', "dgo-extend.macbook") == '<a href="/a/computers.macbook">'
+    # a linked office's console keeps every address inside its own mount, its routes and its apps included
+    assert rw('<a href="/#/m/x">', "console-home.macbook") == '<a href="/a/console-home.macbook/#/m/x">'
+    assert rw('<a href="/a/drive/">', "console-home.macbook") == '<a href="/a/console-home.macbook/a/drive/">'
+    assert rw('<link href="//cdn.example/x.css">', "console-home.macbook") == '<link href="//cdn.example/x.css">'

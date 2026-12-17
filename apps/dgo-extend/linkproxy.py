@@ -444,7 +444,7 @@ def build_multi(home: dict, pairs: list[dict], served_by_peer: dict | None = Non
             src = lambda r: f" (מהתוכנית של {r['rendered_by']})" if r.get("rendered_by") else ""  # noqa: E731
             raise LinkProxyError(f"פורט {rule['port']} ({rule['bind']}) מבוקש גם עבור "
                                  f"{clash['office']}/{clash['app']}{src(clash)} וגם עבור "
-                                 f"{rule['office']}/{rule['app']}{src(rule)} — דלת אחת, אפליקציה אחת")
+                                 f"{rule['office']}/{rule['app']}{src(rule)} — דלת אחת, יישום אחד")
         seen.append(rule)
     plan = {"office": home_id, "generated_at": int(time.time()), "rules": rules, "pairs": meta}
     if meta:

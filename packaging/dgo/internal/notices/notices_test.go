@@ -161,6 +161,33 @@ func TestTheBoardSurvivesARestartAndADamagedFileIsSaid(t *testing.T) {
 	}
 }
 
+// DGO-3313: a notice's English twin is kept in meta.en, as app.py keeps it; a malformed one is not kept
+func TestTheEnglishTwinIsKeptInMetaEn(t *testing.T) {
+	s, _, _ := newBoard(t)
+	call(t, s, "POST", "/api/notifications", `{"source":"core","source_id":"a","title":"הדיסק מלא","title_en":"The disk is full","body_en":"2% left","meta":{"count":1}}`)
+	call(t, s, "POST", "/api/notifications", `{"source":"core","source_id":"b","title":"כותרת","meta":{"en":{"title":"A title"}}}`)
+	call(t, s, "POST", "/api/notifications", `{"source":"core","source_id":"c","title":"כותרת","title_en":" ","meta":{"en":"A title"}}`)
+	_, out := call(t, s, "GET", "/api/notifications", "")
+	en := map[string]any{}
+	for _, r := range out["notifications"].([]any) {
+		row := r.(map[string]any)
+		meta, _ := row["meta"].(map[string]any)
+		en[row["source_id"].(string)] = meta["en"]
+		if row["source_id"] == "a" && meta["count"] != 1.0 {
+			t.Fatalf("the rest of meta is kept: %v", meta)
+		}
+	}
+	if a, _ := en["a"].(map[string]any); a["title"] != "The disk is full" || a["body"] != "2% left" {
+		t.Fatalf("top-level twin: %v", en["a"])
+	}
+	if b, _ := en["b"].(map[string]any); b["title"] != "A title" || len(b) != 1 {
+		t.Fatalf("meta.en twin: %v", en["b"])
+	}
+	if en["c"] != nil {
+		t.Fatalf("a malformed twin is not kept: %v", en["c"])
+	}
+}
+
 func TestNoticesWithNoSourceIDAreEachARow(t *testing.T) {
 	s, _, _ := newBoard(t)
 	for i, title := range []string{"ראשונה", "שנייה"} {

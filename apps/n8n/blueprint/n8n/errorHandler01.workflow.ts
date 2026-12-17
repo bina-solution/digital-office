@@ -389,14 +389,19 @@ if (errType === 'WorkflowActivationError' || (trg.mode === 'internal' && /has no
 }
 
 const nodeName = (err.node && err.node.name) || ex.lastNodeExecuted || 'workflow';
+const title = String(wf.name || 'workflow') + ' — ' + (msg || 'execution failed').slice(0, 140);
+const body = String(err.stack || msg || '').slice(0, 2000);
 return [{ json: {
   source: 'n8n',
   // stable per workflow+node: the notifications app UPDATES this one notice instead of stacking a
   // new row for every failed execution of the same node.
   source_id: 'n8n:' + String(wf.id || 'unknown') + ':' + nodeName,
   level: 'warning',   // never 'error': that rings every subscribed phone, and one failed run is news
-  title: String(wf.name || 'workflow') + ' — ' + (msg || 'execution failed').slice(0, 140),
-  body: String(err.stack || msg || '').slice(0, 2000),
+  title,
+  body,
+  // the English twin (DGO-3313): the title and body are already English (the workflow's name, n8n's message)
+  title_en: title,
+  body_en: body,
   link: String(ex.url || ''),
 }}];`,
     };

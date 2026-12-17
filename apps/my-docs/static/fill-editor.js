@@ -349,7 +349,7 @@
     box.setAttribute('data-doc', doc.id);
     call('/' + encodeURIComponent(doc.id)).then(function (r) {
       if (box.getAttribute('data-doc') !== doc.id) return;          // another document was opened meanwhile
-      if (!r.ok) { box.innerHTML = '<h3>מילוי וחתימה</h3><p class="fe-mut">' + esc(r.message || 'אפליקציית החתימות לא ענתה') + '</p>'; return; }
+      if (!r.ok) { box.innerHTML = '<h3>מילוי וחתימה</h3><p class="fe-mut">' + esc(r.message || 'יישום החתימות לא ענה') + '</p>'; return; }
       var evs = (r.events || []).filter(function (e) { return e.status !== 'cancelled'; });
       if (!evs.length) return;
       // the document's own chip says where its signing stands — the newest link's, read here (the drawer's header

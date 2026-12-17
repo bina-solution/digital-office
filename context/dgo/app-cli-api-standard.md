@@ -23,7 +23,7 @@ through its CLI.**
 **Where a verb lives (today).**
 - A verb is a file: `<root>/<app>/hooks/<verb>`.
 - The dispatcher runs it for `./dgo <app-or-alias> <verb>` and `dgo <app> <verb>`.
-- Nothing about an app is declared in `bbox` itself (app.schema.json `cli`, gate G31).
+- Nothing about an app is declared in `dgo` itself (app.schema.json `cli`, gate G31).
 - An app's command surface is its `hooks/` directory.
 
 **The grammar.**
@@ -112,7 +112,7 @@ What an app does is announced there, so agents and automations listen instead of
 ## 5. Agent apps
 
 - An agent app (bina-ds, bina-claude) speaks agent.v1 (sessions, messages, approvals).
-- **Today** the same agent answers to two roots: `dgo agent --app <id> …` and `bbox <app> sessions`.
+- **Today** the same agent answers to two roots: `dgo azaria --app <id> …` and `dgo <app> sessions`.
 - **Later (cli-205 / DGO-1247):** `dgo <app> session …` is the one door over agent.v1, and `dgo agent`
   stays an alias.
 
@@ -122,6 +122,24 @@ An app that wraps a vendor's own client (the bina-claude shape) keeps the same f
 - the vendor's Linux client streamed as the screen;
 - the vendor's headless side (its CLI or library) behind an adapter for the API and the verbs;
 - one volume that holds the sign-in.
+
+**The sign-in is a CLI family, not a screen** (the owner, msg 3410, DGO-2951: «כל יישום צריך שיהיה לו את ה-4 ערוצים
+אז ה-cli צריך לאפשר login <mail>, login status, login code <code>»). An app whose only way back from a sign-out is
+a person on its screen is an app no agent can restore — and a sign-out is the one failure that stops an app dead
+(DGO-1430). So every wrapped app's cli channel carries one verb, `login`, with four steps:
+
+| step | what it does | door |
+|---|---|---|
+| `login status` | is it signed in, as whom, and since when — and if not, WHY | `GET /v1/login` |
+| `login <mail>` | start a sign-in for that address | `POST /v1/login` |
+| `login code <code>` | hand the vendor's code to the app | `POST /v1/login/code` |
+| `login cancel` | abandon a sign-in in flight | `POST /v1/login/cancel` |
+
+The implementation is one script, `scripts/login-family.sh`, called by the app's `hooks/login` with the app's name
+(its `#:` line names the four steps, so `./dgo <app> login --help` is the contract). The adapter answers each door
+from the vendor's own flow; **a step this app cannot drive says so with the reason** (`"supported": false, "why":
+"…"`) and the CLI prints that reason — never a success the office does not have. G108 fails a wrapped app whose cli
+channel has no `login` verb.
 
 The catalogue of which apps can take this shape is on DGO-1265. The template is DGO-1259, and the gate
 for a new wrap is DGO-1266.

@@ -2,7 +2,7 @@
 # heavy-hold.sh — hold the office's ONE heavy-work slot for a job whose caller cannot wrap it (DGO-1797, package 6).
 #
 #   scripts/ops/heavy-hold.sh start <label> [wait_s]   # wait for the slot, then hold it in a detached holder; 0 = held
-#                                                      #   (or covered: BBOX_HEAVY_HELD), 1 = still busy after wait_s,
+#                                                      #   (or covered: DGO_HEAVY_HELD), 1 = still busy after wait_s,
 #                                                      #   2 = the slot cannot be opened, 3 = no flock/setsid here
 #   scripts/ops/heavy-hold.sh stop                     # give back the slot THIS caller's holder holds («released N»)
 #   scripts/ops/heavy-hold.sh status                   # «free», or the holder line of what holds it now
@@ -19,7 +19,7 @@
 #   - `start` first ends a holder this caller left before (a runner takes one job at a time: a new job means the last
 #     one is over);
 #   - a holder ends by itself after HEAVY_HOLD_MAX_S (6 h by default; a caller whose jobs are shorter sets less —
-#     ci-runner 2 h, under bbox's own 3-h wait);
+#     ci-runner 2 h, under dgo's own 3-h wait);
 #   - a `start` killed while it waits leaves nothing: the holder, once it has the lock, gives it back at once when
 #     the `start` that asked for it is gone;
 #   - it lives where its caller lives: a container's stop ends it.
@@ -108,7 +108,7 @@ start() {
   # one line, whatever the caller passed: control characters out (a newline would split the holder line), the
   # rest kept — «·» and Hebrew are a person's words on machine's card
   label="$(printf '%s' "${label}" | tr -d '\000-\037\177' | head -c 200)"
-  if [ "${BBOX_HEAVY_HELD:-}" = 1 ]; then say "this caller already holds the slot — nothing more to take"; return 0; fi
+  if [ "${DGO_HEAVY_HELD:-}" = 1 ]; then say "this caller already holds the slot — nothing more to take"; return 0; fi
   command -v flock >/dev/null 2>&1 && command -v setsid >/dev/null 2>&1 \
     || { say "no flock or setsid here — the slot cannot be held, and '${label}' runs unguarded"; return 3; }
   mkdir -p "${LOCKS}" 2>/dev/null || true

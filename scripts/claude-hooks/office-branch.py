@@ -63,6 +63,29 @@ BRANCH_LIST_FLAGS = {"-a", "--all", "-r", "--remotes", "-l", "--list", "-v", "-v
                      "--no-color", "--color", "--column", "--no-column", "-i", "--ignore-case"}
 BRANCH_LIST_WITH_VALUE = {"--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--format",
                           "--sort", "-u", "--set-upstream-to", "--unset-upstream"}
+#: the options of `git tag` that take a VALUE — a `-l` in that slot is the value, not the list (the second reader)
+TAG_WITH_VALUE = {"--format", "--sort", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at",
+                  "--message", "--file", "--trailer", "--cleanup", "-u", "--local-user", "-m", "-F"}
+#: every form of `git tag` that writes, short and long (with `=` forms matched by prefix)
+TAG_WRITES = ("-d", "--delete", "-a", "--annotate", "-s", "--sign", "-u", "--local-user", "-f", "--force", "-m",
+              "--message", "-F", "--file", "-e", "--edit", "--trailer")
+
+
+def lists(args: list[str], with_value) -> bool:
+    """Does `-l`/`--list` stand as itself here — not as the value of an option before it (`--format -l` is a format)?"""
+    skip = False
+    for a in args:
+        if skip:
+            skip = False
+            continue
+        if a in with_value:
+            skip = True
+            continue
+        if a in ("-l", "--list"):
+            return True
+    return False
+
+
 BRANCH_MUTATING = {"-d", "-D", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy", "-f", "--force",
                    "--edit-description"}
 
@@ -300,6 +323,8 @@ def judge(root: str, verb: str, args: list[str], branch: str, head: str) -> tupl
     if verb == "branch":
         if any(a in BRANCH_MUTATING for a in args):
             return "deny", "`git branch` may not create, delete, move or force a branch from a session (AGENTS.md rule 6)."
+        if lists(args, BRANCH_LIST_WITH_VALUE):
+            return "allow", ""        # with --list every word is a PATTERN: a read (DGO-2371)
         skip = False
         for a in args:
             if skip:
@@ -338,13 +363,18 @@ def judge(root: str, verb: str, args: list[str], branch: str, head: str) -> tupl
                     return "deny", f"a push that names `{n}` is refused: this office pushes `{branch}` only."
         return "allow", ""
     if verb == "merge":
-        if any(a in ("--abort", "--continue", "--quit") for a in args):
+        # every word not an option is judged as a source, past a `--` too (git merge drops it and merges what follows),
+        # and an abort passes only when no branch is named: `git merge -m --abort origin/hp-dgo` merges (the second
+        # reader, 2026-12-17). A message's words still read as sources, so a message goes as `--file=<path>` (issues/
+        # the-branch-guard-read-a-merge-message-as-the-branch-to-merge-…).
+        sources = [a for a in args if a != "--" and not a.startswith("-")]
+        if not sources and any(a in ("--abort", "--continue", "--quit") for a in args):
             return "allow", ""
         if not branch:
             return "warn", "DGO_BRANCH is not declared — the merge goes through, but an office takes others' work only by merging dgo-stable into its own branch."
         if not on_own:
             return "deny", f"a merge while on `{head}` is refused: {need}."
-        for src in positionals(args):
+        for src in sources:
             if own_ref(src, STABLE) or own_ref(src, branch):
                 continue
             return "deny", f"`git merge {src}` is refused: an office takes the others' work by merging `{STABLE}` into `{branch}`, nothing else (AGENTS.md rule 6). The owner's explicit ask runs with {OVERRIDE}=1."
@@ -371,7 +401,10 @@ def judge(root: str, verb: str, args: list[str], branch: str, head: str) -> tupl
             return "deny", f"`git reset {pos[0]}` moves the branch; refused (AGENTS.md rule 6)."
         return "allow", ""
     if verb == "tag":
-        if any(a in ("-d", "--delete", "-a", "-s", "-f", "--force", "-m", "-F") for a in args) or positionals(args):
+        listing = lists(args, TAG_WITH_VALUE)   # with --list the words are PATTERNS: a read (DGO-3178)
+        writes = any(a in TAG_WRITES or any(a.startswith(w + "=") for w in TAG_WRITES if w.startswith("--"))
+                     or (a.startswith("-m") and len(a) > 2 and not a.startswith("--")) for a in args)
+        if writes or (positionals(args) and not listing):
             return "deny", "a tag is written or deleted only on the owner's explicit ask (AGENTS.md rule 6)."
         return "allow", ""
     if verb in ("filter-repo", "filter-branch", "replace", "update-ref", "symbolic-ref"):

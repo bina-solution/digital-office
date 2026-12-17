@@ -161,8 +161,23 @@ func TestValidateAgentBrief(t *testing.T) {
 	expectErrs(t, errs,
 		"a: agent.context must name the brief file (convention: AGENT.md)",
 		"b: agent.context must be a path INSIDE apps/b/, got '../secret.md'",
-		"c: agent.context 'AGENT.md' does not exist — the agent would never learn how to operate this app",
-		"d: agent.context 'AGENT.md' is 6001 bytes, over the 6000 budget — this file is injected into EVERY agent session, so it buys its size from every other app's brief. Cut it to what a caller cannot read off the manifest (what the app is FOR, its vocabulary, its traps).")
+		"c: agent.context 'AGENT.md' does not exist — the agent would never learn how to operate this app")
+	// d's brief over the budget is a warning, never an error: it froze every render of Examplex and vps1 (DGO-3265)
+}
+
+func TestCutBrief(t *testing.T) {
+	if got := cutBrief("short", "a", "AGENT.md"); got != "short" {
+		t.Fatalf("a brief under the budget is kept whole, got %q", got)
+	}
+	got := cutBrief(strings.Repeat("ש", 4000), "big", "AGENT.md") // 8,000 bytes, 2 a letter
+	want := strings.Repeat("ש", maxBriefBytes/2) + "\n\n[… cut at the 6000-byte budget — the rest is in apps/big/AGENT.md]"
+	if got != want {
+		t.Fatalf("cut at the budget on a letter's edge, then the line — got %d bytes", len(got))
+	}
+	odd := cutBrief("x"+strings.Repeat("ש", 4000), "big", "AGENT.md") // the 6,000th byte is half a letter
+	if !strings.HasPrefix(odd, "x"+strings.Repeat("ש", maxBriefBytes/2-1)+"\n\n[") {
+		t.Fatal("half a letter at the cut is dropped, never kept")
+	}
 }
 
 func TestValidateCompose(t *testing.T) {

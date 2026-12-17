@@ -273,6 +273,11 @@ CHECKER_DIRS: dict[str, str] = {
         "a film and screenshot client for DGO-2045's short — it opens the running office from OUTSIDE through "
         "Chrome's DevTools and injects the office's synthetic proof identity, as scripts/ui-coverage/ does; it "
         "serves nothing, is routed nowhere, and no manifest can declare it",
+    # one FILE, not its directory: digital-office/sim/ is a workbench whose other builders read nothing
+    "digital-office/sim/build-console-title-mock.py":
+        "a rule-11 simulation builder (the console's name in the tab, f86fb1005) — it opens the running office "
+        "from OUTSIDE with the forward-auth's synthetic person (`--as`) to take its before/after pictures, as "
+        "scripts/ui-coverage/ does; it serves nothing, is routed nowhere, and no manifest can declare it",
     # one FILE, not its directory: scripts/ops/ also holds host tools that are code paths
     "scripts/ops/edge-bypass-probe.sh":
         "a security probe (DGO-1656, `dgo security probe`) — sent from a PEER office, it forges the family "

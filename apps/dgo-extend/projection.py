@@ -69,7 +69,7 @@ DEFAULT_DIR = "/data"
 
 def state_block(catalogs: dict, home: dict, exclude: dict | None = None,
                 own_address: str = "", peer_addresses: dict | None = None,
-                direct: set | None = None) -> list[dict]:
+                direct: set | None = None, names: dict | None = None) -> list[dict]:
     """Fetched catalogs → the `remote:` entries the compiler validates. Pure.
 
     `home` is this office's own record, and `own_address` this office's own end of the pair as the
@@ -101,6 +101,11 @@ def state_block(catalogs: dict, home: dict, exclude: dict | None = None,
     for office, doc in sorted((catalogs or {}).items()):
         entry = _entry(office, doc, hide.get(office, set()), addresses.get(office) or address)
         if entry:
+            # `names`: a peer of the herd is called what the herd file calls it (herd_names), whatever its catalog
+            # says — unless the catalog's name was chosen over that very herd name (`label_over`, a person's rename)
+            herd = (names or {}).get(office)
+            if herd and doc.get("label_over") != herd:
+                entry["label"] = dict(herd)
             out.append(entry)
     # An office a peer HANDS ON (`catalog.shared_sections`) is an entry of its own, reached through
     # that peer: the peer's address and door (`via`), its own alias namespace. An office this one is
@@ -670,8 +675,8 @@ def _pull_one(cv, links, base: str, a: dict, app: str, iid: str, me: str, oid: s
     if len(token) < 32:
         return {"instance": iid, "ok": False, "reason": f"HTTP {status}: {doc.get('error') or 'no token'}"}
     # An unpair that ran while this pass was asking has removed the pair's secret: writing now would
-    # leave a credential with no pair behind it.
-    if not links.pair_tokens(me, oid):
+    # leave a credential with no pair behind it. Asked of the vault now, never a held token (DGO-3549).
+    if not links.pair_tokens(me, oid, fresh=True):
         return {"instance": iid, "ok": False, "reason": f"the pair with {oid} is gone"}
     label = doc.get("label") if isinstance(doc.get("label"), str) else ""
     changed = links.put({
@@ -831,7 +836,7 @@ def _take_row(links, ask, ref: str, oid: str, me: str) -> dict:
     if _row_copies(links) is None:
         return {"ok": False, "reason": "this office's connections keeps no row copies yet (it predates C21) — "
                                        "update it; nothing written"}
-    if not links.pair_tokens(me, oid):                       # unpaired while asking: keep nothing of it
+    if not links.pair_tokens(me, oid, fresh=True):           # unpaired while asking: keep nothing of it
         return {"ok": False, "reason": f"the pair with {oid} is gone"}
     try:
         got = links._call("POST", f"/api/set/{cid}", {"value": value, "copy_of": oid})
@@ -869,7 +874,7 @@ def _take_secret(links, ask, iid: str, oid: str, me: str) -> dict:
         # this office's OWN row by that id — its master, an agent credential, another office's copy: never
         # replaced by a pull, whatever its secret says (the second reader, F2)
         return {"ok": False, "reason": f"{iid} here is not a copy from {oid} — kept as it is"}
-    if not links.pair_tokens(me, oid):                       # unpaired while asking: keep nothing of it
+    if not links.pair_tokens(me, oid, fresh=True):           # unpaired while asking: keep nothing of it
         return {"ok": False, "reason": f"the pair with {oid} is gone"}
     copy = {**secret, "office": oid}
     hint = f"{str(doc.get('account_hint') or '').strip()} · from:{oid}".strip(" ·")
@@ -933,6 +938,23 @@ def fetch(cv, url: str, expect_office: str = "", timeout: float = FETCH_TIMEOUT)
     except catalog.CatalogError as e:
         return {"error": str(e), "url": url}
     return {"catalog": cat}
+
+
+def herd_names(home: dict, offices: list) -> dict:
+    """{peer: the herd file's {he, en}} for every peer that is the herd's by KEY (give.herd_peer: both ends' keys as
+    the file writes them) — the name this console draws for it (state_block `names`). From THIS office's own copy of
+    herd.yaml, so a rename there reaches this console with this office's own update: a peer that sleeps, or whose
+    link is down, is drawn by its new name from its last catalog (the owner, msg 2808). A client's office is not
+    the herd's and keeps the name it publishes."""
+    import give
+    doc = give.load_herd()
+    out = {}
+    for rec in offices or []:
+        if isinstance(rec, dict) and give.herd_peer(doc, home, rec):
+            pair = give.herd_label(doc, give.entry_of(doc, str(rec.get("id") or "")))
+            if pair:
+                out[str(rec.get("id"))] = pair
+    return out
 
 
 def projected(pulled: dict, stored: dict, failed) -> dict:
@@ -1026,7 +1048,7 @@ def sync(cv, base: str = DEFAULT_DIR, replan=None) -> dict:
     stored = {o: d for o, d in catalog.load_all(base).items() if o in {p["office"] for p in mine}}
     block = state_block(projected(pulled, stored, errors), home, hidden,
                         own_address=own_address_cached(cv), peer_addresses=peer_addresses,
-                        direct={p["office"] for p in mine})
+                        direct={p["office"] for p in mine}, names=herd_names(home, offices))
     # The peer's tunnel address comes from the PLAN when the plan states it: `state_block` derives it
     # from THIS office's pair slot, and on the consuming side of a one-way link that slot is the
     # peer's (vps1 holds `slot: 1` as its own name while the pair is `10.79.2.0/24`), so the derived

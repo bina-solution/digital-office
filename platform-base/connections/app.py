@@ -14,7 +14,7 @@ state and warm-start from .env, resolved in a fixed order:
 Interfaces: HTTP API + this UI + cli.py (declarative-driven throughout).
 """
 import base64, glob, hashlib, hmac, html, http.client, json, os, pathlib, re, secrets, socket, string, tempfile, threading, time, urllib.parse, urllib.request, urllib.error
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 
 import yaml
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
@@ -209,6 +209,7 @@ def catalog():
         grp = GROUPS.get(os.path.basename(f)[:2], "Other")
         for p in yaml.safe_load(open(f)) or []:
             p["group"] = grp
+            p["core_probe"] = True       # the probe is layer 1's own, not one an installed app contributed
             out[p["id"]] = p
     # Providers an APP owns, compiled from its contributes.connection_providers. Loaded before the
     # consumer join so an app-owned secret gets its back-link like any other. providers/*.yaml is
@@ -234,6 +235,7 @@ def catalog():
         with open(os.path.join(GENERATED, "connections.probes.json"), encoding="utf-8") as f:
             for sid, spec in (json.load(f) or {}).items():
                 if sid in out:
+                    out[sid]["core_probe"] = False
                     # a bare string is the common http case; an object is a structured probe
                     out[sid]["probe"] = ({"type": "http", "url": spec}
                                          if isinstance(spec, str) else spec)
@@ -495,7 +497,7 @@ def readonly_refusal(prov, proto, tok=None):
         covered = sorted(set(_platform_protocols(prov)) & ro)
         if covered:
             return (f"בלשכה הזו {', '.join(covered)} מחובר לקריאה בלבד (OAUTH_READONLY_PROTOCOLS), והסכמה של "
-                    f"{prov['id']} כולה הייתה נותנת גישה מלאה — מחברים את החשבון מתוך האפליקציה שלו («קבצים»), "
+                    f"{prov['id']} כולה הייתה נותנת גישה מלאה — מחברים את החשבון מתוך היישום שלו («קבצים»), "
                     f"או ב-/oauth/{covered[0]}/start?as_instance=1")
         return None
     if tok is None:
@@ -535,12 +537,21 @@ _FIELD_LABELS = [("_TOTP", "סוד TOTP"), ("USERNAME", "שם משתמש"), ("_U
                  ("_URL", "כתובת"), ("_HOST", "מארח"), ("_PORT", "פורט"),
                  ("_EMAIL", "אימייל"), ("_ID", "מזהה"), ("_IPS", "כתובות IP"), ("_DSN", "DSN")]
 _SECRET_HINT = ("PASSWORD", "_PASS", "_PW", "TOKEN", "SECRET", "_KEY", "APIKEY", "DSN", "TOTP")
+# …and the same names in English, by the same suffix, for a screen shown in an English office (DGO-3313)
+_FIELD_LABELS_EN = {"_TOTP": "TOTP secret", "USERNAME": "Username", "_USER": "Username", "EMAIL": "Email",
+                    "PASSWORD": "Password", "_PASS": "Password", "_PW": "Password",
+                    "FIRSTNAME": "First name", "LASTNAME": "Last name", "_NAME": "Name",
+                    "API_TOKEN": "API token", "_TOKEN": "Token", "APIKEY": "API key",
+                    "API_KEY": "API key", "_KEY": "Key", "SECRET": "Secret",
+                    "_URL": "Address", "_HOST": "Host", "_PORT": "Port",
+                    "_EMAIL": "Email", "_ID": "ID", "_IPS": "IP addresses", "_DSN": "DSN"}
 
 
-def _field_label(key):
+def _field_label(key, en=False):
     for suf, label in _FIELD_LABELS:
         if key.endswith(suf) or suf.strip("_") == key or suf in key:
-            return label
+            # (a suffix added without its English twin says the field's own name, never the Hebrew one)
+            return (_FIELD_LABELS_EN.get(suf) or key.split("_")[-1].capitalize()) if en else label
     return key.split("_")[-1].capitalize()
 
 
@@ -613,6 +624,13 @@ def _label(prov, key):
     return str(labels[key]) if isinstance(labels, dict) and labels.get(key) else _field_label(key)
 
 
+def _label_en(prov, key):
+    """The same label in English: the provider's `labels_en:`, else the one the field's name implies — never its
+    Hebrew `labels:` words (an English screen falls back to the generic name, not to Hebrew)."""
+    labels = (prov or {}).get("labels_en")
+    return str(labels[key]) if isinstance(labels, dict) and labels.get(key) else _field_label(key, en=True)
+
+
 def _cred_fields(cid, prov, store):
     """Every editable field of a credential: primary (prov.env) + envs_extra companions.
     Secret fields are masked + reveal-gated; non-secret fields (user/email/name) show clear; a field the provider
@@ -625,7 +643,7 @@ def _cred_fields(cid, prov, store):
     if primary:
         src, val = resolve(cid, prov, store)
         sec = _primary_is_secret(prov)
-        out.append({"key": primary, "label": _label(prov, primary), "primary": True,
+        out.append({"key": primary, "label": _label(prov, primary), "label_en": _label_en(prov, primary), "primary": True,
                     "secret": sec, "source": src,
                     **({"reveal": False} if sec and hidden else {}),
                     "masked": shut(val) if sec else val,
@@ -642,7 +660,7 @@ def _cred_fields(cid, prov, store):
         else:
             src, val = "unset", None
         sec = _field_is_secret(k) and k not in fixed
-        out.append({"key": k, "label": _label(prov, k), "primary": False,
+        out.append({"key": k, "label": _label(prov, k), "label_en": _label_en(prov, k), "primary": False,
                     "secret": sec, "source": src,
                     **({"reveal": False} if sec and hidden else {}),
                     "masked": shut(val) if sec else val,
@@ -780,6 +798,28 @@ def resolve(cid, prov, store):
 
 
 # ── health probes: green only if it actually works ──
+# A name lookup takes no timeout: urlopen's `timeout` starts after it, and a service this office does not run
+# answered "no such name" only after 8-12s - the whole list waited for it. Bounded here, for every network probe.
+_LOOKUPS = ThreadPoolExecutor(max_workers=32, thread_name_prefix="probe-lookup")
+LOOKUP_SECONDS = 1.0
+
+
+# One lookup per name at a time: a timed-out lookup holds its thread until the resolver answers, and twelve
+# overlapping loads of the screen filled the pool - a LIVE name then timed out too and read as degraded.
+_LOOKING, _LOOKING_LOCK = {}, threading.Lock()
+
+
+def _must_resolve(host, port):
+    with _LOOKING_LOCK:
+        found = _LOOKING.get((host, port))
+        if found is None or found.done():
+            found = _LOOKING[(host, port)] = _LOOKUPS.submit(socket.getaddrinfo, host, port, 0, socket.SOCK_STREAM)
+    try:
+        found.result(timeout=LOOKUP_SECONDS)
+    except FutureTimeout:
+        raise OSError("no answer for the name " + str(host)) from None
+
+
 def probe(prov, source, value):
     p = prov.get("probe") or {}
     t = p.get("type")
@@ -821,10 +861,18 @@ def probe(prov, source, value):
                 totp.parse(value)
             except ValueError as e:
                 return "degraded", f"not a usable TOTP secret: {e}"
+        if (t in ("http", "tcp", "redis") and not value and prov.get("env")
+                and prov.get("kind") in ("text-secret", "password")):
+            # The probe asks whether the SERVICE answers; an empty slot is not configured whatever it answers
+            # (sms-019-api read healthy with none of its fields filled).
+            return "missing", "not configured"
         if t == "http":
+            u = urllib.parse.urlsplit(p["url"])
+            _must_resolve(u.hostname, u.port or (443 if u.scheme == "https" else 80))
             with urllib.request.urlopen(p["url"], timeout=2.5) as r:
                 return ("healthy", f"HTTP {r.status}") if r.status < 400 else ("degraded", f"HTTP {r.status}")
         if t in ("tcp", "redis"):
+            _must_resolve(p["host"], int(p["port"]))
             with socket.create_connection((p["host"], int(p["port"])), timeout=2.0):
                 return "healthy", f"{p['host']}:{p['port']} open"
         if t == "present" or not t:
@@ -854,7 +902,6 @@ def _row(cid, prov, reqs, store, minted=frozenset()):
     source, value = resolve(cid, prov, store)
     if source == "db" and cid in minted:
         source = "minted"
-    state, detail = probe(prov, source, value)
     # Each consumer declares in its OWN app.json whether it merely USES a connection or cannot run
     # without it. That flag was read here and then thrown away — requiredness came from the
     # provider's `optional` alone, so ANY declared consumer made a connection an install blocker.
@@ -870,6 +917,15 @@ def _row(cid, prov, reqs, store, minted=frozenset()):
     # `optional: true` on the provider stays an absolute veto: a catalog row may declare that it is
     # never a blocker whoever asks for it. Otherwise ONE consumer saying "required" is enough.
     required = (not prov.get("optional")) and any(declared.values())
+    # A core row nobody consumes is not probed over the network: its service is not part of this office (authentik's
+    # three rows, after forward-auth replaced it), the answer was thrown away below, and the whole list waited for it.
+    # An app-contributed probe is asked all the same: that app is installed, or the probe would not be here.
+    if (prov.get("core_probe") and not cons and value and not _is_placeholder(value)
+            and (prov.get("probe") or {}).get("type") in ("http", "tcp", "redis")
+            and prov.get("kind") not in ("qr-session", "oauth-grant", "totp")):
+        state, detail = "unset", "no service in this office uses it"
+    else:
+        state, detail = probe(prov, source, value)
     if state == "missing" and not required:
         state = "unset"
     # A row NOBODY in this office consumes cannot be degraded. Its probe asks a service that is not
@@ -902,19 +958,45 @@ def _row(cid, prov, reqs, store, minted=frozenset()):
             "env": prov.get("env"), "consumers": cons, "now": prov.get("now", "").strip(),
             # an entry every office has, shown first with what it is for (its provider's `pin`, DGO-1825)
             "pin": bool(prov.get("pin")), "purpose_he": prov.get("purpose_he"), "about_he": prov.get("about_he"),
+            # …and the provider's English words, when it has them, for a screen shown in an English office (DGO-3313)
+            "purpose_en": prov.get("purpose_en"), "about_en": prov.get("about_en"),
             # a slot's last use, for the person (v04b-308): when, and by which service — never a value
             "used": ({"at": (prov.get("slot") or {}).get("last_used"), "by": (prov.get("slot") or {}).get("last_used_by")}
                      if (prov.get("slot") or {}).get("last_used") else None)}
+
+
+_HEBREW = re.compile("[֐-׿]")
+_LOGIN_HE = re.compile(r"^כניסה ל-(\S+)")
+
+
+def _custom_titles(meta, cid):
+    """(title, title_he) of a custom row: `title` is the English slot and `title_he` the Hebrew, as on a catalog row.
+    A row whose Hebrew was written into the English slot — browser42's harvested logins («כניסה ל-<host>») and this
+    file's login card, until DGO-3313: an English office read «כניסה ל-auth.localhost» on its secrets screen — is
+    read as the Hebrew it is, and its English is said here: «Sign-in to <host>» for a login, its id otherwise.
+    A SLOT's title is the label an agent asked for it by, and the slot code matches on it as a value (the second
+    reader): it is left exactly as stored."""
+    title, title_he = str(meta.get("title") or cid), meta.get("title_he")
+    if title_he or meta.get("slot") or meta.get("protocol") or not _HEBREW.search(title):
+        return title, title_he
+    m = _LOGIN_HE.match(title)
+    if not m:
+        return cid, title
+    kept = " — kept before it was replaced" if "לפני החלפה" in title else ""
+    return f"Sign-in to {m.group(1)}{kept}", title
 
 
 def custom_catalog(store):
     """User-added ad-hoc secrets (not in the git catalog) live under __custom__ in the vault."""
     out = {}
     for cid, meta in (store.get("__custom__") or {}).items():
-        out[cid] = {"id": cid, "group": "Custom (user-added)", "title": meta.get("title", cid),
+        title, title_he = _custom_titles(meta, cid)
+        out[cid] = {"id": cid, "group": "Custom (user-added)", "title": title,
                     "kind": meta.get("kind", "text-secret"), "consumers": meta.get("consumers", []),
                     "probe": {"type": "present"}, "custom": True,
                     "now": meta.get("now") or "added by a user directly in the connections UI/CLI/API"}
+        if title_he:
+            out[cid]["title_he"] = title_he
         if meta.get("env"):
             out[cid]["env"] = meta["env"]
         if meta.get("envs_extra"):
@@ -930,7 +1012,7 @@ def custom_catalog(store):
             out[cid]["pillar"] = meta["pillar"]
         # a declared SLOT (v04b-302) carries its protocol's rules on the row itself, so every read path holds them
         # exactly as it holds a catalog row's: who its value is revealed to, and the address it is fixed to
-        for key in ("protocol", "origin", "slot", "fixed", "reveal_to", "optional", "about_he"):
+        for key in ("protocol", "origin", "slot", "fixed", "reveal_to", "optional", "about_he", "about_en"):
             if meta.get(key):
                 out[cid][key] = meta[key]
         if meta.get("slot") and not meta.get("reveal_to"):
@@ -1583,6 +1665,9 @@ def api_slot_declare():
             "app": {"name": label, "url": address},
             "about_he": (f"מקום שנפתח לכניסה ל-{host}. ממלאים כאן שם משתמש וסיסמה, פעם אחת: הדפדפן של הלשכה מקליד "
                          f"אותם בזמן משימה, והסוכן לא רואה את הסיסמה. הכתובת קבועה."),
+            # (no quote character in a stored row — test_slots: an address never carries a quote to the screen)
+            "about_en": (f"A slot opened for signing in to {host}. The username and the password are typed here once: the "
+                         f"office browser types them during a task, and Azaria never sees the password. The address is fixed."),
             "fixed": {url_key: address},
             "reveal_to": readers,
             "origin": origin,
@@ -1625,8 +1710,13 @@ PICKUP_TTL_MAX = 7 * 24 * 3600
 _PICKUP_KINDS = ("text-secret", "password", "app-password", "totp")
 _PICKUP_TOKEN = re.compile(r"[A-Za-z0-9_-]{40,64}")
 _SECRET_ID = re.compile(r"[a-z0-9][a-z0-9-]{1,62}")
-#: the office's console tile on the hub (console app.json routing alias), the one door of this office a hub link reaches
-CONSOLE_TILE = "console-home"
+#: the app tile a hub link reaches: «חיבורים» itself, because `/pickup/<token>` is a screen of THIS app
+#: (`/#/m/<app>/pickup/<token>`). It was "console-home", and the console is not a tile — measured 2026-12-06
+#: (DGO-2753): `/go/console-home.<office>/pickup/<token>` answers 404 «אין בלשכה הזאת מסך בשם …», while
+#: `/go/connections.<office>/pickup/<token>` answers 200 and lands on the paste page. Every pickup link this office
+#: minted went out broken — four of them for the GLM key alone, each one a person asked to paste and finding nothing
+#: (the owner's msg 2597 waited six days on it).
+CONSOLE_TILE = "connections"
 VALUE_MAX = 8192
 
 
@@ -1741,6 +1831,8 @@ def _declare_secret(b, name, spec, protos):
                     "app": {"name": label},
                     "about_he": "סוד שהלשכה ביקשה. מדביקים אותו בקישור או כאן ושומרים, פעם אחת: הוא לא מוצג שוב, "
                                 "ונמסר רק לשירות שקורא אותו.",
+                    "about_en": "A secret the office asked for. Paste it in the link or here and save, once: it is not shown "
+                                "again, and is handed only to the service that reads it.",
                     "reveal_to": asked or readers, "consumers": asked or readers,
                     "wizard": str(spec.get("wizard") or ""), "optional": True,
                     "slot": {"declared_at": int(time.time()), "declared_by": by},
@@ -1779,7 +1871,9 @@ def pickup_open(tok):
     prov = (catalog().get(cid) or custom_catalog(store).get(cid)) if cid else None
     if not prov:
         return _pickup_answer(410, ok=False, state="gone")
+    # `label_en`: the provider's English name, for a page shown in an English office (DGO-3313)
     return _pickup_answer(200, ok=True, state="waiting", label=prov.get("title_he") or prov.get("title") or cid,
+                          label_en=prov.get("title") or cid,
                           expires_at=(_pickup_live(store, cid) or {}).get("expires_at"))
 
 
@@ -1791,13 +1885,15 @@ def pickup_save(tok):
     v = b.get("value") if isinstance(b, dict) else None
     v = v.strip() if isinstance(v, str) else ""
     if not v or len(v) > VALUE_MAX:
-        return _pickup_answer(400, ok=False, error="מדביקים את הסוד עצמו (עד 8,192 תווים)")
+        return _pickup_answer(400, ok=False, error="מדביקים את הסוד עצמו (עד 8,192 תווים)",
+                              error_en="Paste the secret itself (up to 8,192 characters)")
     with _vault_lock:
         store = vault_read()
         cid = _pickup_find(store, tok)
         prov = (catalog().get(cid) or custom_catalog(store).get(cid)) if cid else None
         if not prov:
-            return _pickup_answer(410, ok=False, state="gone", error="הקישור הזה כבר לא פעיל")
+            return _pickup_answer(410, ok=False, state="gone", error="הקישור הזה כבר לא פעיל",
+                                  error_en="This link is no longer active")
         if prov.get("kind") == "totp":
             try:
                 v = totp.canonical(v)
@@ -2024,7 +2120,7 @@ def api_add():
 
 def _add_custom(store, cid, v, b):
     store[cid] = v
-    store.setdefault("__custom__", {})[cid] = {"title": b.get("title", cid),
+    store.setdefault("__custom__", {})[cid] = {"title": b.get("title", cid), "title_he": b.get("title_he") or None,
                                                "kind": b.get("kind", "text-secret"),
                                                "pillar": b.get("pillar") or None,
                                                # A custom secret can be MULTI-FIELD, exactly like a
@@ -2323,12 +2419,28 @@ def _instances(store):
     return store.get(_INSTANCES) or {}
 
 
+def _secret_stamp(rec):
+    """When an instance's secret changed, as a holder compares it: strictly later than the record's last one (a float,
+    never a whole second), so two writes in one second — or a row deleted and made again — still move it. A holder
+    that read between two writes of one second would otherwise keep the first secret for good (DGO-3549's reader)."""
+    prev = (rec or {}).get("updated_at") or (rec or {}).get("created_at") or 0
+    try:
+        prev = float(prev)
+    except (TypeError, ValueError):
+        prev = 0.0
+    return max(time.time(), prev + 1e-6)
+
+
 def _instance_public(iid, rec):
     """The Instance shape — deliberately built field-by-field rather than by popping `secret` off the
-    record, so a future field added to the record can never leak through the list endpoint."""
+    record, so a future field added to the record can never leak through the list endpoint.
+
+    `updated_at` is when its secret last changed (every write of an instance's secret stamps it; one never
+    written since its creation answers `created_at`): the change signal a service holding the secret asks
+    for instead of reading the secret again on a timer — a list read is no grant (DGO-3549, stbl-306)."""
     return {"id": iid, "protocol": rec.get("protocol"), "label": rec.get("label"),
             "account_hint": rec.get("account_hint"), "status": rec.get("status", "ok"),
-            "created_at": rec.get("created_at")}
+            "created_at": rec.get("created_at"), "updated_at": rec.get("updated_at") or rec.get("created_at")}
 
 
 def _protocol_match(protocol, pattern):
@@ -2361,7 +2473,7 @@ def create_instance(protocol, label, secret, account_hint=None, status="ok", iid
             iid = f"{protocol}-{secrets.token_hex(4)}"
         store.setdefault(_INSTANCES, {})[iid] = {
             "protocol": protocol, "label": label or protocol, "account_hint": account_hint,
-            "status": status, "created_at": int(time.time()), "secret": secret or {}}
+            "status": status, "created_at": int(time.time()), "updated_at": _secret_stamp(None), "secret": secret or {}}
         vault_write(store)
     _audit("instance-create", iid, protocol=protocol)
     return iid
@@ -2563,7 +2675,7 @@ def api_instance_secret_put(iid):
             _audit("instance-secret-refused", iid, protocol=rec.get("protocol"), keys=sorted(secret))   # store untouched
             return jsonify(error=refused, read_only=True), 409
         rec["secret"] = merged
-        rec["updated_at"] = int(time.time())
+        rec["updated_at"] = _secret_stamp(rec)
         vault_write(store)
         # Inside the lock: _audit is itself a read-modify-write of the whole store, so from out here
         # it would race the next request's write and could put back a store without this secret.
@@ -2996,7 +3108,7 @@ def _upsert_grant_instances(prov, tok, protocols=None):
                          if rec.get("protocol") == proto and rec.get("account_hint") == hint and hint != prov.get("id")), None)
             if same:
                 rec = store[_INSTANCES][same]
-                rec["secret"], rec["status"], rec["updated_at"] = dict(tok), "ok", int(time.time())
+                rec["secret"], rec["status"], rec["updated_at"] = dict(tok), "ok", _secret_stamp(rec)
                 vault_write(store)
                 _audit("instance-secret-update", same, replace=True, keys=sorted(tok))
                 made.append({"id": same, "protocol": proto, "account_hint": hint, "again": True})
@@ -3173,6 +3285,14 @@ PAGE = open(os.path.join(ROOT, "ui.html")).read() if os.path.exists(os.path.join
 
 @app.get("/")
 def index():
+    return Response(PAGE, mimetype="text/html")
+
+
+# The screen's own addresses (ui.html routeOf): a pillar, or a pillar and ONE row - the link a person is sent to
+# fill a slot (msg 3519: «קישור למשבצת עצמה למילוי»). The page reads the rest from its address.
+@app.get("/<any('app-password', 'auth', 'infra'):pillar>")
+@app.get("/<any('app-password', 'auth', 'infra'):pillar>/<row>")
+def index_route(pillar, row=None):
     return Response(PAGE, mimetype="text/html")
 
 

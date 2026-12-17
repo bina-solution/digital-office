@@ -55,7 +55,8 @@ DEPLOYMENT_NAME = os.environ.get("DEPLOYMENT_NAME", "bina-deployment")
 READONLY_OPS = {"createRepo", "deleteRepo", "updateRepo", "setRepoSecret", "setRepoTopics",
                 "createIssue", "updateIssue", "commentIssue",
                 "createPR", "mergePR", "commentPR", "submitReview", "createRelease",
-                "deleteRelease", "putFile", "createBranch"}
+                "deleteRelease", "publishRelease", "rerunFailedJobs", "cancelRun", "dispatchWorkflow", "putFile",
+                "createBranch"}
 
 _STATIC = Path(__file__).parent / "static"
 
@@ -160,8 +161,11 @@ def connections_list(probe: int = 1):
         if probe:
             rows.append(accounts.account_row(i))
         else:
+            provider = accounts.provider_kind(i.get("protocol") or "")[0]
+            # the quick list names an account in English too: the screen paints from it first (DGO-3313)
             rows.append({"id": i.get("id"), "label": i.get("label"),
-                         "provider": accounts.provider_kind(i.get("protocol") or "")[0],
+                         "label_en": accounts.english_label(i.get("label") or provider or ""),
+                         "provider": provider,
                          "account_hint": i.get("account_hint") or "", "state": "unknown"})
     rows.sort(key=lambda r: (not r.get("ok"), r.get("label") or ""))
     active = accounts.active_id()
@@ -288,6 +292,7 @@ async def api_accounts_post(request: Request):
 
 @app.get("/api/accounts/{cid}/probe")
 async def api_accounts_probe(cid: str):
+    accounts.forget_secret(cid)                          # «check again» after a token was replaced on the Secrets page
     inst, sec, err = accounts.resolve(cid)
     if err:
         return JSONResponse({"error": err}, status_code=404)
@@ -527,7 +532,8 @@ def api_mirror_pause(mid: str, on: int = -1):
     except mirrors.MirrorError as e:
         return JSONResponse({"ok": False, "error": e.he_message}, status_code=e.status)
     return {"ok": True, "mirror": row,
-            "note": "התזמון הופסק — סנכרון ידני ימשיך לעבוד." if on else "התזמון חזר לפעול."}
+            "note": "התזמון הופסק — סנכרון ידני ימשיך לעבוד." if on else "התזמון חזר לפעול.",
+            "note_en": "The schedule is paused — a manual sync keeps working." if on else "The schedule is back on."}
 
 
 @app.delete("/api/mirrors/{mid:path}")
@@ -902,19 +908,22 @@ async def op_submit_review(request: Request):
 
 @app.post("/listRuns")
 async def op_list_runs(request: Request):
-    """`{account?, repo, branch?, limit?}` → the repository's Actions runs (GitHub only), newest first."""
+    """`{account?, repo, branch?, limit?, workflow?}` → the repository's Actions runs (GitHub only), newest first;
+    `workflow` (a file, e.g. gates-hosted.yml) narrows them to that workflow's (DGO-3101)."""
     body = (await request.json()) if await request.body() else {}
     body = body or {}
     (repo,), bad = _need(body, "repo")
     if bad:
         return bad
+    more = {"workflow": str(body["workflow"])} if body.get("workflow") else {}
     return _run("listRuns", body, lambda a: a.list_runs(repo, branch=str(body.get("branch") or ""),
-                                                        limit=int(body.get("limit") or 20)))
+                                                        limit=int(body.get("limit") or 20), **more))
 
 
 @app.post("/listRunJobs")
 async def op_list_run_jobs(request: Request):
-    """`{account?, repo, run}` → that run's jobs, each with the steps that did not succeed (GitHub only)."""
+    """`{account?, repo, run}` → that run's jobs, each with the steps that did not succeed and every step with its
+    times and verdict (GitHub only; DGO-3579)."""
     body = (await request.json()) if await request.body() else {}
     body = body or {}
     (repo, run), bad = _need(body, "repo", "run")
@@ -966,6 +975,92 @@ async def op_delete_release(request: Request):
     if bad:
         return bad
     return _run("deleteRelease", body, lambda a: a.delete_release(repo, tag))
+
+
+@app.post("/getReleaseByTag")
+async def op_get_release_by_tag(request: Request):
+    """A tag's release, a draft included (DGO-2737: listReleases' drafts by tag, and deleteRelease cannot see one)."""
+    body = (await request.json()) if await request.body() else {}
+    body = body or {}
+    (repo, tag), bad = _need(body, "repo", "tag")
+    if bad or (bad := _not_owner_name(repo)):
+        return bad
+    return _run("getReleaseByTag", body, lambda a: a.get_release_by_tag(repo, tag))
+
+
+MAKE_LATEST = ("true", "false", "legacy")
+
+
+@app.post("/publishRelease")
+async def op_publish_release(request: Request):
+    """A tag's release published — the draft a tag's run made, once its page is checked (DGO-2737). `make_latest` is
+    GitHub's own: true, false or legacy, sent only when given (GitHub makes a newly published release «latest» by
+    itself); `name` and `body` replace the release's only when given."""
+    body = (await request.json()) if await request.body() else {}
+    body = body or {}
+    (repo, tag), bad = _need(body, "repo", "tag")
+    if bad or (bad := _not_owner_name(repo)):
+        return bad
+    latest = body.get("make_latest")
+    if isinstance(latest, bool):
+        latest = "true" if latest else "false"
+    if latest is not None and latest not in MAKE_LATEST:
+        return JSONResponse({"ok": False, "error": "make_latest הוא true, false או legacy."}, status_code=400)
+    for k in ("name", "body"):
+        if k in body and (not isinstance(body[k], str) or not body[k].strip()):
+            # a blank one would CLEAR the release's notes on GitHub — never by a default the caller did not mean
+            return JSONResponse({"ok": False, "error": f"{k} הוא טקסט שאינו ריק."}, status_code=400)
+    return _run("publishRelease", body, lambda a: a.publish_release(
+        repo, tag, name=(body.get("name") or ""), body=(body.get("body") or ""), make_latest=(latest or "")))
+
+
+@app.post("/rerunFailedJobs")
+async def op_rerun_failed_jobs(request: Request):
+    """`{account?, repo, run}` → the run's failed jobs, asked again (GitHub only; DGO-2737). `run` as listRunJobs."""
+    body = (await request.json()) if await request.body() else {}
+    body = body or {}
+    (repo, run_id), bad = _need(body, "repo", "run")
+    if bad or (bad := _not_owner_name(repo)):
+        return bad
+    try:
+        run = int(run_id)
+    except (TypeError, ValueError):
+        return JSONResponse({"ok": False, "op": "rerunFailedJobs", "error": "run הוא מספר"}, status_code=400)
+    return _run("rerunFailedJobs", body, lambda a: a.rerun_failed_jobs(repo, run))
+
+
+@app.post("/cancelRun")
+async def op_cancel_run(request: Request):
+    """`{account?, repo, run}` → the run stopped where it stands (GitHub only; DGO-3095). `run` as listRunJobs.
+    A run that holds the one runner for nothing (a candidate whose gates failed) was cancelled by hand without it."""
+    body = (await request.json()) if await request.body() else {}
+    body = body or {}
+    (repo, run_id), bad = _need(body, "repo", "run")
+    if bad or (bad := _not_owner_name(repo)):
+        return bad
+    try:
+        run = int(run_id)
+    except (TypeError, ValueError):
+        return JSONResponse({"ok": False, "op": "cancelRun", "error": "run הוא מספר"}, status_code=400)
+    return _run("cancelRun", body, lambda a: a.cancel_run(repo, run))
+
+
+@app.post("/dispatchWorkflow")
+async def op_dispatch_workflow(request: Request):
+    """`{account?, repo, workflow, ref}` → the workflow RUN NOW on that ref, with no push (GitHub only).
+
+    The office's one line is woken by a push whose commit asks for the gates (`scripts/ci/gates-asked`), and when
+    the asking stops — three days of dgo-stable batches wrote the marker in a shape git does not read (DGO-2918) —
+    `refs/green` stops advancing and every office's follow skips cycle after cycle, with no way to ask again short
+    of writing a commit for the purpose. A dispatch is that way: the workflow runs on a ref the office already has,
+    so nothing lands from it. It is a READ of the tree: the same proof a push would have made, without the push.
+    """
+    body = (await request.json()) if await request.body() else {}
+    body = body or {}
+    (repo, workflow, ref), bad = _need(body, "repo", "workflow", "ref")
+    if bad:
+        return bad
+    return _run("dispatchWorkflow", body, lambda a: a.dispatch_workflow(repo, workflow, ref))
 
 
 @app.post("/listMirrors")
@@ -1054,7 +1149,8 @@ OPS = {
     "listPRs": op_list_prs, "getPR": op_get_pr, "createPR": op_create_pr,
     "mergePR": op_merge_pr, "commentPR": op_comment_pr, "submitReview": op_submit_review,
     "listReleases": op_list_releases, "createRelease": op_create_release, "listRuns": op_list_runs, "listRunJobs": op_list_run_jobs, "jobLog": op_job_log,
-    "deleteRelease": op_delete_release,
+    "deleteRelease": op_delete_release, "getReleaseByTag": op_get_release_by_tag, "publishRelease": op_publish_release,
+    "rerunFailedJobs": op_rerun_failed_jobs, "cancelRun": op_cancel_run, "dispatchWorkflow": op_dispatch_workflow,
     # Mirrors. These are the one part of the op surface that is about the OFFICE'S forge rather than
     # about a provider account, so they take `source_account` explicitly and never an `account`.
     "listMirrors": op_list_mirrors, "createMirror": op_create_mirror,

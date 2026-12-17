@@ -36,7 +36,7 @@
             <a class="ss-opt ss-wa" data-s="wa" target="_blank" rel="noopener" href="${e(wa)}">
               <span class="ss-ic">${WA}</span><span><b>${o.to ? 'וואטסאפ ' + DocPanel.to('ל', o.to, e) : 'וואטסאפ'}</b>
               <span class="${toNumber ? 'num' : ''}">${toNumber ? e(o.phone) : 'בוחרים את השיחה בוואטסאפ'}</span></span></a>
-            ${canShare ? `<button type="button" class="ss-opt" data-s="share"><span class="ss-ic">${SHARE}</span><span><b>שיתוף…</b><span>כל אפליקציה בטלפון</span></span></button>` : ''}
+            ${canShare ? `<button type="button" class="ss-opt" data-s="share"><span class="ss-ic">${SHARE}</span><span><b>שיתוף…</b><span>כל יישום בטלפון</span></span></button>` : ''}
             <a class="ss-opt" data-s="mail" href="mailto:${encodeURIComponent(o.email || '')}?subject=${encodeURIComponent(o.subject || '')}&body=${encodeURIComponent(words)}">
               <span class="ss-ic">${MAIL}</span><span><b>מייל</b><span class="${o.email ? 'num' : ''}">${o.email ? e(o.email) : 'בוחרים את הנמען בתוכנת המייל'}</span></span></a>
             <button type="button" class="ss-opt" data-s="copy"><span class="ss-ic">${COPY}</span><span><b>העתקת הקישור</b><span>להדבקה בכל מקום</span></span></button>

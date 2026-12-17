@@ -32,8 +32,16 @@ COVERAGE VERDICTS (the reason anyone runs this)
                             a carried path that is a link whose target this process cannot see (a
                             packaged office's .env -> /etc/binaos); the export refuses it rather than
                             writing an archive without it. `link_to` names the target.
+    not state (waived)      no app.json declares it, and G26's waivers file says the app that mounts it holds
+                            nothing to carry there (a socket two containers meet at): that app's, and not at risk.
+    moved (old copy kept)   the old volume of a store whose move into data/<app>/ is proven (datamoves), mounted by
+                            no container: the store is its folder now, carried with data/; this is the copy the
+                            move left as it was. The app's, and not at risk.
     UNCLAIMED               on the host, no app.json declares it. Would not be in a backup at all.
-                            The ONLY remaining way for live data to miss an archive.
+                            The ONLY remaining way for live data to miss an archive. An UNCLAIMED volume that is
+                            `leftover` — mounted by no container, and another compose project's, none's, or this
+                            project's own and empty — is named apart and is not live data at risk (DGO-2864).
+                            Nothing here removes one.
 """
 from __future__ import annotations
 
@@ -70,6 +78,25 @@ ARCHIVER = _load_archiver()
 #: the data move's ledger, as the archiver reads it (DGO-2019): which old volumes a store still runs from. Absent on a
 #: checkout from before it, where every app's volumes are its `data.volumes`.
 DATAMOVES = getattr(ARCHIVER, "datamoves", None)
+#: G26's record of what an app mounts and is not state, each with its reason (scripts/refactor/data-volumes-lint.py).
+WAIVERS = REPO / "platform" / "data-volumes-waivers.yaml"
+
+
+def waived_volumes() -> dict:
+    """{volume: app} — each named volume an app waives in G26's file (its binds and paths are the binds section's).
+    YAML, read where PyYAML is (this service's image); without it nothing is waived, and the volume reads UNCLAIMED as
+    it did before."""
+    try:
+        import yaml
+        doc = yaml.safe_load(WAIVERS.read_text(encoding="utf-8")) or {}
+    except Exception:                                     # noqa: BLE001
+        return {}
+    out = {}
+    for aid, names in (doc.items() if isinstance(doc, dict) else ()):
+        for n in names if isinstance(names, list) else ():
+            if isinstance(n, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", n):
+                out.setdefault(n, aid)
+    return out
 
 
 def _docker(args, timeout=90):
@@ -122,14 +149,20 @@ def all_apps():
             hooks = d / "hooks"
             # the old volume of a store whose move into data/<app>/ is not proven yet is still the app's (DGO-2019)
             carried = DATAMOVES.carried_volumes(REPO, man.get("id", d.name), man) if DATAMOVES else []
+            # …and the old volume of a store whose move is proven, kept as it was: the app's old copy (DGO-2864)
+            moved = (DATAMOVES.moved_volumes(REPO, man.get("id", d.name), man)
+                     if hasattr(DATAMOVES, "moved_volumes") else [])
             out.append({
                 "root": root,
                 "id": man.get("id", d.name),
                 "title": (man.get("title") or {}).get("he") or (man.get("title") or {}).get("en") or d.name,
+                # …and its English name, for the screen shown in an English office (DGO-3313)
+                "title_en": (man.get("title") or {}).get("en") or d.name,
                 "layer": man.get("layer"),
                 "kind": man.get("kind"),
                 "enabled": (man.get("id", d.name) in enabled) if enabled else None,
                 "volumes": ((man.get("data") or {}).get("volumes") or []) + carried,
+                "moved": moved,
                 # The rest of the app's declared ownership. `volumes` alone was never the whole
                 # story: apitools keeps 17.8GB in a bind and 730MB of tables, and declared neither.
                 "paths": ((man.get("data") or {}).get("paths") or []),
@@ -461,7 +494,8 @@ def _match_table(patterns, table):
     return False
 
 
-PLATFORM_OWNER = {"id": "_platform", "title": "פלטפורמה (מפתחות וקונפיגורציה)", "layer": 0}
+PLATFORM_OWNER = {"id": "_platform", "title": "פלטפורמה (מפתחות וקונפיגורציה)",
+                  "title_en": "Platform (keys and configuration)", "layer": 0}
 
 
 def attribute(o):
@@ -483,14 +517,21 @@ def attribute(o):
                             "size": v.get("size"), "coverage": v["coverage"],
                             "provenance": "declared",
                             "shared_with": owners[1:]})
+        elif v.get("waived_by") or v.get("moved_by"):
+            add(v.get("waived_by") or v["moved_by"], {"kind": "volume", "name": v["short"], "bytes": v.get("bytes"),
+                                                      "size": v.get("size"), "coverage": v["coverage"],
+                                                      "provenance": "waived" if v.get("waived_by") else "moved",
+                                                      "shared_with": []})
         elif v.get("ours", True):
             unclaimed.append({"kind": "volume", "name": v["short"], "bytes": v.get("bytes"),
-                              "size": v.get("size"),
-                              "why": "no app.json declares this volume in data.volumes"})
+                              "size": v.get("size"), "project": v.get("project"), "leftover": bool(v.get("leftover")),
+                              "why": ("a volume of this office's project that no app declares, empty and mounted by "
+                                      "no container — a leftover") if v.get("leftover") else
+                                     "no app.json declares this volume in data.volumes"})
         else:
             # another project's, or none's: no app of this office declares it, so no archive carries it
             unclaimed.append({"kind": "volume", "name": v["short"], "bytes": v.get("bytes"),
-                              "size": v.get("size"), "project": v.get("project"),
+                              "size": v.get("size"), "project": v.get("project"), "leftover": bool(v.get("leftover")),
                               "why": (f"a volume of project '{v['project']}', not this office's — no app "
                                       "declares it, so no backup carries it") if v.get("project") else
                                      "a volume of no compose project — no app declares it, so no backup carries it"})
@@ -595,6 +636,7 @@ def attribute(o):
         st = stores.get(a["id"]) or []
         rows.append({**{k: a[k] for k in ("id", "title", "layer", "kind", "enabled",
                                           "backup_hook", "restore_hook", "on_uninstall")},
+                     "title_en": a.get("title_en") or a["id"],   # (an app read without one says its id, never Hebrew)
                      "stores": st,
                      "store_count": len(st),
                      "bytes": sum(s.get("bytes") or 0 for s in st),
@@ -619,7 +661,8 @@ def _summary(o):
     vols = [v for v in every if v.get("ours", True)]
     foreign = [v for v in every if not v.get("ours", True)]
     binds, dbs, apps = o["binds"], o["databases"], o["apps"]
-    at_risk = [v for v in vols if v["coverage"].startswith(("UNCLAIMED", "NOT BACKED UP"))]
+    at_risk = [v for v in vols if v["coverage"].startswith(("UNCLAIMED", "NOT BACKED UP")) and not v.get("leftover")]
+    left = [u for u in o["unclaimed"] if u.get("leftover")]
     return {
         "volumes": len(vols),
         "foreign_volumes": len(foreign),
@@ -648,6 +691,10 @@ def _summary(o):
         # or restored per app — and if one is genuinely orphaned, nothing will notice it is gone.
         "unclaimed": len(o["unclaimed"]),
         "unclaimed_bytes": sum(u.get("bytes") or 0 for u in o["unclaimed"]),
+        # …of them, what no container mounts and is no data of this office: another project's volumes, none's, this
+        # project's empty ones — said apart, so the screen never calls them data at risk (DGO-2864)
+        "leftovers": len(left),
+        "leftover_bytes": sum(u.get("bytes") or 0 for u in left),
         "apps_with_data": sum(1 for a in o["by_app"] if a["store_count"]),
         "apps_total": len(apps),
         "apps_enabled": sum(1 for a in apps if a["enabled"]),
@@ -688,11 +735,26 @@ def inventory_steps(table_limit=40):
     yield emit("apps")
 
     vols, o["anonymous_volumes"] = live_volumes(project, declared)
+    waived = waived_volumes()
+    moved = {}
+    for a in apps:
+        for m in a.get("moved") or []:
+            moved.setdefault(m, a["id"])
     for v in vols:
         owners = declared.get(v["short"], []) if v["carried"] else []
         v["declared_by"] = owners
-        if not owners:
+        if not owners and v["ours"] and v["short"] in waived:
+            v["waived_by"] = waived[v["short"]]
+            v["coverage"] = "not state (waived)"
+        elif not owners and v["ours"] and v["short"] in moved and not v["used_by"]:
+            # a container that mounts it again (an update rolled back onto the old compose) makes it live: UNCLAIMED
+            v["moved_by"] = moved[v["short"]]
+            v["coverage"] = "moved (old copy kept)"
+        elif not owners:
             v["coverage"] = "UNCLAIMED"
+            # a leftover is mounted by nothing, and is another project's, none's, or empty; a mounted one is live data,
+            # whoever's (a hand-made container's), and an unknown size (None) is not empty
+            v["leftover"] = not v["used_by"] and (not v["ours"] or v.get("bytes") == 0)
         elif not any(enabled_of.get(o_) for o_ in owners):
             # Step 2b of cmd_export. Declared by an installed-but-disabled app, so the data is kept
             # by the platform's own promise and the export tars it generically. Before that step

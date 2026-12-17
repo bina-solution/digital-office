@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+#: phone call <number> | hangup | calls | messages [N] — the device as a phone (DGO-3244, the owner 12-11: «עזריה יכול להתקשר ולשלוח הודעות מהטלפון שלנו»):  ./dgo android-emulator phone call 5554
+# Each verb is one `adb shell` through the app's own door (POST /api/shell, server/server.py) — nothing new runs on the
+# device. `call` dials ONLY a number on the allow-list: ANDROID_PHONE_ALLOW in .env (comma-separated), by default the
+# emulator's own numbers (5554, 5556) — the same verb will drive a real phone, where a wrong number is a real call.
+#   call <number>   the dialer places the call (CALL intent); its state is `phone calls`
+#   hangup          ends the call that is up (KEYCODE_ENDCALL)
+#   calls           the telecom's calls as it holds them now (dumpsys telecom: the call lines only)
+#   messages [N]    the last N messages of the device's SMS store (default 10): type (1 in, 2 sent, 5 failed), number, text
+# Sending an SMS without a person's tap needs the office's own small sender on the device (queue D2) — not this hook.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in ''|-h|--help) sed -n 's/^#: //p;s/^#   /  /p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+verb="$1"; shift
+case "${verb}" in
+  call)
+    num="${1:-}"
+    case "${num}" in ''|*[!0-9+]*) echo "phone call: a number of digits (and +), not «${num}»" >&2; exit 2 ;; esac
+    allow="${ANDROID_PHONE_ALLOW:-$(read_env_value ANDROID_PHONE_ALLOW)}"; allow="${allow:-5554,5556}"
+    case ",${allow// /}," in *",${num},"*) ;;
+      *) echo "phone call: ${num} is not on the allow-list (ANDROID_PHONE_ALLOW: ${allow}) — nothing dialled" >&2; exit 3 ;;
+    esac
+    argv='["am", "start", "-a", "android.intent.action.CALL", "-d", "tel:'"${num}"'"]' ;;
+  hangup)   argv='["input", "keyevent", "KEYCODE_ENDCALL"]' ;;
+  # the door's adb joins argv with spaces and the device's sh runs the line, so a pipeline is ONE string
+  calls)    argv='["dumpsys telecom | grep -E \"CallTC@|Call id|state:\" | head -20"]' ;;
+  messages)
+    n="${1:-10}"; case "${n}" in *[!0-9]*|'') n=10 ;; esac
+    argv='["content query --uri content://sms --projection type:address:body:date --sort \"date DESC\" | head -'"${n}"'"]' ;;
+  *) echo "phone: call <number> | hangup | calls | messages [N]" >&2; exit 2 ;;
+esac
+# A device that is off (it rests after 20 idle minutes: «nobody used it for 20 minutes») answers 409: the phone is
+# woken through the door's own start and the verb asked once more — a caller never has to know it slept.
+dcx exec -T android-emulator python3 -c '
+import json, sys, time, urllib.error, urllib.request
+DOOR = "http://127.0.0.1:8080"
+def ask(path, doc=None, timeout=60):
+    req = urllib.request.Request(DOOR + path, method="POST" if doc is not None else "GET",
+                                 data=json.dumps(doc).encode() if doc is not None else None,
+                                 headers={"content-type": "application/json"})
+    return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
+shell = {"argv": json.loads(sys.argv[1]), "timeout": 30}
+try:
+    got = ask("/api/shell", shell)
+except urllib.error.HTTPError as e:
+    if e.code != 409:
+        print(e.read().decode("utf-8", "replace"), file=sys.stderr); sys.exit(1)
+    print("phone: the device was off — starting it", file=sys.stderr)
+    try:
+        ask("/api/start", {"by": "phone"})
+    except urllib.error.HTTPError as e2:
+        print(e2.read().decode("utf-8", "replace"), file=sys.stderr); sys.exit(1)
+    until = time.time() + 240
+    while time.time() < until and ask("/api/status").get("state") != "running":
+        time.sleep(5)
+    time.sleep(15)                               # Android up after the emulator says running: its services settle
+    got = ask("/api/shell", shell)
+sys.stdout.write(got.get("out") or "")
+sys.exit(0 if got.get("rc") == 0 else 1)' "${argv}"

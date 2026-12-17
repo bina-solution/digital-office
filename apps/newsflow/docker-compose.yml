@@ -25,6 +25,9 @@ services:
       - NEWSFLOW_EVERY_MIN=${NEWSFLOW_EVERY_MIN:-360}
       # the office browser: its agent door (browser42's own floor), never a second Chromium
       - BROWSER42_URL=${BROWSER42_URL:-http://browser42:8766}
+      # a scheduled pass waits for the host's memory, and stops under it, at the build's own floor (main.py MACHINE)
+      - MACHINE_URL=${MACHINE_URL:-http://machine:8080}
+      - NEWSFLOW_HOST_MIN_MB=${DGO_HEAVY_HOST_MIN_MB:-1500}
       # the office's event stream (flow.v1): this app writes dgo:flow:newsflow
       - REDIS_PASSWORD=${REDIS_PASSWORD:-}
       - TZ=${TZ:-Asia/Jerusalem}

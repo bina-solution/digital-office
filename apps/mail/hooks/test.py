@@ -69,7 +69,7 @@ def _detect_endpoint():
     global BASE, HOST_HDR
     if BASE:
         return
-    deadline = time.time() + 180
+    deadline, last = time.time() + 180, ""
     while time.time() < deadline:
         for base, host in (("http://localhost:5678", ""), ("http://127.0.0.1", "n8n.localhost")):
             try:
@@ -79,10 +79,17 @@ def _detect_endpoint():
                     if r.status == 200:
                         BASE, HOST_HDR = base, host
                         return
+            except urllib.error.HTTPError as e:
+                # n8n (or a proxy in front of it) answered and refused: its words go into the final line (G66)
+                try:
+                    said = " ".join(e.read(300).decode("utf-8", "replace").split())
+                except Exception:
+                    said = ""
+                last = "%s: HTTP %s %s" % (base, e.code, said)
             except Exception:
                 pass
         time.sleep(5)
-    sys.exit("n8n unreachable for 180s")
+    sys.exit("n8n unreachable for 180s" + (" — its last answer: " + last[:300] if last else ""))
 
 
 def _req(path, method="GET", body=None, ck=None, timeout=120):
@@ -194,7 +201,7 @@ def test_mail_connection():
     mailapi now refuses a canonical op that names no connection. Before that guard, this suite's
     `append`/`search`/`listLabels` calls carried no `connection_id` and resolved to
     `/data/active.json` — the CLIENT's real Gmail — which is how two `mailorg_*` fixture messages
-    (and 146 sync-v3 ones from the INDOX battery) landed in person27@example.com.
+    (and 146 sync-v3 ones from the INDOX battery) landed in person36@example.com.
 
     A non-local id is REFUSED rather than used: seeding unlabelled fixture mail into a real account
     is the incident this closes. Returns "" if the engine is unreachable, so the suite fails loudly

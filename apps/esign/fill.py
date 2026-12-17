@@ -936,7 +936,9 @@ def _seal(st: "FillStore", store, eid: str) -> dict:
     except Exception as exc:
         st.set(eid, drive_state="pending:%s" % str(exc)[:200])
         _warn_office(eid, ev.get("title", eid), "העותק החתום הופק ושמור, אבל לא נמסר ל«קבצים»: %s. «מסירה מחדש» במגירה "
-                                                "מוסרת אותו שוב." % str(exc)[:200], ev)
+                                                "מוסרת אותו שוב." % str(exc)[:200], ev,
+                     body_en="The signed copy was made and saved, but was not delivered to Files: %s. «Redeliver» in "
+                             "the drawer delivers it again." % str(exc)[:200])
         return {"pades": checks, "drive": {"ok": False, "status": 0, "path": "", "detail": str(exc)[:200]}}
 
 
@@ -947,12 +949,14 @@ def _screen(ev: dict | None = None) -> str:
     return "/#/m/my-docs/doc/" + urllib.parse.quote(str(ref), safe="") if ref else "/#/m/my-docs/signatures"
 
 
-def _warn_office(eid: str, title: str, body: str, ev: dict | None = None) -> None:
-    """A warning notice to the office about one event (the same notice id as its other notices: one, updated)."""
+def _warn_office(eid: str, title: str, body: str, ev: dict | None = None, body_en: str | None = None) -> None:
+    """A warning notice to the office about one event (the same notice id as its other notices: one, updated).
+    `body_en` is the English twin of `body` (DGO-3313); the title's twin is made here."""
     try:
         cfg = clients.config()
         clients.notify(cfg["notifications_url"], source_id="esign-fill-%s" % eid, level="warn",
-                       title="מילוי וחתימה: %s" % title, body=body, link=_screen(ev))
+                       title="מילוי וחתימה: %s" % title, body=body, link=_screen(ev),
+                       title_en="Fill & sign: %s" % title, body_en=body_en)
     except Exception:
         pass
 
@@ -988,14 +992,21 @@ def _deliver(st: "FillStore", store, ev: dict, eid: str, signed: bytes, checks: 
         note = clients.notify(cfg["notifications_url"], source_id="esign-fill-%s" % eid,
                               title="%s נחתם בידי כל הצדדים" % ev["title"],
                               body="חתמו: %s. העותק החתום נשמר ב«קבצים»: %s" % (who, put["path"]),
-                              link=_screen(ev), level="info")
+                              link=_screen(ev), level="info",
+                              # the English twin (DGO-3313)
+                              title_en="%s was signed by all parties" % ev["title"],
+                              body_en="Signed by: %s. The signed copy was saved in Files: %s" % (who, put["path"]))
     else:
         # «קבצים» refused or did not answer — drive_put says so, it does not raise: the office is warned and has the
         # button, not an «it was saved» with no path (the second reader, round 4)
         note = clients.notify(cfg["notifications_url"], source_id="esign-fill-%s" % eid,
                               title="%s נחתם בידי כל הצדדים — העותק לא נמסר ל«קבצים»" % ev["title"],
                               body="חתמו: %s. העותק החתום הופק ושמור, אבל «קבצים» לא קיבלו אותו (%s). «מסירה מחדש» "
-                                   "במגירה מוסרת אותו שוב." % (who, why), link=_screen(ev), level="warn")
+                                   "במגירה מוסרת אותו שוב." % (who, why), link=_screen(ev), level="warn",
+                              # the English twin (DGO-3313)
+                              title_en="%s was signed by all parties — the copy was not delivered to Files" % ev["title"],
+                              body_en="Signed by: %s. The signed copy was made and saved, but Files did not accept it "
+                                      "(%s). «Redeliver» in the drawer delivers it again." % (who, why))
     st.set(eid, notice_state="ok" if note["ok"] else "pending")
     clients.publish("esign", "event.completed", "%s נחתם בידי כל הצדדים" % ev["title"], link=_screen(ev),
                     data={"event": eid, "ref": ev["ref"], "drive_path": put["path"] if put["ok"] else None},
@@ -1025,7 +1036,11 @@ def seal_later(app: Flask, eid: str, *, begun: bool = False) -> None:
                                    title="העותק החתום של %s לא הופק" % ev.get("title", eid),
                                    body="כל הצדדים חתמו, והחתימות שמורות. הפקת העותק נכשלה: %s. "
                                         "מפיקים אותו שוב ב-POST /api/events/%s/complete." % (why, eid),
-                                   link=_screen(ev))
+                                   link=_screen(ev),
+                                   # the English twin (DGO-3313)
+                                   title_en="The signed copy of %s was not made" % ev.get("title", eid),
+                                   body_en="All parties signed, and the signatures are saved. Making the copy failed: "
+                                           "%s. Make it again with POST /api/events/%s/complete." % (why, eid))
                 except Exception:
                     pass                                         # the failure is in final_state already
     if app.config.get("FILL_SYNC"):
@@ -1045,7 +1060,9 @@ def deliver_later(app: Flask, eid: str) -> None:
                 fs().set(eid, drive_state="pending:%s" % str(exc)[:200])
                 again = fs().get(eid) or {}
                 _warn_office(eid, again.get("title", eid),
-                             "העותק החתום הופק ושמור, אבל המסירה ל«קבצים» נכשלה שוב: %s" % str(exc)[:200], again)
+                             "העותק החתום הופק ושמור, אבל המסירה ל«קבצים» נכשלה שוב: %s" % str(exc)[:200], again,
+                             body_en="The signed copy was made and saved, but delivery to Files failed again: %s"
+                                     % str(exc)[:200])
     threading.Thread(target=run, name="fill-deliver-%s" % eid, daemon=True).start()
 
 
@@ -1382,7 +1399,10 @@ def routes(app: Flask) -> Flask:
             if verdict == "ceiling":
                 _warn_office(ev["id"], ev["title"], "הצד «%s» ננעל: %d קודים שגויים הוזנו בו מכל המכשירים יחד. הוא "
                              "נפתח שוב בקישור חדש («קישור חדש» במגירה) — שלחו אותו לצדדים, והקישור הקודם מפסיק "
-                             "לעבוד." % (side["label"], CODE_CEILING), ev)
+                             "לעבוד." % (side["label"], CODE_CEILING), ev,
+                             body_en="The party «%s» is locked: %d wrong codes were entered for it, across all devices "
+                                     "together. It opens again with a new link («New link» in the drawer) — send it to "
+                                     "the parties, and the previous link stops working." % (side["label"], CODE_CEILING))
                 verdict = "closed"
             if verdict != "ok":
                 if code:
@@ -1505,7 +1525,11 @@ def routes(app: Flask) -> Flask:
             clients.notify(cfg["notifications_url"], source_id="esign-fill-%s" % ev["id"], level="info",
                            title="%s חתם/ה על %s בשם %s" % (signer, ev["title"], me["label"]),
                            body="%d מתוך %d צדדים חתמו. כשכולם יחתמו, העותק החתום יישמר ב«קבצים»."
-                                % (done_n, len(ev["parties"])), link=_screen(ev))
+                                % (done_n, len(ev["parties"])), link=_screen(ev),
+                           # the English twin (DGO-3313)
+                           title_en="%s signed %s on behalf of %s" % (signer, ev["title"], me["label"]),
+                           body_en="%d of %d parties have signed. When all have signed, the signed copy will be saved "
+                                   "in Files." % (done_n, len(ev["parties"])))
         else:
             _audit_after(ev["id"], "event.completed", {"sides": len(ev["parties"])})
             seal_later(current_app._get_current_object(), ev["id"])   # the last signature always starts the copy

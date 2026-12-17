@@ -33,7 +33,7 @@ is how an open door is re-opened unnoticed when a route of that name comes back.
 
 THE LIVE EDGE (--live, stage 2, run-gates.py's live lane). The manifests are what an office COULD serve; its edge is
 what it serves — every router of the running containers' labels and of traefik's file provider, including those an
-app's own compose labels define (drive, authentik: emit_labels false). Each is behind the sign-in, serves nothing, is
+app's own compose labels define (drive: emit_labels false). Each is behind the sign-in, serves nothing, is
 one of the platform's own doors, or is declared in `public:` (a host it provably names, or `router:<name>`); every
 other one is open and named, at the same stages. The rules — and how a rule proves its hosts — are
 scripts/refactor/public_route_live.py's docstring. Run on the office's own checkout: its compiled file-provider
@@ -55,7 +55,6 @@ import public_route_live as live_edge  # noqa: E402
 #: name: another app that calls a route `auth` is not the sign-in, and is excused by nothing here.
 INHERENT = {
     "forward-auth/signin": "the sign-in page — where a person signs in, so it cannot ask for a sign-in first",
-    "authentik/auth": "the identity provider's front (its sign-in flows and OAuth endpoints) every sign-in asks",
 }
 
 
@@ -153,16 +152,15 @@ def self_test():
 
     cat = {
         "forward-auth": {"routing": [{"host": "signin", "auth": "none"}]},
-        "authentik": {"routing": [{"host": "auth", "auth": "none"}]},
         "meet": {"routing": [{"host": "meet", "auth": "none"}, {"host": "meet-admin"}]},
         "drive": {"routing": [{"port": 8975, "auth": "none"}]},
         "off": {"routing": [{"host": "later", "auth": "none"}]},
-        "impostor": {"routing": [{"host": "auth", "auth": "none"}]},
+        "impostor": {"routing": [{"host": "signin", "auth": "none"}]},
     }
-    order = ["forward-auth", "authentik", "meet", "drive"]
+    order = ["forward-auth", "meet", "drive"]
     v1 = {"schema_version": 1}
     r = judge(cat, order, {**v1, "public": ["meet", "drive:8975"]})
-    check("declared open routes and the sign-in pass", r[2] == [] and r[3] == [] and r[4] == [] and r[0] == 5)
+    check("declared open routes and the sign-in pass", r[2] == [] and r[3] == [] and r[4] == [] and r[0] == 4)
     r = judge(cat, order, dict(v1))
     check("an undeclared open route is named, by host or by app:port",
           [n for _, n in r[2]] == ["meet", "drive:8975"] and report(*r, strict=False, out=lines.append) == 0
@@ -178,12 +176,12 @@ def self_test():
     check("a `public:` of things that are not names is broken, not a crash", r[4] and r[3] == [])
     r = judge(cat, order, {**v1, "public": None})
     check("`public:` with no value is an empty list", r[4] == [] and [n for _, n in r[2]] == ["meet", "drive:8975"])
-    r = judge({k: v for k, v in cat.items() if k not in ("authentik", "impostor")}, ["forward-auth"], dict(v1))
-    check("an INHERENT name no manifest serves open is the table's rot", any("«authentik/auth»" in b for b in r[4]))
+    r = judge({k: v for k, v in cat.items() if k not in ("forward-auth", "impostor")}, ["meet"], dict(v1))
+    check("an INHERENT name no manifest serves open is the table's rot", any("«forward-auth/signin»" in b for b in r[4]))
     r = judge(cat, ["meet"], dict(v1))
     check("the sign-in's apps in the catalog but not run here are no rot", r[4] == [])
     r = judge(cat, ["forward-auth", "impostor"], dict(v1))
-    check("another app's route named like the sign-in is not excused", [n for _, n in r[2]] == ["auth"])
+    check("another app's route named like the sign-in is not excused", [n for _, n in r[2]] == ["signin"])
     r = judge(cat, order, {"schema_version": 2, "public": ["meet", "drive:8975"]})
     check("a state the compiler refuses (schema_version) is broken", any("schema_version" in b for b in r[4]))
     pub = {"publish": [{"host": "sign.staging.example", "door": "esign-public.hp-laptop", "paths": ["/s/"]}]}

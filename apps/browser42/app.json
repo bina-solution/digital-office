@@ -28,7 +28,8 @@
         "cdp"
       ],
       "token_readers": [
-        "newsflow"
+        "newsflow",
+        "azaria-group"
       ]
     }
   ],
@@ -133,12 +134,17 @@
         "labels": {
           "BROWSER42_LOGIN_GOOGLE_USER": "כתובת Gmail"
         },
+        "labels_en": {
+          "BROWSER42_LOGIN_GOOGLE_USER": "Gmail address"
+        },
         "reveal_to": [
           "browser42-task-runner"
         ],
         "pin": true,
         "purpose_he": "הדפדפן של הלשכה נכנס איתו ל-Google בעצמו, והסוכן עובד ב-Google בחיבור הזה בלי שהסיסמה נמסרת לו.",
+        "purpose_en": "The office browser signs in to Google with it by itself, and Azaria works in Google through this sign-in without ever being given the password.",
         "about_he": "הסיסמה נשמרת בכספת של הלשכה ונמסרת רק לרכיב שמקליד אותה בדף הכניסה של Google. היא לא נשמרת במנהל הסיסמאות של הדפדפן. אם Google יבקש אישור נוסף, צריך לאשר אותו פעם אחת בדפדפן של הלשכה.",
+        "about_en": "The password is kept in the office vault and handed only to the part that types it on the Google sign-in page. It is not saved in the browser password manager. If Google asks for another confirmation, confirm it once in the office browser.",
         "probe": {
           "type": "present"
         },
@@ -164,12 +170,13 @@
       },
       "module": {
         "name": "דפדפן הלשכה",
-        "icon": "browser",
+        "icon": "compass",
         "desc": "דפדפן ענן חי לאוטומציה ו-QA",
         "group": "עבודה וקבצים",
         "order": 260,
         "embed": true,
         "alias": "browser42",
+        "clipboard": "read",
         "url": "http://browser42-caddy:80/view/",
         "passthrough": [
           {

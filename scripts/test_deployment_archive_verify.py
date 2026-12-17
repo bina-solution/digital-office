@@ -130,7 +130,7 @@ def checkout(src=ROOT):
                                 "env": {"N8N_ENCRYPTION_KEY": "the-key"}, "sql": SQL}), encoding="utf-8")
     log = repo.parent / (repo.name + "-docker.log")
     os.environ.update({"PATH": f"{bin_}:{os.environ.get('PATH', '')}", "FAKE_DOCKER_SPEC": str(spec),
-                       "FAKE_DOCKER_LOG": str(log), "BBOX_DOCKER_HOST": "unix:///nowhere"})
+                       "FAKE_DOCKER_LOG": str(log), "DGO_DOCKER_HOST": "unix:///nowhere"})
     for k in ("PG_CONTAINER", "N8N_CONTAINER", "DEPLOYMENT_NAME", "ARCHIVE_FILES_IN_PLACE", "TENANT_SCHEMAS"):
         os.environ.pop(k, None)
     return repo, log

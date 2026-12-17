@@ -76,7 +76,7 @@
       "auth": "sso",
       "module": {
         "group": "העסק ברשת",
-        "icon": "link",
+        "icon": "landmark",
         "embed": true,
         "alias": "domain-internic",
         "id": "domain-internic",

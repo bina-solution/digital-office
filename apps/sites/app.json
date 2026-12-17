@@ -49,6 +49,12 @@
       "dependency": "weak"
     },
     {
+      "capability": "identity",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    },
+    {
       "capability": "computers",
       "strength": "requires",
       "after": true,

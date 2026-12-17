@@ -24,10 +24,13 @@ HOLD="${CI_RUNNER_HOLD:-/opt/dgo/heavy-hold.sh}"
 READY="${CI_RUNNER_READY:-/opt/dgo/heavy-ready.sh}"
 # The slot's paths are set HERE, never in the agent's environment: every job step inherits that one, and a test a
 # job runs (G72 runs this app's own) found the office's real slot through it and gave the running job's slot away
-# (the second reader, measured). The holder lasts at most 2 h — under bbox's own 3-h wait — whatever else happens.
+# (the second reader, measured). The holder lasts at most 2.5 h — under dgo's own 3-h wait — whatever else happens: the
+# longest job here, gates-hosted's `go`, may run 150 min (its steps + the 45 this hook may hold it; `gates` and `slow`
+# 135), and a holder that ended first would free the slot under a running job. The holder's clock starts when it gets
+# the slot, after the job's own began, so it never ends before the job's limit (DGO-3520's second readers, 2026-12-17).
 export HEAVY_LOCKS="${CI_RUNNER_LOCKS:-/data/locks}" \
        HEAVY_HOLD_PIDFILE="${CI_RUNNER_HOLD_PIDFILE:-${CI_RUNNER_STATE:-/state}/heavy.hold.pid}" \
-       HEAVY_DESK="${CI_RUNNER_DESK:-/data/power/desk.json}" HEAVY_HOLD_MAX_S="${CI_RUNNER_HOLD_MAX_S:-7200}"
+       HEAVY_DESK="${CI_RUNNER_DESK:-/data/power/desk.json}" HEAVY_HOLD_MAX_S="${CI_RUNNER_HOLD_MAX_S:-9000}"
 # shellcheck source=/dev/null
 [ -r "${THRESHOLDS}" ] && . "${THRESHOLDS}"
 TIMEOUT_S="${CI_WAITFREE_TIMEOUT:-2700}"

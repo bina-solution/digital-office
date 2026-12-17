@@ -72,7 +72,7 @@ what the next bring-up applies. Hand over with
 - **Never point `plane-db` at the platform's Postgres** (`max_connections=1000`) — its connection storm
   is an outage risk.
 - **Hebrew is a build, not a setting**: `plane-he` (locale + RTL) via `PLANE_HE_WEB_URL` +
-  `PLANE_HE_WEB_SHA256`; both empty means upstream's English bundle. What upstream HARDCODES is translated by `patches/hebrew-strings.py` + `.tsv` (a stale entry FAILS the build), the seeded states by `patches/hebrew-states.py`, and
+  `PLANE_HE_WEB_SHA256`; both empty means upstream's English bundle. What upstream HARDCODES is translated by `patches/hebrew-strings.py` + `.tsv` (a stale entry FAILS the build), drawn English by `hebrew-screen.*`, the seeded states by `patches/hebrew-states.py`, and
   `patches/bundle-version.py` renames the patched bundle to `assets-<hash of its bytes>` so no browser
   keeps the English copy.
 - **Telemetry is off by enforcement, not default**: `patches/no-phone-home.py` flips the model and

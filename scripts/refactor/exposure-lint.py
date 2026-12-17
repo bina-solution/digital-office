@@ -274,6 +274,12 @@ JUSTIFIED: dict[str, str] = {
         "job is `docker run` of the cycle container (`POST /containers/create`, a write), which then runs "
         "`./dgo run` — bina-ds's own door, for the same named call. The cycle runs in a container of its "
         "own so the `dgo run` it causes cannot kill it (runner.sh). Off by default (platform.state.default.yaml).",
+    "apps/bs-group/docker-compose.yml|bs-group-camera|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
+        "the central UI map's camera (DGO-3577): once a day, and when the release line is newer than the map, it "
+        "`docker run`s the shot in the office's browser image, capped (POST /containers/create, a write), and asks the "
+        "hub for the agent's one-time sign-in link through scripts/via.py, whose link reads this office's vault through "
+        "the engine. follow-runner's shape: a loop that starts a container of its own. No route, no tile, no port; "
+        "bs-group is an admins' app (G21's invariant 9).",
     "apps/ci-runner/docker-compose.yml|ci-runner-agent|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
         "the office's GitHub runner as an app (DGO-1797): its jobs bring the stack up and run the gates on THIS "
         "office's engine — `docker compose up`, `docker run`, builds: writes. Docker-in-Docker (the devops-vps "

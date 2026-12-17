@@ -50,7 +50,7 @@ it answers only the containers MEET_MACHINE_PEERS names (n8n's):
 2026-10-26), answered only to that container (MEET_RECORDER_PEERS) with the secret both hold
 (MEET_RECORDER_WATCH_SECRET): the two things it cannot reach from meet-net itself.
 
-    POST /api/recorder/health            {state: degraded|ok|ended, title, body, session, room} → one
+    POST /api/recorder/health            {state: degraded|ok|ended, title, body, [title_en, body_en], session, room} → one
                                          notification per recording in the office's notice centre («ok» is
                                          written resolved: the row closes; «ended» is a real loss, a warning)
                                          (MEET_NOTIFY_URL, source meet-recorder), updated as it goes
@@ -133,6 +133,9 @@ PLANE_KEY = os.environ.get("MEET_PLANE_API_KEY", "").strip()
 RECORDER_PEERS = [h.strip() for h in os.environ.get("MEET_RECORDER_PEERS", "").split(",") if h.strip()]
 _recorder_cache = {"at": 0.0, "ips": set()}
 RECORDER_SECRET = os.environ.get("MEET_RECORDER_WATCH_SECRET", "").strip()
+# The services app's door (EXF-566): which container may ask for a new room and a host link in it. Empty: shut.
+SERVICES_PEERS = [h.strip() for h in os.environ.get("MEET_SERVICES_PEERS", "").split(",") if h.strip()]
+_services_cache = {"at": 0.0, "ips": set()}
 NOTIFY_URL = os.environ.get("MEET_NOTIFY_URL", "").strip().rstrip("/")
 SPEECH_URL = os.environ.get("MEET_SPEECH_URL", "").strip().rstrip("/")
 # «פגישות»' PROVIDERS (context/dgo/provider-apps.md; DGO-2364): an app of this office named meet-<service> (meet-zoom)
@@ -168,8 +171,51 @@ def providers() -> dict:
                 continue
             host = service if re.fullmatch(r"[a-z0-9-]{1,40}", service) else app
             found[pid] = "http://%s:%s" % (host, entry["port"])
+    # …and one a LINKED office gives this one (DGO-2118): a provider runs where its account is — the group's bot is the
+    # HP's, «פגישות» is vps1's — and is reached through the link's door, as `domains` reaches `domain-internic`
+    # (apps/domains/provider_client.py). Ours first. Only the app's own tile (alias = the app; meet-zoom's desktop is
+    # another), and a provider two offices give is never guessed between: it is said, and neither is asked.
+    given: dict = {}
+    try:
+        names = sorted(n for n in os.listdir(PROVIDER_REGISTRY) if n.startswith("remote.") and n.endswith(".json"))
+    except OSError:
+        names = []
+    for name in names:
+        try:
+            with open(os.path.join(PROVIDER_REGISTRY, name), encoding="utf-8") as f:
+                entry = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(entry, dict):
+            continue
+        app, host = str(entry.get("app") or ""), str((entry.get("module") or {}).get("host") or "")
+        port = str(entry.get("link_port") or entry.get("port") or "")
+        if (app.startswith(PROVIDER_PREFIX) and re.fullmatch(r"[a-z0-9-]{1,40}", app) and entry.get("alias") == app
+                and re.fullmatch(r"[a-z0-9-]{1,40}(\.[a-z0-9-]{1,40}){1,3}", host) and port.isdigit()):
+            given.setdefault(app[len(PROVIDER_PREFIX):], set()).add("http://%s:%s" % (host, port))
+    for pid, urls in sorted(given.items()):
+        if pid in found:
+            continue
+        if len(urls) == 1:
+            found[pid] = urls.pop()
+        elif pid not in _providers_said:
+            _providers_said.add(pid)
+            print(f"meet-start: {len(urls)} linked offices give the provider meet-{pid} — none is asked", flush=True)
     _providers_cache.update(at=now, found=found)
     return found
+
+
+_providers_said: set = set()
+
+
+def meeting_link(file: str) -> tuple:
+    """(room, the meeting's page for a person) of a recording the import tool placed — its file is named
+    «<room>_<YYYY-MM-DD-HH-MM-SS>.mp4» (tools/import) — or ("", "") when it is not such a name or no console is known."""
+    m = re.fullmatch(r"(?P<room>.+)_\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}\.mp4", file or "")
+    room = unquote(m.group("room")).strip().lower() if m else ""
+    if not room or not FLOW_ROOM_RE.fullmatch(room) or not CONSOLE_URL:
+        return "", ""
+    return room, f"{CONSOLE_URL}/a/meet/flow/{quote(room)}/"
 
 
 # An office whose Plane is its OWN, with no key in .env (DGO-1649): the key is the office's own, kept in the vault by
@@ -616,9 +662,10 @@ def looks_translated(heard_he: str, heard_auto: str) -> bool:
             and hebrew_share(heard_he) >= 0.6 and len(_HEB.findall(heard_he or "")) >= 6)
 
 
-def second_pass(audio_name: str, offset: float):
-    """(job id, [(start, end, text)]) of the whisper pass of a recording — ([], None) while there is none."""
-    jid = speech_job(audio_name, "whisper")
+def second_pass(audio_name: str, offset: float, model: str = "whisper"):
+    """(job id, [(start, end, text)]) of the second pass of a recording (whisper, unless the office's first pass is
+    whisper: Meetings › Settings) — (None, []) while there is none."""
+    jid = speech_job(audio_name, model)
     if not jid:
         return None, []
     try:
@@ -635,9 +682,10 @@ def second_pass(audio_name: str, offset: float):
     return jid, out
 
 
-def with_second_pass(turns: list, segs: list) -> None:
-    """Each turn of the Hebrew pass given what the multilingual pass heard over it (alts.whisper), unless that is a
-    translation (looks_translated: left out, and said so)."""
+def with_second_pass(turns: list, segs: list, first: str = "ivrit", second: str = "whisper") -> None:
+    """Each turn of the first pass given what the second pass heard over it (alts.<second>): the multilingual pass
+    beside the Hebrew one, unless that is a translation (looks_translated: left out, and said so); or, in an office whose
+    first pass is Whisper (Meetings › Settings), the Hebrew pass beside it."""
     k = 0
     for t in turns:
         while k < len(segs) and segs[k][1] <= t["s"]:
@@ -646,12 +694,12 @@ def with_second_pass(turns: list, segs: list) -> None:
         if not got:
             continue
         auto = " ".join(got)
-        mine = (t.get("alts") or {}).get("ivrit") or t["text"]
-        if looks_translated(mine, auto):
+        mine = (t.get("alts") or {}).get(first) or t["text"]
+        if first == "ivrit" and looks_translated(mine, auto):
             t["flags"].append("whisper wrote English for this Hebrew stretch — a translation, not a transcript: left out (MT-01)")
             continue
         if fix_terms(auto) != t["text"]:
-            t.setdefault("alts", {})["whisper"] = auto
+            t.setdefault("alts", {})[second] = auto
 
 
 def turn_speaker(seg: dict) -> str:
@@ -666,10 +714,12 @@ def first_pass(audio_name: str, offset: float):
     """The recording's transcription as meet-flow turns: one per segment, every word on the recording's clock (tenths
     of a second from the turn's start) and the words the recogniser was unsure of (confidence < 0.5); beside each, what
     the office's second recogniser heard (with_second_pass). Cached per pair of jobs."""
-    jid = speech_job(audio_name)
+    models = transcription_models()          # the office's passes, the first one first (Meetings › Settings)
+    first, second = models[0], (models[1] if len(models) > 1 else None)
+    jid = speech_job(audio_name, first)
     if not jid:
         return None, None
-    wid = speech_job(audio_name, "whisper")
+    wid = speech_job(audio_name, second) if second else None
     if (jid, wid) in _first_cache:
         return jid, _first_cache[(jid, wid)]
     try:
@@ -694,10 +744,10 @@ def first_pass(audio_name: str, offset: float):
         # the FIRST pass, drawn before any analysis names anybody
         t = {"id": f"m{i:04d}", "s": round(s0, 2), "e": round(float(seg.get("end") or 0) + offset, 2),
              "who": turn_speaker(seg), "text": text,
-             "flags": ["ivrit turbo (the office's recogniser), not reviewed"]}
+             "flags": [f"{first} turbo (the office's recogniser), not reviewed"]}
         fixed = fix_terms(text)
         if fixed != text:                      # the office's words (vocab.json); what the machine wrote stays one click away
-            t.update(text=fixed, alts={"ivrit": text})
+            t.update(text=fixed, alts={first: text})
             t["flags"].append("office terms spelt by the vocabulary (start/vocab.json)")
             if wt and len(wt) != len(fixed.split()):
                 wt, low = None, []             # the word times were the machine's words: they no longer line up
@@ -709,9 +759,9 @@ def first_pass(audio_name: str, offset: float):
     doc = None
     if wid:
         try:
-            with_second_pass(turns, second_pass(audio_name, offset)[1])
+            with_second_pass(turns, second_pass(audio_name, offset, second)[1], first, second)
         except (OSError, ValueError, TypeError, KeyError) as e:          # the second pass is a help, never a condition
-            print(f"meet-start: the whisper pass of {audio_name} was not merged: {e!r}", flush=True)
+            print(f"meet-start: the {second} pass of {audio_name} was not merged: {e!r}", flush=True)
     _first_cache.clear()                       # one meeting's text at a time: the box has 48 MB
     _first_cache[(jid, wid)] = turns
     return jid, turns
@@ -821,7 +871,7 @@ def machine_flow(room: str):
     quiet = [n for n in (doc.get("uncaptioned") or []) if n]
     return {"meeting": {"id": room, "title": meeting_title(room), "duration": round(dur, 1),
                         "subtitle": f"{rec['started']} · {', '.join(people[:8])}",
-                        "transcript_label": "תמלול מכונה (ivrit, לא נבדק)" if heard else "כתוביות חיות (מכונה)",
+                        "transcript_label": f"תמלול מכונה ({transcription_models()[0]}, לא נבדק)" if heard else "כתוביות חיות (מכונה)",
                         "facts": [["מה יש כאן", "ההקלטה והכתוביות החיות של הפגישה, מיד כשהסתיימה. העיבוד המלא (מזהה הדיבור הטוב ביותר, "
                                                 "בדיקה, מסכים, נושאים, החלטות ומשימות) יחליף את זה בכתובת הזו."],
                                   ["הכתוביות", ("כתוביות השרת: הקול של כל הפגישה, בקטעים של 30 שניות, תומלל במשרד עצמו (שום קול לא "
@@ -1066,6 +1116,16 @@ def new_room() -> str:
     return time.strftime("bina-%y%m%d-") + letters
 
 
+def services_room(name: str, email: str, now: float | None = None) -> str:
+    """A room the services app opened (EXF-566): svc-<date>-<who>-<six letters>. «who» is the first word of the
+    person's name (else of the e-mail), Latin letters and digits, so the meetings list says who opened it; the
+    letters keep it unguessable. Always what ROOM_PLAIN takes: the token names exactly this room."""
+    latin = lambda w: re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", w).encode("ascii", "ignore").decode().lower())[:12]  # noqa: E731
+    who = latin((str(name or "").split() or [""])[0]) or latin(str(email or "").split("@")[0])
+    letters = "".join(secrets.choice(string.ascii_lowercase) for _ in range(6))
+    return time.strftime("svc-%y%m%d-", time.localtime(now)) + (who + "-" if who else "") + letters
+
+
 def page(name: str, values: dict) -> bytes:
     text = open(os.path.join(HERE, name), encoding="utf-8").read()
     for key, val in values.items():
@@ -1289,6 +1349,8 @@ class Door(BaseHTTPRequestHandler):
             return self.send(200, flow_shell(base, None, who))                 # «פגישות»: the app's one page
         if path in ("/flow/api/meetings", "/flow/api/search", "/flow/api/inbox"):
             return self.flow_api(path)                                         # «פגישות» v2: the meetings as data
+        if path == "/flow/api/settings":
+            return self.flow_json(200, settings_answer())                      # «פגישות › הגדרות»
         m = re.fullmatch(r"/flow/app/([a-z0-9_-]+\.(?:js|css))", path)          # start/flow/: the app's two bundles
         if m:
             file = os.path.join(FLOW_APP, m.group(1))
@@ -1480,6 +1542,8 @@ class Door(BaseHTTPRequestHandler):
         a store this door may write (else 503 {"error": "no store"}). Every other POST and PUT is answered as it was
         before this door had any: 501."""
         segs = [unquote(x) for x in self.path.split("?", 1)[0].split("/")]
+        if segs == ["", "flow", "api", "settings"] and self.command == "POST":
+            return self.flow_settings()
         put, what = self.command == "PUT", None
         if len(segs) >= 4 and not segs[0] and segs[1] == "flow":
             if len(segs) == 4 and not put and segs[3] in ("edits", "items"):
@@ -1516,6 +1580,39 @@ class Door(BaseHTTPRequestHandler):
             print(f"meet-start: meet-flow v2 could not write {self.path}: {e}", flush=True)
             return self.flow_json(503, {"error": "no store", "detail": str(e)[:200]})
         return self.flow_json(code, answer)
+
+    def flow_settings(self):
+        """POST /flow/api/settings {transcription: {passes: ["en", "he"], captions: "primary"|"auto"}}: the office's
+        transcription languages (Meetings › Settings). The same guards as every write here: a signed-in person, X-Meet-Flow:
+        1, a store. The answer is the settings as they are now (GET /flow/api/settings)."""
+        who = self.person()
+        if who is None:
+            return self.flow_json(401, {"error": "sign in"})
+        if (self.headers.get("X-Meet-Flow") or "").strip() != "1":
+            return self.flow_json(403, {"error": "X-Meet-Flow: 1"})
+        if not store_ok():
+            return self.flow_json(503, {"error": "no store"})
+        doc, refused = self.flow_body()
+        if refused:
+            return self.flow_json(*refused)
+        t = doc.get("transcription")
+        codes = transcribe_codes(t.get("passes")) if isinstance(t, dict) and isinstance(t.get("passes"), list) else None
+        if not codes:
+            return self.flow_json(400, {"error": "passes", "detail": "transcription.passes: one or two of en, he, auto, "
+                                                                     "not two of one model (en and auto are both Whisper)"})
+        captions = t.get("captions", "primary")
+        if captions not in CAPTIONS_FOLLOW:
+            return self.flow_json(400, {"error": "captions", "detail": "transcription.captions: primary or auto"})
+        try:
+            stored, _ = settings_read(fresh=True)
+            stored = dict(stored, transcription={"passes": codes, "captions": captions,
+                                                 "by": who.get("name") or who["username"], "at": int(time.time())})
+            settings_put(stored)
+        except (OSError, StoreDown) as e:
+            print(f"meet-start: the meetings' settings were not written: {e}", flush=True)
+            return self.flow_json(503, {"error": "no store", "detail": str(e)[:200]})
+        print(f"meet-start: transcription set to {','.join(codes)} (captions {captions}) by {who['username']}", flush=True)
+        return self.flow_json(200, settings_answer())
 
     def flow_body(self):
         """The JSON object a write carries: (it, None), or (None, (code, answer)) — 413 over 64 KB (not read), 400
@@ -1679,8 +1776,14 @@ class MachineDoor(Door):
                         if WORKFLOW_HOOK else None)
             # plane_relay: this door relays Plane at /api/plane (relay_plane), so a workflow that runs
             # elsewhere asks it there; a meet-start from before the relay does not say so
+            # …and the office's transcription (Meetings › Settings): the passes the workflow sends, in this order. A
+            # workflow from before the setting reads none of it, and keeps ivrit then Whisper as spoken.
+            tx = transcription()
+            passes = [{k: p[k] for k in ("code", "slot", "model", "language")} for p in tx["passes"]]
             body = json.dumps({"recordings": rows, "console": CONSOLE_URL or None, "plane_api": PLANE_API or None,
-                               "plane_relay": True, "hook": hook}, ensure_ascii=False).encode("utf-8")
+                               "plane_relay": True, "hook": hook,
+                               "transcription": {"passes": passes, "source": tx["source"]}},
+                              ensure_ascii=False).encode("utf-8")
             return self.send(200, body, "application/json; charset=utf-8")
         m = re.fullmatch(r"/api/recordings/([^/]+)/([^/]+)", path)
         if m:
@@ -1755,6 +1858,39 @@ class MachineDoor(Door):
         # the people's door writes «פגישות» v2 (Door.flow_write); this door answers a PUT as it always did
         self.send_error(501, "Unsupported method (%r)" % self.command)
 
+    def services_link(self):
+        """POST /api/services/host-link {name, email} (EXF-566): the services app's «Video call». Only its container
+        (MEET_SERVICES_PEERS, by address; looked up afresh once before a refusal, for a recreated container). It
+        says who is asking (its own signed-in admin); this door makes a NEW room for them and nothing else."""
+        ip = self.client_address[0]
+        if not SERVICES_PEERS:
+            return self.send(503, b"the services door is shut (MEET_SERVICES_PEERS)\n", "text/plain; charset=utf-8")
+        if ip not in peer_ips(SERVICES_PEERS, _services_cache):
+            _services_cache["at"] = 0.0                       # a recreated services container: look again, once
+            if ip not in peer_ips(SERVICES_PEERS, _services_cache):
+                return self.send(403, b"this door answers the services app's container only (MEET_SERVICES_PEERS)\n",
+                                 "text/plain; charset=utf-8")
+        if not SECRET:
+            return self.send(503, b"MEET_JWT_SECRET is empty\n", "text/plain; charset=utf-8")
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length)) if 0 < length <= 4096 else None
+        except (ValueError, OSError):
+            body = None
+        if not isinstance(body, dict):
+            return self.send(400, b"send a small JSON object: {name, email}\n", "text/plain; charset=utf-8")
+        name, email = (re.sub(r"[\x00-\x1f\x7f]", "", str(body.get(k) or "")).strip()[:n] for k, n in (("name", 80), ("email", 160)))
+        if not (name or email):
+            return self.send(400, b"who is asking? {name, email}\n", "text/plain; charset=utf-8")
+        base = meet_base()[0]
+        room = services_room(name, email)
+        # the person as the services app knows them: their name on the call, and «services:<e-mail>» as the
+        # recording's initiator (Jibri's metadata.json), so the record says where the call came from
+        token = mint({"username": "services:" + (email or name), "name": name or email, "email": email}, room)
+        print(f"meet-start: services: a new room {room} for {email or name}", flush=True)
+        doc = {"url": f"{base}/{room}?jwt={token}&lang=en", "room": room, "guest": f"{base}/{room}", "lang": "en"}
+        return self.send(200, json.dumps(doc, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
     def recorder(self, path: str):
         """The recorder's door (/api/recorder/*): meet-jibri's watchdog, and nobody else — the caller
         is the recorder's container (MEET_RECORDER_PEERS, by address, as the workflow's are) AND shows
@@ -1797,7 +1933,14 @@ class MachineDoor(Door):
             audio = self.rfile.read(length)
             query = parse_qs(self.path.partition("?")[2])
             language = (query.get("language") or ["auto"])[0].strip().lower() or "auto"
-            model = (query.get("model") or [""])[0].strip() or ("ivrit" if language == "he" else "whisper")
+            model = (query.get("model") or [""])[0].strip()
+            # the watchdog's «auto» (MEET_LIVE_CAPTIONS_LANGUAGE's default) is the office's first language once the
+            # office has chosen one (Meetings › Settings, or MEET_TRANSCRIPTION): English captions in an English office
+            if language == "auto" and not model:
+                tx = transcription()
+                if tx["captions"] == "primary" and tx["passes"]:
+                    language, model = tx["passes"][0]["language"], tx["passes"][0]["model"]
+            model = model or ("ivrit" if language == "he" else "whisper")
             code, body, ctype = self.transcribe(audio, language, model)
             return self.send(code, body, ctype)
         if path in ("/api/recorder/provider", "/api/recorder/provider/file"):
@@ -1838,6 +1981,10 @@ class MachineDoor(Door):
         elif op in ("taken", "refused"):               # what «פגישות» did with an offered recording, told to its provider
             told = ({"session": str(doc.get("session") or "")[:120], "file": str(doc.get("file") or "")[:200]} if op == "taken"
                     else {"why": str(doc.get("why") or "")[:300]})
+            if op == "taken":                          # where the meeting is, for the provider to tell its source (DGO-2118)
+                room, link = meeting_link(told["file"])
+                if link:
+                    told.update(room=room, link=link)
             req = urllib.request.Request(f"{url}/v1/outbox/{rid}/{op}", data=json.dumps(told).encode("utf-8"), method="POST",
                                          headers={"Content-Type": "application/json"})
         elif op == "file":
@@ -1880,7 +2027,7 @@ class MachineDoor(Door):
         if not NOTIFY_URL:
             return 503, "MEET_NOTIFY_URL is empty"
         state = str(doc.get("state") or "degraded")
-        payload = json.dumps({
+        notice = {
             "source": "meet-recorder",
             "source_id": str(doc.get("session") or doc.get("room") or "recorder"),
             "title": str(doc.get("title"))[:200],
@@ -1890,7 +2037,12 @@ class MachineDoor(Door):
             # the recorder's «ok» (back at full speed, or ended whole) ENDS the row's episode: the board reads it
             # (`resolved`, DGO-2111); «degraded» and «ended» (a real loss) stay news
             "meta": {"state": "resolved" if state == "ok" else state, "room": doc.get("room"), "session": doc.get("session")},
-        }, ensure_ascii=False).encode("utf-8")
+        }
+        # the English twin (DGO-3313) the recorder sent (watch.py's notify), carried through to the board
+        for k, cap in (("title_en", 200), ("body_en", 2000)):
+            if isinstance(doc.get(k), str) and doc[k].strip():
+                notice[k] = doc[k][:cap]
+        payload = json.dumps(notice, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(NOTIFY_URL + "/api/notifications", data=payload, method="POST",
                                      headers={"Content-Type": "application/json"})
         try:
@@ -1952,6 +2104,8 @@ class MachineDoor(Door):
         path = unquote(self.path.split("?", 1)[0])
         if path.startswith("/api/recorder/"):
             return self.recorder(path)
+        if path == "/api/services/host-link":
+            return self.services_link()
         if self.refused():
             return
         if path.startswith("/api/plane/"):
@@ -2026,13 +2180,17 @@ def plane_issue(project: str, source: str, key: str):
     return next((i for i in rows if i.get("external_source") == source and i.get("external_id") == key), None)
 
 
-def say(level: str, key: str, title: str, body: str, link: str = "", meta=None) -> None:
-    """One row in the notice centre per (meet-health, key), updated as the story goes on."""
+def say(level: str, key: str, title: str, body: str, link: str = "", meta=None, en=None) -> None:
+    """One row in the notice centre per (meet-health, key), updated as the story goes on. `en`: the English
+    twin (DGO-3313), (title_en, body_en), sent beside the Hebrew when given."""
     if not NOTIFY_URL:
         return
-    payload = json.dumps({"source": "meet-health", "source_id": key, "title": title[:200], "body": body[:2000],
-                          "level": level, "link": link or (f"{CONSOLE_URL}/a/meet/recordings" if CONSOLE_URL else ""),
-                          "meta": meta or {}}, ensure_ascii=False).encode("utf-8")
+    notice = {"source": "meet-health", "source_id": key, "title": title[:200], "body": body[:2000],
+              "level": level, "link": link or (f"{CONSOLE_URL}/a/meet/recordings" if CONSOLE_URL else ""),
+              "meta": meta or {}}
+    if en:
+        notice["title_en"], notice["body_en"] = en[0][:200], en[1][:2000]
+    payload = json.dumps(notice, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(NOTIFY_URL + "/api/notifications", data=payload, method="POST",
                                  headers={"Content-Type": "application/json"})
     try:
@@ -2064,6 +2222,23 @@ def live_turns(doc: dict) -> list:
     return turns
 
 
+try:
+    import kept_language       # what the DGO keeps is in its language (lifted from apps/project-pln, G110; DGO-3486)
+except ImportError:
+    kept_language = None
+
+
+def language_warning(where: str, body: str) -> None:
+    """A meeting's words are kept AS THEY WERE SAID (DGO-3486, msg 4834): words not in the DGO's language are said in
+    this log — never refused, never translated."""
+    if kept_language is None:
+        return
+    lang = kept_language.declared()
+    if kept_language.foreign(body, lang):
+        print(f"meet-start: WARNING {where} is kept as it was said, not in the DGO's language ({lang}) — DGO-3486",
+              flush=True)
+
+
 def live_html(doc: dict, marker: str) -> str:
     e = html.escape
     start = float(doc.get("started") or 0)
@@ -2077,7 +2252,7 @@ def live_html(doc: dict, marker: str) -> str:
            "רשום על שם מי שאמר אותו. התמלול של ההקלטה (ivrit, אחרי הפגישה) הוא המסמך הקובע; זה מה שנשמע בזמן אמת.</p>",
            f"<p><strong>בכתוביות:</strong> {e(people)} · <strong>מילים:</strong> {words} · <strong>משך:</strong> {minutes} דק׳</p>"]
     if missing:
-        out.append(f"<p><strong>⚠️ היו בפגישה בלי כתוביות</strong> (אפליקציה בטלפון, דפדפן שלא מזהה דיבור, או מיקרופון כבוי) — "
+        out.append(f"<p><strong>⚠️ היו בפגישה בלי כתוביות</strong> (יישום בטלפון, דפדפן שלא מזהה דיבור, או מיקרופון כבוי) — "
                    f"הדברים שלהם רק בהקלטה: {e(missing)}</p>")
     for t in turns:
         rel = max(0, int(t["t"] - start))
@@ -2122,6 +2297,7 @@ def post_live_transcripts() -> None:
             continue
         marker = "live:" + mid
         body = live_html(doc, marker)
+        language_warning(f"the live transcript of {mid}", body)
         rec = next((recs[s] for s in (doc.get("sessions") or []) if s in recs), None)
         if not rec and doc.get("sessions"):
             # it WAS recorded — the recording is just not in the list any more (moved, deleted): never «not recorded»
@@ -2151,10 +2327,19 @@ def post_live_transcripts() -> None:
             module = urlsplit(PLANE_API).hostname or "project-pln"
             link = f"{CONSOLE_URL}/#/m/{module}/{PLANE_WS}/projects/{project}/issues/{issue.get('id')}" if CONSOLE_URL else ""
             why = ("לא הוקלטה" if not rec else f"ההקלטה לא קיבלה פריט תוך {LIVE_WAIT_HOURS:g} שעות")
+            # the English twin (DGO-3313)
+            why_en = ("was not recorded" if not rec
+                      else f"was recorded, but the recording got no item within {LIVE_WAIT_HOURS:g} hours")
             say("warning", "live:" + mid, f"פגישה «{doc.get('room')}» {why} — התמלול החי נשמר (MEET-{issue.get('sequence_id')})",
                 f"הפגישה {why}. מה שנאמר בה נשמר מהכתוביות החיות של המשתתפים, לפי דובר, בפריט MEET-{issue.get('sequence_id')}. "
                 + (f"היו בה בלי כתוביות (רק אם הוקלטה): {', '.join(doc.get('uncaptioned') or [])}." if doc.get("uncaptioned") else ""),
-                link, {"meeting": mid, "room": doc.get("room")})
+                link, {"meeting": mid, "room": doc.get("room")},
+                en=(f"Meeting «{doc.get('room')}» {why_en} — the live transcript was kept (MEET-{issue.get('sequence_id')})",
+                    f"The meeting {why_en}. What was said in it was kept from the participants' live captions, by speaker, "
+                    f"in item MEET-{issue.get('sequence_id')}. "
+                    + (f"In it without captions (their words are only in the recording, if there is one): "
+                       f"{', '.join(doc.get('uncaptioned') or [])}."
+                       if doc.get("uncaptioned") else "")))
             print(f"meet-start: the live transcript of {mid} became MEET-{issue.get('sequence_id')} ({why})", flush=True)
         _live_done.add(mid)
 
@@ -2201,14 +2386,17 @@ _watch = {"since": {}, "open": {}, "rooms": {}}
 
 
 def meeting_problems(now: float) -> dict:
-    """What is wrong now, as {key: (level, title, body, room node or None)}."""
+    """What is wrong now, as {key: (level, title, body, room node or None, (title_en, body_en))} — the last is the
+    English twin (DGO-3313)."""
     problems = {}
     rooms = None
     try:
         rooms = captions_door("/rooms") or []
     except (OSError, ValueError) as e:
         problems["service:prosody"] = ("error", "⚠️ שירות הפגישות (prosody) לא עונה",
-                                       f"פגישות לא נפתחות ולא נכנסים אליהן; הכתוביות לא נשמרות. ({e})", None)
+                                       f"פגישות לא נפתחות ולא נכנסים אליהן; הכתוביות לא נשמרות. ({e})", None,
+                                       ("⚠️ The meetings service (prosody) is not answering",
+                                        f"Meetings do not open and nobody can join them; the captions are not kept. ({e})"))
     jibri = None
     try:
         det = (get_json(JICOFO_URL + "/stats") or {}).get("jibri_detector") or {}
@@ -2219,23 +2407,31 @@ def meeting_problems(now: float) -> dict:
         with urllib.request.urlopen(JICOFO_URL + "/about/health", timeout=5) as r:   # 200 with an empty body
             r.read(100)
     except urllib.error.HTTPError as e:
-        problems["service:jicofo"] = ("error", "⚠️ שירות הפגישות (jicofo) לא תקין", f"פגישות חדשות לא ייפתחו (health {e.code}).", None)
+        problems["service:jicofo"] = ("error", "⚠️ שירות הפגישות (jicofo) לא תקין", f"פגישות חדשות לא ייפתחו (health {e.code}).", None,
+                                      ("⚠️ The meetings service (jicofo) is unhealthy", f"New meetings will not open (health {e.code})."))
     except (OSError, ValueError) as e:
-        problems["service:jicofo"] = ("error", "⚠️ שירות הפגישות (jicofo) לא עונה", f"פגישות חדשות לא ייפתחו. ({e})", None)
+        problems["service:jicofo"] = ("error", "⚠️ שירות הפגישות (jicofo) לא עונה", f"פגישות חדשות לא ייפתחו. ({e})", None,
+                                      ("⚠️ The meetings service (jicofo) is not answering", f"New meetings will not open. ({e})"))
     stats = None
     try:
         stats = get_json(JVB_STATS)
     except (OSError, ValueError) as e:
-        problems["service:jvb"] = ("error", "⚠️ גשר הווידאו לא עונה", f"אין קול ותמונה בפגישות. ({e})", None)
+        problems["service:jvb"] = ("error", "⚠️ גשר הווידאו לא עונה", f"אין קול ותמונה בפגישות. ({e})", None,
+                                   ("⚠️ The video bridge is not answering", f"No sound or picture in meetings. ({e})"))
     if stats:
         stress = float(stats.get("stress_level") or 0)
         if stress >= 0.9:
             problems["bridge"] = ("error" if stress >= 1.2 else "warning", f"⚠️ גשר הווידאו בעומס ({stress:.2f})",
                                   f"{stats.get('participants')} משתתפים, {stats.get('endpoints_sending_video')} שולחים וידאו: "
-                                  "איכות הווידאו יורדת והקול עלול להיקטע. עוד משתתפים או מצלמות יחמירו את זה.", None)
+                                  "איכות הווידאו יורדת והקול עלול להיקטע. עוד משתתפים או מצלמות יחמירו את זה.", None,
+                                  (f"⚠️ The video bridge is overloaded ({stress:.2f})",
+                                   f"{stats.get('participants')} participants, {stats.get('endpoints_sending_video')} sending video: "
+                                   "video quality drops and sound may break up. More participants or cameras will make it worse."))
     if AUTO_RECORD and jibri is not None and jibri[1] == 0:
         problems["service:jibri"] = ("error", "⚠️ אין מקליט — פגישות לא יוקלטו",
-                                     "jicofo לא רואה אף מקליט (Jibri). פגישות נפתחות, אבל לא מוקלטות; הכתוביות החיות עדיין נשמרות.", None)
+                                     "jicofo לא רואה אף מקליט (Jibri). פגישות נפתחות, אבל לא מוקלטות; הכתוביות החיות עדיין נשמרות.", None,
+                                     ("⚠️ No recorder — meetings will not be recorded",
+                                      "jicofo sees no recorder (Jibri). Meetings open but are not recorded; the live captions are still kept."))
     recorded = [r.get("room") for r in rooms or [] if r.get("recording") in ("on", "pending")]
     for r in rooms or []:
         if not AUTO_RECORD or int(r.get("people") or 0) < 1 or int(r.get("hosts") or 0) < 1:
@@ -2244,27 +2440,41 @@ def meeting_problems(now: float) -> dict:
             continue
         if recorded:
             why = f"המקליט מקליט עכשיו את «{', '.join(recorded)}»: יש מקליט אחד, והוא מקליט פגישה אחת בכל רגע"
+            why_en = f"The recorder is recording «{', '.join(recorded)}» now: there is one recorder, and it records one meeting at a time"
         elif r.get("failure"):
             why = f"ההקלטה נכשלה ({r['failure']})"
+            why_en = f"The recording failed ({r['failure']})"
         elif jibri is not None and jibri[0] == 0:
             why = "אין מקליט פנוי"
+            why_en = "No recorder is free"
         else:
             why = "ההקלטה לא התחילה"
+            why_en = "The recording did not start"
         key = f"unrecorded:{r.get('node')}:{int(float(r.get('since') or 0))}"
+        captioned = ', '.join(n for n, s in (r.get('captions') or {}).items() if s in ('on', 'muted'))
         problems[key] = ("warning", f"⚠️ הפגישה «{r.get('room')}» לא מוקלטת",
                          f"{why}. מה שנאמר נשמר מהכתוביות החיות (למי שהן פועלות אצלו: {', '.join(n for n, s in (r.get('captions') or {}).items() if s in ('on', 'muted')) or 'אף אחד עדיין'}), "
-                         "ויגיע ל-Plane כשהפגישה תסתיים.", r.get("node"))
+                         "ויגיע ל-Plane כשהפגישה תסתיים.", r.get("node"),
+                         (f"⚠️ Meeting «{r.get('room')}» is not being recorded",
+                          f"{why_en}. What is said is kept from the live captions (of those who have them on: {captioned or 'nobody yet'}), "
+                          "and will reach Plane when the meeting ends."))
         _watch["rooms"][key] = r.get("room")
     m = machine_now()
     if m.get("mem_mb") is not None and m["mem_mb"] < 300:
         problems["server:memory"] = ("error", f"⚠️ לשרת נגמר הזיכרון ({m['mem_mb']} MB פנויים)",
-                                     "המקליט והגשר עלולים להיחנק או להיסגר. פגישה פעילה בסכנה.", None)
+                                     "המקליט והגשר עלולים להיחנק או להיסגר. פגישה פעילה בסכנה.", None,
+                                     (f"⚠️ The server is out of memory ({m['mem_mb']} MB free)",
+                                      "The recorder and the bridge may choke or shut down. A live meeting is at risk."))
     if m.get("mem_pressure") is not None and m["mem_pressure"] > 25:
         problems["server:swap"] = ("warning", f"⚠️ השרת נחנק מזיכרון (לחץ {m['mem_pressure']:.0f}%)",
-                                   f"swap בשימוש {m.get('swap_used_mb')} MB: הכול מאט, הקלטות עלולות לאבד קול.", None)
+                                   f"swap בשימוש {m.get('swap_used_mb')} MB: הכול מאט, הקלטות עלולות לאבד קול.", None,
+                                   (f"⚠️ The server is choking on memory (pressure {m['mem_pressure']:.0f}%)",
+                                    f"swap in use {m.get('swap_used_mb')} MB: everything slows down, recordings may lose sound."))
     if m.get("disk_free_gb") is not None and (m["disk_free_gb"] < 5 or m.get("disk_free_pct", 100) < 8):
         problems["server:disk"] = ("error", f"⚠️ הדיסק כמעט מלא ({m['disk_free_gb']} GB פנויים)",
-                                   "הקלטה חדשה עלולה להיחתך או לא להישמר.", None)
+                                   "הקלטה חדשה עלולה להיחתך או לא להישמר.", None,
+                                   (f"⚠️ The disk is almost full ({m['disk_free_gb']} GB free)",
+                                    "A new recording may be cut short or not saved."))
     return problems
 
 
@@ -2287,7 +2497,14 @@ def tell_recording_holes(now: float) -> None:
                 f"נמצאו {h['runs']} חורים של שקט דיגיטלי ({h['seconds']:.0f} שניות) בהקלטה של «{r['room']}»: המקליט לא עמד בקצב. "
                 + (f"ועוד {h['long_runs']} קטעים ארוכים (מעל 2 שניות) של שקט מוחלט — השתקה, או נזק גדול יותר. " if h.get("long_runs") else "")
                 + "המילים שנאמרו בחורים לא בהקלטה ולא בתמלול שלה; הן בתמלול החי של הפגישה (Plane), אם הכתוביות פעלו.",
-                meta={"session": r["session"], "holes": h})
+                meta={"session": r["session"], "holes": h},
+                en=(f"⚠️ The recording of «{r['room']}» ({r['started']}) is damaged: {h['pct']:.1f}% of the sound is missing",
+                    f"Found {h['runs']} holes of digital silence ({h['seconds']:.0f} seconds) in the recording of «{r['room']}»: "
+                    "the recorder could not keep up. "
+                    + (f"Also {h['long_runs']} long stretches (over 2 seconds) of total silence — muting, or worse damage. "
+                       if h.get("long_runs") else "")
+                    + "The words said in the holes are neither in the recording nor in its transcript; they are in the "
+                      "meeting's live transcript (Plane), if the captions were on."))
             print(f"meet-start: told the owner: recording {r['session']} has {h['pct']:.1f} % holes", flush=True)
 
 
@@ -2298,11 +2515,11 @@ def watch_meetings() -> None:
         try:
             now = time.time()
             problems = meeting_problems(now)
-            for key, (level, title, body, node) in problems.items():
+            for key, (level, title, body, node, en) in problems.items():
                 first = _watch["since"].setdefault(key, now)
                 if key not in _watch["open"] and now - first >= 30:
-                    _watch["open"][key] = (level, title, body, node)
-                    say(level, key, title, body, meta={"state": "open"})
+                    _watch["open"][key] = (level, title, body, node, en)
+                    say(level, key, title, body, meta={"state": "open"}, en=en)
                     print(f"meet-start: told the owner: {title}", flush=True)
                     if node and RECORDER_SECRET:
                         try:
@@ -2315,17 +2532,22 @@ def watch_meetings() -> None:
                     continue
                 _watch["since"].pop(key, None)
                 if key in _watch["open"]:
-                    level, title, body, node = _watch["open"].pop(key)
+                    level, title, body, node, (title_en, body_en) = _watch["open"].pop(key)
                     if key.startswith("unrecorded:"):
                         still = any(r for r in (captions_door("/rooms") or []) if r.get("node") == node) if RECORDER_SECRET else False
                         if still:
                             say("info", key, "✅ " + title.replace("⚠️ ", "").replace("לא מוקלטת", "מוקלטת עכשיו"),
-                                "ההקלטה התחילה (באיחור). מה שנאמר לפני כן נמצא בתמלול החי.", meta={"state": "resolved"})
+                                "ההקלטה התחילה (באיחור). מה שנאמר לפני כן נמצא בתמלול החי.", meta={"state": "resolved"},
+                                en=("✅ " + title_en.replace("⚠️ ", "").replace("is not being recorded", "is being recorded now"),
+                                    "The recording started (late). What was said before it is in the live transcript."))
                         else:
                             say("warning", key, title.replace("לא מוקלטת", "הסתיימה בלי הקלטה"),
-                                body.split(". ")[0] + ". התמלול החי שלה נשלח ל-Plane.", meta={"state": "ended"})
+                                body.split(". ")[0] + ". התמלול החי שלה נשלח ל-Plane.", meta={"state": "ended"},
+                                en=(title_en.replace("is not being recorded", "ended without a recording"),
+                                    body_en.split(". ")[0] + ". Its live transcript was sent to Plane."))
                     else:
-                        say("info", key, "✅ " + title.replace("⚠️ ", ""), "חזר לתקין.", meta={"state": "resolved"})
+                        say("info", key, "✅ " + title.replace("⚠️ ", ""), "חזר לתקין.", meta={"state": "resolved"},
+                            en=("✅ " + title_en.replace("⚠️ ", ""), "Back to normal."))
             tell_recording_holes(now)
         except Exception as e:                                       # noqa: BLE001 — the watch never dies
             print(f"meet-start: watching the meetings: {e}", flush=True)
@@ -2951,6 +3173,130 @@ def meta_dump(doc) -> str:
     return json.dumps(doc, ensure_ascii=False, separators=(",", ":"))
 
 
+# ── the office's transcription languages: «פגישות › הגדרות» (the owner, 2026-11-21: «ברירת מחדל התמלול בלשכה הזאת יהיה
+# באנגלית ואז גם בעברית … צריך שיהיה אפשר לנהל את זה ביישום פגישות > הגדרות») ─────────────────────────────────────────
+# Every recording is transcribed by the office's speech service, nothing translated (DGO-955). Which passes run, and in
+# which order, is the office's: an ordered list of at most two languages. The first is the meeting's transcript (the
+# MEET item waits for it and shows it first; the meeting page's first processing is made of it); the second, when there
+# is one, comes after it and sits beside it. Each language is one of the speech service's two models, and the
+# recordings' workflow keeps one memory slot per model (its 'he' slot is ivrit, its 'en' slot Whisper), so two
+# languages of one model cannot both run: «en» and «auto» are both Whisper.
+#   MEET_TRANSCRIPTION (.env, e.g. "en,he")   the office's default, before anyone chose in the screen
+#   (empty)                                    TRANSCRIBE_DEFAULT: ivrit then Whisper as spoken — every office's order
+#                                              before this setting, so an office that sets nothing is not switched
+#   the screen's choice                        kept in the office's store (Drive: /פגישות/.meet-flow/settings.json; the
+#                                              tests' folder: <MEET_FLOW_DATA>/.meet-settings.json), and wins
+# The live captions (jibri/watch.py, MEET_LIVE_CAPTIONS_LANGUAGE, «auto» by default) follow the first language once the
+# office has chosen (the env or the screen) and «captions» says «primary»; «auto» keeps Whisper's own detection.
+TRANSCRIBE_LANGS = {
+    "en": {"slot": "en", "model": "whisper", "language": "en", "he": "אנגלית", "name": "English"},
+    "he": {"slot": "he", "model": "ivrit", "language": "he", "he": "עברית", "name": "Hebrew"},
+    "auto": {"slot": "en", "model": "whisper", "language": "auto", "he": "כפי שנאמר (כל קטע בשפתו)", "name": "as spoken"},
+}
+TRANSCRIBE_DEFAULT = "he,auto"
+TRANSCRIBE_ENV = os.environ.get("MEET_TRANSCRIPTION", "").strip()
+CAPTIONS_FOLLOW = ("primary", "auto")
+SETTINGS_FILE = "settings.json"                 # in Drive: /<DRIVE_FOLDER>/.meet-flow/settings.json
+SETTINGS_TTL = 30.0
+_settings = {"at": 0.0, "doc": None, "ok": False}
+
+
+def transcribe_codes(value):
+    """An ordered list of language codes («en,he», ["en", "he"]) → its codes, or None when it is not one: one or two
+    known languages, each of another model (another slot of the workflow)."""
+    if isinstance(value, str):
+        value = [x.strip().lower() for x in value.split(",") if x.strip()]
+    if not isinstance(value, (list, tuple)) or not 1 <= len(value) <= 2:
+        return None
+    codes = [str(x).strip().lower() for x in value]
+    if any(c not in TRANSCRIBE_LANGS for c in codes):
+        return None
+    if len({TRANSCRIBE_LANGS[c]["slot"] for c in codes}) != len(codes):
+        return None
+    return codes
+
+
+def settings_read(fresh: bool = False):
+    """(the stored settings, read) — ({}, False) when the store does not answer or has none. Kept SETTINGS_TTL s."""
+    if not fresh and time.time() - _settings["at"] < SETTINGS_TTL:
+        return _settings["doc"] or {}, _settings["ok"]
+    doc, ok, text = {}, False, None
+    try:
+        kind = store_kind()
+        if kind == "local":
+            try:
+                with open(os.path.join(FLOW_DATA, "." + "meet-" + SETTINGS_FILE), encoding="utf-8") as f:
+                    text = f.read()
+            except FileNotFoundError:
+                text = None
+            ok = os.path.isdir(FLOW_DATA)
+        elif kind == "drive":
+            _drive_guard()
+            try:
+                with _drive_open("GET", "/api/fs/content?path=" + quote(f"/{DRIVE_FOLDER}/.meet-flow/{SETTINGS_FILE}"),
+                                 timeout=10) as r:
+                    text = r.read(1 << 20).decode("utf-8", "replace")
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    raise store_down(f"Drive answered {e.code}") from e
+            ok = True
+        got = json.loads(text) if text else {}
+        doc = got if isinstance(got, dict) else {}
+    except (OSError, ValueError, StoreDown) as e:
+        print(f"meet-start: the meetings' settings were not read: {e}", flush=True)
+        doc, ok = {}, False
+    _settings.update(at=time.time(), doc=doc, ok=ok)
+    return doc, ok
+
+
+def settings_put(doc: dict) -> None:
+    """The settings, written whole (StoreDown when the store does not take them)."""
+    text = json.dumps(doc, ensure_ascii=False, indent=1) + "\n"
+    kind = store_kind()
+    if kind == "local":
+        try:
+            with _store:
+                write_text(os.path.join(FLOW_DATA, "." + "meet-" + SETTINGS_FILE), text)
+        except OSError as e:
+            raise store_down(e) from e
+    elif kind == "drive":
+        _drive_json("PUT", "/api/fs/content?path=" + quote(f"/{DRIVE_FOLDER}/.meet-flow/{SETTINGS_FILE}") + "&mode=replace",
+                    data=text.encode("utf-8"), headers={"Content-Type": "application/json"}, timeout=30)
+    else:
+        raise store_down("this door has no store")
+    _settings.update(at=time.time(), doc=doc, ok=True)
+
+
+def transcription() -> dict:
+    """The office's transcription as it is now: its passes in order (each {code, slot, model, language, he, name}),
+    what the live captions follow, and where that came from (stored · office · code)."""
+    stored, ok = settings_read()
+    t = stored.get("transcription") if isinstance(stored.get("transcription"), dict) else {}
+    codes, source = transcribe_codes(t.get("passes")), "stored"
+    if not codes:
+        codes, source = transcribe_codes(TRANSCRIBE_ENV), "office"
+    if not codes:
+        codes, source = transcribe_codes(TRANSCRIBE_DEFAULT), "code"
+    captions = t.get("captions") if source == "stored" and t.get("captions") in CAPTIONS_FOLLOW else (
+        "auto" if source == "code" else "primary")
+    return {"passes": [dict(TRANSCRIBE_LANGS[c], code=c) for c in codes], "captions": captions, "source": source,
+            "by": t.get("by") if source == "stored" else None, "at": t.get("at") if source == "stored" else None,
+            "default": transcribe_codes(TRANSCRIBE_ENV) or transcribe_codes(TRANSCRIBE_DEFAULT),
+            "store": "ok" if ok else "unavailable"}
+
+
+def transcription_models() -> list:
+    """The speech service's models of the office's passes, the first one first (["whisper", "ivrit"] here)."""
+    return [p["model"] for p in transcription()["passes"]]
+
+
+def settings_answer() -> dict:
+    """GET /flow/api/settings: the settings as they are now, and what the screen may choose from."""
+    return {"transcription": transcription(),
+            "choices": {"languages": [dict(v, code=k) for k, v in TRANSCRIBE_LANGS.items()],
+                        "captions": list(CAPTIONS_FOLLOW)}}
+
+
 def store_rooms() -> list:
     """The rooms the store has a folder for (a meeting that has not happened yet may have items)."""
     try:
@@ -3440,7 +3786,22 @@ CAPTIONS_WHY = {
 }
 JOB_WHY = {"queue_full": "התור של המתמלל היה מלא", "timeout": "התמלול לקח יותר מהזמן המותר", "too_long": "ההקלטה ארוכה מהמותר למתמלל",
            "cancelled": "התמלול בוטל"}
-PASSES = (("ivrit", "ivrit"), ("whisper", "whisper"))       # the page's step → the speech service's model
+PASSES = (("ivrit", "ivrit"), ("whisper", "whisper"))       # the page's step → the speech service's model (the order
+#                                                             before Meetings › Settings; page_passes() is the office's)
+
+
+PASS_NAMES = {"ivrit": "תמלול עברי", "whisper": "תמלול שני (Whisper)"}     # status.js STEP: the page's own names
+
+
+def page_passes() -> list:
+    """[(step key, model, its name)] of the office's transcription passes, the first one first (Meetings › Settings): the
+    page's transcription steps. A step's key is its model's (status.js names them); the name says the language."""
+    out = []
+    for i, p in enumerate(transcription()["passes"]):
+        name = ("תמלול עברי" if p["model"] == "ivrit" else "תמלול באנגלית (Whisper)" if p["language"] == "en"
+                else "תמלול שני (Whisper)" if i else "תמלול כפי שנאמר (Whisper)")
+        out.append((p["model"], p["model"], name))
+    return out
 RETRY_AFTER = 6 * 3600                                      # the workflow's: three failures, then again 6 hours later
 
 
@@ -3580,10 +3941,12 @@ def flow_stages(state: str, flow, doc, rec, first: bool, jobs=None, now=None) ->
                     "detail": "עוד אין כתוביות" if live else "לא היו כתוביות חיות", "why": why if key else ""})
     best = said.get("best")
     audio = re.sub(r"\.mp4$", ".ogg", rec["file"]) if rec and rec.get("file") else None
-    for key, model in PASSES:
+    passes = page_passes()
+    for i, (key, model, name) in enumerate(passes):
+        at = len(out)
         # a finished pass is what the page shows (machine_flow reads it), even when a later try of it failed
         job = (job_for(jobs, audio, model, "completed") or job_for(jobs, audio, model)) if audio else None
-        if key == "ivrit" and flow and best:                         # the full processing's own transcript
+        if i == 0 and flow and best:                                 # the full processing's own transcript
             b = best if isinstance(best, dict) else {"state": "done", "detail": str(best)}
             out.append({"key": key, "state": b.get("state") if b.get("state") in STAGE_STATES else "done",
                         "detail": str(b.get("detail") or "התמלול המלא")})
@@ -3597,13 +3960,20 @@ def flow_stages(state: str, flow, doc, rec, first: bool, jobs=None, now=None) ->
             out.append({"key": key, "state": "off", "detail": "הקלטת בדיקה", "why": "הקלטת בדיקה לא נשלחת לתמלול", "code": "quiet"})
         elif jobs is None:
             out.append({"key": key, "state": "waiting", "detail": "המתמלל לא ענה עכשיו — הדף שואל שוב בעוד 15 שניות", "code": "no-answer"})
-        elif key == "whisper":
-            out.append({"key": key, "state": "waiting", "detail": "יישלח עם התמלול העברי", "code": "not-sent"})
+        elif i > 0:
+            first = "התמלול העברי" if passes[0][1] == "ivrit" else "התמלול באנגלית" if passes[0][2].startswith("תמלול באנגלית") else "התמלול הראשון"
+            out.append({"key": key, "state": "waiting", "detail": f"יישלח עם {first}", "code": "not-sent"})
         elif now - float(rec.get("mtime") or now) < 1800:
             out.append({"key": key, "state": "waiting", "detail": "עוד לא נשלח — המערכת שולחת הקלטה חדשה תוך דקות", "code": "not-sent"})
         else:
             out.append({"key": key, "state": "off", "detail": "לא נמצא אצל המתמלל", "code": "missing",
                         "why": "המתמלל לא מכיר את ההקלטה הזו (הוא זוכר את 100 העבודות האחרונות)"})
+        # its language, and which is the meeting's transcript — said only where it is not what the page assumes
+        # (status.js: «תמלול עברי» is the first, «תמלול שני (Whisper)» the second): the default order is unchanged
+        if len(out) > at and name != PASS_NAMES.get(key):
+            out[at]["label"] = name
+        if len(out) > at and i == 0 and key != "ivrit":
+            out[at]["main"] = True
     for key, name in (("speakers", "מי אמר מה"), ("summary", "נושאים, החלטות ומשימות")):
         v = said.get(key)
         if isinstance(v, dict) and v.get("state") in STAGE_STATES:
@@ -3863,11 +4233,16 @@ def change_item(room: str, who: dict, body: dict):
     return 200, {"item": items[key]}
 
 
-def approve_task(room: str, key: str, iid: str, data, fields: dict, who: dict):
+def approve_task(room: str, key: str, iid: str, data, fields: dict, who: dict, waiting=None):
     """Approve a task: ONE Plane work item (file_task), its link stored with the approval. A second approve answers the
-    stored link and asks Plane nothing; Plane failing → 502 {"error": "plane", "detail"} and nothing is stored."""
+    stored link and asks Plane nothing; Plane failing → 502 {"error": "plane", "detail"} and nothing is stored. With
+    waiting (approve_meeting's): the stored entry is asked again before Plane and before the write, and one a person
+    changed meanwhile is left as it is → 409 {"error": "changed"} (a Plane item filed already is found, not doubled,
+    when the task is approved later)."""
     with _plane_lock:
         entry = items_of(room, strict=True, fresh=True).get(key)
+        if waiting and not waiting(entry):
+            return 409, {"error": "changed"}
         if entry and entry.get("plane") and entry.get("state") == "approved" and not fields:
             return 200, {"item": entry}
         plane_link = (entry or {}).get("plane")
@@ -3884,12 +4259,110 @@ def approve_task(room: str, key: str, iid: str, data, fields: dict, who: dict):
                 return 502, {"error": "plane", "detail": why}
         with _store:
             items = items_of(room, strict=True, fresh=True)
+            if waiting and not waiting(items.get(key)):
+                return 409, {"error": "changed"}
             e = item_after(items.get(key), "task", iid, "approve", fields, who)
             e["plane"] = plane_link
             items[key] = e
             meta_put(room, "items.json", meta_dump(items))
     _meetings["at"] = 0.0
     return 200, {"item": e}
+
+
+MEETING = {"name": "הפגישה", "username": "meeting"}
+APPROVE_SETTLE = 600.0                  # a page's data stands this long before the meeting approves its items itself
+
+
+def approve_meeting(room: str, who: dict = MEETING, touched: bool = False) -> dict:
+    """The meeting approves its own items (DGO-2865; the owner: «אמרנו דברים ברורים»). Each decision and task of its
+    data that nobody touched (no stored state) is approved: a decision «אושרה», a task through approve_task — ONE Plane
+    item, never twice. With touched (an explicit «קדימה»), one reopened or edited is approved too. A rejected or an
+    approved item is left as it is, and a question stays an open question. With no Plane here, tasks are left.
+    → {"approved": ["decision:D1", …], "failed": ["task:T2: why", …]}. Plane not answering stops the meeting's tasks
+    at the first (the rest wait for the next pass, never holding _plane_lock 20 s each). The server's thread and
+    `cli.py approve` are two processes: both lock this very file (read-only — meet-start's whole disk is), so they
+    never file one task at the same moment."""
+    import fcntl
+    flow = next((f for f in flows() if f["room"] == room), None)
+    data = [i for i in ((folder_index(flow["folder"], text=True) or {}).get("items", []) if flow else [])
+            if i["kind"] in ("decision", "task")]
+
+    def waiting(e):
+        return e is None or touched and e.get("state") in ("proposed", "edited")
+    done, failed = [], []
+    with open(os.path.abspath(__file__), "rb") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        except OSError:                                         # a mount with no locks (ENOLCK): the in-process ones stand
+            pass
+        with _store:
+            items = items_of(room, strict=True, fresh=True)
+            for i in data:
+                key = f"decision:{i['id']}"
+                if i["kind"] == "decision" and waiting(items.get(key)):
+                    items[key] = item_after(items.get(key), "decision", i["id"], "approve", {}, who)
+                    done.append(key)
+            if done:
+                meta_put(room, "items.json", meta_dump(items))
+        for i in data:                                          # outside _store: approve_task takes _plane_lock first
+            key = f"task:{i['id']}"
+            if i["kind"] != "task" or not PLANE_API or not waiting(items.get(key)):
+                continue
+            code, got = approve_task(room, key, i["id"], i, {}, who, waiting)
+            if code == 200:
+                done.append(key)
+            elif code != 409:                                   # 409: a person changed it meanwhile — theirs stands
+                failed.append(f"{key}: {got.get('detail') or got.get('error')}")
+                if str(got.get("detail") or "").startswith("Plane did not answer"):
+                    break
+    if done:
+        _meetings["at"] = 0.0
+    return {"approved": done, "failed": failed}
+
+
+_approved = {}
+
+
+def approve_flows() -> None:
+    """Every minute, each meeting page whose data has stood APPROVE_SETTLE seconds is approved by the meeting itself
+    (approve_meeting). The wait lets a «קדימה» session store its own Plane links first (link_tasks.py, right after
+    build_flow.py), so nothing is filed twice. A meeting with nothing left to approve is not read again until its data
+    changes; one whose Plane failed is asked again next minute, and said once per reason. A room is its newest flow (the
+    one approve_meeting reads); one meeting failing never holds up the others."""
+    said = {}
+
+    def say(room, why):
+        if said.get(room) != why:
+            said[room] = why
+            print(f"meet-start: {room}: not approved — {why[:400]}", flush=True)
+    while True:
+        try:
+            seen = set()
+            for f in flows():
+                room = f["room"]
+                if room in seen:
+                    continue
+                seen.add(room)
+                try:
+                    stamp = os.path.getmtime(os.path.join(f["folder"], "data.js"))
+                except OSError:
+                    continue                                         # no data.js (yet): not a page to approve
+                if _approved.get(room) == stamp or time.time() - stamp < APPROVE_SETTLE:
+                    continue
+                try:
+                    got = approve_meeting(room)
+                except Exception as e:                               # noqa: BLE001 — the store down: next minute
+                    say(room, repr(e))
+                    continue
+                if got["approved"]:
+                    print(f"meet-start: {room}: the meeting approved {len(got['approved'])} of its items", flush=True)
+                if not got["failed"]:
+                    _approved[room] = stamp
+                else:
+                    say(room, "; ".join(got["failed"]))
+        except Exception as e:                                       # noqa: BLE001 — the thread never dies
+            print(f"meet-start: meetings approving their items: {e!r}", flush=True)
+        time.sleep(60)
 
 
 def meet_project() -> str:
@@ -4437,7 +4910,7 @@ if __name__ == "__main__":
           + (f"Drive {DRIVE_URL} (profile {DRIVE_PROFILE}), each meeting's folder in {DRIVE_FOLDER!a}" if kind == "drive"
              else f"the folder {FLOW_DATA!a} (" + ("writable" if store_ok() else "missing or read-only") + ")"
              if kind == "local" else "none (MEET_DRIVE_URL is empty): its reads answer empty, its writes 503"), flush=True)
-    if MACHINES or LINK_PEERS:
+    if MACHINES or LINK_PEERS or SERVICES_PEERS:
         machines = ThreadingHTTPServer(("0.0.0.0", MACHINE_PORT), MachineDoor)
         threading.Thread(target=machines.serve_forever, name="machines", daemon=True).start()
     if WORKFLOW_HOOK or PLANE_API:
@@ -4453,6 +4926,8 @@ if __name__ == "__main__":
         threading.Thread(target=to_drive, name="drive", daemon=True).start()
     if FLOW_TO_DRIVE and RECORDER_SECRET and kind in ("drive", "local"):
         threading.Thread(target=flow_to_drive, name="flow-drive", daemon=True).start()
+    if kind in ("drive", "local"):
+        threading.Thread(target=approve_flows, name="approve", daemon=True).start()
     print(f"meet-start: r4 - exports txt/vtt/srt; screen moments; whisper beside ivrit; first processing to the store "
           f"{'every %d s' % FLOW_DRIVE_EVERY if FLOW_TO_DRIVE and RECORDER_SECRET and kind in ('drive', 'local') else 'off'}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Door).serve_forever()

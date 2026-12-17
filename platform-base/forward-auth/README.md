@@ -93,6 +93,10 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o dist/forward-auth-windows-am
 | `FORWARD_AUTH_ALLOWED_HOSTS` | **yes** | — | comma-separated. `.example.com` = every host **under** it; `example.com` = that exact host. It bounds every return-to URL. |
 | `FORWARD_AUTH_USERS_FILE` | no | `/etc/forward-auth/users` | must load at boot; re-read when it changes (checked at most once a second), and a change that does not load leaves the last good file answering |
 | `FORWARD_AUTH_SETUP_FILE` | no | `/etc/forward-auth/setup` | a FRESH office's first-run code, as the hex SHA-256 of the code (never the code). While there is no users file, `/setup?code=<code>` makes the owner once and deletes this file; with neither file the service refuses to start (`setup.go`) |
+| `FORWARD_AUTH_CODE_SMTP`, `FORWARD_AUTH_CODE_FROM` | no | contributed by the mail app | signing in with a code mailed to the account's own address (`code.go`, DGO-2632): the office's mail relay and a sender the world can answer. Either empty, or a sender like `no-reply@localhost`, is the mail road off |
+| `FORWARD_AUTH_CODE_TELEGRAM` | no | contributed by the telegram app | the telegram app's sender (`apps/telegram/signin_code.py`): forward-auth hands it `{chat_id, code}` — the account's own linked chat — and the office's bot writes one fixed sentence (`code_telegram.go`) |
+| `FORWARD_AUTH_CODE_TELEGRAM_ON` | no | *(empty = off)* | `on` opens the Telegram road. Off by default: the sender alone, contributed wherever the telegram app runs, opens nothing |
+| `FORWARD_AUTH_CODE_FILE` | no | `/etc/forward-auth/codes` | the live codes of both roads: one JSON line each — `sha256(account\|code)` (never the code), when it was made, when it ends, the tries left; a burned code stays an hour so the per-account caps cannot be stepped around. Beside it, `telegram`: each account's Telegram chat for the code, «name chat_id uid» a line, written ONLY from the office's shell (`dgo forward-auth telegram <user> <telegram-user-id>`, `--list`, `--remove`) — never from another app's records; a name invited again (a new uid) loses the old link |
 | `FORWARD_AUTH_INVITES_FILE` | no | `/etc/forward-auth/invites` | the owner's pending invitations (`invite.go`, DGO-1751): one JSON line each — the code's hex SHA-256 (never the code), the person's name, email, display and expiry (7 days). Written by `forward-auth -invite` (`dgo forward-auth invite <user> <email> [display]` prints the link) and spent by `/invite`; both writers hold `<file>.lock` |
 | `FORWARD_AUTH_LISTEN` | no | `:9000` | a TCP address, or `unix:<absolute path>`: a socket only its owner may open — the phone's native core, where loopback is shared by every app (DGO-1090). A socket a dead process left is replaced; one a live process answers on, and a file that is not a socket, are refused |
 | `FORWARD_AUTH_EDGE_TOKEN` | no | — | only on a phone's machine, behind its native core (DGO-1090): ≥ 32 bytes, made at each boot and given to the machine outside its network. It never travels: the core's edge signs each request it sends the machine (`X-DGO-Edge-At`, `-Nonce`, `-Sig`: HMAC-SHA256 over when, the nonce, method, host, URI and identity), and a request signed for itself, within a minute, once, is the core's edge's, which has asked the core's own forward-auth already: its `X-authentik-*` are taken as they came. `/edge-proof?nonce=` proves to the core that this machine holds it. Without a good signature — another app that reached the forwarded port — nothing of a request's identity is taken. |
@@ -108,8 +112,9 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o dist/forward-auth-windows-am
 | `GET /auth/traefik` | **traefik's forwardAuth contract.** `200` + the five `X-authentik-*` identity headers for a signed-in caller; `302` to `/login?rd=…` for an anonymous one; `400` when the return-to is a host this office does not serve. A caller's session may come from this service's cookie or, during a migration, from authentik's — the answer is identical either way. A request with no session but a good `dgo_code` for its host gets `302` to the same URL without the code, **with this host's own cookie** (the per-host hand-off, `handoff.go`: a `.localhost` browser never shares one cookie across hosts). |
 | `GET`/`POST /login` | the sign-in form. A right password, or a `GET` from a browser already signed in here, answers `303` to `rd` with a one-time `dgo_code` for `rd`'s host (60 s, single use, bound to the app host's `dgo_state` cookie by its hash `st`, so a code planted in another browser is refused). Five failures per address, or per name at an address, block that key for 60 s, doubling up to an hour, attempts counted while they run: `429` + `Retry-After`, the right password included (`limit.go`). A stranger's failures do not lock the owner out at his own address. Each sign-in, failure, block, hand-off and sign-out is one log line — the name and the address, never a password. |
 | `GET`/`POST /setup` | a fresh office only: with the first-run code, the form that makes the owner (a name, a password of 12+ characters), writes the users file atomically, spends the code and signs the browser in. Without the code, a page that says to open the device's link; once a user exists, `404`. |
-| `GET`/`POST /invite` | a person the owner invited: with a live code, THE card with their name and two password fields (12+ characters); the press adds their line to the users file (whole-file rewrite that must load first, every byte the file had kept, groups `-`), spends the invitation and signs the browser in. Groups `-` is only a header: this service refuses no host by it, so until per-app access exists (DGO-1755) an invited person opens every app behind the sign-in, the root-level ones included. Without a live code, a page that says the link is not valid. Wrong codes are limited per address like `/setup`'s; a right code always goes through. The invitation names the person — a `user` sent in the form is ignored. |
+| `GET`/`POST /invite` | a person the owner invited: with a live code, THE card with their name and two password fields (12+ characters); the press adds their line to the users file (whole-file rewrite that must load first, every byte the file had kept), spends the invitation and signs the browser in. The person's group is `people`: the office's work apps open, the admins' apps (`people: admins`) answer 403 (DGO-1755). An invitation minted with `invite --admin` (`-invite-admin`) writes `admins` instead (msg 1980, DGO-2632); on a file that names no admin yet, the same write names `admins` on every line that was an admin only by the fallback, and the rename is refused if anyone who was an admin would not be one after. Without a live code, a page that says the link is not valid. Wrong codes are limited per address like `/setup`'s; a right code always goes through. The invitation names the person — a `user` sent in the form is ignored. |
 | `GET /access/request` | «בקש אישור» on the address gate's card: one log line `access request: ip="…"` per address in 10 minutes (the security app turns it into a notice the owner answers), and a card that says it was sent. An address the gate passes is sent to `/login`. |
+| `GET`/`POST /code` | signing in with a six-digit code (`code.go`, msg 1980, DGO-2632), served only while a road is on — the mail road, the Telegram road, or both; else `404` and no link on the sign-in card. The first press takes a user name or an email and answers the same card whether or not an account matched; the code is minted and sent after the answer, to the account's OWN address or the person's OWN Telegram (never one typed here). The second press spends a live code: the session exactly as the password form sets it — or, for an account with a second step, the step's card, as after a password (only once the step is set up: a code and a first enrolment would be one factor, so an account not yet enrolled is told to sign in with its password first). Ten minutes a code, five wrong tries, three live per account; per account one code a minute and six an hour, none for the hour after three burned; per address five asks before a growing block; the sign-in's own limiter in front. The code is never logged. |
 | `GET /door?code=…` | a door code (`-door-code`, `dgo forward-auth door-code`): once, it marks this browser an approved device and sends it to `/login` (device.go). A wrong code meets the gate's card; wrong codes are limited per address. |
 | `GET /logout` | clears this browser's session cookie, and refuses every session of this person minted before now on every host (each app host holds its own cookie) — in memory, so a restart forgets it |
 | `GET /whoami` | the caller's own identity as JSON, or `401 {"signed_in":false}`. **The whole admin surface** — see the design note for why there is no user-management API. |
@@ -182,6 +187,57 @@ yet, a reset, or a `second` file lost with its volume) is enrolled by whoever ne
 name an account when its person signs in at once, and after a restore see that the file came back. Naming an
 account does not end the sessions it already has: sign it out once (`/logout` ends every session of the person).
 The wrong-code counts and the last accepted code live in the process, so a restart forgets them.
+
+## The local key — the app on the office's own computer, no password (`localkey.go`, DGO-2793)
+
+Whoever holds the computer an office runs on already holds the office (its CLI runs as root on its store), so the
+office's own app on that computer is not asked for a password. Nothing of the sign-in above changes; this is a door
+beside it:
+
+- **The key** is a signing pair (Ed25519). The app makes it and keeps the private half in the OS user's own store;
+  this service keeps the **public** half only, in `/etc/forward-auth/local-keys` (`FORWARD_AUTH_LOCAL_KEYS_FILE`,
+  0600) — one JSON line per key: its id, the account it signs in, a name, the day. A name is one app on one
+  computer: a new key under a name the account already has replaces that one, and `add` says which
+  (`replaced <id>, which <account> had under the same name`). At most 8 names; a ninth is refused.
+- **Enrolment** is an act on the office's machine: `dgo forward-auth local-key add <public key> [account]
+  [--name …]` (`-local-key-add`). With no account named, the office's one admin who is a person; several admins,
+  an account with no password, or one that signs in with a second step: refused, in words. `local-key list`,
+  `local-key revoke <id>` (in force at the key's next use), `local-key door` (the address below).
+- **The door** is a second listener, `FORWARD_AUTH_LOCAL_LISTEN` (`:9079` in the compose; declared empty in `.env`
+  = no door), published on this machine's loopback only and never routed by the edge. **No fixed host port:**
+  Docker picks a free one (`127.0.0.1:${FORWARD_AUTH_LOCAL_PORT:-}:9079`), so this service never fails to start
+  over a taken port and two offices on one machine never meet; `local-key door` asks the engine which (by the
+  container's name, else through compose) and then asks the door itself, its health question: a published port
+  with nobody behind it — the service down, or an office that declared no door, since the compose maps the port
+  all the same — is no door, the verb says so, and `add` then enrols nothing.
+
+  | path | what it answers |
+  |---|---|
+  | `POST /local/hello` `{"id"}` | `{"nonce","until"}` — 60 seconds. Any id gets one the same way: nothing is looked up, nothing is kept. |
+  | `POST /local/enter` `{"id","nonce","sig"}` | `sig` = Ed25519 over `dgo-local-key v1\n<origin of the external URL>\n<id>\n<nonce>` → `{"user","cookie":{name,value,url,domain,secure,expires}}`: this service's ordinary session for the key's account, for the app to put in its own cookie store. Anything else: `403 {"error":"refused"}`, one answer for every reason, after the same work. |
+
+  POST + `application/json` only; a request carrying `Origin`, `Referer` or `Sec-Fetch-Site`, or a `Host` that is
+  not this machine's loopback, is refused before anything is read — a page open on the same computer can reach
+  127.0.0.1, and cannot make that request.
+- **No attempt limit, on purpose.** A signature cannot be guessed, so counting wrong answers protects nothing — and
+  it would let any program on the machine lock the real key out (an id is no secret, and behind the published port
+  every local program has one address). A right answer always opens.
+- **A nonce is held nowhere.** It is 32 bytes — its end, random, and an HMAC under a key of this service's own over
+  the id it was made for — so the service checks one it is handed back without having kept it: a hello costs no
+  memory, and nobody's knocking (not even with the key's own id) pushes the app's nonce out before its answer. Once
+  only is kept the other way round: a nonce that carried a RIGHT answer is remembered until it ends, so the answer
+  cannot be played again — only the key's holder can add to that list, and only to its own share of it (128 at
+  once for one key). A nonce has one spelling: 43 letters, no spare bits.
+- **The log** says every use (`signed in by the local key: user= key=`), and a refusal with its reason once a
+  minute per address (`local key refused: reason=`, through refusal.go's limit); the caller hears no reason.
+
+Said once: the office's other containers reach the door on the office network; they hold no key. A second step is
+not passed (the owner's open decision, DGO-2793). Revoking a key does not end a session it already opened: that
+ends at the person's sign-out or its 14 days. The list of spent nonces lives in the process: within the minute a
+nonce lives, a restart forgets that its answer was used. An external URL written with a non-ASCII host is signed
+for as written, and the app's origin is its punycode: write the host in ASCII. Tests: `localkey_test.go`,
+`localkey_hook_test.go` (the verb, with stand-ins for compose and the engine; skipped where there is no bash); the
+app's half: `packaging/desktop/src/localkey.js`.
 
 ## Use by person (`usage.go`, 0.4 v040-117)
 

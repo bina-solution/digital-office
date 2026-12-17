@@ -1,5 +1,13 @@
 # Deployment Context — digital-office (baseline inventory)
 
+> **HISTORICAL — the single-host baseline of July 2026, kept as it was.** Measured 2026-12-04 (the Shabbat's 3.8/3.9):
+> `example.bina-solutions.co.il` does not answer, and there is no `COPILOT` branch, no `production/`/`development/`
+> compose tree. Today the office is a herd of offices, each `<svc>.<office>.digital-office.co.il` (the HP:
+> `console.bina-solutions.…`, vps1 the public door: `*.staging.…`), each compiled from `apps/*/app.json` +
+> `platform.state.yaml` into `.generated/`. **Services, domains and ports today**: each app's `app.json` (its routes and
+> port), `apps/computers/herd.yaml` and `context/private/docs/dgo-herd.md` (which office runs what, and where),
+> `./dgo dgo link status` (the links). What follows below is the July inventory, not the present.
+
 Single Debian host, one Docker Compose project rooted at `/root/digital-office`,
 behind Traefik v3.3. Branch: `COPILOT`. Run ALL compose cmds from repo root.
 

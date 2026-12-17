@@ -88,7 +88,9 @@ SNAP: dict = {"state": "empty", "data": None, "computed_at": None, "started_at":
               "last_wedge": None,
               "last": None}      # the last COMPLETED sweep's snapshot — what a page stands on meanwhile
 _SNAP_LOCK = asyncio.Lock()
-STALE_AFTER = 300.0          # seconds; a sweep this old is refreshed on next read
+# Its own name: the night's STALE_AFTER below (26 h, DGO-1517) once shared this one, and the module's later binding
+# won — a page opened 18 hours after the last sweep was shown that sweep and never started another (DGO-2864).
+SWEEP_STALE_AFTER = 300.0    # seconds; a sweep this old is refreshed on next read
 
 # ── the last completed sweep, kept past this process ───────────────────────────────────────────
 #
@@ -204,7 +206,7 @@ def _shown():
 
     A sweep builds a NEW snapshot and puts it in the complete one's place at its first section, so
     for as long as a sweep ran the page stood on placeholders for everything not re-scanned yet —
-    after a restart, and on every visit that found the last sweep older than STALE_AFTER. By the
+    after a restart, and on every visit that found the last sweep older than SWEEP_STALE_AFTER. By the
     maps' own rule that screen was never drawn: three looks on 2026-10-09 gave up on it after 25
     seconds. "Partial data labelled partial beats a spinner" holds for a FIRST sweep, which has
     nothing else to show; it does not make a known answer worth hiding.
@@ -249,7 +251,7 @@ async def _ensure_sweep(force=False):
             SNAP["last_wedge"] = msg
             SNAP["state"] = "error"
         fresh = (SNAP["state"] == "ready" and SNAP["computed_at"] is not None
-                 and (time.time() - (SNAP["started_at"] or 0)) < STALE_AFTER)
+                 and (time.time() - (SNAP["started_at"] or 0)) < SWEEP_STALE_AFTER)
         if fresh and not force:
             return
         SNAP["gen"] += 1
@@ -642,13 +644,15 @@ STALE_FILE = "stale-alerts.json"
 NOTIFICATIONS_URL = (os.environ.get("NOTIFICATIONS_URL") or "http://notifications:8977").rstrip("/")
 
 
-def _notify(source_id: str, title: str, body: str, level: str) -> bool:
-    """One row in the office's notifications, deduplicated by `source_id` (one per outage)."""
+def _notify(source_id: str, title: str, body: str, level: str, en: tuple | None = None) -> bool:
+    """One row in the office's notifications, deduplicated by `source_id` (one per outage). `en` is its English
+    twin, (title, body): an English office reads it instead (DGO-3313; the board keeps it in meta.en)."""
     import urllib.request
+    twin = {"title_en": en[0], "body_en": en[1]} if en else {}
     req = urllib.request.Request(
         f"{NOTIFICATIONS_URL}/api/notifications", method="POST", headers={"Content-Type": "application/json"},
         data=json.dumps({"source": "data-management", "source_id": source_id, "title": title, "body": body,
-                         "level": level, "link": "/#/m/data-management"}, ensure_ascii=False).encode())
+                         "level": level, "link": "/#/m/data-management", **twin}, ensure_ascii=False).encode())
     import urllib.error
     try:
         with urllib.request.urlopen(req, timeout=8) as r:
@@ -709,7 +713,9 @@ def tell_stale(now: datetime, notify=_notify, running: frozenset = frozenset()) 
             rec["tried"] = stamp
             if notify(_TARGETS_SID, "קובץ יעדי הגיבוי לא נקרא — שום גיבוי לילה לא מתחיל",
                       f"ניהול הנתונים לא קורא את קובץ היעדים ({str(e)[:160]}), ולכן אף יעד לא מגובה עד שיתוקן.",
-                      "error"):
+                      "error", en=("The backup targets file cannot be read — no nightly backup starts",
+                                   f"Data management cannot read the targets file ({str(e)[:160]}), so no target is "
+                                   f"backed up until it is fixed.")):
                 rec["told"] = True
                 told.append(_TARGETS_SID)
         state[_TARGETS_KEY] = rec
@@ -718,7 +724,8 @@ def tell_stale(now: datetime, notify=_notify, running: frozenset = frozenset()) 
     if rec.get("told"):
         if stamp - (_num(rec.get("tried")) or 0.0) >= STALE_RETRY:
             rec["tried"] = stamp
-            if notify(_TARGETS_SID, "קובץ יעדי הגיבוי נקרא שוב", "גיבויי הלילה מתחילים שוב לפי הקובץ.", "info"):
+            if notify(_TARGETS_SID, "קובץ יעדי הגיבוי נקרא שוב", "גיבויי הלילה מתחילים שוב לפי הקובץ.", "info",
+                      en=("The backup targets file can be read again", "The nightly backups start again from it.")):
                 told.append(_TARGETS_SID)
                 state.pop(_TARGETS_KEY, None)
             else:
@@ -747,7 +754,8 @@ def tell_stale(now: datetime, notify=_notify, running: frozenset = frozenset()) 
                 sid = f"backup-stale-{tid}-{int(since or 0)}"
                 rec["tried"] = stamp
                 if not notify(sid, f"הגיבוי ל-{tid} חזר", "גיבוי לילה הסתיים בהצלחה (תמונת מצב ובדיקה תקינה).",
-                              "info"):
+                              "info", en=(f"The backup of {tid} is back",
+                                          "A nightly backup finished successfully (a snapshot and a passing check).")):
                     state[tid] = rec                       # told when it is delivered
                     continue
                 told.append(sid)
@@ -764,8 +772,12 @@ def tell_stale(now: datetime, notify=_notify, running: frozenset = frozenset()) 
             body = (f"הגיבוי התקין האחרון ל-{tid} הסתיים לפני {hours} שעות" if good is not None
                     else f"לא נרשם אף גיבוי תקין ל-{tid} מאז שהוגדר, לפני {hours} שעות") + \
                    ". פרטי הריצה האחרונה בניהול הנתונים."
+            body_en = (f"The last good backup of {tid} finished {hours} hours ago" if good is not None
+                       else f"No good backup of {tid} has been recorded since it was set up, {hours} hours ago") + \
+                ". The last run's details are in data management."
             # `error`: a backup that stopped is what rings the phone (notifications/push.py, PUSH_LEVELS)
-            if notify(sid, f"אין גיבוי תקין ל-{tid} כבר {hours} שעות", body, "error"):
+            if notify(sid, f"אין גיבוי תקין ל-{tid} כבר {hours} שעות", body, "error",
+                      en=(f"No good backup of {tid} for {hours} hours", body_en)):
                 rec["told"] = True
                 told.append(sid)
         state[tid] = rec
@@ -799,14 +811,19 @@ def _tell_prune_late(targets: dict, state: dict, stamp: float, notify, told: lis
             days = int((stamp - pruned) // 86400)
             if notify(sid, f"המאגר {tid} לא נוקה כבר {days} ימים",
                       "הגיבויים נשמרים, אבל מה שנשכח לא נמחק מהמאגר והוא מתמלא — הניקוי השבועי נחסם (משיכה של לשכה אחרת "
-                      "פתוחה בזמנו) או נכשל. פרטי הריצה האחרונה בניהול הנתונים.", "warning"):
+                      "פתוחה בזמנו) או נכשל. פרטי הריצה האחרונה בניהול הנתונים.", "warning",
+                      en=(f"The store {tid} has not been pruned for {days} days",
+                          "The backups are kept, but what was forgotten is not deleted from the store, and it fills "
+                          "up — the weekly prune was blocked (another office's pull was open at its time) or failed. "
+                          "The last run's details are in data management.")):
                 rec["told"] = True
                 told.append(sid)
             state[key] = rec
         elif not late and rec.get("told"):
             rec["tried"] = stamp
             if notify(str(rec.get("sid") or f"backup-prune-late-{tid}"), f"המאגר {tid} נוקה שוב",
-                      "הניקוי של המאגר רץ שוב.", "info"):
+                      "הניקוי של המאגר רץ שוב.", "info",
+                      en=(f"The store {tid} was pruned again", "The store's prune ran again.")):
                 told.append(str(rec.get("sid")))
                 state.pop(key, None)
             else:

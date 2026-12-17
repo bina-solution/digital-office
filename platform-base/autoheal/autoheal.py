@@ -207,8 +207,11 @@ def log(msg):
     print(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} autoheal: {msg}", flush=True)
 
 
-def notify(level, title, body, name, event_id, state=None):
+def notify(level, title, body, name, event_id, state=None, en=None):
     """Surface an event on the platform's own notification centre. Best-effort by design.
+
+    `en` is the notice's English twin, (title, body): an English office reads it instead of the Hebrew
+    (DGO-3313; the board keeps it in meta.en).
 
     `state="resolved"` says the episode is over (DGO-2111). Posted under the alarm's own source_id, it turns
     that row into the «back» line and the board marks it read. Before this, «works again» and a container that
@@ -234,6 +237,8 @@ def notify(level, title, body, name, event_id, state=None):
     }
     if state:
         payload["meta"]["state"] = state
+    if en:
+        payload["title_en"], payload["body_en"] = en
     try:
         req = urllib.request.Request(
             NOTIFY_URL,
@@ -420,12 +425,18 @@ def revive_cycle(project, st):
                        f"הוא לא יופעל עוד אוטומטית — ההתראה הזאת נפתחת בלוח ההתראות, והלשכה קוראת אותה."
                        f"\n\nהשגיאה האחרונה: "
                        f"{s.get('Error') or 'קוד יציאה ' + str(s.get('ExitCode'))}",
-                       name, f"revive-breaker:{int(now)}")
+                       name, f"revive-breaker:{int(now)}",
+                       en=(f"{name} keeps falling down",
+                           f"It was started {len(starts)} times in the last {int(WINDOW / 3600)} hours and fell again. "
+                           f"It will not be started automatically any more — this notice opens on the notifications "
+                           f"board, and the office reads it.\n\nThe last error: "
+                           f"{s.get('Error') or 'exit code ' + str(s.get('ExitCode'))}"))
             continue
         if action != "start":
             continue
         down = int(_ago(s.get("FinishedAt"), now) / 60)
         why = f"קוד יציאה {s.get('ExitCode')}; דוקר לא הצליח להפעיל אותו: {s.get('Error')}"
+        why_en = f"exit code {s.get('ExitCode')}; Docker could not start it: {s.get('Error')}"
         if DRY_RUN:
             log(f"DRY RUN would start {name}: {reason}")
             continue
@@ -438,12 +449,19 @@ def revive_cycle(project, st):
                    f"הוא נפל ({why}) ודוקר לא הקים אותו שוב; הוא היה למטה {down} דקות. "
                    f"הלשכה הפעילה אותו (הפעלה {len(starts) + 1} מתוך {REVIVE_MAX} המותרות ב-"
                    f"{int(WINDOW / 3600)} שעות).",
-                   name, f"revive:{int(now)}")
+                   name, f"revive:{int(now)}",
+                   en=(f"{name} fell and was started again",
+                       f"It fell ({why_en}) and Docker did not bring it back up; it was down for {down} minutes. "
+                       f"The office started it (start {len(starts) + 1} of the {REVIVE_MAX} allowed in "
+                       f"{int(WINDOW / 3600)} hours)."))
         else:
             log(f"FAILED to start {name} — docker refused the request")
             notify("error", f"ההפעלה של {name} נכשלה",
                    f"הוא נפל ({why}) לפני {down} דקות, ומנוע המכולות סירב להפעיל אותו. ניסיון נוסף "
-                   f"אחרי ההמתנה.", name, f"revive-failed:{int(now)}")
+                   f"אחרי ההמתנה.", name, f"revive-failed:{int(now)}",
+                   en=(f"Starting {name} failed",
+                       f"It fell ({why_en}) {down} minutes ago, and the container engine refused to start it. "
+                       f"Another try after the wait."))
 
 
 # ── the overdue one-off (DGO-1231) ───────────────────────────────────────────────────────────────
@@ -529,7 +547,10 @@ def overdue_cycle(project, st):
             log(f"{'DRY RUN would stop' if action == 'stop' else 'OVERDUE (not ours to stop)'} {name}: {reason} :: {what}")
             notify("warning", f"{name} רץ ביד כבר יותר מדי זמן",
                    f"מכולה שהופעלה ביד (לא חלק מהלשכה), {reason}. היא לא נעצרה מכאן.\n\n{what}",
-                   name, f"oneoff-report:{row.get('Id', '')[:12]}")
+                   name, f"oneoff-report:{row.get('Id', '')[:12]}",
+                   en=(f"{name} has been running by hand for too long",
+                       f"A container started by hand (not part of the office), {reason}. It was not stopped from "
+                       f"here.\n\n{what}"))
             continue
         status, _ = _docker("POST", f"/containers/{row.get('Id')}/stop?t=10", timeout=40)
         ok = status in (204, 304)
@@ -540,7 +561,11 @@ def overdue_cycle(project, st):
                f"מכולה שהופעלה ביד, {reason}. {'היא נעצרה' if ok else 'מנוע המכולות סירב לעצור אותה'}"
                f" כדי שלא תצרוך את המעבד של הלשכה.\n\n{what}\n\nתווית {ONEOFF_KEEP_LABEL}=true משאירה מכולה כזו, "
                f"ו-{ONEOFF_AGE_LABEL}=<שניות> נותנת לה זמן אחר.",
-               name, f"oneoff-stop:{row.get('Id', '')[:12]}")
+               name, f"oneoff-stop:{row.get('Id', '')[:12]}",
+               en=(f"{name} was stopped: a one-off job that did not finish",
+                   f"A container started by hand, {reason}. {'It was stopped' if ok else 'The container engine refused to stop it'}"
+                   f" so that it does not use the office's processor.\n\n{what}\n\nThe label {ONEOFF_KEEP_LABEL}=true "
+                   f"keeps such a container, and {ONEOFF_AGE_LABEL}=<seconds> gives it another time."))
 
 
 # ── on demand (DGO-1270): an app that runs only while it is used ──────────────────────────────────
@@ -808,11 +833,20 @@ def tmp_cycle(st):
     def line(size, group, count, age):
         many = f"{count} פריטים" if count > 1 else "פריט אחד"
         return f"• {group}{'*' if count > 1 else ''} — {many}, {at_least}{size / 2 ** 20:.0f} MB, הישן לפני {age / 86400:.1f} ימים"
+
+    def line_en(size, group, count, age):
+        many = f"{count} items" if count > 1 else "one item"
+        return (f"• {group}{'*' if count > 1 else ''} — {many}, {'' if whole else 'at least '}{size / 2 ** 20:.0f} MB, "
+                f"the oldest from {age / 86400:.1f} days ago")
     log(f"TMP {reason} :: " + ", ".join(f"{g} x{c} {s / 2 ** 20:.0f} MB" for s, g, c, _a in big))
     notify("warning", f"קבצים ב-/tmp תופסים {used / 2 ** 20:.0f} MB מהזיכרון",
            "ה-/tmp של המחשב הזה הוא זיכרון (tmpfs), ומה שעבודה שהורצה ביד משאירה בו תופס זיכרון ו-swap עד "
            "שהוא מתנקה לבד אחרי 10 ימים. כלום לא נמחק מכאן. הגדולים:\n" + "\n".join(line(*g) for g in big),
-           "tmp", f"tmp-ram:{int(now)}")
+           "tmp", f"tmp-ram:{int(now)}",
+           en=(f"Files in /tmp take {used / 2 ** 20:.0f} MB of memory",
+               "This computer's /tmp is memory (tmpfs), and what a job run by hand leaves there takes memory and swap "
+               "until it is cleaned by itself after 10 days. Nothing was deleted from here. The largest:\n"
+               + "\n".join(line_en(*g) for g in big)))
     st["told"] = True
 
 
@@ -966,7 +1000,13 @@ def wait_for_project(sleep=time.sleep, alarm_after=5):
                    "מדווח על אף מכולה: במנוע אחד יכולות לשבת שתי לשכות, ופעולה על מכולה של השכן היא נזק "
                    "אמיתי. הוא שואל שוב כל דקה. אם זה לא עובר: לוודא ש-DEPLOYMENT_NAME מתאים לשם הלשכה "
                    f"({os.environ.get('DEPLOYMENT_NAME') or 'bina-deployment'}) ולקום מהקומפוז שלה.",
-                   "autoheal", episode)
+                   "autoheal", episode,
+                   en=("Self-healing is not working — its project is not known",
+                       f"For {misses} minutes the service has not known which office it serves, so it neither restarts "
+                       "nor reports any container: one engine can hold two offices, and acting on a neighbour's "
+                       "container is real harm. It asks again every minute. If this does not pass: check that "
+                       f"DEPLOYMENT_NAME matches the office's name ({os.environ.get('DEPLOYMENT_NAME') or 'bina-deployment'}) "
+                       "and that it comes up from that office's compose."))
             told = True
         sleep(60)
         project = own_project()
@@ -975,7 +1015,10 @@ def wait_for_project(sleep=time.sleep, alarm_after=5):
             if told:
                 notify("info", "הריפוי העצמי פועל שוב",
                        f"הפרויקט שלו ענה אחרי {misses} דקות ({project}): מעכשיו הוא מפעיל מחדש ומדווח כרגיל.",
-                       "autoheal", episode, state="resolved")
+                       "autoheal", episode, state="resolved",
+                       en=("Self-healing works again",
+                           f"Its project answered after {misses} minutes ({project}): from now on it restarts and "
+                           f"reports as usual."))
             return project
         misses += 1
 
@@ -1017,7 +1060,10 @@ def main():
                 notify("warning", "אין קשר למנוע המכולות",
                        f"כבר {int(blind * INTERVAL)} שניות המנוע אינו עונה. כל עוד זה נמשך, אף שירות "
                        f"אינו מושגח ואינו מופעל מחדש.",
-                       "autoheal", f"blind:{int(time.time())}")
+                       "autoheal", f"blind:{int(time.time())}",
+                       en=("No contact with the container engine",
+                           f"The engine has not answered for {int(blind * INTERVAL)} seconds. While this lasts, no "
+                           f"service is watched or restarted."))
             time.sleep(INTERVAL)
             continue
         if blind:
@@ -1075,7 +1121,12 @@ def main():
                            "הוא סומן להפעלה מחדש אוטומטית, אבל שירות מהסוג הזה (מסד נתונים, קצה הרשת) "
                            "לעולם אינו מופעל כך: הפעלה מחדש של מסד נתונים עולה כשתי דקות שבהן הלשכה "
                            "כולה בלי אחסון. הסימון הוא טעות בהגדרת השירות.",
-                           name, f"refuse:{int(now)}")
+                           name, f"refuse:{int(now)}",
+                           en=(f"{name} will not be restarted automatically",
+                               "It is marked for automatic restart, but a service of this kind (a database, the "
+                               "network's edge) is never restarted that way: restarting a database costs about two "
+                               "minutes in which the whole office has no storage. The mark is a mistake in the "
+                               "service's settings."))
                 continue
 
             if action == "breaker":
@@ -1086,7 +1137,11 @@ def main():
                     notify("error", f"ההפעלה מחדש של {name} לא עוזרת",
                            f"{len(hist)} הפעלות מחדש ב-{int(WINDOW / 3600)} השעות האחרונות, והוא עדיין "
                            f"לא תקין. הוא לא יופעל מחדש שוב — ההתראה הזאת נפתחת בלוח ההתראות, והלשכה קוראת אותה.",
-                           name, f"breaker:{int(now)}")
+                           name, f"breaker:{int(now)}",
+                           en=(f"Restarting {name} does not help",
+                               f"{len(hist)} restarts in the last {int(WINDOW / 3600)} hours, and it is still not "
+                               f"healthy. It will not be restarted again — this notice opens on the notifications "
+                               f"board, and the office reads it."))
                 continue
 
             if action != "restart":
@@ -1111,12 +1166,19 @@ def main():
                        f"הפלט האחרון של בדיקת התקינות:\n{detail}\n\n"
                        f"הפעלה מחדש {len(history[name])} מתוך {MAX_RESTARTS} המותרות "
                        f"ב-{int(WINDOW / 3600)} שעות.",
-                       name, f"restart:{int(now)}")
+                       name, f"restart:{int(now)}",
+                       en=(f"{name} was restarted automatically",
+                           f"It was unhealthy for {held} seconds in a row.\n\n"
+                           f"The last output of its health check:\n{detail}\n\n"
+                           f"Restart {len(history[name])} of the {MAX_RESTARTS} allowed "
+                           f"in {int(WINDOW / 3600)} hours."))
             else:
                 log(f"FAILED to restart {name} — docker refused the request")
                 notify("error", f"ההפעלה מחדש של {name} נכשלה",
                        f"מנוע המכולות סירב לבקשה. הוא לא תקין כבר {held} שניות.",
-                       name, f"failed:{int(now)}")
+                       name, f"failed:{int(now)}",
+                       en=(f"Restarting {name} failed",
+                           f"The container engine refused the request. It has been unhealthy for {held} seconds."))
 
         for gone in set(streaks) - seen:
             streaks.pop(gone, None)
@@ -1140,7 +1202,9 @@ def main():
                 if name in began and seen.get("Running") and (seen.get("Health") or {}).get("Status") == "healthy":
                     notify("info", f"{name} תקין שוב",
                            f"אחרי {max(1, int((now - began[name]) / 60))} דקות במצב לא תקין.",
-                           name, f"unhealthy:{int(began[name])}", state="resolved")
+                           name, f"unhealthy:{int(began[name])}", state="resolved",
+                           en=(f"{name} is healthy again",
+                               f"After {max(1, int((now - began[name]) / 60))} minutes in an unhealthy state."))
             for name in due:
                 mins = int((now - since[name]) / 60)
                 detail = last_probe(inspect(ids[name]) or {})
@@ -1149,7 +1213,10 @@ def main():
                 notify("warning", f"{name} לא תקין כבר {mins} דקות",
                        "הוא אינו מופעל מחדש אוטומטית: לא סומן לכך, או שהוא מסוג שלעולם אינו מופעל "
                        f"כך.\n\nהפלט האחרון של בדיקת התקינות:\n{detail}",
-                       name, f"unhealthy:{int(since[name])}")
+                       name, f"unhealthy:{int(since[name])}",
+                       en=(f"{name} has been unhealthy for {mins} minutes",
+                           "It is not restarted automatically: it was not marked for that, or it is of a kind that "
+                           f"is never restarted that way.\n\nThe last output of its health check:\n{detail}"))
 
         try:
             revive_cycle(project, revive)
@@ -1434,7 +1501,7 @@ def selftest():
                    mb["meet-verify"] < 0.6, mb["sparse"] < 1, mb.get("a-link", 0) < 0.01),
                   (True, ["meet-verify", "examplech"], 3, True, True, True))
             g["HOST_TMP"], g["mount_type"], g["TMP_LIMIT"] = d, (lambda path, mountinfo=None: "tmpfs"), 512 * mib
-            g["notify"] = lambda level, title, body, name, event_id: told.append((level, title, body))
+            g["notify"] = lambda level, title, body, name, event_id, en=None: told.append((level, title, body, en))
             os.statvfs = lambda p: types.SimpleNamespace(f_blocks=1_000_000, f_bfree=1_000_000 - 1103 * 256,
                                                          f_frsize=4096)
             st = {"next": 0, "told": False}
@@ -1444,6 +1511,10 @@ def selftest():
             check("a 1,103 MB tmpfs /tmp -> one warning, its groups named, not two",
                   (len(told), told[0][0] if told else None, "examplech* — 3 פריטים" in (told[0][2] if told else ""),
                    "1103 MB" in (told[0][1] if told else "")), (1, "warning", True, True))
+            # its English twin (DGO-3313): the same numbers and the same groups, in English
+            en = told[0][3] if told else None
+            check("…and its English twin says the same, in English",
+                  (bool(en), en and "1103 MB" in en[0], en and "examplech* — 3 items" in en[1]), (True, True, True))
         finally:
             g["HOST_TMP"], g["mount_type"], g["notify"], g["TMP_LIMIT"], os.statvfs = saved
 
@@ -1466,7 +1537,7 @@ def selftest():
     ids, states = [], []             # each notice's id: one episode is ONE notice (DGO-2111); and its end
     try:
         g["own_project"] = ask
-        g["notify"] = lambda level, title, body, name, event_id, state=None: (
+        g["notify"] = lambda level, title, body, name, event_id, state=None, en=None: (
             told.append(level), ids.append(event_id), states.append(state))
         g["_heartbeat"] = lambda watching, refused="": beats.append(refused)
         try:

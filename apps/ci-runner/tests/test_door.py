@@ -98,8 +98,8 @@ repo = Path(tempfile.mkdtemp(prefix="door-repo-"))
 (repo / "dgo").write_text("#!/usr/bin/env bash\n"
                            "echo \"args: $*\"\n"
                            "env | grep -c CI_SECRET_PLANTED | sed 's/^/planted: /'\n"
-                           "echo \"heavy: ${BBOX_HEAVY:-}\"\n"
-                           "echo \"via: ${BBOX_VIA:-}\"\n"
+                           "echo \"heavy: ${DGO_HEAVY:-}\"\n"
+                           "echo \"via: ${DGO_VIA:-}\"\n"
                            "case \"$1\" in\n"
                            "  status) exit 0 ;;\n"
                            "  computers) exit 3 ;;\n"
@@ -120,8 +120,8 @@ log = (STATE / "door" / "jobs" / jid / "log").read_text()
 check("a job runs the checkout's bbox with its words, and ends done/0", out["state"] == "done" and out["exit"] == 0
       and "args: status" in log, (out, log))
 check("…in an environment with nothing of the worker's own (a planted secret is not there)", "planted: 0" in log, log)
-check("…and as light work: no heavy-job slot asked (BBOX_HEAVY=off)", "heavy: off" in log, log)
-check("…and as a hop from another office: it never goes on to a second (BBOX_VIA=1)", "via: 1" in log, log)
+check("…and as light work: no heavy-job slot asked (DGO_HEAVY=off)", "heavy: off" in log, log)
+check("…and as a hop from another office: it never goes on to a second (DGO_VIA=1)", "via: 1" in log, log)
 door.LOG_PAGE = 5
 hebrew = "שלום עולם — ok\n".encode("utf-8")
 (STATE / "door" / "jobs" / jid / "log").write_bytes(hebrew)
@@ -300,8 +300,10 @@ check("a malformed claim is refused before the vault is asked", who is None and 
 server._secrets = saved
 check("a job's environment names the engine's socket, so dgo never starts an engine of its own",
       door._env("/x")["BBOX_DOCKER_SOCK"] == "/var/run/docker.sock")
-check("…and names the engine itself (BBOX_DOCKER_HOST), so dgo never probes it and falls back — even when busy",
-      door._env("/x").get("BBOX_DOCKER_HOST") == "unix:///var/run/docker.sock")
+check("…and names the engine itself (DGO_DOCKER_HOST), so dgo never probes it and falls back — even when busy",
+      door._env("/x").get("DGO_DOCKER_HOST") == "unix:///var/run/docker.sock")
+check("…under its former name too, for a job of a commit before the move (DGO-2484)",
+      door._env("/x").get("BBOX_DOCKER_HOST") == "unix:///var/run/docker.sock")   # until cli-108
 # the reader's test gaps, each a case
 check("a job id is anchored at both ends: a longer string around a real id is no job",
       door.find(STATE, "x" + cli_job["id"] + "x", door.LOCAL)[0] is None)

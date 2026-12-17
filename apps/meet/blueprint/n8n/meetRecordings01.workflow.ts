@@ -135,10 +135,17 @@ const FAILED_MARK = 'התמלול לא הושלם';
 // «פשוט צריך לתמלל בשתי השפות … בשפה שהדברים נאמרו»): ivrit.ai's Whisper for the Hebrew, and
 // OpenAI's own Whisper for the English — each stretch in the language it was spoken (\`auto\`), so a
 // meeting held in English, or in both, has its words as they were said.
+// WHICH PASSES, IN WHICH ORDER, IS THE OFFICE'S (Meetings › Settings, the owner 2026-11-21: «ברירת מחדל התמלול
+// בלשכה הזאת יהיה באנגלית ואז גם בעברית»): meet-start's listing says it (\`transcription.passes\`, the first one
+// first). A slot per model — 'he' is ivrit.ai's Hebrew, 'en' is Whisper (English, or as spoken) — so this memory
+// (jobs, tries, the items' sections) keeps its two names whatever the languages. The FIRST pass is the one a new
+// recording's item waits for and shows first; the second is put into it when it comes. A meet-start from before the
+// setting says nothing: ivrit then Whisper as spoken, as below.
 const PASSES = {
   he: { model: 'ivrit', language: 'he' },
   en: { model: 'whisper', language: 'auto' },
 };
+let ORDER = ['he', 'en'];
 const EN_TITLE = 'Transcript (Whisper';   // how the writer's second section begins
 // An item this writer finished carries MARK in its footer (every item it writes does, silent and
 // failed ones too) and no PENDING_EN: the line an item written before its Whisper pass came back has
@@ -149,6 +156,8 @@ const PENDING_EN = '(the Whisper transcript is still being made';
 const HE_LOST = 'התמלול בעברית נכשל';
 const EN_LOST = 'The Whisper transcript failed';
 const HE_TITLE = '<h2>תמלול בעברית (ivrit.ai)</h2>';   // (the line counts right under it, as the writer reads it)
+// …and the line its Hebrew section holds while the Hebrew pass is the second one and still being made
+const PENDING_HE = 'התמלול בעברית עוד בהכנה';
 
 // Only read until the run knows it has work (ONE RUN AT A TIME below): n8n saves this static data at
 // the end of a run that wrote to it, and a run that only stepped aside must not save its old copy over
@@ -164,9 +173,11 @@ const statusOf = (e) => {
   return n || (m ? Number(m[1]) : 0);
 };
 const rows = (x) => (Array.isArray(x) ? x : (x && x.results) || []);
-const notify = (level, title, body) => helpers.httpRequest({
+// en: the English twin (DGO-3313), [title_en, body_en], sent beside the Hebrew when given
+const notify = (level, title, body, en) => helpers.httpRequest({
   method: 'POST', url: 'http://notifications:8977/api/notifications', json: true, timeout: 15000,
-  body: { source: 'meet', source_id: 'recordings', level, title, body, link: '/#/m/meet' },
+  body: Object.assign({ source: 'meet', source_id: 'recordings', level, title, body, link: '/#/m/meet' },
+    en ? { title_en: en[0], body_en: en[1] } : {}),
 }).catch(() => {});
 
 // meet-start down or answering nonsense: said on the first run and then every twelfth (with
@@ -181,7 +192,8 @@ try {
 } catch (e) {
   state.listFails = (state.listFails || 0) + 1;
   if (state.listFails === 1 || state.listFails % 12 === 0) {
-    await notify('error', 'פגישות: רשימת ההקלטות לא נקראה', 'ניסיון ' + state.listFails + ' · ' + why(e));
+    await notify('error', 'פגישות: רשימת ההקלטות לא נקראה', 'ניסיון ' + state.listFails + ' · ' + why(e),
+      ['Meetings: the list of recordings could not be read', 'Attempt ' + state.listFails + ' · ' + why(e)]);
   }
   return [];
 }
@@ -198,6 +210,19 @@ if (!viaHook && hook && ((hook.busy && nowS - (Number(hook.busy_since) || 0) < 2
   return [];
 }
 if (state.listFails) state.listFails = 0;
+// the office's passes (Meetings › Settings): their models and languages, and their order
+{
+  const tx = listing.transcription;
+  const order = [];
+  for (const p of (tx && Array.isArray(tx.passes) ? tx.passes : [])) {
+    const slot = p && (p.slot === 'he' || p.slot === 'en') ? p.slot : null;
+    if (!slot || order.includes(slot) || !p.model || !p.language) continue;
+    PASSES[slot] = { model: String(p.model), language: String(p.language) };
+    order.push(slot);
+  }
+  if (order.length) ORDER = order;
+}
+const FIRST = ORDER[0], SECOND = ORDER[1] || null;
 state.jobs = state.jobs || {};       // key -> { he: { id, at }, en: { id, at } }
 state.done = state.done || {};       // key -> { issue, at, rev }
 state.tries = state.tries || {};     // key|pass -> attempts that failed
@@ -220,7 +245,8 @@ const out = [];
 if (!base.plane_api) {
   state.noPlane = (state.noPlane || 0) + 1;
   if (state.noPlane === 1 || state.noPlane % 288 === 0) {
-    await notify('warning', 'פגישות: אין לאן לכתוב את ההקלטות', 'אף משרד מקושר לא מפרסם Plane (MEET_PLANE_API_URL ריק); ההקלטות נשמרות, ולא נפתחים להן פריטים.');
+    await notify('warning', 'פגישות: אין לאן לכתוב את ההקלטות', 'אף משרד מקושר לא מפרסם Plane (MEET_PLANE_API_URL ריק); ההקלטות נשמרות, ולא נפתחים להן פריטים.',
+      ['Meetings: nowhere to write the recordings', 'No linked office publishes Plane (MEET_PLANE_API_URL is empty); the recordings are kept, and no items are opened for them.']);
   }
   return [];
 }
@@ -266,7 +292,7 @@ const older = (key) => !!state.done[key] && (state.done[key].rev || 1) < WRITER;
 // an item whose Hebrew pass is tried again (touch 'hebrew')
 const heAgain = (key) => !!state.done[key] && !older(key) && state.done[key].again === 'he';
 const touching = (key) => older(key) || heAgain(key);
-const wants = (key) => (older(key) ? ['en'] : heAgain(key) ? ['he'] : ['he', 'en']);
+const wants = (key) => (older(key) ? ['en'] : heAgain(key) ? ['he'] : ORDER.slice());
 
 function mmss(sec) {
   const s = Math.max(0, Math.floor(sec || 0));
@@ -330,6 +356,7 @@ function ready(rec, key, r, error, more) {
     duration: any && any.duration ? Math.round(any.duration) : null,
     he_lines: heLines, en_lines: enLines,
     models: { he: modelOf(he), en: modelOf(en) },
+    order: ORDER, en_language: PASSES.en.language,
     lost: { he: !!r && !he && lost(key, 'he'), en: !!r && !en && lost(key, 'en') },
     // a failed recording is sent again later (RETRY_ROUNDS in all), when its sound is there
     retry: !!rec.audio && (state.rounds[key] || 1) < RETRY_ROUNDS,
@@ -376,7 +403,7 @@ const failedItem = (issue) => {
 };
 function settled(key, issue) {
   const whole = finished(issue);
-  const heLost = whole && String(issue.description_html || '').includes(HE_TITLE + '<p>' + HE_LOST);
+  const heLost = whole && [HE_LOST, PENDING_HE].some((s) => String(issue.description_html || '').includes(HE_TITLE + '<p>' + s));
   state.done[key] = { issue: issue.id, at: Date.now(), from: 'plane', rev: whole ? WRITER : WRITER - 1, again: heLost ? 'he' : null };
   if (whole && !heLost) delete state.jobs[key];   // (a Hebrew job already sent is the one its touch waits for)
   delete state.failed[key];
@@ -500,9 +527,10 @@ for (const rec of recs) {
     out.push(ready(rec, key, { he: r.he || null }, null, { touch: 'hebrew' }));
     continue;
   }
-  // a new recording: written once its Hebrew pass has answered; one with no Hebrew words waits for the
-  // Whisper pass (it may be a meeting held in English), and so does one whose Hebrew pass was given up
-  if (waits.he || (waits.en && !linesOf(r.he))) continue;
+  // a new recording: written once its FIRST pass has answered (the office's order: Hebrew, or English); one
+  // with no words in it waits for the second pass (it may be a meeting held in the other language), and so
+  // does one whose first pass was given up
+  if (waits[FIRST] || (SECOND && waits[SECOND] && !linesOf(r[FIRST]))) continue;
   if (!r.he && !r.en) {
     state.failed[key] = 'התמלול נכשל בשני המודלים (ניסיונות: ' + tries(key, 'he') + ', ' + tries(key, 'en') + ')';
     out.push(ready(rec, key, null, state.failed[key]));
@@ -520,12 +548,15 @@ for (const rec of recs) {
       settled(key, found);
       if (fails) {
         await notify('warning', 'פגישות: הקובץ לא צורף לפריט: ' + rec.room,
-          'הפריט נכתב, והקובץ לא צורף (ניסיונות: ' + fails + '); ההקלטה בקישור שבפריט.');
+          'הפריט נכתב, והקובץ לא צורף (ניסיונות: ' + fails + '); ההקלטה בקישור שבפריט.',
+          ['Meetings: the file was not attached to the item: ' + rec.room,
+            'The item was written, and the file was not attached (attempts: ' + fails + '); the recording is at the link in the item.']);
       }
       continue;
     }
   }
-  out.push(ready(rec, key, r, null, { en_pending: !!waits.en }));
+  const pending = SECOND && waits[SECOND] ? SECOND : null;
+  out.push(ready(rec, key, r, null, { en_pending: pending === 'en', he_pending: pending === 'he' }));
 }
 
 // 2. What is new, and what was given up (its item is written, it is never transcribed again); then
@@ -550,7 +581,8 @@ async function send(rec, key) {
     if (PASSES[p].model !== 'ivrit' && !(asr.models && asr.models[PASSES[p].model])) {
       if (!state.noWhisperAt || Date.now() - state.noWhisperAt > 24 * 3600 * 1000) {
         state.noWhisperAt = Date.now();
-        await notify('warning', 'פגישות: למתמלל אין את Whisper', 'התמלול בעברית נכתב; התמלול של Whisper יתווסף כשהמתמלל יעודכן (apitools-asr, DGO-955).');
+        await notify('warning', 'פגישות: למתמלל אין את Whisper', 'התמלול בעברית נכתב; התמלול של Whisper יתווסף כשהמתמלל יעודכן (apitools-asr, DGO-955).',
+          ['Meetings: the transcriber has no Whisper', 'The Hebrew transcript was written; the Whisper transcript will be added when the transcriber is updated (apitools-asr, DGO-955).']);
       }
       continue;
     }
@@ -560,7 +592,7 @@ async function send(rec, key) {
   }
 }
 // (a recording written this run with its Whisper transcript still to come has that pass sent now)
-const pendingEn = new Set(out.filter((i) => i.json.en_pending).map((i) => i.json.key));
+const pendingEn = new Set(out.filter((i) => i.json.en_pending || i.json.he_pending).map((i) => i.json.key));
 for (const rec of recs) {
   const key = rec.session + '/' + rec.file;
   if (state.done[key] || (emitted.has(key) && !pendingEn.has(key))) continue;
@@ -753,6 +785,7 @@ const PENDING_EN = '(the Whisper transcript is still being made';   // (the plan
 const HE_LOST = 'התמלול בעברית נכשל';     // a pass given up, as the item says it (the plan looks for it)
 const EN_LOST = 'The Whisper transcript failed';
 const HE_TITLE = '<h2>תמלול בעברית (ivrit.ai)</h2>';
+const PENDING_HE = 'התמלול בעברית עוד בהכנה';   // the Hebrew section while it is the second pass (the plan looks for it)
 const OLD_EN = '<h2>Transcript (English)</h2>';   // the translation's section, before DGO-955
 const OLD_PENDING = '(the English translation is still to come';   // …and its line while it waited
 const OLD_LABEL = 'ממתין לתרגום';         // the translation's label, before DGO-955: taken off
@@ -760,10 +793,19 @@ const MODEL_FACT = 'מודל התמלול';
 const state = $getWorkflowStaticData('global');
 state.planeFails = state.planeFails || {};
 let src = { key: '?', rec: {} };
-const notify = (level, title, body, link) => helpers.httpRequest({
+// en: the English twin (DGO-3313), [title_en, body_en], sent beside the Hebrew when given
+const notify = (level, title, body, link, en) => helpers.httpRequest({
   method: 'POST', url: 'http://notifications:8977/api/notifications', json: true, timeout: 15000,
-  body: { source: 'meet', source_id: src.key, level, title, body, link },
+  body: Object.assign({ source: 'meet', source_id: src.key, level, title, body, link },
+    en ? { title_en: en[0], body_en: en[1] } : {}),
 }).catch(() => {});
+// the plan's two reasons for giving a recording up (its state.failed), in English for the twin; any other as is
+const errorEn = (s) => {
+  const t = String(s || ''), both = 'התמלול נכשל בשני המודלים (ניסיונות: ';
+  if (t.startsWith(both)) return 'Transcription failed in both models (attempts: ' + t.slice(both.length);
+  if (t.startsWith('אין קובץ שמע להקלטה הזו')) return 'This recording has no audio file (jibri/finalize.sh did not write it)';
+  return t;
+};
 
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const lines = (text, dir) => text.split('\\n').filter(Boolean).map((l) => '<p dir="' + dir + '">' + esc(l) + '</p>').join('');
@@ -796,23 +838,28 @@ try {
     ? m.name + (m.revision ? ' @' + String(m.revision).slice(0, 8) : '') + (m.compute ? ' · ' + m.compute : '')
       + (m.rtf ? ' · פי ' + m.rtf + ' מזמן אמת' : '')
     : null);
-  const model = ([one(models.he), one(models.en)].filter(Boolean).join(' | ') || '—')
+  // the office's order (Meetings › Settings): English first, then Hebrew here — an item from a plan before the setting
+  // has none, and keeps the order it always had
+  const order = Array.isArray(src.order) && src.order.length ? src.order : ['he', 'en'];
+  const enFirst = order[0] === 'en';
+  const model = ((enFirst ? [one(models.en), one(models.he)] : [one(models.he), one(models.en)]).filter(Boolean).join(' | ') || '—')
     + (src.asr_office ? ' · תומלל ב-' + src.asr_office : '');
   const lost = src.lost || {};
   const heSection = HE_TITLE + (src.he_lines ? lines(src.he_lines, 'rtl')
-    : '<p>' + (lost.he ? HE_LOST + '.' + (src.no_audio ? ' אין עוד שמע לתמלל.' : src.retry ? ' הוא ינוסה שוב בעוד 6 שעות.' : '')
+    : '<p>' + (src.he_pending ? PENDING_HE + ': הוא יתווסף כאן כשיהיה מוכן.'
+      : lost.he ? HE_LOST + '.' + (src.no_audio ? ' אין עוד שמע לתמלל.' : src.retry ? ' הוא ינוסה שוב בעוד 6 שעות.' : '')
       : 'אין בו דיבור בעברית.') + '</p>');
-  const enSection = '<h2>' + EN_TITLE + ', each part as spoken)</h2>' + (src.en_lines ? lines(src.en_lines, 'auto')
+  const enSection = '<h2>' + EN_TITLE + (src.en_language === 'en' ? ', English)' : ', each part as spoken)') + '</h2>' + (src.en_lines ? lines(src.en_lines, 'auto')
     : '<p>' + (src.en_pending ? PENDING_EN + ': it is added here when it is ready)'
       : src.no_audio ? 'There is no audio left to transcribe.'
       : lost.en ? EN_LOST + '.' + (src.retry ? ' It is tried again in six hours.' : '') : 'Whisper found no speech in it.') + '</p>');
   // a pass given up is tried again in a later round: that pass alone ('he', 'en'), or the whole
   // recording when neither gave a transcript (true). A touch answers for its own pass only.
-  const heFailed = lost.he && src.touch !== 'whisper' && !src.no_audio;
+  const heFailed = lost.he && src.touch !== 'whisper' && !src.he_pending && !src.no_audio;
   const enFailed = lost.en && src.touch !== 'hebrew' && !src.en_pending && !src.no_audio;
   const failedPass = src.error ? true : heFailed ? 'he' : enFailed ? 'en' : false;
   // every item this writer writes says it (the plan reads «ivrit.ai + Whisper» as written by it)
-  const FOOTER = '<p><em>נכתב אוטומטית מאפליקציית הפגישות (apps/meet, תמלול: ivrit.ai + Whisper).</em></p>';
+  const FOOTER = '<p><em>נכתב אוטומטית מיישום הפגישות (apps/meet, תמלול: ivrit.ai + Whisper).</em></p>';
   // A meeting with speech that holds a minute or more of full silence (jibri/finalize.sh measured it):
   // said at the top of its item and in its notice (DGO-959: the owner's phone stopped sending his voice
   // when he showed another app, and 21 minutes were recorded silent with nobody in the room to hear it).
@@ -824,8 +871,9 @@ try {
   const SILENT_MARK = 'שקט מלא בהקלטה';
   const gaps = (rec.silences || []).filter((g) => Array.isArray(g) && g[1] - g[0] >= 60);
   const gapText = gaps.map((g) => clock(g[0]) + '–' + clock(g[1]) + ' (' + Math.max(1, Math.round((g[1] - g[0]) / 60)) + ' דק׳)').join(', ');
+  const gapTextEn = gaps.map((g) => clock(g[0]) + '–' + clock(g[1]) + ' (' + Math.max(1, Math.round((g[1] - g[0]) / 60)) + ' min)').join(', ');
   const SILENT_NOTE = gaps.length ? '<p><strong>⚠️ ' + SILENT_MARK + ': ' + esc(gapText) + '. אם דיברו אז, הקול לא הגיע להקלטה'
-    + ' — למשל טלפון שעבר לאפליקציה אחרת כשההתראות של Jitsi כבויות.</strong></p>' : '';
+    + ' — למשל טלפון שעבר ליישום אחר כשההתראות של Jitsi כבויות.</strong></p>' : '';
 
   // Plane answers (external_source, external_id) with the item itself, and 404 with none
   // (apps/project-pln/plan.py reads it the same way); an API that ignores the pair answers a page.
@@ -865,12 +913,14 @@ try {
       // the line under its heading that said it failed; edited away, the transcript goes before the
       // Whisper section or the writer's closing paragraphs (the owner's text is never cut)
       const h = cur.indexOf(HE_TITLE);
-      const end = h >= 0 && cur.startsWith('<p>' + HE_LOST, h + HE_TITLE.length) ? cur.indexOf('</p>', h + HE_TITLE.length) : -1;
+      const end = h >= 0 && [HE_LOST, PENDING_HE].some((s) => cur.startsWith('<p>' + s, h + HE_TITLE.length))
+        ? cur.indexOf('</p>', h + HE_TITLE.length) : -1;
       if (end >= 0) {
         cur = cur.slice(0, h) + heSection + cur.slice(end + 4);
       } else if (src.he_lines) {
-        const at = Math.min(...['<h2>' + EN_TITLE, '<p>מצורף קול ההקלטה', '<p>לא צורף קובץ', '<p><em>']
-          .map((s) => cur.indexOf(s)).filter((i) => i >= 0), cur.length);
+        // before the Whisper section — or after it, in an item whose first transcript is the English one
+        const at = Math.min(...[enFirst ? null : '<h2>' + EN_TITLE, '<p>מצורף קול ההקלטה', '<p>לא צורף קובץ', '<p><em>']
+          .filter(Boolean).map((s) => cur.indexOf(s)).filter((i) => i >= 0), cur.length);
         cur = cur.slice(0, at) + heSection + cur.slice(at);
       }
     } else {
@@ -928,7 +978,9 @@ try {
     if (state.jobs) delete state.jobs[src.key];
     if (words) {
       await notify('info', (hebrew ? 'התמלול בעברית נוסף: ' : 'התמלול של Whisper נוסף: ') + rec.room,
-        'MEET-' + found.sequence_id + ' · ' + rec.started, linkOf(found.id));
+        'MEET-' + found.sequence_id + ' · ' + rec.started, linkOf(found.id),
+        [(hebrew ? 'The Hebrew transcript was added: ' : 'The Whisper transcript was added: ') + rec.room,
+          'MEET-' + found.sequence_id + ' · ' + rec.started]);
     }
     return { json: { key: src.key, issue: 'MEET-' + found.sequence_id, touched: src.touch } };
   }
@@ -950,7 +1002,9 @@ try {
   }
   // (a recording with no words that lost one pass says which, so that pass's later round has its place)
   if (src.kind === 'speech' || (!src.error && (lost.he || lost.en))) {
-    html += heSection + enSection;
+    const runs = (p) => order.includes(p) || (p === 'he' ? !!src.he_lines : !!src.en_lines);
+    html += (enFirst ? [runs('en') && enSection, runs('he') && heSection] : [runs('he') && heSection, runs('en') && enSection])
+      .filter(Boolean).join('');
   } else if (!src.error) {
     html += '<p>אין דיבור בהקלטה הזו.</p>';
   }
@@ -1023,9 +1077,11 @@ try {
   // written with its Whisper transcript still to come: the plan puts it in when it is back (the
   // job stays in memory for that); else finished
   state.done = state.done || {};
+  // …and one written with its Hebrew transcript still to come (the Hebrew pass is the second one here) has it put in
+  // the same way a Hebrew pass tried again is (again 'he': the plan's touch 'hebrew')
   state.done[src.key] = { issue: issue.id, at: Date.now(), rev: src.en_pending ? (src.rev || 1) - 1 : (src.rev || 1),
-    failed: failedPass };
-  if (state.jobs && !src.en_pending) delete state.jobs[src.key];
+    failed: failedPass, again: src.he_pending ? 'he' : null };
+  if (state.jobs && !src.en_pending && !src.he_pending) delete state.jobs[src.key];
   if (state.failed) delete state.failed[src.key];
 
   const link = linkOf(issue.id);
@@ -1035,7 +1091,11 @@ try {
       (src.kind === 'speech' ? 'הפגישה תומללה: ' : 'הפגישה נשמרה: ') + rec.room,
       'MEET-' + issue.sequence_id + ' · ' + rec.started + (src.error ? ' · ' + src.error : '')
         + (src.kind === 'speech' || src.error ? '' : ' · אין דיבור')
-        + (src.kind === 'speech' && gaps.length ? ' · ⚠️ ' + SILENT_MARK + ': ' + gapText : ''), link);
+        + (src.kind === 'speech' && gaps.length ? ' · ⚠️ ' + SILENT_MARK + ': ' + gapText : ''), link,
+      [(src.kind === 'speech' ? 'The meeting was transcribed: ' : 'The meeting was saved: ') + rec.room,
+        'MEET-' + issue.sequence_id + ' · ' + rec.started + (src.error ? ' · ' + errorEn(src.error) : '')
+          + (src.kind === 'speech' || src.error ? '' : ' · no speech')
+          + (src.kind === 'speech' && gaps.length ? ' · ⚠️ total silence in the recording: ' + gapTextEn : '')]);
   }
   return { json: { key: src.key, issue: 'MEET-' + issue.sequence_id, link, kind: src.kind, opened: !found, attached, refused } };
 } catch (e) {
@@ -1045,7 +1105,8 @@ try {
   // a touch that failed left the item as it was, which is fine: it is tried again (WRITE_TRIES at
   // most, the plan's), and not said
   if (!src.touch && (n === 1 || n % 12 === 0)) {
-    await notify('error', 'הפגישה לא נכתבה ל-Plane: ' + ((src.rec && src.rec.room) || src.key), 'ניסיון ' + n + ' · ' + why, '/#/m/meet');
+    await notify('error', 'הפגישה לא נכתבה ל-Plane: ' + ((src.rec && src.rec.room) || src.key), 'ניסיון ' + n + ' · ' + why, '/#/m/meet',
+      ['The meeting was not written to Plane: ' + ((src.rec && src.rec.room) || src.key), 'Attempt ' + n + ' · ' + why]);
   }
   return { json: { key: src.key, error: why, attempt: n } };
 }`,

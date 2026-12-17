@@ -15,11 +15,15 @@
     compressionLevel: 1
     compressionThresholdBytes: 1024
 
-# No browser to open inside a container; the URL line still goes to the log.
+# No browser to open inside a container. The URL line dsh prints carries its launch token (`/?token=…`,
+# a browser session for whoever reads `docker logs` while that process runs; DGO-3095, the analysis of
+# Azaria in the group §5), so the office's own harness no longer prints it: its browsers are signed in
+# by the edge's header and its adapter by its own token (customize.sh). A throwaway harness that reads
+# the token from its own log asks for the line with DSH_PRINT_URL=1 (plugins/voice/tools/accept.sh).
 - id: web-runtime
   config:
     openBrowser: false
-    printUrl: true
+    printUrl: !!js process.env.DSH_PRINT_URL === '1'
     surfaceContext: true
     trustedHosts: !!js (process.env.DSH_TRUSTED_HOSTS ?? '').split(/\s+/).filter(Boolean)
 
@@ -152,6 +156,9 @@
         vaultUrl: http://connections:8990
         service: bina-ds
         cacheSeconds: 300
+        # 15 s, not the 4 s default: on the loaded HP the broker answered after 4 s for minutes (19:44Z), and a lease
+        # that times out fails the model call it was asked for (DGO-2758)
+        timeoutMs: 15000
 # ── no git snapshots around a turn (DGO-2758) ─────────────────────────────────────────────────
 # dsh-web-app mounts `workspace-changes`, which runs git over the whole session folder at every turn's
 # start and AWAITS another snapshot before the turn may end (`agent/turn-stopping`), each command allowed
@@ -161,6 +168,31 @@
 # changed-files card of the harness's own screen — is not on the office's screen (web/app.js).
 - id: workspace-changes
   disabled: true
+# ── the model's first words before any thinking (DGO-2758) ────────────────────────────────────
+# The owner, msg 2670: the first letter must be the MODEL's. With thinking on, DeepSeek thinks before it writes
+# (0.3–1.2 s measured); `first-words` runs a DeepSeek turn's first step without reasoning and every later step on
+# the session's own effort (plugins/first-words). Loaded by its path in the image (`COPY plugins` → /opt/bina/plugins),
+# so the frozen pnpm install and its lockfile stay as they are. Its companion is customize.sh's empty thinking block
+# for a step that called tools without thinking (DeepSeek refuses that history in thinking mode).
+- insert:
+    - id: first-words
+      name: '/opt/bina/plugins/first-words/lib/index.js'
+      config:
+        providers: [deepseek-official]
+# ── a word to the owner between commands (DGO-2758) ─────────────────────────────────────────────
+# The owner, msg 2696: in Examplen's office Azaria on DeepSeek Flash ran 78 commands over 4 min 43 s before its first word,
+# while the app said «חושב…». The persona says to talk between commands (agent-presets/azaria, «מדבר בין הפקודות»);
+# `talk-between` is the floor under it: past 3 commands or 40 s with no word, the next step gets one reminder, which
+# the app never shows, and on DeepSeek that step runs without thinking (plugins/talk-between: the measured best of four
+# settings on Examplen's ask, 2026-12-02). Loaded by its path in the image, like first-words.
+- insert:
+    - id: talk-between
+      name: '/opt/bina/plugins/talk-between/lib/index.js'
+      config:
+        after: 3
+        hardAfter: 6
+        quietSeconds: 40
+        providers: [deepseek-official]
 # ── the automatic goal round loop: OFF (owner, 2026-11-03) ────────────────────────────────────
 # A goal used to keep itself going: the harness's round driver gave an active goal one more round
 # every time its agent went idle, and nothing in that loop asked whether the round it just paid for
@@ -206,6 +238,39 @@
   disabled: true
 - id: tool-schedule
   disabled: true
+
+# ── where a conversation is condensed (the owner, msg 3698) ──────────────────────────────────
+# dsh-base mounts compaction-basic with NO config, so the trigger is its default 0.8 of the window:
+# floor(min(1048576×0.8, 1048576 − 256000 − 65536)) = 727,040 tokens on deepseek-flash. Measured on
+# 2026-12-07 in the four long sessions: they climbed to 720k–727k and then parked at ~550k, i.e. the
+# first condensation landed exactly there — while the owner asked for 250k.
+# The owner's threshold is now 250,000 tokens: thresholdRatio = 250000 / 1048576. Retention is stated
+# in tokens (120k verbatim) rather than as a ratio of the window, because with the trigger at 250k the
+# default 0.16 ratio would keep half of the conversation and leave almost nothing to summarise.
+# 500k/800k are unreachable by construction once the first condensation lands at 250k; a graduated
+# ladder (light squeeze → hard squeeze) is a different plugin, not a row.
+# Two things this row did not know (DGO-3125, measured 2026-12-10):
+# - Every agent preset the harness composes (agent-presets/*/preset.patch.yml: azaria, azaria-local,
+#   raphael) mounts its OWN compaction-basic in an isolated `compaction` group, and a session on a preset
+#   is condensed by that one, not by this row. So the 250k never reached Azaria's sessions. The same
+#   block is written in each preset, and tools/test_compaction_windows.mjs holds the four equal.
+#   (agent-presets/azaria-king is the 0.1.x directory form, which 0.2.x's entrypoint does not compose.)
+# - The owner's numbers as the global leave a local route no budget. A route tools/llm-routes.mjs
+#   declares has a window of 2,048–32,768 tokens and reserves min(8192, window/4) for the answer;
+#   65,536 headroom tokens on top of that is below zero, and every step threw
+#   MODEL_SWITCH_COMPACTION_FAILED (16,384 − 4,096 − 65,536 on the Dell's routes).
+# So the owner's numbers are the policy of the exact DeepSeek targets (250,000 of 1,048,576; 120k
+# kept), and the global is the plugin's own trigger (0.8) and retention (0.16) with a headroom — and
+# summary cap — of 1,024 tokens. That leaves a budget down to a 2,048-token window: the trigger is
+# 512 tokens there, 11,264 on 16k and 23,552 on 32k. A target not named below gets the global; a big
+# window an office adds deserves a row of its own.
+- id: compaction-basic
+  config:
+    headroomTokens: 1024
+    auto: true
+    modelPolicies:
+      - {provider: deepseek-official, model: deepseek-flash, thresholdRatio: 0.2384185791015625, retainTokens: 120000, headroomTokens: 65536, maxTokens: 65536}
+      - {provider: deepseek-official, model: deepseek-v4-pro, thresholdRatio: 0.2384185791015625, retainTokens: 120000, headroomTokens: 65536, maxTokens: 65536}
 
 # ── production quiet ──────────────────────────────────────────────────────────────────────────
 # dsh-client-hmr is the harness's dev hot-reload driver ("Dev-only", its own header). dsh-web-app

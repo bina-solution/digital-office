@@ -23,7 +23,7 @@ answers, so a cell cannot turn green because someone remembered it:
          capability with an endpoint, or `/api/…` route literals in the app's own source (a Python
          docstring is prose, not a route; a call the app makes OUT is still counted — read the number
          as "speaks HTTP under /api", not as its own route table)
-  cli    `bbox <app> <verb>`: the app's hooks (bbox `app_verbs`), less the lifecycle hooks the
+  cli    `dgo <app> <verb>`: the app's hooks (dgo's `app_verbs`), less the lifecycle hooks the
          platform runs on every app — found from their callers, not listed here
   ops    operatives, the recipes an agent follows to act as a person does (`apps/operatives/ops.py`)
   share  what this office would publish on a link if it served everything: `publishable` and
@@ -121,7 +121,7 @@ APP_PATH = re.compile(r"(?<![\w-])(apps|platform-base)/([a-z0-9][a-z0-9-]*)")
 LIFECYCLE_CALLERS = ("dgo", "scripts/*", "platform/manager/*.py",
                      "platform-base/app-management/*.py", "platform-base/data-management/*.py")
 LIFECYCLE_CALLS = (
-    re.compile(r"run_app_hooks\s+([a-z][a-z0-9-]*)"),                              # bbox, lib.sh
+    re.compile(r"run_app_hooks\s+([a-z][a-z0-9-]*)"),                              # dgo, lib.sh
     re.compile(r"_run_hook\(\s*\w+\s*,\s*[\"']([a-z][a-z0-9-]*)[\"']"),             # app-management
     re.compile(r"app_hook\(\s*\w+\s*,\s*\w+\s*,\s*[\"']([a-z][a-z0-9-]*)[\"']"),    # the archive
     re.compile(r"(?:\}|\*)/hooks/([a-z][a-z0-9-]*)"),                               # through a variable
@@ -343,7 +343,7 @@ def operatives_by_app() -> dict:
 
 
 def verbs_of(app_dir: Path) -> list[str]:
-    """`bbox <app> …`'s verbs exactly as bbox's `app_verbs` lists them: the hooks/ entries, base names."""
+    """`dgo <app> …`'s verbs exactly as dgo's `app_verbs` lists them: the hooks/ entries, base names."""
     d = app_dir / "hooks"
     if not d.is_dir():
         return []

@@ -12,7 +12,12 @@
   },
   "wraps": {
     "client": "Slack for Linux, Slack's own .deb pinned by version and sha256 (Dockerfile.desktop)",
-    "headless": "Slack's Web API (adapter/server.py), with the owner's user token"
+    "headless": "Slack's Web API (adapter/server.py), with the owner's user token",
+    "doors": {
+      "login": {"via": ["headless"]}, "logout": {"via": ["headless"]}, "mark-read": {"via": ["headless"]},
+      "read": {"via": ["headless"]}, "rooms": {"via": ["headless"]}, "send": {"via": ["headless"]},
+      "status": {"via": ["headless"]}
+    }
   },
   "capabilities": [
     {

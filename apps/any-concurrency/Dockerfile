@@ -10,8 +10,10 @@ WORKDIR /app
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+# git, for «גרסאות» (versions.py): it reads the checkout's .git, mounted read-only
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 
-COPY app.py flow_source.py app_names.py redact.py ./
+COPY app.py flow_source.py app_names.py redact.py versions.py ./
 COPY static/ ./static/
 
 EXPOSE 8080

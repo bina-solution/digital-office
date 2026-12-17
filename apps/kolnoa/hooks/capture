@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: capture — record a browser flow (a phone or desktop profile) as sharp source footage:  ./dgo kolnoa capture /work/projects/<id>/capture.json <name>
+# The script's format is at the top of apps/kolnoa/montage/capture.mjs. The film lands in /work/captures/<name>.mp4.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help|"") sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+running "kolnoa-${DN}" || { echo "[kolnoa] the studio is not running here — $(kolnoa_way capture "$@")" >&2; exit 3; }
+dcx exec -T kolnoa python3 /opt/dgo/om.py capture "$@"

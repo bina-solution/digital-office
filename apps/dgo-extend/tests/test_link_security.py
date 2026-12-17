@@ -106,23 +106,6 @@ def _load(path: Path, name: str):
 door_mod = _load(APP / "link-proxy.py", "dgo_door")
 serve_mod = _load(ROOT / "platform/manager/serve.py", "dgo_serve")
 
-
-def _hsts_pin() -> dict:
-    """The `hsts` middleware as this office's compiler writes it into zz-https.yaml (reconcile.render_https_redirect,
-    on every office). An office has the file rendered; a clean tree has none — the public copy holds a rendered file
-    back, its .gitignore names it (DGO-2737) — so there the compiler renders it, into a folder of its own."""
-    zz = ROOT / "platform-base/traefik/config/zz-https.yaml"
-    if zz.is_file():
-        text = zz.read_text(encoding="utf-8")
-    else:
-        rec = _load(ROOT / "platform/manager/reconcile.py", "dgo_reconcile")
-        with tempfile.TemporaryDirectory() as d:
-            rec.REPO, rec._SERVER_OFFICE = Path(d), False
-            (Path(d) / "platform-base/traefik/config").mkdir(parents=True)
-            rec.render_https_redirect({}, [])
-            text = (Path(d) / "platform-base/traefik/config/zz-https.yaml").read_text(encoding="utf-8")
-    return (yaml.safe_load(text) or {}).get("http", {}).get("middlewares", {}).get("hsts", {})
-
 #: The office being tested, as its own registry and `serve:` map are: an app the owner gives, and the
 #: three that OPERATE the office (`app-management`, `computers`, `connections` — the vault). `bina-ds`
 #: is the agent: a UI port AND an agent-API port, and the only row that carries an identity mapping.
@@ -132,7 +115,7 @@ REGISTRY = {"apps": [
     {"app": "bina-ds", "alias": "bina", "name": "עזריה", "icon": "bot", "order": 1, "port": 3080,
      "agent_api_port": 3081, "host": "bina.localhost",
      "identity": {"to": "owner@local"}},
-    {"app": "app-management", "alias": "apps", "name": "ניהול אפליקציות", "port": 8010,
+    {"app": "app-management", "alias": "apps", "name": "ניהול יישומים", "port": 8010,
      "host": "apps.localhost"},
     {"app": "computers", "alias": "computers", "name": "מחשבים", "port": 8977,
      "host": "computers.localhost"},
@@ -492,7 +475,8 @@ def c_identity_crosses_boundedly():
                         f"request (only the HSTS pin may precede it), so a forged header is already gone before "
                         f"the mapping is written, got {chain}")
     if "hsts@file" in ahead:
-        pin = _hsts_pin()
+        pin = (yaml.safe_load((ROOT / "platform-base/traefik/config/zz-https.yaml").read_text(encoding="utf-8"))
+               or {}).get("http", {}).get("middlewares", {}).get("hsts", {})
         if set(pin) != {"headers"} or not set(pin["headers"]) <= {"stsSeconds", "stsIncludeSubdomains",
                                                                    "stsPreload", "forceSTSHeader"}:
             problems.append(f"the HSTS pin runs before the sign-in, so it may set the STS response header and "
@@ -681,8 +665,8 @@ def c_door_with_no_tile_is_narrow():
     if head.get("x-dgo-office") != ["vps1"]:
         problems.append(f"the service is told which office called, got {head.get('x-dgo-office')}")
     # An app keeps the forwarding headers it always had — the change is the door's alone
-    kept = door_mod.Door.rewrite(b"GET / HTTP/1.1\r\nHost: drive\r\nX-Forwarded-For: 1.2.3.4\r\n\r\n", "")
-    if b"X-Forwarded-For: 1.2.3.4" not in kept:
+    kept = door_mod.Door.rewrite(b"GET / HTTP/1.1\r\nHost: drive\r\nX-Forwarded-For: 93.184.216.4\r\n\r\n", "")
+    if b"X-Forwarded-For: 93.184.216.4" not in kept:
         problems.append("an app's route must keep X-Forwarded-For as before")
     # A registry's door (DGO-2123, the image store's, given on `/v2/`): every blob and every pinned manifest is asked
     # by DIGEST, `/v2/<name>/blobs/sha256:<hex>`. A colon inside a path segment is RFC 3986's own pchar, and the
@@ -973,7 +957,7 @@ def c_no_secret_crosses():
 
 
 # ── the asset table and the audit line: where the keys are, and what an action leaves behind ─────
-#: §9's first two asset rows name this volume; `identity.py`'s own docstring and `bbox`'s inventory
+#: §9's first two asset rows name this volume; `identity.py`'s own docstring and `dgo`'s inventory
 #: both read `data.volumes` as the declaration a backup carries it from.
 IDENTITY_VOLUME = "dgo_identity"
 #: The link's token writer — the module §9's third asset row is about. It comes in through `_load`,

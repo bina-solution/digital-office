@@ -1,4 +1,4 @@
-# follow-runner — the image a follow cycle runs in (runner.sh): what `./bbox run` needs from inside a container, and no more.
+# follow-runner — the image a follow cycle runs in (runner.sh): what `./dgo run` needs from inside a container, and no more.
 # The docker CLI and the compose plugin pinned as app-management pins them (compose's version is part of what the
 # compiled files mean), git for the take itself, and PyYAML for the compiler (platform/manager/reconcile.py).
 # BuildKit (the buildx plugin, as apps/bina-ds and apps/bina-claude install it): without it compose hands a build to the

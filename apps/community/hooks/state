@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+#: state — what this app holds, one `<name> <value>` per line:  ./dgo community state
+#: The server's members and rooms, as the office's admin counts them (users.local, rooms.public), and whether the
+#: admin can sign in. The data move (platform/manager/datahome.py) reads it before it moves data/community and
+#: after, and sends the store back when anything went missing.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${REPO_ROOT}/scripts/lib.sh"
+# The server's image has no shell and no client, so the count is asked from the seed's image, on the app's network,
+# with the admin's password handed over on stdin (never on a command line). The server's name carries the office's
+# DEPLOYMENT_NAME as lib.sh reads it from .env (DN): the variable is not exported where a hook runs, and asking for
+# community-server-bina-deployment answered «server down» on vps1 for a healthy server (DGO-2591, 12-05). A server
+# that is not running has no network to ask on.
+NET="$(docker inspect -f '{{if .State.Running}}{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}{{end}}' "community-server-${DN}" 2>/dev/null | tr ' ' '\n' | grep -m1 community)"
+[ -n "$NET" ] || { echo "server down"; exit 0; }
+PW="$(sed -n 's/^COMMUNITY_ADMIN_PASSWORD=//p' "${REPO_ROOT}/.env" | tail -1)"
+# the seed's own chain (compose): COMMUNITY_ADMIN_USER, else the office's admin (AUTHENTIK_BOOTSTRAP_USER), else akadmin
+ADMIN="$(sed -n 's/^COMMUNITY_ADMIN_USER=//p' "${REPO_ROOT}/.env" | tail -1)"
+[ -n "$ADMIN" ] || ADMIN="$(sed -n 's/^AUTHENTIK_BOOTSTRAP_USER=//p' "${REPO_ROOT}/.env" | tail -1)"
+printf '%s' "$PW" | docker run --rm -i --network "$NET" -e ADMIN="${ADMIN:-akadmin}" \
+  python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89 python3 -c '
+import json, os, sys, urllib.request
+URL = "http://community-server:8008"
+def call(path, body=None, token=None):
+    req = urllib.request.Request(URL + path, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", "X-Forwarded-For": "127.0.0.1",
+                                          **({"Authorization": "Bearer " + token} if token else {})})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read() or b"{}")
+try:
+    tok = call("/_matrix/client/v3/login", {"type": "m.login.password", "identifier": {"type": "m.id.user", "user": os.environ["ADMIN"]},
+               "password": sys.stdin.read(), "initial_device_display_name": "community-state"})["access_token"]
+except Exception as e:
+    print("admin.signin no"); sys.exit(0)
+print("admin.signin yes")
+rooms = call("/_matrix/client/v3/publicRooms?limit=500", token=tok).get("chunk", [])
+print("rooms.public", len(rooms))
+print("members.lobby", max([r.get("num_joined_members", 0) for r in rooms if (r.get("canonical_alias") or "").startswith("#lobby:")] or [0]))
+call("/_matrix/client/v3/logout", {}, tok)
+'

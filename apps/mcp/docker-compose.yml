@@ -1,0 +1,100 @@
+# mcp — one door for AI applications into the office (DGO-1687; see server.py's docstring).
+#
+# Three things about this compose are load-bearing:
+#
+#  * IT CARRIES ROUTERS OF ITS OWN, and only for the paths that must not sit behind the office's
+#    sign-in. An MCP client is not a browser: forwardAuth would answer it a login page it cannot
+#    fill. The compiled routers (`mcp-local`, `mcp-http`, `mcp-https`) still gate the SCREEN and
+#    `/oauth/authorize`, and these `mcp-open-*` routers carry a higher priority for exactly the
+#    prefixes app.json's `auth_exclude` names — the shape the compiler's own schema describes (an
+#    open path is "served from a router of its own", never a `sub_routes` entry). Gate G21 accepts
+#    a hand-written router only for a prefix declared there; that is why the two lists must match.
+#  * NO ENGINE SOCKET AND NO HOST MOUNT. This app never starts a container itself: it asks the
+#    control plane (app-management) over `traefik-network`, which is the one service allowed to
+#    write the office. A second holder of the engine socket would be a second way to install
+#    anything, unaudited.
+#  * ONE VOLUME, and it holds tokens HASHED and a call log (server.py, store.py). Losing it costs
+#    every connector a re-connection; it is never a copy of anything another app owns.
+services:
+  mcp:
+    image: ghcr.io/bina-solution/digital-office/mcp:${IMAGE_TAG:-latest}
+    pull_policy: missing
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mcp-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: mcp
+    restart: unless-stopped
+    environment:
+      - SENTRY_DSN=${MCP_SENTRY_DSN:-}
+      - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+      - DEPLOYMENT_DOMAIN=${DEPLOYMENT_DOMAIN:-localhost}
+      # this app's own origin, in the platform's own words (app.json routing[].sso.base_url_env)
+      - MCP_BASE_URL=${MCP_BASE_URL:-}
+      # the office's other apps, by the addresses the platform gives them
+      - APP_MANAGEMENT_URL=${APP_MANAGEMENT_URL:-http://app-management-${DEPLOYMENT_NAME:-bina-deployment}:8080}
+      - DRIVE_URL=${DRIVE_URL:-http://drive:8975}
+      - PLANE_API_URL=${PLANE_API_URL:-http://project-pln:80}
+      - PLANE_WORKSPACE=${PLANE_WORKSPACE:-bina}
+      - CONNECTIONS_URL=${CONNECTIONS_URL:-http://connections:8990}
+      # whose Plane account the tasks tools read as (the office's own key, by default)
+      - MCP_PLANE_ACCOUNT=${MCP_PLANE_ACCOUNT:-local}
+      # "off" serves a READ-ONLY connector: every (change) tool answers with a refusal instead
+      - MCP_WRITES=${MCP_WRITES:-on}
+      - MCP_TOKEN_TTL=${MCP_TOKEN_TTL:-2592000}
+      # who may write X-authentik-username and be believed: the office's edge, link door and console
+      - MCP_TRUSTED_PROXIES=${MCP_TRUSTED_PROXIES:-traefik,console,dgo-link,traefik-${DEPLOYMENT_NAME:-bina-deployment},console-${DEPLOYMENT_NAME:-bina-deployment},dgo-link-${DEPLOYMENT_NAME:-bina-deployment}}
+    labels:
+      - traefik.enable=true
+      # open paths, BY DECLARATION (app.json routing[].auth_exclude) and by a router of our own.
+      # Priority says out loud what the longer rule already means.
+      - "traefik.http.routers.mcp-open-local.rule=Host(`mcp.localhost`) && (PathPrefix(`/mcp`) || PathPrefix(`/oauth/token`) || PathPrefix(`/oauth/register`) || PathPrefix(`/oauth/revoke`) || PathPrefix(`/.well-known/`))"
+      - traefik.http.routers.mcp-open-local.entrypoints=web
+      - traefik.http.routers.mcp-open-local.priority=900
+      - traefik.http.routers.mcp-open-local.service=mcp
+      - "traefik.http.routers.mcp-open-http.rule=Host(`${MCP_BASE_URL:-mcp.${DEPLOYMENT_DOMAIN:-localhost}}`) && (PathPrefix(`/mcp`) || PathPrefix(`/oauth/token`) || PathPrefix(`/oauth/register`) || PathPrefix(`/oauth/revoke`) || PathPrefix(`/.well-known/`))"
+      - traefik.http.routers.mcp-open-http.entrypoints=web
+      - traefik.http.routers.mcp-open-http.priority=900
+      - traefik.http.routers.mcp-open-http.service=mcp
+      - "traefik.http.routers.mcp-open-https.rule=Host(`${MCP_BASE_URL:-mcp.${DEPLOYMENT_DOMAIN:-localhost}}`) && (PathPrefix(`/mcp`) || PathPrefix(`/oauth/token`) || PathPrefix(`/oauth/register`) || PathPrefix(`/oauth/revoke`) || PathPrefix(`/.well-known/`))"
+      - traefik.http.routers.mcp-open-https.entrypoints=websecure
+      - traefik.http.routers.mcp-open-https.tls=true
+      - traefik.http.routers.mcp-open-https.tls.certresolver=${TRAEFIK_CERTRESOLVER-myresolver}
+      - traefik.http.routers.mcp-open-https.priority=900
+      - traefik.http.routers.mcp-open-https.service=mcp
+      # every certificate this edge serves pins https for its host (DGO-1595, gate G21's route-claim-lint)
+      - traefik.http.routers.mcp-open-https.middlewares=hsts@file
+    volumes:
+      # the app's state in the DGO folder (DGO-2019, G118); the next `dgo run` moves mcp_state's bytes here
+      # (app.json data.moved_from), so no token is lost
+      - ../../data/mcp/state:/data
+      # the DGO's language (locale.json, compiled from platform.state.yaml `language:`): what task_open and task_comment
+      # keep in Plane is written in it (kept_language.py, DGO-3486, msg 4834)
+      - ../../.generated/registry:/registry:ro
+    networks:
+      - traefik-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8080/healthz',timeout=8).status==200 else 1)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          # one JSON-RPC answer at a time per client, and the heaviest thing it does is ask another
+          # app for its state — the ceiling is the number of connectors, not work done here
+          cpus: '0.3'
+          memory: 192M
+        reservations:
+          cpus: '0.02'
+          memory: 32M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

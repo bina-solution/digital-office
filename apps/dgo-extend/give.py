@@ -163,6 +163,21 @@ def herd_peer(doc: dict, home: dict, rec: dict) -> bool:
     return bool(key) and _key(rec.get("identity")) == key
 
 
+def herd_label(doc: dict, name: str) -> dict | None:
+    """The herd file's name for one of its offices as {he, en} — a string is both, a pair fills a missing side from the
+    other — or None when it gives none. The owner names the home computers there (msg 2808: «המחשב הלבן, הדל הישן,
+    המקבוק»), and it is what an office of the herd is called on every console: the name it publishes
+    (app._home_label) and the name a console of the herd draws for it (projection.herd_names)."""
+    entry = ((doc or {}).get("offices") or {}).get(name) if name else None
+    label = entry.get("label") if isinstance(entry, dict) else None
+    pair = label if isinstance(label, dict) else {"he": label, "en": label}
+    he, en = (" ".join(str(v).split())[:60] if isinstance(v, (str, int, float)) and not isinstance(v, bool) else ""
+              for v in (pair.get("he"), pair.get("en")))
+    if not (he or en):
+        return None
+    return {"he": he or en, "en": en or he}
+
+
 def _names(value) -> set:
     """A list of app names (or one name), lower-cased; anything that is not a name is dropped, never guessed."""
     if isinstance(value, str):

@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""test_one_path — every provider is answered the same way, through Azaria's app only (DGO-3143).
+
+The owner, msg 3844 (2026-12-09): «ובכללי שלא משנה איזה ספק זה יהיה התנהגות אחידה בלי כפילויות של קוד וצורות שונות.. אם
+אתה מארגן את זה נכון שעזריה בקבוצה מדבר רק עם עזריה ולא עם הספק אז זה מאוד פשוט כיישום עזריה כבר נותן (או צריך לתת)
+שכבה אחידה לכל הספקים שלו ושזה לא ישנה באיזה ספק ישתמשו».
+
+A local server plays Azaria's app (bina-ds adapter: its catalog, its opening, its sessions and their live events), and
+the relay's own code runs against it as it runs in the office — its door client (relay_group.door_json/door_events),
+its line (quick.Quick), the route (route.run: ask, Words, conclude, say). The same message goes once to DeepSeek
+(«@ds», the harness: its events as the harness gives them) and once to Claude («@sonnet», the Claude app: its events
+as that app gives them, each block its own number). For both:
+- every call the relay made went to that one door — the relay's line has no other host than it and Telegram;
+- the first words are asked of the door, and the door decides: it opens DeepSeek's, and has none for the Claude app,
+  whose session's own words are its first;
+- what reaches the group is the answer and only new messages — the step that called a tool never, nothing rewritten
+  (the bot here fails a test that asks it to edit or delete) — every one of them through the one sender, route.post.
+"""
+import http.server
+import itertools
+import json
+import os
+import sys
+import threading
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import tests_offline  # noqa: E402,F401 — first: no test reaches a real door, vault, bot or settings file (DGO-3338)
+import quick          # noqa: E402
+import relay_group    # noqa: E402
+import route          # noqa: E402
+from test_desk import GROUP                                          # noqa: E402
+from test_route import Bot, Ctx, Redis, fresh, record, take         # noqa: E402
+
+TOKEN = "door-token"
+DS_PICK = ("deepseek-official", "deepseek-flash")
+SONNET = "claude-sonnet-5-5"
+CATALOG = {"default": {"provider": DS_PICK[0], "model": DS_PICK[1]}, "routableProviders": [DS_PICK[0]],
+           "groups": [{"id": DS_PICK[0], "name": "DeepSeek", "models": [{"id": DS_PICK[1]}]}],
+           "models": [{"id": SONNET, "section": "main"}]}
+OPENING = "בודק את זה עכשיו."
+NARRATION = "אני פותח את היומן של הגיבוי כדי לראות מה קרה בלילה."
+ANSWER = "הגיבוי של הלילה הסתיים בהצלחה: 41 קבצים, בלי שגיאות."
+
+
+def harness_turn(seq):
+    """A turn as the harness's door gives it: a step's text and its tool call under one number."""
+    n = itertools.count(seq)
+    a = next(n)
+    return [{"type": "turn.start", "seq": next(n)}, {"type": "user", "seq": next(n), "text": "…"},
+            {"type": "attempt.start", "seq": next(n)}, {"type": "assistant", "seq": a, "text": NARRATION},
+            {"type": "tool.call", "seq": a, "name": "bash"}, {"type": "tool.result", "seq": next(n)},
+            {"type": "attempt.start", "seq": next(n)}, {"type": "assistant", "seq": next(n), "text": ANSWER},
+            {"type": "turn.end", "seq": next(n), "reason": {"kind": "completed"}}]
+
+
+def claude_turn(seq):
+    """A turn as the Claude app's door gives it (bina-claude adapter parse): every block its own number, the step's end
+    before the tool call that makes its text narration."""
+    n = itertools.count(seq)
+    return [{"type": t, "seq": next(n), **d} for t, d in (
+        ("turn.start", {}), ("user", {"text": "…"}), ("step.start", {}), ("assistant", {"text": NARRATION}),
+        ("step.end", {}), ("step.start", {}), ("tool.call", {"name": "Bash"}), ("step.end", {}), ("tool.result", {}),
+        ("step.start", {}), ("assistant", {"text": ANSWER}), ("step.end", {}),
+        ("turn.end", {"reason": {"kind": "completed"}}))]
+
+
+class AzariaApp(http.server.ThreadingHTTPServer):
+    """Azaria's app as the relay sees it (bina-ds adapter server.mjs, engine.mjs, opening.mjs) — every call kept."""
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), Handler)
+        self.calls, self.sessions, self.ids = [], {}, itertools.count(1)
+        self.cv = threading.Condition()
+        self.refuse = []                              # (status, answer): a Claude message's next refusals, in order
+
+    @property
+    def url(self):
+        return "http://127.0.0.1:%d" % self.server_address[1]
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def send(self, status, doc):
+        body = json.dumps(doc, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def stream(self, frames):
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.send_header("connection", "close")
+        self.end_headers()
+        for kind, data in frames:
+            self.wfile.write(("event: %s\ndata: %s\n\n" % (kind, json.dumps(data, ensure_ascii=False))).encode())
+            self.wfile.flush()
+        self.close_connection = True
+
+    def body(self):
+        n = int(self.headers.get("content-length") or 0)
+        return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+    def do_GET(self):
+        self.answer("GET", {})
+
+    def do_POST(self):
+        self.answer("POST", self.body())
+
+    def answer(self, method, b):
+        app, path = self.server, self.path
+        app.calls.append((method, path.split("?")[0], b))
+        if self.headers.get("authorization") != "Bearer " + TOKEN:
+            return self.send(401, {"error": "missing or wrong Bearer token", "code": "auth"})
+        if path == "/v1/models":
+            return self.send(200, CATALOG)
+        if path == "/v1/presets":
+            return self.send(200, {"presets": []})
+        if path.startswith("/v1/health"):
+            return self.send(200, {"ok": True, "login": {"logged_in": True}})
+        if path == "/v1/opening" and method == "GET":
+            return self.send(200, {"providers": [DS_PICK[0]], "balances": [DS_PICK[0]]})
+        if path == "/v1/opening":                    # the app decides which provider opens: DeepSeek's, not the app's
+            if b.get("provider") != DS_PICK[0]:
+                return self.send(404, {"error": "%s has no opening here" % b.get("provider"), "code": "no-opening"})
+            return self.stream([("delta", {"text": OPENING[:6]}), ("delta", {"text": OPENING[6:]}), ("end", {})])
+        if path == "/v1/sessions" and method == "POST":
+            claude = b.get("engine") == "claude"
+            sid = ("local_%d" if claude else "session-%d") % next(app.ids)
+            with app.cv:
+                app.sessions[sid] = {"claude": claude, "events": [], "model": b.get("model")}
+            return self.send(201, {"id": sid})
+        parts = path.split("?")[0].split("/")           # /v1/sessions/<id>[/<sub>]
+        sid, sub = parts[3] if len(parts) > 3 else "", parts[4] if len(parts) > 4 else ""
+        s = app.sessions.get(sid)
+        if s is None:
+            return self.send(404, {"error": "no session %s" % sid})
+        if sub == "messages" and method == "POST":
+            if s["claude"] and app.refuse:
+                return self.send(*app.refuse.pop(0))
+            with app.cv:                              # the turn, as the provider's door gives it, ends at once
+                s["events"] += (claude_turn if s["claude"] else harness_turn)(len(s["events"]) + 1)
+                app.cv.notify_all()
+            return self.send(202, {"accepted": True, "id": sid})
+        if sub == "messages":
+            return self.send(200, {"id": sid, "events": s["events"]})
+        if sub == "model":
+            s["model"] = b.get("model")
+            return self.send(200, {"id": sid})
+        if sub == "events":
+            return self.stream([("snapshot", {"events": list(s["events"])})])
+        if not sub:
+            return self.send(200, {"id": sid, "running": False})
+        return self.send(404, {"error": "no route %s" % path})
+
+
+class OnePath(unittest.TestCase):
+    def setUp(self):
+        self.app = AzariaApp()
+        threading.Thread(target=self.app.serve_forever, daemon=True).start()
+        self.addCleanup(self.app.shutdown)
+        for k, v in (("AGENT_URL", self.app.url), ("DGO_AGENT_TOKEN", TOKEN), ("RELAY_AGENT_SERVICE", ""),
+                     ("TELEGRAM_BOT_API", "http://bot-api.invalid")):    # the opening goes the bot's own way here
+            self.addCleanup(os.environ.__setitem__ if k in os.environ else os.environ.pop, k,
+                            *((os.environ[k],) if k in os.environ else ()))
+            os.environ[k] = v
+        fresh()
+        self.r, self.bot = Redis(), Bot()
+        door = (self.app.url, "")
+        self.ctx = Ctx(self.r, lambda m, p, b=None: relay_group.door_json(m, p, b, "", door=door), self.bot)
+        self.ctx.door_events = lambda p: relay_group.door_events(p, "", door=door)
+        self.line = quick.Quick()                     # the relay's own: its door is route_door(), its token the door's
+        self.line.opened()                            # the door's list (warm's own read, without Telegram's line)
+        self.addCleanup(lambda: [c.close() for p in self.line.pools.values() for c, _ in p.free])
+        was = quick.shared
+        quick.shared = lambda: self.line
+        self.addCleanup(setattr, quick, "shared", was)
+        self.sent = []
+        post = route.post
+        route.post = lambda ctx, data, text, send=None: self.sent.append(text) or post(ctx, data, text, send)
+        self.addCleanup(setattr, route, "post", post)
+
+    def ask(self, mid, words):
+        take(self.r, record(self.r, mid, words), self.ctx)
+        return [t.lstrip(route.RLM) for m, t in self.bot.said if m == mid]
+
+    def door_calls(self):
+        return [(m, p.split("/")[2] if p.startswith("/v1/sessions/") else p) for m, p, _ in self.app.calls]
+
+    def test_deepseek_and_claude_take_the_same_path_through_azarias_app(self):
+        ds = self.ask(4001, "@ds מה עם הגיבוי של הלילה?")
+        ds_calls, ds_sent = list(self.app.calls), list(self.sent)
+        del self.app.calls[:]
+        del self.sent[:]
+        cl = self.ask(4002, "@sonnet מה עם הגיבוי של הלילה?")
+        cl_calls, cl_sent = list(self.app.calls), list(self.sent)
+
+        # the group: DeepSeek's own first words, then the answer — Claude's answer — each a new message, never the step
+        # that called a tool, and nothing rewritten (Bot fails the test on an edit or a delete)
+        self.assertEqual(ds, [OPENING, ANSWER])
+        self.assertEqual(cl, [ANSWER])
+        for said in (ds, cl):
+            self.assertNotIn(NARRATION, " ".join(said))
+        self.assertEqual((ds_sent, cl_sent), ([ANSWER], [ANSWER]),
+                         "every answer through the one sender (the opening's sentence is First's, before it)")
+
+        # the door: one, for both — and the same calls in the same order, but for what the door itself says
+        self.assertEqual(sorted(self.line.pools), sorted([self.app.url.split("//")[1], quick.TELEGRAM]))
+        opened = [(c[0], c[2].get("provider")) for c in ds_calls + cl_calls if c[1] == "/v1/opening" and c[0] == "POST"]
+        self.assertEqual(opened, [("POST", DS_PICK[0])], "the door opens DeepSeek's; the Claude app's are its session's")
+        starts = [c[2].get("engine") for c in ds_calls + cl_calls if c[:2] == ("POST", "/v1/sessions")]
+        self.assertEqual(starts, ["azaria", "claude"], "each session opened at the same door, its engine said there")
+        for calls in (ds_calls, cl_calls):
+            sid = next(p.split("/")[3] for m, p, _ in calls if p.startswith("/v1/sessions/"))
+            kinds = [(m, p.replace("/v1/sessions/%s" % sid, "<s>")) for m, p, _ in calls if sid in p]
+            self.assertIn(("POST", "<s>/messages"), kinds)
+            self.assertIn(("GET", "<s>/events"), kinds)
+            self.assertIn(("GET", "<s>/messages"), kinds)
+
+    def test_a_door_that_opens_the_claude_app_too_is_asked_for_it_the_same_way(self):
+        # what opens is the door's word, never a table in the relay: the day it lists the app, the relay asks it
+        self.line.opens.add("claude")
+        cl = self.ask(4003, "@sonnet מה עם הגיבוי של הלילה?")
+        self.assertIn(("POST", "claude"), [(m, b.get("provider")) for m, p, b in self.app.calls if p == "/v1/opening"])
+        self.assertEqual(cl, [ANSWER], "it said it has none: the session's words are the first, as before")
+
+    def test_a_claude_start_that_sent_nothing_is_tried_once_more_through_the_real_door_client(self):
+        """DGO-3538: the door's whole answer reaches the route (door_json keeps it beside its 200 characters) — a start
+        that sent nothing and left nothing is tried once more on a new session; one whose text may wait in a composer,
+        said only past those 200 characters, never is (msg 4613)."""
+        why = "«Send» could not be pressed by name (busy); nothing was sent — try again"
+        self.app.refuse = [(502, {"error": why + "; the text was taken back out of the New page's composer",
+                                  "code": "not-sent"})]
+        self.assertEqual(self.ask(4004, "@sonnet מה עם הגיבוי של הלילה?"), [ANSWER])
+        starts = [b.get("engine") for m, p, b in self.app.calls if (m, p) == ("POST", "/v1/sessions")]
+        self.assertEqual(starts, ["claude", "claude"], "a new session for the second try")
+
+        del self.app.calls[:]
+        long = "nothing was sent: the model could not be set: " + "the app's tree is not here; " * 8
+        self.app.refuse = [(409, {"error": long + "— the text may wait in the app's composer, unsent: look at the app "
+                                  "before sending it again (the warm pool's local_9 took it; retired from the pool)",
+                                  "code": "left-in-composer", "touched": "local_9"})]
+        said = self.ask(4005, "@sonnet ומה עם הגיבוי של אתמול?")
+        self.assertEqual(len(said), 1)
+        self.assertIn("לא הגיע לספק", said[0])
+        starts = [b.get("engine") for m, p, b in self.app.calls if (m, p) == ("POST", "/v1/sessions")]
+        self.assertEqual(starts, ["claude"], "it rests in a pool session's box: never a second session")
+
+        # a start's text left on the New page (msg 5520): the next start replaces it — once more, and answered
+        del self.app.calls[:]
+        self.app.refuse = [(409, {"error": long + "— the text may wait in the app's composer, unsent: look at the app "
+                                  "before sending it again", "code": "left-in-composer"})]
+        self.assertEqual(self.ask(4006, "@sonnet ומה עם הגיבוי של שלשום?"), [ANSWER])
+        starts = [b.get("engine") for m, p, b in self.app.calls if (m, p) == ("POST", "/v1/sessions")]
+        self.assertEqual(starts, ["claude", "claude"], "left on the New page: a new session for the second try")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

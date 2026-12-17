@@ -3,7 +3,190 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>לשכות מחוברות</title>
+<!-- the office's language (context/dgo/platform-language.md): `L(he, en)` and the data-lang-* pairs, before any
+     script that calls them; gate G27 keeps this copy of platform-base/bina-ui/bina-lang.js byte-identical -->
+<script>/* @bina-lang:start */
+/* bina-lang.js — the office's language, in the browser.
+ *
+ * WHY THIS EXISTS
+ * The office is bilingual by construction: every manifest carries `title`/`summary` as `{he, en}`,
+ * and every screen was written in Hebrew only. Nothing ever asked WHICH language to show, so a
+ * second language was impossible in practice — the shell, the rail and each app UI each hardcoded
+ * Hebrew, and there was no single place that could answer "what language is this office in".
+ *
+ * The office's answer is one variable (`language:` in platform.state.yaml, compiled to
+ * .generated/registry/locale.json) and one switcher (the console's top bar). This file is how a
+ * PAGE learns that variable and swaps its own strings. It is deliberately tiny and dependency-free,
+ * because it is bundled into every surface — the console's own shell and every app it frames.
+ *
+ * HOW A PAGE GETS ITS LANGUAGE (first hit wins)
+ *   1. `?lang=xx`           — explicit, and what a link or a screenshot link can pin.
+ *   2. `<meta name="bina-lang" content="xx">` — what the CONSOLE injects into every app it proxies
+ *      under /a/<alias>/. It is the reason a framed app needs no fetch, no cookie and no CORS: the
+ *      shell already knows the office's language, and it says so in the document it hands over.
+ *   3. `localStorage["bina.lang"]` — a per-browser memory, so an app opened on its OWN host
+ *      (`computers.localhost`) still remembers the last switch instead of snapping back.
+ *   4. the document's own `<html lang>` — the value the app was compiled with.
+ *   5. `he` — the office's original language and the only one every screen was written in first.
+ *
+ * HOW A STRING GETS TRANSLATED
+ *   · Markup: put both languages on the element and the runtime keeps it right, forever —
+ *         <h1 data-lang-he="מחשבים" data-lang-en="Computers">מחשבים</h1>
+ *     Any attribute can be translated instead of the text, with data-lang-attr="title|placeholder|
+ *     aria-label|…". The Hebrew stays visible in the file as the source text, so a translator reads
+ *     the page it is translating rather than a key.
+ *   · Script: `L("מחשבים", "Computers")` for one-off strings, `BinaLang.pick(he, en)` verbatim.
+ *   Both are the same function; `L` is the shorthand because it appears hundreds of times.
+ *
+ * An element added by ANY renderer is translated without that renderer knowing about languages: a
+ * MutationObserver picks up new nodes and applies the attributes to them. That is deliberate — the
+ * alternative is calling apply() after every innerHTML assignment in every app, and the one place
+ * somebody forgets is a screen that stays Hebrew in an English office.
+ */
+(function (global) {
+  "use strict";
+
+  /* The languages this office has. Extending the office means a row here and a row in
+     reconcile.LANGUAGES — the two lists are the artifact and its compiler, not two opinions. */
+  var DIRS = { he: "rtl", en: "ltr" };
+  var ORDER = ["he", "en"];
+  var DEFAULT_LANG = "he";
+  var STORE_KEY = "bina.lang";
+
+  function known(code) {
+    return typeof code === "string" && code && DIRS.hasOwnProperty(code.toLowerCase())
+      ? code.toLowerCase() : "";
+  }
+
+  function fromQuery() {
+    try {
+      return known(new URLSearchParams(global.location.search).get("lang"));
+    } catch (e) { return ""; }
+  }
+
+  function fromMeta() {
+    var m = document.querySelector('meta[name="bina-lang"]');
+    return m ? known(m.getAttribute("content")) : "";
+  }
+
+  function fromStore() {
+    try { return known(global.localStorage.getItem(STORE_KEY)); } catch (e) { return ""; }
+  }
+
+  function fromDocument() {
+    return known(document.documentElement.getAttribute("lang"));
+  }
+
+  var lang = fromQuery() || fromMeta() || fromStore() || fromDocument() || DEFAULT_LANG;
+  var listeners = [];
+
+  function pick(he, en) {
+    /* The whole translation API in one expression. `en` may be omitted, and then Hebrew serves both
+       — a name that is the same in both languages should not have to be written twice. */
+    return lang === "en" ? (en == null || en === "" ? he : en) : he;
+  }
+
+  function value(el, code) {
+    var v = el.getAttribute("data-lang-" + code);
+    return v == null ? "" : v;
+  }
+
+  function applyOne(el) {
+    var he = value(el, "he"), en = value(el, "en");
+    if (!he && !en) return;
+    var out = pick(he || en, en || he);
+    var attr = el.getAttribute("data-lang-attr");
+    if (attr) {
+      /* one or more attributes, space-separated: a control whose `title` and `aria-label` say the same
+         words carries one pair for both (DGO-3313) */
+      var names = attr.split(/\s+/);
+      for (var n = 0; n < names.length; n++) {
+        if (names[n] && el.getAttribute(names[n]) !== out) el.setAttribute(names[n], out);
+      }
+    } else if (el.textContent !== out) {
+      el.textContent = out;
+    }
+  }
+
+  function apply(root) {
+    root = root || document;
+    // A DOCUMENT IS NOT AN ELEMENT, and this guard used to skip it: `document.nodeType` is 9, so
+    // `apply(document)` — the call this file makes on load — did nothing at all. Static markup
+    // carrying `data-lang-he/en` was therefore never translated, and only elements a renderer added
+    // LATER were (the MutationObserver passes elements). The symptom is the one this whole feature
+    // exists to remove: a page whose JS-built strings are English and whose own buttons are Hebrew —
+    // measured on the live server for `sites` and `domains` (2026-10-11), and it is why the first
+    // browser screenshot showed "New site"/"Adopt an existing site" in Hebrew under an English header.
+    if (root.nodeType === 9) root = root.documentElement || document.body;
+    if (!root || root.nodeType !== 1) return;
+    if (root.hasAttribute("data-lang-he") || root.hasAttribute("data-lang-en")) applyOne(root);
+    if (root.querySelectorAll) {
+      var list = root.querySelectorAll("[data-lang-he],[data-lang-en]");
+      for (var i = 0; i < list.length; i++) applyOne(list[i]);
+    }
+  }
+
+  function direction() {
+    document.documentElement.setAttribute("lang", lang);
+    document.documentElement.setAttribute("dir", DIRS[lang]);
+  }
+
+  function set(code, opts) {
+    var next = known(code);
+    if (!next) return false;
+    if ((opts && opts.store) !== false) {
+      try { global.localStorage.setItem(STORE_KEY, next); } catch (e) { /* private mode: fine */ }
+    }
+    if (next === lang) { direction(); apply(document); return false; }
+    lang = next;
+    direction();
+    apply(document);
+    for (var i = 0; i < listeners.length; i++) {
+      try { listeners[i](lang, DIRS[lang]); } catch (e) { /* a listener may not break the switch */ }
+    }
+    return true;
+  }
+
+  direction();
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { apply(document); });
+  } else {
+    apply(document);
+  }
+
+  /* New nodes, translated as they arrive. `apply` is idempotent and cheap (it only walks elements
+     that carry the attributes), and the observer is attached once for the whole document. */
+  if (global.MutationObserver) {
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var added = muts[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          if (added[j].nodeType === 1) apply(added[j]);
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  global.BinaLang = {
+    /* read */
+    get lang() { return lang; },
+    get dir() { return DIRS[lang]; },
+    ORDER: ORDER,
+    DIRS: DIRS,
+    pick: pick,
+    /* write (view only — the OFFICE's language is written by the console, through `dgo lang`) */
+    set: set,
+    apply: apply,
+    /* called after a switch, for a renderer that builds its own markup without the attributes */
+    onChange: function (fn) { listeners.push(fn); }
+  };
+  /* The shorthand. Every UI string in the office compares two languages and takes one; spelling
+     `BinaLang.pick` at each of ~600 sites would be noise around the thing being translated. */
+  global.L = pick;
+})(window);
+/* @bina-lang:end */</script>
+<title data-lang-he="לשכות מחוברות" data-lang-en="Linked offices">לשכות מחוברות</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2356693f'/%3E%3Crect x='6' y='7' width='20' height='14' rx='2' fill='%23f3f5f7'/%3E%3Cpath d='M12 24h8v2h-8z' fill='%23f3f5f7'/%3E%3C/svg%3E">
 <!-- the design system, bundled: every app carries its own copy on purpose (it must stay
      independently installable), and gate G27 keeps the token block identical to the source -->
@@ -68,6 +251,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -178,6 +363,8 @@ body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:14p
 .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
 .btn.ghost:hover{background:var(--surface-2);border-color:var(--muted);color:var(--ink)}
 .btn.sm{padding:0 11px;font-size:12px;height:30px;display:inline-flex;align-items:center}
+/* a thumb is not a cursor (msg 2253): the small button is 30 px high on a phone */
+@media (pointer:coarse){.btn.sm{height:44px}}
 /* refresh leads with the same line icon on every screen, and says what it will do */
 .btn svg{width:14px;height:14px;flex:none;margin-inline-end:6px}
 .btn.ghost.danger{color:var(--red);border-color:var(--plum-line)}
@@ -423,14 +610,38 @@ button.pg-live{cursor:pointer}
   .pg-actions{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-width:100%}
   .pg-actions::-webkit-scrollbar{display:none}
   .pg-actions .btn,.pg-actions button,.pg-actions a.btn,.pg-actions select{white-space:nowrap}
-  /* …and the row's own status line ellipsises instead of stacking: `span.live` («2 אתרים · הכל עונה»)
-     was 59px WIDE and 83px TALL — the row's height was one line of text wrapping letter by letter. */
-  .pg-actions .live{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  /* …and the row's own status line (`span.live` or `.pg-live`, «4 אתרים · הכל עונה») is a line of its OWN, whole, under the
+     heading. In the row it was 59px wide and 83px tall (a line wrapping letter by letter), then ellipsised to «4…»
+     at 384px (the owner's phone, msg 2803; DGO-2693): the row scrolls and gives it no room. It leaves the row by
+     position — its containing block is the heading, not the row, so the row's overflow does not clip it — and
+     spans the heading's width, in the room the heading keeps for it below (msg 2804: under the title, not gone). */
+  .pg-head:has(.pg-actions :is(.live,.pg-live)){position:relative;padding-bottom:36px}
+  .pg-actions :is(.live,.pg-live){position:absolute;inset-inline:0;bottom:4px;justify-content:flex-start;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   /* …and a line that reports (`data-live`) shares that line with them, as far as it fits */
   .pg-head:has(.pg-sub[data-live]){flex-wrap:nowrap}
   .pg-head>:first-child:has(.pg-sub[data-live]){flex:1 1 0;min-width:0}
   .pg-sub[data-live]{margin-top:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .pg-head:has(.pg-sub[data-live]) .pg-actions{flex:none;flex-wrap:nowrap}
+}
+/* …but A PHONE IS NOT THE SMALLEST WINDOW. Every rule above describes a window in desktop mode, held
+   380 × 224 by a mouse. A phone in portrait is ≤430 wide and — once the address bar has taken its part
+   of the screen — ≤699 tall, so it fell into the same block: its title and its row of actions were
+   held on ONE line, the row was given `overflow-x:auto` with the bar hidden, and what did not fit was
+   cut mid-word with nothing to show that it scrolls. The owner photographed it on the computers screen
+   (2026-12-07, msg 3677): the active tab «משאבים» was half a word, its other half behind the title.
+   A coarse pointer wraps instead — the title on its own line, then the actions, the segmented control
+   taking the line whole in four even cells — which costs a line of a screen that is 700 tall, not 224. */
+@media (max-height:699px) and (max-width:430px) and (pointer:coarse){
+  /* …and `:has(...)` above outranks a bare `.pg-head`, so the reporting-line rules are undone by
+     name too — a screen that later puts a live line beside tabs keeps its title on its own line. */
+  .pg-head,.pg-head:has(.pg-sub[data-live]){flex-wrap:wrap}
+  .pg-head:has(.pg-sub[data-live]) .pg-actions{flex:1 1 auto;flex-wrap:wrap}
+  .pg-head>:first-child,.pg-head>:first-child:has(.pg-sub[data-live]){flex:1 1 100%;min-width:0}
+  .pg-actions{flex-wrap:wrap;overflow-x:visible;width:100%;max-width:100%;justify-content:flex-end}
+  .pg-actions .seg{flex:1 1 100%;display:flex;min-width:0;max-width:100%}
+  .pg-actions .seg button{flex:1 1 0;min-width:0;padding-inline:8px;white-space:nowrap;
+                          overflow:hidden;text-overflow:ellipsis}
 }
 /* …and there, and at a phone's width, the leading numbers are one STRIP rather than tiles: a
    hairline grid, key over value, in the columns the screen declares (`--pg-kpi-cols`). Four tiles
@@ -522,17 +733,17 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
 <div class="pg">
   <header class="pg-head">
     <div>
-      <h1>לשכות מחוברות</h1>
-      <div class="pg-sub">שתי דרכים לחבר לשכה: <b>צימוד</b> — לשכה שכבר מותקנת מציגה קוד והשנייה קוראת אותו; או <b>התקנה</b> — על מחשב שמחובר באפליקציית מחשבים, מוצהרת ומופעלת מכאן.</div>
+      <h1 data-lang-he="לשכות מחוברות" data-lang-en="Linked offices">לשכות מחוברות</h1>
+      <div class="pg-sub"><span data-lang-he="שתי דרכים לחבר לשכה:" data-lang-en="Two ways to link an office:">שתי דרכים לחבר לשכה:</span> <b data-lang-he="צימוד" data-lang-en="pairing">צימוד</b> <span data-lang-he="— לשכה שכבר מותקנת מציגה קוד והשנייה קוראת אותו; או" data-lang-en="— an office already installed shows a code and the other one reads it; or">— לשכה שכבר מותקנת מציגה קוד והשנייה קוראת אותו; או</span> <b data-lang-he="התקנה" data-lang-en="installing">התקנה</b> <span data-lang-he="— על מחשב שמחובר ביישום מחשבים, מוצהרת ומופעלת מכאן." data-lang-en="— on a computer linked in the Computers app, declared and started from here.">— על מחשב שמחובר ביישום מחשבים, מוצהרת ומופעלת מכאן.</span></div>
     </div>
     <div class="pg-actions">
       <!-- The pairing screens (DGO-34). The joiner normally opens /connect on the machine being
            joined, but the host has to be able to start it from here too — a screen reachable only
            by typing its URL is a screen nobody uses. -->
-      <a class="btn sm" id="btnConnect" href="connect" title="פותח את מסך הצימוד: הצגת קוד, סריקה או הדבקה">צימוד לשכה</a>
-      <button class="btn ghost sm" id="btnMap" type="button" title="מפת ה-DGOs: העדרים, הלשכות בכל עדר, הקישורים ומה כל לשכה נותנת">מפת ה-DGOs</button>
-      <button class="btn ghost sm" id="btnRefresh" type="button" title="קריאה מחודשת של מצב הלשכות עכשיו"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v4h-4"/></svg>רענון</button>
-      <button class="btn ghost sm" id="btnAdd" type="button" title="מצהיר על לשכה חדשה על מחשב שמחובר באפליקציית מחשבים">התקנת לשכה על מחשב</button>
+      <a class="btn sm" id="btnConnect" href="connect" title="פותח את מסך הצימוד: הצגת קוד, סריקה או הדבקה" data-lang-attr="title" data-lang-he="פותח את מסך הצימוד: הצגת קוד, סריקה או הדבקה" data-lang-en="Opens the pairing screen: show a code, scan it or paste it"><span data-lang-he="צימוד לשכה" data-lang-en="Pair an office">צימוד לשכה</span></a>
+      <button class="btn ghost sm" id="btnMap" type="button" title="מפת ה-DGOs: העדרים, הלשכות בכל עדר, הקישורים ומה כל לשכה נותנת" data-lang-attr="title" data-lang-he="מפת ה-DGOs: העדרים, הלשכות בכל עדר, הקישורים ומה כל לשכה נותנת" data-lang-en="The DGOs map: the herds, the offices of each herd, the links and what each office gives"><span data-lang-he="מפת ה-DGOs" data-lang-en="DGOs map">מפת ה-DGOs</span></button>
+      <button class="btn ghost sm" id="btnRefresh" type="button" title="קריאה מחודשת של מצב הלשכות עכשיו" data-lang-attr="title" data-lang-he="קריאה מחודשת של מצב הלשכות עכשיו" data-lang-en="Read the offices' state again now"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v4h-4"/></svg><span data-lang-he="רענון" data-lang-en="Refresh">רענון</span></button>
+      <button class="btn ghost sm" id="btnAdd" type="button" title="מצהיר על לשכה חדשה על מחשב שמחובר ביישום מחשבים" data-lang-attr="title" data-lang-he="מצהיר על לשכה חדשה על מחשב שמחובר ביישום מחשבים" data-lang-en="Declares a new office on a computer linked in the Computers app"><span data-lang-he="התקנת לשכה על מחשב" data-lang-en="Install an office on a computer">התקנת לשכה על מחשב</span></button>
     </div>
   </header>
   <div id="alerts"></div>
@@ -540,83 +751,83 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
        compares, where its tunnel is dialed. All of it is this app's own record, so it is drawn even
        on an office that cannot read its own machine. The version sits under it, when it is known. -->
   <div class="card listview">
-    <h3><span>הלשכה הזאת</span>
+    <h3><span data-lang-he="הלשכה הזאת" data-lang-en="This office">הלשכה הזאת</span>
       <span class="cardacts">
-        <button class="btn ghost sm" id="btnRename" type="button" title="קובע את השם שבו הלשכה הזאת מופיעה בלשכות שמחוברות אליה">שינוי שם</button>
-        <button class="btn ghost sm hidden" id="btnGive" type="button" title="בוחר אילו אפליקציות של הלשכה הזאת רואות ופותחות הלשכות שמחוברות אליה">מה היא נותנת</button>
+        <button class="btn ghost sm" id="btnRename" type="button" title="קובע את השם שבו הלשכה הזאת מופיעה בלשכות שמחוברות אליה" data-lang-attr="title" data-lang-he="קובע את השם שבו הלשכה הזאת מופיעה בלשכות שמחוברות אליה" data-lang-en="Sets the name this office appears under in the offices linked to it"><span data-lang-he="שינוי שם" data-lang-en="Rename">שינוי שם</span></button>
+        <button class="btn ghost sm hidden" id="btnGive" type="button" title="בוחר אילו יישומים של הלשכה הזאת רואות ופותחות הלשכות שמחוברות אליה" data-lang-attr="title" data-lang-he="בוחר אילו יישומים של הלשכה הזאת רואות ופותחות הלשכות שמחוברות אליה" data-lang-en="Chooses which of this office's apps the offices linked to it see and open"><span data-lang-he="מה היא נותנת" data-lang-en="What it gives">מה היא נותנת</span></button>
       </span></h3>
-    <div id="self"><div class="small muted">טוען…</div></div>
+    <div id="self"><div class="small muted" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</div></div>
     <div id="home"></div>
   </div>
   <!-- JOINING BY DECLARATION (join_api.py): offices that cannot be reached join THIS one through its
        link door — with an invite, or by asking and waiting for the approval given here — and an office
        that declared DGO_JOIN says here how its own join stands. Hidden where neither applies. -->
   <div class="card hidden" id="joinCard">
-    <h3><span>הצטרפות לפי הצהרה</span>
+    <h3><span data-lang-he="הצטרפות לפי הצהרה" data-lang-en="Joining by declaration">הצטרפות לפי הצהרה</span>
       <span class="cardacts">
-        <button class="btn ghost sm hidden" id="btnInvite" type="button" title="יוצר קוד הזמנה: לשכה שמצהירה עליו מצטרפת לכאן בעצמה, בלי אף מסך">הזמנת לשכה</button>
+        <button class="btn ghost sm hidden" id="btnInvite" type="button" title="יוצר קוד הזמנה: לשכה שמצהירה עליו מצטרפת לכאן בעצמה, בלי אף מסך" data-lang-attr="title" data-lang-he="יוצר קוד הזמנה: לשכה שמצהירה עליו מצטרפת לכאן בעצמה, בלי אף מסך" data-lang-en="Creates an invite code: an office that declares it joins here by itself, with no screen at all"><span data-lang-he="הזמנת לשכה" data-lang-en="Invite an office">הזמנת לשכה</span></button>
       </span></h3>
     <div id="join"></div>
   </div>
   <div class="card listview">
-    <h3><span>הלשכות</span></h3>
-    <div id="list"><div class="spin">טוען…</div></div>
+    <h3><span data-lang-he="הלשכות" data-lang-en="The offices">הלשכות</span></h3>
+    <div id="list"><div class="spin" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</div></div>
   </div>
   <!-- THE DGO MAP (DGO-1006): every herd, the offices of each, the links and their direction, where each
        office runs and what it gives — at the path map/<office>/<app>, an address that survives a reload. -->
   <div class="card" id="mapCard">
-    <h3><span>מפת ה-DGOs</span>
+    <h3><span data-lang-he="מפת ה-DGOs" data-lang-en="DGOs map">מפת ה-DGOs</span>
       <span class="cardacts"><span class="small muted" id="mapAt"></span>
-        <button class="btn ghost sm" id="btnMapList" type="button" title="חזרה לרשימת הלשכות">לרשימה</button></span></h3>
-    <div id="map"><div class="spin">טוען…</div></div>
+        <button class="btn ghost sm" id="btnMapList" type="button" title="חזרה לרשימת הלשכות" data-lang-attr="title" data-lang-he="חזרה לרשימת הלשכות" data-lang-en="Back to the list of offices"><span data-lang-he="לרשימה" data-lang-en="To the list">לרשימה</span></button></span></h3>
+    <div id="map"><div class="spin" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</div></div>
   </div>
 </div>
 
 <div class="modal-ov hidden" id="dlg">
   <div class="modal wide">
-    <div class="modal-h"><h3 id="dlgTitle">לשכה חדשה</h3><span class="link" data-close>סגירה</span></div>
+    <div class="modal-h"><h3 id="dlgTitle" data-lang-he="לשכה חדשה" data-lang-en="New office">לשכה חדשה</h3><span class="link" data-close data-lang-he="סגירה" data-lang-en="Close">סגירה</span></div>
     <div class="row2">
-      <div class="field"><label>מזהה (באנגלית)</label><input id="fId" class="mono" placeholder="vps1"></div>
-      <div class="field"><label>שם</label><input id="fLabel" placeholder="לשכת השרת"></div>
+      <div class="field"><label data-lang-he="מזהה (באנגלית)" data-lang-en="ID (Latin letters)">מזהה (באנגלית)</label><input id="fId" class="mono" placeholder="vps1"></div>
+      <div class="field"><label data-lang-he="שם" data-lang-en="Name">שם</label><input id="fLabel" placeholder="לשכת השרת" data-lang-attr="placeholder" data-lang-he="לשכת השרת" data-lang-en="The server's office"></div>
     </div>
-    <div class="field"><label>מחשב</label><select id="fMachine"></select>
-      <div class="hint">מחשב חדש מוסיפים באפליקציית <a href="/a/computers/" target="_top">מחשבים</a>.</div></div>
+    <div class="field"><label data-lang-he="מחשב" data-lang-en="Computer">מחשב</label><select id="fMachine"></select>
+      <div class="hint"><span data-lang-he="מחשב חדש מוסיפים ביישום" data-lang-en="A new computer is added in the">מחשב חדש מוסיפים ביישום</span> <a href="/a/computers/" target="_top" data-lang-he="מחשבים" data-lang-en="Computers">מחשבים</a><span data-lang-he="." data-lang-en=" app.">.</span></div></div>
     <div class="row2">
-      <div class="field"><label>תיקיית ההתקנה במחשב</label><input id="fPath" class="mono" placeholder="/opt/digital-office/vps1"></div>
-      <div class="field"><label>&nbsp;</label><button class="btn ghost sm" id="btnInspect" type="button">בדיקה אם כבר מותקנת שם לשכה</button></div>
+      <div class="field"><label data-lang-he="תיקיית ההתקנה במחשב" data-lang-en="Install folder on the computer">תיקיית ההתקנה במחשב</label><input id="fPath" class="mono" placeholder="/opt/digital-office/vps1"></div>
+      <div class="field"><label>&nbsp;</label><button class="btn ghost sm" id="btnInspect" type="button" data-lang-he="בדיקה אם כבר מותקנת שם לשכה" data-lang-en="Check whether an office is already installed there">בדיקה אם כבר מותקנת שם לשכה</button></div>
     </div>
     <div id="inspectOut" class="small"></div>
-    <div class="field"><label>דומיין הלשכה</label><input id="fDomain" class="mono" list="domList" placeholder="office2.example.co.il">
+    <div class="field"><label data-lang-he="דומיין הלשכה" data-lang-en="The office's domain">דומיין הלשכה</label><input id="fDomain" class="mono" list="domList" placeholder="office2.example.co.il">
       <datalist id="domList"></datalist>
-      <div class="hint">כל אפליקציה מקבלת &lt;שם&gt;.הדומיין (console., auth., …). צריך רשומת A (או *.) שמצביעה על המחשב — השלב "דומיין ו־DNS" בודק ואומר בדיוק מה חסר.</div></div>
+      <div class="hint" data-lang-he="כל יישום מקבל &lt;שם&gt;.הדומיין (console., auth., …). צריך רשומת A (או *.) שמצביעה על המחשב — השלב &quot;דומיין ו־DNS&quot; בודק ואומר בדיוק מה חסר." data-lang-en="Every app gets &lt;name&gt;.the-domain (console., auth., …). It needs an A record (or *.) that points at the computer — the &quot;Domain and DNS&quot; step checks it and says exactly what is missing.">כל יישום מקבל &lt;שם&gt;.הדומיין (console., auth., …). צריך רשומת A (או *.) שמצביעה על המחשב — השלב "דומיין ו־DNS" בודק ואומר בדיוק מה חסר.</div></div>
     <div class="row2">
-      <div class="field"><label>מאגר הקוד</label><input id="fRepo" class="mono"></div>
-      <div class="field"><label>חשבון git (לפי אפליקציית git)</label><select id="fAccount"></select></div>
+      <div class="field"><label data-lang-he="מאגר הקוד" data-lang-en="Code repository">מאגר הקוד</label><input id="fRepo" class="mono"></div>
+      <div class="field"><label data-lang-he="חשבון git (לפי יישום git)" data-lang-en="git account (from the git app)">חשבון git (לפי יישום git)</label><select id="fAccount"></select></div>
     </div>
     <div class="row2">
-      <div class="field"><label>ענף</label><input id="fBranch" class="mono"></div>
-      <div class="field"><label>גרסה (commit)</label><input id="fCommit" class="mono">
-        <div class="hint"><span class="link" id="useHome">הגרסה של הלשכה הזו</span></div></div>
+      <div class="field"><label data-lang-he="ענף" data-lang-en="Branch">ענף</label><input id="fBranch" class="mono"></div>
+      <div class="field"><label data-lang-he="גרסה (commit)" data-lang-en="Version (commit)">גרסה (commit)</label><input id="fCommit" class="mono">
+        <div class="hint"><span class="link" id="useHome" data-lang-he="הגרסה של הלשכה הזו" data-lang-en="This office's version">הגרסה של הלשכה הזו</span></div></div>
     </div>
-    <div class="field"><label>אפליקציות בלשכה החדשה</label><div class="apps" id="fApps"></div>
-      <div class="hint">מה שלא מסומן — כבוי. בסיס הפלטפורמה תמיד פעיל. „מוצג כאן” = האפליקציה רצה
-        בלשכה הזו וממשיכה להופיע ולהיפתח בלשכה שאתה נמצא בה (היא תכובה שם).</div></div>
-    <div class="field"><label><input type="checkbox" id="fReplace"> להחליף את Docker אם מותקנת גרסה אחרת מ־28 (Docker 29 שובר את הניתוב)</label></div>
+    <div class="field"><label data-lang-he="יישומים בלשכה החדשה" data-lang-en="Apps in the new office">יישומים בלשכה החדשה</label><div class="apps" id="fApps"></div>
+      <div class="hint" data-lang-he="מה שלא מסומן — כבוי. בסיס הפלטפורמה תמיד פעיל. „מוצג כאן” = היישום רץ בלשכה הזו וממשיך להופיע ולהיפתח בלשכה שאתה נמצא בה (הוא יכובה שם)." data-lang-en="Whatever is not ticked is off. The platform base is always on. “Shown here” = the app runs in the new office and keeps appearing and opening in the office you are in (it is switched off there).">מה שלא מסומן — כבוי. בסיס הפלטפורמה תמיד פעיל. „מוצג כאן” = היישום רץ
+        בלשכה הזו וממשיך להופיע ולהיפתח בלשכה שאתה נמצא בה (הוא יכובה שם).</div></div>
+    <div class="field"><label><input type="checkbox" id="fReplace"> <span data-lang-he="להחליף את Docker אם מותקנת גרסה אחרת מ־28 (Docker 29 שובר את הניתוב)" data-lang-en="Replace Docker if a version other than 28 is installed (Docker 29 breaks the routing)">להחליף את Docker אם מותקנת גרסה אחרת מ־28 (Docker 29 שובר את הניתוב)</span></label></div>
     <div id="dlgErr"></div>
-    <div class="rowacts"><button class="btn" id="btnSave" type="button">שמירה</button>
-      <button class="btn ghost" id="btnSaveRun" type="button">שמירה והפעלה</button></div>
+    <div class="rowacts"><button class="btn" id="btnSave" type="button" data-lang-he="שמירה" data-lang-en="Save">שמירה</button>
+      <button class="btn ghost" id="btnSaveRun" type="button" data-lang-he="שמירה והפעלה" data-lang-en="Save and start">שמירה והפעלה</button></div>
   </div>
 </div>
 
 <div class="modal-ov hidden" id="renameDlg">
   <div class="modal narrow">
-    <div class="modal-h"><h3>שם הלשכה הזאת</h3><span class="link" data-close>סגירה</span></div>
-    <div class="field"><label for="fName">השם שבו היא מופיעה בלשכות המחוברות</label>
+    <div class="modal-h"><h3 data-lang-he="שם הלשכה הזאת" data-lang-en="This office's name">שם הלשכה הזאת</h3><span class="link" data-close data-lang-he="סגירה" data-lang-en="Close">סגירה</span></div>
+    <div class="field"><label for="fName" data-lang-he="השם שבו היא מופיעה בלשכות המחוברות" data-lang-en="The name it appears under in the linked offices">השם שבו היא מופיעה בלשכות המחוברות</label>
       <input id="fName" maxlength="60" autocomplete="off">
-      <div class="hint">מופיע בכרטיס הצימוד בלשכה השנייה, ובאריח של כל אפליקציה שהלשכה הזאת נותנת. לשכה שכבר מחוברת רואה את השם החדש בסנכרון הבא, בתוך כדקה.</div></div>
+      <div class="hint" data-lang-he="מופיע בכרטיס הצימוד בלשכה השנייה, ובאריח של כל יישום שהלשכה הזאת נותנת. לשכה שכבר מחוברת רואה את השם החדש בסנכרון הבא, בתוך כדקה." data-lang-en="Shown on the pairing card in the other office, and on the tile of every app this office gives. An office already linked sees the new name at the next sync, within about a minute.">מופיע בכרטיס הצימוד בלשכה השנייה, ובאריח של כל יישום שהלשכה הזאת נותנת. לשכה שכבר מחוברת רואה את השם החדש בסנכרון הבא, בתוך כדקה.</div></div>
     <div id="renameErr"></div>
-    <div class="rowacts"><button class="btn" id="btnRenameSave" type="button">שמירה</button>
-      <button class="btn ghost" data-close type="button">ביטול</button></div>
+    <div class="rowacts"><button class="btn" id="btnRenameSave" type="button" data-lang-he="שמירה" data-lang-en="Save">שמירה</button>
+      <button class="btn ghost" data-close type="button" data-lang-he="ביטול" data-lang-en="Cancel">ביטול</button></div>
   </div>
 </div>
 
@@ -625,78 +836,81 @@ body.mapmode .listview,body.mapmode #joinCard{display:none!important}
      own card and every link in which the office gives follows it. -->
 <div class="modal-ov hidden" id="giveDlg">
   <div class="modal">
-    <div class="modal-h"><h3>מה הלשכה הזאת נותנת</h3><span class="link" data-close>סגירה</span></div>
-    <div class="pg-note">לשכה שמחוברת בקישור שבו הלשכה הזאת נותנת רואה את האפליקציות האלה אצלה כאריחים, ופותחת אותן דרך המנהרה. ההצהרה אחת — לכל הלשכות המחוברות.</div>
-    <div class="field"><label for="giveMode">היקף</label>
+    <div class="modal-h"><h3 data-lang-he="מה הלשכה הזאת נותנת" data-lang-en="What this office gives">מה הלשכה הזאת נותנת</h3><span class="link" data-close data-lang-he="סגירה" data-lang-en="Close">סגירה</span></div>
+    <div class="pg-note" data-lang-he="לשכה שמחוברת בקישור שבו הלשכה הזאת נותנת רואה את היישומים האלה אצלה כאריחים, ופותחת אותם דרך המנהרה. ההצהרה אחת — לכל הלשכות המחוברות." data-lang-en="An office linked by a link in which this office gives sees these apps as tiles of its own, and opens them through the tunnel. There is one declaration — for every linked office.">לשכה שמחוברת בקישור שבו הלשכה הזאת נותנת רואה את היישומים האלה אצלה כאריחים, ופותחת אותם דרך המנהרה. ההצהרה אחת — לכל הלשכות המחוברות.</div>
+    <div class="field"><label for="giveMode" data-lang-he="היקף" data-lang-en="Scope">היקף</label>
       <select id="giveMode">
-        <option value="all">כל האפליקציות — גם אלה שיותקנו בעתיד</option>
-        <option value="some">רק האפליקציות המסומנות</option>
-        <option value="none">לא לתת דבר</option>
+        <option value="all" data-lang-he="כל היישומים — גם אלה שיותקנו בעתיד" data-lang-en="All apps — including ones installed later">כל היישומים — גם אלה שיותקנו בעתיד</option>
+        <option value="some" data-lang-he="רק היישומים המסומנים" data-lang-en="Only the ticked apps">רק היישומים המסומנים</option>
+        <option value="none" data-lang-he="לא לתת דבר" data-lang-en="Give nothing">לא לתת דבר</option>
       </select>
       <div class="hint" id="giveHint"></div></div>
-    <div class="field" id="giveAppsBox"><label>אפליקציות</label><div class="apps" id="giveApps"></div></div>
+    <div class="field" id="giveAppsBox"><label data-lang-he="יישומים" data-lang-en="Apps">יישומים</label><div class="apps" id="giveApps"></div></div>
     <!-- THE MACHINES (DGO-553). «מחשבים» is one app but many machines, and a person sharing "the fleet"
          usually means some of it: a server yes, the laptop that has the customer files no. Shown only
          when computers is actually being given, because a machine list under an app that is not given
          is a control that does nothing. -->
-    <div class="field hidden" id="giveMachinesBox"><label for="giveMachinesMode">מחשבים</label>
+    <div class="field hidden" id="giveMachinesBox"><label for="giveMachinesMode" data-lang-he="מחשבים" data-lang-en="Computers">מחשבים</label>
       <select id="giveMachinesMode">
-        <option value="all">כל המחשבים של הלשכה</option>
-        <option value="some">רק המחשבים המסומנים</option>
+        <option value="all" data-lang-he="כל המחשבים של הלשכה" data-lang-en="All of the office's computers">כל המחשבים של הלשכה</option>
+        <option value="some" data-lang-he="רק המחשבים המסומנים" data-lang-en="Only the ticked computers">רק המחשבים המסומנים</option>
       </select>
-      <div class="hint">לשכה שקיבלה מכונה רואה אותה ברשימת «מחשבים» שלה, מריצה עליה פקודות ופותחת עליה טרמינל — עם המפתח של הלשכה הזאת, בלי שאף מפתח עובר בקישור.</div></div>
-    <div class="field hidden" id="giveMachinesList"><label>אילו מחשבים</label>
-      <div class="apps" id="giveMachines"><span class="muted small">טוען את רשימת המחשבים…</span></div>
+      <div class="hint" data-lang-he="לשכה שקיבלה מכונה רואה אותה ברשימת «מחשבים» שלה, מריצה עליה פקודות ופותחת עליה טרמינל — עם המפתח של הלשכה הזאת, בלי שאף מפתח עובר בקישור." data-lang-en="An office given a machine sees it in its own “Computers” list, runs commands on it and opens a terminal on it — with this office's key, and no key ever crosses the link.">לשכה שקיבלה מכונה רואה אותה ברשימת «מחשבים» שלה, מריצה עליה פקודות ופותחת עליה טרמינל — עם המפתח של הלשכה הזאת, בלי שאף מפתח עובר בקישור.</div></div>
+    <div class="field hidden" id="giveMachinesList"><label data-lang-he="אילו מחשבים" data-lang-en="Which computers">אילו מחשבים</label>
+      <div class="apps" id="giveMachines"><span class="muted small" data-lang-he="טוען את רשימת המחשבים…" data-lang-en="Loading the list of computers…">טוען את רשימת המחשבים…</span></div>
       <div class="hint" id="giveMachinesHint"></div></div>
     <div id="giveErr"></div>
-    <div class="rowacts"><button class="btn" id="btnGiveSave" type="button">שמירה</button>
-      <button class="btn ghost" data-close type="button">ביטול</button></div>
+    <div class="rowacts"><button class="btn" id="btnGiveSave" type="button" data-lang-he="שמירה" data-lang-en="Save">שמירה</button>
+      <button class="btn ghost" data-close type="button" data-lang-he="ביטול" data-lang-en="Cancel">ביטול</button></div>
   </div>
 </div>
 
 <!-- AN INVITE: one code that lets ONE office join by itself. Shown once, in this dialog only. -->
 <div class="modal-ov hidden" id="inviteDlg">
   <div class="modal">
-    <div class="modal-h"><h3>הזמנת לשכה</h3><span class="link" data-close>סגירה</span></div>
-    <div class="pg-note">לשכה שמצהירה על הקוד הזה (<span class="tok">DGO_JOIN=…</span> בסביבה או ב-<span class="tok">.env</span> שלה) מצטרפת לכאן בעצמה, דרך דלת הקישור, בלי אף מסך. הקוד הוא מפתח: מי שמחזיק בו מצטרף בשם שנקבע כאן, עד שהוא פג או מבוטל.</div>
+    <div class="modal-h"><h3 data-lang-he="הזמנת לשכה" data-lang-en="Invite an office">הזמנת לשכה</h3><span class="link" data-close data-lang-he="סגירה" data-lang-en="Close">סגירה</span></div>
+    <div class="pg-note"><span data-lang-he="קוד אחד: מדביקים או סורקים אותו במסך «צימוד לשכה» של הלשכה המצטרפת, והיא מצטרפת לכאן מיד, דרך דלת הקישור — בלי קוד תשובה ובלי השוואת ספרות. לשכה בלי מסך (sandbox) מצהירה עליו ב-" data-lang-en="One code: paste or scan it on the joining office's “Pair an office” screen, and it joins here at once, through the link door — no answer code and no comparing digits. An office with no screen (a sandbox) declares it in its ">קוד אחד: מדביקים או סורקים אותו במסך «צימוד לשכה» של הלשכה המצטרפת, והיא מצטרפת לכאן מיד, דרך דלת הקישור — בלי קוד תשובה ובלי השוואת ספרות. לשכה בלי מסך (sandbox) מצהירה עליו ב-</span><span class="tok">.env</span><span data-lang-he=" שלה (" data-lang-en=" ("> שלה (</span><span class="tok">DGO_JOIN=…</span><span data-lang-he=") ומצטרפת בעצמה. הקוד הוא מפתח: מי שמחזיק בו מצטרף בשם שנקבע כאן, עד שהוא פג או מבוטל." data-lang-en=") and joins by itself. The code is a key: whoever holds it joins under the name set here, until it expires or is revoked.">) ומצטרפת בעצמה. הקוד הוא מפתח: מי שמחזיק בו מצטרף בשם שנקבע כאן, עד שהוא פג או מבוטל.</span></div>
     <div id="inviteForm">
-      <div class="field"><label for="iOffice">מזהה הלשכה המוזמנת</label><input id="iOffice" class="mono" placeholder="claude-cloud" autocomplete="off"></div>
-      <div class="field"><label for="iDirection">כיוון</label>
+      <div class="field"><label for="iOffice" data-lang-he="מזהה הלשכה המוזמנת" data-lang-en="The invited office's ID">מזהה הלשכה המוזמנת</label><input id="iOffice" class="mono" placeholder="claude-cloud" autocomplete="off"></div>
+      <div class="field"><label for="iDirection" data-lang-he="כיוון" data-lang-en="Direction">כיוון</label>
         <select id="iDirection">
-          <option value="both">שתיהן רואות זו את זו</option>
-          <option value="use">הלשכה הזאת רואה את שלה</option>
-          <option value="serve">היא רואה את הלשכה הזאת</option>
+          <option value="both" data-lang-he="שתיהן רואות זו את זו" data-lang-en="Both see each other">שתיהן רואות זו את זו</option>
+          <option value="use" data-lang-he="הלשכה הזאת רואה את שלה" data-lang-en="This office sees its apps">הלשכה הזאת רואה את שלה</option>
+          <option value="serve" data-lang-he="היא רואה את הלשכה הזאת" data-lang-en="It sees this office">היא רואה את הלשכה הזאת</option>
         </select></div>
-      <div class="field"><label for="iTtl">תוקף</label>
+      <div class="field"><label for="iTtl" data-lang-he="תוקף" data-lang-en="Valid for">תוקף</label>
         <select id="iTtl">
-          <option value="86400">יום</option>
-          <option value="604800" selected>שבוע</option>
-          <option value="2592000">30 יום</option>
-          <option value="0">ללא הגבלה</option>
+          <option value="86400" data-lang-he="יום" data-lang-en="A day">יום</option>
+          <option value="604800" selected data-lang-he="שבוע" data-lang-en="A week">שבוע</option>
+          <option value="2592000" data-lang-he="30 יום" data-lang-en="30 days">30 יום</option>
+          <option value="0" data-lang-he="ללא הגבלה" data-lang-en="No limit">ללא הגבלה</option>
         </select></div>
-      <div class="field"><label><input type="checkbox" id="iReusable"> רב-פעמית — מכונה שנולדת מחדש (sandbox) מצטרפת שוב באותו שם</label></div>
+      <div class="field"><label><input type="checkbox" id="iReusable"> <span data-lang-he="רב-פעמית — מכונה שנולדת מחדש (sandbox) מצטרפת שוב באותו שם" data-lang-en="Reusable — a machine that is recreated (a sandbox) joins again under the same name">רב-פעמית — מכונה שנולדת מחדש (sandbox) מצטרפת שוב באותו שם</span></label></div>
       <div id="inviteErr"></div>
-      <div class="rowacts"><button class="btn" id="btnInviteMake" type="button">יצירת הזמנה</button>
-        <button class="btn ghost" data-close type="button">ביטול</button></div>
+      <div class="rowacts"><button class="btn" id="btnInviteMake" type="button" data-lang-he="יצירת הזמנה" data-lang-en="Create the invite">יצירת הזמנה</button>
+        <button class="btn ghost" data-close type="button" data-lang-he="ביטול" data-lang-en="Cancel">ביטול</button></div>
     </div>
     <div id="inviteOut" class="hidden">
-      <div class="callout warn"><b>הקוד מוצג פעם אחת בלבד.</b> העתיקו אותו עכשיו לסביבה של הלשכה המוזמנת. אפשר לבטל אותו בכל עת מהרשימה.</div>
+      <div class="callout warn"><b data-lang-he="הקוד מוצג פעם אחת בלבד." data-lang-en="The code is shown once only.">הקוד מוצג פעם אחת בלבד.</b> <span data-lang-he="סרקו אותו עכשיו מהמסך של הלשכה המוזמנת, או העתיקו והדביקו אותו שם. אפשר לבטל אותו בכל עת מהרשימה." data-lang-en="Scan it now from the invited office's screen, or copy it and paste it there. You can revoke it at any time from the list.">סרקו אותו עכשיו מהמסך של הלשכה המוזמנת, או העתיקו והדביקו אותו שם. אפשר לבטל אותו בכל עת מהרשימה.</span></div>
+      <img id="inviteQr" class="hidden" alt="קוד ההזמנה כקוד QR" data-lang-attr="alt" data-lang-he="קוד ההזמנה כקוד QR" data-lang-en="The invite code as a QR code" style="display:block;margin:8px auto;max-width:100%;height:auto;image-rendering:pixelated">
       <textarea id="inviteText" class="mono" rows="5" readonly dir="ltr" style="width:100%"></textarea>
-      <div class="rowacts"><button class="btn" id="btnInviteCopy" type="button">העתקה</button>
-        <button class="btn ghost" data-close type="button">סגירה</button></div>
+      <div class="pg-note"><span data-lang-he="ללשכה בלי מסך: השורה " data-lang-en="For an office with no screen: the line ">ללשכה בלי מסך: השורה </span><span class="tok">DGO_JOIN=</span><span data-lang-he=" ואחריה הקוד, ב-" data-lang-en=" followed by the code, in its "> ואחריה הקוד, ב-</span><span class="tok">.env</span><span data-lang-he=" שלה." data-lang-en="."> שלה.</span></div>
+      <div class="rowacts"><button class="btn" id="btnInviteCopy" type="button" data-lang-he="העתקה" data-lang-en="Copy">העתקה</button>
+        <button class="btn ghost" data-close type="button" data-lang-he="סגירה" data-lang-en="Close">סגירה</button></div>
     </div>
   </div>
 </div>
 
 <div class="modal-ov hidden" id="runDlg">
   <div class="modal wide">
-    <div class="modal-h"><h3 id="runTitle">הפעלה</h3><span class="link" data-close>סגירה</span></div>
+    <div class="modal-h"><h3 id="runTitle" data-lang-he="הפעלה" data-lang-en="Start">הפעלה</h3><span class="link" data-close data-lang-he="סגירה" data-lang-en="Close">סגירה</span></div>
     <div class="steps" id="runSteps"></div>
     <div id="runErr"></div>
     <pre class="out" id="runLog"></pre>
   </div>
 </div>
 <script src="static/readiness.js"></script>
+<script src="static/vendor/qrcode/qrcode.min.js"></script>
 <script src="static/app.js"></script>
 </body>
 </html>

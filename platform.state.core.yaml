@@ -16,11 +16,10 @@
 #   on:  the edge (traefik + its socket proxy), forward-auth (identity, Go, one 7.8 MB binary — no
 #        authentik), connections (the vault the console and dgo-extend require), app-management,
 #        console, notifications (SQLite), and the extensions: dgo-extend and the computers it needs.
-#   off: authentik and its postgres (1.1 GB, 4 containers), postgres (supabase-db: nothing in the core
-#        uses it), redis (only authentik did), machine and autoheal (nothing in the core needs them),
-#        data-management and the business apps — each offered once the console is up.
-# The edge asks forward-auth when .env says DGO_IDENTITY=forward-auth (scripts/ci-env.sh writes it from
-# CI_IDENTITY); this file and that value go together.
+#   off: postgres (supabase-db: nothing in the core uses it), redis (only authentik did — and authentik,
+#        1.1 GB in 4 containers, left the product on 2026-12-13, DGO-3309), machine and autoheal (nothing in
+#        the core needs them), data-management and the business apps — each offered once the console is up.
+# The edge asks forward-auth, the one identity service the product has.
 #
 # The offered apps come back through the first-run wizard (platform-base/console/static/install.js),
 # which the console serves to a fresh office: one enable per chosen app, and the compiler pulls in what
@@ -46,7 +45,6 @@ apps:
   computers:        { enabled: true }   # what dgo-extend runs commands and moves files through
 
   # ── offered after the console is up ────────────────────────────────────────────
-  authentik:        { enabled: false }  # replaced by forward-auth
   postgres:         { enabled: false }  # the sql provider — the apps that need it bring it back
   redis:            { enabled: false }  # the kv provider — likewise
   autoheal:         { enabled: false }

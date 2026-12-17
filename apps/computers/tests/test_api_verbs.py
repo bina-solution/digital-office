@@ -46,6 +46,7 @@ def fake_call(method, path, body=None, timeout=120):
     return ANSWER.get("status", 200), dict(ANSWER.get("out", {}))
 
 
+REAL_CALL = v.call       # the name lookup's case below drives the real one over a fake wire (v._call)
 v.call = fake_call
 
 
@@ -74,9 +75,9 @@ def check(cond, what):
         FAIL.append(what)
 
 
-DOWN = {"id": "c1", "label": "s", "host": "1.2.3.4", "status": "ok", "ok": False, "state": "error",
+DOWN = {"id": "c1", "label": "s", "host": "93.184.216.4", "status": "ok", "ok": False, "state": "error",
         "reason": "Connection refused"}
-UP = {"id": "c1", "label": "s", "host": "1.2.3.4", "status": "ok", "ok": True, "state": "ok", "hostname": "h1",
+UP = {"id": "c1", "label": "s", "host": "93.184.216.4", "status": "ok", "ok": True, "state": "ok", "hostname": "h1",
       "memory": {"used_percent": 40.0, "available": 4e9}, "disk": {"used_percent": 24.0, "available": 154.6e9}}
 
 
@@ -103,6 +104,13 @@ def main() -> int:
     code, _, _, calls = run("exec", "c1", "--", "grep", "--json", "--timeout", "5", "f", answer={"out": {"code": 0}})
     check(calls[0][2] == {"command": "grep --json --timeout 5 f", "timeout": 60} and code == 0,
           "the remote command's own flags are its own (never the CLI's --json/--timeout)")
+    # issues/computers-exec-joins-a-commands-words-with-spaces-…: several words are quoted word by word, one is a line
+    _, _, _, calls = run("exec", "c1", "--", "sh", "-c", "a; b", answer={"out": {"code": 0}})
+    check(calls[0][2]["command"] == "sh -c 'a; b'", f"`-- sh -c 'a; b'` arrives whole ({calls[0][2]})")
+    _, _, _, calls = run("exec", "c1", "--", "a; b", answer={"out": {"code": 0}})
+    check(calls[0][2]["command"] == "a; b", "one word after -- is a shell line, as typed")
+    _, _, _, calls = run("exec", "c1", "--", "ls", "*.log", answer={"out": {"code": 0}})
+    check(calls[0][2]["command"] == "ls '*.log'", "a quoted star stays a star (the far shell globs nothing)")
     code, _, err, _ = run("exec", "c1", "--", "sleep 99",
                           answer={"out": {"code": None, "timed_out": True, "reason": "הפקודה לא הסתיימה בתוך 60 שניות"}})
     check(code == 124 and "לא הסתיימה" in err, "a timed-out exec exits 124 and says so")
@@ -112,6 +120,21 @@ def main() -> int:
     check(run("exec", "c1", "--", "x", answer={"out": {"code": -9}})[0] == 137, "ssh killed by a signal exits 128+N")
     check(run("exec", "c1", "--timeout", "0", "--", "x")[0] == 2, "a timeout of 0 is usage, never sent")
     check(run("exec", "c1", "--timeout", "-5", "--", "x")[0] == 2, "a negative timeout is usage, never a traceback")
+    # exec's stdin (issues/computers-exec-from-the-cli-runs-the-remote-command-with-an-empty-stdin-and-says-nothing.yaml)
+    blob = "".join(chr(0x41 + i % 26) for i in range(100_000)) + "\nשלום\n"
+    _, _, _, calls = run("exec", "c1", "--stdin", "--", "base64 -d > f", stdin=blob, answer={"out": {"code": 0}})
+    check(calls and calls[0][2].get("stdin") == blob, "--stdin carries 100 KB of text to the command, byte-equal")
+    _, _, _, calls = run("exec", "c1", "--", "cat", stdin="not asked for", answer={"out": {"code": 0}})
+    check(calls and "stdin" not in calls[0][2], "without --stdin nothing is read: a loop's own stdin is kept")
+    code, _, err, calls = run("exec", "c1", "--stdin", "--", "cat", stdin="x" * (v.STDIN_MAX + 1))
+    check(code == 2 and not calls and str(v.STDIN_MAX) in err, "over 1 MiB is refused with the size, never sent")
+    code, _, err, calls = run("exec", "c1", "--stdin", "--", "cat", stdin="ש" * 600_000)   # 1.2 MB in 600 K chars
+    check(code == 2 and not calls, "the limit is in BYTES: 600 K Hebrew letters (1.2 MB) are refused")
+    code, _, err, calls = run("exec", "c1", "--stdin", "--", "cat", stdin="\udcff\udcfe")  # a binary, as read
+    check(code == 2 and not calls and "base64" in err, "a binary stdin is refused with the base64 way, never sent")
+    _, _, _, calls = run("exec", "c1", "--", "grep", "--stdin", "f", answer={"out": {"code": 0}})
+    check(calls and calls[0][2].get("command") == "grep --stdin f" and "stdin" not in calls[0][2],
+          "a --stdin after -- is the remote command's own word")
     code, _, err, _ = run("exec", "c1", "--", "x", answer={"status": 404, "out": {"error": "לא נמצא"}})
     check(code == 1 and "לא נמצא" in err, "the app's refusal is the reason, exit 1")
     code, out, *_ = run("exec", "c1", "--json", "--", "x", answer={"down": True})
@@ -124,14 +147,14 @@ def main() -> int:
     check(code == 0 and calls == [("DELETE", "/api/computers/c1", None)] and "sold" in out,
           "rm --yes --reason is one DELETE of that computer")
 
-    code, out, err, calls = run("add", "1.2.3.4", "--user", "u", "--key-stdin", stdin=KEY,
-                                answer={"out": {"id": "c9", "label": "u@1.2.3.4", "status": "ok",
+    code, out, err, calls = run("add", "93.184.216.4", "--user", "u", "--key-stdin", stdin=KEY,
+                                answer={"out": {"id": "c9", "label": "u@93.184.216.4", "status": "ok",
                                                 "probe": {"ok": False, "state": "needs_action", "reason": "המפתח לא מורשה"}}})
-    check(code == 0 and calls[0][2]["private_key"] == KEY and calls[0][2]["host"] == "1.2.3.4",
+    check(code == 0 and calls[0][2]["private_key"] == KEY and calls[0][2]["host"] == "93.184.216.4",
           "add takes the key from stdin")
     check("not reached yet: המפתח לא מורשה" in out, f"a new machine not reached yet says so ({out!r})")
     check("secretbytes" not in out + err, "the key is never echoed")
-    code, _, _, calls = run("add", "1.2.3.4", "--key-stdin", stdin="not a key")
+    code, _, _, calls = run("add", "93.184.216.4", "--key-stdin", stdin="not a key")
     check(code == 2 and not calls, "add refuses stdin that holds no private key")
     code, _, _, calls = run("add", "h", "--door-stdin", stdin="wss://x/share/tok\n", answer={"out": {"id": "c2"}})
     check(calls[0][2].get("door") == "wss://x/share/tok", "a share's door comes on stdin too")
@@ -145,6 +168,48 @@ def main() -> int:
                                                      "rate_bps": 1000, "eta_s": None, "error": "ssh: broken pipe"}}})
     check(code == 1 and "state error" in out and "rate_bps 1000" in out and "broken pipe" in out,
           f"a failed transfer says so, with the real fields, exit 1 ({out!r})")
+
+    # a machine by the name people call it (issues/computers-exec-refuses-*.yaml): the app refuses the name as an id
+    # (404), and the one machine whose label carries the word is asked instead; an id costs no extra call
+    fleet = [{"id": "computer_ssh-00000004", "label": "Dell · portable-ubuntu (192.168.16.105)"},
+             {"id": "computer_ssh-00000005", "label": "vps1 · console.staging"}]
+    seen = []
+
+    def wire(method, path, body=None, timeout=120):
+        seen.append((method, path))
+        if path.startswith("/api/computers?"):
+            return 200, {"computers": fleet}
+        if path.startswith("/api/computers/computer_ssh-"):
+            return 200, {"code": 0, "stdout": "portable-ubuntu\n", "stderr": ""}
+        return 404, {"error": "לא נמצא מחשב בזהות"}
+    real = (v.call, v._call)
+    v.call, v._call = REAL_CALL, wire
+    try:
+        for name in ("dell", "portable-ubuntu", "Dell"):
+            seen.clear()
+            st, out = v.call("POST", f"/api/computers/{name}/exec", {"cmd": "hostname"})
+            check(st == 200 and seen[-1][1] == "/api/computers/computer_ssh-00000004/exec",
+                  f"«{name}» reaches the Dell by its id after the app refused the name ({seen})")
+        seen.clear()
+        v.call("POST", "/api/computers/computer_ssh-00000005/exec", {"cmd": "hostname"})
+        check([p for _, p in seen] == ["/api/computers/computer_ssh-00000005/exec"], "an id: one call, nothing more")
+        fleet.append({"id": "computer_ssh-0000", "label": "Dell · spare"})
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                v.call("POST", "/api/computers/dell/exec", {"cmd": "hostname"})
+                code = 0
+            except SystemExit as e:
+                code = e.code
+        check(code == 2 and "computer_ssh-00000004" in err.getvalue() and "computer_ssh-0000" in err.getvalue(),
+              "a name two machines carry: both ids said, nothing runs (2)")
+        fleet.pop()
+        seen.clear()
+        st, _ = v.call("DELETE", "/api/computers/dell")
+        check(st == 404 and [p for _, p in seen] == ["/api/computers/dell"],
+              "rm by a name is never retried: a delete takes the exact id (the second reader)")
+    finally:
+        v.call, v._call = real
 
     print("test_api_verbs:", "FAIL" if FAIL else "PASS")
     return 1 if FAIL else 0

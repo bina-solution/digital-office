@@ -7,12 +7,16 @@
 //   stopped with a fault   → where and why, its last lines, «Try again»
 //   running                → 3 · ready: its facts, «Open the office» — and under a hairline, optional, another office
 //   «another office» later → the connection alone (the tray, the rail's +, Ctrl+Shift+N)
+// And, with an office already in the window (main.js welcomeMode() says which, once, as this page loads):
+//   'local' · this computer's office is the one on screen and does not answer → «installed and off», «Start», the
+//             run's progress; with nothing that says where it is, «does not answer» and «Try again»
+//   'down'  · another office did not load → «does not answer» and «Try again»
 'use strict';
 (async function () {
   const dgo = window.dgo || window.parent.dgoSim;
   const t = window.dgoWords(dgo.locale);
   const $ = (id) => document.getElementById(id);
-  const PAGES = ['pInstall', 'pProgress', 'pFailed', 'pDone', 'pConnect'];
+  const PAGES = ['pInstall', 'pProgress', 'pFailed', 'pDown', 'pDone', 'pConnect'];
   const INSTALL_PHASES = ['check', 'files', 'engine', 'office', 'start'];
   const START_PHASES = ['engine', 'office', 'start'];
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -27,8 +31,14 @@
   $('connect').textContent = t.connect;
 
   const list = await dgo.offices();
-  const adding = list.offices.length > 0;            // the window shows this page again only for «another office»
+  // what the window shows this page for: the first run, «another office», or an office that does not answer
+  const mode = list.mode || (list.offices.length ? 'add' : 'first');
+  const adding = mode === 'add';
+  const shown = list.offices.find((o) => o.origin === list.current) || null;   // the office on screen, for «does not answer»
   if (adding) { $('back').hidden = false; $('back').textContent = t.back; $('back').onclick = () => dgo.back(); }
+  // under the brand: what this screen is about — installing, or the office that does not answer
+  if (mode === 'local' || (mode === 'down' && shown && shown.here)) $('subtitle').textContent = t.thisComputer;
+  else if (mode === 'down' && shown) { $('subtitle').textContent = shown.label; $('subtitle').dir = 'ltr'; }
 
   let state = null;
   let only = adding ? 'connect' : '';                // «only connect», chosen by the person or by «another office»
@@ -41,13 +51,19 @@
     for (const r of rows) {
       const cell = el('div', `fact ${r.state || ''}`);
       cell.append(el('span', 'k', r.k));
-      const v = el('span', 'v', r.v || '—'); v.dir = 'ltr'; cell.append(v);
+      // a value is a token (a path, a size, a version: left to right) unless it is words of the page's own language
+      // …and one that does not fit its cell (a folder's path) is there whole on hover
+      const v = el('span', 'v', r.v || '—'); v.dir = r.words ? 'auto' : 'ltr'; v.title = r.v || ''; cell.append(v);
       if (r.state) cell.append(el('span', `pill ${r.state}`, t.pill[r.state]));
-      if (r.need) cell.append(el('span', 'need', r.need));
+      // what is missing (a shortage) is said in the colour of a stop; what the install will do, in the colour of «look here»
+      if (r.need) cell.append(el('span', `need ${r.ahead ? 'ahead' : ''}`, r.need));
       box.append(cell);
     }
   }
-  function steps(now, stopped, notes = {}) {        // the brand column: done · now · waiting (· stopped)
+  // the brand column: done · now · waiting (· stopped). `office`: the third step is the office itself — off, coming
+  // up, stopped — and is named «the office», where an install's third step is «the office is ready»
+  function steps(now, stopped, notes = {}, office = false) {
+    $('s3').textContent = office ? t.s3office : t.s3;
     const order = ['check', 'install', 'ready'];
     [...$('steps').children].forEach((li, i) => {
       const at = order.indexOf(now);
@@ -74,22 +90,70 @@
     const c = s.checks || {};
     const row = (key) => {
       const x = c[key] || {};
-      const st = key === 'folder' ? '' : x.ok === true ? 'ok' : x.ok === false ? (key === 'system' ? 'later' : 'bad') : 'none';
+      // WSL on Windows (DGO-3530), asked before «Install»: what is there, and what the install will do about it — an
+      // administrator and a restart only when WSL itself is missing, never as a word said to every computer
+      if (key === 'wsl') {
+        const w = x.state || 'checking';
+        const there = w === 'ours' || w === 'theirs';
+        return { k: t.checks.wsl, v: there ? 'WSL · Ubuntu' : t.wslValue[w], words: !there,
+          state: there ? 'ok' : w === 'none' || w === 'noDistro' ? 'add' : w === 'checking' ? 'checking' : 'none',
+          need: t.wslNeed[w] || '', ahead: true };
+      }
+      if (key === 'version') return { k: t.checks.version, v: dgo.version };
+      // «installing from the app comes later» is about installing: an office that is installed and off names its
+      // system and nothing more; a folder is a place, with a word only when it is no place for an office (OneDrive)
+      // (an office installed and off is started where it is: its folder is said, never judged — the second reader)
+      const told = (key === 'folder' && (off || x.ok !== false)) || (off && key === 'system');
+      const st = told ? '' : x.ok === true ? 'ok' : x.ok === false ? ({ system: 'later', folder: 'unfit' }[key] || 'bad') : 'none';
+      const folderNeed = key === 'folder' && x.why ? t.checkNeed[x.why] : '';
       // a Mac without Apple's command line tools installs all the same: macOS asks for them once, in its own window
       const tools = key === 'system' && x.ok === true && s.macTools === false ? t.checkNeed.tools : '';
-      return { k: t.checks[key], v: x.value, state: st, need: x.ok === false ? t.checkNeed[key] : tools };
+      return { k: t.checks[key], v: x.value, state: st, ahead: !!tools,
+        need: told ? '' : folderNeed || (x.ok === false ? t.checkNeed[key] : tools) };
     };
-    facts($('facts'), ['folder', 'disk', 'memory', 'system'].map(row));
-    $('apps').hidden = off; $('appsTitle').hidden = off;
+    // six cells on a Windows computer to install on (two by two by three: no lone tile), four elsewhere
+    const winInstall = !off && dgo.platform === 'win32' && c.system && c.system.ok;
+    facts($('facts'), ['folder', 'disk', 'memory', 'system', ...(winInstall ? ['wsl', 'version'] : [])].map(row));
+    $('apps').hidden = off; $('appsTitle').hidden = off; $('installFine').hidden = off;   // all three are about installing
     const unsupported = !off && c.system && c.system.ok === false;
     show('pInstall');
-    steps('check', false, { check: t.stepNow });
+    // an office that is installed and off has been checked and installed: what is stopped is the office itself
+    if (off) steps('ready', true, { check: t.stepDone, install: t.stepDone, ready: t.trayOff }, true);
+    else steps('check', false, { check: t.stepNow });
     bar({
-      primary: off ? t.startBtn : unsupported ? t.installGuide : t.installBtn,
+      // after the restart Windows wanted for WSL, the install goes on: «Continue the installation», as its page said
+      primary: off ? t.startBtn : unsupported ? t.installGuide : s.resume ? t.resumeBtn : t.installBtn,
       onPrimary: () => (off ? dgo.local.start() : dgo.local.install()),
       disabled: !off && !unsupported && s.canInstall === false,
-      secondary: adding ? '' : t.skip, onSecondary: () => { only = 'connect'; render(); },
+      secondary: mode === 'first' ? t.skip : '', onSecondary: () => { only = 'connect'; render(); },
     });
+  }
+
+  // ── an office that does not answer ──
+  let asking = false;
+  function pageDown(s) {
+    // this computer's office: off with nothing that says where it is ('local'), or running while its console did not
+    // load ('down' — the network's failure, like any other office's, under this computer's own name)
+    const here = mode === 'local' || !!(shown && shown.here);
+    $('downTitle').textContent = here ? t.downLocalTitle : t.downTitle(shown ? shown.label : '');
+    $('downText').textContent = mode === 'local' ? t.downLocalText : t.downText;
+    // two cells either way: the address, and what stands at it — this computer's system, or the other office's name
+    facts($('downFacts'), [
+      { k: t.doneFacts.address, v: String((shown && shown.origin) || s.origin || '').replace(/^https?:\/\//, '') },
+      here ? { k: t.checks.system, v: systemNote(s) } : { k: t.office, v: shown ? shown.label : '' },
+    ]);
+    show('pDown');
+    // the three steps are this computer's install: beside another office they say nothing, and are not drawn
+    $('steps').hidden = !here;
+    steps('ready', true, { check: t.stepDone, install: t.stepDone }, true);
+    bar({ primary: t.retry, disabled: asking, note: asking ? t.checking : '', onPrimary: async () => {
+      asking = true; $('downSaid').textContent = ''; render();
+      let ok = false;
+      try { ok = await dgo.retry(); } catch { /* said below */ }
+      asking = false;
+      $('downSaid').textContent = ok ? '' : t.stillDown; $('downSaid').className = `said ${ok ? '' : 'bad'}`;
+      render();
+    } });
   }
 
   // ── 2 · installing or starting ──
@@ -127,19 +191,37 @@
     clearInterval(tick);
     tick = setInterval(draw, 1000);
     show('pProgress');
-    steps('install', false, { check: s.installing ? systemNote(s) : t.stepDone, install: `${pct}%` });
-    bar({ primary: '', note: t.installFine });
+    // a start is not an install: the office was checked and installed long ago, and what is coming up is the office
+    if (s.installing) steps('install', false, { check: systemNote(s), install: `${pct}%` });
+    else steps('ready', false, { check: t.stepDone, install: t.stepDone, ready: `${pct}%` }, true);
+    bar({ primary: '', note: s.installing ? t.installFine : t.startFine });
   }
 
   // ── a stop ──
   function pageFailed(s) {
     const f = s.failed || {};
+    const starting = f.during === 'start';
+    const skip = { secondary: mode === 'first' ? t.skip : '', onSecondary: () => { only = 'connect'; render(); } };
+    // Windows installed WSL and wants the computer restarted (DGO-3530): a step of the install, said as one — never a
+    // red stop with an English line. Nothing to press here: before the restart WSL is half there, and installing again
+    // would ask for an administrator once more (the second reader); after it, the first screen says «Continue»
+    if (f.restart) {
+      $('failTitle').textContent = t.restartTitle;
+      $('failText').textContent = t.restartText;
+      $('failLines').hidden = true;
+      show('pFailed');
+      steps('install', false, { check: t.stepDone, install: t.stepRestart });
+      bar({ primary: '', ...skip });
+      return;
+    }
+    $('failLines').hidden = false;
+    $('failTitle').textContent = starting ? t.startFailTitle : t.failTitle;
     $('failText').textContent = t.failText(t.phases[f.phase] || f.phase || '');
     $('failLines').textContent = kept.slice(-14).join('\n') || f.reason || '';
     show('pFailed');
-    steps(f.phase === 'check' ? 'check' : 'install', true);
-    bar({ primary: t.retry, onPrimary: () => (f.during === 'start' ? dgo.local.start() : dgo.local.install()),
-      secondary: adding ? '' : t.skip, onSecondary: () => { only = 'connect'; render(); } });
+    if (starting) steps('ready', true, { check: t.stepDone, install: t.stepDone }, true);
+    else steps(f.phase === 'check' ? 'check' : 'install', true);
+    bar({ primary: t.retry, onPrimary: () => (f.during === 'start' ? dgo.local.start() : dgo.local.install()), ...skip });
   }
 
   // ── 3 · ready, and the optional other office ──
@@ -160,7 +242,8 @@
     $('connect').className = 'btn ghost';
     show('pDone', 'pConnect');
     steps('ready', false, { check: t.stepDone, install: t.stepDone, ready: t.stepNow });
-    bar({ primary: t.open, onPrimary: () => (dgo.local.open ? dgo.local.open() : dgo.connect(s.origin)) });
+    bar({ primary: t.open, onPrimary: () => (dgo.local.open ? dgo.local.open() : dgo.connect(s.origin)),
+      secondary: dgo.local.openFolder ? t.openFolder : '', onSecondary: () => dgo.local.openFolder && dgo.local.openFolder() });
   }
 
   function pageConnect(s) {
@@ -179,9 +262,11 @@
     if (!s) return;
     if (!(s.installing || s.starting)) clearInterval(tick);
     if (s.installing || s.starting) return pageProgress(s);
+    if (mode === 'down') return pageDown(s);           // another office did not load: nothing here is about this computer
     if (only === 'connect') return pageConnect(s);     // «another office» is asked for: it wins over an old stop
     if (s.running) return pageDone(s);                 // an office that answers is ready, however its run ended
     if (s.failed) return pageFailed(s);
+    if (mode === 'local' && !s.installed) return pageDown(s);   // it was here and is not: nothing says where to start it
     return pageInstall(s);
   }
 
@@ -223,10 +308,17 @@
     lines.scrollTop = lines.scrollHeight;
   });
 
-  $('installTitle').textContent = t.localChecking;
-  show('pInstall');
-  steps('check', false);
-  bar({ primary: t.installBtn, disabled: true });
+  // until the computer's state arrives: «looking for an office here» on the first run — and nothing at all beside an
+  // office that does not answer, where a greyed «Install» would be a word about something else
+  if (mode === 'first' || mode === 'add') {
+    $('installTitle').textContent = t.localChecking;
+    show('pInstall');
+    steps('check', false);
+    bar({ primary: t.installBtn, disabled: true });
+  } else {
+    show();
+    bar({ primary: '' });
+  }
   state = await dgo.local.status();
   render();
 })();

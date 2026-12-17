@@ -25,7 +25,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq >/dev/null
 apt-get install -y -qq qemu-system-arm qemu-efi-aarch64 curl xz-utils >/dev/null
 t0=$(date +%s); say() { echo "[$(( $(date +%s) - t0 ))s] $*"; }
-# the office service s own lines (bbox, compose: the unit writes to the console as bash[PID]), its last 400 —
+# the office service s own lines (dgo, compose: the unit writes to the console as bash[PID]), its last 400 —
 # printed on a failure, so the reason is in the job s log and not only in a console.log the runner drops
 office_said() {
   echo "-- the machine s network, as its console said it:"

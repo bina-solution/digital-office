@@ -6,6 +6,7 @@ The public half is driven with Flask's test client, no office identity anywhere 
 import io
 import json
 import os
+import re
 import sys
 import threading
 import urllib.parse
@@ -265,6 +266,14 @@ def test_signing_produces_a_pades_pdf_copies_it_to_drive_and_notifies(cl, stub):
     folder = urllib.parse.unquote(puts[0][1].split("path=", 1)[1]).split("/")
     assert folder[1:3] == ["מסמכים", "חתימות"] and len(folder[3]) == 10 and folder[3][4] == "-", folder
     assert posts and json.loads(posts[0][3].decode("utf-8"))["source_id"] == "esign-%s" % eid
+    # the English twin (DGO-3313): beside the Hebrew, unchanged; only the names it carries may be Hebrew
+    note = json.loads(posts[0][3].decode("utf-8"))
+    doc = note["title"].split(" נחתם בידי ")[0]
+    assert note["title"] == "%s נחתם בידי ישראל" % doc and note["title_en"] == "%s was signed by ישראל" % doc
+    assert not re.search("[א-ת]", note["title_en"].replace(doc, "").replace("ישראל", ""))
+    assert note["body_en"].startswith("The signed copy was saved in Files: ")
+    assert note["meta"]["actions"][0]["label"] == "פתח את המסמך"
+    assert note["meta"]["actions"][0]["label_en"] == "Open the document"
 
     pdf = cl.get("/api/envelopes/%s/download" % eid)
     assert pdf.status_code == 200 and pdf.data.startswith(b"%PDF")
@@ -389,6 +398,13 @@ def test_clients_speak_the_documented_contracts(stub):
     assert d["ok"] and d["path"].endswith("— חתום.pdf")
     n = clients.notify(stub.url, source_id="esign-1", title="נחתם", level="info")
     assert n["ok"]
+    # the English twin (DGO-3313) goes beside the Hebrew when given, and is absent when not
+    assert clients.notify(stub.url, source_id="esign-2", title="נחתם", body="נשמר", title_en="Signed",
+                          body_en="Saved")["ok"]
+    sent = [json.loads(c[3]) for c in stub.calls if c[0] == "POST"]
+    assert "title_en" not in sent[0] and "body_en" not in sent[0]
+    assert (sent[1]["title"], sent[1]["body"], sent[1]["title_en"], sent[1]["body_en"]) == \
+        ("נחתם", "נשמר", "Signed", "Saved")
     put = [c for c in stub.calls if c[0] == "PUT"][0]
     assert put[1].startswith("/api/fs/content?path=")
     assert "%D7%97" in put[1]                        # the Hebrew folder is URL-encoded

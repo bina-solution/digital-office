@@ -1,0 +1,48 @@
+{
+  "default_server_config": {
+    "m.homeserver": {
+      "base_url": "written by 25-community-config.sh",
+      "server_name": "written by 25-community-config.sh"
+    }
+  },
+  "brand": "קהילת הלשכה הדיגיטלית",
+  "disable_custom_urls": true,
+  "disable_guests": true,
+  "disable_3pid_login": true,
+  "disable_login_language_selector": false,
+  "default_country_code": "IL",
+  "show_labs_settings": false,
+  "default_device_display_name": "קהילת הלשכה",
+  "room_directory": {
+    "servers": []
+  },
+  "embedded_pages": {
+    "welcome_url": "office/welcome.html",
+    "home_url": "office/home.html"
+  },
+  "branding": {
+    "auth_header_logo_url": "brand/logo.svg",
+    "auth_footer_links": [
+      { "text": "הלשכה הדיגיטלית", "url": "https://digital-office.co.il" }
+    ]
+  },
+  "setting_defaults": {
+    "language": "he",
+    "UIFeature.feedback": false,
+    "UIFeature.voip": false,
+    "UIFeature.widgets": false,
+    "UIFeature.identityServer": false,
+    "UIFeature.thirdPartyId": false,
+    "UIFeature.passwordReset": false,
+    "UIFeature.shareSocialMedia": false,
+    "UIFeature.locationSharing": false,
+    "UIFeature.advancedSettings": false,
+    "UIFeature.BulkUnverifiedSessionsReminder": false,
+    "releaseAnnouncementData": { "room_list_section": true },
+    "hideJoinLeaves": true,
+    "hideRedactions": true,
+    "hideDisplaynameChanges": true,
+    "hideAvatarChanges": true
+  },
+  "custom_translations_url": "office/translations.json"
+}

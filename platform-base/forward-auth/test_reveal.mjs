@@ -22,8 +22,8 @@ function element(tag) {
   };
 }
 
-// a page: n password fields, each in its .xn-pw; one form unless said otherwise
-function page(n, { form = true, focused = 0 } = {}) {
+// a page: n password fields, each in its .xn-pw; one form unless said otherwise; <html lang> as lang.go sets it
+function page(n, { form = true, focused = 0, lang = "he" } = {}) {
   const theForm = form ? element("form") : null;
   const fields = [];
   for (let i = 0; i < n; i++) {
@@ -40,6 +40,7 @@ function page(n, { form = true, focused = 0 } = {}) {
     fields.push(input);
   }
   const document = {
+    documentElement: { lang },
     querySelectorAll: (q) => (q === '.xn-pw > input[type="password"]' ? fields : []),
     createElement: (tag) => element(tag),
   };
@@ -83,9 +84,16 @@ p = page(1, { form: false });
 p.eye(0).fire("click");
 check("a field outside a form still works", p.fields[0].type, "text");
 
+p = page(1, { lang: "en" });
+check("an English page's eye speaks English (DGO-3313)",
+      [p.eye(0).getAttribute("aria-label"), p.eye(0).title], ["Show password", "Show password"]);
+p.eye(0).fire("click");
+check("…and says so when shown", p.eye(0).title, "Hide password");
+
 check("a page with no password field: nothing made", (() => {
   let made = 0;
-  vm.runInNewContext(src, { document: { querySelectorAll: () => [], createElement: () => { made++; return element("x"); } } });
+  vm.runInNewContext(src, { document: { documentElement: { lang: "he" }, querySelectorAll: () => [],
+                                        createElement: () => { made++; return element("x"); } } });
   return made;
 })(), 0);
 

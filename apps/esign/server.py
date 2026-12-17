@@ -298,8 +298,11 @@ def notify_signed(env: dict) -> dict:
                           title=title,
                           body="העותק החתום נשמר ב«קבצים»: %s" % (env.get("drive_path") or "—"),
                           link=console_link(env.get("ref")), level="info",
-                          actions=[{"id": "open", "label": "פתח את המסמך",
-                                    "op": "esign.open", "args": {"envelope": env["id"]}}])
+                          actions=[{"id": "open", "label": "פתח את המסמך", "label_en": "Open the document",
+                                    "op": "esign.open", "args": {"envelope": env["id"]}}],
+                          # the English twin (DGO-3313)
+                          title_en="%s was signed by %s" % (env["doc_name"], env.get("signer_name") or ""),
+                          body_en="The signed copy was saved in Files: %s" % (env.get("drive_path") or "—"))
 
 
 # ── the office's half ─────────────────────────────────────────────────────────────────────────────

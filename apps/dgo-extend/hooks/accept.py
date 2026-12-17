@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+#: accept — the DGO-553 acceptance of the linked offices, run instead of remembered: [<office>] [--self-test]
 """accept — the DGO-553 acceptance, run instead of remembered.
 
     ./dgo link accept            # every linked office
@@ -33,7 +34,7 @@ import sys
 import urllib.error
 import urllib.request
 
-# Every sentence below is Hebrew, and `bbox` runs this with the host's own python (on Windows a code
+# Every sentence below is Hebrew, and `dgo` runs this with the host's own python (on Windows a code
 # page, not UTF-8): G10 asks for this, and it is also what keeps the report readable in a pipe.
 for _stream in (sys.stdout, sys.stderr):
     try:
@@ -62,7 +63,7 @@ def get(url: str, headers: dict | None = None, timeout: float = 25.0,
         method: str = "GET") -> tuple[int, str, bytes]:
     """(status, content-type, body) — from this shell, or through a container that is on the network.
 
-    `bbox` is run both from a container ON the office network (where `console-home.macbook:9005`
+    `dgo` is run both from a container ON the office network (where `console-home.macbook:9005`
     resolves) and from the host (where it does not). One helper, so every check asks the same way and
     a host run is not silently a page of failures.
     """
@@ -405,7 +406,7 @@ def main() -> int:
         fails += run_invariants()
     if fails:
         print(f"מה שנשאר: {fails} בדיקות פתוחות — כולן בצד של הלשכה האחרת, ולכן הן נסגרות בעדכון שלה "
-              f"(מיזוג דחיפת הלשכה הזו, ואז ה-bbox run שלה).")
+              f"(מיזוג דחיפת הלשכה הזו, ואז ה-dgo run שלה).")
         return 1
     print("כל חלקי הקבלה מוכחים")
     return 0

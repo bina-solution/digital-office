@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#: list — the same as ls: what is in a folder of «קבצים», by path:  ./dgo drive [-p <drive>] list /הקלטות
+# `list` is the verb computers, documents, esign, newsflow and operatives use for this; the app's one door is hooks/cli.
+exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/cli" ls "$@"

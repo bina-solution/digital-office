@@ -4,6 +4,9 @@
   const dgo = window.dgo || window.parent.dgoSim;
   const t = window.dgoWords(dgo.locale);
   document.documentElement.dir = t.dir;
+  document.documentElement.lang = t.dir === 'rtl' ? 'he' : 'en';
+  document.querySelector('.rail').setAttribute('aria-label', t.offices);
+  const KEY = dgo.platform === 'darwin' ? '⌘' : 'Ctrl+';      // the shortcut as the computer writes it
   const ul = document.getElementById('offices');
   const add = document.getElementById('add');
   add.title = t.addOffice;
@@ -16,8 +19,12 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'office';
-      b.title = `${o.local ? t.thisComputer : o.label} · ${o.origin}${i < 9 ? ` · Ctrl+${i + 1}` : ''}`;
-      b.setAttribute('aria-label', o.local ? t.thisComputer : o.label);
+      b.title = `${o.local ? t.thisComputer : o.label} · ${o.origin}${i < 9 ? ` · ${KEY}${i + 1}` : ''}`;
+      // its name as a screen reader says it: which office, whether it runs, and what it has waiting
+      const said = [o.local ? t.thisComputer : o.label];
+      if (o.local) said.push(o.running ? t.trayOn : t.trayOff);
+      if (o.badge) said.push(t.waiting(o.badge));
+      b.setAttribute('aria-label', said.join(', '));
       if (o.origin === current) b.setAttribute('aria-current', 'true');
       if (o.local) {
         b.append(document.getElementById('mark').content.cloneNode(true));

@@ -1,0 +1,91 @@
+# apps/community — the one public door: Element Web, and the Matrix client API passed to community-server.
+# Rendered by the image's own envsubst step (only variables defined in the environment are replaced, so nginx's
+# own $variables stay as they are). Replaces the image's template of the same name; included in nginx's http {}.
+
+upstream community_server {
+    server community-server:8008;
+}
+
+# Sign-up is open to the public: a sign-up and an upload are limited per client. The edge (traefik) writes
+# X-Forwarded-For itself, so it holds the client's own address.
+# A person's sign-up is about three calls (the page asks for the flows, then the server's 401, then the sign-up).
+limit_req_zone $http_x_forwarded_for zone=community_register:10m rate=6r/m;
+limit_req_zone $http_x_forwarded_for zone=community_upload:10m rate=12r/m;
+limit_req_status 429;
+
+server {
+    listen       ${ELEMENT_WEB_PORT};
+    listen  [::]:${ELEMENT_WEB_PORT};
+    server_name  _;
+
+    root   /usr/share/nginx/html;
+    index  index.html;
+    client_max_body_size 20m;
+    # A redirect keeps the browser's own scheme: behind the edge nginx sees http, the public address is https.
+    absolute_redirect off;
+
+    # How every Matrix location below talks to the server. X-Forwarded-For is passed as the edge wrote it, NOT
+    # appended to: its rightmost address is then the one traefik saw, which is what the server reads (ip_source,
+    # tuwunel.toml).
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_read_timeout 120s;
+    proxy_buffering off;
+
+    # the sign-up itself; not /register/available, which Element asks while the name is typed
+    location ~ ^/_matrix/client/[^/]+/register$ {
+        limit_req zone=community_register burst=10 nodelay;
+        proxy_pass http://community_server;
+    }
+    location ~ ^/_matrix/(media/[^/]+|client/v1/media)/(upload|create) {
+        limit_req zone=community_upload burst=10 nodelay;
+        proxy_pass http://community_server;
+    }
+    # The Matrix client API.
+    location ~ ^/(_matrix|_synapse/client|\.well-known/matrix)/ {
+        proxy_pass http://community_server;
+    }
+    # The server's admin API stays inside the office's network.
+    location /_synapse/ {
+        return 404;
+    }
+
+    # Element's page, in Hebrew and right to left, wearing the office's palette (office/office.css). Not to be
+    # framed by another site: it is a public sign-in page.
+    location = /index.html {
+        add_header Cache-Control "no-cache";
+        add_header X-Frame-Options SAMEORIGIN always;
+        add_header Content-Security-Policy "frame-ancestors 'self'" always;
+        sub_filter_once on;
+        sub_filter '<html lang="en"' '<html lang="he" dir="rtl"';
+        sub_filter '<title>Element</title>' '<title>קהילת הלשכה הדיגיטלית</title>';
+        sub_filter '</head>' '<script src="office/stay.js"></script><link rel="stylesheet" href="office/office.css"><link rel="icon" type="image/svg+xml" href="brand/favicon.svg"></head>';
+    }
+    # A phone stays in the web page (office/stay.js); one whose browser keeps no storage, or an old link to the
+    # mobile guide, comes back to the welcome page — a deep link, which Element never sends to the guide.
+    location /mobile_guide/ {
+        return 302 /#/welcome;
+    }
+    location = /version {
+        add_header Cache-Control "no-cache";
+    }
+    location /i18n/ {
+        add_header Cache-Control "no-cache";
+    }
+    location /office/ {
+        add_header Cache-Control "no-cache";
+    }
+    # the signed-in home page, with this office's server written in (25-community-config.sh)
+    location = /office/home.html {
+        alias /tmp/element-web-config/home.html;
+        add_header Cache-Control "no-cache";
+    }
+
+    # config.json: the image's copy in /tmp, with this office's server written in by 25-community-config.sh
+    location /config {
+        root /tmp/element-web-config;
+        add_header Cache-Control "no-cache";
+    }
+}

@@ -1517,7 +1517,7 @@
    "url": "https://lmstudio.ai/",
    "licence": "The desktop app is NOT open source and i",
    "results": [],
-   "summary_he": "אפליקציית שולחן עבודה נוחה להרצת מודלים, אבל היא אינה קוד פתוח; רק כלי הפקודה lms ברישיון MIT.",
+   "summary_he": "יישום שולחן עבודה נוח להרצת מודלים, אבל הוא אינו קוד פתוח; רק כלי הפקודה lms ברישיון MIT.",
    "hebrew": null,
    "sources": [
     {
@@ -1577,7 +1577,7 @@
    "url": "https://github.com/janhq/jan",
    "licence": "Apache-2.0",
    "results": [],
-   "summary_he": "אפליקציית צ׳אט מקומית בקוד פתוח של Menlo Research, ברישיון Apache-2.0 עם בקשת ייחוס.",
+   "summary_he": "יישום צ׳אט מקומי בקוד פתוח של Menlo Research, ברישיון Apache-2.0 עם בקשת ייחוס.",
    "hebrew": null,
    "sources": [
     {
@@ -1599,7 +1599,7 @@
    "url": "https://github.com/Mintplex-Labs/anything-llm",
    "licence": "MIT",
    "results": [],
-   "summary_he": "אפליקציית צ׳אט עם מסמכים (RAG) ברישיון MIT שעובדת מול מודלים מקומיים או בענן.",
+   "summary_he": "יישום צ׳אט עם מסמכים (RAG) ברישיון MIT שעובד מול מודלים מקומיים או בענן.",
    "hebrew": null,
    "sources": [
     {
@@ -1925,7 +1925,7 @@
    "url": "https://github.com/langgenius/dify",
    "licence": "'Dify Open Source License' = Apache-2.0 ",
    "results": [],
-   "summary_he": "פלטפורמה לבניית אפליקציות LLM עם רישיון Apache-2.0 מותאם: אסור להפעיל אותה כשירות רב-דיירים ללא רישיון מסחרי ואסור להסיר את הלוגו.",
+   "summary_he": "פלטפורמה לבניית יישומי LLM עם רישיון Apache-2.0 מותאם: אסור להפעיל אותה כשירות רב-דיירים ללא רישיון מסחרי ואסור להסיר את הלוגו.",
    "hebrew": null,
    "sources": [
     {

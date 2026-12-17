@@ -1,0 +1,40 @@
+{
+  "id": "forms",
+  "title": {
+    "he": "טפסים ללקוחות",
+    "en": "Customer forms"
+  },
+  "layer": 3,
+  "kind": "service",
+  "version": "0.1.0",
+  "summary": {
+    "he": "טפסים שהלקוחות ממלאים בעצמם בקישור ציבורי, גם מ-iPhone: הטופס רץ בדפדפן של הלקוח ומפיק PDF במכשיר שלו",
+    "en": "Forms customers fill in themselves at a public link, iPhone included: the form runs in the customer's browser and makes its PDF on their device"
+  },
+  "capabilities": [],
+  "use": [],
+  "connections": [],
+  "compose": "docker-compose.yml",
+  "agent": {
+    "context": "AGENT.md",
+    "order": 90
+  },
+  "routing": [
+    {
+      "host": "forms",
+      "port": 80,
+      "auth": "none",
+      "emit_labels": true
+    }
+  ],
+  "data": {
+    "volumes": [],
+    "paths": ["data/forms/files"],
+    "moved_from": {"data/forms/files": "forms_data"},
+    "on_uninstall": "keep"
+  },
+  "resources": {
+    "cpus": "0.1",
+    "memory": "64M"
+  }
+}

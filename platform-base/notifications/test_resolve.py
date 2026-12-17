@@ -94,8 +94,8 @@ class ResolveTest(unittest.TestCase):
         self.assertTrue(row("follow", "follow:took:vps1:abc")["is_read"], "a record never comes back as news")
 
     def test_a_warning_is_still_news(self):
-        self.post(source="bina-ds", source_id="seder-door:9", title="סדר מנחה לא נסגר", level="warning")
-        self.assertFalse(row("bina-ds", "seder-door:9")["is_read"])
+        self.post(source="bina-ds", source_id="door:9", title="משימה לא נסגרה", level="warning")
+        self.assertFalse(row("bina-ds", "door:9")["is_read"])
 
     def test_fifty_names_are_accepted(self):
         r = self.post(source="dgo-extend", source_id="link-up-y-1", title="t", resolves=[f"n{i}" for i in range(50)])

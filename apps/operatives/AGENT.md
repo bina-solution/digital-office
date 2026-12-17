@@ -48,6 +48,6 @@ check` must pass. The full contract is in `apps/operatives/README.md`.
 ## Traps
 
 - bina-ds injects recipes only on its local-model (Ollama) routes, not on DeepSeek.
-- `ops.py match` (a JSON list on stdin) is the relay's door and has no `bbox` verb.
+- `ops.py match` (a JSON list on stdin) is the relay's door and has no `dgo` verb.
 
 Gates: its own tests (`test_ops.py`, `dgo ops check`).

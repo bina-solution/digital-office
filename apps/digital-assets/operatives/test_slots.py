@@ -58,7 +58,7 @@ class Slots(unittest.TestCase):
         out, _ = slots.lines(MEDIA)
         self.assertEqual(out, ["סרטון השקה | media.launch.reel | (3 item(s))", "1 slot(s) hold something, 1 are empty"])
 
-    def test_bbox_remote_status_line_is_skipped(self):
+    def test_dgo_remote_status_line_is_skipped(self):
         self.assertEqual(slots.lines("HTTP 200  GET http://digital-assets.macbook:9005/api/slots\n" + DOC), slots.lines(DOC))
 
     def test_an_error_is_shown_and_fails(self):

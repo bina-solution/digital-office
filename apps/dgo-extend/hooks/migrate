@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: migrate — an office that knew the app as `offices` moves to `dgo-extend`; idempotent, safe on every bring-up
 # DGO-1 · migrate `offices` → `dgo-extend` — idempotent, safe to run on every bring-up.
 #
 # Why a hook and not a note in a README: an office that already knows the app under its old name has

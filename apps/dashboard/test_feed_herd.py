@@ -262,5 +262,25 @@ class TheFleetIsStillWarmed(unittest.TestCase):
         self.assertEqual(len(calls), 2)
 
 
+class HerdLabels(unittest.TestCase):
+    """herd.yaml's office labels as the hand reader takes them: one word, or a {he, en} pair (the owner, msg 2808)."""
+
+    def test_a_label_is_said_in_hebrew(self):
+        path = os.path.join(TMP, "labels.yaml")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("offices:\n"
+                     "  macbook:\n    label: {he: המקבוק, en: MacBook}   # the owner's word\n"
+                     "  hp-laptop:\n    label:\n      en: HP\n      he: המחשב הלבן\n    role:\n      he: תפקיד\n"
+                     "  dell:\n    label: {en: Dell}\n    aliases: [portable]\n"
+                     "  vps1:\n    label: 'vps1'\n"
+                     "  bare:\n    wg_public_key: x\n"
+                     "apps:\n  sites: vps1\n")
+        got = {k: v["label"] for k, v in f.herd_offices(path).items()}
+        self.assertEqual(got, {"macbook": "המקבוק", "hp-laptop": "המחשב הלבן", "dell": "Dell", "vps1": "vps1",
+                               "bare": "bare"})
+        self.assertEqual(f.herd_offices(path)["hp-laptop"]["role"], "תפקיד")
+        self.assertEqual(f.herd_offices(path)["dell"]["aliases"], ["portable"])
+
+
 if __name__ == "__main__":
     unittest.main()

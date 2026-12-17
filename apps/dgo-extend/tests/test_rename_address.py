@@ -37,7 +37,7 @@ def bash(script: str, cwd: str, env: dict | None = None) -> subprocess.Completed
 
 
 def test_detached_script():
-    """What start_detached runs: `set -e` above rename_script — a failing bbox still says RC and CHANGED."""
+    """What start_detached runs: `set -e` above rename_script — a failing CLI still says RC and CHANGED."""
     with tempfile.TemporaryDirectory() as d:
         Path(d, "bbox").write_text("#!/bin/bash\necho '[bbox] rename-address: first pass'\necho '[bbox] [x] waiting'\n"
                                    "echo '[bbox] rename-address: second pass (the verdict)'\n"
@@ -48,7 +48,7 @@ def test_detached_script():
         out = bash("set -e\n" + converge.rename_script(d, "old.example", "new.example"), d)
         facts = converge.parse_facts(out.stdout)
         check(out.returncode == 0 and facts.get("RC") == "3" and facts.get("CHANGED") == "1",
-              f"a refusing bbox under set -e still reports RC=3 and CHANGED=1: rc={out.returncode} {out.stdout!r}")
+              f"a refusing CLI under set -e still reports RC=3 and CHANGED=1: rc={out.returncode} {out.stdout!r}")
         check("[x] waiting" not in out.stdout and "[plane] NOT moved" in out.stdout,
               "only the verdict pass is kept")
         check("fd9 closed" in out.stdout, f"bbox (and a dockerd it starts) never inherits the lock's fd: {out.stdout!r}")
@@ -291,7 +291,7 @@ def test_pending_renames():
         note.write_text("gt o3 o1\n")
         held = Path(d, "held")
         r = sh(f'flock "{lock}" sh -c \'touch "{held}"; sleep 4\' &\nwhile [ ! -e "{held}" ]; do sleep 0.1; done\n'
-               'BBOX_RENAME_REPLAY_WAIT=1 run_pending_renames && echo RC=0 || echo "RC=$?"\nwait')
+               'DGO_RENAME_REPLAY_WAIT=1 run_pending_renames && echo RC=0 || echo "RC=$?"\nwait')
         check("RC=1" in r.stdout and "could not be taken" in r.stdout and note.read_text() == "gt o3 o1\n",
               f"a replay never runs beside a rename: {r.stdout!r} {r.stderr[-200:]!r}")
         # a note that cannot be rewritten is a failure, and the note stays as it was (the moves done are redone,

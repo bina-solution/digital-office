@@ -55,7 +55,7 @@ fi
 # ── 2. the rows ─────────────────────────────────────────────────────────────────────────────────
 # --disable-triggers: the dump is data-only across FK-linked tables, so insertion order would
 # otherwise matter. supabase_admin is superuser-equivalent here, which is what that flag requires.
-ERR="${BBOX_TMP}/supabase-auth-storage.err"; : > "${ERR}"
+ERR="${DGO_TMP}/supabase-auth-storage.err"; : > "${ERR}"
 docker exec -i "${DB}" pg_restore -U "${U}" -d postgres --data-only --disable-triggers \
   < "${IN}/supabase-auth-storage.dump" 2>>"${ERR}" || true
 if [ -s "${ERR}" ]; then

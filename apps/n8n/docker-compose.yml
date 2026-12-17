@@ -125,8 +125,9 @@ services:
     # databases TLS and an allow-list (issues/n8n-postgres-publicly-exposed.yaml). Nothing in this
     # repo dials the port; a person on the machine still can, and from elsewhere the door is the
     # edge's TCP router.
+    # N8N_DB_HOST_PORT moves it for a second office on the same server (DGO-3588)
     ports:
-    - 127.0.0.1:10001:5432
+    - 127.0.0.1:${N8N_DB_HOST_PORT:-10001}:5432
     restart: unless-stopped
     volumes:
     # workflows, credentials, executions — in the DGO folder's data/n8n/db (DGO-2019; it was the volume postgres_storage,
@@ -332,18 +333,34 @@ services:
     - N8N_SENTRY_DSN=${N8N_SENTRY_DSN:-}
     - CREDENTIALS_OVERWRITE_DATA={"googleSheetsOAuth2Api":{"clientId":"${N8N_GOOGLE_OAUTH_CLIENT_ID}","clientSecret":"${N8N_GOOGLE_OAUTH_CLIENT_SECRET}"},"googleDriveOAuth2Api":{"clientId":"${N8N_GOOGLE_OAUTH_CLIENT_ID}","clientSecret":"${N8N_GOOGLE_OAUTH_CLIENT_SECRET}"},"googleSheetsTriggerOAuth2Api":{"clientId":"${N8N_GOOGLE_OAUTH_CLIENT_ID}","clientSecret":"${N8N_GOOGLE_OAUTH_CLIENT_SECRET}"},"gmailOAuth2":{"clientId":"${N8N_GMAIL_OAUTH_CLIENT_ID}","clientSecret":"${N8N_GMAIL_OAUTH_CLIENT_SECRET}"}}
     - N8N_CUSTOM_EXTENSIONS=/home/node/custom-extensions
+    # The office's sign-in IS n8n's sign-in (msg 2811, DGO-2632): office-identity/office-identity.js answers the
+    # editor's `GET /rest/login` with the n8n account office-identity.json declares for the person the office's
+    # provider names, so the console opens the editor signed in, as it opens Plane. It asks the provider the
+    # edge's own gate asks — DGO_IDENTITY, with the edge's default. HERE ONLY: the webhook process and the
+    # workers run `n8n.ready` too and have no editor to sign into.
+    - EXTERNAL_HOOK_FILES=/home/node/office-identity/office-identity.js
+    - DGO_IDENTITY=${DGO_IDENTITY:-authentik}
+    # …and the office's main account is n8n's owner from its own start, when n8n has none (DGO-3333): the same
+    # declaration `dgo n8n push` sets it up from, so no office opens n8n on its «Set up owner account» form.
+    - N8N_OWNER_EMAIL=${N8N_OWNER_EMAIL:-}
+    - N8N_OWNER_FIRSTNAME=${N8N_OWNER_FIRSTNAME:-}
+    - N8N_OWNER_LASTNAME=${N8N_OWNER_LASTNAME:-}
+    - N8N_OWNER_PASSWORD=${N8N_OWNER_PASSWORD:-}
     hostname: n8n
     restart: unless-stopped
     volumes:
     - ../../data/n8n/home:/home/node/.n8n
     - ./blueprint/n8n:/home/node/workflows
+    - ./office-identity:/home/node/office-identity:ro
     logging:
       driver: ${LOGGING_DRIVER:-json-file}
       options:
         max-size: 10m
         max-file: '3'
+    # N8N_HOST_PORT moves it for a second office on the same server (DGO-3588): the host's scripts that dial
+    # localhost:5678 are the first office's
     ports:
-    - 127.0.0.1:5678:5678
+    - 127.0.0.1:${N8N_HOST_PORT:-5678}:5678
     labels:
     - traefik.enable=true
     # THE ROUTERS ARE COMPILED, not written here. Host, TLS, and — the reason this block changed —
@@ -763,7 +780,9 @@ services:
     - N8N_RUNNERS_HEARTBEAT_INTERVAL=${N8N_RUNNERS_HEARTBEAT_INTERVAL:-90}
     - N8N_RUNNERS_BROKER_LISTEN_ADDRESS=0.0.0.0
     - N8N_RUNNERS_TASK_TIMEOUT=${N8N_RUNNERS_TASK_TIMEOUT:-300}
-    - N8N_RUNNERS_TASK_REQUEST_TIMEOUT=${N8N_RUNNERS_TASK_REQUEST_TIMEOUT:-120}
+    # 300 like worker-2 and the main process: worker-1 alone kept 120, so a task that waited for its
+    # runner past two minutes failed here and not there («not matched to a runner», 2026-12-09 19:45).
+    - N8N_RUNNERS_TASK_REQUEST_TIMEOUT=${N8N_RUNNERS_TASK_REQUEST_TIMEOUT:-300}
     - N8N_DEFAULT_BINARY_DATA_MODE=filesystem
     # EXECUTION PRUNING — NOTE THE MISSING `N8N_` PREFIX. These four were spelled
     # `N8N_EXECUTIONS_DATA_*` here since the file was written, and n8n has been IGNORING ALL FOUR:

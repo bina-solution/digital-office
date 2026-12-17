@@ -15,7 +15,7 @@
 # needs a Google session, which is usually days later.
 #
 # ALREADY ONBOARDED, DO NOTHING. This hook now runs unconditionally on every `dgo run` (see
-# `run_app_hooks onboard` in `bbox`'s `run)` case), not just the occasional manual `dgo onboarding`.
+# `run_app_hooks onboard` in `dgo`'s `run)` case), not just the occasional manual `dgo onboarding`.
 # Restoring on every run would overwrite the LIVE profile with the last dump on every bring-up,
 # silently discarding any session activity since the last `dgo b42 dump`. So: only restore into a
 # profile that is still empty (a true first run for this container) — a non-empty profile means

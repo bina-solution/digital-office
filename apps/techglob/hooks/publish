@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#: publish — render the stored articles and deliver them to vps1 (push + sync), writing nothing new: [--full: every file]
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+force=false
+for a in "$@"; do
+  case "${a}" in
+    --full) force=true ;;
+    *) echo "usage: publish [--full]" >&2; exit 2 ;;
+  esac
+done
+"${SCRIPT_DIR}/_call" POST /api/publish "{\"force\":${force}}"

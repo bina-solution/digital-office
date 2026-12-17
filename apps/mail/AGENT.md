@@ -1,8 +1,10 @@
 # Operating «מייל» (the `mail` app)
 
-The office's mail: the client's real mailboxes (Gmail) and the office's own local server (Postfix
-and Dovecot), behind one mail API. An n8n workflow labels every reachable mailbox every 15 minutes.
-Each mailbox is a **connection**, an account in the credential plane. **Name the mailbox you mean.**
+The office's mail: ONE command sends from any office, `./dgo mail send` with `{"to", "subject", "body"}` on
+stdin, and finds the office that runs the mail by itself. Behind it: the client's real mailboxes (Gmail) and
+the office's own local server (Postfix and Dovecot), behind one mail API. An n8n workflow labels every
+reachable mailbox every 15 minutes.
+Each mailbox is a **connection**, an account in the credential plane. Name it (`-p`) to read; **a send needs none: list nothing first.**
 
 ## The doors
 
@@ -28,7 +30,9 @@ formatter the operatives use:
   `--connection`) names a mailbox by its address, its name or its id. Without it, the mailbox used is named on
   stderr.
 - `mark <id>… starred|important|unread|archived [--off]` and `tag <id> +label -label` change labels through
-  the screen's own /api/mark and /api/tag. A write refuses without `-p`. Sending stays with the screen.
+  the screen's own /api/mark and /api/tag. A write refuses without `-p`.
+- `send` sends one mail, `{"to", "subject", "body"}` on stdin (`./dgo mail send <<'MAIL'` … `MAIL`), through
+  the screen's own /api/send, from `-p`'s mailbox or the office's default, named on stderr.
 - On an office that does not run the mail (the MacBook) the same commands reach the one that does, through
   the link.
 - `./dgo mail test` runs the label engine's suite against a LOCAL test mailbox only.
@@ -48,9 +52,8 @@ office: `./dgo remote <office> mailview '/api/messages?limit=5'` (quoted: zsh ex
 - **`POST /api/send` reaches a person, from that mailbox.**
   - The server checks only that `to` is not empty, so the guard is yours: send only what the owner
     asked, to an address a person wrote. Never guess an address.
-  - Follow `mail.send`: the message goes in a file and the send is one command. Put
-    `"connection_id"` in that file beside `to`, `subject` and `body`, because the operative's own
-    example omits it.
+  - Follow `mail.send`: one command, `./dgo mail send`, which finds the office that runs the mail by
+    itself and names the mailbox it sends from (`-p` to choose another).
 - Tags and marks change the client's mailbox in Gmail itself. Create a label, or change the
   organizer's settings (`/organizer/*`), only when told to.
 - **Never without the owner's words:**

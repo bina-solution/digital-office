@@ -1,0 +1,55 @@
+{
+  "id": "telegram-desktop",
+  "title": { "he": "טלגרם דסקטופ", "en": "Telegram Desktop" },
+  "layer": 3,
+  "people": "admins",
+  "kind": "service",
+  "page": "base",
+  "version": "0.1.0",
+  "summary": {
+    "he": "Telegram Desktop, הלקוח הרשמי, בתוך הלשכה: המסך שלו בקונסול, עם החשבון של הבעלים. הצד שסוכנים ואוטומציות קוראים לו הוא יישום «טלגרם» של הלשכה — החשבונות, הבוטים, הצ׳אטים והזרם.",
+    "en": "Telegram Desktop, the official client, inside the office: its screen in the console, with the owner's account. What agents and automations call is the office's «telegram» app — the accounts, the bots, the chats and the stream."
+  },
+  "wraps": {
+    "signin": "none — the desktop app's account is the office's telegram app's: Telethon signs in once, and the desktop takes that session from there",
+    "client": "Telegram Desktop for Linux, Telegram's own build from its release page (github.com/telegramdesktop/tdesktop, the version and the SHA-256 GitHub lists for it pinned in Dockerfile.desktop)",
+    "headless": "the office's telegram app: Telethon over MTProto with the user account and the bots of the vault, behind telegram.v1 (CLI `./dgo telegram`, API /api/*, stream dgo:flow:telegram)",
+    "headless_app": "telegram",
+    "doors": {
+      "status": {"via": ["office", "files"]}
+    }
+  },
+  "capabilities": [],
+  "use": [{ "capability": "identity", "strength": "requires", "after": true }],
+  "compose": "docker-compose.yml",
+  "cli": { "alias": "telegram-desktop" },
+  "agent": { "context": "AGENT.md" },
+  "routing": [
+    {
+      "host": "telegram-desktop",
+      "port": 3000,
+      "auth": "sso",
+      "service": "telegram-desktop",
+      "emit_labels": true,
+      "on_demand": {
+        "idle": "2h"
+      },
+      "module": {
+        "group": "תקשורת", "icon": "message", "embed": true, "alias": "telegram-desktop", "id": "telegram-desktop",
+        "name": "טלגרם דסקטופ", "desc": "טלגרם, ביישום הרשמי",
+        "url": "http://telegram-desktop:3000/",
+        "passthrough": [{ "path": "/api", "transport": "websocket", "match": "prefix", "strip_mount_prefix": true }]
+      },
+      "sso": {
+        "slug": "telegram-desktop",
+        "display_name": "Telegram Desktop",
+        "default_host": "telegram-desktop.localhost",
+        "base_url_env": "TELEGRAM_DESKTOP_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": { "structural": "auto" },
+  "data": { "volumes": ["telegram_desktop_home"], "on_uninstall": "keep" },
+  "resources": { "cpus": "1.1", "memory": "1568m" }
+}

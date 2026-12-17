@@ -27,6 +27,9 @@ app-management:
   - "browser42"
   # 2x — e.g. platform-base/app-management/test_conditions.py:85
   - "drive"
+  # 2x — e.g. platform-base/app-management/static/app.js (capWords): the CAPABILITY `drive-host` in the store's
+  # words for why an app comes along (DGO-3057) — a capability that shares its provider's name, not the app named
+  - "drive-host"
   # 3x — e.g. platform-base/app-management/test_conditions.py:222
   - "glitchtip"
   # 1x — e.g. platform-base/app-management/test_conditions.py:99

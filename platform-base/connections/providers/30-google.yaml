@@ -69,6 +69,9 @@
         readonly: [openid, email, https://www.googleapis.com/auth/drive.readonly]
       mail_gmail_oauth:
         full: [openid, email, https://mail.google.com/, https://www.googleapis.com/auth/gmail.modify]
+        # gmail.readonly is the Gmail API's read scope: a reader that searches through the API (Exampleu's tenant
+        # card, DGO-1436) is served; the mail app's IMAP/SMTP (XOAUTH2) needs mail.google.com and cannot use it.
+        readonly: [openid, email, https://www.googleapis.com/auth/gmail.readonly]
     extra: {access_type: offline, prompt: consent, include_granted_scopes: "true"}
     # after token exchange, inject the grant into these n8n credentials (via the n8n REST API)
     inject:

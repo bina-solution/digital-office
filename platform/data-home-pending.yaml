@@ -107,6 +107,9 @@ signal:
 slack:
   pending:
     - "H1 slack_home"
+telegram-desktop:
+  pending:
+    - "H1 telegram_desktop_home"   # the official Telegram's own sign-in (msg 2184): bound afresh, it starts signed out
 traefik:
   pending:
     - "H2 ./config"               # acme.json: every TLS key → data/traefik/acme, the tracked config read-only

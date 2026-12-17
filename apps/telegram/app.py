@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 
 import requests
 import segno
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from redis import asyncio as aioredis
@@ -39,6 +39,8 @@ from telethon import TelegramClient, events, utils
 from telethon.errors import RPCError, SessionPasswordNeededError
 from telethon.sessions import StringSession
 from telethon.tl import functions, types
+
+import signin_code
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                     format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -354,7 +356,8 @@ async def on_message(event) -> None:
     media = media_of(msg)
     # a caption is text and the picture beside it is media — both are said (a captioned screenshot reached the
     # stream as its words alone, DGO-1318); the file itself is GET /api/media
-    text = TOKEN_RE.sub("[טוקן של בוט — הוסתר]", msg.message or "")   # a pasted token never reaches every agent
+    # a pasted token never reaches every agent, nor a sign-in code the bot wrote (signin_code.py)
+    text = signin_code.masked(TOKEN_RE.sub("[טוקן של בוט — הוסתר]", msg.message or ""))
     shown = media and media["kind"] != "webpage"             # a link's preview is the link, already in the text
     line = (text.replace("\n", " ") + (f" [{media['label']}]" if shown else "")).strip()
     title = f"«{w['title']}» · {who}: {line[:160]}" if who else f"«{w['title']}»: {line[:160]}"
@@ -393,7 +396,7 @@ async def on_edit(event) -> None:
     except Exception:                                        # noqa: BLE001
         sender = None
     who = chat_title(sender) if sender is not None else ""
-    text = TOKEN_RE.sub("[טוקן של בוט — הוסתר]", msg.message or "")
+    text = signin_code.masked(TOKEN_RE.sub("[טוקן של בוט — הוסתר]", msg.message or ""))
     line = text.replace("\n", " ").strip()
     title = f"«{w['title']}» · {who} · נערכה: {line[:160]}" if who else f"«{w['title']}» · נערכה: {line[:160]}"
     await FLOW.publish("message.edited", title, {
@@ -552,7 +555,7 @@ def have_pair(api_id: int, api_hash: str) -> bool:
 class Login:
     """One login at a time. Nothing reaches the vault until Telegram says the login succeeded."""
 
-    IDLE = {"step": "idle", "qr_svg": None, "error": None, "hint": None, "phone": ""}
+    IDLE = {"step": "idle", "qr_svg": None, "qr_url": None, "error": None, "hint": None, "phone": ""}
 
     def __init__(self):
         self.state = dict(self.IDLE)
@@ -607,9 +610,14 @@ class Login:
     def _qr(self, qr) -> None:
         # The QR is a picture: it carries the palette's values (gate G82 lets a value through where a token
         # cannot be named) — the dark ink and the paper.
+        # THE QR IS ALSO A LINK (msg 1966's lane, measured 2026-12-06). A QR drawn on the phone can never be scanned
+        # BY that phone, and the phone is where a person opens the office's screen — so the login was unusable for
+        # anyone holding one device unless they found the phone+code route, which an ACTIVE qr step hid. `qr.url` is
+        # `tg://login?token=…`: opening it on a phone that holds Telegram signs this office in. It is the same secret
+        # the picture beside it already carries, behind the same door.
         self.state.update(step="qr", qr_svg=segno.make(qr.url, error="l").svg_data_uri(
-            scale=6, dark="#1f2a17", light="#ffffff"),
-            hint="בטלפון: טלגרם ← הגדרות ← מכשירים ← קישור מכשיר, וסורקים. הקוד מתחדש מעצמו.")
+            scale=6, dark="#1f2a17", light="#ffffff"), qr_url=qr.url,
+            hint="בטלפון: טלגרם ← הגדרות ← מכשירים ← קישור מכשיר, וסורקים — או פשוט פותחים את הקישור שלמטה באותו טלפון. הקוד מתחדש מעצמו.")
 
     async def _qr_loop(self, qr) -> None:
         while True:
@@ -624,7 +632,7 @@ class Login:
             except asyncio.TimeoutError:
                 pass
             except SessionPasswordNeededError:
-                self.state.update(step="password", qr_svg=None, hint="לחשבון יש אימות דו-שלבי: מזינים את הסיסמה.")
+                self.state.update(step="password", qr_svg=None, qr_url=None, hint="לחשבון יש אימות דו-שלבי: מזינים את הסיסמה.")
                 return
             except Exception as e:                           # noqa: BLE001
                 self.state.update(step="failed", error=login_error(e))
@@ -698,7 +706,7 @@ class Login:
 # Where Telegram says the sign-in code went (auth.SentCode's type), in the words the screen shows. A code for a client
 # like this one goes, while the account is signed in elsewhere, to the «Telegram» chat of the app — not to an SMS.
 SENT_VIA = {
-    "SentCodeTypeApp": "הקוד נשלח בתוך אפליקציית טלגרם, לא ב-SMS: בצ'אט «Telegram» (עם הסימן הכחול) בטלפון שלך. מזינים אותו כאן.",
+    "SentCodeTypeApp": "הקוד נשלח בתוך יישום טלגרם, לא ב-SMS: בצ'אט «Telegram» (עם הסימן הכחול) בטלפון שלך. מזינים אותו כאן.",
     "SentCodeTypeSms": "הקוד נשלח ב-SMS למספר. מזינים אותו כאן.",
     "SentCodeTypeFirebaseSms": "הקוד נשלח ב-SMS למספר. מזינים אותו כאן.",
     "SentCodeTypeFragmentSms": "הקוד נשלח דרך Fragment, למספר המשויך. מזינים אותו כאן.",
@@ -964,6 +972,62 @@ async def api_accounts():
     return {"accounts": insts, "active": active_id(), "error": err}
 
 
+# ── what is connected (msg 2184: «אפשרות לחיבור חשבונות של משתמשים ושל בוטים שיהיה ברור מה מחובר») ──────────────
+# Every Telegram connection of this office in one list, each with its state as Telegram answers it now, not as the
+# vault last wrote it: the vault said `ok` for an account whose authorization Telegram had revoked (the HP, 11-30).
+# A user account is live when it is the active one and its session answers; a bot is live when Telegram's getMe
+# answers its token. The token is read here, used once and dropped: never returned, logged or published.
+BOT_API = os.environ.get("TELEGRAM_BOT_API", "https://api.telegram.org").rstrip("/")
+_BOT_SEEN: dict[str, tuple[float, dict]] = {}   # instance id → (when, what getMe said): asked at most once a minute
+
+
+def _bot_me(token: str) -> dict:
+    try:
+        r = requests.get(f"{BOT_API}/bot{token}/getMe", timeout=8)
+        d = r.json() if r.content else {}
+    except (requests.RequestException, ValueError):
+        return {"state": "unknown", "why": "טלגרם לא ענה"}
+    if d.get("ok"):
+        me = d.get("result") or {}
+        return {"state": "ok", "username": me.get("username") or "", "name": me.get("first_name") or ""}
+    if r.status_code in (401, 404):
+        return {"state": "bad", "why": "טלגרם לא מכיר את הטוקן — הבוט נמחק או שהטוקן הוחלף"}
+    return {"state": "unknown", "why": str(d.get("description") or f"HTTP {r.status_code}")}
+
+
+async def bot_state(inst: dict) -> dict:
+    iid = inst.get("id") or ""
+    seen = _BOT_SEEN.get(iid)
+    if seen and time.time() - seen[0] < 60:
+        return seen[1]
+    out, code = await vault("GET", f"/api/instances/{iid}/secret")
+    token = (((out or {}).get("secret") or {}).get("token") or "").strip() if code == 200 else ""
+    st = await asyncio.to_thread(_bot_me, token) if token else {"state": "bad", "why": "אין טוקן בחיבורים"}
+    _BOT_SEEN[iid] = (time.time(), st)
+    return st
+
+
+@app.get("/api/connections")
+async def api_connections():
+    users, uerr = await instances()
+    bots, berr = await instances(BOT_PROTOCOL)
+    active = active_id()
+    rows = []
+    for u in users:
+        live = u.get("id") == active
+        state = ("ok" if ACCOUNT.ok else "bad") if live else "kept"
+        why = "" if state != "bad" else (ACCOUNT.reason or "")
+        me = ACCOUNT.me if live and ACCOUNT.ok else {}
+        rows.append({"id": u.get("id"), "kind": "user", "label": u.get("label") or "", "hint": u.get("account_hint") or "",
+                     "username": (me or {}).get("username") or "", "active": live, "state": state, "why": why})
+    for b in bots:
+        st = await bot_state(b)
+        rows.append({"id": b.get("id"), "kind": "bot", "label": b.get("label") or "", "hint": b.get("account_hint") or "",
+                     "username": st.get("username") or (b.get("account_hint") or "").lstrip("@"), "active": False,
+                     "state": st.get("state"), "why": st.get("why") or ""})
+    return {"connections": rows, "error": uerr or berr}
+
+
 @app.post("/api/accounts/select")
 async def api_select(body: dict):
     iid = (body or {}).get("id") or ""
@@ -1112,6 +1176,38 @@ async def op_send(body: dict):
     return ok("send", await api_send(body))
 
 
+#: what /api/send-file may send: a file someone PLACED here (docker cp, or a mount), never a path anywhere else
+OUTBOX = os.path.join(DATA, "outbox")
+FILE_MAX = 2000 * 1024 * 1024          # a user account's ceiling per file (a bot's is 50 MB)
+
+
+@app.post("/api/send-file")
+async def api_send_file(body: dict):
+    """Sends ONE file from the outbox as the OWNER, under send()'s rules (a watched chat, never BotFather): {chat_id,
+    name, caption, reply_to}. The owner's own word, in the chat, is what a send under his name needs (msg 4015: «שלח
+    את הגיבוי גם כאן בקבוצה»). Slow for a big file: the caller waits for Telegram's answer."""
+    b = body or {}
+    try:
+        cid = int(b.get("chat_id"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="chat_id הוא מספר")
+    if watched().get(str(cid)) is None or cid == BOTFATHER_ID:
+        raise HTTPException(status_code=403, detail="רק צ׳אט שמאזינים לו — הפעל האזנה קודם")
+    name = str(b.get("name") or "")
+    if not name or name != os.path.basename(name) or name.startswith("."):
+        raise HTTPException(status_code=400, detail="name הוא שם של קובץ בתיבת היציאה")
+    path = os.path.join(OUTBOX, name)
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="אין קובץ כזה בתיבת היציאה")
+    if os.path.getsize(path) > FILE_MAX:
+        raise HTTPException(status_code=413, detail="מעל 2000MB - לחלק לפני")
+    client = ACCOUNT.need()
+    reply = int(b["reply_to"]) if str(b.get("reply_to") or "").isdigit() else None
+    msg = await client.send_file(cid, path, caption=str(b.get("caption") or "")[:1024], force_document=True,
+                                 reply_to=reply, part_size_kb=512)
+    return {"chat_id": cid, "message_id": msg.id, "bytes": os.path.getsize(path)}
+
+
 async def history(chat_id: int, limit: int) -> dict:
     """A WATCHED chat's messages from before the stream began, oldest first: the stream carries only what
     arrives after a chat is switched on, and the owner asked for the group's whole thread (DGO-1300).
@@ -1141,7 +1237,7 @@ async def history(chat_id: int, limit: int) -> dict:
         out.append({"message_id": msg.id, "at": msg.date.isoformat() if msg.date else None,
                     "sender": chat_title(sender) if sender is not None else "",
                     "sender_id": msg.sender_id, "out": bool(msg.out),
-                    "text": TOKEN_RE.sub("[טוקן של בוט — הוסתר]", msg.message or "")[:TEXT_MAX],
+                    "text": signin_code.masked(TOKEN_RE.sub("[טוקן של בוט — הוסתר]", msg.message or ""))[:TEXT_MAX],
                     "media": media_of(msg),
                     "reply_to": getattr(msg.reply_to, "reply_to_msg_id", None) if msg.reply_to else None})
     out.reverse()
@@ -1592,6 +1688,63 @@ async def api_bot_token(body: dict):
     if not res.get("ok"):
         raise HTTPException(status_code=422, detail=res.get("detail"))
     return res
+
+
+# ── a sign-in code to a person's Telegram (signin_code.py, DGO-2632): forward-auth's code_telegram.go is the caller ──
+SIGNIN_PACE = signin_code.Pace()
+
+
+async def _signin_bot() -> dict:
+    insts, err = await instances(BOT_PROTOCOL)
+    if err:
+        raise signin_code.Refused(503, f"the vault: {err}")
+    return signin_code.pick_bot(insts, os.environ.get("TELEGRAM_SIGNIN_BOT", ""))
+
+
+@app.get("/api/signin-code")
+async def api_signin_code_bot():
+    """The bot a person opens once (Start) so that it may write to them — the sign-in card names it."""
+    try:
+        inst = await _signin_bot()
+    except signin_code.Refused as e:
+        raise HTTPException(status_code=e.status, detail=e.detail)
+    st = await bot_state(inst)
+    if st.get("state") != "ok" or not st.get("username"):
+        raise HTTPException(status_code=503, detail=st.get("why") or "the bot does not answer")
+    return {"ok": True, "bot": st["username"]}
+
+
+@app.post("/api/signin-code")
+async def api_signin_code(request: Request):
+    """{chat_id, code} → the code, in one fixed sentence, to that Telegram user by the office's bot. Only from inside
+    the office's network; the code is never logged, published or answered back."""
+    try:
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        body = body if isinstance(body, dict) else {}
+        chat, code = signin_code.check(body.get("chat_id"), body.get("code"), request.headers)
+        inst = await _signin_bot()
+        out, st = await vault("GET", f"/api/instances/{inst.get('id')}/secret")
+        token = (((out or {}).get("secret") or {}).get("token") or "").strip() if st == 200 else ""
+        if not token:
+            raise signin_code.Refused(503, "the bot's token is not in the vault")
+
+        def call(method: str, payload: dict) -> tuple[dict, int]:
+            try:
+                r = requests.post(f"{BOT_API}/bot{token}/{method}", json=payload, timeout=15)
+                return (r.json() if r.content else {}), r.status_code
+            except (requests.RequestException, ValueError):  # its words would carry the URL, and the URL the token
+                return {"description": "Telegram did not answer"}, 0
+
+        SIGNIN_PACE.take(chat)
+        await asyncio.to_thread(signin_code.send, chat, code, call)
+    except signin_code.Refused as e:
+        log.info("sign-in code not sent: %s", e.detail)
+        raise HTTPException(status_code=e.status, detail=e.detail)
+    log.info("sign-in code sent by the bot to Telegram user %s", chat)
+    return {"ok": True}
 
 
 @app.post("/api/groups")

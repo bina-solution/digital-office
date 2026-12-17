@@ -76,10 +76,15 @@ def drive_find(drive_url: str, path: str, timeout: int = 30) -> dict:
 def notify(notifications_url: str, *, source_id: str, title: str, body: str = "", link: str = "",
            level: str = "info", to: list[str] | None = None,
            actions: list[dict] | None = None, meta: dict | None = None,
-           timeout: int = 20) -> dict:
+           timeout: int = 20, title_en: str | None = None, body_en: str | None = None) -> dict:
     """One notice, with a STABLE `source_id`: a second signer updates the notice, never doubles it."""
     payload = {"source": "esign", "source_id": source_id, "title": title, "body": body,
                "level": level, "link": link}
+    # the English twin (DGO-3313): sent only when given, the Hebrew above unchanged
+    if title_en:
+        payload["title_en"] = title_en
+    if body_en:
+        payload["body_en"] = body_en
     extra = dict(meta or {})
     if to:
         extra["to"] = to

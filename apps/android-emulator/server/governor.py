@@ -7,8 +7,17 @@ rules come from the workflow that ran it until now, android-install-check.yml, w
     at 90°C. On 2026-11-09 a boot on two threads took the Dell from 83 to 92°C in 81 s and it switched itself off,
     the herd's only runner with it; on one core it climbs 81→91°C in 5 s and cools in 5 s.
   * ONE physical core: cpu0 and its hyperthread sibling (`thread_siblings_list`), two virtual cores inside it (0.2.1:
-    one vCPU starved Android — see emulator_argv; qemu already filled both threads with the software GPU).
-  * x86_64 Android with its own arm64 translation, on KVM, software GPU (swiftshader_indirect).
+    one vCPU starved Android — see emulator_argv; qemu already filled both threads with the software GPU) — while
+    nobody watches. A device somebody watches (an open display) runs on every core of the machine while it is cool
+    (spread()), and goes back to its one core when the display closes or the package reaches 80°C. Its quota is 2
+    cores (docker-compose.yml, held by the CPU budget's floor; the budget had scaled it to 1.13 on the Dell): spread,
+    those 2 can be two physical cores — more heat than two threads of one — so it is the 75/80 °C rule here that
+    holds the heat, and spread is where Android finds an idle core while somebody waits on it, not more cores.
+  * x86_64 Android with its own arm64 translation, on KVM — on the machine's GPU where the display has one
+    (`-gpu host`: start.sh gives Xvnc the render node, DGO-2871), else the software GPU (swiftshader_indirect). On the
+    Dell, 2026-12-04: Settings scrolled at 4 fps with its median frame 550 ms on the software GPU (every frame the
+    CPU's, its quota throttled in 100 of 100 periods), and at 50–54 fps with its median frame 22–24 ms on the Intel
+    HD 5500, qemu 110–180 %, 69–73 °C.
 
 Pure: no process is started here. The supervisor (server.py) reads the temperature, asks decide() what to do,
 and signals the emulator; this file is what its tests hold.
@@ -30,6 +39,10 @@ DISK_FLOOR_GB = 20    # GB free on the office's disk: under it the device is sto
 OFF, WAITING, BOOTING, RUNNING, PAUSED, STOPPING = "off", "waiting", "booting", "running", "paused", "stopping"
 SAVE_S = 120          # s: what a stop waits for the snapshot to be saved before it kills the emulator
 IDLE_STOP_MIN = 20    # min: a device nobody watches or uses for this long stops by itself (0: never)
+SPREAD_BELOW = 75     # °C: a watched device is given every core under this; it goes back to one at START_BELOW
+
+#: what the device draws with: the machine's GPU (through the display's DRI3, start.sh) or the CPU
+GPUS = ("host", "swiftshader_indirect")
 
 
 def package_temp(root: str = "/sys/class/thermal") -> int | None:
@@ -68,6 +81,39 @@ def decide(temp: int | None, state: str) -> str | None:
     return None
 
 
+def spread(viewers: int, temp: int | None, state: str, wide: bool) -> bool:
+    """Whether the device runs on every core of the machine (True) or on its one physical core (False), `wide` being
+    where it runs now. Every core only while somebody watches it (an open display) and it is going (booting or
+    running) and cool: given under SPREAD_BELOW, kept until START_BELOW — the line under which it may start at all —
+    so a package near 80 °C does not move it back and forth every turn. An unreadable temperature is never cool."""
+    if viewers <= 0 or state not in (BOOTING, RUNNING) or temp is None or temp >= START_BELOW:
+        return False
+    return wide or temp < SPREAD_BELOW
+
+
+def cpu_set(said: str) -> set[int]:
+    """`0,2` / `0-3` / `0-1,4` (taskset's, sysfs's and compose's way of saying cores) as a set; empty when unreadable."""
+    out: set[int] = set()
+    try:
+        for part in (said or "").split(","):
+            if not part.strip():
+                continue
+            lo, _, hi = part.partition("-")
+            out.update(range(int(lo), int(hi or lo) + 1))
+    except ValueError:
+        return set()
+    return out
+
+
+def machine_cpus() -> str:
+    """The cores this container may use, as taskset says them (`0,1,2,3`); "" where the machine does not say
+    (macOS): a device there is never spread."""
+    try:
+        return ",".join(str(c) for c in sorted(os.sched_getaffinity(0)))
+    except (AttributeError, OSError):
+        return ""
+
+
 def pinned_cpus(root: str = "/sys/devices/system/cpu") -> str:
     """cpu0 and its hyperthread sibling (`0,4` or `0-1`), as taskset -c and compose `cpuset` take it; "0" when the
     machine does not say."""
@@ -79,7 +125,7 @@ def pinned_cpus(root: str = "/sys/devices/system/cpu") -> str:
     return said if said and all(c in "0123456789,-" for c in said) else "0"
 
 
-def emulator_argv(avd: str, memory_mb: int, partition_mb: int) -> list[str]:
+def emulator_argv(avd: str, memory_mb: int, partition_mb: int, gpu: str = "swiftshader_indirect") -> list[str]:
     """The emulator's command line: the workflow's flags, with a window — the screen shows it through VNC, so no
     -no-window here (DISPLAY is the app's Xvnc). QUICK BOOT, not -no-snapshot: a stop asked of a running device saves
     the snapshot (`adb emu kill`, Supervisor.stop) and the next start loads it in seconds; a device that was killed
@@ -88,6 +134,7 @@ def emulator_argv(avd: str, memory_mb: int, partition_mb: int) -> list[str]:
     hardware threads whatever the guest's core count, and the software GPU already filled both on one vCPU (qemu 183 %,
     70–72 °C; on two vCPUs 100–190 %, 72–73 °C, the dell 2026-11-13) — the heat rule stays the guard. On ONE vCPU Android 35's composer (priority -3, the
     software GPU) starves system_server until Android's own watchdog kills it, and the phone sits on «Pixel is
-    starting…» (measured on the dell 2026-11-13: watchdog 05:41Z, ANRs, no home screen after 17 min)."""
-    return ["emulator", "-avd", avd, "-no-audio", "-no-boot-anim", "-gpu", "swiftshader_indirect",
+    starting…» (measured on the dell 2026-11-13: watchdog 05:41Z, ANRs, no home screen after 17 min). `gpu`: one of
+    GPUS — anything else is the software GPU, which runs everywhere."""
+    return ["emulator", "-avd", avd, "-no-audio", "-no-boot-anim", "-gpu", gpu if gpu in GPUS else GPUS[-1],
             "-cores", "2", "-memory", str(int(memory_mb)), "-partition-size", str(int(partition_mb))]

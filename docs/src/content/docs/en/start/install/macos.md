@@ -6,7 +6,7 @@ description: Bring an office up on a Mac — git clone and ./dgo run. The office
 ## Why
 
 A Mac has no Linux kernel, and Docker needs one.
-So `bbox` sets up an engine of its own: an Ubuntu virtual machine (Lima on Apple's Virtualization.framework) with Docker CE 28.5.2 pinned to that version.
+So `dgo` sets up an engine of its own: an Ubuntu virtual machine (Lima on Apple's Virtualization.framework) with Docker CE 28.5.2 pinned to that version.
 Everything is created in the folder `~/.bbox/macos`, with no administrator rights, no Docker Desktop and no Homebrew.
 
 ## Before you start
@@ -37,7 +37,7 @@ Everything is created in the folder `~/.bbox/macos`, with no administrator right
    ./dgo run
    ```
 
-   On the first run `bbox` downloads a pinned, verified version of Lima, sets up the machine, and passes the command to it.
+   On the first run `dgo` downloads a pinned, verified version of Lima, sets up the machine, and passes the command to it.
    `./dgo install macos` and `./dgo engine start` set up only the engine. `./dgo run` sets up the engine and brings the office up.
 
 3. No `.env` file? The first run creates one: random secrets, `DEPLOYMENT_NAME=local`, and the edge on port 8080.

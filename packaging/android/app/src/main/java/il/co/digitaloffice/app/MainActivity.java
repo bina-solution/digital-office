@@ -275,10 +275,10 @@ public class MainActivity extends Activity {
     // ── is the office up? ─────────────────────────────────────────────────────────────────────────
 
     /**
-     * Up = the office's edge answers AND, on a machine that writes bbox's lines to its console, dgo run said
+     * Up = the office's edge answers AND, on a machine that writes dgo's lines to its console, dgo run said
      * "up" (the edge alone cannot tell: the sign-in answers for every host before the console behind it is
      * ready). That a machine writes them is remembered: on a later boot the containers are back before
-     * bbox's first line, and the edge would answer early. Only a machine never seen to write one is judged
+     * dgo's first line, and the edge would answer early. Only a machine never seen to write one is judged
      * by its edge alone.
      */
     private void watchOffice() {
@@ -420,7 +420,7 @@ public class MainActivity extends Activity {
 
     /**
      * dgo run's last word on the office's console, its codes already gone (tail): «up.» — up; «up, with
-     * problems:» — up, a part of it not (the ending a unit that sets BBOX_ASSUME_DNS_OK is still given); «NOT up:»
+     * problems:» — up, a part of it not (the ending a unit that sets DGO_ASSUME_DNS_OK is still given); «NOT up:»
      * — a fatal problem, the run's exit 3 (DGO-995). Each ENDS the run: whoever waits for it stops waiting, and
      * the screen opens on what the office says about itself. Read here once, so the three readers agree.
      */

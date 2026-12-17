@@ -9,9 +9,13 @@ notices service is a recorder in place of app._notify / app._get_json.
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
+# The texts asserted here are Hebrew: pin the office's language so the test reads the same on an English
+# office too (locale.json is mounted read-only at /registry since DGO-3313), whatever its `active` says.
+os.environ["OFFICE_LOCALE_FILE"] = "/nonexistent/locale.json"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app  # noqa: E402
 

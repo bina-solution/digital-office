@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# runner.sh — the follow cycle for an office whose `bbox` runs inside containers (r030-205, DGO-1233).
+# runner.sh — the follow cycle for an office whose `dgo` runs inside containers (r030-205, DGO-1233).
 #
 # WHY. scripts/follow.sh keeps an office on DGO_FOLLOW from a HOST systemd timer, and `dgo run` installs that timer —
 # when it runs on the host. The HP is updated by its agent running `./dgo run` inside bina-ds, where there is no host
@@ -83,7 +83,14 @@ start_cycle() {   # [heal]: `follow.sh heal`, the heal a cycle starts with and n
   fi
 }
 
+# A stopped take is cleared by `follow.sh clear`, which writes data/follow/state — and this service sees the checkout
+# READ-ONLY, so on an office run from containers nobody had a door for it (the Dell, 2026-12-13: «cannot be written»,
+# DGO-2159). The door: whoever can write the checkout (an agent's session) leaves data/follow/clear.request; the next
+# decision here runs `clear` in a cycle of its own, which writes the state and removes the request.
+clear_asked() { [ -f "${REPO}/data/follow/clear.request" ]; }
+
 if [ "${FOLLOW_ONCE:-0}" = 1 ]; then          # one decision, then exit (tests/test_runner.sh)
+  clear_asked && { say "clear asked (data/follow/clear.request): the stopped take is forgotten in a cycle of its own"; start_cycle clear; exit $?; }
   declared || { say "DGO_FOLLOW is not declared in ${REPO}/.env — nothing to follow, the heal only"; start_cycle heal; exit $?; }
   start_cycle; exit $?
 fi
@@ -101,7 +108,8 @@ done
 while :; do
   touch "${BEAT}"
   # following or not, every cycle heals first (follow.sh office_heal); where DGO_FOLLOW is not declared, that is all
-  if declared; then start_cycle; else start_cycle heal; fi
+  if clear_asked; then say "clear asked (data/follow/clear.request)"; start_cycle clear
+  elif declared; then start_cycle; else start_cycle heal; fi
   # every EVERY seconds, plus up to five minutes, so offices on one dgo-stable do not all pull at once
   waited=0; pause=$((EVERY + RANDOM % 300))
   while [ "${waited}" -lt "${pause}" ]; do sleep "${TICK}"; waited=$((waited + 30)); touch "${BEAT}"; done

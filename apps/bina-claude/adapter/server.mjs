@@ -1,7 +1,7 @@
 // apps/bina-claude/adapter/server.mjs — agent.v1 (context/dgo/agent-contract.md) over the official Claude
 // desktop app (DGO-1298).
 //
-// The office's agents speak ONE contract. bina-ds serves it over the DeepSeek Harness; this serves the
+// The office's agents speak ONE contract. azaria serves it over the DeepSeek Harness; this serves the
 // same routes over THE Claude of the office — the official desktop app in bina-claude-desktop, signed in
 // to the owner's account — so `dgo agent --app bina-claude …`, Azaria, n8n and any other caller start,
 // list, message and follow the very sessions the owner sees on its screen (owner, 2026-11-03: «כל מה
@@ -26,11 +26,12 @@ import { fileURLToPath } from "node:url";
 import { StringDecoder } from "node:string_decoder";
 import { createSpanStore, liveSessions } from "./spans.mjs";
 import { createFlowTell } from "./flowtell.mjs";
-import { createWatch, desktopSignIn } from "./signin-watch.mjs";
+import { createWatch, desktopSignIn, desktopToken, logMark, startRefused } from "./signin-watch.mjs";
 import { APP_ID, TILE, desktopContainer } from "./identity.mjs";
-import { createHomeFolder } from "./home-folder.mjs";
-import { capOf, createTurnQueue } from "./turn-queue.mjs";
+import { createHomeFolder, recordsOf } from "./home-folder.mjs";
+import { capOf, createTurnQueue, maxAgeOf } from "./turn-queue.mjs";
 import { bounded, contextStep, shrink, textOf, windowOf } from "./records.mjs";
+import { BRIEF, createPool, isBrief, setOf, targetOf, wordsOf } from "./pool.mjs";
 
 const PORT = Number(process.env.BINA_CLAUDE_ADAPTER_PORT || 3091);
 const STATE = process.env.BINA_CLAUDE_STATE || "/data/bina-claude";
@@ -42,6 +43,23 @@ const DESK = process.env.BINA_CLAUDE_DESKTOP_HOME || "/data/desktop";
 const DESKTOP = desktopContainer();
 // The checkout is mounted at the same path in both containers, so the driver runs from it.
 const DRIVE = path.join(OFFICE, "apps", "bina-claude", "desktop", "drive");
+// The driver's source goes in as text (DGO-1684, at the driving call), and Linux takes at most 128 KiB in ONE argument
+// (MAX_ARG_STRLEN) while the whole command line takes ~2 MB. At 114.5 KiB the driver had no room for the close of the
+// app's toasts that kept the group deaf (DGO-3344), so it travels in parts of at most DRIVE_PART bytes, cut at line
+// ends, and is joined inside: `python3 -I -c <join> <part>… <verb>…`. The driver sees its own argv as before.
+const DRIVE_PART = 100 * 1024;
+export function driverArgs(source) {
+  const parts = [];
+  let part = "", bytes = 0;
+  for (const line of source.split(/(?<=\n)/)) {
+    const n = Buffer.byteLength(line);
+    if (part && bytes + n > DRIVE_PART) { parts.push(part); part = ""; bytes = 0; }
+    part += line; bytes += n;
+  }
+  if (part || !parts.length) parts.push(part);
+  return ["-I", "-c", `import sys; exec(compile("".join(sys.argv.pop(1) for _ in range(${parts.length})), "drive", "exec"))`,
+          ...parts];
+}
 const VERSION = "0.5.0";
 const startedAt = Date.now();
 
@@ -56,13 +74,9 @@ const now = () => new Date().toISOString();
 const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
 
 // ── the app's sessions, read from its files ───────────────────────────────────────────────────────
-function records() {
-  const out = new Map();
-  for (const f of fs.globSync(path.join(DESK, ".config/Claude/claude-code-sessions/*/*/local_*.json"))) {
-    try { const r = JSON.parse(fs.readFileSync(f, "utf8")); if (r.sessionId) out.set(r.sessionId, r); } catch { /* mid-write */ }
-  }
-  return out;
-}
+// the signed-in account's sessions (another's the app cannot open), each parsed again only when its file changed
+const parsedRecords = new Map();
+const records = () => recordsOf(DESK, parsedRecords);
 
 // Live state, by the app's id: Claude Code keeps one file per running session and drops it on exit.
 // Its status is busy (a turn runs), waiting (a question or an approval is open on the owner's screen —
@@ -140,7 +154,8 @@ function transcriptOf(rec) {
 function summary(rec, state) {
   const sid = rec.sessionId, line = turns.qids(sid), from = promiseOf(sid) || turns.promiseOf(sid);
   return {
-    id: sid, title: rec.title || "", running: !!state && MID_TURN.has(state.status), blank: false,
+    // a session taken from the warm pool is named by its request, never by the pool's brief (DGO-3349)
+    id: sid, title: (pool && pool.titleOf(sid)) || rec.title || "", running: !!state && MID_TURN.has(state.status), blank: false,
     waiting_for: (state && state.status === "waiting" && (state.waitingFor || "the owner")) || null,
     created_at: iso(rec.createdAt), updated_at: iso(rec.lastActivityAt || rec.createdAt), preset: "claude-desktop",
     permissions: rec.permissionMode || null, model: rec.model ? { provider: "anthropic", model: rec.model } : null,
@@ -152,6 +167,9 @@ function summary(rec, state) {
     // on (`line_failed`, a day); the promise it was started from (a day too)
     queue: line.length, line, line_places: line.map((q) => turns.placeOf(q)), line_place: turns.place(sid),
     line_failed: turns.failedFor(sid), ...(from ? { from } : {}),
+    // a turn with no step for HUNG_MS (DGO-3169): since its last step, and its last tool call
+    ...(hung.has(sid) ? { hung: { since: iso(hung.get(sid).since), last_tool: hung.get(sid).tool,
+                                  idle_min: Math.round((Date.now() - hung.get(sid).since) / 60000) } } : {}),
   };
 }
 
@@ -184,29 +202,55 @@ const promiseOf = (sid) => { for (const [k, v] of pending) if (v.id === sid) ret
 
 // How many turns run at once (turn-queue.mjs, DGO-2126): the app's sessions in a turn (busy, or waiting on the owner —
 // its process stays), started here or on the app's screen, plus a turn this adapter delivered that the app does not
-// show yet (until it shows it, 20 s at most). A turn asked for at the cap waits in the line, and the sender is told.
+// show yet (until it shows it, 20 s at most). A worker's turn asked for at the cap waits in the line, and the sender
+// is told. The cap counts only the WORKERS' (DGO-3169): never a turn the owner asked for (turns.owned: his console's
+// chat, his group), nor one that stopped moving (hung, below) — it holds nothing a worker could use.
 // What the driver answers when it pressed nothing (a retry may go again); every other failure — not
 // confirmed, no answer — may have been delivered. Here, above the line: it reads this when it loads.
-const UNSENT = new Set(["no-text", "not-sent", "dropped", "locked", "busy", "waiting", "no-window", "no-app", "no-app-session", "not-focused", "no-session", "no-exec", "view-crashed"]);
+// a mode the app asked its person to confirm, on a cold start (startSession): {mode, at, why} — see there
+const MODE_HOLD_MS = Math.max(60000, Number(process.env.BINA_CLAUDE_MODE_HOLD_MS ?? 1800000) || 1800000);
+let modeHeld = null;
+// (`account-refused`: the app made no session of it — Anthropic refused its account a token, startSession)
+const UNSENT = new Set(["no-text", "not-sent", "dropped", "stale", "locked", "busy", "waiting", "no-window", "no-app", "no-app-session", "not-focused", "no-session", "no-exec", "view-crashed", "mode-unconfirmed", "account-refused"]);
+// what the line tries again (pressed nothing) — and logs itself, its first try and every tenth (turn-queue.mjs): never
+// a session that is gone, nor one the app holds for its person's yes, nor one its account was refused for (each try
+// types it into the app again, to the same refusal); also what saidRefused leaves to the line
+const lineRetries = (e) => UNSENT.has(e.code) && !["no-session", "mode-unconfirmed", "account-refused"].includes(e.code);
 const MAX_TURNS = capOf(process.env.BINA_CLAUDE_MAX_TURNS, (m) => console.error(m));
 const midTurn = (st, id) => { const s = st.get(id); return !!s && MID_TURN.has(s.status); };
-function activeTurns() {
-  const st = live(), now = Date.now();
-  let n = 0;
-  for (const s of st.values()) if (MID_TURN.has(s.status) && !deadFile(s)) n++;
+function turnsNow() {
+  const st = live(), now = Date.now(), out = { running: 0, owner: 0, workers: 0 };
+  const add = (id) => { out.running++; if (turns.owned(id)) out.owner++; else if (!hung.has(id)) out.workers++; };
+  for (const [id, s] of st) if (MID_TURN.has(s.status) && !deadFile(s)) add(id);
+  const counted = new Set();
+  for (const [id, s] of st) if (MID_TURN.has(s.status) && !deadFile(s)) counted.add(id);
   for (const [id, d] of delivered) {
     if (midTurn(st, id)) d.shown = true;                 // the app shows it: counted above from now on
-    else if (!d.shown && now - d.at < 20000) n++;
+    else if (!d.shown && now - d.at < 20000) { add(id); counted.add(id); }
   }
-  return n;
+  // …and a message of this door being typed or confirmed (DGO-3303): its turn begins with its Return, before the app
+  // shows it — while the hand passed from call to call, the cap read none of them and N went at once (the reader)
+  for (const d of inFlight) {
+    if (d.phase !== "running") continue;
+    if (d.verb === "send" && d.target && !counted.has(d.target)) { add(d.target); counted.add(d.target); }
+    // a new conversation the app is still making: its turn runs from Return, its session not yet known (the reader)
+    if (d.verb === "new") { out.running++; if (d.owner) out.owner++; else out.workers++; }
+  }
+  return out;
 }
+const activeTurns = () => turnsNow().workers;
 // the session a line item will reach: a "send" names it; a "new" once its promise was kept has one too
 const sessionOf = (it) => (it.kind === "new" ? (pending.get(it.target) || {}).id : it.target) || null;
 // Live files a killed process left behind (an app that lost a `claude` to the memory killer keeps its «busy» file):
 // never a turn that runs, or the cap would hold a slot for it until the app restarts. The desktop's own /proc says
-// which (`drive live`; this container cannot see those processes) — asked only while turns wait at the cap, at most
-// once a minute, pressing nothing and taking no lock.
+// which (`drive live`; this container cannot see those processes) — asked every minute, and while turns wait at the
+// cap, at most once a minute, pressing nothing and taking no lock.
 let deadLive = new Set(), deadAskedAt = 0;
+// The one road that gives the app work, drive's hand-off, goes only in the app's own session, its bus and keyring
+// (DGO-1684). `drive live` says whether that session is found, and health grades the door by it: the Dell's door
+// answered ok:true for days while every new and send was refused «no-app-session» (2026-12-10,
+// issues/the-dells-claude-door-says-ok-in-health-while-it-cannot-take-a-single-message.yaml). null until the first answer.
+let handoff = { session: null, checked_ms: 0 };
 // The verdict counts for the cap and the line's readiness only — everywhere else the files are read as they are — and
 // never against a file written in the last two minutes: a process that runs writes its own (DGO-2126).
 const deadFile = (s) => !!s && deadLive.has(`${s._file}:${s.startedAt ?? null}`) &&
@@ -223,27 +267,53 @@ const MAX_SESSIONS = Math.max(0, Number(process.env.BINA_CLAUDE_MAX_SESSIONS ?? 
 // message.
 const TIGHT_SESSIONS = Math.max(1, Number(process.env.BINA_CLAUDE_MAX_SESSIONS_TIGHT ?? 4) || 4);
 const TIGHT_AVAIL_MB = Math.max(0, Number(process.env.BINA_CLAUDE_TIGHT_AVAIL_MB ?? 2560) || 2560);
-function memoryNow(text) {
+// …and fewer still when it is CRITICAL — under a quarter of that, or the swap more than 97% used (DGO-3322): on 12-14
+// the HP had 283 MB available, swap full, load 14, and four idle sessions met the tight cap of four, so nothing was
+// ended; the same reaper at a cap of two freed 210 MB.
+const CRITICAL_SESSIONS = Math.max(1, Number(process.env.BINA_CLAUDE_MAX_SESSIONS_CRITICAL ?? 2) || 2);
+export function liveCapOf(mem, most = MAX_SESSIONS) {
+  if (mem.critical) return Math.min(most, TIGHT_SESSIONS, CRITICAL_SESSIONS);
+  return mem.tight ? Math.min(most, TIGHT_SESSIONS) : most;
+}
+const MEMINFO = process.env.BINA_CLAUDE_MEMINFO || "/proc/meminfo";   // tests: a file of their own
+export function memoryNow(text) {
   try {
     const kb = {};
-    for (const line of (text ?? fs.readFileSync("/proc/meminfo", "utf8")).split("\n")) {
+    for (const line of (text ?? fs.readFileSync(MEMINFO, "utf8")).split("\n")) {
       const m = /^(\w+):\s+(\d+)/.exec(line);
       if (m) kb[m[1]] = Number(m[2]);
     }
     const avail = Math.round((kb.MemAvailable || 0) / 1024), swapTotal = Math.round((kb.SwapTotal || 0) / 1024);
     const swapUsed = swapTotal - Math.round((kb.SwapFree || 0) / 1024);
     if (!kb.MemTotal) return { tight: false };
-    return { tight: avail < TIGHT_AVAIL_MB || (swapTotal > 0 && swapUsed / swapTotal > 0.85), avail, swapUsed, swapTotal };
+    const swap = swapTotal > 0 ? swapUsed / swapTotal : 0;
+    return { tight: avail < TIGHT_AVAIL_MB || swap > 0.85, critical: avail < TIGHT_AVAIL_MB / 4 || swap > 0.97,
+             avail, swapUsed, swapTotal };
   } catch { return { tight: false }; }
 }
-function reapIdle() {
+// …and by the APP'S CONTAINER too, which holds every session and has a limit of its own (DGO-3349): /proc/meminfo is the
+// VM's, and on the Dell it said 7.5 GB available while bina-claude-desktop sat at 4,056 of its 4,096 MB, swapping, at the
+// cap's full eight. Room under BOX_TIGHT_MB is tight, under half of it critical — the same caps as the machine's. And
+// its SWAP: the room counts reclaimable cache (memOf), but a container that pushed its processes' memory to swap rather
+// than drop that cache is short all the same (the Dell, 10:0xZ: 928 MB swapped with 962 MB of inactive cache) — swap
+// over a quarter of its limit is tight, over half critical (the second reader).
+const BOX_TIGHT_MB = Math.max(0, Number(process.env.BINA_CLAUDE_BOX_TIGHT_MB ?? 1024) || 0);
+export function boxOf(m, tightMb = BOX_TIGHT_MB) {
+  if (!m || !(m.max > 0) || !(m.current >= 0) || !tightMb) return { tight: false, critical: false };
+  const room = m.max - m.current, swap = m.swap || 0;
+  return { tight: room < tightMb || swap > m.max / 4, critical: room < tightMb / 2 || swap > m.max / 2, room, swap };
+}
+async function reapIdle() {
   if (!MAX_SESSIONS) return;
   let source;
   try { source = fs.readFileSync(DRIVE, "utf8"); } catch { return; }
-  const mem = memoryNow();
-  const cap = mem.tight ? Math.min(MAX_SESSIONS, TIGHT_SESSIONS) : MAX_SESSIONS;
-  const why = mem.tight ? ` — the machine is short of memory: ${mem.avail} MB available, swap ${mem.swapUsed} of ${mem.swapTotal} MB` : "";
-  const p = spawn("docker", ["exec", "-u", "abc", "-e", "HOME=/config", DESKTOP, "python3", "-I", "-c", source, "reap",
+  const vm = memoryNow();
+  const box = boxOf(poolMem = (await desktopMemory()) || poolMem);
+  const mem = { ...vm, tight: vm.tight || box.tight, critical: vm.critical || box.critical };
+  const cap = liveCapOf(mem);
+  const why = box.tight ? ` — the app's container is short of memory: ${box.room} MB of room${box.swap ? `, ${box.swap} MB in swap` : ""}` :
+    vm.tight ? ` — the machine is short of memory: ${vm.avail} MB available, swap ${vm.swapUsed} of ${vm.swapTotal} MB` : "";
+  const p = spawn("docker", ["exec", "-u", "abc", "-e", "HOME=/config", DESKTOP, "python3", ...driverArgs(source), "reap",
                              String(cap)], { stdio: ["ignore", "pipe", "ignore"] });
   let out = "";
   const kill = setTimeout(() => p.kill("SIGKILL"), 30000);
@@ -255,113 +325,419 @@ function reapIdle() {
       const j = JSON.parse(out.trim().split("\n").pop());
       if (j && j.ok && j.ended && j.ended.length)
         console.error(`[bina-claude] at most ${cap} live sessions${why}: ended ${j.ended.map((e) => `${e.session} (idle ${Math.round(e.idle_s / 60)} min)`).join(", ")}`);
+      // REFUSED (DGO-3349): the app's AppArmor refuses every signal to its sessions; it is said and counted — the door's
+      // health carries it — and the process is left running: nothing goes around that boundary (the conductor's D32)
+      reaped.refused = j && j.ok && Array.isArray(j.refused) ? j.refused.length : 0;   // this round's, never the last one's
+      reaped.at = Date.now(); reaped.cap = cap; reaped.room = box.room ?? null;
+      if (reaped.refused) {
+        reaped.total += reaped.refused;
+        console.error(`[bina-claude] OVER THE CAP of ${cap} live sessions${why}: the app refused to end ${reaped.refused} idle ` +
+          `session(s) (${j.refused.map((e) => `${e.session}: ${e.error}`).join(", ")}) — left running; issues/the-live-session-cap-cannot-end-…`);
+      }
     } catch { /* no answer: the next round asks again */ }
   });
 }
+// the last round's refusals (idle sessions over the cap the app would not let end), all since this door started, the
+// round's cap and the app's container's room. SAID, never acted on another way: ending a session's process the app's
+// way is its Archive, which also hides it — the owner's decision (the issue), not this door's
+const reaped = { refused: 0, total: 0, at: 0, cap: null, room: null };
+let asking = false;   // one `drive live` at a time: a slow one (a swapping machine) is never joined by the next
 function askDead() {
+  if (asking) return;
   deadAskedAt = Date.now();
   let source;
   try { source = fs.readFileSync(DRIVE, "utf8"); } catch { return; }
-  const p = spawn("docker", ["exec", "-u", "abc", "-e", "HOME=/config", DESKTOP, "python3", "-I", "-c", source, "live"],
+  asking = true;
+  const p = spawn("docker", ["exec", "-u", "abc", "-e", "HOME=/config", DESKTOP, "python3", ...driverArgs(source), "live"],
                   { stdio: ["ignore", "pipe", "ignore"] });
   let out = "";
   const kill = setTimeout(() => p.kill("SIGKILL"), 20000);
   p.stdout.on("data", (d) => { out += d; });
-  p.on("error", () => clearTimeout(kill));
+  p.on("error", () => { clearTimeout(kill); asking = false; });
   p.on("close", () => {
     clearTimeout(kill);
+    asking = false;
     try {
       const j = JSON.parse(out.trim().split("\n").pop());
       if (j && j.ok && Array.isArray(j.dead)) deadLive = new Set(j.dead.map((d) => `${d.file}:${d.startedAt}`));
+      if (j && j.ok && typeof j.session === "boolean") handoff = { session: j.session, checked_ms: Date.now() };
     } catch { /* no answer: what was known stays */ }
   });
 }
+// A session the account's usage limit cut goes on by itself once the window has reset (wake-cut.py, DGO-2887): on
+// 2026-12-04 four sessions stayed dead 4½ hours after «You've hit your session limit · resets 7:10pm», each looking
+// idle. Every 5 minutes the waker runs from the checkout (a fix to it needs no restart of this adapter) and sends each
+// due cut one message through this very adapter, so the line's cap holds. Its own log keeps a cut from going twice.
+const WAKE_CUT = path.join(OFFICE, "apps", "bina-claude", "wake-cut.py");
+let waking = false;
+function wakeCut() {
+  if (waking || !fs.existsSync(WAKE_CUT)) return;
+  waking = true;
+  const p = spawn("python3", ["-I", WAKE_CUT, "--apply", "--quiet"], { stdio: ["ignore", "pipe", "pipe"] });
+  const kill = setTimeout(() => p.kill("SIGKILL"), 10 * 60 * 1000);
+  const say = (d) => { for (const l of String(d).split("\n")) if (l.trim()) console.error(`[bina-claude] wake-cut: ${l}`); };
+  p.stdout.on("data", say);
+  p.stderr.on("data", say);
+  p.on("error", () => { clearTimeout(kill); waking = false; });
+  p.on("close", () => { clearTimeout(kill); waking = false; });
+}
+
+// ── a turn that stopped moving (DGO-3169; issues/a-claude-turn-hung-on-one-tool-call-holds-one-of-the-four-turn-…) ──
+// Measured 2026-12-10: local_ccaa8b8b's turn called mcp__Claude_Browser__preview_start at 2026-12-09 20:28Z and the call
+// never returned. For 9 h it held one of the four slots and asked nothing, and nothing in the office noticed. A busy
+// turn's step is its transcript's last timestamped entry — not a message queued into it nor the app's own lines (a
+// title), which the app keeps writing into a hung turn — or a write of one of its subagents. With no step for
+// BINA_CLAUDE_HUNG_MIN minutes (20) it is HUNG: named with its last tool call (health, its summary → `dgo agent list`)
+// and not counted toward the cap. Past BINA_CLAUDE_HUNG_CANCEL_MIN (60; 0 = never) its turn is cancelled — Esc, as the
+// owner stops one — once; the session stays. A turn waiting on a person is never hung: `waiting_for` says what it is.
+const minutesOf = (name, dflt) => { const v = String(process.env[name] ?? "").trim(); return (/^\d{1,5}$/.test(v) ? Number(v) : dflt) * 60000; };
+const HUNG_MS = Math.max(60000, minutesOf("BINA_CLAUDE_HUNG_MIN", 20));
+const HUNG_CANCEL_MS = minutesOf("BINA_CLAUDE_HUNG_CANCEL_MIN", 60);
+let hung = new Map();                // app session → { since: its last step (ms), tool: its last tool call }
+const steps = new Map();             // transcript → { size, mtimeMs, at, tool }: read again only when it changed
+// session → { since, at, again }: its hung turn's cancel was tried — once; `again` (ms) when what refused it pressed
+// nothing and passes by itself (another drive, its page not up): tried again then. Esc pressed in vain is not repeated
+// (each try may hold the app's one hand 150 s)
+const tried = new Map();
+const transcripts = new Map();       // the CLI's session id → its transcript
+const TAIL = 1 << 20;
+const toolLabel = (u) => {
+  const a = u.input && typeof u.input === "object" ? Object.values(u.input).find((v) => typeof v === "string") : null;
+  return `${u.name}${a ? `(${a.replace(/\s+/g, " ").slice(0, 60)})` : ""}`;
+};
+// → { at: its last step (ms, 0 = none read), tool: its last tool call or null }, from the transcript's last MB
+function stepOf(file) {
+  let st;
+  try { st = fs.statSync(file); } catch { return null; }
+  const had = steps.get(file);
+  if (had && had.size === st.size && had.mtimeMs === st.mtimeMs) return had;
+  const n = Math.min(st.size, TAIL), buf = Buffer.alloc(n);
+  try { const fd = fs.openSync(file, "r"); try { fs.readSync(fd, buf, 0, n, st.size - n); } finally { fs.closeSync(fd); } }
+  catch { return null; }
+  const lines = buf.toString("utf8").split("\n");
+  if (st.size > n) lines.shift();                       // cut mid-line
+  let at = 0, tool = null;
+  for (let i = lines.length - 1, seen = 0; i >= 0 && !(at && (tool || seen > 400)); i--) {
+    let e;
+    try { e = JSON.parse(lines[i]); } catch { continue; }
+    seen++;
+    if (!at && e.timestamp && e.type !== "queue-operation") at = Date.parse(e.timestamp) || 0;
+    const c = e.type === "assistant" && e.message && e.message.content;
+    const u = !tool && Array.isArray(c) ? c.findLast((x) => x && x.type === "tool_use") : null;
+    if (u) tool = toolLabel(u);
+  }
+  const out = { size: st.size, mtimeMs: st.mtimeMs, at, tool };
+  steps.set(file, out);
+  return out;
+}
+function transcriptByCli(cli) {
+  let f = transcripts.get(cli);
+  if (f && fs.existsSync(f)) return f;
+  f = fs.globSync(path.join(DESK, ".claude/projects/*", `${cli}.jsonl`))[0] || null;
+  if (f) transcripts.set(cli, f);
+  return f;
+}
+// the newest write of the turn's subagents (they write their own transcripts while the turn waits on them)
+function subagentsAt(file) {
+  let at = 0;
+  for (const f of fs.globSync(path.join(file.replace(/\.jsonl$/, ""), "subagents", "*"))) {
+    try { at = Math.max(at, fs.statSync(f).mtimeMs); } catch { /* gone */ }
+  }
+  return at;
+}
+function watchHung() {
+  const t = Date.now(), next = new Map(), read = new Set();
+  for (const [id, s] of live()) {
+    if (s.status !== "busy" || deadFile(s) || !s.sessionId) continue;
+    const file = transcriptByCli(s.sessionId), step = file && stepOf(file);
+    if (file) read.add(file);
+    if (!step || !step.at) continue;                    // no step read: never called hung on no evidence
+    // the turn's own start is a step too (its status, a delivery of this adapter): a turn just begun is not hung
+    let since = Math.max(step.at, Number(s.statusUpdatedAt) || 0, (delivered.get(id) || {}).at || 0);
+    if (t - since >= HUNG_MS) since = Math.max(since, subagentsAt(file));
+    if (t - since >= HUNG_MS) next.set(id, { since, tool: step.tool });
+  }
+  for (const [id, h] of next) {
+    if (!hung.has(id) || hung.get(id).since !== h.since) {
+      console.error(`[bina-claude] ${id}'s turn has had no step for ${Math.round((t - h.since) / 60000)} min ` +
+                    `(its last tool call: ${h.tool || "none read"}): hung — not counted toward the cap`);
+    }
+  }
+  hung = next;
+  for (const k of steps.keys()) if (!read.has(k)) steps.delete(k);   // only the turns that run are read again
+  for (const [k, v] of tried) if (t - v.at > 86400000) tried.delete(k);
+  if (!HUNG_CANCEL_MS || driving) return;
+  // one cancel a round: the hand is one, and the senders' turns go before this
+  const due = ([i, x]) => { const d = tried.get(i); return t - x.since >= HUNG_CANCEL_MS && (!d || d.since !== x.since || (d.again && t >= d.again)); };
+  const [id, h] = [...hung].find(due) || [];
+  if (!id) return;
+  tried.set(id, { since: h.since, at: t });
+  const min = Math.round((t - h.since) / 60000);
+  drive(["cancel", id], "").then((j) => {
+    console.error(`[bina-claude] ${id} had no step for ${min} min (last: ${h.tool || "none read"}): ` +
+                  (j.cancelled ? "its turn was cancelled — the session stays" : `nothing to cancel (${j.note || "no turn"})`));
+  }, (e) => {
+    // pressed nothing, and it passes by itself (another drive, another page up): tried again in 5 min
+    if (UNSENT.has(e.code)) tried.set(id, { since: h.since, at: t, again: Date.now() + 300000 });
+    console.error(`[bina-claude] ${id} had no step for ${min} min: its turn could not be cancelled (${e.code || e.message})`);
+  });
+}
+
+// ── the memory floor (DGO-3169): what the cap was for, kept without holding the owner ─────────────────────
+// The cap exists because the HP starved (DGO-2126). The owner's turns no longer wait for it, so the memory is guarded
+// where it runs out: below BINA_CLAUDE_MIN_MB available (500 — the floor the relay's lanes already keep, lanes.MIN_MB)
+// a worker's turn waits in the line (`room`), and once a turn of the owner's has started, one worker's turn YIELDS:
+// cancelled — a hung one first, else the one that began last (the least work lost) — its session kept, and a line to
+// go on waiting for it in the line, as a wake (`keep`), so it resumes once there is room again. Only after his message
+// was delivered (one the app refused cancels nobody), never his own session, never waited on by his request (the
+// hand is one, and a cancel may take its whole 150 s), and one at most each YIELD_MS: memory frees as the cancelled
+// turn's tools end, not at once (the second reader).
+const MIN_MB = Math.max(0, Number(process.env.BINA_CLAUDE_MIN_MB ?? 500) || 0);
+const room = () => { const m = memoryNow(); return !MIN_MB || !(m.avail >= 0) || m.avail >= MIN_MB; };
+const RESUME = "⏸ The office paused your turn to free memory for the owner's own turn (DGO-3169). Continue where you stopped.";
+const YIELD_MS = 120000;
+let yieldedAt = 0, yielding = false;
+// a hung turn whose cancel was tried — this hang, and not to be tried again yet (watchHung's own rule)
+const triedNow = (id) => {
+  const d = tried.get(id), h = hung.get(id);
+  return !!d && !!h && d.since === h.since && !(d.again && Date.now() >= d.again);
+};
+function yieldForOwner(target) {
+  if (yielding || room() || Date.now() - yieldedAt < YIELD_MS) return;
+  yielding = true;
+  (async () => {
+    for (let i = 0; driving && i < 120; i++) await new Promise((r) => setTimeout(r, 500));   // his own drive's end
+    const workers = [...live()].filter(([id, s]) => id !== target && s.status === "busy" && !deadFile(s) &&
+                                                   !turns.owned(id) && !triedNow(id));
+    if (!workers.length) return;
+    workers.sort(([a, x], [b, y]) => (hung.has(b) - hung.has(a)) || ((Number(y.statusUpdatedAt) || 0) - (Number(x.statusUpdatedAt) || 0)));
+    const [id] = workers[0], wasHung = hung.has(id), since = wasHung && hung.get(id).since, m = memoryNow();
+    yieldedAt = Date.now();
+    if (wasHung) tried.set(id, { since, at: yieldedAt });   // one Esc for a hung turn, whoever presses it
+    try {
+      const j = await drive(["cancel", id], "");
+      console.error(`[bina-claude] ${m.avail} MB available, under the floor of ${MIN_MB}: the owner's turn went first — ` +
+                    `${id}'s turn ${j.cancelled ? "yielded (cancelled, the session stays)" : `had nothing to cancel (${j.note || "no turn"})`}`);
+      if (j.cancelled && !wasHung) turns.enqueue("send", id, RESUME, false, true);
+    } catch (e) {
+      // pressed nothing, and it passes by itself: a hung turn is tried again in 5 min, by the watch or the next yield
+      if (wasHung && UNSENT.has(e.code)) tried.set(id, { since, at: yieldedAt, again: Date.now() + 300000 });
+      console.error(`[bina-claude] under the memory floor, ${id}'s turn could not yield (${e.code || e.message})`);
+    }
+  })().catch((e) => console.error(`[bina-claude] the yield failed: ${e.message}`)).finally(() => { yielding = false; });
+}
+
 const turns = createTurnQueue({
   file: path.join(STATE, "turn-queue.json"), cap: MAX_TURNS, active: activeTurns,
   every: Number(process.env.BINA_CLAUDE_LINE_EVERY_MS) || 3000,     // how often the line looks (tests: short)
+  maxAge: maxAgeOf(process.env.BINA_CLAUDE_LINE_MAX_AGE_MIN, (m) => console.error(m)),   // nothing waits for hours (DGO-3159)
   ready: (it) => {                                    // its session is not in a turn (a dead process's file is not one)
     const sid = sessionOf(it), s = sid && live().get(sid);
+    // …nor about to be: a message of ours to it still in flight — its keys done, its line not yet seen (DGO-3303)
+    if (sid && inFlightTo(sid)) return false;
     return !s || !MID_TURN.has(s.status) || deadFile(s);
   },
   // pressed nothing — but a session that is gone does not come back: that one leaves the line at once
-  retryable: (e) => UNSENT.has(e.code) && e.code !== "no-session",
+  // …nor one the app holds for its person's yes (`mode-unconfirmed`): said at once as not sent, never retried for half
+  // an hour behind a «starting» its sender reads (the reader)
+  retryable: lineRetries,
   held: (e) => !!e.held,                              // another drive of this adapter: it goes the moment that ends
   // refused for the owner's own work in the app — another page up, or a draft in that box (the driver's own words) —
   // given up soon (OWNER_TRIES); a machine that struggles (a key that did not land, the driver's own failure) is not
   owners: (e) => e.code === "not-focused" || (e.code === "not-sent" && /composer is not empty/.test(String(e.message || ""))),
   blocked: () => { if (Date.now() - deadAskedAt > 60000) askDead(); },
+  room,                                               // the memory floor: a worker's turn waits below it (DGO-3169)
   start: async (it) => {
     if (it.kind === "new") {
-      const pd = pending.get(it.target) || { at: Date.now(), start: null, id: null };
+      const pd = revived(it.target) || { at: Date.now(), start: null, id: null };   // after a restart: as find() reads it
       pending.set(it.target, pd);
+      if (it.owner) pd.owner = true;                    // a late session adopted for it is his too (adoptLate)
       // what the line keeps on disk decides, after a restart too: a promise it started goes on in that session; one
       // whose start may have been delivered is never started again — this later message of it was not sent (whether
       // that session exists is not known: its sender looks at the app)
       if (!pd.id && turns.keptOf(it.target)) pd.id = turns.keptOf(it.target);
-      if (pd.failed || (!pd.id && turns.failedFor(it.target).some((x) => x.maybe))) {
+      // a start the account's limit refused made its session (`session`, DGO-3091): a LATER message of it goes there; the
+      // one that started it is never typed again (the promise keeps its failed start: never `id`, which would send a
+      // retry of it into the session — the third reader)
+      const refusedTo = pd.failed && pd.session && !sameSaid(pd.text, it.text) ? pd.session : null;
+      if (!refusedTo && (pd.failed || (!pd.id && turns.failedFor(it.target).some((x) => x.maybe)))) {
         throw new Fail(409, "no-session", `${it.target}'s start may have been delivered, so this later message was not sent`);
       }
-      if (!pd.id) {                                     // its first message starts it
+      if (!pd.id && !refusedTo) {                       // its first message starts it
         pd.text = it.text;                              // …and only a retry of it gets its start's answer (DGO-2613)
-        pd.id = await startSession(it.text);
+        try { pd.id = await startSession(it.text, !!it.owner, { fromLine: true }); }
+        catch (e) {                                   // started, then refused for the limit: its session is real (DGO-3091)
+          // never its `id` (find() would type a retry of THIS message into it), never turns.keep (it retargets every item
+          // waiting for the promise, a retry of these words in another envelope too, and this item mid-start). The line
+          // hands lineFailed its own Error, code and words only: what the promise needs is kept on it here
+          if (e.session) { pd.session = e.session; if (e.resets_ms) pd.resets_ms = e.resets_ms; }
+          throw e;
+        }
         turns.keep(it.target, pd.id);                  // kept a day; what else waits for it goes to its session (on disk)
         return pd.id;
       }
-      it = { kind: "send", target: pd.id, text: it.text };   // a later message to a promise already kept
+      it = { ...it, kind: "send", target: refusedTo || pd.id };   // a later message to a promise already kept (its qid kept: the reader)
     }
     // a record caught mid-write reads as none: read again before the session is called gone
     let rec = records().get(it.target);
     if (!rec) { await new Promise((r) => setTimeout(r, 500)); rec = records().get(it.target); }
     if (!rec) throw new Fail(404, "no-session", `the app has no session ${it.target}`);
-    await sendTo(rec, it.text);
+    // DGO-3303: the line goes on the moment this message's KEYS are done — its next message takes the hand while this
+    // one waits for its line in the transcript. Its outcome after that point is followed here and recorded as the
+    // line records a failure, under its qid (lineFailed). A failure before it reaches the line as before.
+    let keysDone;
+    const handFree = new Promise((r) => { keysDone = r; });
+    const done = sendTo(rec, it.text, !!it.owner, null, () => { confirming.add(it); keysDone(); });
+    const first = await Promise.race([handFree.then(() => "keys"), done.then(() => "done")]);
+    if (first === "keys") {
+      done.then(() => confirming.drop(it), (e) => {
+        confirming.drop(it);
+        try { lineFailed(it, e); } catch (x) { console.error(`[bina-claude] ${it.target}: its late failure could not be recorded (${x.message})`); }
+      });
+    }
     return it.target;
   },
   // only what may have been delivered, whose text was left in the app's composer, or whose session is gone leaves the
   // line: it is kept a day beside the line, where its sender finds it by its qid
-  failed: (it, e) => {
-    const code = e.code || "unknown", maybe = !UNSENT.has(code);
-    const sid = sessionOf(it);
-    if (sid) {                                          // a message to a session (or to a promise already kept)
-      turns.noteFailed(sid, it.qid, code, maybe);
-      console.error(`[bina-claude] a queued message to ${sid} ended «${code}»: ${e.message}`);
-      return;
-    }
-    turns.noteFailed(it.target, it.qid, code, maybe, it.text);     // its words: a late session is matched by them
-    const pd = pending.get(it.target) || { at: Date.now(), start: null, id: null };
-    pending.set(it.target, pd);
-    if (!pd.text) pd.text = it.text;
-    endPromise(pd, code, maybe, e.message);
-  },
+  failed: (it, e) => lineFailed(it, e),
 });
-const queuedNote = (place) => (driving
+// A line's message that failed AFTER its keys were done (DGO-3303: the line had gone on) is recorded as the line's own
+// failures are (lineFailed), under ITS qid: pressed nothing after all (the drive's not_landed) → «not sent», its sender
+// sends it again; anything else → «may have been delivered», never sent again. Not put back in the line: a new qid, the
+// session's order and the line's retry count would all be wrong (the second reader) — the line's own retry for this
+// rare case needs turn-queue.mjs to hold an item through its confirmation.
+// CONFIRMING: those messages, on disk until their outcome is known — a door restarted meanwhile says «may have been
+// delivered» for each (the reader: before, the line's `sent` mark stood until the call ended).
+const confirming = (() => {
+  const file = path.join(STATE, "confirming.json");
+  const read = () => { try { const j = JSON.parse(fs.readFileSync(file, "utf8")); return Array.isArray(j) ? j : []; } catch { return []; } };
+  const write = (rows) => { try { fs.writeFileSync(file, JSON.stringify(rows)); } catch { /* only the restart's report is lost */ } };
+  const key = (it) => `${it.qid || ""}|${it.target}`;
+  return {
+    add(it) { write([...read().filter((r) => key(r) !== key(it)), { qid: it.qid, target: it.target, kind: it.kind, at: Date.now() }]); },
+    drop(it) { write(read().filter((r) => key(r) !== key(it))); },
+    // at start: what a restart cut while it waited for its line
+    recover() {
+      for (const r of read()) {
+        try { turns.noteFailed(r.target, r.qid, "unknown", true); } catch { /* the line keeps what it can */ }
+        console.error(`[bina-claude] ${r.target}: a message from the line was being confirmed when the door stopped — may have been delivered`);
+      }
+      write([]);
+    },
+  };
+})();
+function lineFailed(it, e) {
+  const code = e.code || "unknown", maybe = !UNSENT.has(code);
+  const sid = sessionOf(it);
+  if (sid) {                                          // a message to a session (or to a promise already kept)
+    turns.noteFailed(sid, it.qid, code, maybe);
+    console.error(`[bina-claude] a queued message to ${sid} ended «${code}»: ${e.message}`);
+    return;
+  }
+  // read back first, from the line's records as they stand (after a restart: as find() reads it) — before this failure
+  // is one of them, so a later message's «not sent» never stands for the promise's own end (the sixth reader)
+  const pd = revived(it.target) || { at: Date.now(), start: null, id: null };
+  turns.noteFailed(it.target, it.qid, code, maybe, it.text);     // its words: a late session is matched by them
+  pending.set(it.target, pd);
+  if (!pd.text) pd.text = it.text;
+  // the line's Error carries a code and words only (turn-queue report): the session and reset of a start the account's
+  // limit refused were kept on the promise by its start (DGO-3091)
+  const session = e.session || pd.session, resets = e.resets_ms || pd.resets_ms;
+  // …and the code Anthropic refused the account with (DGO-3572), read from those words: its promise's read says it
+  if (code === "account-refused") pd.refused = e.refused || (/a token \(([a-z_]+)\)/.exec(e.message || "") || [])[1] || null;
+  endPromise(pd, code, maybe, e.message, { ...(resets ? { resets_ms: resets } : {}), ...(session ? { session } : {}) });
+  // never turns.keep here (DGO-3091, the fifth reader): what waits for the promise stays under it, and the line sends
+  // each to the session only when its words are not the start's (refusedTo) — a retry in another envelope never typed
+}
+const queuedNote = (place, inTurn = false) => (driving
   ? `#${place} in line: another message is being typed into the app — this one goes by itself right after it`
-  : `#${place} in line: it goes by itself when a turn ends — at most ${MAX_TURNS} run at ` +
-    `once on this office's Claude (BINA_CLAUDE_MAX_TURNS)`);
+  : inTurn ? `#${place} in line: this session is in a turn — the message goes by itself when that turn ends`
+  : `#${place} in line: it goes by itself when a turn ends — at most ${MAX_TURNS} workers' turns run at ` +
+    `once on this office's Claude (BINA_CLAUDE_MAX_TURNS), and none below ${MIN_MB} MB of free memory`);
 // A message to an app session (its route, and a promise's message whose session the line started while the message
-// was read). It waits in the line when a message to this session already waits there (it goes after it), or at the
-// cap when the session is idle; a session in its own turn is refused by the driver, as before. While a drive runs it
-// waits in the line too — unless that drive is these very words to this session (a retry: the line would send it
-// twice), which the driver refuses «locked».
+// was read). It waits in the line when a message to this session already waits there (it goes after it), when the
+// session is in its own turn (it goes when that turn ends — the owner's «שבת שלום» to «שישי» came back to his
+// composer «busy», msg 3210, DGO-2873), or at the cap. A session «waiting» on a person is refused by the driver, as
+// before: that turn ends only by a hand on its screen, and its sender is told so rather than left behind it. While a
+// drive runs it waits in the line too — unless that drive is these very words to this session (a retry: the line
+// would send it twice), which the driver refuses «locked».
 // A sender that cannot follow a line asks not to be queued (`queue: false` — the Telegram relay takes any 202 as
 // delivered): it is never held by the line at all. It goes to the driver at once, exactly as before the cap, and is
 // counted like the owner's own typing (one sender, one message at a time: a turn over the cap at most). A busy or
 // waiting session refuses it as it always did, so its sender learns what it always learned; it may pass another
 // sender's queued message to the same session, never one of its own.
+// The owner asked for this turn (DGO-3169): his console's Claude chat (agent.v1 `lane: "owner"`, azaria ui.mjs) or his
+// group (`lane: "group"`: its relay's answerer and «/sonnet»-style routes, DGO-3141). It never waits for the cap or the
+// memory floor — only for the hand or its own session — goes before the workers' turns, is not counted, and under the
+// floor a worker's turn yields to it (turn-queue.mjs mayStart, yieldForOwner).
+const ownerOf = (b) => !!b && (b.lane === "owner" || b.lane === "group");
+const STEER_WAIT_MS = Number(process.env.BINA_CLAUDE_STEER_WAIT_MS || 30000);   // a steer waits this long for the hand
+// A stop is the most urgent thing the owner sends: it waits for the hand at most CANCEL_WAIT_MS — a message's keys hold
+// it ~2–6 s — ahead of every other waiter, and past that says so; never «locked» at once, never queued behind a long
+// drive (a cold start's). Measured 2026-12-15 04:1xZ: a stop met «locked» twice and went in on a retry 13 s later.
+// 0, below 0, over 2 min or junk: the default — never «0 s», never a timer Node fires at once (the reader, round 2)
+const CANCEL_WAIT_MS = ((w) => (w > 0 && w <= 120000 ? w : 10000))(Number(process.env.BINA_CLAUDE_CANCEL_WAIT_MS));
+// session → the stop under way for it: a second stop (a double tap, the relay's time-up beside the owner's) is that
+// one, never a second Esc on a page that just stopped (the reader)
+const stopping = new Map();
+// `keep: true` — a message whose sender says it waits as long as it takes (the office's waker: a wake never goes stale,
+// and one dropped would leave its session cut): the line's age limit passes it by (DGO-3159, the second reader)
+const keepOf = (b) => !!b && b.keep === true;
 async function takeMessage(rec, b) {
   const id = rec.sessionId;
   const files = receiptsOf(b.files, [id, promiseOf(id), turns.promiseOf(id)]);
   const text = String(b.text || "").trim() || (files.length ? FILES_ONLY : "");
   if (!text) throw new Fail(400, "no-text", "a message needs text");
-  if (b.steer) throw notHere("steer");
+  tooLong(text);                                  // never typed into his composer to be refused at Send (94ba0a314)
+  if (b.steer === true) {
+    // DGO-3301: a steer goes into the running turn now — typed into the session's composer while it works, as the owner
+    // does — never held in the line, which waits for the turn's end. A turn it joins is no new turn, so the cap does
+    // not count it; it waits only for the hand (one at a time) at most STEER_WAIT_MS, then the hand's own «locked».
+    // An idle session takes it as any message; one that waits on the owner refuses it (the driver's «waiting»). A retry
+    // of the very steer being typed gets the hand's «locked» at once, never a second copy after it (second reader).
+    const payload = wrap(text, { steer: true, ...(files.length ? { files } : {}) });
+    // a retry of the steer still in flight — its keys may be done and the hand free (DGO-3303): that call, not a copy
+    if (isTheDrive("send", id, payload)) throw lockedFail();
+    // it waits for the hand among the other waiters (STEER_WAIT_MS at most), never starved by them (the reader)
+    // Each steer said in the log, with its times (the conductor, DGO-3303): received, the hand taken, its keys done —
+    // the moment Send was pressed — and its answer. The 06:25Z steer left nothing here; the app's own log had to say it
+    // was pressed 55 s after it came, after the turn's last step.
+    const t0 = Date.now(), since = (t) => (t == null ? "—" : `+${((t - t0) / 1000).toFixed(1)} s`);
+    let took = driving ? null : t0, keysAt = null;
+    const wait = driving ? { ms: STEER_WAIT_MS, owner: ownerOf(b), onRun: () => { took = Date.now(); } } : null;
+    const said = (end) => console.error(`[bina-claude] steer ${id}: received ${new Date(t0).toISOString().slice(11, 19)}Z · ` +
+      `hand taken ${since(took)} · keys done, Send pressed ${since(keysAt)} · ${end} ${since(Date.now())}`);
+    try {
+      await sendTo(rec, payload, ownerOf(b), wait, () => { keysAt = Date.now(); });
+    } catch (e) {
+      // «refused» only where nothing went in; any other end may have (the reader)
+      said(UNSENT.has(e.code) ? `refused (${e.code})` : `not confirmed — may have gone in (${e.code || "error"})`);
+      throw e;
+    }
+    said("answered");
+    return [202, { accepted: true, queue: 0, steered: true }];
+  }
   // its files ride with the text to the driver, which attaches them with the app's own «add files» (DGO-2575)
   const payload = wrap(text, files.length ? { files } : {});
   const behind = driving && !isTheDrive("send", id, payload);   // another message is being typed: this one waits
-  if (b.queue !== false && (!driving || behind) &&
-      (turns.count(id) || (!midTurn(live(), id) && (behind || !turns.allows())))) {
-    const { place, qid } = turns.enqueue("send", id, payload);
-    return [202, { accepted: true, queued: true, queue: place, qid, note: queuedNote(place) }];
+  const own = live().get(id);
+  const inTurn = !!own && own.status === "busy" && !deadFile(own);   // a turn that ends by itself (a dead file: none)
+  // A message behind the hand gets its place in the line at once, as before (msg 2243); the line now starts it the
+  // moment the hand's keys are done, not when the call ahead sees its line (DGO-3303, the line's `start` below).
+  // A retry of a call still in flight is that call: while the whole call held the hand it met «locked» at the driver;
+  // now its keys may be done and the hand free while its line is awaited — so it is refused here (the test caught it).
+  if (isTheDrive("send", id, payload)) throw lockedFail();
+  // another message to this session not yet answered: its turn is about to run — the line holds this one for it
+  const sameSession = inFlightTo(id);
+  // a sender that may not be queued (queue:false) never goes straight in after another message of its session: its
+  // Return would join that turn instead of being refused «busy» (the second reader)
+  if (b.queue === false && sameSession) throw lockedFail();
+  if (b.queue !== false && (!driving || behind || sameSession) &&
+      (turns.count(id) || inTurn || behind || sameSession || !turns.allows(ownerOf(b)))) {
+    const { place, qid } = turns.enqueue("send", id, payload, ownerOf(b), keepOf(b));
+    return [202, { accepted: true, queued: true, queue: place, qid, note: queuedNote(place, inTurn || sameSession) }];
   }
-  await sendTo(rec, payload);
+  await sendTo(rec, payload, ownerOf(b));
   return [202, { accepted: true, queue: 0 }];
 }
 
@@ -458,11 +834,14 @@ async function setComposer(rec, verb, b) {
 // How a promise's start that the line gave up on ends it. One that may have been delivered keeps that answer for good
 // (`failed`, and a rejected start: a retry of the message gets it, never a second start), and a later message's «not
 // sent» never hides it. One that sent nothing is only said (`unsent`): the next message starts the promise as usual.
-function endPromise(pd, code, maybe, why) {
+function endPromise(pd, code, maybe, why, extra = {}) {
   if (pd.failed) return;
   if (!maybe) { pd.unsent = code; return; }
   pd.failed = code;
-  pd.start = Promise.reject(new Fail(502, code, why));
+  pd.why = why;                                       // said with it in its read: one line, why (DGO-3491)
+  // a refusal keeps the status the direct start answers: the app opened it on another model is 409 (DGO-3491), the
+  // account's limit 402 with its reset and its session (DGO-3091: never a status its sender repeats)
+  pd.start = Promise.reject(Object.assign(new Fail(code === "model-mismatch" ? 409 : code === "usage-limit" ? 402 : 502, code, why), extra));
   pd.start.catch(() => {});
 }
 
@@ -475,30 +854,45 @@ function endPromise(pd, code, maybe, why) {
 const LATE = new Set(["not-confirmed", "unknown"]);
 const flatWords = (s) => String(s || "").replace(/\s+/g, " ").trim();
 const typedOf = (payload) => (String(payload).startsWith(ENVELOPE) ? String(payload).slice(String(payload).indexOf("\n") + 1) : String(payload));
+// the same words, whatever envelope carries them (files sent again have new receipts): a retry, never a later message —
+// after a start the account's limit refused, the one test between its retry and a second copy in its session (DGO-3091)
+const sameSaid = (a, b) => flatWords(typedOf(a)) === flatWords(typedOf(b));
 const firstSaid = new Map();   // app id → the words of its first message (read once, from the head of its transcript)
-function firstWords(rec) {
-  if (firstSaid.has(rec.sessionId)) return firstSaid.get(rec.sessionId);
+// the words of each message typed into a session, from the head of its transcript ([] while it has none)
+function typedIn(rec) {
   const file = transcriptOf(rec);
-  if (!file) return null;
+  if (!file) return [];
   let head = "";
   try {
     const fd = fs.openSync(file, "r");
     try { const b = Buffer.alloc(262144); head = b.subarray(0, fs.readSync(fd, b, 0, b.length, 0)).toString("utf8"); }
     finally { fs.closeSync(fd); }
-  } catch { return null; }
+  } catch { return []; }
+  const said = [];
   for (const line of head.split("\n")) {
     let r; try { r = JSON.parse(line); } catch { continue; }
     if (r.type !== "user" || !r.message || r.isMeta) continue;
     // the app writes its own context into the first message (a `<system-reminder>` block, measured 03:20Z) and wraps
     // what the driver pasted in `<pasted_content id=…>` tags: what was typed is the rest — what userText() shows
-    const said = userText(r.message.content);
-    if (!flatWords(said)) continue;
-    firstSaid.set(rec.sessionId, flatWords(said));
-    return flatWords(said);
+    const w = flatWords(userText(r.message.content));
+    if (w) said.push(w);
   }
-  return null;                                          // not written yet: read again next time
+  return said;
 }
+function firstWords(rec) {
+  if (firstSaid.has(rec.sessionId)) return firstSaid.get(rec.sessionId);
+  const w = typedIn(rec)[0];
+  if (!w) return null;                                  // not written yet: read again next time
+  firstSaid.set(rec.sessionId, w);
+  return w;
+}
+// A warm start (the pool's session, DGO-3349) that ended «not-confirmed» or «unknown»: its session is known, but it was
+// made long before and its first words are the brief — so it is adopted when its transcript shows the request's words
+// AFTER the brief (the second reader). Its id → {said, at}; forgotten after LATE_WARM_MS.
+const lateWarm = new Map();
+const LATE_WARM_MS = 600000;
 function adoptLate() {
+  for (const [id, w] of lateWarm) if (Date.now() - w.at > LATE_WARM_MS) lateWarm.delete(id);
   const late = [];
   for (const [pid, pd] of pending) {
     if (pd.id || !LATE.has(pd.failed) || !pd.text) continue;
@@ -506,19 +900,23 @@ function adoptLate() {
     if (end) late.push({ pid, pd, end, said: flatWords(typedOf(pd.text)) });
   }
   if (!late.length) return;
-  const claimed = new Set([...pending.values()].map((p) => p.id).filter(Boolean));
+  // …a session a refused start made (`session`, DGO-3091) too: never adopted by another promise (the sixth reader)
+  const claimed = new Set([...pending.values()].flatMap((p) => [p.id, p.session]).filter(Boolean));
   const free = [...records().values()].filter((r) => !claimed.has(r.sessionId) && !delivered.has(r.sessionId) && !turns.promiseOf(r.sessionId));
   for (const l of late) {
     if (!l.said || late.some((o) => o !== l && o.said === l.said)) continue;
     // made between the start's beginning (a drive lasts 200 s at most) and two minutes after its end
     const near = free.filter((r) => { const c = Number(r.createdAt) || 0; return c >= l.end - 210000 && c <= l.end + 120000; });
-    const hits = near.filter((r) => firstWords(r) === l.said);
+    const warm = free.filter((r) => { const w = lateWarm.get(r.sessionId); return w && w.said === l.said && typedIn(r).slice(1).includes(l.said); });
+    const hits = [...near.filter((r) => firstWords(r) === l.said), ...warm];
     if (hits.length !== 1) continue;
     const id = hits[0].sessionId, was = l.pd.failed;
+    lateWarm.delete(id);
     l.pd.id = id;
     delete l.pd.failed; delete l.pd.unsent;
     l.pd.start = Promise.resolve(id);
     turns.keep(l.pid, id);                              // on disk: a restart reads the promise as this session
+    if (l.pd.owner) turns.own(id, true);                // the owner's start, late: his turn (DGO-3169)
     claimed.add(id);
     console.error(`[bina-claude] ${l.pid}: its start ended «${was}», and the app shows its session with its words — ${id}`);
   }
@@ -526,22 +924,33 @@ function adoptLate() {
 setInterval(() => { try { adoptLate(); } catch (e) { console.error(`[bina-claude] adopting a late session failed: ${e.message}`); } },
             Number(process.env.BINA_CLAUDE_ADOPT_EVERY_MS) || 5000).unref();   // tests: short
 
-function find(given) {
-  // a promise of the line outlives an adapter restart (`pending` is in memory; the line and its outcomes are on disk):
-  // still waiting, started as a session, or given up — then why, and its answer is kept
-  if (!pending.has(given) && given.startsWith("pending-")) {
+// A promise of the line outlives an adapter restart (`pending` is in memory; the line and its outcomes are on disk):
+// still waiting, started as a session, or given up — then why, and its answer is kept. Read back the same wherever it is
+// first met after a restart: a request (find), the line's start of a message of it, or the line's record of a failure
+// of one — never made bare there (DGO-3091, the sixth reader: the line's first tick after a restart met a later message
+// of a promise whose start had ended, made it bare with «no-session» as its only mark, and a message posted next started
+// a SECOND session; the race behind turn-queue-http's «after a deploy…», which failed under load)
+function revived(given) {
+  if (!pending.has(given) && String(given).startsWith("pending-")) {
     // its own end is the first thing the line gave up on for it (a later message's «not sent» comes after) — known
     // even while a later message of it still waits: that one will never start it
     const id = turns.keptOf(given), ends = !id ? turns.failedFor(given) : [];
     if (id || ends.length || turns.place(given)) {
       const pd = { at: Date.now(), start: null, id: id || null };
-      // a start that may have been delivered is its answer for good; else the last «not sent» is only said
+      // a start that may have been delivered is its answer for good; else the last «not sent» is only said (a start
+      // the account's limit refused: its session was in its 402, never kept — after a restart a later message of it is
+      // «no-session», nothing typed: DGO-3091)
       const lost = ends.find((x) => x.maybe) || ends[ends.length - 1];
       if (lost) endPromise(pd, lost.code, !!lost.maybe, `${given}'s start ended «${lost.code}»`);
       if (!id && turns.typedFor(given)) pd.text = turns.typedFor(given);   // so a late session can still be adopted
       pending.set(given, pd);
     }
   }
+  return pending.get(given) || null;
+}
+
+function find(given) {
+  revived(given);
   if (pending.has(given)) {
     const real = pending.get(given).id;
     if (!real) return { pendingId: given };
@@ -583,6 +992,8 @@ function userText(content) {
 
 function event(p, type, data = {}, at = now()) {
   const e = { type, seq: ++p.seq, at, turn: p.turn, ...data };
+  // the warm pool's own first turn — its brief and «ready» (DGO-3349) — is nobody's conversation: never kept, never sent
+  if (p.brief && p.turn === p.brief) return { ...e, pooled: true };
   p.events.push(e);
   if (p.events.length > KEEP + KEEP / 10) p.events.splice(0, p.events.length - KEEP);
   return e;
@@ -601,6 +1012,20 @@ function parse(p, r) {
   if (r.isMeta && !r.isSidechain && r.type === "user" && r.message && /^Stop hook feedback/.test(userText(r.message.content) || ""))
     return [ev("hook", { text: userText(r.message.content).slice(0, 400) })];
   if (r.isMeta || r.isSidechain) return out;
+  // A message the person typed WHILE the turn ran (a steer, DGO-3301): the app keeps it as a `queued_command` attachment
+  // whose origin is «human» (measured on the Dell 2026-12-15: «DGO-3301 steer-drive…», commandMode «prompt»), never as a
+  // user record — so it was dropped here, and a steer's words lived only in the screen's own bubble, lost on a reload
+  // (074fa938d). Said as the person's, INSIDE the running turn (source «steer»): no new turn. The app's other queued
+  // items are nobody's words here and are never said: a task's notification (origin «task-notification», 338 of 384
+  // on this office), another session's message and a delivery notice (meta, origin «peer» or none).
+  if (r.type === "attachment" && r.attachment && r.attachment.type === "queued_command") {
+    const a = r.attachment;
+    if (a.isMeta || !a.origin || a.origin.kind !== "human" || (a.commandMode && a.commandMode !== "prompt")) return out;
+    // a string, or a list of blocks (a steer with files, unmeasured): userText reads both (the reader)
+    const text = userText(typeof a.prompt === "string" || Array.isArray(a.prompt) ? a.prompt : "");
+    if (text) out.push(ev("user", { text: textOf(text), source: "steer" }));
+    return out;
+  }
   if (r.type === "user" && r.message) {
     const c = r.message.content;
     if (Array.isArray(c) && c.some((x) => x && x.type === "tool_result")) {
@@ -615,9 +1040,14 @@ function parse(p, r) {
     }
     // A slash command typed on the screen and its local output are not a turn of Claude's.
     if (!text || /^<(command-name|command-message|local-command-std(out|err))>/.test(text)) return out;
+    // A compaction's summary is the app's, not the person's: the turn goes on with it. It is still said (the screen
+    // shows it as a note), but it opened a turn of its own — and a compaction in the middle of a turn ended that turn
+    // «interrupted» for every follower: Azaria said «נעצר» while Claude went on working (DGO-2575).
+    if (r.isCompactSummary) { out.push(ev("user", { text: textOf(text), source: "user" })); return out; }
     if (p.open) out.push(ev("turn.end", { reason: "interrupted" }));
     p.turn++;
     p.open = true;
+    if (p.turn === 1 && isBrief(text)) p.brief = 1;   // a session the warm pool opened: its first turn is the pool's
     out.push(ev("turn.start"), ev("user", { text: textOf(text), source: "user" }));
     return out;
   }
@@ -651,6 +1081,13 @@ function refresh(rec) {
   }
   p.used = Date.now();
   if (!file) return p;
+  return readOn(p);
+}
+
+// What the transcript holds past what was read, each new line as its events to the followers — a stat when nothing
+// changed. Read from the parser's own file: the fast round below (DGO-3349) never rescans the records.
+function readOn(p) {
+  const file = p.file;
   // A transcript can go between the stat and the read (the app deletes a session): what was read stands.
   let fd;
   try {
@@ -670,13 +1107,27 @@ function refresh(rec) {
         let r;
         // shrink: a record of megabytes (the HP's longest line was 26.6 MB) is parsed with its long strings cut
         try { r = JSON.parse(shrink(line)); } catch { continue; }
-        for (const e of parse(p, r)) for (const send of p.subs) send(e.type, e, e.seq);
+        for (const e of parse(p, r)) if (!e.pooled) for (const send of p.subs) send(e.type, e, e.seq);
       }
     }
   } catch { /* gone, or unreadable now: the next read tries again from where this one stopped */ }
   finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
   return p;
 }
+
+// LIVE WORDS (DGO-3349). The app writes an answer's words into its window only when their block is complete — while it
+// generates, the window says «Thinking», «N tokens», «Working» — and its transcript gets them within 60 ms of the window
+// (measured on the Dell 2026-12-14). So the first words are read the moment they land: every FOLLOW_MS for a followed
+// session whose turn runs or that was just handed a message, instead of the round below (once a second).
+const FOLLOW_MS = Math.max(50, Number(process.env.BINA_CLAUDE_FOLLOW_MS ?? 150) || 150);
+setInterval(() => {
+  const t = Date.now();
+  for (const [id, p] of parsers) {
+    if (!p.subs.size || !p.file) continue;
+    const d = delivered.get(id);
+    if (p.open || (d && t - d.at < 120000)) { try { readOn(p); } catch { /* the round a second reads it again */ } }
+  }
+}, FOLLOW_MS).unref();
 
 // Followers are fed by one poll a second: the volume's files give no reliable change events.
 // A turn the app's Stop hooks never closed — an API error, a usage limit, a process that died — is
@@ -697,7 +1148,7 @@ setInterval(() => {
         p.open = false;
         p.idle = 0;
         const e = event(p, "turn.end", { reason: "idle" });
-        for (const send of p.subs) send(e.type, e, e.seq);
+        if (!e.pooled) for (const send of p.subs) send(e.type, e, e.seq);
       }
     }
   } catch (e) { console.error(`[bina-claude] poll: ${e.message}`); }   // the next poll tries again
@@ -711,17 +1162,83 @@ let driving = false;
 // says what it carries, and a message that differs waits in the line instead (msg 2243: the owner's «היי» to an idle
 // session was refused «locked» — returned to his composer — because a lane's message to another session was being
 // typed; with several lanes at work the hand is busy most of the time).
-let drivingWhat = null;
+// DGO-3303: the hand is the KEYBOARD's one turn now, not the whole call. A drive says when its keys are done — the
+// driver prints {"hand":"free"} once Return is pressed — and the hand goes on to the next while that message waits for
+// its line in the transcript, a reading only (measured: one send 3.0 s, of it ~1.3 s that wait; 4 sends at once landed
+// at 1.5 / 5.9 / 12.0 / 19.6 s, each whole call behind the last). IN FLIGHT is every call asked for and not yet
+// answered — waiting for the hand, typing, or confirming: a retry of any of them is that call, never a second copy.
+// Each call in flight is {verb, target, text, phase}: «waiting» for the hand, or «running» (typing, then confirming).
+const inFlight = new Set();
 const isTheDrive = (verb, target, text) =>
-  !!drivingWhat && drivingWhat.verb === verb && drivingWhat.target === (target || null) && drivingWhat.text === text;
+  [...inFlight].some((d) => d.verb === verb && d.target === (target || null) && d.text === text);
+const inFlightTo = (target, phase = null) => [...inFlight].some((d) => d.target === target && (!phase || d.phase === phase));
+// who waits for the hand — a stop (CANCEL_WAIT_MS) before all, then a steer (STEER_WAIT_MS): the owner's first, then in
+// the order they came. Each gets it the moment it frees, before anything else can take it (handFreed starts its drive
+// at once, so `driving` is never false between); the line's messages are not waiters — the line starts them itself
+const handWaiters = [];
+function nextWaiter() {
+  // a message to the stop's OWN session that waited before it (a steer): that one goes now and the stop right after,
+  // so the session ends stopped — the owner's last act (the reader). A window call is no such message (round 2)
+  const blocker = (s) => handWaiters.findIndex((w, k) => k < s && w.verb === "send" && w.target === handWaiters[s].target);
+  const stops = handWaiters.map((w, k) => (w.first ? k : -1)).filter((k) => k >= 0);
+  if (stops.length) {
+    // the first stop free of such a message goes first — never held behind another session's message (round 2)
+    const free = stops.find((s) => blocker(s) < 0);
+    return free !== undefined ? free : blocker(stops[0]);
+  }
+  const o = handWaiters.findIndex((w) => w.owner);
+  return o >= 0 ? o : 0;
+}
+function handFreed() {
+  driving = false;
+  if (handWaiters.length) {
+    const [w] = handWaiters.splice(nextWaiter(), 1);
+    clearTimeout(w.timer);
+    w.go();
+    return;
+  }
+  // the hand is free: the line looks now, so what waited behind this drive goes next — not at its next look, after a
+  // sender who reaches the driver directly took the hand again (after this turn's own code has settled: setImmediate)
+  setImmediate(() => { turns.tick().catch((e) => console.error(`[bina-claude] the line's look after a drive failed: ${e.message}`)); });
+}
+const lockedFail = () => Object.assign(new Fail(409, "locked", "another call is driving the app right now; nothing was sent — send again when it ends"), { held: true });
 // (UNSENT — what the driver answers when it pressed nothing — is declared above the turn line, which reads it when
 // it loads.)
 
-function drive(args, text) {
-  // `held`: this adapter's own hand, which frees by itself — the line waits for it without backing off (turn-queue.mjs)
-  if (driving) return Promise.reject(Object.assign(new Fail(409, "locked", "another call is driving the app right now; nothing was sent — send again when it ends"), { held: true }));
+// `wait` {ms, owner, first}: when the hand is busy, wait up to `ms` for it, served in turn (`first`, a stop: before any
+// other waiter) — else «locked» at once, as always.
+// `held`: this adapter's own hand, which frees by itself — the line waits for it without backing off (turn-queue.mjs)
+// `onKeys`: called once when this call's keys are done (its hand line), before its answer — the line's start (DGO-3303)
+// `owner`: whose turn a `new` starts — the cap counts a worker's new conversation from its Return (turnsNow)
+function drive(args, text, wait = null, onKeys = null, owner = false) {
+  const what = { verb: args[0], target: args[1] || null, text, phase: "waiting", onKeys, owner: !!owner };
+  if (!driving) return run(what, args, text);
+  if (!wait || !(wait.ms > 0)) return Promise.reject(lockedFail());
+  inFlight.add(what);
+  return new Promise((resolve, reject) => {
+    const w = { owner: !!wait.owner, first: !!wait.first, target: what.target, verb: what.verb,
+                // (`onRun`: told the moment this waiter gets the hand — a steer's log says when, DGO-3303)
+                go: () => {
+                  try { if (wait.onRun) wait.onRun(); } catch { /* a note's failure never strands the waiter (the reader) */ }
+                  run(what, args, text).then(resolve, reject);
+                } };
+    w.timer = setTimeout(() => {
+      const k = handWaiters.indexOf(w);
+      if (k >= 0) handWaiters.splice(k, 1);
+      inFlight.delete(what);
+      reject(lockedFail());
+    }, wait.ms);
+    handWaiters.push(w);
+  });
+}
+
+function run(what, args, text) {
   driving = true;
-  drivingWhat = { verb: args[0], target: args[1] || null, text };
+  what.phase = "running";
+  inFlight.add(what);
+  let holding = true;
+  const letGo = () => { if (holding) { holding = false; handFreed(); } };
+  const keys = () => { const f = what.onKeys; what.onKeys = null; if (f) f(); letGo(); };
   return new Promise((resolve, reject) => {
     // The driver's SOURCE goes in, not its path: the app's user cannot always reach the checkout. On Exampleu
     // it is mounted under /root, which is 0700 in the desktop's image, so `python3 <path>` was refused
@@ -729,14 +1246,17 @@ function drive(args, text) {
     let source;
     try { source = fs.readFileSync(DRIVE, "utf8"); }
     catch (e) { throw new Fail(502, "no-exec", `the driver could not be read (${e.code || e.message}); nothing was sent`); }
-    const p = spawn("docker", ["exec", "-i", "-u", "abc", "-e", "HOME=/config", "-e", "DISPLAY=:1", DESKTOP,
-                               "python3", "-I", "-c", source, ...args], { stdio: ["pipe", "pipe", "pipe"] });
+    // the codes this door maps (DGO-3091): the driver answers `usage-limit` only to a door that says it knows it — read
+    // on every call, a new driver behind an older door would have its code answered 502, which a relay sends again
+    const p = spawn("docker", ["exec", "-i", "-u", "abc", "-e", "HOME=/config", "-e", "DISPLAY=:1", "-e", "BINA_CLAUDE_DOOR_KNOWS=usage-limit", DESKTOP,
+                               "python3", ...driverArgs(source), ...args], { stdio: ["pipe", "pipe", "pipe"] });
     let out = "", err = "", late = false;
     // The driver ends itself at 150 s with an answer; this is only for a driver that never answers. Killing
     // the docker client does not stop the driver inside, so the outcome is UNKNOWN, never "failed": a
     // caller that retried a failure could send the message twice.
     const kill = setTimeout(() => { late = true; p.kill("SIGKILL"); }, 200000);
-    p.stdout.on("data", (d) => { out += d; });
+    // its keys done (DGO-3303): the hand goes on while this call waits for its line — its answer is still the LAST line
+    p.stdout.on("data", (d) => { out += d; if (holding && /\{"hand": ?"free"\}/.test(out)) keys(); });
     p.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
     p.stdin.on("error", () => { /* the driver ended before reading: its answer (or 'close') says why */ });
     p.on("error", (e) => { clearTimeout(kill); reject(new Fail(502, "no-exec", `docker exec failed: ${e.message}`)); });
@@ -744,6 +1264,11 @@ function drive(args, text) {
       clearTimeout(kill);
       let j = null;
       try { j = JSON.parse(out.trim().split("\n").pop()); } catch { /* not the driver's answer */ }
+      // a start that changed the New page's model says so on every answer, failed ones too (DGO-3491): kept on its Fail
+      // …and a send the account's limit refused, when its window resets (DGO-3091)
+      // (and its session's id: the app took the message there — never «session: null» for it, the second reader)
+      const was = (f) => Object.assign(f, j && j.was ? { was: j.was } : {}, j && j.resets_ms ? { resets_ms: j.resets_ms } : {},
+                                       j && j.code === "usage-limit" && j.id ? { session: j.id } : {});
       if (j && j.ok) resolve(j);
       else if (late) reject(new Fail(504, "unknown", "the driver did not answer in 200 s: the message may or may not have been delivered — look at the app before sending it again"));
       // docker exec's own failures: the driver never ran. 126/127 is the command; the engine and the
@@ -752,29 +1277,569 @@ function drive(args, text) {
                /^(Error response from daemon|Cannot connect to the Docker daemon|Error: No such container)/m.test(err))) reject(new Fail(502, "no-exec", `the driver did not run (docker exec ${code}): ${err.trim() || "no reason given"} — nothing was sent`));
       // a refusal after the text went into the app's composer (pasted, or a link filled it) leaves it there, unsent:
       // the owner may still send it from the app, so it is «not known», never tried again blind (DGO-2126)
-      else if (j && j.left) reject(new Fail(409, "left-in-composer", `${j.error || j.code} — the text may wait in the app's composer, unsent: look at the app before sending it again`));
-      else reject(new Fail(j && ["busy", "waiting", "locked", "not-focused"].includes(j.code) ? 409 : 502, (j && j.code) || "unknown",
-                           (j && j.error) || err.trim() || `the driver said nothing (is ${DESKTOP} running?) — the message may or may not have been delivered`));
+      // (the drive's own code kept, `drove`: a warm start tells a session that became somebody's from one that did not)
+      else if (j && j.left) reject(was(Object.assign(new Fail(409, "left-in-composer", `${j.error || j.code} — the text may wait in the app's composer, unsent: look at the app before sending it again`), { drove: j.code || null })));
+      // the account's limit is 402, never 429: the app TOOK that message (its line is in the session), and the group's
+      // relay sends a 429 (or a 409) again — three copies of it (the third reader); עזריה reads 402 as a plan's refusal
+      // (`restored`: the app keeps that session in a window it restored, nothing pressed — a state, not a driver failure)
+      else reject(was(new Fail(j && j.code === "usage-limit" ? 402 : j && ["busy", "waiting", "locked", "not-focused", "mode-unconfirmed", "restored"].includes(j.code) ? 409 : 502, (j && j.code) || "unknown",
+                               (j && j.error) || err.trim() || `the driver said nothing (is ${DESKTOP} running?) — the message may or may not have been delivered`)));
     });
     p.stdin.end(text);
   }).finally(() => {
-    driving = false; drivingWhat = null;
-    // the hand is free: the line looks now, so what waited behind this drive goes next — not at its next look, after a
-    // sender who reaches the driver directly took the hand again (after this turn's own code has settled: setImmediate)
-    setImmediate(() => { turns.tick().catch((e) => console.error(`[bina-claude] the line's look after a drive failed: ${e.message}`)); });
+    inFlight.delete(what);
+    letGo();                                    // a call that never said its hand was free gives it back at its end
+    // …and the line looks again whenever a call ends with the hand free: an item it held for this session, or one
+    // behind the line's own call (whose hand-free look found it busy), goes now, not at the next tick (the reader)
+    if (!driving && !handWaiters.length)
+      setImmediate(() => { turns.tick().catch((e) => console.error(`[bina-claude] the line's look after a drive failed: ${e.message}`)); });
   });
 }
 
-async function startSession(text) {
-  const j = await drive(["new"], text);
+// `owner`: the owner asked for this turn (ownerOf) — said to the line, which counts a session's turn by whoever asked
+// for it (DGO-3169). A message's session is said BEFORE the drive, which may take minutes or never confirm («may have
+// been delivered»: his all the same), and taken back only when nothing was sent. Once his turn has started, a worker's
+// yields if the machine is under its memory floor (yieldForOwner).
+// ── the warm pool (DGO-3349, pool.mjs) ─────────────────────────────────────────────────────────────────────
+// A new conversation goes into a session opened in advance whose process is up: 1–3 s instead of the app's 40–72 s.
+// BINA_CLAUDE_POOL: at most this many primed (0 = off); the size is the app's container's room over the door's floor.
+const POOL_MOST = Math.max(0, Number(process.env.BINA_CLAUDE_POOL ?? 1) || 0);
+const pool = POOL_MOST ? createPool({ statePath: path.join(STATE, "pool.json"), keepPath: path.join(DESK, ".claude", "bina-keep") }) : null;
+// `priming`: a session asked for and not yet shown by the app — {said, at}; `primeBack`: no priming before then (a failed
+// one backs off); `warmText`: the request being sent into a warm session, so its retry is refused «locked», never queued
+let rounding = false, priming = null, primeBack = 0, warmText = null, poolMem = null;
+const PRIME_SHOW_MS = 180000, PRIME_BACK_MS = 600000;
+// the app's container's memory (its cgroup) — the real limit, never the VM's /proc/meminfo
+// …counted as the machine counts what is available: memory.current charges the container its file cache too, which the
+// kernel takes back the moment a process needs it. Measured on the Dell 2026-12-14 10:0xZ, the first round of this
+// door: memory.current 3,893 of 4,096 MB — «2 MB of room», no pool, the cap at its critical 2 — of which anon 2,111,
+// file 1,541 (inactive 962), slab reclaimable 161; no OOM kill. So `current` here is what is NOT reclaimable: charged
+// less inactive_file and slab_reclaimable (/proc/meminfo's MemAvailable, for one cgroup); `charged` is the raw number.
+// Not active_file: what the app reads again and again is its working set (conservative, the second reader). `swap` is
+// memory.swap.current, said by its own label (a container without swap accounting says none) — boxOf reads it.
+export function memOf(text) {
+  const lines = String(text || "").trim().split("\n");
+  const cur = Number(lines[0]) / 1048576, max = Number(lines[1]) / 1048576;
+  if (!(cur >= 0 && max > 0)) return null;
+  const stat = {};
+  for (const l of lines.slice(2)) { const [k, v] = l.trim().split(/\s+/); if (k && /^\d+$/.test(v || "")) stat[k] = Number(v) / 1048576; }
+  const back = Math.min(cur, (stat.inactive_file || 0) + (stat.slab_reclaimable || 0));
+  return { current: Math.round(cur - back), max: Math.round(max), charged: Math.round(cur), reclaimable: Math.round(back),
+           swap: Math.round(stat.swap_current || 0) };
+}
+function desktopMemory() {
+  return new Promise((resolve) => {
+    const p = spawn("docker", ["exec", DESKTOP, "sh", "-c", "cd /sys/fs/cgroup && cat memory.current memory.max memory.stat " +
+                               "&& echo \"swap_current $(cat memory.swap.current 2>/dev/null || echo 0)\""],
+                    { stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    const kill = setTimeout(() => p.kill("SIGKILL"), 10000);
+    p.stdout.on("data", (d) => { out += d; });
+    p.on("error", () => { clearTimeout(kill); resolve(null); });
+    p.on("close", () => { clearTimeout(kill); resolve(memOf(out)); });
+  });
+}
+// the words without a leading direction mark: the app may keep the brief's U+200E in its transcript or drop it
+const bare = (s) => flatWords(s).replace(/^[‎‏]+\s*/, "");
+// a session the app made for the priming under way: made since it was asked, its first words the priming's
+const primedBy = (r) => !!priming && (Number(r.createdAt) || 0) >= priming.at - 60000 && bare(firstWords(r)) === bare(priming.said);
+// a brief session the pool does not know — its priming lost (the door restarted, the app slower than PRIME_SHOW_MS, a
+// drive that ended «unknown»): made in the last day, its first words the brief. A round takes it into the pool.
+const strayBrief = (r) => !!pool && !pool.knows(r.sessionId) && Date.now() - (Number(r.createdAt) || 0) < 86400000 &&
+  !r.isArchived && (Number(r.completedTurns) || 0) <= 1 && isBrief(firstWords(r));
+const soon = (ms) => setTimeout(() => { poolRound().catch(() => {}); }, ms).unref();
+// one retry at a time while only the hand (or the line) kept a round from priming — never a pile of timers — backing off
+// 5, 10, 20, 40, then 60 s (the reader: a line held at the cap all night is no reason for a round every 5 s)
+let againTimer = null, againTries = 0;
+const POOL_AGAIN_MS = Math.max(200, Number(process.env.BINA_CLAUDE_POOL_AGAIN_MS ?? 5000) || 5000);
+export const againDelay = (tries, base = POOL_AGAIN_MS) => Math.min(60000, base * 2 ** Math.min(tries, 10));
+function poolAgain() {
+  if (againTimer) return;
+  againTimer = setTimeout(() => { againTimer = null; poolRound().catch(() => {}); }, againDelay(againTries++));
+  againTimer.unref();
+}
+// How many the pool keeps primed, from the app's container's memory (DGO-3349). Room short, or the box critical: none.
+// SWAP alone — its room still over the tight line and one session's worth — keeps ONE, never more: measured on the Dell
+// 2026-12-15 02:03Z, 2,175 MB of room and 1,787 MB in swap held by the idle sessions the app's AppArmor will not let the
+// reap end (issues/the-live-session-cap-cannot-end-…); «a quarter of its limit in swap: nothing» kept the pool at 0 all
+// night, and every one of his new conversations was a cold one (106.8 s to first words, the stage 3 rerun).
+const POOL_PER_MB = 350;
+export function poolTarget(mem, { most = POOL_MOST, floor = MIN_MB, tightMb = BOX_TIGHT_MB } = {}) {
+  const box = boxOf(mem, tightMb);
+  const full = targetOf(mem, { most, floor, per: POOL_PER_MB });
+  if (!box.tight) return full;
+  if (box.critical || !(box.room >= tightMb + POOL_PER_MB)) return 0;
+  return Math.min(1, full);
+}
+// One round: retire what left (pool.mjs), find the session a priming asked for, then ask for one more when wanted —
+// only while the hand is free and nothing waits in the line, so no message ever waits behind a priming it found there.
+// The drive returns once Return is pressed (`nowait`: ~6 s of the hand, not the app's ~40 s); the app shows the session
+// a moment later, and a round finds it by its words. A WORKER's turn running elsewhere is no reason to wait — it does not
+// touch the hand, and on an office whose agents work in the app one always runs. The OWNER's busy turn is (DGO-3303,
+// steerableOwnerTurn): he may steer it, and a steer must find the hand free — so right after HIS take, the refill waits
+// for his turn's end (his next new conversation meanwhile may be a cold one: the conductor's trade, 2026-12-15). One the
+// app does not show in PRIME_SHOW_MS, or one refused, backs off PRIME_BACK_MS.
+// A busy turn the owner or his screen asked for (turns.owned: lane owner|group) — never one waiting on him (a steer is
+// refused there anyway, and a question open all night would hold the pool all night: the reader) nor a hung one —
+// running, just delivered and not shown yet (20 s), or being typed: its session id, else null. Only within STEER_HOLD_MS
+// of this door's delivery into it: a steer comes early in a turn, and his group's hour-long agent turns would otherwise
+// hold the pool for hours (the reader, round 2).
+const STEER_HOLD_MS = Math.max(60000, Number(process.env.BINA_CLAUDE_STEER_HOLD_MS ?? 600000) || 600000);
+function steerableOwnerTurn() {
+  const now = Date.now();
+  for (const [id, s] of live()) {
+    const d = delivered.get(id);
+    if (d && MID_TURN.has(s.status)) d.shown = true;   // the app shows its turn: the 20 s grace below is over (as turnsNow)
+    if (s.status === "busy" && !deadFile(s) && !hung.has(id) && turns.owned(id) && d && now - d.at < STEER_HOLD_MS) return id;
+  }
+  for (const [id, d] of delivered) if (!d.shown && now - d.at < 20000 && turns.owned(id)) return id;
+  for (const d of inFlight) {
+    if (d.phase !== "running") continue;
+    if (d.verb === "send" && d.target && turns.owned(d.target)) return d.target;
+    if (d.verb === "new" && d.owner) return "his new conversation";
+  }
+  return null;
+}
+let ownerHeld = null;                             // the turn that holds the pool now (said once — the reader)
+function heldByOwner() {
+  const id = steerableOwnerTurn();
+  // keyed by its turn (the delivery's time), not its session: his next turn in that session is said again (round 2)
+  const key = id ? `${id}:${(delivered.get(id) || {}).at || ""}` : null;
+  if (key && key !== ownerHeld) console.error(`[bina-claude] pool: no priming while the owner's turn in ${id} runs — he may steer it`);
+  ownerHeld = key;
+  return !!id;
+}
+async function poolRound() {
+  if (!pool || rounding) return;
+  rounding = true;
+  try {
+    const recs = records();
+    const gone = pool.retire(recs, live(), deadFile);
+    if (gone.length) console.error(`[bina-claude] pool: ${gone.join(", ")} left the pool (archived, its record or process gone, or its brief never answered) — spent, shown to nobody`);
+    for (const r of recs.values()) {
+      if (primedBy(r) || !strayBrief(r)) continue;
+      pool.add(r.sessionId);
+      console.error(`[bina-claude] pool: ${r.sessionId}, a brief session no priming here was waiting for, joined the pool`);
+    }
+    if (priming) {
+      const hit = [...recs.values()].find(primedBy);
+      if (hit) {
+        pool.add(hit.sessionId);
+        console.error(`[bina-claude] pool: primed ${hit.sessionId} in ${Math.round((Date.now() - priming.at) / 1000)} s`);
+        priming = null;
+      } else if (Date.now() - priming.at > PRIME_SHOW_MS) {
+        console.error(`[bina-claude] pool: the app showed no session for the priming in ${PRIME_SHOW_MS / 1000} s — next try in ${PRIME_BACK_MS / 60000} min`);
+        priming = null; primeBack = Date.now() + PRIME_BACK_MS;
+      } else soon(10000);
+      return;
+    }
+    // the cheap looks first (the reader): nothing wanted even at its most, or backing off — the container's memory is
+    // not asked for (a docker exec), nor a priming
+    if (!pool.wanted(POOL_MOST) || Date.now() < primeBack) return;
+    // nor while the hand is busy, a message waits in the line, or a start may have changed the New page's model and it
+    // is not put back yet (a priming then would start on THAT model — DGO-3491, the fourth reader): the lowest priority.
+    // Asked again soon, not at the next minute's round (on an office whose lanes work all night the hand is busy at most
+    // minutes' ticks, and the pool stayed at 0 — the conductor, 2026-12-15 02:30Z), backing off 5 → 60 s
+    // …nor while a turn the OWNER or his screen started is busy (DGO-3303, the conductor): he may steer it, and a steer
+    // must find the hand free. Measured 2026-12-15 06:25Z: a priming started 06:25:17, right after his request, held the
+    // hand on the New page until ~06:26:00; his steer (06:25:26) waited behind it, was pressed at 06:26:21 after the
+    // turn's last step, and the app ran it as a new turn at 06:26:33. A priming never waits for the hand (it starts only
+    // on a free one), and a steer waiting for it gets it first when it frees (handFreed) — so this is the whole rule
+    if (driving || turns.length() || startsOpen || restoring || heldByOwner()) { poolAgain(); return; }
+    againTries = 0;                               // the hand was free: the next busy spell's wait starts short again
+    poolMem = await desktopMemory();
+    // asked again after that look (a docker exec, up to 10 s): his message may have come meanwhile (the reader)
+    if (driving || heldByOwner()) { poolAgain(); return; }
+    const target = poolTarget(poolMem);
+    if (!pool.wanted(target)) return;
+    // a mark after the brief: this priming's session is told apart from any other the app shows
+    const words = `${BRIEF} (${crypto.randomUUID().slice(0, 8)})`;
+    priming = { said: flatWords(words), at: Date.now() };
+    try {
+      const j = await drive(["new"], wrap(words, { nowait: true }));
+      if (j.id) { pool.add(j.id); priming = null; }           // a driver that waited for it
+      else soon(20000);
+    } catch (e) {
+      // refused before Return: nothing was made. Any other end: the app may still show it — the next rounds look
+      if (UNSENT.has(e.code)) { priming = null; primeBack = Date.now() + PRIME_BACK_MS; }
+      // the drive's own words with its code: «left-in-composer» alone took a round to read back (10:25Z, DGO-3349)
+      console.error(`[bina-claude] pool: not primed (${e.code || "error"}: ${String(e.message || "").slice(0, 300)})` +
+                    (priming ? " — looking for it a while" : ` — next try in ${PRIME_BACK_MS / 60000} min`));
+    }
+  } catch (e) { console.error(`[bina-claude] pool: ${e.message}`); }
+  finally { rounding = false; }
+}
+
+// A new conversation refused says so in the door's log — its code and the drive's own words, in ONE line (the conductor,
+// 2026-12-15): the stage 3 video's cold «היי אופוס» at 02:03:46Z was refused, its text taken back, and its reason went
+// only into the HTTP answer — nowhere it could be read after (no toast on his screen, nothing in this log).
+// Never a line for what the line will try again — this door's own hand («locked») among them: it says those itself, its
+// first try and every tenth (the reader: a busy night wrote «refused (cold; locked)» every few seconds). A DIRECT start is
+// retried by nobody: every refusal of it is said, «locked» too (the second reader). The words are the drive's: it leaves
+// a message's own text out of its refusals (drive `gave`).
+export function refusalLine(how, e, fromLine = false) {
+  if (e && fromLine && lineRetries(e)) return null;   // the line tries it again (its own hand's «locked» too) and says it
+  return `[bina-claude] a new conversation refused (${how}; ${e && e.code ? e.code : "error"}): ` +
+         String((e && e.message) || e || "").replace(/\s+/g, " ").slice(0, 400);
+}
+function saidRefused(how, e, fromLine = false) {
+  const line = refusalLine(how, e, fromLine);
+  if (line) console.error(line);
+}
+
+// The most a text typed into the app may be, in characters (94ba0a314). The drive presses Send only on a box whose words
+// its accessibility read gives back as the message (the tree's press), and that read does not reach a long text. Measured
+// 2026-12-15 04:3xZ in a probe session's own window (ci-artifacts/dgo-3360/bigbrief/): 8,262 characters read back whole in
+// 0.9 s; 9,236 and 10,241 in 4.2–4.4 s; 12,311 and more never (a part, or nothing, for 30 s) — while the box held all of
+// it, up to 81,971 (its copy gave it back whole). A 73 KB brief took the warm pool's session and was refused at Send
+// («nothing was sent»), the session left renamed and empty; a long message to a going session was typed into its
+// composer and refused there. So a text over this — a new conversation's, or a message's (the conductor) — is refused
+// before any session is taken or anything is typed; the lanes' briefs are ≤ 4,014 characters.
+// …and LINES: the read's reach is in lines more than characters (measured 05:2xZ, the same window): Hebrew lines of ~30
+// characters read whole at 69 and 103 lines (2,060 / 3,084 characters), never at 136 (4,107 — every line there, each
+// cut short); ASCII ones whole at 115 lines, never at 138; one line of 8,192 characters whole in 0.6 s. So at most
+// TEXT_LINES_MOST (100) lines too; the lanes' briefs are ≤ 46.
+const TEXT_MOST = ((n) => (n > 0 ? n : 8000))(Number(process.env.BINA_CLAUDE_TEXT_MOST));
+const TEXT_LINES_MOST = ((n) => (n > 0 ? n : 100))(Number(process.env.BINA_CLAUDE_TEXT_LINES_MOST));
+// (`words`: the text as the sender gave it, never an envelope read back — a text that itself began with the envelope's
+// mark would lose its first line to typedOf and pass; the reader)
+function tooLong(words) {
+  const s = String(words), n = s.length, lines = s.split("\n").length;
+  if (n <= TEXT_MOST && lines <= TEXT_LINES_MOST) return;
+  throw new Fail(413, "too-large", `too long to type into the app (${n} characters, ${lines} line${lines === 1 ? "" : "s"}; ` +
+                 `at most ${TEXT_MOST} characters and ${TEXT_LINES_MOST} lines) — nothing was taken or typed; send it as a ` +
+                 "file the session reads");
+}
+
+async function startSession(text, owner = false, { fromLine = false } = {}) {
+  // the warm pool first: a primed session whose process is up and idle, in the settings asked — only while the hand is
+  // free: behind another drive its send is refused «locked», the cold start after it too, and the session was spent
+  // one read of the records for the take and the send: a second could miss the record mid-write (the second reader)
+  const recs = pool && !driving ? records() : null;
+  let warm = recs ? pool.take(recs, live(), deadFile, setOf(text)) : null;
+  // its transcript holds the brief and nothing else — somebody may have typed in it from the app's sidebar a moment
+  // ago, before its record counted the turn: then it is theirs (taken, unnamed: shown as the app names it)
+  if (warm && typedIn(recs.get(warm)).length !== 1) {
+    console.error(`[bina-claude] pool: ${warm} holds more than its brief — given back; a new conversation instead`);
+    warm = null;
+  }
+  if (warm) {
+    const rec = recs.get(warm);
+    warmText = text;
+    try {
+      await sendTo(rec, text, owner);
+      pool.named(warm, wordsOf(text));
+      soon(2000);
+      return warm;
+    } catch (e) {
+      if (UNSENT.has(e.code)) {
+        pool.add(warm);                            // nothing went in: it is the pool's again
+        console.error(`[bina-claude] pool: ${warm} took nothing (${e.code}) — a new conversation instead`);
+      } else if (e.code === "left-in-composer") {
+        // nothing was pressed (the drive says `left` only for a text typed and never sent), but the text rests in that
+        // session's box — which the app's own sidebar still shows: a cold start now could have it sent twice (the
+        // reader). So never a new conversation: refused as before, the session it touched NAMED in the answer
+        // (`touched`, 94ba0a314). One the drive found busy or waiting is somebody's now (a turn began in it): named by
+        // the request and listed, as before. Any other is retired — spent: hidden from the door's list, never taken
+        // again — never left renamed and empty there
+        const theirs = ["busy", "waiting"].includes(e.drove);
+        // (a retired one that runs a turn after all — the text sent from the app's screen — is shown again: pool.retire)
+        if (theirs) pool.named(warm, wordsOf(text)); else pool.spend(warm, wordsOf(text));
+        e.touched = warm;
+        e.message += ` (the warm pool's ${warm} took it${theirs ? "; a turn began in it, so it is listed" : "; retired from the pool"})`;
+        saidRefused(`warm ${warm}, its text left in its box`, e, fromLine);
+        throw e;
+      } else {
+        // it may have gone in: never a second copy in a new conversation. Named by the request, and adopted by a
+        // queued promise once its transcript shows the words (adoptLate)
+        pool.named(warm, wordsOf(text));
+        if (LATE.has(e.code)) lateWarm.set(warm, { said: flatWords(typedOf(text)), at: Date.now() });
+        saidRefused(`warm ${warm}, it may have gone in`, e, fromLine);
+        throw e;
+      }
+    } finally { warmText = null; }
+  }
+  // A COLD start in a mode the app asked its person to confirm for this workspace, a moment ago («Bypass all
+  // permissions?» — the drive's `mode-unconfirmed`; DGO-3347's 3+1 trial): refused at once, in the drive's own line,
+  // with nothing pressed — never another dialog raised and cancelled for every lane while the yes is not there. Asked
+  // again after MODE_HOLD_MS, or as soon as a cold start in that mode went through (a warm one never meets it).
+  const askedMode = setOf(text).mode || null;
+  if (askedMode && modeHeld && modeHeld.mode === askedMode && Date.now() - modeHeld.at < MODE_HOLD_MS) {
+    // «said … ago», never «said by the app»: the words are the drive's own — the app's dialog for its person, or (since
+    // 2026-12-15) the drive's guard on a screen whose mode cannot be set, which no person's yes clears (the reader)
+    const held = new Fail(409, "mode-unconfirmed", `${modeHeld.why} — said ${Math.round((Date.now() - modeHeld.at) / 60000)} min ago; not asked again before ${new Date(modeHeld.at + MODE_HOLD_MS).toISOString().slice(11, 16)}Z`);
+    saidRefused(`cold, «${askedMode}» held`, held, fromLine);
+    throw held;
+  }
+  const overlapped = startsOpen > 0;                  // another start runs: its model is what this one finds there
+  startsOpen++;
+  const mark = logMark(DESK);                         // where the app's log ends before this start (DGO-3572)
+  let j;
+  try { j = await drive(["new"], text, null, null, owner); }
+  catch (err) {
+    // A start the app could not make because Anthropic refused its account a token: the drive saw only that no
+    // conversation showed its words (Examplex: «not-confirmed», said «not known whether sent» — the phone handed over for
+    // minutes), while the app's own log says why, in the same seconds. Said as that, with Anthropic's code: no session
+    // took the words, so they may go again once the account is fixed — never retried by the line (lineRetries).
+    const r = err.code === "locked" ? null : startRefused(DESK, mark);
+    const e = !r ? err : Object.assign(new Fail(409, "account-refused", `nothing was sent: Anthropic refused the app's ` +
+      `signed-in account a token (${r.code}), so the app could not start ${r.session} — ${refusalHint(r.code)}`),
+      { refused: r.code, ...(err.was ? { was: err.was } : {}) });
+    saidRefused("cold", e, fromLine);
+    if (e.was) putBack(e.was, overlapped);
+    if (e.code === "mode-unconfirmed" && askedMode) {
+      modeHeld = { mode: askedMode, at: Date.now(), why: String(e.message || "").replace(/^nothing was sent: /, "") };
+      console.error(`[bina-claude] a cold start in «${askedMode}» refused (${modeHeld.why.slice(0, 200)}) — such starts refused at once for ${MODE_HOLD_MS / 60000} min`);
+    }
+    throw e;
+  }
+  finally { startsOpen--; }
+  if (askedMode && modeHeld && modeHeld.mode === askedMode) modeHeld = null;   // it went through: the yes is there
+  if (j.mismatch) {                                   // the stop first: it waits for the hand ahead of the put-back
+    const refused = otherModel(j);
+    saidRefused("cold, the app recorded another model", refused, fromLine);
+    if (j.was) putBack(j.was, overlapped);
+    throw refused;
+  }
+  if (j.was) putBack(j.was, overlapped);
+  turns.own(j.id, owner);
   delivered.set(j.id, { at: Date.now(), seq: 0 });
+  if (owner) yieldForOwner(j.id);
   return j.id;
 }
 
-async function sendTo(rec, text) {
+// A new session the app recorded on another model than the one asked (DGO-3491: «היי הייקו» answered on Opus, a switch
+// the owner forbade, msg 4613). The drive chose the model by name and read it back before Send, so this is the app
+// changing it after: refused in one line — never handed on as the one asked — and its turn stopped (Esc, as the owner
+// stops one) so the other model does not answer. The stop is not awaited by the refusal: it WAITS for the hand, served
+// in turn (the drive that made the session let the hand go at Return, and the line or the pool has it by now — without
+// the wait it was refused «locked» and never tried again, the reader). Never a second start: the line keeps it «may
+// have been delivered» (lineFailed), and a retry of a promise gets this same answer.
+const STOP_WAIT_MS = 180000;
+
+// THE ACCOUNT'S PLAN for /v1/health (DGO-3091; the contract is עזריה's: {five_hour_pct, week_pct, sampled_ms, resets_ms},
+// and beside them five_hour {pct, banner_seen, read_ms} — the conductor 17:3xZ). Read from what the app itself shows,
+// never guessed: the drive notes every composer read (DESK/.bina-claude-usage.json: the «Usage: Weekly · all models:
+// 36%, Resets Wed 6:00 AM» button, the 5-hour banner seen or not, and when), and a send it saw the limit refuse (`refused`
+// with its reset: that window at 100 % until then). The app's own history (plan-usage-history.json: the week's `sd`,
+// the 5-hour `fh` — never written on the Dell's account) is the fallback, the signed-in account's org only. A read older
+// than an hour is not «now». A 5-hour figure that is absent is just that (null): «not limited» only on a fresh read that
+// saw no banner, which `five_hour` says for its reader to judge.
+const PLAN_FRESH_MS = 3600000;
+const readJsonFile = (f) => { try { const v = JSON.parse(fs.readFileSync(f, "utf8")); return v && typeof v === "object" ? v : null; } catch { return null; } };
+export function planFrom(usage, history, org, now = Date.now(), refused = null) {
+  const num = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+  const isFresh = (t) => !!t && now - t <= PLAN_FRESH_MS && t - now <= 300000;
+  // the signed-in account's org only — none known, no history (the second reader: another account's week)
+  const samples = org ? (history && Array.isArray(history.samples) ? history.samples : [])
+    .filter((s) => s && num(s.t) && s.u && typeof s.u === "object" && s.org === org) : [];
+  const last = samples.reduce((a, s) => (!a || s.t > a.t ? s : a), null);
+  const readAt = usage ? num(usage.read_ms) : null;
+  const fromRead = isFresh(readAt) && num(usage.week_pct) !== null;
+  let week = fromRead ? num(usage.week_pct) : (last ? num(last.u.sd) : null);
+  const sampled = fromRead ? readAt : (last ? last.t : null);
+  // the 5-hour part by ITS read (the strip above the composer), fresh or not at all; the history's only when fresh
+  const fh = usage && usage.five_hour && typeof usage.five_hour === "object" ? usage.five_hour : null;
+  const fiveAt = fh ? num(fh.read_ms) : null;
+  const fiveRead = !!fh && isFresh(fiveAt);
+  let five = fiveRead ? num(fh.pct) : null;
+  if (five === null && last && isFresh(last.t)) five = num(last.u.fh);
+  let weekReset = fromRead && num(usage.resets_ms) > now ? usage.resets_ms : null;
+  let fiveReset = fiveRead && num(fh.resets_ms) > now ? fh.resets_ms : null;
+  // a refusal of the limit whose window has not reset: THAT window at 100 % until then — the all-models week by
+  // «seven_day», the 5 hours by «five_hour»; a per-model week or no kind changes no figure (never a guess)
+  if (refused && num(refused.resets_ms) > now) {
+    const kind = String(refused.kind || "");
+    if (kind === "seven_day") { week = 100; weekReset = refused.resets_ms; }
+    else if (kind === "five_hour") { five = 100; fiveReset = refused.resets_ms; }
+  }
+  // `resets_ms` is the reset of the window that binds — the week's when it is full, else the 5 hours' when they are,
+  // else the week's (the second reader, round 2: a 5-hour reset said as the week's); the 5 hours' own beside it
+  const resets = week !== null && week >= 100 ? weekReset : five !== null && five >= 100 ? fiveReset : weekReset;
+  return { week_pct: week, five_hour_pct: five, sampled_ms: sampled, resets_ms: resets,
+           five_hour: { pct: five, banner_seen: fiveRead && !!fh.banner_seen, read_ms: fiveAt, resets_ms: fiveReset,
+                        ...(fiveRead && fh.banner ? { banner: fh.banner } : {}) } };
+}
+// the signed-in account's org: the one folder the app keeps its sessions under for that account
+function orgNow() {
+  try {
+    const account = (readJsonFile(path.join(DESK, ".config/Claude/config.json")) || {}).lastKnownAccountUuid;
+    const orgs = account ? fs.readdirSync(path.join(DESK, ".config/Claude/claude-code-sessions", account)) : [];
+    return orgs.length === 1 ? orgs[0] : null;
+  } catch { return null; }
+}
+function planNow() {
+  try {
+    return planFrom(readJsonFile(path.join(DESK, ".bina-claude-usage.json")),
+                    readJsonFile(path.join(DESK, ".config/Claude/plan-usage-history.json")), orgNow(), Date.now(),
+                    readJsonFile(path.join(DESK, ".bina-claude-refused.json")));
+  } catch { return null; }
+}
+// The New page put back as the drive found it (DGO-3491, the conductor 15:57Z: «the drive leaves the app as it found
+// it»): a start on another model answers `was`, the model the New page showed before — the app carries the one chosen
+// to its NEXT new session (the owner's own, the warm pool's priming). Asked as a call of its own (`drive restore`),
+// waiting for the hand in turn, never awaited by the start's answer — never inside the start after its Return, where a
+// failed link read as «not sent» and a second session was started (the third reader). Its outcome is only said.
+// HOME: the model the New page showed before the office changed it — named by a LONE start's `was` only: a start that
+// ran beside another finds that other's model there, never the home one (the fourth reader: A's haiku, then B's `was`
+// «Haiku» put back after A's «Opus», and the page stayed on Haiku). Forgotten once put back with no start open.
+let homeModel = null, startsOpen = 0, restoring = 0;
+// A put-back that failed (the owner typing on the New page, the hand busy past its wait) is tried again, twice, a minute
+// apart; HOME is forgotten only once it is put back with no start open — and while one is owed the warm pool primes
+// nothing (the fifth reader: a failed one was never tried again, and the pool primed on the asked model).
+const PUT_BACK_TRIES = 3, PUT_BACK_AGAIN_MS = Number(process.env.BINA_CLAUDE_PUT_BACK_AGAIN_MS || 60000);
+function putBack(was, overlapped, tries = 1) {
+  if (!overlapped && homeModel === null) homeModel = was;
+  const name = homeModel || (overlapped ? null : was);
+  if (!name) return;
+  restoring++;
+  const done = () => { if (!startsOpen && restoring === 1) homeModel = null; };
+  drive(["restore", name], "", { ms: STOP_WAIT_MS }).then(
+    (r) => {
+      console.error(`[bina-claude] the New page put back on ${name} (${(r.restored && r.restored.reads) || "read back"})`);
+      done();
+    },
+    (e) => {
+      const why = `${e.code || "error"}: ${String(e.message || "").slice(0, 200)}`;
+      if (tries < PUT_BACK_TRIES) {
+        console.error(`[bina-claude] the New page was not put back on ${name} (${why}) — again in ${PUT_BACK_AGAIN_MS / 1000} s`);
+        restoring++;                                  // owed meanwhile: the pool waits for it
+        setTimeout(() => { restoring--; putBack(name, false, tries + 1); }, PUT_BACK_AGAIN_MS);
+      } else {
+        // given up — HOME kept: the next lone start's `was` would be the model left here, never the home one (the sixth
+        // reader); its put-back tries HOME again. The pool primes again (nothing owed now)
+        console.error(`[bina-claude] the New page was not put back on ${name} (${why}) — given up after ${tries} tries; it is put back after the next start`);
+      }
+    })
+    .finally(() => { restoring--; });
+}
+function otherModel(j) {
+  const { asked, got } = j.mismatch, said = `${j.id}: the app opened it on ${got}, not on ${asked}`;
+  drive(["cancel", j.id], "", { ms: STOP_WAIT_MS }).then(
+    (c) => console.error(`[bina-claude] ${said} — ${c.cancelled ? "its turn was stopped" : `nothing to stop (${c.note || "no turn"})`}`),
+    (e) => console.error(`[bina-claude] ${said} — its turn could not be stopped (${e.code || e.message})`));
+  return new Fail(409, "model-mismatch", `the app opened the new conversation on ${got}, not on ${asked}: refused — ` +
+                  `it is not ${asked}; a stop of its turn is asked (${j.id})`);
+}
+
+async function sendTo(rec, text, owner = false, wait = null, onKeys = null) {
   const seq = refresh(rec).seq;   // what was there before this message
-  await drive(["send", rec.sessionId], text);
-  delivered.set(rec.sessionId, { at: Date.now(), seq });
+  const id = rec.sessionId, was = turns.owned(id);
+  turns.own(id, owner);
+  try { await drive(["send", id], text, wait, onKeys); }
+  catch (e) { if (UNSENT.has(e.code) && was !== owner) turns.own(id, was); throw e; }
+  delivered.set(id, { at: Date.now(), seq });
+  noteSent(id);
+  if (owner) yieldForOwner(id);
+}
+
+// ── a session's own window (DGO-3303) ──────────────────────────────────────────────────────────────────────────────
+// A session the office sends to often gets a window of its own (desktop/drive `popout`): its messages then need no link
+// and no page — the hand's part is activate, paste, «Send» by name (measured on the Dell 2026-12-14: 2.0 s through its
+// window against 7–51 s through the main window under load). Opening one holds the hand ~8 s, closing ~2 s: both only
+// while the hand is free and nothing waits in the line. HOT: WINDOW_HOT messages or more in WINDOW_HOT_MS. CAP:
+// min(BINA_CLAUDE_WINDOWS, (room − floor) / WINDOW_MB) — a window costs ~30–40 MB (measured: three closed freed
+// 80–120 MB of the container's anon) — and none while the container is short (boxOf). IDLE: a window whose session had
+// no message for WINDOW_IDLE_MS and is not mid-turn is closed by its own «Close» (never a signal).
+const WINDOWS_MOST = Math.max(0, Number(process.env.BINA_CLAUDE_WINDOWS ?? 4) || 0);
+const WINDOW_MB = 50;
+const WINDOW_HOT = Math.max(1, Number(process.env.BINA_CLAUDE_WINDOW_HOT ?? 2) || 2);
+const WINDOW_HOT_MS = 10 * 60000;
+const WINDOW_IDLE_MS = Math.max(1000, Number(process.env.BINA_CLAUDE_WINDOW_IDLE_MS ?? 15 * 60000) || 15 * 60000);
+const POPOUTS = path.join(DESK, ".bina-claude-popouts.json");    // the drive's record of the windows it opened
+const sentTimes = new Map();                                        // sid → the times of its recent messages
+function noteSent(id) {
+  const now = Date.now(), ts = (sentTimes.get(id) || []).filter((t) => now - t < 2 * WINDOW_HOT_MS);
+  ts.push(now);
+  sentTimes.set(id, ts);
+  // sessions long quiet and with no window are forgotten (the map never grows without bound — the reader)
+  const open = windowsOpen();
+  for (const [sid, list] of sentTimes) if (!open[sid] && now - Math.max(...list) > 2 * WINDOW_HOT_MS) sentTimes.delete(sid);
+}
+const windowsOpen = () => { try { const j = JSON.parse(fs.readFileSync(POPOUTS, "utf8")); return j && typeof j === "object" ? j : {}; } catch { return {}; } };
+export function windowCap(mem, most = WINDOWS_MOST) {
+  if (!most || !mem || !(mem.max > 0) || boxOf(mem).tight) return 0;
+  return Math.max(0, Math.min(most, Math.floor((mem.max - mem.current - MIN_MB) / WINDOW_MB)));
+}
+let windowing = false, windowMem = null;
+// session → until when the round leaves it be: the drive answered «restored» (the app keeps it in a window of its own
+// it restored at launch, on no record here) — never asked again every 30 s, each try the app's one hand (the reader)
+const restoredUntil = new Map();
+async function windowRound() {
+  if (!WINDOWS_MOST || windowing || driving || turns.length()) return;
+  windowing = true;
+  try {
+    const now = Date.now(), st = live(), busy = (sid) => { const s = st.get(sid); return !!s && MID_TURN.has(s.status); };
+    const opened = windowsOpen();
+    for (const sid of Object.keys(opened)) {                  // idle ones first: their room is the next one's
+      // its last message — or, after a door restart (none known), the window's own opening: never all closed at once
+      const last = Math.max(Number(opened[sid].at) || 0, ...(sentTimes.get(sid) || [0]));
+      if (now - last < WINDOW_IDLE_MS || busy(sid) || inFlightTo(sid)) continue;
+      if (driving || turns.length()) return;
+      try {
+        const j = await drive(["unpop", sid], "");
+        console.error(`[bina-claude] windows: ${sid}'s own window ${j.closed ? "closed" : "was gone already"} (no message for ${Math.round((now - last) / 60000)} min)`);
+      } catch (e) { console.error(`[bina-claude] windows: ${sid}'s window not closed (${e.code || e.message})`); }
+    }
+    windowMem = (await desktopMemory()) || windowMem;
+    const cap = windowCap(windowMem);
+    for (const [sid, ts] of sentTimes) {
+      const open = windowsOpen();
+      if (Object.keys(open).length >= cap || driving || turns.length()) break;
+      if (open[sid] || ts.filter((t) => now - t < WINDOW_HOT_MS).length < WINDOW_HOT || !records().has(sid)) continue;
+      if (busy(sid) || inFlightTo(sid)) continue;          // never while its own turn runs or a message of it is on its way
+      if ((restoredUntil.get(sid) || 0) > now) continue;
+      try { const j = await drive(["popout", sid], ""); console.error(`[bina-claude] windows: ${sid} in its own window (${j.window}; ${Object.keys(windowsOpen()).length} of ${cap})`); }
+      catch (e) {
+        if (e.code === "restored") {
+          const at = Date.now();                    // from its answer, not the round's start (the reader; its test)
+          restoredUntil.set(sid, at + WINDOW_IDLE_MS);
+          for (const [k, until] of restoredUntil) if (until <= at) restoredUntil.delete(k);   // never grows without bound
+          console.error(`[bina-claude] windows: ${sid} is in a window the app restored at its launch, on no record here — ` +
+                        `not asked again for ${Math.round(WINDOW_IDLE_MS / 60000)} min`);
+        } else console.error(`[bina-claude] windows: ${sid} not in its own window (${e.code || e.message})`);
+      }
+    }
+  } catch (e) { console.error(`[bina-claude] windows: ${e.message}`); }
+  finally { windowing = false; }
+}
+
+// ── the office's command line, for the group (DGO-2858) ─────────────────────────────────────────────
+// The owner, msg 3130: «אם אני כותב dgo זה אוטומטית ממפה את זה ישירות לשורת פקודה … תגובה בשברירי שנייה … כל הפקודות של
+// הלשכה». `./dgo` with his words as its argv — no shell, so no word is ever run as a command of its own — in the
+// checkout, under this door's token, whose holder can already open a session that runs anything. → {code, out, ms,
+// timed_out}: stdout and stderr in the order they came, without colours, at most EXEC_MAX bytes; killed after EXEC_S.
+const EXEC_S = Number(process.env.BINA_CLAUDE_EXEC_S || 120), EXEC_MAX = 1 << 20;
+const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]/g;
+function execDgo(argv) {
+  if (!Array.isArray(argv) || !argv.length || argv.some((a) => typeof a !== "string"))
+    throw new Fail(400, "argv", "argv: the words after «dgo», a list of strings");
+  return new Promise((resolve) => {
+    const t0 = Date.now(), chunks = [];
+    let size = 0, killed = false, ended = false;
+    // its own process group: `./dgo` is bash, its work runs in children that hold the output open — the time limit ends
+    // the whole group, and the answer comes 2 s after bash exits even if a child that left the group still holds it
+    const child = spawn(path.join(OFFICE, "dgo"), argv, { cwd: OFFICE, stdio: ["ignore", "pipe", "pipe"], detached: true,
+                                                          env: { ...process.env, NO_COLOR: "1", TERM: "dumb" } });
+    const group = (sig) => { try { process.kill(-child.pid, sig); } catch {} };
+    const keep = (c) => { if (size < EXEC_MAX) { chunks.push(c); size += c.length; } };
+    child.stdout.on("data", keep);
+    child.stderr.on("data", keep);
+    const timer = setTimeout(() => {
+      killed = true; group("SIGTERM");
+      setTimeout(() => group("SIGKILL"), 5000).unref();
+    }, EXEC_S * 1000);
+    const end = (code, why) => {
+      if (ended) return;
+      ended = true; clearTimeout(timer);
+      if (why) chunks.push(Buffer.from(why));
+      resolve({ code: killed ? 124 : (code ?? 1), out: Buffer.concat(chunks).toString("utf8").replace(ANSI, ""),
+                ms: Date.now() - t0, timed_out: killed });
+    };
+    child.on("error", (e) => end(127, String(e.message)));
+    child.on("exit", (code) => setTimeout(() => end(code), 2000).unref());
+    child.on("close", (code) => end(code));
+  });
 }
 
 // ── HTTP ──────────────────────────────────────────────────────────────────────────────────────────
@@ -811,10 +1876,47 @@ function sse(res) {
 // cookie the app keeps for claude.ai, so the cookie is what is asked. Nothing secret is read — presence only,
 // never a value. The cookie's ABSENCE, though, is a sign-out only when the app started without it: the running
 // app takes it off the disk while it stays signed in (DGO-1684; signin-watch.mjs desktopSignIn says how).
+// `token` (DGO-3572): a sign-in is not a token — whether Anthropic gives the account one is the app's own last word on
+// it (signin-watch.mjs tokenState). It changes no `logged_in`: the relay and עזריה's door read that as «signed out»,
+// and a refused account is not one (its step is not a sign-in).
 function login() {
+  const r = desktopSignIn(DESK), token = desktopToken(DESK);
+  return r.state === true ? { logged_in: true, method: "claude-desktop (its claude.ai session cookie)", token }
+    : { logged_in: r.state, method: null, how: r.why, token };
+}
+// What a refused token asks of a person, by Anthropic's code (DGO-3572)
+function refusalHint(code) {
+  return code === "missing_client_attestation"
+    ? "an old claude-desktop is refused this (Examplex 2026-12-17: 5.11492.5 refused for a new account, 19.28495.1 not): " +
+      "update the app's image (DGO-3574)"
+    : `open «${TILE}» in the console: the app says there what the account needs`;
+}
+
+// ── the sign-in family (the owner's standard, msg 3410, DGO-2951) ────────────────────────────────
+// `./dgo bina-claude login status|<mail>|code <code>|cancel`, one family every wrapped app keeps. What this
+// vendor allows is a browser round trip it starts ITSELF: the app opens its sign-in page, Google is filled in
+// there, and claude.ai answers by handing `claude://login/google-auth?code=…` back to the running app
+// (desktop/signin-browser, DGO-1506). There is no address-and-emailed-code road, and no way to push the app's
+// own «Sign in» from here — so `start` and `code` answer `supported: false` WITH the reason and the exact
+// screen that does it, rather than a success the office does not have. `cancel` closes a sign-in window left
+// open, which is a real act.
+const SIGNIN_WINDOW = () => `${process.env.HOME || "/config"}/.claude-open-url.log`;
+
+function loginStart(email) {
   const r = desktopSignIn(DESK);
-  return r.state === true ? { logged_in: true, method: "claude-desktop (its claude.ai session cookie)" }
-    : { logged_in: r.state, method: null, how: r.why };
+  if (r.state === true) return { ok: true, already: true, email: email || null, how: "already signed in — nothing to start" };
+  return { ok: false, supported: false, step: "start", email: email || null,
+           why: "this vendor signs in on its own screen: the app opens https://claude.com/cai/login (a browser round trip on Google's page) and claude.ai hands claude://login/google-auth back to it — an address and an emailed code are not part of that. Open the app's sign-in from its screen (hooks/show, or ./dgo bina-claude screen) and it lands by itself" };
+}
+
+function loginCode(code) {
+  if (!code) return { ok: false, supported: false, step: "code", why: "no code was given" };
+  return { ok: false, supported: false, step: "code",
+           why: "this vendor hands its code back to the app itself (claude://login/google-auth?code=…), not to a person: there is nothing here to type a code into. If the app shows a code, hand it the same way the sign-in window does and the app takes it" };
+}
+
+function loginCancel() {
+  return { ok: true, step: "cancel", how: "a sign-in window left open closes itself (BINA_CLAUDE_SIGNIN_MAX_S), and a new press replaces it — nothing here is left in flight" };
 }
 
 // ── the sign-out alarm (DGO-1430) ─────────────────────────────────────────────────────────────────
@@ -1147,18 +2249,58 @@ const notHere = (what) => new Fail(501, "not-implemented", `${what} is not offer
 
 async function route(req, res, url) {
   const p = url.pathname;
+  // What this door declares it can do (app.schema.json `limits`; office-harness-plan §3.4), read as /v1/health is: no
+  // token, nothing secret — Azaria's door asks it so its callers decide from the declaration, never by failing.
+  // steer (DGO-3301): a message to a session mid-turn is typed into its composer and joins that turn — measured on the
+  // Dell 2026-12-14, the app took it off its own queue at the turn's next tool boundary and the same turn answered it.
+  if (req.method === "GET" && p === "/v1/limits") {
+    return { concurrency: MAX_TURNS || null, headless: false, steer: true, receipts: true, first_words: "transcript" };
+  }
   if (p === "/v1/health") {
-    const out = { ok: true, provider: APP_ID, version: VERSION, harness: "claude-desktop", harness_ms: 0,
-                  uptime_s: Math.round((Date.now() - startedAt) / 1000), stream: true, desktop: DESKTOP, login: login(),
+    // an answer older than three asks is none: the desktop did not answer, and a send would not go through it either
+    const stale = handoff.checked_ms > 0 && Date.now() - handoff.checked_ms > 180000;
+    // …and an account Anthropic refused a token is no door either: signed in, and no conversation can start (DGO-3572)
+    const lg = login(), refused = lg.token && lg.token.state === false ? lg.token : null;
+    const out = { ok: handoff.session !== false && !stale && !refused, provider: APP_ID, version: VERSION, harness: "claude-desktop", harness_ms: 0,
+                  uptime_s: Math.round((Date.now() - startedAt) / 1000), stream: true, desktop: DESKTOP, login: lg,
+                  handoff,
                   signout: { since_ms: signout.began, seen: signout.seen, posted: signout.posted,
                              notice: signout.notice, attempted: signout.attempted,
                              last_in_ms: signout.last_in, grace_s: ALARM_GRACE / 1000 },
-                  active: [...live().values()].filter((s) => MID_TURN.has(s.status)).length,
-                  max_turns: MAX_TURNS, queued: turns.length() };
+                  max_turns: MAX_TURNS, queued: turns.length(),
+                  ...(modeHeld && Date.now() - modeHeld.at < MODE_HOLD_MS ? { mode_unconfirmed: { mode: modeHeld.mode, at: modeHeld.at } } : {}),
+                  // the hand (DGO-3303): typing now, calls not yet answered, and those waiting for the hand
+                  hand: { driving, in_flight: inFlight.size, waiting: handWaiters.length },
+                  // sessions in a window of their own (DGO-3303): how many, the most, the room's cap
+                  windows: WINDOWS_MOST ? { open: Object.keys(windowsOpen()).length, most: WINDOWS_MOST, cap: windowCap(windowMem) } : null,
+                  // the warm pool (DGO-3349): how many are primed, the most, the app's container memory it was sized by
+                  pool: pool ? { most: POOL_MOST, primed: pool.primed().length, priming: !!priming, memory_mb: poolMem } : null,
+                  // the account's plan as the app shows it (DGO-3091): its week, its 5-hour window, when it resets
+                  plan: planNow(),
+                  // the cap of live sessions (DGO-3349): over it by `over_cap` idle sessions the app refused to end in
+                  // its last round — said here and in the log, nothing more
+                  reap: { cap: reaped.cap, over_cap: reaped.refused, refused: reaped.refused, refused_total: reaped.total,
+                          room_mb: reaped.room, at: iso(reaped.at || null) } };
+    // the turns (DGO-3169): `active` is what the cap counts — the workers' that move; `running` every turn, `owner`
+    // the owner's (never counted, never held), `hung` each one with no step for HUNG_MS, by its last tool call.
+    // `owner_outside`: his turns take nothing from the cap, so a caller keeps no slot for his group (relay door_room)
+    const n = turnsNow(), rec = records(), t = Date.now();
+    Object.assign(out, { active: n.workers, running: n.running, owner: n.owner, owner_outside: true, min_mb: MIN_MB,
+                         hung: [...hung].map(([id, h]) => ({ id, title: (rec.get(id) || {}).title || "", last_tool: h.tool,
+                                                             idle_min: Math.round((t - h.since) / 60000), since: iso(h.since) })) });
     if (url.searchParams.get("deep")) { const t = Date.now(); out.sessions = records().size; out.list_ms = Date.now() - t; }
+    if (!out.ok) Object.assign(out, stale
+      ? { code: "no-answer", error: `the desktop has not answered \`drive live\` for ${Math.round((Date.now() - handoff.checked_ms) / 1000)} s: ` +
+                                    "no message can be handed to the app (desktop/drive)" }
+      : handoff.session === false
+      ? { code: "no-app-session", error: "the running app's own session (its bus and keyring) was not found: no message " +
+                                         "can be handed to the app (desktop/drive)" }
+      : { code: "account-refused", refused: refused.code,
+          error: `Anthropic refused the app's signed-in account a token (${refused.code}, ${refused.at} in the app's log): ` +
+                 `no conversation can start — ${refusalHint(refused.code)}` });
     return out;
   }
-  // SPAN_SOURCE_BINA_CLAUDE (app.json) — outside the token gate and read-only, as bina-ds's lane is: an
+  // SPAN_SOURCE_BINA_CLAUDE (app.json) — outside the token gate and read-only, as azaria's lane is: an
   // any-concurrency span source is a bare GET that holds no credential. Reachable only from the office
   // network and the docker host's loopback; every label is bounded (spans.mjs).
   if (req.method === "GET" && (p === "/timeline/spans" || p === "/v1/timeline/spans")) {
@@ -1168,15 +2310,28 @@ async function route(req, res, url) {
     return spans.read(since > 0 ? { since, limit } : { hours, limit });
   }
   if (!authorized(req)) throw new Fail(401, "token", "missing or wrong bearer token");
-  if (p === "/v1/login") return login();
+  if (p === "/v1/login" && req.method === "GET") return login();
+  if (p === "/v1/login" && req.method === "POST") return loginStart((await json(req)).email);
+  if (p === "/v1/login/code" && req.method === "POST") return loginCode((await json(req)).code);
+  if (p === "/v1/login/cancel" && req.method === "POST") return loginCancel();
+  if (p === "/v1/exec" && req.method === "POST") return await execDgo((await json(req)).argv);   // the group's «dgo …»
   // the app's own menus (DGO-2575): its model picker's catalog, its run modes, what a new session starts with
   if (p === "/v1/models") return { default: { provider: "anthropic", model: "the app's choice" }, groups: [], models: catalog(), modes: MODES, composer: composerNow() };
   if (p === "/v1/presets") return { presets: [{ id: "claude-desktop", name: "the Claude desktop app", isDefault: true, description: "sessions of the official app, on its screen" }] };
+  // WHAT THIS DOOR OPENS (DGO-2905). The relay asks every door this question before it offers «@<model>»'s first words
+  // (apps/azaria-group/relay/quick.py OPENING = "/v1/opening"): the providers whose opening it can stream, and whose
+  // balance it can read. Until this route existed the relay asked azaria only — its own answer named deepseek-official
+  // — so a «/sonnet» message opened nothing and the group waited for the whole answer (the owner's msg 3213: «אני לא
+  // מקבל תגובה מיידית מקלוד»). A door that opens nothing for a provider says it by leaving it out, never by answering
+  // the route away: quick.can() reads this list and nothing else.
+  if (p === "/v1/opening") return { providers: ["claude"], balances: [] };
   if (p === "/v1/permissions") { const now = (composerNow() || {}).mode; return { permissions: MODES.map((m) => ({ ...m, isDefault: m.id === now })) }; }
   if (p === "/v1/sessions" && req.method === "GET") {
     const st = live();
     const all = url.searchParams.get("all");
-    return { sessions: [...records().values()].filter((r) => all || !r.isArchived).map((r) => summary(r, st.get(r.sessionId)))
+    // a primed session of the warm pool is nobody's yet: not listed until a request takes it (DGO-3349)
+    const shown = (r) => (all || !r.isArchived) && !(pool && (pool.hides(r.sessionId) || primedBy(r) || strayBrief(r)));
+    return { sessions: [...records().values()].filter(shown).map((r) => summary(r, st.get(r.sessionId)))
       .sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || "")) };
   }
   if (p === "/v1/sessions" && req.method === "POST") {
@@ -1185,16 +2340,20 @@ async function route(req, res, url) {
     const set = settingsOf(b, ["model", "effort", "mode"]);
     if (typeof b.text === "string" && b.text.trim()) {
       const payload = wrap(b.text.trim(), Object.keys(set).length ? { set } : {});
+      tooLong(b.text.trim());                       // before any session is taken, or a place in the line (94ba0a314)
       // at the cap, or while another message is being typed: a promise of the session, its message in the line. Not
       // when the drive under way is this very message, retried by a caller whose answer never came back: the line
-      // would send it again — it gets the driver's «locked», as before the cap
-      if (driving ? !isTheDrive("new", null, payload) : !turns.allows()) {
+      // would send it again — it gets the driver's «locked», as before the cap. Sent into a warm session, the drive is
+      // a `send`: the same words being sent there (warmText) are that retry too (DGO-3349, the second reader). Its keys
+      // done, the hand may already be free while the app makes the session (DGO-3303): a retry is refused all the same
+      if (isTheDrive("new", null, payload) || warmText === payload) throw lockedFail();
+      if (driving || !turns.allows(ownerOf(b))) {
         const id = `pending-${crypto.randomUUID()}`;
         pending.set(id, { at: Date.now(), start: null, id: null, set, text: payload });
-        const { place, qid } = turns.enqueue("new", id, payload);
+        const { place, qid } = turns.enqueue("new", id, payload, ownerOf(b));
         return [202, { id, preset: "claude-desktop", queued: true, queue: place, qid, note: queuedNote(place) }];
       }
-      return [201, { id: await startSession(payload), preset: "claude-desktop" }];
+      return [201, { id: await startSession(payload, ownerOf(b)), preset: "claude-desktop" }];
     }
     const id = `pending-${crypto.randomUUID()}`;
     pending.set(id, { at: Date.now(), start: null, id: null, set });
@@ -1203,7 +2362,8 @@ async function route(req, res, url) {
   if (p === "/v1/search") {
     const q = (url.searchParams.get("q") || "").toLowerCase();
     const st = live();
-    return { items: [...records().values()].filter((r) => (r.title || "").toLowerCase().includes(q)).map((r) => summary(r, st.get(r.sessionId))), hasMore: false };
+    return { items: [...records().values()].filter((r) => !(pool && (pool.hides(r.sessionId) || primedBy(r) || strayBrief(r))))
+      .map((r) => summary(r, st.get(r.sessionId))).filter((s) => (s.title || "").toLowerCase().includes(q)), hasMore: false };
   }
   const m = /^\/v1\/sessions\/([^/]+)(?:\/([a-z]+))?$/.exec(p);
   if (!m) throw new Fail(404, "no-route", `no route ${req.method} ${p}`);
@@ -1221,16 +2381,30 @@ async function route(req, res, url) {
       if (!words) throw new Fail(400, "no-text", "a message needs text");
       // what it carries goes with it to the driver, through the line too: the settings chosen for the session and its files
       const text = wrap(words, { ...(Object.keys(set).length ? { set } : {}), ...(files.length ? { files } : {}) });
+      tooLong(words);                               // its first message starts it: before any session is taken (94ba0a314)
       // One start per promise: a second POST while the first runs (a retry) waits for the same session.
       // A start that pressed nothing may be tried again; one that may have started a session keeps its
       // answer, so a retry never starts a second one.
       const pd = pending.get(given);
       // the line may have started this promise while its message was being read: then the message goes to that
       // session — never a second start. (A start of this route's own, pd.start, keeps its de-duplication below.)
-      if (pd.id && !pd.start) {
-        let started = records().get(pd.id);
-        if (!started) { await new Promise((r) => setTimeout(r, 500)); started = records().get(pd.id); }
-        if (!started) throw new Fail(409, "not-sent", `${given} has just started as ${pd.id}, not shown by the app yet: nothing was sent — send again in a moment`);
+      // A start the account's limit refused made its session all the same (`session`, never `id`: find() would send a
+      // retry of its own message into it — and never turns.keep, which turns every message waiting for the promise into
+      // a send to it, a retry of the start's own words in another envelope too: the fifth reader). A LATER message (other
+      // words) goes to that session: through the line, under the promise — where a message sent again is the same item,
+      // and the line sends it on to the session (lineStart's refusedTo) — or at once for a sender that cannot follow a
+      // line (`queue: false`), as to any session. A retry of its own words gets the start's answer below, never typed
+      // twice (DGO-3091)
+      const later = !!(pd.failed && pd.session && !sameSaid(pd.text, text));
+      if (later && pb.queue !== false) {
+        const { place, qid } = turns.enqueue("new", given, text, ownerOf(pb));
+        return [202, { accepted: true, queued: true, queue: place, qid, id: given, note: queuedNote(place) }];
+      }
+      const to = pd.id && !pd.start ? pd.id : later ? pd.session : null;
+      if (to) {
+        let started = records().get(to);
+        if (!started) { await new Promise((r) => setTimeout(r, 500)); started = records().get(to); }
+        if (!started) throw new Fail(409, "not-sent", `${given} has just started as ${to}, not shown by the app yet: nothing was sent — send again in a moment`);
         const [status, answer] = await takeMessage(started, pb);
         return [status, { ...answer, id: started.sessionId }];
       }
@@ -1238,7 +2412,8 @@ async function route(req, res, url) {
       // «typed, not seen yet», and a later message was typed nowhere. Said as what it is — nothing was sent, the
       // promise has no session to give it — so its sender looks for the session or starts one (DGO-2613: the group's
       // relay took four hours of the owner's messages as delivered to a promise whose start had ended «not-confirmed»)
-      if (pd.failed && pd.text !== text) {
+      // (its own words in another envelope — files sent again, new receipts — are its own: the fifth reader)
+      if (pd.failed && !sameSaid(pd.text, text)) {
         throw new Fail(409, "no-session", `${given}'s start ended «${pd.failed}» and may have been delivered, so this ` +
                        "later message was not sent — find the session it may have become, or start a new one");
       }
@@ -1251,17 +2426,20 @@ async function route(req, res, url) {
         throw new Fail(429, "at-cap", `a message of ${given} waits in the line: nothing was sent — send again when it is in`);
       }
       // While another drive runs it waits there too (its own start, under way, is pd.start: a retry awaits that).
-      if (!pd.start && pb.queue !== false && (turns.place(given) || driving || !turns.allows())) {
+      if (!pd.start && pb.queue !== false && (turns.place(given) || driving || !turns.allows(ownerOf(pb)))) {
         if (!turns.place(given)) pd.text = text;        // the message that will start it (a later one waits behind)
-        const { place, qid } = turns.enqueue("new", given, text);
+        const { place, qid } = turns.enqueue("new", given, text, ownerOf(pb));
         return [202, { accepted: true, queued: true, queue: place, qid, id: given, note: queuedNote(place) }];
       }
       // what became of it is written beside the line too (a day): after a restart the promise still reads as the
       // session it became, or — a start that may have been delivered — as that, never started a second time
       if (!pd.start) pd.text = text;
-      if (!pd.start) pd.start = startSession(text).then((id) => { pd.id = id; turns.keep(given, id); return id; }, (e) => {
+      if (!pd.start && ownerOf(pb)) pd.owner = true;    // a late session adopted for it is his too (adoptLate)
+      if (!pd.start) pd.start = startSession(text, ownerOf(pb)).then((id) => { pd.id = id; turns.keep(given, id); return id; }, (e) => {
         if (UNSENT.has(e.code)) pd.start = null;
-        else { pd.failed = e.code || "unknown"; turns.noteFailed(given, "direct", pd.failed, true, text); }
+        else { pd.failed = e.code || "unknown"; pd.why = e.message; turns.noteFailed(given, "direct", pd.failed, true, text); }
+        // refused for the limit: its session is real (DGO-3091) — never its `id`, never turns.keep (the route above says why)
+        if (e.session) { pd.session = e.session; if (e.resets_ms) pd.resets_ms = e.resets_ms; }
         throw e;
       });
       return [202, { accepted: true, queue: 0, id: await pd.start }];
@@ -1279,7 +2457,10 @@ async function route(req, res, url) {
       const unsent = pd && !failed && !queue && !pd.start ? pd.unsent : null;
       return { id: given, title: "", running: false, blank: true, preset: "claude-desktop", turns: 0,
                starting: !failed && !!(queue || (pd && pd.start)),
-               ...(failed ? { failed, maybe: true } : unsent ? { failed: unsent, maybe: false } : {}),
+               ...(failed ? { failed, maybe: true, ...(pd.why ? { error: pd.why } : {}) } : unsent ? { failed: unsent, maybe: false,
+                   ...(unsent === "account-refused" && pd.refused ? { refused: pd.refused } : {}) } : {}),
+               // a start the account's limit refused: the session the app made of it, where a later message goes (DGO-3091)
+               ...(failed && pd.session ? { session: pd.session } : {}),
                ...(queue && !failed ? { queued: true, queue } : {}) };
     }
     throw new Fail(409, "not-started", `${given} starts with its first message`);
@@ -1329,8 +2510,26 @@ async function route(req, res, url) {
   }
   // Esc on the session's running turn, as the owner stops one (desktop/drive cancel, DGO-1684). A session
   // waiting on the owner is refused: Esc there would answer his question.
+  // its own window, now (DGO-3303): {open: true|false} — through the hand, waiting for it up to 30 s (a lane that knows
+  // it will be busy; the measure). The window round opens and closes them by itself too.
+  if (verb === "window" && req.method === "POST") {
+    const b = (await json(req)) || {};
+    const j = await drive([b.open === false ? "unpop" : "popout", id], "", { ms: 30000, owner: ownerOf(b) });
+    return { id, window: j.window || null, open: b.open !== false && !!j.window, closed: !!j.closed };
+  }
   if (verb === "cancel" && req.method === "POST") {
-    const j = await drive(["cancel", id], "");
+    // it waits for the hand (CANCEL_WAIT_MS, before every other waiter); past that, a stop's own words. A stop of this
+    // session already under way is this one
+    let stop = stopping.get(id);
+    if (!stop) {
+      stop = drive(["cancel", id], "", { ms: CANCEL_WAIT_MS, first: true }).finally(() => stopping.delete(id));
+      stopping.set(id, stop);
+    }
+    const j = await stop.catch((e) => {
+      if (e.code !== "locked" || !e.held) throw e;
+      throw new Fail(409, "locked", `nothing was stopped: another call drove the app for ${CANCEL_WAIT_MS / 1000} s — ` +
+                     "ask the stop again");
+    });
     return { id, cancelled: !!j.cancelled, ...(j.note ? { note: j.note } : {}) };
   }
   if (verb === "commands") return { commands: [] };
@@ -1344,10 +2543,27 @@ async function route(req, res, url) {
 function main() {
   fs.mkdirSync(STATE, { recursive: true });
   TOKEN = fs.readFileSync(TOKEN_FILE, "utf8").trim();
+  confirming.recover();   // DGO-3303: what a restart cut while it was confirmed — «may have been delivered»
   turns.start();   // the line (turn-queue.mjs): starts a waiting turn when one ends
-  setInterval(reapIdle, 5 * 60 * 1000).unref();   // the cap of live sessions (DGO-2620)
+  setInterval(reapIdle, Math.max(1000, Number(process.env.BINA_CLAUDE_REAP_MS ?? 300000) || 300000)).unref();   // the cap of live sessions (DGO-2620)
+  // the warm pool's round (DGO-3349): retire, find a priming's session, prime one more when the office is quiet
+  if (pool) setInterval(() => { poolRound().catch(() => {}); }, Math.max(200, Number(process.env.BINA_CLAUDE_POOL_ROUND_MS ?? 60000) || 60000)).unref();
+  // sessions' own windows (DGO-3303): opened for the hot ones, closed for the idle ones, in the room there is
+  if (WINDOWS_MOST) setInterval(() => { windowRound().catch(() => {}); }, Math.max(200, Number(process.env.BINA_CLAUDE_WINDOW_ROUND_MS ?? 30000) || 30000)).unref();
+  setTimeout(askDead, 5000).unref();               // the dead live files, and whether the hand-off has its session
+  setInterval(askDead, 60 * 1000).unref();
+  // the turns that stopped moving (DGO-3169): named, not counted, cancelled past their limit
+  const hungEvery = Number(process.env.BINA_CLAUDE_HUNG_EVERY_MS) || 60000;   // tests: short
+  setTimeout(watchHung, Math.min(hungEvery, 10000)).unref();
+  setInterval(() => { try { watchHung(); } catch (e) { console.error(`[bina-claude] the hung-turn watch failed: ${e.message}`); } }, hungEvery).unref();
+  // the waker, half a round after the reaper: a cut session is the longest idle, the one the reaper ends first (DGO-2887)
+  if (process.env.BINA_CLAUDE_WAKE_CUT !== "off") {
+    setTimeout(() => setInterval(wakeCut, 5 * 60 * 1000).unref(), 150 * 1000).unref();
+  }
   console.error(`[bina-claude] at most ${MAX_SESSIONS || "any number of"} live session(s) (BINA_CLAUDE_MAX_SESSIONS)`);
-  console.error(`[bina-claude] at most ${MAX_TURNS || "any number of"} turn(s) at once (BINA_CLAUDE_MAX_TURNS); ${turns.length()} waiting`);
+  console.error(`[bina-claude] at most ${MAX_TURNS || "any number of"} workers' turn(s) at once (BINA_CLAUDE_MAX_TURNS) — ` +
+                `the owner's never wait; below ${MIN_MB} MB free a worker's yields to his; a turn with no step for ` +
+                `${HUNG_MS / 60000} min is hung${HUNG_CANCEL_MS ? `, cancelled at ${HUNG_CANCEL_MS / 60000}` : ""}; ${turns.length()} waiting`);
   // DGO-1430's alarm (alarmTick) is NOT started: the sign-in watch above (signin-watch.mjs, DGO-1684) is the one
   // alarm. Both posted `source: bina-claude` at level error, so every sign-out rang the phone and the group twice,
   // and this one also spoke on a fresh office that was never signed in (the release that took both lines,
@@ -1364,7 +2580,14 @@ function main() {
     } catch (e) {
       const status = e instanceof Fail ? e.status : 500;
       if (!res.headersSent) res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
-      res.end(JSON.stringify({ error: e.message || String(e), code: e.code || "internal" }));
+      // a send the account's limit refused says when its window resets, and the session that took it — as `id` too,
+      // the field a message's answer names its session by (עזריה's openApp reads it; the third reader) (DGO-3091)
+      res.end(JSON.stringify({ error: e.message || String(e), code: e.code || "internal",
+                               ...(e.resets_ms ? { resets_ms: e.resets_ms } : {}), ...(e.session ? { session: e.session, id: e.session } : {}),
+                               // the code Anthropic refused the account's token with (DGO-3572), for the screen's words
+                               ...(e.refused ? { refused: e.refused } : {}),
+                               // the pool's session a refused start touched (94ba0a314): named, never its `id`
+                               ...(e.touched ? { touched: e.touched } : {}) }));
     }
   }).listen(PORT, "0.0.0.0", () => console.log(`[bina-claude] agent.v1 over the Claude desktop app on :${PORT} · ${DESKTOP}`));
 }

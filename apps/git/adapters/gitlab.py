@@ -114,7 +114,9 @@ class GitLabAdapter:
                               else "pat" if scopes is not None else "unknown"),
                 "base_url": self.base_url,
                 "note": ("טוקן של פרויקט/קבוצה: אינו יכול ליצור פרויקטים או לראות אחרים."
-                         if me.get("bot") else None)}
+                         if me.get("bot") else None),
+                "note_en": ("A project/group token: it cannot create projects or see others."
+                            if me.get("bot") else None)}
 
     # ── namespaces ──────────────────────────────────────────────────────────────────────────────
     def _namespace_id(self, namespace: str) -> int | None:
@@ -215,6 +217,18 @@ class GitLabAdapter:
     def set_repo_topics(self, repo: str, topics: list[str]) -> dict:
         """A repository's topics are GitHub's here so far (DGO-2592): said, nothing sent."""
         raise GitError("הגדרת נושאים (topics) של מאגר נתמכת כרגע רק ב-GitHub.", status=501, kind="unsupported")
+
+    def publish_release(self, repo: str, tag: str, **fields) -> dict:
+        """Publishing a draft release is GitHub's here so far (DGO-2737): said, nothing sent."""
+        raise GitError("פרסום טיוטת release נתמך כרגע רק ב-GitHub.", status=501, kind="unsupported")
+
+    def rerun_failed_jobs(self, repo: str, run_id: int) -> dict:
+        """Actions runs are GitHub's here (DGO-2737): said, nothing sent."""
+        raise GitError("הרצה חוזרת של משימות נכשלות נתמכת כרגע רק ב-GitHub.", status=501, kind="unsupported")
+
+    def cancel_run(self, repo: str, run_id: int) -> dict:
+        """Actions runs are GitHub's here (DGO-3095): said, nothing sent."""
+        raise GitError("עצירת הרצה נתמכת כרגע רק ב-GitHub.", status=501, kind="unsupported")
 
     # ── branches, commits, files ────────────────────────────────────────────────────────────────
     def list_branches(self, repo: str, limit: int = 50) -> dict:
@@ -464,7 +478,8 @@ class GitLabAdapter:
                 "prerelease": False, "published_at": r.get("released_at"),
                 "created_at": r.get("created_at"),
                 "author": (r.get("author") or {}).get("username"),
-                "url": (r.get("_links") or {}).get("self"), "tarball_url": None}
+                "url": (r.get("_links") or {}).get("self"), "tarball_url": None,
+                "assets": [a.get("name") for a in ((r.get("assets") or {}).get("links") or [])]}
 
     def list_releases(self, repo: str, limit: int = 20) -> dict:
         raw = self._paged(f"/projects/{self._enc(repo)}/releases", None, limit=limit)
@@ -490,3 +505,7 @@ class GitLabAdapter:
         self._req("DELETE", f"/projects/{self._enc(repo)}/releases/{quote(tag, safe='')}",
                   allow=(200, 202, 204))
         return {"deleted": tag, "note": "התג נשאר במאגר — מחיקת release אינה מוחקת את התג."}
+
+    def get_release_by_tag(self, repo: str, tag: str) -> dict:
+        """A tag's release with its drafts is GitHub's here so far (DGO-2737): said, nothing sent."""
+        raise GitError("חיפוש release לפי תג (כולל טיוטא) נתמך כרגע רק ב-GitHub.", status=501, kind="unsupported")

@@ -62,6 +62,9 @@ const ctx = vm.createContext({
               visibilityState: 'visible', hidden: false,
               addEventListener(type, fn) { (listeners['document:' + type] ||= []).push(fn); } },
   location: { search: '' }, URLSearchParams, fetch: fetchStub, console,
+  // the page's language runtime (bina-lang.js, inlined first in terminal/index.html — DGO-3313) as it answers in a
+  // Hebrew office: the checks below read the Hebrew words
+  L: (he) => he,
   setTimeout: () => 0, clearTimeout() {}, encodeURIComponent,
   addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },   // the window's own (pagehide, resize)
 });

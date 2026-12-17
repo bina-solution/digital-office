@@ -75,8 +75,11 @@ FAR_EVERY = 15
 POWER_EVERY = 60            # a laptop's power word is written every 30 s; the drop it explains is judged 13 min on
 FAR_OVERLAP = 120           # seconds every far read looks behind its newest notice (Relay.far)
 KEEP_POSTED = 500           # message id → notice, for the replies that answer them
-RETRY_FOR = 6 * 3600        # a send that keeps failing is given up after this, and counted
 STALE = 3600                # an event read this late is said with its age
+# a send that keeps failing is given up after this, and counted — an hour, not six: when the bot spoke again on
+# 2026-12-10 01:15 (its group had become a supergroup at 21:00, DGO-3095 cell 5.5), 79 notices of the four hours before
+# were due at once, and its group is not the notices' archive (the board keeps them)
+RETRY_FOR = STALE
 TOKEN_SHAPE = re.compile(r"bot[0-9]{5,}:[A-Za-z0-9_\-]+")
 
 
@@ -676,7 +679,8 @@ class Relay:
             self.counts["repeat"] += 1
             return False
         capped = not rule.get("uncapped")
-        if capped and not tries:
+        if capped:          # a retry too: a bot that speaks again after a failure says at most the hour's share, the
+            #                 rest held and summed in one line — never all it could not say before, at once
             self.sent = [s for s in self.sent if t - s < 3600]
             if len(self.sent) >= int(self.rules.get("per_hour", 20)):
                 self.held_back += 1
@@ -884,14 +888,49 @@ def unreachable(e):
     return isinstance(e, (urllib.error.URLError, OSError))
 
 
+def telegram_said(e) -> dict:
+    """Telegram's own answer in an HTTPError's BODY ({"description", "parameters"}), read once and kept on the error.
+    urllib's `e.msg` is only the HTTP reason («Bad Request»): the why is in the body, and nothing here read it — so a
+    group upgraded to a supergroup was never recognised, and every line went to its old id: 1,001 «not sent: HTTP Error
+    400: Bad Request» on the HP from 21:00 to 01:00 (DGO-3095 cell 5.5)."""
+    if not hasattr(e, "_tg"):
+        try:
+            e._tg = json.loads((e.read() or b"{}").decode("utf-8", "replace"))
+        except Exception:                                   # noqa: BLE001 — no body, or not Telegram's JSON: nothing said
+            e._tg = {}
+    return e._tg if isinstance(e._tg, dict) else {}
+
+
 def chat_refused(e):
     """Telegram itself refusing the CHAT (not the text, not the vault): 403 (the bot was removed, or may not write),
-    or a 400 that names the chat («chat not found», «group chat was upgraded to a supergroup chat»)."""
+    or a 400 that names the chat («chat not found», «group chat was upgraded to a supergroup chat») — in Telegram's
+    description (the body), or the reason."""
     if not isinstance(e, urllib.error.HTTPError):
         return False
     if e.code == 403:
         return True
-    return e.code == 400 and "chat" in str(getattr(e, "msg", "") or e.reason or "").lower()
+    said = f"{telegram_said(e).get('description') or ''} {getattr(e, 'msg', '') or e.reason or ''}"
+    return e.code == 400 and "chat" in said.lower()
+
+
+#: «וגם בכללי אסור להשתמש באימוגים בשום מקום» (the owner, msg 3903, 2026-12-10 00:41): no emoji in a line this bot
+#: says — removed at its one way out (Bot.send), whoever made the line (a level's icon, «↩️», a work item's title from
+#: another app). Pictographs, dingbats and symbols, the variation selector, the joiner and the keycap; «•» and «→» are
+#: text and stay.
+EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿⬅-⭕↩↪️‍⃣]")
+
+
+def no_emoji(text: str) -> str:
+    # a line that began with an emoji (after its bidi mark, «‏📌 …») begins with its words, not a space
+    return re.sub(r"[ \t]{2,}", " ", re.sub(r"(?m)^([‎‏]*)[ \t]+", r"\1", EMOJI.sub("", text)))
+
+
+def moved_to(e):
+    """The group's new id when Telegram says it was upgraded to a supergroup (parameters.migrate_to_chat_id), else None."""
+    if isinstance(e, urllib.error.HTTPError) and e.code == 400:
+        new = (telegram_said(e).get("parameters") or {}).get("migrate_to_chat_id")
+        return int(new) if new else None
+    return None
 
 
 def bot_token():
@@ -984,6 +1023,7 @@ class Bot:
             return json.load(r)
 
     def send(self, text):
+        text = no_emoji(text)                               # the owner's rule, msg 3903: no emoji anywhere
         try:
             if not self.tok or time.time() - self.tok_at > 600:
                 self.tok, self.tok_at = bot_token(), time.time()
@@ -1001,17 +1041,25 @@ class Bot:
                         raise
                     res = self.post_message(form)
             except urllib.error.HTTPError as e:
-                # TELEGRAM refused THIS CHAT (only the post's own answer counts — never the vault's or the telegram
-                # app's): the group moved, or the bot is out. It is found again, and never fallen back to.
-                if chat_refused(e):
-                    self.refused = self.chat
-                    forget_chat(self.chat)
-                    self.chat = None
-                raise
+                new = moved_to(e)
+                if new is None:
+                    # TELEGRAM refused THIS CHAT (only the post's own answer counts — never the vault's or the telegram
+                    # app's): the group moved, or the bot is out. It is found again, and never fallen back to.
+                    if chat_refused(e):
+                        self.refused = self.chat
+                        forget_chat(self.chat)
+                        self.chat = None
+                    raise
+                # the group became a supergroup, and Telegram names its new id: kept, and the line said there, now
+                keep_chat(new)
+                self.chat, self.chat_at, self.refused = new, time.time(), None
+                res = self.post_message({**form, "chat_id": new})
             self.error = None
             return res["result"]["message_id"]
         except Exception as e:                              # noqa: BLE001 — said in the state, never raised
             msg = f"{type(e).__name__}: {e}"
+            if isinstance(e, urllib.error.HTTPError) and telegram_said(e).get("description"):
+                msg += f" — {telegram_said(e)['description']}"      # Telegram's own why, not only «Bad Request»
             if self.tok:
                 msg = msg.replace(self.tok, "<token>")
             self.error = redact(msg)[:300]

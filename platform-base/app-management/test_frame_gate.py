@@ -106,6 +106,7 @@ def plane(monkeypatch):
     monkeypatch.setattr(app, "_closure_services", lambda aid: [])
     monkeypatch.setattr(app, "_disposition", lambda entry: (entry or {}).get("state", "disabled"))
     monkeypatch.setattr(app, "_signin_refresh", lambda: calls.append("signin") or {"ran": True, "rc": 0, "out": ""})
+    monkeypatch.setattr(app, "_go_live", lambda aid, m: None)                # the certificate/tile check is elsewhere
     monkeypatch.setattr(app, "_load_state", lambda: {})                      # the app was OFF before
     monkeypatch.setattr(framecheck, "REPO", REPO)
     monkeypatch.setenv("FRAMECHECK_CONNECT_TO", "office.test=127.0.0.1")
@@ -121,7 +122,7 @@ def test_warn_by_default_the_enable_succeeds_and_its_answer_carries_the_verdict(
     assert code == 200 and payload["ok"] and payload["enabled"]
     assert payload["frame"]["verdict"] == "refused" and not payload["frame"]["refuse"]
     assert "X-Frame-Options: DENY" in payload["frame"]["sentence"]
-    assert steps == ["state", "prepare", "containers", "health", "frame", "onboard", "automations"]
+    assert steps == ["state", "prepare", "containers", "health", "frame", "onboard", "automations", "go-live"]
     rec = json.loads((REPO / "data" / "platform" / "frame-checks.json").read_text(encoding="utf-8"))
     assert rec["notes"]["version"] == "2.0" and rec["notes"]["phase"] == "enable"
 

@@ -6,7 +6,7 @@ name: images
 #   * a FRESH CLONE BUILDS. `./dgo run` passes `--build` deliberately (dgo says why: a redeploy
 #     must never keep serving the image of a Dockerfile that has moved), so this workflow is not on
 #     anybody's critical path — it is what makes pulling *possible*.
-#   * a machine that must NOT compile PULLS: `BBOX_PREBUILT=1 ./dgo run`, or
+#   * a machine that must NOT compile PULLS: `DGO_PREBUILT=1 ./dgo run`, or
 #     `OVERLAYS=platform/profiles/ci-images.yml ./scripts/dc up -d --no-build`, or a plain
 #     `./scripts/dc up -d`. Every app compose names the published image beside its `build:` with
 #     `pull_policy: missing`, so an image that is not present locally is fetched and one that is, is

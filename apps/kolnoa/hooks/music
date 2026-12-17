@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#: music <slug> [--seconds 20] — a FluidSynth cue from the animatic's score -> music/cue-20s.{wav,mp3}:  ./dgo kolnoa music <slug> [--json]
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+kolnoa_cli music "$@"

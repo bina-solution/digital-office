@@ -13,6 +13,8 @@
 var binaAsk, binaTell;
 (function () {
   var doc = document;
+  // the office's language (DGO-3313): the page's `L` from the bina-lang runtime when it has one, else the Hebrew
+  function L(he, en) { try { return typeof window.L === "function" ? window.L(he, en) : he; } catch (e) { return he; } }
   var CSS = ".bask{position:fixed;inset:0;z-index:2147483000;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:16px;background:var(--scrim)}"
     + ".bask-card{display:flex;flex-direction:column;width:min(440px,100%);max-height:100%;overflow:auto;box-sizing:border-box;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow-lg);font:14px/1.5 var(--font,system-ui,sans-serif);text-align:start;outline:0}"
     + ".bask-card h2{margin:0 0 8px;font-size:16px;font-weight:800;line-height:1.35}"
@@ -22,6 +24,7 @@ var binaAsk, binaTell;
     + ".bask-facts{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0 0;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:9px}"
     + ".bask-facts dt{color:var(--muted);font-size:11px;font-weight:600;line-height:1.7}"
     + ".bask-facts dd{margin:0;font-size:12.5px;font-weight:600;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:right}"
+    + ".bask-card[dir=ltr] .bask-facts dd{text-align:left}"   // an English office's card (not `start`: with plaintext each value would pick its own side)
     + ".bask-field{display:grid;gap:5px;margin-top:10px;font-size:12px;font-weight:600;color:var(--muted)}"
     + ".bask-field input{font:inherit;font-size:13px;font-weight:400;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink)}"
     + ".bask-said{margin-top:10px;padding:8px 12px;border-radius:9px;border-inline-start:4px solid var(--red);background:color-mix(in srgb,var(--red) 14%,var(--surface));font-size:12.5px;overflow-wrap:anywhere}"
@@ -61,7 +64,7 @@ var binaAsk, binaTell;
       var scrim = el("div", "bask"), card = el("div", "bask-card"), read = el("div", "bask-read"), said = el("div", "bask-said");
       card.setAttribute("role", "alertdialog");
       card.setAttribute("aria-modal", "true");
-      card.setAttribute("dir", "rtl");
+      card.setAttribute("dir", (doc.documentElement && doc.documentElement.getAttribute("dir")) || "rtl");   // the page's
       card.setAttribute("tabindex", "-1");
       said.setAttribute("role", "alert");
       card.appendChild(el("h2", "", q.title));
@@ -80,8 +83,8 @@ var binaAsk, binaTell;
         lab.appendChild(field);
         card.appendChild(lab);
       }
-      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || "ביטול"),
-          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || "אישור");
+      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || L("ביטול", "Cancel")),
+          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || L("אישור", "OK"));
       no.setAttribute("type", "button");
       yes.setAttribute("type", "button");
       acts.appendChild(no);
@@ -91,7 +94,9 @@ var binaAsk, binaTell;
       scrim.appendChild(card);
       doc.body.appendChild(scrim);
 
-      function fit() { if (must) yes.disabled = field.value.trim() !== must; }
+      // (without case: a phone writes «Delete all» where the label shows «delete all»; Hebrew has none — a caller
+      // whose service compares exactly sends its own word, not the typed one)
+      function fit() { if (must) yes.disabled = field.value.trim().toLowerCase() !== String(must).toLowerCase(); }
       function home() { (field || (q.danger ? no : yes)).focus(); }
       function done(v) {
         doc.removeEventListener("keydown", key, true);
@@ -105,14 +110,14 @@ var binaAsk, binaTell;
         var v = field ? field.value : true;
         if (!q.run) return done(v);
         yes.disabled = no.disabled = true;                // in flight: busy, and there is nothing left to cancel
-        yes.textContent = "מבצע…";
+        yes.textContent = L("מבצע…", "Working…");
         said.textContent = "";
         card.focus();
         Promise.resolve(v).then(q.run).then(function () { done(v); }, function (e) {
-          yes.textContent = q.ok || "אישור";
+          yes.textContent = q.ok || L("אישור", "OK");
           yes.disabled = no.disabled = false;
           fit();
-          said.textContent = (e && e.message) || "הפעולה נכשלה";
+          said.textContent = (e && e.message) || L("הפעולה נכשלה", "The action failed");
           home();
         });
       }
@@ -209,12 +214,16 @@ var binaAsk, binaTell;
 })();
 /* @bina-ask:end */
 /* @bina-said:start */
-var binaSaid = (status) => (!status ? "אין תשובה מהשירות"
-  : status < 300 ? "התשובה אינה מה שהמסך ציפה לו — רענן את הדף"
-  : status === 401 ? "הכניסה פגה — רענן את הדף" : status === 403 ? "אין הרשאה לפעולה הזאת"
-  : status === 404 ? "השירות לא מכיר את הבקשה הזאת"
-  : status > 501 && status < 505 ? "השירות אינו זמין כרגע" : status >= 500 ? "השירות נתקל בשגיאה"
-  : "הבקשה נדחתה");
+// (in the office's language: the page's `L` from the bina-lang runtime when it has one, else the Hebrew — DGO-3313)
+var binaSaid = (status) => ((L) => (!status ? L("אין תשובה מהשירות", "The service did not answer")
+  : status < 300 ? L("התשובה אינה מה שהמסך ציפה לו — רענן את הדף", "The response wasn't what this page expected — refresh the page")
+  : status === 401 ? L("הכניסה פגה — רענן את הדף", "Your sign-in expired — refresh the page")
+  : status === 403 ? L("אין הרשאה לפעולה הזאת", "You don't have permission to do this")
+  : status === 404 ? L("השירות לא מכיר את הבקשה הזאת", "The service doesn't recognize this request")
+  : status > 501 && status < 505 ? L("השירות אינו זמין כרגע", "The service is not available right now")
+  : status >= 500 ? L("השירות נתקל בשגיאה", "The service ran into an error")
+  : L("הבקשה נדחתה", "The request was refused")))(
+    (typeof window !== "undefined" && typeof window.L === "function") ? window.L : (he) => he);
 // a request that could not even be sent answers like one that was refused, with status 0
 var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: async () => "" });
 /* @bina-said:end */
@@ -278,7 +287,13 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&a
    «1 הודעות», «1 שיחות», «1 שגיאות» — and a mailbox of «4421» stood a tile away from an archive of «13,811».
    A count of one is its own sentence, which only the place that says it knows; any other is the number, written
    as the office writes a number, and the plural. */
-const num = n => Number(n).toLocaleString("he-IL");
+// numbers and dates in the office's locale; the words through L (bina-lang.js, inlined first by index.html)
+const LOC = L("he-IL", "en-US");
+// words a row, the toolbar and the reader all say
+const W = { pick: L("בחירה", "Select"), unpick: L("ביטול הבחירה", "Clear the selection"), star: L("סימון בכוכב", "Star"),
+            imp: L("סימון כחשוב", "Mark important"), archive: L("העברה לארכיון", "Archive"), read: L("סימון כנקרא", "Mark as read"),
+            unread: L("סימון כלא נקרא", "Mark as unread"), nosubj: L("(ללא נושא)", "(no subject)") };
+const num = n => Number(n).toLocaleString(LOC);
 const one = (n, single, many) => (Number(n) === 1 ? single : `${num(n)} ${many}`);
 /* A left-to-right token inside a Hebrew line where markup cannot go (a placeholder): the two isolate marks
    around it, written by their numbers — a mark nobody can see is not left lying in the source. */
@@ -303,11 +318,11 @@ function errText(body, status) {
   return binaSaid(status);               // (it said «שגיאה (502)»: a number, where the office has words)
 }
 function errDetail(body, status) {
-  if (!body) return `קוד ${status}`;
+  if (!body) return `${L("קוד", "Code")} ${status}`;
   const parts = [];
-  if (body.upstream_status) parts.push(`שירות המייל השיב ${body.upstream_status}`);
+  if (body.upstream_status) parts.push(`${L("שירות המייל השיב", "The mail service answered")} ${body.upstream_status}`);
   if (body.upstream_path) parts.push(String(body.upstream_path));
-  if (!parts.length) parts.push(`קוד ${status}`);
+  if (!parts.length) parts.push(`${L("קוד", "Code")} ${status}`);
   return parts.join(" · ");
 }
 async function jf(u, opt) {
@@ -348,7 +363,7 @@ async function busy(btn, fn) {
 const SYS = new Set(["INBOX", "SENT", "DRAFT", "DRAFTS", "SPAM", "TRASH", "STARRED", "IMPORTANT", "UNREAD", "SENT-COPY"]);
 /* `/^\\+/` — leading BACKSLASHES: Gmail hands its system labels over IMAP as `\Starred` / `\Inbox`. */
 const nonSys = ls => (ls || []).filter(l => !SYS.has(String(l).replace(/^\\+/, "").toUpperCase()) && !String(l).startsWith("[Gmail]") && !/^Label_\d+$/.test(l));
-const INDOX_NS = /^אינדוקס(\s|-|$)/;
+const INDOX_NS = /^אינדוקס(\s|-|$)/;   /* @i18n-ok: the label names INDOX writes, matched — data, not words */
 const SYNC_NS = /^(sv3s[_-]|SENT-COPY$)/i;
 const isMachineLabel = l => INDOX_NS.test(String(l)) || SYNC_NS.test(String(l));
 /* Mail's own triage state — "did the label engine get to this yet". KEY -> name resolved through
@@ -359,8 +374,8 @@ const TRIAGE_KEYS = {
   waiting:   ["DOC_TO_SYNC", "BS_TO_SYNC", "DOC_LINK_TO_SYNC", "IN_PROGRESS"],
 };
 const TRIAGE_ORDER = ["failed", "processed", "waiting"];
-const TRIAGE_TITLE = { waiting: "ממתין למנוע התוויות", processed: "טופל על ידי מנוע התוויות",
-                       failed: "נכשל במנוע התוויות" };
+const TRIAGE_TITLE = { waiting: L("ממתין למנוע התוויות", "Waiting for the label engine"), processed: L("טופל על ידי מנוע התוויות", "Handled by the label engine"),
+                       failed: L("נכשל במנוע התוויות", "Failed in the label engine") };
 let TRIAGE_NAMES = { failed: new Set(), processed: new Set(), waiting: new Set() };
 let TRIAGE_ALL_NAMES = new Set();
 async function loadLabelMap() {
@@ -387,12 +402,12 @@ const fmtDate = s => {
   const d = new Date(s);
   if (isNaN(d)) return String(s).slice(0, 16);
   const today = new Date(), y = new Date(); y.setDate(today.getDate() - 1);
-  const hm = d.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
-  if (d.toDateString() === today.toDateString()) return "היום " + hm;
-  if (d.toDateString() === y.toDateString()) return "אתמול " + hm;
+  const hm = d.toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === today.toDateString()) return L("היום ", "Today ") + hm;
+  if (d.toDateString() === y.toDateString()) return L("אתמול ", "Yesterday ") + hm;
   if (d.getFullYear() !== today.getFullYear())
-    return d.toLocaleDateString("he-IL", { day: "numeric", month: "short", year: "numeric" });
-  return d.toLocaleDateString("he-IL", { day: "numeric", month: "short" }) + " " + hm;
+    return d.toLocaleDateString(LOC, { day: "numeric", month: "short", year: "numeric" });
+  return d.toLocaleDateString(LOC, { day: "numeric", month: "short" }) + " " + hm;
 };
 /* a ROW's date is the short one (Gmail's): today the hour, this year the day and month, else the day as
    a number; the full one is the row's title. «7 בנוב׳ 07:37» on every row cost a phone its date line. */
@@ -402,23 +417,24 @@ const fmtShort = s => {
   if (isNaN(d)) return esc(String(s).slice(0, 10));      // (it goes into the row's markup as it is)
   const today = new Date();
   if (d.toDateString() === today.toDateString())
-    return d.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" });
   if (d.getFullYear() === today.getFullYear())
-    return d.toLocaleDateString("he-IL", { day: "numeric", month: "short" });
-  return d.toLocaleDateString("he-IL", { day: "numeric", month: "numeric", year: "2-digit" });
+    return d.toLocaleDateString(LOC, { day: "numeric", month: "short" });
+  return d.toLocaleDateString(LOC, { day: "numeric", month: "numeric", year: "2-digit" });
 };
-const HE_MONTHS = ["ינואר","פברואר","מרץ","אפריל","מאי","יוני","יולי","אוגוסט","ספטמבר","אוקטובר","נובמבר","דצמבר"];
+// a group's month is the office's locale's own name for it (it was a Hebrew list of twelve)
+const monthName = d => d.toLocaleDateString(LOC, { month: "long" });
 function dayKey(s) {
   const d = new Date(s);
-  if (isNaN(d)) return "מוקדם יותר";
+  if (isNaN(d)) return L("מוקדם יותר", "Earlier");
   const now = new Date();
   const sod = x => { const c = new Date(x); c.setHours(0, 0, 0, 0); return c.getTime(); };
   const diff = Math.round((sod(now) - sod(d)) / 864e5);
-  if (diff <= 0) return "היום";
-  if (diff === 1) return "אתמול";
-  if (diff < 7) return "השבוע";
-  if (diff < 31 && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()) return "החודש";
-  return HE_MONTHS[d.getMonth()] + (d.getFullYear() === now.getFullYear() ? "" : " " + d.getFullYear());
+  if (diff <= 0) return L("היום", "Today");
+  if (diff === 1) return L("אתמול", "Yesterday");
+  if (diff < 7) return L("השבוע", "This week");
+  if (diff < 31 && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()) return L("החודש", "This month");
+  return monthName(d) + (d.getFullYear() === now.getFullYear() ? "" : " " + d.getFullYear());
 }
 const fromName = f => (f || "").replace(/<[^>]*>/, "").replace(/^["']|["']$/g, "").trim() || (f || "");
 const addrOf = f => (String(f || "").match(/<([^>]+)>/) || [null, String(f || "").trim()])[1];
@@ -558,8 +574,8 @@ const nav = replace => {
    through here (rail, gear menu, search, back buttons, browser history). */
 async function leaveGuard() {
   if (SCREEN !== "organizer" || !orgDirty()) return true;
-  return binaAsk({ danger: true, ok: "עזיבה בלי שמירה", cancel: "הישארות",
-                   title: "לעזוב את העורך בלי לשמור?", body: "יש שינויים בחוקי התיוג שלא נשמרו." });
+  return binaAsk({ danger: true, ok: L("עזיבה בלי שמירה", "Leave without saving"), cancel: L("הישארות", "Stay"),
+                   title: L("לעזוב את העורך בלי לשמור?", "Leave the editor without saving?"), body: L("יש שינויים בחוקי התיוג שלא נשמרו.", "There are unsaved changes to the labeling rules.") });
 }
 window.addEventListener("beforeunload", e => {
   if (SCREEN === "organizer" && orgDirty()) { e.preventDefault(); e.returnValue = ""; }
@@ -625,16 +641,17 @@ async function showList(o) {
    Fixed, frequency-ordered. NO counts: the mail service reports none, and a number computed from
    the loaded page of a N-message box is a plausible-looking lie. No "snoozed": there is no
    snooze in the backend model, so there is no such place for mail to be. */
+// (`he` is the word a person reads, in the office's language — L; `id` is the value)
 const SYS_VIEWS = [
-  { id: 'inbox',   he: 'דואר נכנס',   icon: 'inbox', primary: true },
-  { id: 'starred', he: 'מסומן בכוכב', icon: 'star' },
-  { id: 'sent',    he: 'נשלח',        icon: 'send' },
-  { id: 'drafts',  he: 'טיוטות',      icon: 'pencil' },
-  { id: 'attention', he: 'דורש טיפול', icon: 'alert' },
-  { id: 'important', he: 'חשוב',      icon: 'flag', more: true },
-  { id: 'all',     he: 'כל הדואר',    icon: 'mail', more: true },
-  { id: 'spam',    he: 'ספאם',        icon: 'ban',  more: true },
-  { id: 'trash',   he: 'אשפה',        icon: 'trash', more: true },
+  { id: 'inbox',   he: L('דואר נכנס', 'Inbox'),       icon: 'inbox', primary: true },
+  { id: 'starred', he: L('מסומן בכוכב', 'Starred'),   icon: 'star' },
+  { id: 'sent',    he: L('נשלח', 'Sent'),             icon: 'send' },
+  { id: 'drafts',  he: L('טיוטות', 'Drafts'),         icon: 'pencil' },
+  { id: 'attention', he: L('דורש טיפול', 'Needs attention'), icon: 'alert' },
+  { id: 'important', he: L('חשוב', 'Important'),      icon: 'flag', more: true },
+  { id: 'all',     he: L('כל הדואר', 'All mail'),     icon: 'mail', more: true },
+  { id: 'spam',    he: L('ספאם', 'Spam'),             icon: 'ban',  more: true },
+  { id: 'trash',   he: L('אשפה', 'Trash'),            icon: 'trash', more: true },
 ];
 let SELMENU = false;                       // select-all predicate menu open?
 let DENSITY = "cozy";                      // comfortable · cozy · compact
@@ -643,11 +660,11 @@ let SETTINGS_SECTION = "";
 
 /* ── the time window — SERVER-SIDE (an IMAP SINCE term), `tz` = the browser's own offset ── */
 const WINDOWS = [
-  { id: 'all',   he: 'הכל' },
-  { id: '30m',   he: '30 דק׳' },
-  { id: '1h',    he: 'שעה' },
-  { id: 'today', he: 'היום' },
-  { id: 'month', he: 'החודש' },
+  { id: 'all',   he: L('הכל', 'All') },
+  { id: '30m',   he: L('30 דק׳', '30 min') },
+  { id: '1h',    he: L('שעה', '1 hour') },
+  { id: 'today', he: L('היום', 'Today') },
+  { id: 'month', he: L('החודש', 'This month') },
 ];
 const WIN_KEY = "win";
 function loadWin() {
@@ -689,29 +706,29 @@ function mountSide() {
   const el = $("#sideNav"); if (!el) return null;
   NAV = BinaNav.mount(el, {
     id: "mail",
-    brand: { name: "מייל", sub: ACCOUNT_LINE, avatar: "מ" },
+    brand: { name: L("מייל", "Mail"), sub: ACCOUNT_LINE, avatar: L("מ", "M") },
     /* the one action that is always in the same place, at finger size */
-    primary: { label: "כתיבה", icon: ic("pencil"), onClick: () => compose() },
+    primary: { label: L("כתיבה", "Compose"), icon: ic("pencil"), onClick: () => compose() },
     /* The search lives in the MENU and it searches MAIL (`filter:false` is how it says so): the top
        bar belongs to the reader, and a 260px input up there was the first thing a narrow window
        lost. Enter runs it — the same grammar as before, label:"…" from: and all. */
     search: {
       /* (each operator is its own left-to-right token inside the Hebrew hint — ltr(): written bare, the
          line reordered them and the box read «'וכו :label:"…" from חיפוש… (גם», cut at its end) */
-      placeholder: `חיפוש… (גם ${ltr("label:")} ו־${ltr("from:")})`,
+      placeholder: L(`חיפוש… (גם ${ltr("label:")} ו־${ltr("from:")})`, `Search… (also ${ltr("label:")} and ${ltr("from:")})`),
       filter: false,
       value: QUERY,
       onInput: q => { QUERY = q.trim(); },
     },
     sections: [
-      { id: "boxes",  title: "חשבונות", items: boxItems() },
-      { id: "views",  title: "תיבות", items: viewItems(),  showMore: SYS_TAIL },
-      { id: "labels", title: "תוויות", items: labelItems(), showMore: 8,
-        actions: [{ icon: ic("refresh"), label: "רענון תוויות", onClick: () => loadLabels() }] },
+      { id: "boxes",  title: L("חשבונות", "Accounts"), items: boxItems() },
+      { id: "views",  title: L("תיבות", "Mailboxes"), items: viewItems(),  showMore: SYS_TAIL },
+      { id: "labels", title: L("תוויות", "Labels"), items: labelItems(), showMore: 8,
+        actions: [{ icon: ic("refresh"), label: L("רענון תוויות", "Refresh labels"), onClick: () => loadLabels() }] },
     ],
     footer: {
       items: [{
-        id: "settings", label: "הגדרות", icon: ic("settings"), keepOpen: true,
+        id: "settings", label: L("הגדרות", "Settings"), icon: ic("settings"), keepOpen: true,
         onClick: e => { e.stopPropagation(); setGear(!GEAR_OPEN); },
       }],
       /* the popup itself: the component owns rows, and an app still owns a menu that opens over them */
@@ -742,11 +759,11 @@ function boxItems() {
     id: "mb:" + c.id,
     label: c.account_hint || connName(c),
     icon: ic(isLocalConn(c) ? "server" : "mail"),
-    title: [isLocalConn(c) ? "תיבה של הלשכה" : "Gmail", c.id === CONN.active ? "ברירת המחדל של הסוכנים" : ""].filter(Boolean).join(" · "),
-    tail: c.id === cur ? `<span class="mb-on" aria-label="מוצגת עכשיו">${ic("check")}</span>` : "",
+    title: [isLocalConn(c) ? L("תיבה של הלשכה", "The office's mailbox") : "Gmail", c.id === CONN.active ? L("ברירת המחדל של הסוכנים", "The agents' default") : ""].filter(Boolean).join(" · "),
+    tail: c.id === cur ? `<span class="mb-on" aria-label="${L("מוצגת עכשיו", "Shown now")}">${ic("check")}</span>` : "",
     onClick: e => { e.preventDefault(); openMailbox(c); },
   }));
-  rows.push({ id: "mb:connect", label: "חיבור חשבון", icon: ic("plus"), title: "Gmail, או תיבה של הלשכה",
+  rows.push({ id: "mb:connect", label: L("חיבור חשבון", "Connect an account"), icon: ic("plus"), title: L("Gmail, או תיבה של הלשכה", "Gmail, or a mailbox of the office"),
               onClick: e => { e.preventDefault(); if (NAV && NAV.isOpen()) NAV.close(); openSettings("connect", true); } });
   return rows;
 }
@@ -778,10 +795,10 @@ function viewItems() {
 /* the reader's OWN labels, flat; the dot rides in the row's TRAILING slot so a long label keeps the
    whole width and the dot can never be what pushes it out of the row. */
 function labelItems() {
-  if (LABELS_ERROR) return [{ id: "labels-error", label: "לא ניתן לטעון תוויות", icon: ic("alert"), disabled: true, title: LABELS_ERROR }];
+  if (LABELS_ERROR) return [{ id: "labels-error", label: L("לא ניתן לטעון תוויות", "The labels could not be loaded"), icon: ic("alert"), disabled: true, title: LABELS_ERROR }];
   // (a mailbox that could not be reached said «אין תוויות עדיין» under «לא ניתן להתחבר לתיבה»: its labels were never asked)
   if (!LABELS_READ) return [];
-  if (!LABELS.length) return [{ id: "labels-empty", label: "אין תוויות עדיין", disabled: true }];
+  if (!LABELS.length) return [{ id: "labels-empty", label: L("אין תוויות עדיין", "No labels yet"), disabled: true }];
   return LABELS.slice().sort().map(name => ({
     id: "label:" + name,
     label: name,
@@ -813,9 +830,9 @@ function renderGear() {
   const menu = $("#gearMenu"); if (!menu) return;
   menu.innerHTML = `
     <a href="${esc(href('/organizer'))}" data-go="organizer" role="menuitem"><span class="ic">${ic('tag')}</span>
-      <span><span>חוקי תיוג</span><span class="sub">מה מתויג אוטומטית, לפי אילו חוקים, באיזה סדר</span></span></a>
+      <span><span>${L("חוקי תיוג", "Labeling rules")}</span><span class="sub">${L("מה מתויג אוטומטית, לפי אילו חוקים, באיזה סדר", "What is labeled automatically, by which rules, in what order")}</span></span></a>
     <a href="${esc(href('/settings'))}" data-go="settings" role="menuitem"><span class="ic">${ic('server')}</span>
-      <span><span>הגדרות תיבה</span><span class="sub">כתובות בחברה · דואר פרטי · חיבור חשבון</span></span></a>`;
+      <span><span>${L("הגדרות תיבה", "Mailbox settings")}</span><span class="sub">${L("כתובות בחברה · דואר פרטי · חיבור חשבון", "Company addresses · private mail · connect an account")}</span></span></a>`;
   menu.querySelectorAll("[data-go]").forEach(a => a.onclick = async e => {
     e.preventDefault(); setGear(false);
     /* The row that opens this menu keeps the drawer open (`keepOpen`: the menu lives inside it), so a
@@ -831,7 +848,7 @@ let UNDO_N = null;
 function snack(text, undoFn) {
   if (UNDO_N) UNDO_N.remove();
   // (a reversal that fails is said by its own request — `jf` — so nothing is left to catch but the rejection)
-  UNDO_N = binaTell(text, "ok", undoFn ? { ms: 7000, act: ["ביטול", () => { Promise.resolve(undoFn()).catch(() => {}); }] } : 7000);
+  UNDO_N = binaTell(text, "ok", undoFn ? { ms: 7000, act: [L("ביטול", "Undo"), () => { Promise.resolve(undoFn()).catch(() => {}); }] } : 7000);
 }
 
 /* ── sidebar: the reader's own labels, flat (the rows are the component's) ── */
@@ -840,7 +857,7 @@ async function loadLabels() {
     LABELS = nonSys((await jf("api/labels", { silent: true })).labels || []).filter(n => !isMachineLabel(n));
     LABELS_ERROR = ""; LABELS_READ = true;
   } catch (e) {
-    LABELS_ERROR = e.message || "שגיאה";
+    LABELS_ERROR = e.message || L("שגיאה", "Error");
   }
   renderSide();
 }
@@ -886,8 +903,8 @@ async function fetchPage(seq) {
 function viewTitleHtml() {
   const sv = SYS_VIEWS.find(v => v.id === (VIEW || "inbox"));
   return CURLABEL ? `${ic("tag")} <bdi>${esc(CURLABEL)}</bdi>`
-    : QUERY   ? `${ic("search")} חיפוש: <bdi>${esc(QUERY)}</bdi>`
-    : sv      ? `${ic(sv.icon)} ${esc(sv.he)}` : `${ic("inbox")} דואר נכנס`;
+    : QUERY   ? `${ic("search")} ${L("חיפוש:", "Search:")} <bdi>${esc(QUERY)}</bdi>`
+    : sv      ? `${ic(sv.icon)} ${esc(sv.he)}` : `${ic("inbox")} ${SYS_VIEWS[0].he}`;
 }
 let LIST_ERR = null;
 async function loadList() {
@@ -896,8 +913,8 @@ async function loadList() {
   markActive();
   MSGS = []; TOTAL = 0; HASMORE = false; CURSOR = 0; TESTTOTAL = 0; LIST_ERR = null;
   EXPTHREADS.clear(); SHOWCHIPS.clear();
-  if (SCREEN === "list") $("#msgTable").innerHTML = `<div class="empty">טוען…</div>`;
-  $("#statusbar").textContent = "טוען…";
+  if (SCREEN === "list") $("#msgTable").innerHTML = `<div class="empty">${L("טוען…", "Loading…")}</div>`;
+  $("#statusbar").textContent = L("טוען…", "Loading…");
   try {
     await fetchPage(seq);
     // pages can come back mostly test-filtered — keep pulling until the screen has content
@@ -917,7 +934,8 @@ async function digMore(target = 25) {
   try {
     for (let i = 0; seq === LIST_SEQ && HASMORE && MSGS.length - start < target && i < 20; i++) {
       await fetchPage(seq);
-      $("#statusbar").textContent = `טוען עוד… (${one(MSGS.length, "הודעה אחת", "הודעות")}, נסרקו עד ${num(TOTAL)})`;
+      $("#statusbar").textContent = L(`טוען עוד… (${one(MSGS.length, "הודעה אחת", "הודעות")}, נסרקו עד ${num(TOTAL)})`,
+                                      `Loading more… (${one(MSGS.length, "one message", "messages")}, scanned up to ${num(TOTAL)})`);
     }
   } catch (e) { /* the notice already carries the reason; the list keeps what it has */ }
   finally { DIGGING = false; }
@@ -958,58 +976,60 @@ function rowHtml(m, cls, threadKey, threadN) {
   const mine = hasLbl(m, "SENT");
   const to = mine ? firstRecipient(m.to) : "";
   /* (in «נשלח» every row is ours, so the row names whom it went to — Gmail's «אל:»; elsewhere it is «אני») */
-  const who = !mine ? fromName(m.from) : VIEW === "sent" && to ? "אל: " + to : "אני";
-  const preview = m.snippet || (mine && to && VIEW !== "sent" ? "אל: " + to : "");
+  const who = !mine ? fromName(m.from) : VIEW === "sent" && to ? L("אל: ", "To: ") + to : L("אני", "Me");
+  const preview = m.snippet || (mine && to && VIEW !== "sent" ? L("אל: ", "To: ") + to : "");
   const snip = preview ? `<span class="gm-dash"> — </span><bdi class="gm-snip">${esc(preview)}</bdi>` : "";
   const picked = SELECTED.has(m.id);
   const rowBusy = BUSY_IDS.has(m.id);
-  const av = picked ? `<span class="gm-av" data-pick="${esc(m.id)}" title="ביטול הבחירה">${ic("check")}</span>`
-    : mine ? `<span class="gm-av me" data-pick="${esc(m.id)}" title="בחירה">${ic("send")}</span>`
-    : `<span class="gm-av" data-pick="${esc(m.id)}" title="בחירה" style="background:${avatarColor(who)}">${esc(initials(who))}</span>`;
+  const av = picked ? `<span class="gm-av" data-pick="${esc(m.id)}" title="${W.unpick}">${ic("check")}</span>`
+    : mine ? `<span class="gm-av me" data-pick="${esc(m.id)}" title="${W.pick}">${ic("send")}</span>`
+    : `<span class="gm-av" data-pick="${esc(m.id)}" title="${W.pick}" style="background:${avatarColor(who)}">${esc(initials(who))}</span>`;
   const thx = threadN > 1
-    ? `<span class="thx" data-th="${esc(threadKey)}" title="הודעות בשיחה">${EXPTHREADS.has(threadKey) ? ic("chevron") : num(threadN)}</span>` : "";
+    ? `<span class="thx" data-th="${esc(threadKey)}" title="${L("הודעות בשיחה", "Messages in the conversation")}">${EXPTHREADS.has(threadKey) ? ic("chevron") : num(threadN)}</span>` : "";
   return `<div class="gm-row ${cls || ""} ${unread ? "unread" : ""} ${picked ? "sel" : ""} ${rowBusy ? "busy" : ""}"
                data-id="${esc(m.id)}" role="listitem" tabindex="0" aria-selected="${picked}" ${rowBusy ? 'aria-busy="true"' : ""}>
     <span class="gm-cb ${picked ? "on" : ""}" data-cb="${esc(m.id)}" role="checkbox"
-          aria-checked="${picked}" aria-label="בחירה"></span>
-    <button class="gm-star ${isStarred(m) ? "on" : ""}" data-star="${esc(m.id)}" type="button" aria-label="סימון בכוכב" title="סימון בכוכב">${ic("star")}</button>
-    <button class="gm-imp ${isImportant(m) ? "on" : ""}" data-imp="${esc(m.id)}" type="button" aria-label="סימון כחשוב" title="סימון כחשוב">${ic("flag")}</button>
+          aria-checked="${picked}" aria-label="${W.pick}"></span>
+    <button class="gm-star ${isStarred(m) ? "on" : ""}" data-star="${esc(m.id)}" type="button" aria-label="${W.star}" title="${W.star}">${ic("star")}</button>
+    <button class="gm-imp ${isImportant(m) ? "on" : ""}" data-imp="${esc(m.id)}" type="button" aria-label="${W.imp}" title="${W.imp}">${ic("flag")}</button>
     ${av}
     <span class="gm-from"><bdi>${esc(who)}</bdi>${thx}</span>
     <span class="gm-main">
-      <bdi class="gm-sub">${esc(m.subject || "(ללא נושא)")}</bdi>${snip}
+      <bdi class="gm-sub">${esc(m.subject || W.nosubj)}</bdi>${snip}
       ${chipHtml}
     </span>
-    ${m.hasAttachment ? `<span class="gm-att" title="קובץ מצורף">${ic("paperclip")}</span>` : `<span class="gm-att"></span>`}
+    ${m.hasAttachment ? `<span class="gm-att" title="${L("קובץ מצורף", "Attachment")}">${ic("paperclip")}</span>` : `<span class="gm-att"></span>`}
     ${triage
       ? `<span class="gm-triage ${triage}" role="img" aria-label="${TRIAGE_TITLE[triage]}" title="${TRIAGE_TITLE[triage]}"></span>`
       : `<span class="gm-triage"></span>`}
     <span class="gm-when" title="${esc(fmtDate(m.date))}">${fmtShort(m.date)}</span>
     <span class="gm-acts">
-      <button class="gm-act" data-act="archive" data-id="${esc(m.id)}" type="button" title="העברה לארכיון" aria-label="העברה לארכיון">${ic("archive")}</button>
-      ${canReadState() ? `<button class="gm-act" data-act="read" data-id="${esc(m.id)}" type="button" title="${unread ? "סימון כנקרא" : "סימון כלא נקרא"}" aria-label="${unread ? "סימון כנקרא" : "סימון כלא נקרא"}">${ic(unread ? "mail-open" : "mail")}</button>` : ""}
+      <button class="gm-act" data-act="archive" data-id="${esc(m.id)}" type="button" title="${W.archive}" aria-label="${W.archive}">${ic("archive")}</button>
+      ${canReadState() ? `<button class="gm-act" data-act="read" data-id="${esc(m.id)}" type="button" title="${unread ? W.read : W.unread}" aria-label="${unread ? W.read : W.unread}">${ic(unread ? "mail-open" : "mail")}</button>` : ""}
     </span>
   </div>`;
 }
 function emptyText() {
   if (WIN !== "all") {
     const w = WINDOWS.find(x => x.id === WIN);
-    return `אין הודעות בטווח „${w ? w.he : WIN}” · <a class="testline" data-win="all">הצג את הכל</a>`;
+    return L(`אין הודעות בטווח „${w ? w.he : WIN}” · <a class="testline" data-win="all">הצג את הכל</a>`,
+             `No messages in “${w ? w.he : WIN}” · <a class="testline" data-win="all">Show all</a>`);
   }
-  if (QUERY) return "לא נמצאו הודעות תואמות";
-  if (CURLABEL) return "אין הודעות בתווית זו";
-  return { "": "סיימת! אין דואר חדש", inbox: "סיימת! אין דואר חדש",
-           attention: "אין מסמכים שדורשים טיפול",
-           starred: "לא סימנת הודעות בכוכב",
-           sent: "לא נשלחו הודעות", drafts: "אין טיוטות",
-           important: "אין הודעות שסומנו כחשובות", spam: "אין ספאם", trash: "האשפה ריקה"
-         }[VIEW] || "אין הודעות";
+  if (QUERY) return L("לא נמצאו הודעות תואמות", "No matching messages");
+  if (CURLABEL) return L("אין הודעות בתווית זו", "No messages with this label");
+  const done = L("סיימת! אין דואר חדש", "All done! No new mail");
+  return { "": done, inbox: done,
+           attention: L("אין מסמכים שדורשים טיפול", "No documents need attention"),
+           starred: L("לא סימנת הודעות בכוכב", "You have not starred any messages"),
+           sent: L("לא נשלחו הודעות", "No messages were sent"), drafts: L("אין טיוטות", "No drafts"),
+           important: L("אין הודעות שסומנו כחשובות", "No messages marked important"), spam: L("אין ספאם", "No spam"), trash: L("האשפה ריקה", "The trash is empty")
+         }[VIEW] || L("אין הודעות", "No messages");
 }
 /* every scope is server-side; only rows an action just removed are hidden here until the next load */
 function visibleMsgs() { return MSGS.filter(m => !HIDDEN.has(m.id)); }
 
 function winSeg() {
-  return `<span class="seg gm-win${WINBUSY ? " busy" : ""}" role="radiogroup" aria-label="טווח זמן">`
+  return `<span class="seg gm-win${WINBUSY ? " busy" : ""}" role="radiogroup" aria-label="${L("טווח זמן", "Time range")}">`
     + WINDOWS.map(w => `<button role="radio" type="button" aria-checked="${w.id === WIN}"`
         + ` class="${w.id === WIN ? "on" : ""}" data-win="${w.id}">${w.he}</button>`).join("")
     + `</span>`;
@@ -1035,11 +1055,11 @@ function bundleHtml(items) {
   const head = items[0], open = EXPTHREADS.has(BUNDLE_KEY);
   const unread = items.some(isUnread);
   return `<div class="gm-row gm-bundle ${unread ? "unread" : ""}" data-bundle="${BUNDLE_KEY}" role="listitem" tabindex="0"
-               aria-expanded="${open}" title="${open ? "סגירה" : "הצגת ההודעות שלא נמסרו"}">
+               aria-expanded="${open}" title="${open ? L("סגירה", "Close") : L("הצגת ההודעות שלא נמסרו", "Show the messages that were not delivered")}">
     <span class="gm-cb" aria-hidden="true"></span><span class="gm-star" aria-hidden="true"></span><span class="gm-imp" aria-hidden="true"></span>
     <span class="gm-av" aria-hidden="true">${ic("alert")}</span>
-    <span class="gm-from"><bdi>לא נמסרו</bdi><span class="gm-n">${num(items.length)}</span></span>
-    <span class="gm-main"><bdi class="gm-sub">${one(items.length, "הודעה אחת חזרה לשולח", "הודעות חזרו לשולח")}</bdi><span class="gm-dash"> — </span><bdi class="gm-snip">${esc(fromName(head.from))}</bdi></span>
+    <span class="gm-from"><bdi>${L("לא נמסרו", "Not delivered")}</bdi><span class="gm-n">${num(items.length)}</span></span>
+    <span class="gm-main"><bdi class="gm-sub">${L(one(items.length, "הודעה אחת חזרה לשולח", "הודעות חזרו לשולח"), one(items.length, "one message returned to sender", "messages returned to sender"))}</bdi><span class="gm-dash"> — </span><bdi class="gm-snip">${esc(fromName(head.from))}</bdi></span>
     <span class="gm-att"></span><span class="gm-triage"></span>
     <span class="gm-when" title="${esc(fmtDate(head.date))}">${fmtShort(head.date)}</span>
     <span class="gm-chev" aria-hidden="true">${ic("chevron")}</span>
@@ -1078,41 +1098,41 @@ function renderList() {
   const nSel = SELECTED.size;
   const shown = visibleMsgs().length;
   const selMenu = SELMENU ? `<div class="gm-selmenu" role="menu">
-      ${[["all", "הכל"], ["none", "כלום"], ...(canReadState() ? [["read", "נקראו"], ["unread", "לא נקראו"]] : []),
-         ["starred", "מסומנים בכוכב"], ["unstarred", "ללא כוכב"]]
+      ${[["all", L("הכל", "All")], ["none", L("כלום", "None")], ...(canReadState() ? [["read", L("נקראו", "Read")], ["unread", L("לא נקראו", "Unread")]] : []),
+         ["starred", L("מסומנים בכוכב", "Starred")], ["unstarred", L("ללא כוכב", "Unstarred")]]
         .map(([k, t]) => `<button data-sel="${k}" type="button" role="menuitem">${t}</button>`).join("")}
     </div>` : "";
   /* the window and the refresh stay visible during a bulk selection — a selection is not a mode */
   const toolbar = `<div class="gm-tools">
       <span class="gm-selwrap">
         <span class="gm-cb ${nSel ? (nSel === shown ? "on" : "some") : ""}" id="gmAll"
-              role="checkbox" aria-checked="${nSel > 0}" aria-label="בחירת הכל"></span>
-        <button class="gm-caret" id="gmAllCaret" type="button" aria-haspopup="menu" aria-expanded="${SELMENU}" aria-label="אפשרויות בחירה">${ic("chevron")}</button>
+              role="checkbox" aria-checked="${nSel > 0}" aria-label="${L("בחירת הכל", "Select all")}"></span>
+        <button class="gm-caret" id="gmAllCaret" type="button" aria-haspopup="menu" aria-expanded="${SELMENU}" aria-label="${L("אפשרויות בחירה", "Selection options")}">${ic("chevron")}</button>
         ${selMenu}
       </span>
-      ${nSel ? `<span class="gm-selinfo">${nSel === 1 ? "נבחרה" : "נבחרו"} ${num(nSel)}</span>
+      ${nSel ? `<span class="gm-selinfo">${L(nSel === 1 ? "נבחרה" : "נבחרו", "Selected")} ${num(nSel)}</span>
            <span class="gm-bulk">
-           <button class="gm-tbtn" data-bulk="archive" type="button" title="העברה לארכיון">${ic("archive")}<span class="tl">ארכיון</span></button>
-           ${canReadState() ? `<button class="gm-tbtn" data-bulk="read" type="button" title="סימון כנקרא">${ic("mail-open")}<span class="tl">סימון כנקרא</span></button>
-           <button class="gm-tbtn" data-bulk="unread" type="button" title="סימון כלא נקרא">${ic("mail")}<span class="tl">סימון כלא נקרא</span></button>` : ""}
-           <button class="gm-tbtn" data-bulk="clear" type="button" title="ביטול הבחירה">${ic("x")}<span class="tl">ביטול הבחירה</span></button></span>` : ""}
-      <button class="gm-tbtn" id="gmRefresh" type="button" title="רענון" aria-label="רענון" ${REFRESHING ? 'disabled aria-busy="true"' : ""}>${ic("refresh")}</button>
-      <button class="gm-tbtn" id="gmDensity" type="button" title="צפיפות התצוגה" aria-label="צפיפות התצוגה">${ic("menu")}</button>
+           <button class="gm-tbtn" data-bulk="archive" type="button" title="${W.archive}">${ic("archive")}<span class="tl">${L("ארכיון", "Archive")}</span></button>
+           ${canReadState() ? `<button class="gm-tbtn" data-bulk="read" type="button" title="${W.read}">${ic("mail-open")}<span class="tl">${W.read}</span></button>
+           <button class="gm-tbtn" data-bulk="unread" type="button" title="${W.unread}">${ic("mail")}<span class="tl">${W.unread}</span></button>` : ""}
+           <button class="gm-tbtn" data-bulk="clear" type="button" title="${W.unpick}">${ic("x")}<span class="tl">${W.unpick}</span></button></span>` : ""}
+      <button class="gm-tbtn" id="gmRefresh" type="button" title="${L("רענון", "Refresh")}" aria-label="${L("רענון", "Refresh")}" ${REFRESHING ? 'disabled aria-busy="true"' : ""}>${ic("refresh")}</button>
+      <button class="gm-tbtn" id="gmDensity" type="button" title="${L("צפיפות התצוגה", "Display density")}" aria-label="${L("צפיפות התצוגה", "Display density")}">${ic("menu")}</button>
       ${winSeg()}
-      <span class="gm-count">${shown ? `${num(shown)} מתוך ${num(TOTAL)}` : ""}</span>
+      <span class="gm-count">${shown ? `${num(shown)} ${L("מתוך", "of")} ${num(TOTAL)}` : ""}</span>
     </div>`;
   const convs = order.filter(k => k !== BUNDLE_KEY).length + (byThread.get(BUNDLE_KEY) || []).length;
   const status = LIST_ERR ? "" :
-    (TOTAL > shown ? `מציג ${num(shown)} מתוך ${num(TOTAL)}` : one(shown, "הודעה אחת", "הודעות"))
-    + (convs !== shown ? ` · ${one(convs, "שיחה אחת", "שיחות")}` : "")
-    + (HASMORE ? ` · <a class="testline" data-foot="more" role="button" tabindex="0">טען עוד</a>` : "")
+    (TOTAL > shown ? L(`מציג ${num(shown)} מתוך ${num(TOTAL)}`, `Showing ${num(shown)} of ${num(TOTAL)}`) : L(one(shown, "הודעה אחת", "הודעות"), one(shown, "one message", "messages")))
+    + (convs !== shown ? ` · ${L(one(convs, "שיחה אחת", "שיחות"), one(convs, "one conversation", "conversations"))}` : "")
+    + (HASMORE ? ` · <a class="testline" data-foot="more" role="button" tabindex="0">${L("טען עוד", "Load more")}</a>` : "")
     + (TESTTOTAL
-      ? ` · <a class="testline" data-foot="test" role="button" tabindex="0">${TESTHIDDEN ? `דואר בדיקה מוסתר (${num(TESTTOTAL)}) — הצג` : `הסתר דואר בדיקה (${num(TESTTOTAL)})`}</a>` : "");
+      ? ` · <a class="testline" data-foot="test" role="button" tabindex="0">${TESTHIDDEN ? L(`דואר בדיקה מוסתר (${num(TESTTOTAL)}) — הצג`, `Test mail hidden (${num(TESTTOTAL)}) — show`) : L(`הסתר דואר בדיקה (${num(TESTTOTAL)})`, `Hide test mail (${num(TESTTOTAL)})`)}</a>` : "");
   let body;
   if (LIST_ERR) {
-    body = `<div class="failbox">${ic("alert")}<b>לא ניתן לטעון את ההודעות</b>
+    body = `<div class="failbox">${ic("alert")}<b>${L("לא ניתן לטעון את ההודעות", "The messages could not be loaded")}</b>
       <span class="why"><bdi>${esc(LIST_ERR.message)}</bdi>${LIST_ERR.detail ? ` · <bdi>${esc(LIST_ERR.detail)}</bdi>` : ""}</span>
-      <button class="btn" id="listRetry" type="button">${ic("refresh")} נסה שוב</button></div>`;
+      <button class="btn" id="listRetry" type="button">${ic("refresh")} ${L("נסה שוב", "Try again")}</button></div>`;
   } else {
     /* (a phone has no status bar under the list: its words are the list's last row) */
     body = order.length ? `<div class="gm-list" role="list">${html}</div><div class="gm-foot">${status}</div>`
@@ -1158,7 +1178,7 @@ $("#topRefresh").addEventListener("click", () => refreshView());
 function reportWidget() {
   if (!EMBEDDED) return;
   const n = visibleMsgs().filter(isUnread).length;
-  try { window.parent.postMessage({ type: "bina:widget", label: n ? one(n, "1 לא נקראה", "לא נקראו") : "אין חדשות" }, location.origin); }   // (it said «1 לא נקראו»; the words the notifications' widget says, which has no room for «אחת»)
+  try { window.parent.postMessage({ type: "bina:widget", label: n ? L(one(n, "1 לא נקראה", "לא נקראו"), one(n, "1 unread", "unread")) : L("אין חדשות", "Nothing new") }, location.origin); }   // (it said «1 לא נקראו»; the words the notifications' widget says, which has no room for «אחת»)
   catch (e) { /* opaque parent — nothing to report */ }
 }
 function toggleSet(set, id) { set.has(id) ? set.delete(id) : set.add(id); }
@@ -1178,11 +1198,12 @@ function leavesScope(mark, on) {
       || (scope === "starred" && mark === "starred" && !on)
       || (scope === "important" && mark === "important" && !on);
 }
+// what was done, for one message and for many — in the office's language (English says it once: «archived»)
 const MARK_TEXT = {
-  "archived:on": ["הועברה לארכיון", "הועברו לארכיון"], "archived:off": ["הוחזרה לדואר הנכנס", "הוחזרו לדואר הנכנס"],
-  "unread:off": ["סומנה כנקראה", "סומנו כנקראו"],      "unread:on": ["סומנה כלא נקראה", "סומנו כלא נקראו"],
-  "starred:on": ["סומנה בכוכב", "סומנו בכוכב"],        "starred:off": ["הכוכב הוסר", "הכוכב הוסר"],
-  "important:on": ["סומנה כחשובה", "סומנו כחשובות"],   "important:off": ["סימון החשיבות הוסר", "סימון החשיבות הוסר"],
+  "archived:on": L(["הועברה לארכיון", "הועברו לארכיון"], ["archived", "archived"]), "archived:off": L(["הוחזרה לדואר הנכנס", "הוחזרו לדואר הנכנס"], ["moved back to the inbox", "moved back to the inbox"]),
+  "unread:off": L(["סומנה כנקראה", "סומנו כנקראו"], ["marked as read", "marked as read"]), "unread:on": L(["סומנה כלא נקראה", "סומנו כלא נקראו"], ["marked as unread", "marked as unread"]),
+  "starred:on": L(["סומנה בכוכב", "סומנו בכוכב"], ["starred", "starred"]), "starred:off": L(["הכוכב הוסר", "הכוכב הוסר"], ["unstarred", "unstarred"]),
+  "important:on": L(["סומנה כחשובה", "סומנו כחשובות"], ["marked important", "marked important"]), "important:off": L(["סימון החשיבות הוסר", "סימון החשיבות הוסר"], ["no longer marked important", "no longer marked important"]),
 };
 async function applyMark(ids, mark, on, o) {
   o = o || {};
@@ -1215,8 +1236,8 @@ async function applyMark(ids, mark, on, o) {
   ids.forEach(id => BUSY_IDS.delete(id));
   renderList();
   if (!o.quiet) {
-    const t = MARK_TEXT[mark + ":" + (on ? "on" : "off")] || ["בוצע", "בוצע"];
-    const text = ids.length === 1 ? "ההודעה " + t[0] : `${ids.length} הודעות ${t[1]}`;
+    const t = MARK_TEXT[mark + ":" + (on ? "on" : "off")] || L(["בוצע", "בוצע"], ["done", "done"]);
+    const text = ids.length === 1 ? L("ההודעה ", "The message was ") + t[0] : L(`${ids.length} הודעות ${t[1]}`, `${ids.length} messages were ${t[1]}`);
     snack(text, () => applyMark(ids, mark, !on, { quiet: true }));
   }
   return true;
@@ -1290,7 +1311,7 @@ $("#msgTable").addEventListener("click", e => {
   if (e.target.closest("#gmDensity")) {
     DENSITY = DENSITY === "cozy" ? "compact" : DENSITY === "compact" ? "comfortable" : "cozy";
     document.body.dataset.density = DENSITY;
-    binaTell({ comfortable: "צפיפות: נוחה", cozy: "צפיפות: רגילה", compact: "צפיפות: צפופה" }[DENSITY]);
+    binaTell({ comfortable: L("צפיפות: נוחה", "Density: comfortable"), cozy: L("צפיפות: רגילה", "Density: regular"), compact: L("צפיפות: צפופה", "Density: compact") }[DENSITY]);
     renderList(); return;
   }
 
@@ -1355,7 +1376,7 @@ $("#msgTable").addEventListener("pointermove", e => {
     }
     s.on = true;
     s.row.classList.add("swiping");
-    s.row.insertAdjacentHTML("afterbegin", `<span class="gm-swipe-bg" aria-hidden="true">${ic("archive")} ארכיון</span>`);
+    s.row.insertAdjacentHTML("afterbegin", `<span class="gm-swipe-bg" aria-hidden="true">${ic("archive")} ${L("ארכיון", "Archive")}</span>`);
   }
   s.dx = dx;
   s.row.style.setProperty("--dx", dx + "px");
@@ -1404,9 +1425,9 @@ function readerState(kind, text, retry) {
   $("#rContent").classList.add("hidden");
   st.className = "rp-state" + (kind === "err" ? " err" : "");
   st.innerHTML = kind === "loading"
-    ? `<div class="skel"><div style="width:52%"></div><div style="width:34%"></div><div style="width:88%"></div><div style="width:76%"></div><div style="width:81%"></div></div><span>טוען הודעה…</span>`
-    : `${ic("alert")}<b>לא ניתן לטעון את ההודעה</b><span class="why"><bdi>${esc(text)}</bdi></span>
-       <button class="btn" id="rRetry" type="button">${ic("refresh")} נסה שוב</button>`;
+    ? `<div class="skel"><div style="width:52%"></div><div style="width:34%"></div><div style="width:88%"></div><div style="width:76%"></div><div style="width:81%"></div></div><span>${L("טוען הודעה…", "Loading the message…")}</span>`
+    : `${ic("alert")}<b>${L("לא ניתן לטעון את ההודעה", "The message could not be loaded")}</b><span class="why"><bdi>${esc(text)}</bdi></span>
+       <button class="btn" id="rRetry" type="button">${ic("refresh")} ${L("נסה שוב", "Try again")}</button>`;
   st.classList.remove("hidden");
   const b = $("#rRetry"); if (b && retry) b.onclick = () => busy(b, retry);
 }
@@ -1424,7 +1445,7 @@ async function openMessage(id, push = true) {
   const seq = ++OPEN_SEQ;
   const listRow = MSGS.find(x => x.id === id);
   renderReadBar(listRow || { id, labels: [] });
-  $("#rSubject").innerHTML = listRow ? `<bdi>${esc(listRow.subject || "(ללא נושא)")}</bdi>` : "";
+  $("#rSubject").innerHTML = listRow ? `<bdi>${esc(listRow.subject || W.nosubj)}</bdi>` : "";
   let m = MSGCACHE.get(id);
   if (!m) {
     readerState("loading");
@@ -1436,10 +1457,10 @@ async function openMessage(id, push = true) {
   renderMessage(m, seq);
 }
 function renderMessage(m, seq) {
-  $("#rSubject").innerHTML = `<bdi>${esc(m.subject || "(ללא נושא)")}</bdi>`;
+  $("#rSubject").innerHTML = `<bdi>${esc(m.subject || W.nosubj)}</bdi>`;
   $("#rMeta").innerHTML =
-    `<div>מאת: <b><bdi>${esc(m.from || "")}</bdi></b></div>` +
-    `<div>אל: <bdi>${esc(m.to || "")}</bdi> · ${esc(fmtDate(m.date))}</div>`;
+    `<div>${L("מאת:", "From:")} <b><bdi>${esc(m.from || "")}</bdi></b></div>` +
+    `<div>${L("אל:", "To:")} <bdi>${esc(m.to || "")}</bdi> · ${esc(fmtDate(m.date))}</div>`;
   renderReadBar(m);
   renderTags(m);
   const doc = $("#rDoc"); doc.className = "rp-doc hidden";
@@ -1450,7 +1471,7 @@ function renderMessage(m, seq) {
   if (m.body_html) {
     body.innerHTML = "";
     const f = document.createElement("iframe");
-    f.sandbox = ""; f.srcdoc = m.body_html; f.title = "תוכן ההודעה";
+    f.sandbox = ""; f.srcdoc = m.body_html; f.title = L("תוכן ההודעה", "The message's content");
     body.appendChild(f);
   } else {
     body.innerHTML = `<pre>${esc(m.body_text || "")}</pre>`;
@@ -1458,10 +1479,10 @@ function renderMessage(m, seq) {
   $("#rAtts").innerHTML = attCards(m, m.id);
   renderThread(m, seq);
   $("#rReply").innerHTML =
-    `<button data-r="reply" type="button">${ic("reply")} השב</button>
-     <button data-r="replyall" type="button">${ic("reply-all")} השב לכולם</button>
-     <button data-r="forward" type="button">${ic("forward")} העבר</button>
-     <button data-r="print" type="button">${ic("print")} הדפס</button>`;
+    `<button data-r="reply" type="button">${ic("reply")} ${L("השב", "Reply")}</button>
+     <button data-r="replyall" type="button">${ic("reply-all")} ${L("השב לכולם", "Reply all")}</button>
+     <button data-r="forward" type="button">${ic("forward")} ${L("העבר", "Forward")}</button>
+     <button data-r="print" type="button">${ic("print")} ${L("הדפס", "Print")}</button>`;
   $("#rReply").querySelectorAll("[data-r]").forEach(b => b.onclick = () => readAction(b.dataset.r, b));
   $("#rScroll").scrollTop = 0;
   /* the message the reader is likeliest to open next is already on its way — after this one has
@@ -1485,13 +1506,13 @@ function prefetchNeighbours(id) {
 function renderReadBar(m) {
   const vis = visibleMsgs(), at = vis.findIndex(x => x.id === m.id);
   $("#rClose").innerHTML = ic("back");
-  $("#rPos").textContent = at === -1 ? "" : `${num(at + 1)} מתוך ${num(vis.length)}`;
+  $("#rPos").textContent = at === -1 ? "" : `${num(at + 1)} ${L("מתוך", "of")} ${num(vis.length)}`;
   const b = (k, icon, title, cls) => `<button class="gm-act ${cls || ""}" data-r="${k}" type="button" title="${title}" aria-label="${title}">${ic(icon)}</button>`;
   $("#rActs").innerHTML =
-    b("archive", "archive", "העברה לארכיון")
-    + (canReadState() ? b("unread", "mail", "סימון כלא נקרא") : "")
-    + b("star", "star", isStarred(m) ? "הסרת הכוכב" : "סימון בכוכב", isStarred(m) ? "on" : "")
-    + b("print", "print", "הדפסה");
+    b("archive", "archive", W.archive)
+    + (canReadState() ? b("unread", "mail", W.unread) : "")
+    + b("star", "star", isStarred(m) ? L("הסרת הכוכב", "Unstar") : W.star, isStarred(m) ? "on" : "")
+    + b("print", "print", L("הדפסה", "Print"));
   $("#rActs").querySelectorAll("[data-r]").forEach(x => x.onclick = () => readAction(x.dataset.r, x));
   const prev = $("#rPrev"), next = $("#rNext");
   prev.innerHTML = ic("back"); next.innerHTML = ic("prev");
@@ -1522,7 +1543,7 @@ async function readAction(k, btn) {
    (scripts and remote content locked out by its own CSP), then the browser's print dialog. When
    the window is blocked, the page prints itself with the print stylesheet instead. */
 function printMessage(m) {
-  if (!m) return binaTell("ההודעה עדיין לא נטענה", "warn");
+  if (!m) return binaTell(L("ההודעה עדיין לא נטענה", "The message has not loaded yet"), "warn");
   let w = null;
   try { w = window.open("about:blank", "_blank", "width=900,height=720"); } catch (e) { w = null; }
   if (!w) { window.print(); return; }
@@ -1531,20 +1552,20 @@ function printMessage(m) {
     : `<pre style="white-space:pre-wrap;font:inherit">${esc(m.body_text || "")}</pre>`;
   const csp = "default-src 'none'; style-src 'unsafe-inline'; img-src data: https: http:; font-src data:";
   const atts = (m.attachments || []).map(a => esc(a.filename || "")).filter(Boolean).join(" · ");
-  const doc = `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="${csp}"><title>${esc(m.subject || "הודעה")}</title>
+  const doc = `<!doctype html><html lang="${L("he", "en")}" dir="${L("rtl", "ltr")}"><head><meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="${csp}"><title>${esc(m.subject || L("הודעה", "Message"))}</title>
     <style>body{font:14px/1.6 "Segoe UI",system-ui,"Noto Sans Hebrew",Arial,sans-serif;color:#000;margin:24px}
       h1{font-size:19px;margin:0 0 8px}.h{color:#444;font-size:12.5px;border-bottom:1px solid #ccc;padding-bottom:10px;margin-bottom:14px}
       .h div{margin:2px 0}img{max-width:100%;height:auto}table{max-width:100%}</style></head>
-    <body><h1><bdi>${esc(m.subject || "(ללא נושא)")}</bdi></h1>
-    <div class="h"><div>מאת: <bdi>${esc(m.from || "")}</bdi></div><div>אל: <bdi>${esc(m.to || "")}</bdi></div>
-    <div>תאריך: ${esc(m.date || "")}</div>${atts ? `<div>קבצים מצורפים: ${atts}</div>` : ""}</div>
+    <body><h1><bdi>${esc(m.subject || W.nosubj)}</bdi></h1>
+    <div class="h"><div>${L("מאת:", "From:")} <bdi>${esc(m.from || "")}</bdi></div><div>${L("אל:", "To:")} <bdi>${esc(m.to || "")}</bdi></div>
+    <div>${L("תאריך:", "Date:")} ${esc(m.date || "")}</div>${atts ? `<div>${L("קבצים מצורפים:", "Attachments:")} ${atts}</div>` : ""}</div>
     <div dir="auto">${html}</div></body></html>`;
   try {
     w.document.open(); w.document.write(doc); w.document.close();
     w.focus();
     setTimeout(() => { try { w.print(); } catch (e) { /* the window is open — the user can print it */ } }, 350);
-  } catch (e) { fail("ההדפסה נכשלה", e.message); }
+  } catch (e) { fail(L("ההדפסה נכשלה", "Printing failed"), e.message); }
 }
 async function composeFrom(kind) {
   if (!OPEN) return;
@@ -1556,14 +1577,16 @@ async function composeFrom(kind) {
   const when = String(m.date || "").replace("T", " ").slice(0, 16);
   if (kind === "forward") {
     compose({ to: "", subject: /^fwd:/i.test(subj) ? subj : "Fwd: " + subj,
-      body: `\n\n---------- הודעה שהועברה ----------\nמאת: ${m.from || ""}\nתאריך: ${when}\n` +
-            `אל: ${m.to || ""}\nנושא: ${subj}\n\n${plain}` });
+      body: L(`\n\n---------- הודעה שהועברה ----------\nמאת: ${m.from || ""}\nתאריך: ${when}\n` +
+              `אל: ${m.to || ""}\nנושא: ${subj}\n\n${plain}`,
+              `\n\n---------- Forwarded message ----------\nFrom: ${m.from || ""}\nDate: ${when}\n` +
+              `To: ${m.to || ""}\nSubject: ${subj}\n\n${plain}`) });
     return;
   }
   let to = addrOf(m.from);
   if (kind === "replyall" && m.to && addrOf(m.to) !== to) to += ", " + m.to;
   compose({ to, subject: /^re:/i.test(subj) ? subj : "Re: " + subj,
-    body: `\n\nבתאריך ${when}, ${fromName(m.from)} כתב/ה:\n` +
+    body: L(`\n\nבתאריך ${when}, ${fromName(m.from)} כתב/ה:\n`, `\n\nOn ${when}, ${fromName(m.from)} wrote:\n`) +
           plain.split("\n").map(l => "> " + l).join("\n") });
 }
 
@@ -1572,20 +1595,20 @@ const ATT_KIND = m => {
   m = String(m || "");
   // a kind's colour is a NAME in the office's palette (the same five the drive's file icons use)
   if (m === "application/pdf" || /\.pdf$/i.test(m)) return ["pdf", "var(--red)", "PDF"];
-  if (/^image\//.test(m)) return ["img", "var(--blue)", "תמונה"];
-  if (/spreadsheet|excel|csv/.test(m)) return ["sheet", "var(--accent-d)", "גיליון"];
-  if (/word|document/.test(m)) return ["doc", "var(--violet)", "מסמך"];
-  if (/presentation|powerpoint/.test(m)) return ["slide", "var(--amber)", "מצגת"];
-  if (/zip|rar|tar|gzip/.test(m)) return ["zip", "var(--muted)", "ארכיון"];
-  if (/rfc822/.test(m)) return ["mail", "var(--muted)", "הודעה"];
-  return ["file", "var(--muted)", "קובץ"];
+  if (/^image\//.test(m)) return ["img", "var(--blue)", L("תמונה", "Image")];
+  if (/spreadsheet|excel|csv/.test(m)) return ["sheet", "var(--accent-d)", L("גיליון", "Spreadsheet")];
+  if (/word|document/.test(m)) return ["doc", "var(--violet)", L("מסמך", "Document")];
+  if (/presentation|powerpoint/.test(m)) return ["slide", "var(--amber)", L("מצגת", "Presentation")];
+  if (/zip|rar|tar|gzip/.test(m)) return ["zip", "var(--muted)", L("ארכיון", "Archive")];
+  if (/rfc822/.test(m)) return ["mail", "var(--muted)", L("הודעה", "Message")];
+  return ["file", "var(--muted)", L("קובץ", "File")];
 };
 const attSize = n => !n ? "" : n >= 1048576 ? (n / 1048576).toFixed(1) + " MB"
   : Math.max(1, Math.round(n / 1024)) + " kB";
 function attCards(m, id) {
   const list = m.attachments || [];
   if (!list.length) return "";
-  return `<div class="att-h">${list.length === 1 ? "קובץ מצורף אחד" : list.length + " קבצים מצורפים"}</div>`
+  return `<div class="att-h">${list.length === 1 ? L("קובץ מצורף אחד", "One attachment") : list.length + L(" קבצים מצורפים", " attachments")}</div>`
     + list.map((a, i) => {
       const [, color, word] = ATT_KIND(a.mimeType || a.mime || a.filename || "");
       return `<a class="attcard" href="${esc(mbUrl("api/attachment/" + enc(id) + "/" + i))}" target="_blank" rel="noopener"
@@ -1606,14 +1629,14 @@ async function renderThread(head, seq) {
   const tid = head.threadId || head.id;
   const known = MSGS.filter(x => (x.threadId || x.id) === tid && x.id !== head.id);
   if (!known.length) return;
-  box.innerHTML = `<div class="th-h">טוען את השיחה…</div>`;
+  box.innerHTML = `<div class="th-h">${L("טוען את השיחה…", "Loading the conversation…")}</div>`;
   let chain = [];
   try { chain = (await jf("api/thread/" + enc(tid) + "?bodies=false", { silent: true })).messages || []; }
-  catch (e) { if (seq === OPEN_SEQ) box.innerHTML = `<div class="th-h">השיחה לא נטענה — <bdi>${esc(e.message)}</bdi></div>`; return; }
+  catch (e) { if (seq === OPEN_SEQ) box.innerHTML = `<div class="th-h">${L("השיחה לא נטענה", "The conversation did not load")} — <bdi>${esc(e.message)}</bdi></div>`; return; }
   if (seq !== OPEN_SEQ) return;
   const earlier = chain.filter(x => x.id !== head.id);
   if (!earlier.length) { box.innerHTML = ""; return; }
-  box.innerHTML = `<div class="th-h">${one(earlier.length, "הודעה נוספת אחת בשיחה", "הודעות נוספות בשיחה")}</div>` + earlier.map(x =>
+  box.innerHTML = `<div class="th-h">${L(one(earlier.length, "הודעה נוספת אחת בשיחה", "הודעות נוספות בשיחה"), one(earlier.length, "One more message in the conversation", "more messages in the conversation"))}</div>` + earlier.map(x =>
     `<div class="thmsg" data-tid="${esc(x.id)}">
        <div class="thm-h" role="button" tabindex="0">
          <span class="gm-av" style="background:${avatarColor(fromName(x.from))}">${esc(initials(fromName(x.from)))}</span>
@@ -1629,15 +1652,15 @@ async function renderThread(head, seq) {
       const b = el.querySelector(".thm-b");
       b.classList.toggle("hidden");
       if (b.dataset.loaded || b.classList.contains("hidden")) return;
-      b.innerHTML = `<div class="muted">טוען…</div>`;
+      b.innerHTML = `<div class="muted">${L("טוען…", "Loading…")}</div>`;
       try {
         const full = await fetchMessage(el.dataset.tid, true);
         b.innerHTML = (full.body_html
-          ? `<iframe sandbox srcdoc="${esc(full.body_html)}" title="הודעה קודמת"></iframe>`
+          ? `<iframe sandbox srcdoc="${esc(full.body_html)}" title="${L("הודעה קודמת", "An earlier message")}"></iframe>`
           : `<pre>${esc(full.body_text || "")}</pre>`) + attCards(full, full.id);
         b.dataset.loaded = "1";
       } catch (e) {
-        b.innerHTML = `<div class="muted">ההודעה לא נטענה — <bdi>${esc(e.message)}</bdi> · <a class="testline" data-retry>נסה שוב</a></div>`;
+        b.innerHTML = `<div class="muted">${L("ההודעה לא נטענה", "The message did not load")} — <bdi>${esc(e.message)}</bdi> · <a class="testline" data-retry>${L("נסה שוב", "Try again")}</a></div>`;
         b.querySelector("[data-retry]").onclick = () => { b.classList.add("hidden"); el.classList.remove("open"); open(); };
       }
     };
@@ -1650,8 +1673,8 @@ async function renderThread(head, seq) {
 /* A document's TYPE in the words the document system itself shows it in (INDOX: webapp/src/vocab.ts,
    TYPE_LABEL) — the panel printed the enum, `BALANCE_SHEET` beside a Hebrew name. A type nobody has
    named yet stays the enum, as a token: raw and seen to be raw, never passed off as a word. */
-const DOC_TYPE_HE = { INVOICE: "חשבונית", BALANCE_SHEET: "דוח גיול", SHIPMENT: "תעודת משלוח", ORDER: "הזמנה",
-                      RECEIPT: "קבלה", UNKNOWN: "לא מזוהה" };
+const DOC_TYPE_HE = { INVOICE: L("חשבונית", "Invoice"), BALANCE_SHEET: L("דוח גיול", "Aging report"), SHIPMENT: L("תעודת משלוח", "Delivery note"),
+                      ORDER: L("הזמנה", "Order"), RECEIPT: L("קבלה", "Receipt"), UNKNOWN: L("לא מזוהה", "Unidentified") };
 const docType = t => !t ? "" : DOC_TYPE_HE[t]
   ? `<span class="muted" title="${esc(t)}">${DOC_TYPE_HE[t]}</span>` : `<span class="muted mono"><bdi>${esc(t)}</bdi></span>`;
 function renderDocPanel(d) {
@@ -1659,27 +1682,28 @@ function renderDocPanel(d) {
   if (!d || d.unavailable) {
     // the line says what happened; the service's own words for why (an exception's text) are one hover away
     el.className = "rp-doc err";
-    el.innerHTML = `<div class="docline" title="${esc((d && d.error) || "")}">${ic("alert")} לא ניתן היה לבדוק מול מערכת המסמכים</div>`;
+    el.innerHTML = `<div class="docline" title="${esc((d && d.error) || "")}">${ic("alert")} ${L("לא ניתן היה לבדוק מול מערכת המסמכים", "The document system could not be checked")}</div>`;
     return;
   }
   if (!d.found) {
     el.className = "rp-doc none";
-    el.innerHTML = `${ic("info")} לא מזוהה כמסמך במערכת המסמכים`;
+    el.innerHTML = `${ic("info")} ${L("לא מזוהה כמסמך במערכת המסמכים", "Not identified as a document in the document system")}`;
     return;
   }
   el.className = "rp-doc";
-  el.innerHTML = `<div class="dochead">מסמך במערכת (${d.found})</div>` + d.docs.map(doc => {
+  el.innerHTML = `<div class="dochead">${L("מסמך במערכת", "A document in the system")} (${d.found})</div>` + d.docs.map(doc => {
     const s = String(doc.STATUS || "?");
     const stCls = /COMPLETED|DONE/.test(s) ? "g" : /FAIL|NEEDS_REVIEW|MISSING/.test(s) ? "r" : "a";
-    const stHe = /COMPLETED|DONE/.test(s) ? "הושלם" : /NEEDS_REVIEW/.test(s) ? "דורש בדיקה" : /FAIL/.test(s) ? "נכשל" : /MISSING/.test(s) ? "חסר" : "בתהליך";
+    const stHe = /COMPLETED|DONE/.test(s) ? L("הושלם", "Done") : /NEEDS_REVIEW/.test(s) ? L("דורש בדיקה", "Needs review") : /FAIL/.test(s) ? L("נכשל", "Failed")
+      : /MISSING/.test(s) ? L("חסר", "Missing") : L("בתהליך", "In progress");
     let err = "";
     if (doc.ERROR) { try { err = String(JSON.parse(doc.ERROR).message || "").slice(0, 140); } catch (e) { err = String(doc.ERROR).slice(0, 140); } }
     return `<div class="docrow">
       <div class="docline"><span class="badge ${stCls}" title="${esc(s)}">${stHe}</span>
         <b><bdi>${esc(doc.NAME || doc.ID || "")}</bdi></b>${docType(doc.TYPE)}</div>
-      <div class="docline muted">${doc.COMPANY_NAME ? `ספק: <bdi>${esc(doc.COMPANY_NAME)}</bdi> · ` : ""}${doc.DOC_TOTAL_AMOUNT ? `סכום: ₪${esc(doc.DOC_TOTAL_AMOUNT)} · ` : ""}${doc.DOC_ID ? `מס׳ מסמך: ${esc(doc.DOC_ID)}` : ""}</div>
+      <div class="docline muted">${doc.COMPANY_NAME ? `${L("ספק:", "Supplier:")} <bdi>${esc(doc.COMPANY_NAME)}</bdi> · ` : ""}${doc.DOC_TOTAL_AMOUNT ? `${L("סכום:", "Total:")} ₪${esc(doc.DOC_TOTAL_AMOUNT)} · ` : ""}${doc.DOC_ID ? `${L("מס׳ מסמך:", "Document no.:")} ${esc(doc.DOC_ID)}` : ""}</div>
       ${err && stCls === "r" ? `<div class="docline docerr"><bdi>${esc(err)}</bdi></div>` : ""}
-      ${doc.LINK ? `<div class="docline"><a class="doclink" href="${esc(doc.LINK)}" target="_blank" rel="noopener">${ic("folder")} פתח בדרייב</a></div>` : ""}
+      ${doc.LINK ? `<div class="docline"><a class="doclink" href="${esc(doc.LINK)}" target="_blank" rel="noopener">${ic("folder")} ${L("פתח בדרייב", "Open in Drive")}</a></div>` : ""}
     </div>`;
   }).join("");
 }
@@ -1688,11 +1712,11 @@ function renderTags(m) {
   const tags = nonSys(m.labels).filter(l => !isMachineLabel(l));
   $("#rTags").innerHTML = ""
     + tags.map(l =>
-      `<span class="chip"><bdi>${esc(l)}</bdi><button class="rm" data-rm="${esc(l)}" type="button" title="הסרת התווית" aria-label="הסרת התווית ${esc(l)}">${ic("x")}</button></span>`).join("")
-    + `<span class="chip addtag" id="addTag" role="button" tabindex="0">${ic("plus")} תווית</span>`;
+      `<span class="chip"><bdi>${esc(l)}</bdi><button class="rm" data-rm="${esc(l)}" type="button" title="${L("הסרת התווית", "Remove the label")}" aria-label="${L("הסרת התווית", "Remove the label")} ${esc(l)}">${ic("x")}</button></span>`).join("")
+    + `<span class="chip addtag" id="addTag" role="button" tabindex="0">${ic("plus")} ${L("תווית", "Label")}</span>`;
   $("#rTags").querySelectorAll(".rm").forEach(x => x.onclick = () => busy(x, async () => {
     if (_tagBusy) return; _tagBusy = true;
-    try { await jf("api/tag", post({ id: m.id, remove: [x.dataset.rm] })); binaTell("התווית הוסרה"); await reloadOpen(); }
+    try { await jf("api/tag", post({ id: m.id, remove: [x.dataset.rm] })); binaTell(L("התווית הוסרה", "The label was removed")); await reloadOpen(); }
     catch (e) { /* jf already surfaced the error */ }
     finally { _tagBusy = false; }
   }));
@@ -1704,15 +1728,15 @@ function renderTags(m) {
 function tagPicker(m) {
   const have = new Set(m.labels || []);
   const opts = LABELS.filter(l => !have.has(l));
-  modal("הוספת תווית",
-    `<input type="search" id="mSearch" placeholder="חיפוש תווית…" aria-label="חיפוש תווית">
+  modal(L("הוספת תווית", "Add a label"),
+    `<input type="search" id="mSearch" placeholder="${L("חיפוש תווית…", "Search a label…")}" aria-label="${L("חיפוש תווית", "Search a label")}">
      <div class="pick-list" id="pickList">` +
     (opts.length ? opts.map(l => `<div class="pick" data-t="${esc(l)}" role="button" tabindex="0"><span class="dot n"></span><bdi>${esc(l)}</bdi></div>`).join("")
-                 : `<div class="empty small">אין תוויות נוספות להוספה</div>`) +
+                 : `<div class="empty small">${L("אין תוויות נוספות להוספה", "No more labels to add")}</div>`) +
     `</div>
-     <div class="pick-new"><input type="text" id="mNew" placeholder="שם לתווית חדשה" aria-label="שם לתווית חדשה" dir="auto">
-       <button class="btn" id="mCreate" type="button">${ic("plus")} צור תווית</button></div>`,
-    [{ label: "ביטול", onclick: closeModal }]);
+     <div class="pick-new"><input type="text" id="mNew" placeholder="${L("שם לתווית חדשה", "A name for a new label")}" aria-label="${L("שם לתווית חדשה", "A name for a new label")}" dir="auto">
+       <button class="btn" id="mCreate" type="button">${ic("plus")} ${L("צור תווית", "Create a label")}</button></div>`,
+    [{ label: L("ביטול", "Cancel"), onclick: closeModal }]);
   $("#mSearch").oninput = () => {
     const q = $("#mSearch").value.trim();
     document.querySelectorAll("#pickList .pick").forEach(p =>
@@ -1720,7 +1744,7 @@ function tagPicker(m) {
   };
   const add = async name => {
     if (_tagBusy) return; _tagBusy = true;
-    try { await jf("api/tag", post({ id: m.id, add: [name] })); closeModal(); binaTell("התווית נוספה"); await reloadOpen(); }
+    try { await jf("api/tag", post({ id: m.id, add: [name] })); closeModal(); binaTell(L("התווית נוספה", "The label was added")); await reloadOpen(); }
     catch (e) { /* jf already surfaced the error */ }
     finally { _tagBusy = false; }
   };
@@ -1731,7 +1755,7 @@ function tagPicker(m) {
     if (!name) { $("#mNew").focus(); return; }
     try { await jf("api/labels", post({ name })); }
     catch (e) { return; }
-    binaTell("התווית נוצרה");
+    binaTell(L("התווית נוצרה", "The label was created"));
     loadLabels();
     await add(name);
   });
@@ -1768,15 +1792,15 @@ function compose(pre) {
   const ov = document.createElement("div");
   ov.className = "mlc-ov";
   ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true");
-  ov.setAttribute("aria-label", "הודעה חדשה");
+  ov.setAttribute("aria-label", L("הודעה חדשה", "New message"));
   ov.innerHTML =
-    `<div class="mlc-win"><div class="mlc-h"><span>הודעה חדשה</span><button data-x type="button" title="סגירה" aria-label="סגירה">${ic("x")}</button></div>
+    `<div class="mlc-win"><div class="mlc-h"><span>${L("הודעה חדשה", "New message")}</span><button data-x type="button" title="${L("סגירה", "Close")}" aria-label="${L("סגירה", "Close")}">${ic("x")}</button></div>
       <div class="mlc-b">
-        <div class="mlc-f"><label for="mlcTo">אל</label><input id="mlcTo" data-to dir="ltr" value="${esc(pre.to || "")}"></div>
-        <div class="mlc-f"><label for="mlcSubj">נושא</label><input id="mlcSubj" data-subj value="${esc(pre.subject || "")}"></div>
-        <textarea class="mlc-body" data-body placeholder="כתוב הודעה…" aria-label="תוכן ההודעה">${esc(pre.body || "")}</textarea>
+        <div class="mlc-f"><label for="mlcTo">${L("אל", "To")}</label><input id="mlcTo" data-to dir="ltr" value="${esc(pre.to || "")}"></div>
+        <div class="mlc-f"><label for="mlcSubj">${L("נושא", "Subject")}</label><input id="mlcSubj" data-subj value="${esc(pre.subject || "")}"></div>
+        <textarea class="mlc-body" data-body placeholder="${L("כתוב הודעה…", "Write a message…")}" aria-label="${L("תוכן ההודעה", "The message's content")}">${esc(pre.body || "")}</textarea>
       </div>
-      <div class="mlc-foot"><button class="mlc-send" data-send type="button">${ic("send")} שליחה</button>
+      <div class="mlc-foot"><button class="mlc-send" data-send type="button">${ic("send")} ${L("שליחה", "Send")}</button>
         <span class="mlc-err" data-err></span></div></div>`;
   const prevFocus = document.activeElement;
   document.body.appendChild(ov);
@@ -1793,18 +1817,18 @@ function compose(pre) {
   sendBtn.onclick = () => busy(sendBtn, async () => {
     const to = ov.querySelector("[data-to]").value.trim();
     const subject = ov.querySelector("[data-subj]").value.trim();
-    if (!to) { ov.querySelector("[data-err]").textContent = "יש למלא נמען"; ov.querySelector("[data-to]").focus(); return; }
+    if (!to) { ov.querySelector("[data-err]").textContent = L("יש למלא נמען", "Fill in a recipient"); ov.querySelector("[data-to]").focus(); return; }
     ov.querySelector("[data-err]").textContent = "";
-    sendBtn.innerHTML = `${ic("send")} שולח…`;
+    sendBtn.innerHTML = `${ic("send")} ${L("שולח…", "Sending…")}`;
     try { await jf("api/send", post({ to, subject, body: ov.querySelector("[data-body]").value })); }
-    catch (e) { sendBtn.innerHTML = `${ic("send")} שליחה`; ov.querySelector("[data-err]").textContent = e.message; return; }
+    catch (e) { sendBtn.innerHTML = `${ic("send")} ${L("שליחה", "Send")}`; ov.querySelector("[data-err]").textContent = e.message; return; }
     close();
-    binaTell("ההודעה נשלחה");
+    binaTell(L("ההודעה נשלחה", "The message was sent"));
     /* show it: the sent view, and the message itself when the mailbox already lists it */
     await goList({ view: "sent" });
     const hit = MSGS.find(x => (x.subject || "") === subject);
     if (hit) openMessage(hit.id);
-    else binaTell("ההודעה נשלחה — תופיע ב„נשלח” ברגע שהתיבה תרשום אותה", "ok", { ms: 8000, act: ["רענון", refreshView] });
+    else binaTell(L("ההודעה נשלחה — תופיע ב„נשלח” ברגע שהתיבה תרשום אותה", "The message was sent — it shows in “Sent” as soon as the mailbox records it"), "ok", { ms: 8000, act: [L("רענון", "Refresh"), refreshView] });
   });
   const to = ov.querySelector("[data-to]");
   if (to && !pre.to) to.focus(); else ov.querySelector("[data-body]").focus();
@@ -1836,13 +1860,13 @@ function orgNotice(kind, html) {
 async function openOrganizer(push) {
   if (push && !(await leaveGuard())) return;
   showScreen("organizer");
-  $("#viewTitle").innerHTML = `${ic("tag")} חוקי תיוג`;
+  $("#viewTitle").innerHTML = `${ic("tag")} ${L("חוקי תיוג", "Labeling rules")}`;
   if (push) nav();
   if (!ORG) await loadOrganizer();
   else drawOrgGrid();
 }
 async function loadOrganizer() {
-  $("#orgGrid").innerHTML = '<div class="empty">טוען…</div>';
+  $("#orgGrid").innerHTML = `<div class="empty">${L("טוען…", "Loading…")}</div>`;
   orgNotice(null);
   try {
     const [d, l] = await Promise.all([jf("api/organizer/defaults", { silent: true }),
@@ -1862,9 +1886,9 @@ async function loadOrganizer() {
     drawOrgGrid();
   } catch (e) {
     ORG = null;
-    $("#orgGrid").innerHTML = `<div class="failbox">${ic("alert")}<b>לא ניתן לטעון את חוקי התיוג</b>
+    $("#orgGrid").innerHTML = `<div class="failbox">${ic("alert")}<b>${L("לא ניתן לטעון את חוקי התיוג", "The labeling rules could not be loaded")}</b>
       <span class="why"><bdi>${esc(e.message)}</bdi>${e.detail ? ` · <bdi>${esc(e.detail)}</bdi>` : ""}</span>
-      <button class="btn" id="orgRetry" type="button">${ic("refresh")} נסה שוב</button></div>`;
+      <button class="btn" id="orgRetry" type="button">${ic("refresh")} ${L("נסה שוב", "Try again")}</button></div>`;
     $("#orgRetry").onclick = () => busy($("#orgRetry"), loadOrganizer);
   }
   updateSaveState();
@@ -1872,7 +1896,7 @@ async function loadOrganizer() {
 function updateSaveState() {
   const dirty = orgDirty();
   $("#orgSave").disabled = !dirty;
-  $("#orgSave").textContent = dirty ? "שמירה" : "נשמר";
+  $("#orgSave").textContent = dirty ? L("שמירה", "Save") : L("נשמר", "Saved");
 }
 /* ── inList([...]) arrays as chips: found by a small scanner that respects strings and nesting,
    rewritten only when a chip is edited — an untouched RULE string stays byte-identical. ── */
@@ -1930,7 +1954,7 @@ function findArrays(rule) {
 const serializeItems = items => "[" + items.map(s => JSON.stringify(s)).join(", ") + "]";
 const replaceArray = (rule, arr, items) => rule.slice(0, arr.start) + serializeItems(items) + rule.slice(arr.end);
 
-const TYPE_HE = { ON_CREATE_EVENT: "בהגעת מייל", SYSTEM: "תווית מערכת" };
+const TYPE_HE = { ON_CREATE_EVENT: L("בהגעת מייל", "When mail arrives"), SYSTEM: L("תווית מערכת", "System label") };
 function problemsFor(i, field) {
   const p = (ORG.problems[i] || []).filter(x => !field || x.field === field);
   return p.length ? p.map(x => `<div class="org-prob">${ic("alert")}<bdi>${esc(x.message)}</bdi></div>`).join("") : "";
@@ -1939,14 +1963,14 @@ function drawOrgGrid() {
   if (!ORG) return;
   const rows = ORG.rules;
   if (!rows.length) {
-    $("#orgGrid").innerHTML = `<div class="empty">אין חוקים עדיין · <a class="testline" id="orgFirst">הוספת החוק הראשון</a></div>`;
+    $("#orgGrid").innerHTML = `<div class="empty">${L("אין חוקים עדיין", "No rules yet")} · <a class="testline" id="orgFirst">${L("הוספת החוק הראשון", "Add the first rule")}</a></div>`;
     $("#orgFirst").onclick = addOrgRow;
     updateSaveState(); return;
   }
   let h = `<table class="org"><thead><tr>
-    <th title="סדר ההרצה — חוק מאוחר רואה את התוויות שחוקים מוקדמים הוסיפו">סדר</th>
-    <th>אירוע</th><th title="מזהה קבוע של החוק — האוטומציות מתייחסות אליו, לא לשם התווית">מפתח</th>
-    <th>תווית</th><th>חוק</th><th>פעיל</th><th></th></tr></thead><tbody>`;
+    <th title="${L("סדר ההרצה — חוק מאוחר רואה את התוויות שחוקים מוקדמים הוסיפו", "The order they run in — a later rule sees the labels earlier rules added")}">${L("סדר", "Order")}</th>
+    <th>${L("אירוע", "Event")}</th><th title="${L("מזהה קבוע של החוק — האוטומציות מתייחסות אליו, לא לשם התווית", "The rule's fixed id — the automations refer to it, not to the label's name")}">${L("מפתח", "Key")}</th>
+    <th>${L("תווית", "Label")}</th><th>${L("חוק", "Rule")}</th><th>${L("פעיל", "On")}</th><th></th></tr></thead><tbody>`;
   rows.forEach((r, i) => {
     const sys = isSysRule(r);
     const off = !sys && r.enabled === false;
@@ -1955,36 +1979,36 @@ function drawOrgGrid() {
     const arrays = sys ? [] : findArrays(String(r.RULE || ""));
     h += `<tr class="${sys ? "sys" : ""} ${off ? "off" : ""} ${bad ? "bad" : ""}" data-i="${i}">
       <td class="org-ord"><span class="ord-n">${i + 1}</span>
-        <button class="ord-b" data-move="up" data-i="${i}" type="button" title="העלאה" aria-label="העלאה" ${i === 0 ? "disabled" : ""}>${ic("arrow-up")}</button>
-        <button class="ord-b" data-move="down" data-i="${i}" type="button" title="הורדה" aria-label="הורדה" ${i === rows.length - 1 ? "disabled" : ""}>${ic("arrow-down")}</button>
+        <button class="ord-b" data-move="up" data-i="${i}" type="button" title="${L("העלאה", "Move up")}" aria-label="${L("העלאה", "Move up")}" ${i === 0 ? "disabled" : ""}>${ic("arrow-up")}</button>
+        <button class="ord-b" data-move="down" data-i="${i}" type="button" title="${L("הורדה", "Move down")}" aria-label="${L("הורדה", "Move down")}" ${i === rows.length - 1 ? "disabled" : ""}>${ic("arrow-down")}</button>
         ${problemsFor(i, "row_number")}</td>
       <td class="org-type">${sys
-        ? `<span class="org-ro" title="שורת מערכת: התווית ניתנת על ידי האוטומציה, לא על ידי חוק">${ic("server")} ${TYPE_HE.SYSTEM}</span>`
-        : `<select class="org-in" data-f="TYPE" data-i="${i}" aria-label="אירוע">
+        ? `<span class="org-ro" title="${L("שורת מערכת: התווית ניתנת על ידי האוטומציה, לא על ידי חוק", "A system row: the label is given by the automation, not by a rule")}">${ic("server")} ${TYPE_HE.SYSTEM}</span>`
+        : `<select class="org-in" data-f="TYPE" data-i="${i}" aria-label="${L("אירוע", "Event")}">
              <option value="ON_CREATE_EVENT" selected>${TYPE_HE.ON_CREATE_EVENT}</option>
              <option value="SYSTEM">${TYPE_HE.SYSTEM}</option></select>`}
         ${problemsFor(i, "TYPE")}${problemsFor(i, "EVENT")}</td>
-      <td class="org-key"><input class="org-in ltr ${bad && (ORG.problems[i] || []).some(x => x.field === "KEY") ? "bad" : ""}" data-f="KEY" data-i="${i}" value="${esc(r.KEY || "")}" placeholder="MY_RULE" aria-label="מפתח" spellcheck="false">
-        ${r._origKey === "PROCESSED" ? `<div class="org-ro small" style="margin-top:4px">${ic("shield")} סימון „טופל” של המנוע</div>` : ""}
+      <td class="org-key"><input class="org-in ltr ${bad && (ORG.problems[i] || []).some(x => x.field === "KEY") ? "bad" : ""}" data-f="KEY" data-i="${i}" value="${esc(r.KEY || "")}" placeholder="MY_RULE" aria-label="${L("מפתח", "Key")}" spellcheck="false">
+        ${r._origKey === "PROCESSED" ? `<div class="org-ro small" style="margin-top:4px">${ic("shield")} ${L("סימון „טופל” של המנוע", "The engine's “handled” mark")}</div>` : ""}
         ${problemsFor(i, "KEY")}</td>
       <td class="org-label"><div class="org-lbl">
-        <button class="pickbtn" data-pick="${i}" type="button" aria-label="בחירת תווית">
-          ${name ? `<bdi>${esc(name)}</bdi>` : `<span class="none">בחירת תווית…</span>`}${ic("chevron")}</button>
-        ${sys ? "" : `<label class="org-rm ${rm ? "on" : ""}"><input type="checkbox" data-f="REMOVE" data-i="${i}" ${rm ? "checked" : ""}> הסר תווית (במקום להוסיף)</label>`}
+        <button class="pickbtn" data-pick="${i}" type="button" aria-label="${L("בחירת תווית", "Choose a label")}">
+          ${name ? `<bdi>${esc(name)}</bdi>` : `<span class="none">${L("בחירת תווית…", "Choose a label…")}</span>`}${ic("chevron")}</button>
+        ${sys ? "" : `<label class="org-rm ${rm ? "on" : ""}"><input type="checkbox" data-f="REMOVE" data-i="${i}" ${rm ? "checked" : ""}> ${L("הסר תווית (במקום להוסיף)", "Remove the label (instead of adding it)")}</label>`}
         ${problemsFor(i, "LABEL")}</div></td>
       <td class="org-rule">${sys
-        ? `<span class="org-ro">— אין חוק: התווית נכתבת על ידי האוטומציה</span>`
-        : `<textarea class="org-in ltr org-rule ${(ORG.problems[i] || []).some(x => x.field === "RULE") ? "bad" : ""}" data-f="RULE" data-i="${i}" aria-label="חוק" spellcheck="false" dir="ltr">${esc(r.RULE || "")}</textarea>`
+        ? `<span class="org-ro">${L("— אין חוק: התווית נכתבת על ידי האוטומציה", "— no rule: the automation writes the label")}</span>`
+        : `<textarea class="org-in ltr org-rule ${(ORG.problems[i] || []).some(x => x.field === "RULE") ? "bad" : ""}" data-f="RULE" data-i="${i}" aria-label="${L("חוק", "Rule")}" spellcheck="false" dir="ltr">${esc(r.RULE || "")}</textarea>`
           + arrays.map((a, k) => `<div class="chips" data-arr="${k}" data-i="${i}">
               <span class="chh">${esc(a.fn)}(…, [${a.items.length}])</span>
-              ${a.items.map((it, j) => `<span class="chip"><bdi>${esc(it)}</bdi><button class="rm" type="button" data-chip-rm="${j}" aria-label="הסרה">${ic("x")}</button></span>`).join("")}
-              <input type="text" data-chip-add placeholder="הוספה… (Enter)" aria-label="הוספת פריט" dir="ltr"></div>`).join("")}
+              ${a.items.map((it, j) => `<span class="chip"><bdi>${esc(it)}</bdi><button class="rm" type="button" data-chip-rm="${j}" aria-label="${L("הסרה", "Remove")}">${ic("x")}</button></span>`).join("")}
+              <input type="text" data-chip-add placeholder="${L("הוספה… (Enter)", "Add… (Enter)")}" aria-label="${L("הוספת פריט", "Add an item")}" dir="ltr"></div>`).join("")}
         ${problemsFor(i, "RULE")}</td>
-      <td class="org-on">${sys ? `<span class="org-ro">—</span>` : `<label class="org-onl"><input type="checkbox" data-f="enabled" data-i="${i}" ${r.enabled === false ? "" : "checked"} aria-label="פעיל"></label>`}
+      <td class="org-on">${sys ? `<span class="org-ro">—</span>` : `<label class="org-onl"><input type="checkbox" data-f="enabled" data-i="${i}" ${r.enabled === false ? "" : "checked"} aria-label="${L("פעיל", "On")}"></label>`}
         ${problemsFor(i, "enabled")}</td>
       <td class="org-acts"><div class="org-rowacts">
-        ${sys ? "" : `<button class="btn ghost" data-preview="${i}" type="button" title="להריץ את החוק על ההודעות האחרונות בתצוגה הנוכחית">${ic("play")} תצוגה מקדימה</button>`}
-        <button class="btn ghost" data-del="${i}" type="button">${ic("trash")} מחיקה</button></div></td>
+        ${sys ? "" : `<button class="btn ghost" data-preview="${i}" type="button" title="${L("להריץ את החוק על ההודעות האחרונות בתצוגה הנוכחית", "Run the rule on the latest messages of the current view")}">${ic("play")} ${L("תצוגה מקדימה", "Preview")}</button>`}
+        <button class="btn ghost" data-del="${i}" type="button">${ic("trash")} ${L("מחיקה", "Delete")}</button></div></td>
     </tr>`;
   });
   h += "</tbody></table>";
@@ -2004,8 +2028,8 @@ $("#orgGrid").addEventListener("change", async e => {
   if (f === "KEY") {
     const v = el.value.trim();
     if (r._origKey === "PROCESSED" && v !== "PROCESSED") {
-      const ok = await binaAsk({ danger: true, ok: "שינוי", title: "לשנות את המפתח PROCESSED?",
-        body: "המפתח PROCESSED מסמן את התווית „טופל” של מנוע התיוג; המנוע מחפש אותו בשם הזה." });
+      const ok = await binaAsk({ danger: true, ok: L("שינוי", "Change"), title: L("לשנות את המפתח PROCESSED?", "Change the PROCESSED key?"),
+        body: L("המפתח PROCESSED מסמן את התווית „טופל” של מנוע התיוג; המנוע מחפש אותו בשם הזה.", "The PROCESSED key marks the labeling engine's “handled” label; the engine looks for it by this name.") });
       if (!ok) { el.value = "PROCESSED"; orgSet(i, "KEY", "PROCESSED"); return; }
       ORG.processedOk = true;                  // the answer travels with the save — see saveOrganizer
     }
@@ -2061,10 +2085,11 @@ $("#orgGrid").addEventListener("click", async e => {
     const i = +del.dataset.del, r = ORG.rules[i];
     const isProcessed = r._origKey === "PROCESSED" || r.KEY === "PROCESSED";
     const ok = await binaAsk(isProcessed
-      ? { danger: true, ok: "מחיקה", title: "למחוק את שורת PROCESSED?",
-          body: "זו שורת „טופל” של מנוע התיוג — בלעדיה המנוע לא יסמן הודעות שעבר עליהן, ויעבור עליהן שוב ושוב." }
-      : { danger: true, ok: "מחיקה", title: `למחוק את החוק «${r.KEY || labelName(r) || "(ללא שם)"}»?`,
-          body: "המחיקה נכנסת לתוקף בשמירה." });
+      ? { danger: true, ok: L("מחיקה", "Delete"), title: L("למחוק את שורת PROCESSED?", "Delete the PROCESSED row?"),
+          body: L("זו שורת „טופל” של מנוע התיוג — בלעדיה המנוע לא יסמן הודעות שעבר עליהן, ויעבור עליהן שוב ושוב.",
+                  "This is the labeling engine's “handled” row — without it the engine does not mark the messages it went over, and goes over them again and again.") }
+      : { danger: true, ok: L("מחיקה", "Delete"), title: L(`למחוק את החוק «${r.KEY || labelName(r) || "(ללא שם)"}»?`, `Delete the rule «${r.KEY || labelName(r) || "(no name)"}»?`),
+          body: L("המחיקה נכנסת לתוקף בשמירה.", "The deletion takes effect when you save.") });
     if (!ok) return;
     if (isProcessed) ORG.processedOk = true;
     ORG.rules.splice(i, 1); ORG.problems = {}; drawOrgGrid();
@@ -2086,7 +2111,7 @@ $("#orgAddRow").onclick = addOrgRow;
 $("#orgClose").innerHTML = ic("back");
 $("#orgClose").onclick = async () => { if (!(await leaveGuard())) return; ORG_PREVIEW_SEQ++; showList({}); };
 $("#orgReload").onclick = async () => {
-  if (orgDirty() && !(await binaAsk({ danger: true, ok: "טעינה מחדש", title: "לטעון מחדש מהשרת?", body: "השינויים שלא נשמרו יאבדו." }))) return;
+  if (orgDirty() && !(await binaAsk({ danger: true, ok: L("טעינה מחדש", "Reload"), title: L("לטעון מחדש מהשרת?", "Reload from the server?"), body: L("השינויים שלא נשמרו יאבדו.", "Unsaved changes will be lost.") }))) return;
   ORG = null; await loadOrganizer();
 };
 /* the label picker: every label the mailbox has (system flags and Gmail folders aside), search,
@@ -2096,13 +2121,13 @@ function orgLabelPicker(i) {
   const cur = labelName(r);
   const draw = q => (ORG.labels.filter(l => !q || l.includes(q)).map(l =>
     `<div class="pick" data-t="${esc(l)}" role="button" tabindex="0"><span class="dot n"></span><bdi>${esc(l)}</bdi>${l === cur ? ic("check") : ""}</div>`).join("")
-    || `<div class="empty small">אין תווית כזו</div>`);
-  modal("בחירת תווית",
-    `<input type="search" id="mSearch" placeholder="חיפוש תווית…" aria-label="חיפוש תווית" value="">
+    || `<div class="empty small">${L("אין תווית כזו", "No such label")}</div>`);
+  modal(L("בחירת תווית", "Choose a label"),
+    `<input type="search" id="mSearch" placeholder="${L("חיפוש תווית…", "Search a label…")}" aria-label="${L("חיפוש תווית", "Search a label")}" value="">
      <div class="pick-list" id="pickList">${draw("")}</div>
-     <div class="pick-new"><input type="text" id="mNew" placeholder="שם לתווית חדשה" aria-label="שם לתווית חדשה" dir="auto">
-       <button class="btn" id="mCreate" type="button">${ic("plus")} צור תווית</button></div>`,
-    [{ label: "ביטול", onclick: closeModal }]);
+     <div class="pick-new"><input type="text" id="mNew" placeholder="${L("שם לתווית חדשה", "A name for a new label")}" aria-label="${L("שם לתווית חדשה", "A name for a new label")}" dir="auto">
+       <button class="btn" id="mCreate" type="button">${ic("plus")} ${L("צור תווית", "Create a label")}</button></div>`,
+    [{ label: L("ביטול", "Cancel"), onclick: closeModal }]);
   const choose = name => { orgSet(i, "LABEL", (labelRemoves(r) ? "-" : "") + name); closeModal(); drawOrgGrid(); };
   $("#mSearch").oninput = () => { $("#pickList").innerHTML = draw($("#mSearch").value.trim()); };
   $("#pickList").onclick = e => { const p = e.target.closest(".pick"); if (p) choose(p.dataset.t); };
@@ -2111,7 +2136,7 @@ function orgLabelPicker(i) {
     const name = $("#mNew").value.trim();
     if (!name) { $("#mNew").focus(); return; }
     try { await jf("api/labels", post({ name })); } catch (e) { return; }
-    binaTell("התווית נוצרה");
+    binaTell(L("התווית נוצרה", "The label was created"));
     if (!ORG.labels.includes(name)) { ORG.labels.push(name); ORG.labels.sort(); }
     loadLabels();
     choose(name);
@@ -2127,14 +2152,14 @@ function orgValidate() {
   const add = (i, field, message) => { (problems[i] = problems[i] || []).push({ field, message }); };
   ORG.rules.forEach((r, i) => {
     const key = String(r.KEY || "").trim();
-    if (!key) add(i, "KEY", "מפתח חסר");
-    else if (seen.has(key)) add(i, "KEY", `המפתח ${key} כבר בשימוש בשורה ${seen.get(key) + 1}`);
+    if (!key) add(i, "KEY", L("מפתח חסר", "The key is missing"));
+    else if (seen.has(key)) add(i, "KEY", L(`המפתח ${key} כבר בשימוש בשורה ${seen.get(key) + 1}`, `The key ${key} is already used on row ${seen.get(key) + 1}`));
     else seen.set(key, i);
-    if (!labelName(r).trim()) add(i, "LABEL", "תווית חסרה");
+    if (!labelName(r).trim()) add(i, "LABEL", L("תווית חסרה", "The label is missing"));
     if (!isSysRule(r)) {
       const rule = String(r.RULE || "").trim();
-      if (!rule) add(i, "RULE", "חוק חסר");
-      else { try { RulesLib.compileRule(rule); } catch (e) { add(i, "RULE", "החוק אינו תקין: " + e.message); } }
+      if (!rule) add(i, "RULE", L("חוק חסר", "The rule is missing"));
+      else { try { RulesLib.compileRule(rule); } catch (e) { add(i, "RULE", L("החוק אינו תקין: ", "The rule is not valid: ") + e.message); } }
     }
   });
   return problems;
@@ -2147,14 +2172,14 @@ async function saveOrganizer() {
   ORG.problems = orgValidate();
   if (Object.keys(ORG.problems).length) {
     drawOrgGrid();
-    orgNotice("err", `${ic("alert")} יש לתקן את השורות המסומנות לפני השמירה`);
+    orgNotice("err", `${ic("alert")} ${L("יש לתקן את השורות המסומנות לפני השמירה", "Fix the marked rows before saving")}`);
     return;
   }
   ORG.rules.forEach((r, i) => { r.row_number = i + 1; r.EVENT = isSysRule(r) ? "SYSTEM" : "ON_CREATE"; if (isSysRule(r)) r.TYPE = r.KEY; else r.TYPE = "ON_CREATE_EVENT"; });
   const doc = JSON.parse(JSON.stringify(ORG.doc || {}));
   doc.mail = doc.mail || {};
   doc.mail.organizer = Object.assign({}, ORG.org, { mode: ORG.org.mode || "default", rules: ORG.rules.map(cleanRule) });
-  $("#orgSave").textContent = "שומר…";
+  $("#orgSave").textContent = L("שומר…", "Saving…");
   /* The service guards the engine's one cursor: a document that drops the PROCESSED row, or renames its
      label, is refused (409) until the request says it is meant (`confirm_processed`). Where the change was
      asked about when it was made, that answer travels with the save — it used to stay here, and the save
@@ -2166,8 +2191,9 @@ async function saveOrganizer() {
     try { await send(ORG.processedOk); }
     catch (e) {
       if (e.status !== 409 || !(e.body && e.body.confirm_with)) throw e;
-      if (!await binaAsk({ danger: true, ok: "שמירה בכל זאת", title: "לשמור שינוי בשורת PROCESSED?",
-            body: "זו השורה שמנוע התיוג מסמן בה כל הודעה שסיים. בלי השורה, או תחת תווית אחרת, המנוע יעבור שוב על כל התיבה." })) { updateSaveState(); return; }
+      if (!await binaAsk({ danger: true, ok: L("שמירה בכל זאת", "Save anyway"), title: L("לשמור שינוי בשורת PROCESSED?", "Save a change to the PROCESSED row?"),
+            body: L("זו השורה שמנוע התיוג מסמן בה כל הודעה שסיים. בלי השורה, או תחת תווית אחרת, המנוע יעבור שוב על כל התיבה.",
+                    "This is the row the labeling engine marks every message it finished with. Without it, or under another label, the engine goes over the whole mailbox again.") })) { updateSaveState(); return; }
       await send(true);
     }
   } catch (e) {
@@ -2181,27 +2207,29 @@ async function saveOrganizer() {
         (ORG.problems[i] = ORG.problems[i] || []).push({ field: p.field || "RULE", message: p.message || String(p) });
       }
       drawOrgGrid();
-      orgNotice("err", `${ic("alert")} השרת דחה את השמירה — <bdi>${esc(e.message)}</bdi>. הבעיות מסומנות בשורות.`);
+      orgNotice("err", `${ic("alert")} ${L("השרת דחה את השמירה", "The server refused the save")} — <bdi>${esc(e.message)}</bdi>. ${L("הבעיות מסומנות בשורות.", "The problems are marked on the rows.")}`);
     } else {
-      orgNotice("err", `${ic("alert")} השמירה נכשלה — <bdi>${esc(e.message)}</bdi>${e.detail ? ` · <bdi>${esc(e.detail)}</bdi>` : ""}`);
+      orgNotice("err", `${ic("alert")} ${L("השמירה נכשלה", "The save failed")} — <bdi>${esc(e.message)}</bdi>${e.detail ? ` · <bdi>${esc(e.detail)}</bdi>` : ""}`);
     }
     updateSaveState();
     return;
   }
-  binaTell("חוקי התיוג נשמרו");
+  binaTell(L("חוקי התיוג נשמרו", "The labeling rules were saved"));
   ORG = null;
   await loadOrganizer();
-  orgNotice("ok", `${ic("check-circle")} נשמר. המנוע מריץ את החוקים המעודכנים מהמחזור הבא.`);
+  orgNotice("ok", `${ic("check-circle")} ${L("נשמר. המנוע מריץ את החוקים המעודכנים מהמחזור הבא.", "Saved. The engine runs the updated rules from its next cycle.")}`);
   loadLabelMap();
 }
 /* ── legend ── */
 $("#orgLegendBtn").onclick = () => {
   const el = $("#orgLegend");
   if (!el.innerHTML) {
-    const L = RulesLib.LEGEND;
+    const LG = RulesLib.LEGEND;          // (not `L`: that is the office's language, used right below)
     const block = (title, rows) => `<div><h3>${title}</h3>${rows.map(([c, t]) => `<div class="l"><code>${esc(c)}</code><span>${esc(t)}</span></div>`).join("")}</div>`;
-    el.innerHTML = block("פונקציות עזר", L.helpers) + block("email — ההודעה", L.email) + block("thread — השיחה", L.thread) + block("attachments — קבצים מצורפים", L.attachments)
-      + `<div><h3>כללי</h3><div class="l"><span>החוק הוא ביטוי JavaScript שמחזיר אמת/שקר. אפשר לשלב: <code dir="ltr">&amp;&amp;</code> וגם, <code dir="ltr">||</code> או, <code dir="ltr">!</code> לא. מחרוזות בגרשיים כפולים; רשימות בסוגריים מרובעים.</span></div></div>`;
+    el.innerHTML = block(L("פונקציות עזר", "Helper functions"), LG.helpers) + block(L("email — ההודעה", "email — the message"), LG.email)
+      + block(L("thread — השיחה", "thread — the conversation"), LG.thread) + block(L("attachments — קבצים מצורפים", "attachments — the attached files"), LG.attachments)
+      + `<div><h3>${L("כללי", "General")}</h3><div class="l"><span>${L(`החוק הוא ביטוי JavaScript שמחזיר אמת/שקר. אפשר לשלב: <code dir="ltr">&amp;&amp;</code> וגם, <code dir="ltr">||</code> או, <code dir="ltr">!</code> לא. מחרוזות בגרשיים כפולים; רשימות בסוגריים מרובעים.`,
+        `A rule is a JavaScript expression that returns true/false. You can combine: <code dir="ltr">&amp;&amp;</code> and, <code dir="ltr">||</code> or, <code dir="ltr">!</code> not. Strings in double quotes; lists in square brackets.`)}</span></div></div>`;
   }
   el.classList.toggle("hidden");
 };
@@ -2215,39 +2243,40 @@ async function previewRule(i, btn) {
   const seq = ++ORG_PREVIEW_SEQ;
   const panel = $("#orgPreview");
   panel.classList.remove("hidden");
-  const scope = CURLABEL ? `תווית „${CURLABEL}”` : QUERY ? `חיפוש „${QUERY}”` : (SYS_VIEWS.find(v => v.id === (VIEW || "inbox")) || {}).he;
+  const scope = CURLABEL ? L(`תווית „${CURLABEL}”`, `the label “${CURLABEL}”`) : QUERY ? L(`חיפוש „${QUERY}”`, `the search “${QUERY}”`) : (SYS_VIEWS.find(v => v.id === (VIEW || "inbox")) || {}).he;
   const winHe = (WINDOWS.find(w => w.id === WIN) || {}).he;
-  const head = (sumHtml, running) => `<div class="pv-h"><b>תצוגה מקדימה: <bdi>${esc(labelName(r) || r.KEY || "")}</bdi></b>
+  const head = (sumHtml, running) => `<div class="pv-h"><b>${L("תצוגה מקדימה:", "Preview:")} <bdi>${esc(labelName(r) || r.KEY || "")}</bdi></b>
       <span class="pv-rule" title="${esc(rule)}">${esc(rule)}</span>
       <span class="pv-sum">${sumHtml}</span>
-      ${running ? `<button class="btn ghost" data-pv-cancel type="button">${ic("x")} עצירה</button>` : ""}
-      <button class="btn ghost" data-pv-close type="button">${ic("x")} סגירה</button></div>
+      ${running ? `<button class="btn ghost" data-pv-cancel type="button">${ic("x")} ${L("עצירה", "Stop")}</button>` : ""}
+      <button class="btn ghost" data-pv-close type="button">${ic("x")} ${L("סגירה", "Close")}</button></div>
     <div class="pv-bar"><i style="width:0%"></i></div>
-    <div class="pv-empty">${PREVIEW_N} ההודעות האחרונות ב־${esc(scope || "")}${WIN !== "all" ? ` · טווח „${esc(winHe)}”` : ""} — כדי לבדוק תצוגה אחרת, בחר אותה בסרגל וחזור לכאן.</div>
+    <div class="pv-empty">${L(`${PREVIEW_N} ההודעות האחרונות ב־${esc(scope || "")}${WIN !== "all" ? ` · טווח „${esc(winHe)}”` : ""} — כדי לבדוק תצוגה אחרת, בחר אותה בסרגל וחזור לכאן.`,
+      `The last ${PREVIEW_N} messages in ${esc(scope || "")}${WIN !== "all" ? ` · range “${esc(winHe)}”` : ""} — to check another view, choose it in the menu and come back here.`)}</div>
     <div class="pv-list"></div>`;
-  panel.innerHTML = head("מכין…", true);
+  panel.innerHTML = head(L("מכין…", "Preparing…"), true);
   panel.scrollIntoView({ block: "nearest" });
   const wire = () => {
-    const c = panel.querySelector("[data-pv-cancel]"); if (c) c.onclick = () => { ORG_PREVIEW_SEQ++; panel.querySelector(".pv-sum").textContent += " · נעצר"; c.remove(); };
+    const c = panel.querySelector("[data-pv-cancel]"); if (c) c.onclick = () => { ORG_PREVIEW_SEQ++; panel.querySelector(".pv-sum").textContent += L(" · נעצר", " · stopped"); c.remove(); };
     panel.querySelector("[data-pv-close]").onclick = () => { ORG_PREVIEW_SEQ++; panel.classList.add("hidden"); panel.innerHTML = ""; };
   };
   wire();
   try { RulesLib.compileRule(rule); }
   catch (e) {
-    panel.querySelector(".pv-list").innerHTML = `<div class="pv-row exc"><span class="pv-res">${ic("alert")}</span><span class="pv-subj">החוק אינו מתקמפל</span><span class="pv-err">${esc(e.message)}</span></div>`;
-    panel.querySelector(".pv-sum").textContent = "לא ניתן להריץ"; const c = panel.querySelector("[data-pv-cancel]"); if (c) c.remove();
+    panel.querySelector(".pv-list").innerHTML = `<div class="pv-row exc"><span class="pv-res">${ic("alert")}</span><span class="pv-subj">${L("החוק אינו מתקמפל", "The rule does not compile")}</span><span class="pv-err">${esc(e.message)}</span></div>`;
+    panel.querySelector(".pv-sum").textContent = L("לא ניתן להריץ", "It cannot run"); const c = panel.querySelector("[data-pv-cancel]"); if (c) c.remove();
     return;
   }
   let list;
   try { list = (await jf(listQuery(PREVIEW_N, 0), { silent: true })).messages || []; }
   catch (e) {
     if (seq !== ORG_PREVIEW_SEQ) return;
-    panel.querySelector(".pv-list").innerHTML = `<div class="pv-row exc"><span class="pv-res">${ic("alert")}</span><span class="pv-subj">רשימת ההודעות לא נטענה</span><span class="pv-err">${esc(e.message)}</span></div>`;
+    panel.querySelector(".pv-list").innerHTML = `<div class="pv-row exc"><span class="pv-res">${ic("alert")}</span><span class="pv-subj">${L("רשימת ההודעות לא נטענה", "The list of messages did not load")}</span><span class="pv-err">${esc(e.message)}</span></div>`;
     return;
   }
   if (seq !== ORG_PREVIEW_SEQ) return;
   const listEl = panel.querySelector(".pv-list"), sum = panel.querySelector(".pv-sum"), bar = panel.querySelector(".pv-bar i");
-  if (!list.length) { listEl.innerHTML = `<div class="pv-empty">אין הודעות בתצוגה הנוכחית</div>`; sum.textContent = "0 הודעות"; const c = panel.querySelector("[data-pv-cancel]"); if (c) c.remove(); return; }
+  if (!list.length) { listEl.innerHTML = `<div class="pv-empty">${L("אין הודעות בתצוגה הנוכחית", "No messages in the current view")}</div>`; sum.textContent = L("0 הודעות", "0 messages"); const c = panel.querySelector("[data-pv-cancel]"); if (c) c.remove(); return; }
   const needThread = /\bthread\b/.test(rule);
   const name = labelName(r);
   let done = 0, hits = 0, excs = 0;
@@ -2256,7 +2285,7 @@ async function previewRule(i, btn) {
     listEl.insertAdjacentHTML("beforeend", `<div class="pv-row ${cls}">
       <span class="pv-res">${err ? ic("alert") : res ? ic("check") : ic("x")}</span>
       <span class="pv-from"><bdi>${esc(fromName(m.from))}</bdi></span>
-      <span class="pv-subj"><bdi>${esc(m.subject || "(ללא נושא)")}</bdi>${already ? ` <span class="chip info">כבר מתויג</span>` : ""}</span>
+      <span class="pv-subj"><bdi>${esc(m.subject || W.nosubj)}</bdi>${already ? ` <span class="chip info">${L("כבר מתויג", "Already labeled")}</span>` : ""}</span>
       <span class="pv-when">${esc(fmtDate(m.date))}</span>
       ${err ? `<span class="pv-err">${esc(err)}</span>` : ""}</div>`);
   };
@@ -2271,7 +2300,7 @@ async function previewRule(i, btn) {
         threadJson = MSGCACHE.get("thread:" + tid);
         if (!threadJson) { threadJson = await jf("api/thread/" + enc(tid), { silent: true }); cacheSet("thread:" + tid, threadJson); }
       }
-    } catch (e) { err = "ההודעה לא נטענה: " + e.message; }
+    } catch (e) { err = L("ההודעה לא נטענה: ", "The message did not load: ") + e.message; }
     if (!err) {
       try {
         const ctx = RulesLib.contextFor(meta, threadJson);
@@ -2283,7 +2312,7 @@ async function previewRule(i, btn) {
     done++; if (err) excs++; else if (res) hits++;
     row(m, res, err, already);
     bar.style.width = Math.round(done / list.length * 100) + "%";
-    sum.innerHTML = `יתאימו <b>${num(hits)}</b> מתוך ${num(done)}/${num(list.length)}${excs ? ` · <span style="color:var(--red)">${one(excs, "שגיאה אחת", "שגיאות")}</span>` : ""}`;
+    sum.innerHTML = `${L("יתאימו", "Would match")} <b>${num(hits)}</b> ${L("מתוך", "of")} ${num(done)}/${num(list.length)}${excs ? ` · <span style="color:var(--red)">${L(one(excs, "שגיאה אחת", "שגיאות"), one(excs, "one error", "errors"))}</span>` : ""}`;
   };
   /* two at a time: enough to overlap, not enough to queue the whole preview on the mailbox lock */
   const queue = list.slice();
@@ -2291,7 +2320,7 @@ async function previewRule(i, btn) {
   await Promise.all([worker(), worker()]);
   if (seq !== ORG_PREVIEW_SEQ) return;
   const c = panel.querySelector("[data-pv-cancel]"); if (c) c.remove();
-  sum.innerHTML = `יתאימו <b>${num(hits)}</b> מתוך ${num(list.length)}${excs ? ` · <span style="color:var(--red)">${one(excs, "שגיאה אחת", "שגיאות")}</span>` : ""}`;
+  sum.innerHTML = `${L("יתאימו", "Would match")} <b>${num(hits)}</b> ${L("מתוך", "of")} ${num(list.length)}${excs ? ` · <span style="color:var(--red)">${L(one(excs, "שגיאה אחת", "שגיאות"), one(excs, "one error", "errors"))}</span>` : ""}`;
 }
 
 /* ══ mailbox settings (/settings) ═══════════════════════════════════════════════════════════════
@@ -2299,9 +2328,9 @@ async function previewRule(i, btn) {
    checklist (setup), and connecting an existing account (connect). Ported from the mail
    service's own UI so there is ONE client. */
 const SET_SECTIONS = [
-  { id: "mailboxes", he: "כתובות בחברה" },
-  { id: "setup",     he: "דואר פרטי — בדיקת הגדרות" },
-  { id: "connect",   he: "חיבור חשבון" },
+  { id: "mailboxes", he: L("כתובות בחברה", "Company addresses") },
+  { id: "setup",     he: L("דואר פרטי — בדיקת הגדרות", "Private mail — settings check") },
+  { id: "connect",   he: L("חיבור חשבון", "Connect an account") },
 ];
 let CONN = { active: null, list: [] };
 let SET_SEQ = 0;
@@ -2309,13 +2338,13 @@ async function openSettings(section, push) {
   if (push && !(await leaveGuard())) return;
   SETTINGS_SECTION = SET_SECTIONS.some(s => s.id === section) ? section : "mailboxes";
   showScreen("settings");
-  $("#viewTitle").innerHTML = `${ic("server")} הגדרות תיבה`;
+  $("#viewTitle").innerHTML = `${ic("server")} ${L("הגדרות תיבה", "Mailbox settings")}`;
   nav(!push);
   $("#setTabs").innerHTML = SET_SECTIONS.map(s =>
     `<a href="${esc(href('/settings/' + s.id))}" data-sec="${s.id}" class="${s.id === SETTINGS_SECTION ? "active" : ""}">${s.he}</a>`).join("");
   $("#setTabs").querySelectorAll("[data-sec]").forEach(a => a.onclick = e => { e.preventDefault(); openSettings(a.dataset.sec, true); });
   const seq = ++SET_SEQ;
-  $("#setBody").innerHTML = `<div class="empty">טוען…</div>`;
+  $("#setBody").innerHTML = `<div class="empty">${L("טוען…", "Loading…")}</div>`;
   try { await loadConnections(); } catch (e) { /* each section says what it could not load */ }
   if (seq !== SET_SEQ) return;
   if (SETTINGS_SECTION === "mailboxes") return renderMailboxes(seq);
@@ -2329,20 +2358,23 @@ async function loadConnections() {
   CONN = { active: d.active || null, list: d.connections || [], reason: d.reason || "" };
 }
 const isLocalConn = c => (c && c.protocol) === "mail_imap_local";
-const connName = c => !c ? "לא נבחר חשבון" : (c.label || c.account_hint || c.id);
+const connName = c => !c ? L("לא נבחר חשבון", "No account chosen") : (c.label || c.account_hint || c.id);
 const activeConn = () => CONN.list.find(c => c.id === CONN.active) || null;
 function copyBtn(text) {
   const b = document.createElement("button");
-  b.type = "button"; b.className = "st-copy"; b.title = "העתקה"; b.setAttribute("aria-label", "העתקה"); b.innerHTML = ic("copy");
+  b.type = "button"; b.className = "st-copy"; b.title = L("העתקה", "Copy"); b.setAttribute("aria-label", L("העתקה", "Copy")); b.innerHTML = ic("copy");
   b.onclick = async () => {
-    try { await navigator.clipboard.writeText(text); binaTell("הועתק"); }
-    catch (e) { fail("ההעתקה נכשלה — העתק ידנית מהשדה"); }
+    try { await navigator.clipboard.writeText(text); binaTell(L("הועתק", "Copied")); }
+    catch (e) { fail(L("ההעתקה נכשלה — העתק ידנית מהשדה", "Copying failed — copy it from the field by hand")); }
   };
   return b;
 }
 const failBox = (title, e, retryId) => `<div class="failbox">${ic("alert")}<b>${esc(title)}</b>
   <span class="why"><bdi>${esc(e.message)}</bdi>${e.detail ? ` · <bdi>${esc(e.detail)}</bdi>` : ""}</span>
-  <button class="btn" id="${retryId}" type="button">${ic("refresh")} נסה שוב</button></div>`;
+  <button class="btn" id="${retryId}" type="button">${ic("refresh")} ${L("נסה שוב", "Try again")}</button></div>`;
+// the settings' recurring words
+const SW = { addrs: L("כתובות הדואר של החברה", "The company's mail addresses"), mbdown: L("שירות ניהול התיבות אינו זמין", "The mailbox service is unavailable"),
+             unaffected: L("קריאת הדואר אינה מושפעת.", "Reading mail is not affected."), retry: L("נסה שוב", "Try again") };
 
 /* ── mailboxes at this domain: adding a person is one row on the server and ZERO DNS work ── */
 const genPw = () => {
@@ -2356,51 +2388,54 @@ async function renderMailboxes(seq) {
   try { d = await jf("api/mailboxes", { silent: true }); }
   catch (e) {
     if (seq !== SET_SEQ) return;
-    body.innerHTML = `<div class="set-h">כתובות הדואר של החברה</div>` + failBox("שירות ניהול התיבות אינו זמין", e, "mbRetry")
-      + `<div class="cw-msg soft">${ic("info")}<div>קריאת הדואר אינה מושפעת. השירות mailboxd הוא זה שיוצר ומוחק תיבות.</div></div>`;
+    body.innerHTML = `<div class="set-h">${SW.addrs}</div>` + failBox(SW.mbdown, e, "mbRetry")
+      + `<div class="cw-msg soft">${ic("info")}<div>${L("קריאת הדואר אינה מושפעת. השירות mailboxd הוא זה שיוצר ומוחק תיבות.", "Reading mail is not affected. The mailboxd service is what creates and deletes mailboxes.")}</div></div>`;
     $("#mbRetry").onclick = () => busy($("#mbRetry"), () => renderMailboxes(seq));
     return;
   }
   if (seq !== SET_SEQ) return;
   if (d.available === false) {
-    body.innerHTML = `<div class="set-h">כתובות הדואר של החברה</div>
-      <div class="cw-msg err">${ic("alert")}<div><b>שירות ניהול התיבות אינו זמין</b><span class="sub"><bdi>${esc(d.error || "")}</bdi> · קריאת הדואר אינה מושפעת.</span></div></div>
-      <div class="set-acts"><button class="btn ghost" id="mbRetry" type="button">${ic("refresh")} נסה שוב</button></div>`;
+    body.innerHTML = `<div class="set-h">${SW.addrs}</div>
+      <div class="cw-msg err">${ic("alert")}<div><b>${SW.mbdown}</b><span class="sub"><bdi>${esc(d.error || "")}</bdi> · ${SW.unaffected}</span></div></div>
+      <div class="set-acts"><button class="btn ghost" id="mbRetry" type="button">${ic("refresh")} ${SW.retry}</button></div>`;
     $("#mbRetry").onclick = () => busy($("#mbRetry"), () => renderMailboxes(seq));
     return;
   }
   const list = d.mailboxes || [];
   const act = activeConn();
-  body.innerHTML = `<div class="set-h">כתובות הדואר של החברה</div>
-    <div class="set-sub">הרשומות של <bdi class="ltr">${esc(d.domain || "")}</bdi> — MX, SPF, DKIM ו-DMARC — חלות על <b>כל</b> כתובת בדומיין, ולכן תיבה חדשה היא רק שורה בשרת: בלי רשומת DNS, בלי תעודה ובלי הפעלה מחדש.</div>
-    ${act && !isLocalConn(act) ? `<div class="cw-msg soft">${ic("info")}<div>יצירה ומחיקה של תיבות נעשות כפרופיל מנהל של שרת הדואר המקומי. החשבון הפעיל כרגע הוא <bdi>${esc(connName(act))}</bdi> — השרת ידחה שינוי עד שייבחר חשבון מקומי (בלשונית „חיבור חשבון”).</div></div>` : ""}
-    <div class="set-acts"><button class="btn" id="mbAdd" type="button">${ic("plus")} הוספת כתובת</button>
-      <button class="btn ghost" id="mbRefresh" type="button">${ic("refresh")} רענון</button></div>
+  body.innerHTML = `<div class="set-h">${SW.addrs}</div>
+    <div class="set-sub">${L(`הרשומות של <bdi class="ltr">${esc(d.domain || "")}</bdi> — MX, SPF, DKIM ו-DMARC — חלות על <b>כל</b> כתובת בדומיין, ולכן תיבה חדשה היא רק שורה בשרת: בלי רשומת DNS, בלי תעודה ובלי הפעלה מחדש.`,
+      `The records of <bdi class="ltr">${esc(d.domain || "")}</bdi> — MX, SPF, DKIM and DMARC — apply to <b>every</b> address in the domain, so a new mailbox is only a row on the server: no DNS record, no certificate and no restart.`)}</div>
+    ${act && !isLocalConn(act) ? `<div class="cw-msg soft">${ic("info")}<div>${L(`יצירה ומחיקה של תיבות נעשות כפרופיל מנהל של שרת הדואר המקומי. החשבון הפעיל כרגע הוא <bdi>${esc(connName(act))}</bdi> — השרת ידחה שינוי עד שייבחר חשבון מקומי (בלשונית „חיבור חשבון”).`,
+      `Mailboxes are created and deleted as the local mail server's admin profile. The active account now is <bdi>${esc(connName(act))}</bdi> — the server refuses a change until a local account is chosen (on the “Connect an account” tab).`)}</div></div>` : ""}
+    <div class="set-acts"><button class="btn" id="mbAdd" type="button">${ic("plus")} ${L("הוספת כתובת", "Add an address")}</button>
+      <button class="btn ghost" id="mbRefresh" type="button">${ic("refresh")} ${L("רענון", "Refresh")}</button></div>
     <div id="mbForm"></div>
     <div class="st-list" id="mbList"></div>`;
   const box = $("#mbList");
-  if (!list.length) box.innerHTML = `<div class="cw-msg">${ic("alert")}<div>לא הוגדרה אף תיבה.</div></div>`;
+  if (!list.length) box.innerHTML = `<div class="cw-msg">${ic("alert")}<div>${L("לא הוגדרה אף תיבה.", "No mailbox is set up.")}</div></div>`;
   for (const m of list) {
     const row = document.createElement("div");
     row.className = "st-row";
     const head = document.createElement("div");
     head.className = "mb-row";
-    head.innerHTML = `<span class="dot ${m.maildir_exists ? "healthy" : "muted"}" title="${m.maildir_exists ? "התיבה קיימת על הדיסק" : "עדיין לא התקבל דואר"}"></span>
+    head.innerHTML = `<span class="dot ${m.maildir_exists ? "healthy" : "muted"}" title="${m.maildir_exists ? L("התיבה קיימת על הדיסק", "The mailbox exists on disk") : L("עדיין לא התקבל דואר", "No mail received yet")}"></span>
       <span class="mb-a">${esc(m.address)}</span>
-      ${m.primary ? `<span class="st-badge ok">ראשית</span>` : ""}
-      <span class="mb-meta">${m.size_bytes ? esc(attSize(m.size_bytes)) : "ריקה"}</span>`;
+      ${m.primary ? `<span class="st-badge ok">${L("ראשית", "Primary")}</span>` : ""}
+      <span class="mb-meta">${m.size_bytes ? esc(attSize(m.size_bytes)) : L("ריקה", "Empty")}</span>`;
     row.appendChild(head);
     if (!m.primary) {
       const del = document.createElement("button");
-      del.type = "button"; del.className = "mb-del"; del.title = "מחיקת התיבה"; del.setAttribute("aria-label", "מחיקת התיבה " + m.address); del.innerHTML = ic("trash");
+      del.type = "button"; del.className = "mb-del"; del.title = L("מחיקת התיבה", "Delete the mailbox"); del.setAttribute("aria-label", L("מחיקת התיבה ", "Delete the mailbox ") + m.address); del.innerHTML = ic("trash");
       del.onclick = async () => {
         if (!await binaAsk({
-          danger: true, ok: "מחיקה", title: "למחוק את התיבה?",
-          body: "הדואר עצמו לא נמחק.\nהכתובת תפסיק לקבל דואר ולא יהיה ניתן להתחבר אליה, אך ההודעות נשארות על השרת וניתן להחזיר גישה ביצירת התיבה מחדש.",
-          facts: [["תיבה", m.address]].concat(m.size_bytes ? [["דואר שנשאר", attSize(m.size_bytes)]] : []),
+          danger: true, ok: L("מחיקה", "Delete"), title: L("למחוק את התיבה?", "Delete the mailbox?"),
+          body: L("הדואר עצמו לא נמחק.\nהכתובת תפסיק לקבל דואר ולא יהיה ניתן להתחבר אליה, אך ההודעות נשארות על השרת וניתן להחזיר גישה ביצירת התיבה מחדש.",
+                  "The mail itself is not deleted.\nThe address stops receiving mail and cannot be signed in to, but the messages stay on the server and access comes back when the mailbox is created again."),
+          facts: [[L("תיבה", "Mailbox"), m.address]].concat(m.size_bytes ? [[L("דואר שנשאר", "Mail kept"), attSize(m.size_bytes)]] : []),
           run: () => jf("api/mailboxes/" + enc(m.address), { method: "DELETE", silent: true }),
         })) return;
-        binaTell("התיבה נמחקה — הדואר נשמר");
+        binaTell(L("התיבה נמחקה — הדואר נשמר", "The mailbox was deleted — the mail is kept"));
         try { await loadConnections(); } catch (e) { /* the list below still refreshes */ }
         renderMailboxes(seq);
       };
@@ -2412,14 +2447,14 @@ async function renderMailboxes(seq) {
   $("#mbAdd").onclick = () => {
     const pw = genPw();
     $("#mbForm").innerHTML = `<div class="set-form">
-      <div class="field"><label for="mbLocal">שם המשתמש בתיבה</label>
+      <div class="field"><label for="mbLocal">${L("שם המשתמש בתיבה", "The mailbox's user name")}</label>
         <input id="mbLocal" type="text" dir="ltr" autocomplete="off" placeholder="user2">
-        <span class="h">הכתובת שתיווצר: <bdi class="ltr" id="mbPrev">user2@${esc(d.domain || "")}</bdi> · אותיות לטיניות קטנות, ספרות, נקודה, מקף.</span></div>
-      <div class="field"><label for="mbPw">סיסמה</label>
+        <span class="h">${L("הכתובת שתיווצר:", "The address to be created:")} <bdi class="ltr" id="mbPrev">user2@${esc(d.domain || "")}</bdi> · ${L("אותיות לטיניות קטנות, ספרות, נקודה, מקף.", "lower-case Latin letters, digits, dot, hyphen.")}</span></div>
+      <div class="field"><label for="mbPw">${L("סיסמה", "Password")}</label>
         <input id="mbPw" type="text" dir="ltr" autocomplete="off" value="${esc(pw)}">
-        <span class="h">הסיסמה נשמרת מוצפנת ולא ניתן יהיה להציג אותה שוב — העתק אותה לפני הסגירה.</span></div>
-      <div class="row"><button class="btn" id="mbCreate" type="button">${ic("plus")} יצירה</button>
-        <button class="btn ghost" id="mbCancel" type="button">ביטול</button></div></div>`;
+        <span class="h">${L("הסיסמה נשמרת מוצפנת ולא ניתן יהיה להציג אותה שוב — העתק אותה לפני הסגירה.", "The password is kept encrypted and cannot be shown again — copy it before closing.")}</span></div>
+      <div class="row"><button class="btn" id="mbCreate" type="button">${ic("plus")} ${L("יצירה", "Create")}</button>
+        <button class="btn ghost" id="mbCancel" type="button">${L("ביטול", "Cancel")}</button></div></div>`;
     const li = $("#mbLocal"), pv = $("#mbPrev");
     li.oninput = () => { pv.textContent = (li.value.trim().toLowerCase() || "user2") + "@" + (d.domain || ""); };
     li.focus();
@@ -2427,17 +2462,17 @@ async function renderMailboxes(seq) {
     $("#mbCreate").onclick = () => busy($("#mbCreate"), async () => {
       const local = (li.value || "").trim().toLowerCase();
       const password = ($("#mbPw").value || "").trim();
-      if (!local) { li.focus(); binaTell("יש להזין שם תיבה", "warn"); return; }
+      if (!local) { li.focus(); binaTell(L("יש להזין שם תיבה", "Enter a mailbox name"), "warn"); return; }
       let r;
       try { r = await jf("api/mailboxes", post({ local, password })); }
       catch (e) { return; }
-      binaTell("התיבה נוצרה");
+      binaTell(L("התיבה נוצרה", "The mailbox was created"));
       try { await loadConnections(); } catch (e) { /* shown on the next open */ }
       $("#mbForm").innerHTML = `<div class="set-form">
         <div class="cw-msg ok">${ic("check-circle")}<div><b><bdi class="ltr">${esc(r.address || local + "@" + (d.domain || ""))}</bdi></b>
-          <span class="sub">מקבלת דואר כבר עכשיו, והחיבור אליה נוצר באותה פעולה. לא נדרשה שום פעולה בדומיין.</span></div></div>
-        <div class="field"><label>סיסמה — מוצגת פעם אחת בלבד</label><div class="mb-pw"><code id="mbNewPw">${esc(password)}</code></div></div>
-        <div class="row"><button class="btn ghost" id="mbDone" type="button">סגירה</button></div></div>`;
+          <span class="sub">${L("מקבלת דואר כבר עכשיו, והחיבור אליה נוצר באותה פעולה. לא נדרשה שום פעולה בדומיין.", "It receives mail right now, and its connection was made in the same step. Nothing had to be done at the domain.")}</span></div></div>
+        <div class="field"><label>${L("סיסמה — מוצגת פעם אחת בלבד", "Password — shown this once only")}</label><div class="mb-pw"><code id="mbNewPw">${esc(password)}</code></div></div>
+        <div class="row"><button class="btn ghost" id="mbDone" type="button">${L("סגירה", "Close")}</button></div></div>`;
       $(".mb-pw").appendChild(copyBtn(password));
       $("#mbDone").onclick = () => renderMailboxes(seq);
       renderMailboxList(seq);
@@ -2452,13 +2487,13 @@ async function renderMailboxList(seq) {
     const box = $("#mbList"); if (!box) return;
     box.innerHTML = (d.mailboxes || []).map(m => `<div class="st-row"><div class="mb-row">
       <span class="dot ${m.maildir_exists ? "healthy" : "muted"}"></span><span class="mb-a">${esc(m.address)}</span>
-      ${m.primary ? `<span class="st-badge ok">ראשית</span>` : ""}<span class="mb-meta">${m.size_bytes ? esc(attSize(m.size_bytes)) : "ריקה"}</span></div></div>`).join("");
+      ${m.primary ? `<span class="st-badge ok">${L("ראשית", "Primary")}</span>` : ""}<span class="mb-meta">${m.size_bytes ? esc(attSize(m.size_bytes)) : L("ריקה", "Empty")}</span></div></div>`).join("");
   } catch (e) { /* the full render on סגירה retries */ }
 }
 
 /* ── private-mail setup: every red line is ACTIONABLE — the record to publish, with a copy button ── */
 const SETUP_DOT = { ok: "healthy", propagating: "checking", missing: "needs_action", bad: "degraded", unknown: "muted" };
-const SETUP_WORD = { ok: "תקין", propagating: "מתעדכן", missing: "חסר", bad: "שגוי", unknown: "לא ידוע" };
+const SETUP_WORD = { ok: L("תקין", "OK"), propagating: L("מתעדכן", "Propagating"), missing: L("חסר", "Missing"), bad: L("שגוי", "Wrong"), unknown: L("לא ידוע", "Unknown") };
 function setupRow(c) {
   const row = document.createElement("div");
   row.className = "st-row " + (c.status || "");
@@ -2474,20 +2509,20 @@ function setupRow(c) {
   if (c.status !== "ok" && (c.expected || c.observed)) {
     const kv = document.createElement("div");
     kv.className = "st-kv";
-    kv.innerHTML = `<div><span>נדרש</span><code><bdi>${esc(c.expected || "—")}</bdi></code></div>
-                    <div><span>נמצא</span><code><bdi>${esc(c.observed || "—")}</bdi></code></div>`;
+    kv.innerHTML = `<div><span>${L("נדרש", "Expected")}</span><code><bdi>${esc(c.expected || "—")}</bdi></code></div>
+                    <div><span>${L("נמצא", "Found")}</span><code><bdi>${esc(c.observed || "—")}</bdi></code></div>`;
     row.appendChild(kv);
   }
   /* a `propagating` record is ALREADY published — no copy button, re-publishing resets its TTL */
   if (c.status !== "ok" && c.status !== "propagating" && c.record) {
     const rec = document.createElement("div");
     rec.className = "st-rec";
-    rec.innerHTML = `<div class="st-rec-h">${ic("info")} רשומת DNS להוספה אצל רשם הדומיין</div>
+    rec.innerHTML = `<div class="st-rec-h">${ic("info")} ${L("רשומת DNS להוספה אצל רשם הדומיין", "A DNS record to add at the domain's registrar")}</div>
       <div class="st-rec-g">
-        <div><span>סוג</span><code>${esc(c.record.type)}</code></div>
-        <div><span>שם</span><code><bdi>${esc(c.record.name)}</bdi></code></div>
+        <div><span>${L("סוג", "Type")}</span><code>${esc(c.record.type)}</code></div>
+        <div><span>${L("שם", "Name")}</span><code><bdi>${esc(c.record.name)}</bdi></code></div>
       </div>
-      <div class="st-rec-v"><span>ערך</span><code class="st-val"><bdi>${esc(c.record.value)}</bdi></code></div>`;
+      <div class="st-rec-v"><span>${L("ערך", "Value")}</span><code class="st-val"><bdi>${esc(c.record.value)}</bdi></code></div>`;
     rec.querySelector(".st-rec-v").appendChild(copyBtn(c.record.value));
     row.appendChild(rec);
   }
@@ -2500,12 +2535,13 @@ function setupRow(c) {
 }
 async function renderSetup(seq) {
   const body = $("#setBody");
-  body.innerHTML = `<div class="set-h">דואר פרטי — בדיקת הגדרות</div><div class="cw-msg wait"><span class="spin">${ic("clock")}</span><div>בודק את הדומיין, רשומות ה-DNS וחתימת השולח…</div></div>`;
+  const title = SET_SECTIONS[1].he;
+  body.innerHTML = `<div class="set-h">${title}</div><div class="cw-msg wait"><span class="spin">${ic("clock")}</span><div>${L("בודק את הדומיין, רשומות ה-DNS וחתימת השולח…", "Checking the domain, the DNS records and the sender's signature…")}</div></div>`;
   let s;
   try { s = await jf("api/setup/status", { silent: true }); }
   catch (e) {
     if (seq !== SET_SEQ) return;
-    body.innerHTML = `<div class="set-h">דואר פרטי — בדיקת הגדרות</div>` + failBox("לא ניתן לבדוק את ההגדרות כרגע", e, "stRetry");
+    body.innerHTML = `<div class="set-h">${title}</div>` + failBox(L("לא ניתן לבדוק את ההגדרות כרגע", "The settings cannot be checked right now"), e, "stRetry");
     $("#stRetry").onclick = () => busy($("#stRetry"), () => renderSetup(seq));
     return;
   }
@@ -2514,32 +2550,33 @@ async function renderSetup(seq) {
   const bad = checks.filter(c => c.status === "missing" || c.status === "bad").length;
   const prop = checks.filter(c => c.status === "propagating").length;
   const propNote = !prop ? "" : " · " + (prop === 1
-    ? "רשומה אחת עדיין מתעדכנת אצל חלק משרתי ה-DNS בעולם"
-    : `${prop} רשומות עדיין מתעדכנות אצל חלק משרתי ה-DNS בעולם`);
+    ? L("רשומה אחת עדיין מתעדכנת אצל חלק משרתי ה-DNS בעולם", "one record is still propagating to some DNS servers in the world")
+    : L(`${prop} רשומות עדיין מתעדכנות אצל חלק משרתי ה-DNS בעולם`, `${prop} records are still propagating to some DNS servers in the world`));
+  const sel = L("מזהה חתימה", "signing selector");
   const head = s.mode === "local"
-    ? `<div class="cw-msg soft">${ic("info")}<div><b>התקנה מקומית</b><span class="sub">הדואר עובד במלואו בתוך המערכת. כדי לקבל ולשלוח דואר מהאינטרנט נדרש דומיין אמיתי.</span></div></div>`
+    ? `<div class="cw-msg soft">${ic("info")}<div><b>${L("התקנה מקומית", "A local install")}</b><span class="sub">${L("הדואר עובד במלואו בתוך המערכת. כדי לקבל ולשלוח דואר מהאינטרנט נדרש דומיין אמיתי.", "Mail works fully inside the system. Receiving and sending mail over the internet needs a real domain.")}</span></div></div>`
     : bad === 0
-      ? `<div class="cw-msg ok">${ic("check-circle")}<div><b>הדואר הפרטי מוגדר במלואו</b><span class="sub"><bdi class="ltr">${esc(s.domain)}</bdi> · מזהה חתימה <bdi class="ltr">${esc(s.selector)}</bdi>${propNote}</span></div></div>`
-      : `<div class="cw-msg err">${ic("alert")}<div><b>נותרו ${one(bad, 'דבר אחד', 'דברים')} להשלמה</b><span class="sub"><bdi class="ltr">${esc(s.domain)}</bdi> · מזהה חתימה <bdi class="ltr">${esc(s.selector)}</bdi>${s.public_ip ? " · " + esc(s.public_ip) : ""}${propNote}</span></div></div>`;
-  body.innerHTML = `<div class="set-h">דואר פרטי — בדיקת הגדרות</div>
-    <div class="set-sub">האם שרת הדואר הפרטי באמת יכול לשלוח ולקבל דואר מהאינטרנט — ואם לא, מה חסר. כל שורה אדומה מציינת את הרשומה שיש לפרסם.</div>
+      ? `<div class="cw-msg ok">${ic("check-circle")}<div><b>${L("הדואר הפרטי מוגדר במלואו", "Private mail is fully set up")}</b><span class="sub"><bdi class="ltr">${esc(s.domain)}</bdi> · ${sel} <bdi class="ltr">${esc(s.selector)}</bdi>${propNote}</span></div></div>`
+      : `<div class="cw-msg err">${ic("alert")}<div><b>${L(`נותרו ${one(bad, 'דבר אחד', 'דברים')} להשלמה`, `${one(bad, 'One thing', 'things')} left to complete`)}</b><span class="sub"><bdi class="ltr">${esc(s.domain)}</bdi> · ${sel} <bdi class="ltr">${esc(s.selector)}</bdi>${s.public_ip ? " · " + esc(s.public_ip) : ""}${propNote}</span></div></div>`;
+  body.innerHTML = `<div class="set-h">${title}</div>
+    <div class="set-sub">${L("האם שרת הדואר הפרטי באמת יכול לשלוח ולקבל דואר מהאינטרנט — ואם לא, מה חסר. כל שורה אדומה מציינת את הרשומה שיש לפרסם.", "Whether the private mail server can really send and receive mail over the internet — and if not, what is missing. Every red row names the record to publish.")}</div>
     ${head}
-    <div class="set-acts"><button class="btn ghost" id="stAgain" type="button">${ic("refresh")} בדיקה מחדש</button>
-      <button class="btn ghost" id="stMb" type="button">${ic("plus")} הוספת כתובת בחברה</button></div>
+    <div class="set-acts"><button class="btn ghost" id="stAgain" type="button">${ic("refresh")} ${L("בדיקה מחדש", "Check again")}</button>
+      <button class="btn ghost" id="stMb" type="button">${ic("plus")} ${L("הוספת כתובת בחברה", "Add a company address")}</button></div>
     <div class="st-list" id="stList"></div>`;
   const list = $("#stList");
   for (const c of checks) list.appendChild(setupRow(c));
-  if (!checks.length) list.innerHTML = `<div class="cw-msg soft">${ic("info")}<div>לא הוחזרו בדיקות.</div></div>`;
+  if (!checks.length) list.innerHTML = `<div class="cw-msg soft">${ic("info")}<div>${L("לא הוחזרו בדיקות.", "No checks came back.")}</div></div>`;
   $("#stAgain").onclick = () => busy($("#stAgain"), () => renderSetup(seq));
   $("#stMb").onclick = () => openSettings("mailboxes", true);
 }
 
 /* ── guided connect: provider → method → provide → VERIFY → activate. A connection is never
    "added", it is verified; every step is a visible state with a way back. ── */
-const STEPS = ["ספק", "אופן החיבור", "פרטי גישה", "בדיקה", "פתיחה"];
+const STEPS = [L("ספק", "Provider"), L("אופן החיבור", "How to connect"), L("פרטי גישה", "Access details"), L("בדיקה", "Check"), L("פתיחה", "Open")];
 const stepsHtml = n => `<div class="cw-steps">` + STEPS.map((l, i) =>
   `<span class="cw-step ${i + 1 === n ? "cur" : i + 1 < n ? "done" : ""}">${i + 1 < n ? ic("check") : ""} ${esc(l)}</span>`).join("") + `</div>`;
-const NEEDLBL = { username: "כתובת המייל", password: "סיסמת האפליקציה" };
+const NEEDLBL = { username: L("כתובת המייל", "The email address"), password: L("סיסמת היישום", "The app password") };
 let CW_TIMER = 0, CW_MSG = null;   // the consent's poll, and its return page's message (waitOauth)
 function cwStop() {
   if (CW_TIMER) { clearInterval(CW_TIMER); CW_TIMER = 0; }
@@ -2547,42 +2584,43 @@ function cwStop() {
 }
 function connectFrame(inner) {
   cwStop();
-  $("#setBody").innerHTML = `<div class="set-h">חיבור חשבון דואר</div>
-    <div class="set-sub">מסך זה מחבר תיבה שכבר קיימת (Gmail, או תיבה מקומית) כמקור לקריאה — הוא אינו יוצר כתובת. יצירת כתובת חדשה בחברה נעשית בלשונית „כתובות בחברה”.</div>
-    <div id="cwConns"></div><h3 class="set-cap">חיבור חשבון חדש</h3><div id="cwBody">${inner}</div>`;
+  $("#setBody").innerHTML = `<div class="set-h">${L("חיבור חשבון דואר", "Connect a mail account")}</div>
+    <div class="set-sub">${L("מסך זה מחבר תיבה שכבר קיימת (Gmail, או תיבה מקומית) כמקור לקריאה — הוא אינו יוצר כתובת. יצירת כתובת חדשה בחברה נעשית בלשונית „כתובות בחברה”.",
+      "This screen connects a mailbox that already exists (Gmail, or a local mailbox) as a source to read — it does not create an address. A new company address is created on the “Company addresses” tab.")}</div>
+    <div id="cwConns"></div><h3 class="set-cap">${L("חיבור חשבון חדש", "Connect a new account")}</h3><div id="cwBody">${inner}</div>`;
   renderConnList();
 }
 function renderConnList() {
   const box = $("#cwConns"); if (!box) return;
-  if (!CONN.list.length) { box.innerHTML = `<div class="cw-msg soft">${ic("info")}<div>עדיין אין חשבונות מחוברים.</div></div>`; return; }
-  box.innerHTML = `<h3 class="set-cap">חשבונות מחוברים</h3>` + (CONN.reason ? `<div class="cw-msg err">${ic("alert")}<div><bdi>${esc(CONN.reason)}</bdi></div></div>` : "")
+  if (!CONN.list.length) { box.innerHTML = `<div class="cw-msg soft">${ic("info")}<div>${L("עדיין אין חשבונות מחוברים.", "No accounts are connected yet.")}</div></div>`; return; }
+  box.innerHTML = `<h3 class="set-cap">${L("חשבונות מחוברים", "Connected accounts")}</h3>` + (CONN.reason ? `<div class="cw-msg err">${ic("alert")}<div><bdi>${esc(CONN.reason)}</bdi></div></div>` : "")
     + `<div class="acct-list">` + CONN.list.map(c => `<div class="acct-row" data-cid="${esc(c.id)}">
         <span class="dot ${c.id === CONN.active ? "healthy" : "muted"}"></span>
         <span class="nm"><bdi>${esc(connName(c))}</bdi></span>
         ${c.account_hint ? `<span class="hint"><bdi class="ltr">${esc(c.account_hint)}</bdi></span>` : ""}
-        ${c.id === CONN.active ? `<span class="chip healthy" title="תיבה שלא צוינה — לסוכנים, לאוטומציות ולפקודות — היא זו">ברירת מחדל</span>` : ""}
+        ${c.id === CONN.active ? `<span class="chip healthy" title="${L("תיבה שלא צוינה — לסוכנים, לאוטומציות ולפקודות — היא זו", "The mailbox used when none is named — by agents, automations and commands")}">${L("ברירת מחדל", "Default")}</span>` : ""}
         <span class="sp">
-          <button class="btn ghost" data-open="${esc(c.id)}" type="button" title="להציג את התיבה בחלון הזה">פתיחה</button>
-          ${c.id !== CONN.active ? `<button class="btn ghost" data-sel="${esc(c.id)}" type="button" title="התיבה שסוכנים ואוטומציות עובדים מולה כשלא ציינו תיבה">ברירת מחדל</button>` : ""}
-          <button class="btn ghost" data-probe="${esc(c.id)}" type="button">בדיקה</button>
-          ${!/-env$/.test(c.id) && !isLocalConn(c) ? `<button class="btn ghost" data-rm="${esc(c.id)}" type="button">${ic("trash")} הסרה</button>` : ""}
+          <button class="btn ghost" data-open="${esc(c.id)}" type="button" title="${L("להציג את התיבה בחלון הזה", "Show the mailbox in this window")}">${L("פתיחה", "Open")}</button>
+          ${c.id !== CONN.active ? `<button class="btn ghost" data-sel="${esc(c.id)}" type="button" title="${L("התיבה שסוכנים ואוטומציות עובדים מולה כשלא ציינו תיבה", "The mailbox agents and automations work on when they name none")}">${L("ברירת מחדל", "Default")}</button>` : ""}
+          <button class="btn ghost" data-probe="${esc(c.id)}" type="button">${L("בדיקה", "Check")}</button>
+          ${!/-env$/.test(c.id) && !isLocalConn(c) ? `<button class="btn ghost" data-rm="${esc(c.id)}" type="button">${ic("trash")} ${L("הסרה", "Remove")}</button>` : ""}
         </span></div>`).join("") + `</div>`;
   box.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openMailbox(CONN.list.find(x => x.id === b.dataset.open)));
   box.querySelectorAll("[data-sel]").forEach(b => b.onclick = () => busy(b, () => selectConn(b.dataset.sel)));
   box.querySelectorAll("[data-probe]").forEach(b => b.onclick = () => busy(b, async () => {
     let r; try { r = await jf("api/connections/" + enc(b.dataset.probe) + "/probe"); } catch (e) { return; }
-    if (r.ok) binaTell("החיבור תקין" + (r.account_hint ? " · " + r.account_hint : ""));
-    else fail("החיבור אינו עובד", r.reason || "");
+    if (r.ok) binaTell(L("החיבור תקין", "The connection works") + (r.account_hint ? " · " + r.account_hint : ""));
+    else fail(L("החיבור אינו עובד", "The connection does not work"), r.reason || "");
   }));
   box.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
     const c = CONN.list.find(x => x.id === b.dataset.rm);
     if (!await binaAsk({
-      danger: true, ok: "הסרה", title: `להסיר את החיבור «${connName(c)}»?`,
-      body: "הדואר בחשבון עצמו לא נמחק — רק החיבור אליו מוסר.",
-      facts: c.account_hint && c.account_hint !== connName(c) && [["חשבון", c.account_hint]],
+      danger: true, ok: L("הסרה", "Remove"), title: L(`להסיר את החיבור «${connName(c)}»?`, `Remove the connection «${connName(c)}»?`),
+      body: L("הדואר בחשבון עצמו לא נמחק — רק החיבור אליו מוסר.", "The mail in the account itself is not deleted — only the connection to it is removed."),
+      facts: c.account_hint && c.account_hint !== connName(c) && [[L("חשבון", "Account"), c.account_hint]],
       run: () => jf("api/connections/" + enc(c.id), { method: "DELETE", silent: true }),
     })) return;
-    binaTell("החיבור הוסר");
+    binaTell(L("החיבור הוסר", "The connection was removed"));
     try { await loadConnections(); } catch (e) { /* the list re-renders with what it has */ }
     renderConnList();
     if (c.id === MAILBOX) { MAILBOX = ""; history.replaceState({}, "", href("/settings/connect")); }
@@ -2594,12 +2632,12 @@ function renderConnList() {
    lasting choice — asked, with what it was and what it becomes; this window keeps showing what it showed. */
 async function selectConn(id) {
   const c = CONN.list.find(x => x.id === id), was = activeConn();
-  if (!(await binaAsk({ title: "ברירת המחדל של הסוכנים?", ok: "הגדרה",
-    body: "סוכן, אוטומציה או פקודה שלא ציינו תיבה יעבדו מול התיבה הזו. מה שמוצג בחלון הזה לא משתנה.",
-    facts: [["תיבה", connName(c)], ...(was ? [["עד עכשיו", connName(was)]] : [])],
+  if (!(await binaAsk({ title: L("ברירת המחדל של הסוכנים?", "The agents' default?"), ok: L("הגדרה", "Set"),
+    body: L("סוכן, אוטומציה או פקודה שלא ציינו תיבה יעבדו מול התיבה הזו. מה שמוצג בחלון הזה לא משתנה.", "An agent, automation or command that names no mailbox works on this one. What this window shows does not change."),
+    facts: [[L("תיבה", "Mailbox"), connName(c)], ...(was ? [[L("עד עכשיו", "Until now"), connName(was)]] : [])],
     run: () => jf("api/connections/select", Object.assign(post({ id }), { silent: true })) }))) return false;
   const shown = MAILBOX || (was && was.id) || "";
-  binaTell("ברירת המחדל של הסוכנים: " + connName(c));
+  binaTell(L("ברירת המחדל של הסוכנים: ", "The agents' default: ") + connName(c));
   try { await loadConnections(); } catch (e) { /* shown on the next open */ }
   MAILBOX = shown === CONN.active ? "" : shown;              // the same mailbox stays on screen
   history.replaceState({}, "", href(innerPath()));
@@ -2607,37 +2645,38 @@ async function selectConn(id) {
   return true;
 }
 async function renderConnect(seq) {
-  connectFrame(stepsHtml(1) + `<div class="cw-msg soft">טוען ספקים…</div>`);
+  connectFrame(stepsHtml(1) + `<div class="cw-msg soft">${L("טוען ספקים…", "Loading providers…")}</div>`);
   let provs = [];
   try { provs = (await jf("api/providers", { silent: true })).providers || []; }
   catch (e) {
     if (seq !== SET_SEQ) return;
-    $("#cwBody").innerHTML = failBox("רשימת הספקים לא נטענה", e, "cwRetry");
+    $("#cwBody").innerHTML = failBox(L("רשימת הספקים לא נטענה", "The list of providers did not load"), e, "cwRetry");
     $("#cwRetry").onclick = () => busy($("#cwRetry"), () => renderConnect(seq));
     return;
   }
   if (seq !== SET_SEQ) return;
-  if (!provs.length) { $("#cwBody").innerHTML = `<div class="cw-msg err">${ic("alert")}<div>לא נמצאו ספקים.</div></div>`; return; }
+  if (!provs.length) { $("#cwBody").innerHTML = `<div class="cw-msg err">${ic("alert")}<div>${L("לא נמצאו ספקים.", "No providers were found.")}</div></div>`; return; }
   stepProvider(provs);
 }
+const BACK = L("חזרה", "Back");
 function stepProvider(provs) {
   cwStop();
-  $("#cwBody").innerHTML = stepsHtml(1) + `<div class="cw-msg soft">בחר את הספק שבו נמצא הדואר.</div><div class="cw-grid">` + provs.map((p, i) =>
+  $("#cwBody").innerHTML = stepsHtml(1) + `<div class="cw-msg soft">${L("בחר את הספק שבו נמצא הדואר.", "Choose the provider where the mail is.")}</div><div class="cw-grid">` + provs.map((p, i) =>
     `<button class="cw-card" data-i="${i}" type="button">
        <span class="cw-ic">${ic(ICONS[p.icon] ? p.icon : "mail")}</span>
-       <span class="cw-t">${esc(p.name)}${p.builtin ? `<span class="chip healthy">מובנה</span>` : ""}</span>
+       <span class="cw-t">${esc(p.name)}${p.builtin ? `<span class="chip healthy">${L("מובנה", "Built in")}</span>` : ""}</span>
        <span class="cw-d">${esc(p.description || "")}</span></button>`).join("") + `</div>`;
   $("#cwBody").querySelectorAll(".cw-card").forEach(b => b.onclick = () => stepMethod(provs, provs[+b.dataset.i]));
 }
 function stepMethod(provs, prov) {
   cwStop();
   const ms = prov.auth_methods || [];
-  $("#cwBody").innerHTML = stepsHtml(2) + `<div class="cw-msg soft">חיבור ${esc(prov.name)} — כל אפשרות מסבירה מה היא דורשת ומה היא תאפשר.</div>` +
+  $("#cwBody").innerHTML = stepsHtml(2) + `<div class="cw-msg soft">${L(`חיבור ${esc(prov.name)} — כל אפשרות מסבירה מה היא דורשת ומה היא תאפשר.`, `Connecting ${esc(prov.name)} — each option says what it needs and what it allows.`)}</div>` +
     ms.map((m, i) => `<button class="cw-m" data-i="${i}" type="button">
-       <span class="cw-m-h">${ic(m.start_url ? "external" : "key")} ${esc(m.label)}${m.recommended ? `<span class="chip healthy">מומלץ</span>` : ""}</span>
+       <span class="cw-m-h">${ic(m.start_url ? "external" : "key")} ${esc(m.label)}${m.recommended ? `<span class="chip healthy">${L("מומלץ", "Recommended")}</span>` : ""}</span>
        <span class="cw-m-d">${esc(m.can || "")}</span>
        ${m.needs && m.needs.length ? `<span class="cw-m-need">${m.needs.map(n => `<span>${esc(NEEDLBL[n] || n)}</span>`).join("")}</span>` : ""}</button>`).join("")
-    + `<div class="set-acts"><button class="btn ghost" data-back type="button">חזרה</button></div>`;
+    + `<div class="set-acts"><button class="btn ghost" data-back type="button">${BACK}</button></div>`;
   $("#cwBody").querySelector("[data-back]").onclick = () => stepProvider(provs);
   $("#cwBody").querySelectorAll(".cw-m").forEach(b => b.onclick = () => {
     const m = ms[+b.dataset.i];
@@ -2649,12 +2688,12 @@ function stepMethod(provs, prov) {
 function stepBuiltin(provs, prov) {
   const locals = CONN.list.filter(isLocalConn);
   $("#cwBody").innerHTML = stepsHtml(5) +
-    `<div class="cw-msg ok">${ic("check-circle")}<div>תיבות שרת הדואר המקומי מובנות במערכת ואינן דורשות חיבור.<span class="sub">אין מה למלא כאן: השרת נמצא בתוך המערכת, וכל תיבה שנוצרת בו מקבלת את החיבור שלה באותה פעולה.</span></div></div>` +
+    `<div class="cw-msg ok">${ic("check-circle")}<div>${L("תיבות שרת הדואר המקומי מובנות במערכת ואינן דורשות חיבור.", "The local mail server's mailboxes are built into the system and need no connection.")}<span class="sub">${L("אין מה למלא כאן: השרת נמצא בתוך המערכת, וכל תיבה שנוצרת בו מקבלת את החיבור שלה באותה פעולה.", "Nothing to fill in here: the server is inside the system, and every mailbox created on it gets its connection in the same step.")}</span></div></div>` +
     (locals.length
-      ? `<div class="st-list">` + locals.map((c, i) => `<button class="cw-m" data-i="${i}" type="button"><span class="cw-m-h">${esc(connName(c))}${c.id === CONN.active ? `<span class="chip healthy">פעיל</span>` : ""}</span>
+      ? `<div class="st-list">` + locals.map((c, i) => `<button class="cw-m" data-i="${i}" type="button"><span class="cw-m-h">${esc(connName(c))}${c.id === CONN.active ? `<span class="chip healthy">${L("פעיל", "Active")}</span>` : ""}</span>
              <span class="cw-m-d ltr"><bdi>${esc(c.account_hint || c.id)}</bdi></span></button>`).join("") + `</div>`
-      : `<div class="cw-msg">${ic("alert")}<div>עדיין אין תיבה מקומית.</div></div>`)
-    + `<div class="set-acts"><button class="btn ghost" data-mb type="button">${ic("plus")} הוספת כתובת בחברה</button><button class="btn ghost" data-back type="button">חזרה</button></div>`;
+      : `<div class="cw-msg">${ic("alert")}<div>${L("עדיין אין תיבה מקומית.", "No local mailbox yet.")}</div></div>`)
+    + `<div class="set-acts"><button class="btn ghost" data-mb type="button">${ic("plus")} ${L("הוספת כתובת בחברה", "Add a company address")}</button><button class="btn ghost" data-back type="button">${BACK}</button></div>`;
   $("#cwBody").querySelectorAll(".cw-m").forEach(b => b.onclick = () => openMailbox(locals[+b.dataset.i]));
   $("#cwBody").querySelector("[data-back]").onclick = () => stepMethod(provs, prov);
   $("#cwBody").querySelector("[data-mb]").onclick = () => openSettings("mailboxes", true);
@@ -2664,8 +2703,8 @@ function stepOauth(provs, prov, m) {
   const before = new Set(CONN.list.map(c => c.id));
   $("#cwBody").innerHTML = stepsHtml(3) +
     `<div class="cw-msg">${ic("info")}<div>${esc(m.explain || "")}</div></div>
-     <div class="cw-msg soft">החלון נפתח אצל ספק הזהות, לא כאן — הסיסמה שלך לעולם אינה עוברת דרך המערכת הזו.</div>
-     <div class="set-acts"><button class="btn" data-open type="button">${ic("external")} פתיחת חלון האישור</button><button class="btn ghost" data-back type="button">חזרה</button></div>`;
+     <div class="cw-msg soft">${L("החלון נפתח אצל ספק הזהות, לא כאן — הסיסמה שלך לעולם אינה עוברת דרך המערכת הזו.", "The window opens at the identity provider, not here — your password never passes through this system.")}</div>
+     <div class="set-acts"><button class="btn" data-open type="button">${ic("external")} ${L("פתיחת חלון האישור", "Open the approval window")}</button><button class="btn ghost" data-back type="button">${BACK}</button></div>`;
   $("#cwBody").querySelector("[data-back]").onclick = () => stepMethod(provs, prov);
   $("#cwBody").querySelector("[data-open]").onclick = () => openOauth(provs, prov, m, before);
 }
@@ -2695,13 +2734,13 @@ function openOauth(provs, prov, m, before) {
     if (w && !w.closed) w.location.href = r.authorize_url;
     else {
       const box = $("#cwBody").querySelector(".cw-msg.wait");
-      if (box) box.insertAdjacentHTML("afterend", `<div class="cw-msg">${ic("external")}<div><b>הדפדפן חסם את החלון</b><span class="sub"><a class="link" href="${esc(r.authorize_url)}" target="_blank" rel="opener">פתיחת החלון של Google</a></span></div></div>`);
+      if (box) box.insertAdjacentHTML("afterend", `<div class="cw-msg">${ic("external")}<div><b>${L("הדפדפן חסם את החלון", "The browser blocked the window")}</b><span class="sub"><a class="link" href="${esc(r.authorize_url)}" target="_blank" rel="opener">${L("פתיחת החלון של Google", "Open Google's window")}</a></span></div></div>`);
     }
   }).catch(e => {
     if (w && !w.closed) w.close();
     cwStop();
-    $("#cwBody").innerHTML = stepsHtml(3) + `<div class="cw-msg err">${ic("alert")}<div><b>ההתחברות ל־Google לא נפתחה</b><span class="sub"><bdi>${esc(e.message)}</bdi></span></div></div>
-      <div class="set-acts"><button class="btn ghost" data-back type="button">חזרה</button></div>`;
+    $("#cwBody").innerHTML = stepsHtml(3) + `<div class="cw-msg err">${ic("alert")}<div><b>${L("ההתחברות ל־Google לא נפתחה", "The Google sign-in did not open")}</b><span class="sub"><bdi>${esc(e.message)}</bdi></span></div></div>
+      <div class="set-acts"><button class="btn ghost" data-back type="button">${BACK}</button></div>`;
     $("#cwBody").querySelector("[data-back]").onclick = () => stepMethod(provs, prov);
   });
 }
@@ -2709,8 +2748,8 @@ function waitOauth(provs, prov, m, before) {
   cwStop();
   let tries = 0;
   $("#cwBody").innerHTML = stepsHtml(3) +
-    `<div class="cw-msg wait"><span class="spin">${ic("clock")}</span><div><b>ממתין לאישור בחלון של ${esc(prov.name)}…</b><span class="sub">אם סגרת את החלון או ביטלת — לא נוצר חיבור, אפשר לנסות שוב.</span></div></div>
-     <div class="set-acts"><button class="btn ghost" data-again type="button">${ic("external")} פתיחה מחדש</button><button class="btn ghost" data-cancel type="button">ביטול</button></div>`;
+    `<div class="cw-msg wait"><span class="spin">${ic("clock")}</span><div><b>${L(`ממתין לאישור בחלון של ${esc(prov.name)}…`, `Waiting for the approval in ${esc(prov.name)}'s window…`)}</b><span class="sub">${L("אם סגרת את החלון או ביטלת — לא נוצר חיבור, אפשר לנסות שוב.", "If you closed the window or cancelled, no connection was made — you can try again.")}</span></div></div>
+     <div class="set-acts"><button class="btn ghost" data-again type="button">${ic("external")} ${L("פתיחה מחדש", "Open again")}</button><button class="btn ghost" data-cancel type="button">${L("ביטול", "Cancel")}</button></div>`;
   $("#cwBody").querySelector("[data-again]").onclick = () => openOauth(provs, prov, m, before);
   $("#cwBody").querySelector("[data-cancel]").onclick = () => { cwStop(); stepMethod(provs, prov); };
   /* the mailbox the consent made — or, for an account connected again, the one it refreshed (the return
@@ -2726,8 +2765,8 @@ function waitOauth(provs, prov, m, before) {
     if (ev.origin !== location.origin || !ev.data || ev.data.type !== "dgo:oauth") return;
     if (ev.data.ok) return done(ev.data.made);
     cwStop();
-    $("#cwBody").innerHTML = stepsHtml(3) + `<div class="cw-msg err">${ic("alert")}<div><b>החשבון לא חובר</b><span class="sub"><bdi>${esc(ev.data.error || "")}</bdi></span></div></div>
-      <div class="set-acts"><button class="btn" data-retry type="button">ניסיון נוסף</button><button class="btn ghost" data-back type="button">חזרה</button></div>`;
+    $("#cwBody").innerHTML = stepsHtml(3) + `<div class="cw-msg err">${ic("alert")}<div><b>${L("החשבון לא חובר", "The account was not connected")}</b><span class="sub"><bdi>${esc(ev.data.error || "")}</bdi></span></div></div>
+      <div class="set-acts"><button class="btn" data-retry type="button">${L("ניסיון נוסף", "Try again")}</button><button class="btn ghost" data-back type="button">${BACK}</button></div>`;
     $("#cwBody").querySelector("[data-retry]").onclick = () => stepOauth(provs, prov, m);
     $("#cwBody").querySelector("[data-back]").onclick = () => stepMethod(provs, prov);
   };
@@ -2743,8 +2782,8 @@ function waitOauth(provs, prov, m, before) {
     if (fresh) { cwStop(); CONN.list = list; CONN.active = d.active || CONN.active; renderConnList(); return stepVerify(provs, prov, m, fresh); }
     if (tries > 60) {          // ~3 minutes
       cwStop();
-      $("#cwBody").innerHTML = stepsHtml(3) + `<div class="cw-msg err">${ic("alert")}<div><b>לא התקבל אישור</b><span class="sub">החלון נסגר, האישור בוטל, או שהחיבור לספק נכשל. אפשר לנסות שוב.</span></div></div>
-        <div class="set-acts"><button class="btn" data-retry type="button">ניסיון נוסף</button><button class="btn ghost" data-back type="button">חזרה</button></div>`;
+      $("#cwBody").innerHTML = stepsHtml(3) + `<div class="cw-msg err">${ic("alert")}<div><b>${L("לא התקבל אישור", "No approval came")}</b><span class="sub">${L("החלון נסגר, האישור בוטל, או שהחיבור לספק נכשל. אפשר לנסות שוב.", "The window closed, the approval was cancelled, or the connection to the provider failed. You can try again.")}</span></div></div>
+        <div class="set-acts"><button class="btn" data-retry type="button">${L("ניסיון נוסף", "Try again")}</button><button class="btn ghost" data-back type="button">${BACK}</button></div>`;
       $("#cwBody").querySelector("[data-retry]").onclick = () => stepOauth(provs, prov, m);
       $("#cwBody").querySelector("[data-back]").onclick = () => stepMethod(provs, prov);
     }
@@ -2756,18 +2795,18 @@ function stepForm(provs, prov, m) {
     (m.explain ? `<div class="cw-msg">${ic("info")}<div>${esc(m.explain)}</div></div>` : "") +
     `<div class="set-form">` + (m.needs || []).map(n => `<div class="field"><label for="cw_${esc(n)}">${esc(NEEDLBL[n] || n)}</label>
       <input id="cw_${esc(n)}" type="${n === "password" ? "password" : "text"}" data-need="${esc(n)}" dir="ltr" autocomplete="off"></div>`).join("") +
-    (m.help_url ? `<a class="link" href="${esc(m.help_url)}" target="_blank" rel="noopener">${ic("external")} מהיכן משיגים את הערך הזה?</a>` : "") +
-    `<div class="row"><button class="btn" data-go type="button">המשך לבדיקה</button><button class="btn ghost" data-back type="button">חזרה</button></div></div>`;
+    (m.help_url ? `<a class="link" href="${esc(m.help_url)}" target="_blank" rel="noopener">${ic("external")} ${L("מהיכן משיגים את הערך הזה?", "Where do I get this value?")}</a>` : "") +
+    `<div class="row"><button class="btn" data-go type="button">${L("המשך לבדיקה", "Continue to the check")}</button><button class="btn ghost" data-back type="button">${BACK}</button></div></div>`;
   $("#cwBody").querySelector("[data-back]").onclick = () => stepMethod(provs, prov);
   const go = $("#cwBody").querySelector("[data-go]");
   go.onclick = () => busy(go, async () => {
     const secret = {};
     for (const i of $("#cwBody").querySelectorAll("[data-need]")) secret[i.dataset.need] = i.value.trim();
-    if (Object.values(secret).some(v => !v)) return binaTell("יש למלא את כל השדות", "warn");
+    if (Object.values(secret).some(v => !v)) return binaTell(L("יש למלא את כל השדות", "Fill in every field"), "warn");
     let r;
     try { r = await jf("api/connections", post({ protocol: m.protocol, label: prov.name, secret, account_hint: secret.username || "" })); }
     catch (e) { return; }
-    if (!r || !r.id) return fail("יצירת החיבור נכשלה — השירות לא החזיר מזהה");
+    if (!r || !r.id) return fail(L("יצירת החיבור נכשלה — השירות לא החזיר מזהה", "Making the connection failed — the service returned no id"));
     try { await loadConnections(); } catch (e) { /* verify still runs on the id we have */ }
     renderConnList();
     stepVerify(provs, prov, m, CONN.list.find(c => c.id === r.id) || { id: r.id });
@@ -2775,28 +2814,28 @@ function stepForm(provs, prov, m) {
 }
 async function stepVerify(provs, prov, m, conn) {
   cwStop();
-  $("#cwBody").innerHTML = stepsHtml(4) + `<div class="cw-msg wait"><span class="spin">${ic("clock")}</span><div>בודק את החיבור מול ${esc(prov.name)}…</div></div>`;
+  $("#cwBody").innerHTML = stepsHtml(4) + `<div class="cw-msg wait"><span class="spin">${ic("clock")}</span><div>${L(`בודק את החיבור מול ${esc(prov.name)}…`, `Checking the connection with ${esc(prov.name)}…`)}</div></div>`;
   let r;
   try { r = await jf("api/connections/" + enc(conn.id) + "/probe", { silent: true }); }
   catch (e) { r = { ok: false, reason: e.message }; }
   const ok = !!(r && r.ok);
   const hint = (r && r.account_hint) || conn.account_hint;
   if (!ok) {
-    $("#cwBody").innerHTML = stepsHtml(4) + `<div class="cw-msg err">${ic("alert")}<div><b>החיבור נוצר אך אינו עובד</b><span class="sub"><bdi>${esc((r && r.reason) || "הבדיקה נכשלה")}</bdi></span></div></div>
-      <div class="set-acts"><button class="btn" data-again type="button">${ic("refresh")} בדיקה חוזרת</button><button class="btn danger" data-rm type="button">${ic("trash")} הסרת החיבור</button></div>`;
+    $("#cwBody").innerHTML = stepsHtml(4) + `<div class="cw-msg err">${ic("alert")}<div><b>${L("החיבור נוצר אך אינו עובד", "The connection was made but does not work")}</b><span class="sub"><bdi>${esc((r && r.reason) || L("הבדיקה נכשלה", "The check failed"))}</bdi></span></div></div>
+      <div class="set-acts"><button class="btn" data-again type="button">${ic("refresh")} ${L("בדיקה חוזרת", "Check again")}</button><button class="btn danger" data-rm type="button">${ic("trash")} ${L("הסרת החיבור", "Remove the connection")}</button></div>`;
     $("#cwBody").querySelector("[data-again]").onclick = () => stepVerify(provs, prov, m, conn);
     const rm = $("#cwBody").querySelector("[data-rm]");
     rm.onclick = () => busy(rm, async () => {
       try { await jf("api/connections/" + enc(conn.id), { method: "DELETE" }); } catch (e) { return; }
-      binaTell("החיבור הוסר");
+      binaTell(L("החיבור הוסר", "The connection was removed"));
       try { await loadConnections(); } catch (e) { /* list re-renders with what it has */ }
       renderConnList(); stepProvider(provs);
     });
     return;
   }
-  $("#cwBody").innerHTML = stepsHtml(5) + `<div class="cw-msg ok">${ic("check-circle")}<div><b>הבדיקה עברה</b><span class="sub">${esc(conn.label || prov.name)}${hint ? " · " : ""}${hint ? `<bdi class="ltr">${esc(hint)}</bdi>` : ""}</span></div></div>
-    <div class="cw-msg soft">התיבה בתפריט עכשיו, עם כל התיבות של הלשכה — ובשורת הפקודה, לסוכנים ולאוטומציות שיציינו אותה.</div>
-    <div class="set-acts"><button class="btn" data-act type="button">${ic("mail")} פתיחת התיבה</button><button class="btn ghost" data-keep type="button">חיבור חשבון נוסף</button></div>`;
+  $("#cwBody").innerHTML = stepsHtml(5) + `<div class="cw-msg ok">${ic("check-circle")}<div><b>${L("הבדיקה עברה", "The check passed")}</b><span class="sub">${esc(conn.label || prov.name)}${hint ? " · " : ""}${hint ? `<bdi class="ltr">${esc(hint)}</bdi>` : ""}</span></div></div>
+    <div class="cw-msg soft">${L("התיבה בתפריט עכשיו, עם כל התיבות של הלשכה — ובשורת הפקודה, לסוכנים ולאוטומציות שיציינו אותה.", "The mailbox is in the menu now, with all the office's mailboxes — and on the command line, for agents and automations that name it.")}</div>
+    <div class="set-acts"><button class="btn" data-act type="button">${ic("mail")} ${L("פתיחת התיבה", "Open the mailbox")}</button><button class="btn ghost" data-keep type="button">${L("חיבור חשבון נוסף", "Connect another account")}</button></div>`;
   renderSide();
   $("#cwBody").querySelector("[data-act]").onclick = () => openMailbox(CONN.list.find(c => c.id === conn.id) || conn);
   $("#cwBody").querySelector("[data-keep]").onclick = () => stepProvider(provs);
@@ -2804,19 +2843,19 @@ async function stepVerify(provs, prov, m, conn) {
 
 /* ── boot ─────────────────────────────────────────────────────────────────────────────────────── */
 function bootFailed(e) {
-  ACCOUNT_LINE = "לא מחובר"; renderSide();
-  $("#viewTitle").innerHTML = `${ic("mail")} מייל`;
+  ACCOUNT_LINE = L("לא מחובר", "Not connected"); renderSide();
+  $("#viewTitle").innerHTML = `${ic("mail")} ${L("מייל", "Mail")}`;
   showScreen("list");
-  $("#msgTable").innerHTML = `<div class="failbox">${ic("alert")}<b>לא ניתן להתחבר לתיבה</b>
+  $("#msgTable").innerHTML = `<div class="failbox">${ic("alert")}<b>${L("לא ניתן להתחבר לתיבה", "The mailbox could not be reached")}</b>
     <span class="why"><bdi>${esc(e.message)}</bdi>${e.detail ? ` · <bdi>${esc(e.detail)}</bdi>` : ""}</span>
-    <button class="btn" id="bootRetry" type="button">${ic("refresh")} נסה שוב</button></div>`;
+    <button class="btn" id="bootRetry" type="button">${ic("refresh")} ${SW.retry}</button></div>`;
   $("#statusbar").textContent = "";
   $("#bootRetry").onclick = () => busy($("#bootRetry"), boot);
 }
 async function loadAccount() {
   const acct = await jf("api/account", { silent: true });
   MODE = acct.mode === "local" ? "local" : "gmail";
-  ACCOUNT_LINE = acct.user + (MODE === "local" ? " · מקומי" : " · Gmail");
+  ACCOUNT_LINE = acct.user + (MODE === "local" ? L(" · מקומי", " · local") : " · Gmail");
   renderSide();
 }
 /* re-read the whole world for the (possibly new) active connection, keeping the screen */
@@ -2862,7 +2901,7 @@ window.addEventListener("message", ev => {
   else if (d.type === "bina:find") openFind(d.q);
 });
 if (EMBEDDED) {
-  try { window.parent.postMessage({ type: "bina:search-offer", app: "mail", label: "חיפוש בדואר" }, location.origin); }
+  try { window.parent.postMessage({ type: "bina:search-offer", app: "mail", label: L("חיפוש בדואר", "Search mail") }, location.origin); }
   catch (e) { /* an opaque parent: the page keeps its own search */ }
 }
 boot();

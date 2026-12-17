@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+#: tidy — the QA's traces out of the public community:  ./dgo community tidy [--apply]
+#: qa/phone_signup.py signs up a member named qa_<digits> and posts in «כללי» on every run. Listed by default; with
+#: --apply each such member's messages in the public rooms are redacted by the office's admin and the member is
+#: deactivated (it leaves the rooms). Only names of the QA's own shape are touched: qa_ + 8–10 digits, one letter
+#: before them at most. A run of the QA cleans up after itself since DGO-2591; this is for the runs before.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+case "${1:-}" in "") APPLY=0 ;; --apply) APPLY=1 ;; *) echo "tidy: unknown argument «$1» — ./dgo community tidy [--apply]" >&2; exit 2 ;; esac
+. "${REPO_ROOT}/scripts/lib.sh"
+# as hooks/state: the running server by the office's DEPLOYMENT_NAME from .env (lib.sh's DN), the seed's image on the
+# app's network, the admin's password on stdin (never on a command line)
+NET="$(docker inspect -f '{{if .State.Running}}{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}{{end}}' "community-server-${DN}" 2>/dev/null | tr ' ' '\n' | grep -m1 community)"
+[ -n "$NET" ] || { echo "server down"; exit 1; }
+PW="$(sed -n 's/^COMMUNITY_ADMIN_PASSWORD=//p' "${REPO_ROOT}/.env" | tail -1)"
+ADMIN="$(sed -n 's/^COMMUNITY_ADMIN_USER=//p' "${REPO_ROOT}/.env" | tail -1)"
+[ -n "$ADMIN" ] || ADMIN="$(sed -n 's/^AUTHENTIK_BOOTSTRAP_USER=//p' "${REPO_ROOT}/.env" | tail -1)"
+printf '%s' "$PW" | docker run --rm -i --network "$NET" -e ADMIN="${ADMIN:-akadmin}" -e APPLY="$APPLY" \
+  python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89 python3 -c '
+import json, os, re, sys, time, urllib.parse, urllib.request
+URL = "http://community-server:8008/_matrix/client/v3"
+def call(method, path, body=None, token=None):
+    req = urllib.request.Request(URL + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", "X-Forwarded-For": "127.0.0.1",
+                                          **({"Authorization": "Bearer " + token} if token else {})})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read() or b"{}")
+q = lambda s: urllib.parse.quote(s, safe="")
+try:
+    tok = call("POST", "/login", {"type": "m.login.password", "identifier": {"type": "m.id.user", "user": os.environ["ADMIN"]},
+               "password": sys.stdin.read(), "initial_device_display_name": "community-tidy"})["access_token"]
+except Exception as e:
+    print("refused: the admin cannot sign in (", e, ")"); sys.exit(1)
+try:
+    server = call("GET", "/account/whoami", token=tok)["user_id"].split(":", 1)[1]
+    QA = re.compile(r"^@qa_[a-z]?[0-9]{8,10}:" + re.escape(server) + "$")   # members of this server only
+    members, messages = set(), []
+    for room in call("GET", "/publicRooms?limit=500", token=tok).get("chunk", []):
+        rid, frm = room["room_id"], ""
+        for m in call("GET", f"/rooms/{q(rid)}/members", token=tok).get("chunk", []):
+            if QA.match(m["state_key"]) and m["content"].get("membership") == "join":
+                members.add(m["state_key"])
+        while True:
+            page = call("GET", f"/rooms/{q(rid)}/messages?dir=b&limit=200" + (f"&from={q(frm)}" if frm else ""), token=tok)
+            for ev in page.get("chunk", []):
+                if ev["type"] == "m.room.message" and QA.match(ev["sender"]) and ev.get("content"):
+                    messages.append((rid, ev["event_id"], ev["sender"]))
+            last, frm = frm, page.get("end")
+            if not page.get("chunk") or not frm or frm == last:
+                break
+    print("qa.members", len(members), " ".join(sorted(members)))
+    print("qa.messages", len(messages))
+    if os.environ["APPLY"] == "1":
+        for rid, eid, _ in messages:
+            call("PUT", f"/rooms/{q(rid)}/redact/{q(eid)}/tidy{time.time_ns()}", {"reason": "QA test (DGO-2591)"}, tok)
+        admins = call("GET", "/directory/room/" + q("#admins:" + server), token=tok)["room_id"]
+        for user in sorted(members):
+            call("PUT", f"/rooms/{q(admins)}/send/m.room.message/tidy{time.time_ns()}",
+                 {"msgtype": "m.text", "body": "!admin users deactivate " + user}, tok)
+        print("redacted", len(messages), "· deactivation asked for", len(members), "(the admin room answers each)")
+finally:
+    call("POST", "/logout", {}, tok)   # never a device left behind on the admin, whatever failed above
+'

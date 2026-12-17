@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: pull-app — the rapid pull behind dgo n8n pull <app> [wfId …]: live → code for one app
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 

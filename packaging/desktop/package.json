@@ -1,17 +1,17 @@
 {
   "name": "dgo-desktop",
   "productName": "Digital Office",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "description": "The Digital Office as an app of the computer: each office's console in its own window and session, a rail of offices, a tray (DGO-1972)",
   "author": "BINA Solutions",
   "homepage": "https://digital-office.co.il/",
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-only",
   "private": true,
   "main": "src/main.js",
   "desktopName": "dgo-desktop.desktop",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/offices.test.mjs test/icons.test.mjs test/styles.test.mjs test/local.test.mjs",
+    "test": "node --test test/offices.test.mjs test/icons.test.mjs test/styles.test.mjs test/local.test.mjs test/localkey.test.mjs test/place.test.mjs test/strip.test.mjs test/site-names.test.mjs test/shell.test.mjs test/installer.test.mjs",
     "dist": "electron-builder --publish never"
   },
   "devDependencies": {

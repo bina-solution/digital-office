@@ -148,7 +148,9 @@ class ForgejoAdapter:
                                  "writeContents": "unknown"},
                 "auth_kind": "pat", "base_url": self.base_url,
                 "note": ("חשבון admin בפורג' המקומי — יכול ליצור משתמשים, ארגונים וטוקנים."
-                         if admin else None)}
+                         if admin else None),
+                "note_en": ("An admin account in the local forge — it can create users, organizations and tokens."
+                            if admin else None)}
 
     def _login(self) -> str:
         me = getattr(self, "_me", None)
@@ -277,6 +279,22 @@ class ForgejoAdapter:
     def set_repo_topics(self, repo: str, topics: list[str]) -> dict:
         """A repository's topics are GitHub's here so far (DGO-2592): said, nothing sent."""
         raise GitError("הגדרת נושאים (topics) של מאגר נתמכת כרגע רק ב-GitHub.", status=501, kind="unsupported")
+
+    def publish_release(self, repo: str, tag: str, **fields) -> dict:
+        """Publishing a draft release is GitHub's here so far (DGO-2737): said, nothing sent."""
+        raise GitError("פרסום טיוטת release נתמך כרגע רק ב-GitHub.", status=501, kind="unsupported")
+
+    def rerun_failed_jobs(self, repo: str, run_id: int) -> dict:
+        """Actions runs are GitHub's here (DGO-2737): said, nothing sent."""
+        raise GitError("הרצה חוזרת של משימות נכשלות נתמכת כרגע רק ב-GitHub.", status=501, kind="unsupported")
+
+    def cancel_run(self, repo: str, run_id: int) -> dict:
+        """Actions runs are GitHub's here (DGO-3095): said, nothing sent."""
+        raise GitError("עצירת הרצה נתמכת כרגע רק ב-GitHub.", status=501, kind="unsupported")
+
+    def dispatch_workflow(self, repo: str, workflow: str, ref: str, inputs: dict | None = None) -> dict:
+        """Actions runs are GitHub's here (DGO-2918): said, nothing sent — a forge has no such a run to start."""
+        raise GitError("הפעלת workflow נתמכת כרגע רק ב-GitHub.", status=501, kind="unsupported")
 
     # ── branches, commits, files ────────────────────────────────────────────────────────────────
     def list_branches(self, repo: str, limit: int = 50) -> dict:
@@ -659,7 +677,8 @@ class ForgejoAdapter:
                 "prerelease": bool(r.get("prerelease")),
                 "created_at": r.get("created_at"), "published_at": r.get("published_at"),
                 "author": (r.get("author") or {}).get("login"), "url": r.get("html_url"),
-                "tarball_url": r.get("tarball_url"), "provider": "forgejo"}
+                "tarball_url": r.get("tarball_url"), "provider": "forgejo",
+                "assets": [a.get("name") for a in (r.get("assets") or [])]}
 
     def list_releases(self, repo: str, limit: int = 20) -> dict:
         raw = self._paged(f"{self._repo_path(repo)}/releases", None, limit=limit)
@@ -702,3 +721,7 @@ class ForgejoAdapter:
         self._req("DELETE", f"{rp}/releases/{rid}", allow=(200, 202, 204))
         return {"deleted": tag, "id": rid, "tag_deleted": False,
                 "note": "התג נשאר במאגר — מחיקת release אינה מוחקת את התג."}
+
+    def get_release_by_tag(self, repo: str, tag: str) -> dict:
+        """A tag's release with its drafts is GitHub's here so far (DGO-2737): said, nothing sent."""
+        raise GitError("חיפוש release לפי תג (כולל טיוטא) נתמך כרגע רק ב-GitHub.", status=501, kind="unsupported")

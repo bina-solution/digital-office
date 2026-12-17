@@ -51,9 +51,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-# The engine hand-off (`darwin` → the Lima guest) and the vault reader are bbox_agent's, and they
+# The engine hand-off (`darwin` → the Lima guest) and the vault reader are dgo_agent's, and they
 # exist once. A second copy of "how to reach docker from this host" is how the Mac path rots.
-from bbox_agent import client as agentcli  # noqa: E402
+from dgo_agent import client as agentcli  # noqa: E402
 
 #: The office network — the shared external network every app is attached to (root `compose.yml`).
 #: It is not an app's; it is the platform's, and the network alias this CLI depends on lives on it.
@@ -64,7 +64,7 @@ from bbox_agent import client as agentcli  # noqa: E402
 def office_network() -> str:
     """This office's network by its docker name (scripts/shared_network.py), or a RemoteError: an overlay that is
     there and names nothing would leave the default, and beside another stack its first container is not ours.
-    Imported HERE, not at the top: the delegated run carries this file's source and bbox_agent's alone
+    Imported HERE, not at the top: the delegated run carries this file's source and dgo_agent's alone
     (`_module_sources`), and only the host side, where the checkout is, ever asks for the network."""
     from shared_network import office_network as _office_network
     try:
@@ -74,20 +74,20 @@ def office_network() -> str:
 
 
 #: Set on the delegated run. Its presence means "you are already where the alias resolves".
-ENV_IN_NETWORK = "BBOX_REMOTE_IN_NETWORK"
+ENV_IN_NETWORK = "DGO_REMOTE_IN_NETWORK"
 #: The resolution the outer run made and the delegated run must not redo (it has no checkout).
-ENV_RESOLVED = "BBOX_REMOTE_RESOLVED"
+ENV_RESOLVED = "DGO_REMOTE_RESOLVED"
 #: Where the link plane answers. Read from that app's own manifest (see `link_endpoint`).
-ENV_LINK_URL = "BBOX_REMOTE_LINK_URL"
+ENV_LINK_URL = "DGO_REMOTE_LINK_URL"
 DEFAULT_TIMEOUT = 30.0
-#: Exit codes, so a script can tell a refusal from an outage. 3 is bbox_agent's "could not reach or
+#: Exit codes, so a script can tell a refusal from an outage. 3 is dgo_agent's "could not reach or
 #: could not authenticate" on purpose — the same class of failure reads the same way in both verbs.
 EXIT_HTTP = 1
 EXIT_USAGE = 2
 EXIT_UNREACHABLE = 3
 
 #: WHERE the two planes this verb speaks to live, addressed the one way layer 0 may name an app: by
-#: its own DIRECTORY — the same delegation `bbox` performs when it dispatches into
+#: its own DIRECTORY — the same delegation `dgo` performs when it dispatches into
 #: `apps/<id>/hooks/<verb>`. Nothing about either app is copied here: the endpoint is read out of the
 #: manifest this path points at, so moving a port or a container name is a manifest edit and not a
 #: CLI bug, and there is no second list of which app plays which role.
@@ -127,16 +127,16 @@ exec(compile(p["src"], "remote.py", "exec"),
 def _module_sources() -> dict:
     """The source of the one module this file imports — so a delegated run needs no checkout.
 
-    `bbox_agent.client` owns "how to reach the engine from this host" and "how to read the vault",
+    `dgo_agent.client` owns "how to reach the engine from this host" and "how to read the vault",
     and neither is re-implemented here. Shipping its SOURCE is what lets the far side keep using the
     one copy: a container is not promised this repo, and a delegated run that silently depended on
     the mount would work on the box it was written on and nowhere else.
     """
     out = {}
-    base = Path(__file__).resolve().parent / "bbox_agent"
+    base = Path(__file__).resolve().parent / "dgo_agent"
     for name in ("__init__.py", "client.py"):
         try:
-            out[f"bbox_agent/{name}"] = (base / name).read_text(encoding="utf-8")
+            out[f"dgo_agent/{name}"] = (base / name).read_text(encoding="utf-8")
         except OSError:
             pass
     return out
@@ -153,7 +153,7 @@ def _require_repo() -> None:
 # ── the engine ──────────────────────────────────────────────────────────────────
 def _docker(args: list, timeout: float = 60.0, input_text: str = None) -> subprocess.CompletedProcess:
     # the time limit is kept inside the engine's guest on a Mac, so a call that runs out frees its ssh session there
-    # (bbox_agent._engine_cmd, DGO-1783); this side waits a little longer. `dgo remote` itself already runs inside
+    # (dgo_agent._engine_cmd, DGO-1783); this side waits a little longer. `dgo remote` itself already runs inside
     # the guest (dgo hands itself across), where _engine_cmd adds nothing.
     return subprocess.run(agentcli._engine_cmd(["docker", *args], guest_timeout=timeout), capture_output=True,
                           text=True, timeout=timeout + agentcli.GUEST_GRACE, input=input_text)
@@ -202,7 +202,7 @@ def _delegate(argv: list, resolved: dict, timeout: float) -> int:
     What the far side cannot re-derive comes with it, because the container is not promised a
     checkout: where the link plane and the vault answer, and what was already resolved (a call's
     URL, an app's registry record). The
-    one small module this file imports (`bbox_agent.client`, for the vault reader) is shipped as
+    one small module this file imports (`dgo_agent.client`, for the vault reader) is shipped as
     SOURCE for the same reason — a delegated run that depends on the repo being mounted somewhere
     inside a container would work on the box it was written on and nowhere else.
     """
@@ -351,7 +351,7 @@ def vault_token(instances: list, office: str, timeout: float = DEFAULT_TIMEOUT) 
     (`dgo_link-serve-<office>-<app>-agent`, DGO-32) and the per-office link token. A miss names every
     name it tried — "no token" without the list is a sentence nobody can act on.
     """
-    from bbox_agent.client import INSTANCE_RE
+    from dgo_agent.client import INSTANCE_RE
     names = [str(i).strip() for i in instances if i and INSTANCE_RE.match(str(i).strip())]
     if not names:
         raise RemoteError("the catalog names no vault instance for this app's API")
@@ -531,6 +531,23 @@ def local_manifest(alias: str) -> dict:
     raise RemoteError(f"no app of this office is called {alias!r} (an id, or a cli.alias)", EXIT_USAGE)
 
 
+def local_off(app: str) -> str:
+    """The sentence for an app that `platform.state.yaml` says is OFF on this office, or "" — on, or not listed (a
+    core app carries no line). A call to an app this office runs elsewhere ended in «URLError: Name does
+    not resolve» from inside the network (5.8, 2026-12-16): the office knew, and did not say."""
+    try:
+        row = (agentcli._state().get("apps") or {}).get(app)
+    except Exception:   # a state file yaml cannot read is no reason to refuse; the call goes out as before
+        return ""
+    if not isinstance(row, dict) or not (row.get("enabled") is False or row.get("state") == "disabled"):
+        return ""
+    linked = str(row.get("linked") or "")
+    return (f"«{app}» is off on this office (platform.state.yaml: "
+            f"{', '.join(f'{k}: {str(v).lower() if isinstance(v, bool) else v}' for k, v in row.items())}) — "
+            f"`dgo apps enable {app}` turns it on"
+            + (f"; this office uses {linked}'s" if linked else ""))
+
+
 def local_doors(m: dict) -> list:
     """[(name, url)]: where this office's app answers inside the office network — its capabilities with an http(s)
     endpoint (one door per address: two capabilities served at one URL are one door, the first name kept), or,
@@ -580,9 +597,9 @@ def resolve_local(alias: str, capability: str = None) -> dict:
              and isinstance(c.get("endpoint"), str) and c["endpoint"].rstrip("/") == url]
     if vault:
         # the vault trusts a caller inside the network, and this call is one: it would print a secret in the clear.
-        # Credentials are read by name through the vault reader (bbox_agent.client), which keeps them out of output
+        # Credentials are read by name through the vault reader (dgo_agent.client), which keeps them out of output
         raise RemoteError(f"{m['id']}'s door {name!r} is the vault ({VAULT_CAPABILITY}): a generic call would print "
-                          f"a secret. Its own verbs read it (bbox {m['id']} …), by name", EXIT_USAGE)
+                          f"a secret. Its own verbs read it (dgo {m['id']} …), by name", EXIT_USAGE)
     return {"office": LOCAL, "alias": m["id"], "app": m["id"], "url": url, "door": name, "api": False,
             "auth": "", "instances": [], "source": "manifest"}
 
@@ -661,7 +678,7 @@ def cmd_office(args) -> int:
 
 
 def cmd_local_app(args) -> int:
-    """`dgo remote . <app>` (`bbox <app> api`): where this office's app answers, and the ops it declares (DGO-1244)."""
+    """`dgo remote . <app>` (`dgo <app> api`): where this office's app answers, and the ops it declares (DGO-1244)."""
     m = local_manifest(args.alias)
     doors = local_doors(m)
     ops = [o for o in (m.get("ops") if isinstance(m.get("ops"), list) else []) if isinstance(o, dict)]
@@ -733,6 +750,8 @@ def cmd_call(args) -> int:
     # …and a call to THIS office's app is ALWAYS made inside the network: a short name (`dashboard`, `cad`) can
     # resolve on the host too (a search domain, a router that answers every lookup), and the request — its body
     # with it — would go to that machine instead (DGO-1245's reader)
+    if resolved.get("office") == LOCAL and (off := local_off(resolved.get("app") or args.alias)):
+        raise RemoteError(off, EXIT_USAGE)
     if not _in_network() and (resolved.get("office") == LOCAL or not _resolves(_host_of(resolved["url"]))):
         # The alias is a docker network alias: on the office's own machine it means nothing, and the
         # request has to be made from a container that is attached to the office network.
@@ -745,6 +764,16 @@ def cmd_call(args) -> int:
         if ":" in raw:
             k, v = raw.split(":", 1)
             headers[k.strip()] = v.strip()
+    # A body that IS a JSON object or list says so. urllib labels any body a form (application/x-www-form-urlencoded),
+    # and the office's apps read JSON: telegram's FastAPI took `-d '{}'` as the STRING "{}" and answered 422
+    # (2026-12-05). Any other body (a form, a bare `5`, a text file) keeps the form, as curl's -d does; a Content-Type
+    # the caller names is never touched.
+    if data is not None and not any(k.lower() == "content-type" for k in headers):
+        try:
+            if isinstance(json.loads(data), (dict, list)):
+                headers["Content-Type"] = "application/json"
+        except (ValueError, RecursionError):
+            pass
     if resolved.get("api"):
         # The API door is a BEARER door. Which credential opens it is the serving office's own
         # declaration — the `api.auth` it published in its catalog — so it is asked for, and only
@@ -763,7 +792,14 @@ def cmd_call(args) -> int:
                 print(f"  {e.message} — the call goes out without a credential", file=sys.stderr)
                 instances = []
     method = (args.method or ("POST" if data is not None else "GET")).upper()
-    status, hdrs, body = http(method, url, data=data, headers=headers, timeout=args.timeout)
+    try:
+        status, hdrs, body = http(method, url, data=data, headers=headers, timeout=args.timeout)
+    except RemoteError as e:
+        # this office's app whose name the network does not know: it runs nowhere here (5.8) — said so
+        if resolved.get("office") == LOCAL and ("not resolve" in e.message or "not known" in e.message):
+            raise RemoteError(f"{e.message}\n  no container of this office answers to «{_host_of(url)}»: the app does "
+                              f"not run here — `dgo apps list` says what does", EXIT_UNREACHABLE) from None
+        raise
     text = body.decode("utf-8", "replace")
     if status == 401 and resolved.get("api") and instances:
         # WHOSE token was refused is the only fact that makes a 401 actionable, and a name is not a

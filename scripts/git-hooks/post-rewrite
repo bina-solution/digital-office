@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # post-rewrite <amend|rebase> — every commit an amend or a rebase made, as root: its files go back to the checkout's
 # owner (scripts/checkout-owner.sh, DGO-1324). stdin: "<old> <new> [extra]" per rewritten commit.
+# First, whoever ran it: the version this DGO is on once a rebase completes (scripts/version_fact.py, DGO-3510). This
+# runs after HEAD is back on its branch; a git before 2.46 reports that move to reference-transaction not at all, which
+# left the fact at no branch (DGO-3520's second reader). Its stdin is the list below: the write reads none of it.
+v="$(git rev-parse --show-toplevel 2>/dev/null)/scripts/version_fact.py"
+[ -f "${v}" ] && python3 "${v}" write </dev/null >/dev/null || true
 [ "$(id -u)" = 0 ] || { cat >/dev/null; exit 0; }
 while read -r _old new _rest; do
   [ -n "${new}" ] && git diff-tree --no-commit-id --name-only --no-renames -r -z --root "${new}" 2>/dev/null

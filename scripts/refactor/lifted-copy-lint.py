@@ -51,6 +51,12 @@ _ALLOWED = (
     (re.compile(r'os\.environ\.get\("[A-Z0-9_]*STATE_DIR",'), 'os.environ.get(<STATE_DIR_ENV>,'),
 )
 
+# A file that shares an original's NAME and is not a copy of it — another module altogether. Named here, one path and
+# its reason each, so the name rule holds every other file of that name. A header on such a file still lifts it.
+_OWN_NAME = {
+    "apps/social-list/media.py": "sizes the owner's pictures for each platform; not the drive's media (DGO-3275)",
+}
+
 
 def header_source(text: str) -> str | None:
     """The path a file's leading `#` / `//` header says it was lifted from, or None."""
@@ -93,7 +99,7 @@ def check(files: dict[str, str]) -> tuple[list[str], int]:
     for original in sorted(set(pairs.values())):
         name = original.rsplit("/", 1)[-1]
         for path in sorted(files):
-            if path != original and path not in pairs and path.startswith("apps/") \
+            if path != original and path not in pairs and path not in _OWN_NAME and path.startswith("apps/") \
                     and path.count("/") == 2 and path.endswith("/" + name):
                 pairs[path] = original
     for copy, original in sorted(pairs.items()):
@@ -180,6 +186,10 @@ def self_test() -> int:
         ("a copy of the original's name that lost its header is still compared",
          (lambda r: len(r) == 1 and r[0].startswith("apps/c/webengine.py"))(
              f({O: orig, A: lifted, "apps/c/webengine.py": headless}))),
+        ("a file of the original's name named in _OWN_NAME is its own module; a third of that name is still compared",
+         (lambda own: (lambda r: len(r) == 1 and r[0].startswith("apps/c/media.py"))(
+             f({"apps/drive/media.py": orig, "apps/drive-host/media.py": "# Lifted from apps/drive/media.py\n" + orig,
+                own: headless, "apps/c/media.py": headless})))(next(iter(_OWN_NAME)))),
         ("a `#` line below the docstring is code, not a header",
          len(f({O: orig, A: lifted.replace("import logging", "# note\nimport logging")})) == 1),
         ("no lifted copy anywhere: nothing to compare",

@@ -81,7 +81,9 @@ def env(key: str, default: str = "") -> str:
 def _docker_env() -> dict:
     e = dict(os.environ)
     if not e.get("DOCKER_HOST"):
-        e["DOCKER_HOST"] = "unix://" + e.get("BBOX_DOCKER_SOCK", "/run/bbox-docker.sock")
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+        from engine_sock import chosen   # lib.sh's one definition of the engine socket (DGO-2484)
+        e["DOCKER_HOST"] = "unix://" + (e.get("BBOX_DOCKER_SOCK") or chosen() or "/var/run/docker.sock")
     return e
 
 

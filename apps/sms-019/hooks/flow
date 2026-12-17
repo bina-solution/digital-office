@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#: flow — 019's events (sent, failed, delivered, undelivered, the key checked), the last 10 and then live:  ./dgo 019sms flow [-n N] [--once] [--json]
+# The app's stream on the office's event stream (flow.v1): the platform's reader, for `dgo:flow:sms-019`.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec bash "${SCRIPT_DIR}/../../../platform-base/redis/hooks/flow" sms-019 "$@"

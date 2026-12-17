@@ -16,7 +16,7 @@ channels of build-your-first-app.md. Channels other than the screen are also rea
 `wraps.headless_app` (cad's are cad-api's). The definitions are the app standard's
 (scripts/app-standard/measure.py), not a second set:
   screen  a `routing[]` entry with a console `module`
-  cli     a verb of its own in hooks/ (by name, as bbox's `app_verbs` lists them): the platform's lifecycle
+  cli     a verb of its own in hooks/ (by name, as dgo's `app_verbs` lists them): the platform's lifecycle
           hooks (measure.py's committed `lifecycle_verbs`, inventory.json) and `flow` do not count
   api     a door another app or an agent calls: a capability with an `endpoint` or an `interface`, or
           `/api/…` route literals in the app's own source (measure.py's `api` column)
@@ -41,6 +41,7 @@ It also fails, by name:
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import tempfile
@@ -60,7 +61,15 @@ KNOWN = {
 }
 CHANNELS = ("screen", "cli", "api", "flow")
 HEADLESS_CHANNELS = ("api", "flow")            # what sits on the vendor's headless side
-WRAPS_KEYS = {"client", "headless", "headless_app"}
+#: the keys the schema names for `wraps`, read from it: a copy of the list here had to be edited beside every key the
+#: schema gained (`doors`, DGO-3304). The copy below is used only when the schema cannot be read.
+try:
+    WRAPS_KEYS = set(json.loads((ROOT / "platform" / "schema" / "app.schema.json").read_text(encoding="utf-8"))
+                     ["properties"]["wraps"]["properties"])
+except (OSError, ValueError, KeyError, TypeError) as e:
+    print("wrapped-app-lint: the schema's `wraps` keys could not be read (%s: %s) — using this file's copy"
+          % (e.__class__.__name__, e), file=sys.stderr)
+    WRAPS_KEYS = {"client", "headless", "headless_app", "signin", "doors"}
 # `wraps.headless` that declares the vendor has none: "none: why" or "none — why" (a hyphen only with spaces
 # round it, so «none-cli» is a NAME). Bare "none" is a claim with no reason, and is refused as such.
 NO_HEADLESS = re.compile(r"none(\s*[:—–]\s*\S.*|\s+-\s+\S.*)?", re.IGNORECASE | re.DOTALL)
@@ -96,8 +105,11 @@ def manifests(root: Path, fail: list) -> dict[str, tuple[Path, dict]]:
 
 
 def verbs(app_dir: Path, skip: set) -> list[str]:
+    # only the EXECUTABLE files, as dgo's app_verbs offers them: bina-claude's hooks/signin-log.awk is a helper its
+    # verbs read, and was counted here as a verb (G133's second reader, DGO-3304)
     h = app_dir / "hooks"
-    names = {re.sub(r"\.(py|mjs|sh)$", "", p.name) for p in h.iterdir() if p.is_file()} if h.is_dir() else set()
+    names = ({re.sub(r"\.(py|mjs|sh)$", "", p.name) for p in h.iterdir() if p.is_file() and os.access(p, os.X_OK)}
+             if h.is_dir() else set())
     return sorted(names - skip)
 
 
@@ -113,13 +125,28 @@ def routes(app_dir: Path) -> bool:
     return False
 
 
+#: the sign-in family's verb, as every wrapped app's hooks/ carries it (context/dgo/app-cli-api-standard.md §6, the
+#: owner's msg 3410 / DGO-2951). `wraps.signin: none: <why>` is the one way a wrap owes it no longer — a vendor whose
+#: client has no account to sign into — and the claim must carry its reason.
+def signin_none(d: dict) -> bool:
+    claim = (d.get("wraps") or {}).get("signin")
+    return isinstance(claim, str) and claim.strip().lower().startswith("none")
+
+
+def has_login(sides) -> bool:
+    return any((p / "hooks" / "login").is_file() for p, _ in sides)
+
+
 def channels(app_id: str, apps: dict, skip: set) -> dict[str, bool]:
     app_dir, d = apps[app_id]
     head = (d.get("wraps") or {}).get("headless_app")
     sides = [(app_dir, d)] + ([apps[head]] if head in apps else [])
     return {
         "screen": any(isinstance(r, dict) and r.get("module") for r in d.get("routing") or []),
-        "cli": any(verbs(p, skip) for p, _ in sides),
+        # cli: a verb of its own — AND the sign-in family (the owner's msg 3410, DGO-2951): a wrap whose CLI cannot
+        # sign it in is a wrap no agent can restore after a sign-out (DGO-1430). `signin: none: <why>` owes the verb
+        # no longer, and is refused without a reason.
+        "cli": any(verbs(p, skip) for p, _ in sides) and (signin_none(d) or has_login(sides)),
         "api": any(isinstance(c, dict) and (c.get("endpoint") or c.get("interface"))
                    for _, m in sides for c in m.get("capabilities") or []) or any(routes(p) for p, _ in sides),
         "flow": any((p / "hooks" / "flow").is_file() for p, _ in sides),
@@ -137,6 +164,10 @@ def run(root: Path, known: dict) -> tuple[int, list[str], list[str]]:
         if not isinstance(w, dict) or not str(w.get("client") or "").strip():
             fail.append(f"{a}: `wraps` must be an object with a `client` (got {type(w).__name__})")
             continue
+        claim = w.get("signin")
+        if isinstance(claim, str) and claim.strip().lower().startswith("none") and not re.match(r"(?i)^none\s*[:\u2014\u2013-]\s*\S",
+                                                                                              claim.strip()):
+            fail.append(f"{a}: wraps.signin is «none» with no reason — say why the vendor's client has no sign-in to drive")
         extra = sorted(set(w) - WRAPS_KEYS)
         if extra:
             fail.append(f"{a}: `wraps` has keys the schema does not name: {', '.join(extra)} (a typo drops the headless side)")
@@ -195,43 +226,51 @@ def self_test() -> int:
     whole = {"routing": [{"module": "w"}], "capabilities": [{"name": "w", "interface": "w.v1"}]}
     wrap = {"client": "x"}
     cases = [  # (what, apps {id: (manifest or raw text, hooks)}, known, the failure wanted: a substring, or "")
-        ("the four channels pass", {"w": ({**whole, "wraps": wrap}, ["send", "flow"])}, {}, ""),
-        ("no screen", {"w": ({"capabilities": whole["capabilities"], "wraps": wrap}, ["send", "flow"])}, {}, "no screen"),
+        ("the four channels pass", {"w": ({**whole, "wraps": wrap}, ["send", "login", "flow"])}, {}, ""),
+        # the sign-in family (the owner's msg 3410, DGO-2951): a wrap whose CLI cannot sign it in is no wrap an agent
+        # can restore after a sign-out, so the cli channel owes `login <mail>|status|code|cancel`
+        ("a cli with no sign-in family is no cli",
+         {"w": ({**whole, "wraps": wrap}, ["send", "flow"])}, {}, "no cli"),
+        ("signin: none with a reason owes no login verb",
+         {"w": ({**whole, "wraps": {**wrap, "signin": "none \u2014 a local tool, no account"}}, ["send", "flow"])}, {}, ""),
+        ("a bare signin none gives no reason",
+         {"w": ({**whole, "wraps": {**wrap, "signin": "none"}}, ["send", "flow"])}, {}, "no reason"),
+        ("no screen", {"w": ({"capabilities": whole["capabilities"], "wraps": wrap}, ["send", "login", "flow"])}, {}, "no screen"),
         ("no cli", {"w": ({**whole, "wraps": wrap}, ["flow"])}, {}, "no cli"),
         ("only lifecycle hooks are no cli", {"w": ({**whole, "wraps": wrap}, ["prepare", "verify", "flow"])}, {}, "no cli"),
-        ("no api", {"w": ({"routing": [{"module": "w"}], "wraps": wrap}, ["send", "flow"])}, {}, "no api"),
+        ("no api", {"w": ({"routing": [{"module": "w"}], "wraps": wrap}, ["send", "login", "flow"])}, {}, "no api"),
         ("no flow", {"w": ({**whole, "wraps": wrap}, ["send"])}, {}, "no flow"),
         ("the CLI, API and flow may live in the headless app",
          {"w": ({"routing": [{"module": "w"}], "wraps": {"client": "x", "headless_app": "w-api"}}, []),
-          "w-api": ({"capabilities": [{"name": "a", "endpoint": "http://a:1"}]}, ["run", "flow"])}, {}, ""),
+          "w-api": ({"capabilities": [{"name": "a", "endpoint": "http://a:1"}]}, ["run", "login", "flow"])}, {}, ""),
         ("a KNOWN gap that closed must leave the list",
-         {"w": ({**whole, "wraps": wrap}, ["send", "flow"])}, {("w", "flow"): "old"}, "remove its line"),
-        ("a headless_app that is no app", {"w": ({**whole, "wraps": {"client": "x", "headless_app": "gone"}}, ["send", "flow"])}, {}, "no app here"),
-        ("a typo in wraps", {"w": ({**whole, "wraps": {"client": "x", "headles_app": "y"}}, ["send", "flow"])}, {}, "headles_app"),
-        ("wraps that is not an object", {"w": ({**whole, "wraps": "Claude"}, ["send", "flow"])}, {}, "must be an object"),
-        ("an app.json that does not parse", {"w": ({**whole, "wraps": wrap}, ["send", "flow"]), "x": ("{oops", [])}, {}, "does not parse"),
+         {"w": ({**whole, "wraps": wrap}, ["send", "login", "flow"])}, {("w", "flow"): "old"}, "remove its line"),
+        ("a headless_app that is no app", {"w": ({**whole, "wraps": {"client": "x", "headless_app": "gone"}}, ["send", "login", "flow"])}, {}, "no app here"),
+        ("a typo in wraps", {"w": ({**whole, "wraps": {"client": "x", "headles_app": "y"}}, ["send", "login", "flow"])}, {}, "headles_app"),
+        ("wraps that is not an object", {"w": ({**whole, "wraps": "Claude"}, ["send", "login", "flow"])}, {}, "must be an object"),
+        ("an app.json that does not parse", {"w": ({**whole, "wraps": wrap}, ["send", "login", "flow"]), "x": ("{oops", [])}, {}, "does not parse"),
         ("an app that wraps nothing is not this gate's", {"p": (whole, [])}, {}, ""),
         ("a vendor with no headless side owes no api and no flow",
          {"w": ({"routing": [{"module": "w"}], "wraps": {"client": "x", "headless": "none: no CLI of its own"}},
-                ["status"])}, {}, ""),
+                ["status", "login"])}, {}, ""),
         ("'None — why' with a dash is none too",
-         {"w": ({"routing": [{"module": "w"}], "wraps": {"client": "x", "headless": "None — no CLI"}}, ["status"])}, {}, ""),
+         {"w": ({"routing": [{"module": "w"}], "wraps": {"client": "x", "headless": "None — no CLI"}}, ["status", "login"])}, {}, ""),
         ("a bare 'none' gives no reason",
-         {"w": ({"routing": [{"module": "w"}], "wraps": {"client": "x", "headless": "none"}}, ["status"])}, {}, "no reason"),
+         {"w": ({"routing": [{"module": "w"}], "wraps": {"client": "x", "headless": "none"}}, ["status", "login"])}, {}, "no reason"),
         ("'none-cli' is a name, not none",
-         {"w": ({"routing": [{"module": "w"}], "wraps": {"client": "x", "headless": "none-cli"}}, ["status"])}, {}, "no api"),
+         {"w": ({"routing": [{"module": "w"}], "wraps": {"client": "x", "headless": "none-cli"}}, ["status", "login"])}, {}, "no api"),
         ("none, yet an api: the claim may not hide the flow",
          {"w": ({**whole, "wraps": {"client": "x", "headless": "none: no CLI"}}, ["send"])}, {}, "yet the app has an api"),
         ("no headless side still owes the screen",
-         {"w": ({"wraps": {"client": "x", "headless": "none: no CLI"}}, ["status"])}, {}, "no screen"),
+         {"w": ({"wraps": {"client": "x", "headless": "none: no CLI"}}, ["status", "login"])}, {}, "no screen"),
         ("no headless side still owes the cli",
          {"w": ({"routing": [{"module": "w"}], "wraps": {"client": "x", "headless": "none: no CLI"}}, [])}, {}, "no cli"),
         ("a word that starts with none is not none",
-         {"w": ({"routing": [{"module": "w"}], "wraps": {"client": "x", "headless": "nonexistent-cli"}}, ["status"])},
+         {"w": ({"routing": [{"module": "w"}], "wraps": {"client": "x", "headless": "nonexistent-cli"}}, ["status", "login"])},
          {}, "no api"),
         ("none, and a headless_app beside it",
-         {"w": ({**whole, "wraps": {"client": "x", "headless": "none: x", "headless_app": "w-api"}}, ["send", "flow"]),
-          "w-api": (whole, ["run"])}, {}, "yet wraps.headless_app"),
+         {"w": ({**whole, "wraps": {"client": "x", "headless": "none: x", "headless_app": "w-api"}}, ["send", "login", "flow"]),
+          "w-api": (whole, ["run", "login"])}, {}, "yet wraps.headless_app"),
     ]
     for what, spec, known, want in cases:
         with tempfile.TemporaryDirectory(prefix="g108-") as d:
@@ -242,6 +281,7 @@ def self_test() -> int:
                 (p / "app.json").write_text(manifest if isinstance(manifest, str) else json.dumps({"id": app, **manifest}))
                 for h in hooks:
                     (p / "hooks" / h).write_text("#!/bin/sh\n")
+                    os.chmod(p / "hooks" / h, 0o755)      # a verb is an executable file of hooks/ (verbs())
             _, fail, _ = run(root, known)
         got = " | ".join(fail)
         if (want and want not in got) or (not want and fail):

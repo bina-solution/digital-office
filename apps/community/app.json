@@ -1,0 +1,77 @@
+{
+  "id": "community",
+  "title": {
+    "he": "קהילה",
+    "en": "Community"
+  },
+  "layer": 3,
+  "accounts": {
+    "users": "own",
+    "why": "A public Matrix community (auth: none): its members are made by the seed through the shared secret and self-sign-up is closed, so no office account is one of them yet; a Matrix login from the office's provider would bridge it."
+  },
+  "kind": "service",
+  "version": "0.1.0",
+  "summary": {
+    "he": "קהילת הלשכה הדיגיטלית: צ׳אט ציבורי כמו דיסקורד, בעברית — כל אחד נרשם בשם וסיסמה ומדבר איתנו בחדרים (Matrix: Tuwunel ו-Element)",
+    "en": "The digital office's community: a public Discord-like chat in Hebrew — anyone signs up with a name and a password and talks with us in rooms (Matrix: Tuwunel and Element)"
+  },
+  "capabilities": [],
+  "use": [],
+  "connections": [],
+  "contributes": {
+    "connection_providers": [
+      {
+        "id": "community-admin",
+        "title": "Community server admin password",
+        "kind": "password",
+        "pillar": "app-password",
+        "app": { "name": "קהילה", "url_env": "COMMUNITY_BASE_URL", "user": "akadmin" },
+        "env": "COMMUNITY_ADMIN_PASSWORD",
+        "now": "minted into .env by apps/community/hooks/prepare; the seed registers the office's admin (COMMUNITY_ADMIN_USER, akadmin) with it as the server's admin",
+        "probe": { "type": "http", "url": "http://community:80/config.json" },
+        "wizard": "minted by the app (owner never types it)"
+      },
+      {
+        "id": "community-registration-secret",
+        "title": "Community server register key",
+        "kind": "password",
+        "env": "COMMUNITY_REGISTRATION_SECRET",
+        "now": "minted into .env by apps/community/hooks/prepare; Tuwunel's Synapse-style shared-secret register door, used only by the seed (never routed: nginx answers /_synapse/admin with 404)",
+        "probe": { "type": "http", "url": "http://community:80/config.json" },
+        "wizard": "minted by the app (owner never types it)"
+      }
+    ]
+  },
+  "compose": "docker-compose.yml",
+  "cli": { "alias": "community" },
+  "agent": {
+    "context": "AGENT.md",
+    "order": 62
+  },
+  "routing": [
+    {
+      "host": "community",
+      "port": 80,
+      "auth": "none",
+      "emit_labels": true,
+      "url_env": "COMMUNITY_BASE_URL"
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://community:80/_matrix/client/versions",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "paths": ["data/community/server"],
+    "on_uninstall": "keep",
+    "note": "data/community/server is Tuwunel's database (RocksDB): every member, room and message of the community. State, never a cache."
+  },
+  "resources": {
+    "cpus": "1.5",
+    "memory": "512M"
+  }
+}

@@ -153,7 +153,7 @@ of the three with no privileged-port problem.
       v3.3. **There is no workaround** — Docker 29 caps `DOCKER_MIN_API_VERSION` at 1.40, so the
       historical flag is accepted and does nothing, and traefik 3.3 hardcodes its API version rather
       than reading `DOCKER_API_VERSION`. The failure is SILENT: traefik starts, reports healthy,
-      finds zero routers, and every `*.localhost` 404s. The stack requires **Docker 28.x**; `bbox
+      finds zero routers, and every `*.localhost` 404s. The stack requires **Docker 28.x**; `dgo
       baseline` P0 now fails fast. For packaging this is a hard installer preflight, and the real
       fix (a traefik whose provider negotiates the API version) needs validation across every route
       and the forward-auth chain.

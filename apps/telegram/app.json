@@ -51,7 +51,7 @@
       "auth": "sso",
       "module": {
         "group": "תקשורת",
-        "icon": "message",
+        "icon": "send",
         "embed": true,
         "alias": "telegram",
         "id": "telegram",
@@ -96,6 +96,11 @@
     "order": 27
   },
   "contributes": {
+    "env": {
+      "forward-auth": {
+        "FORWARD_AUTH_CODE_TELEGRAM": "http://telegram:8984/api/signin-code"
+      }
+    },
     "connection_providers": [
       {
         "id": "telegram-bot",

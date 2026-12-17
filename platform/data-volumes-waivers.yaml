@@ -21,6 +21,15 @@ bina-claude:
   # The same vault, for the desktop app's sessions (DGO-1642) — obsidian's volume, carried from obsidian.
   - "obsidian_vault"
 
+kolnoa:
+  # The voice and music weights (apps/kolnoa/DOWNLOADS.md): bound read-only by the CLI's own `docker run` of the
+  # kolnoa-audio image (kolnoa/tools.py MODELS), never by a compose service, and fetched again from their sources —
+  # declared in data.paths so the folder is the app's, not a store this compose creates.
+  - "data/kolnoa/models"
+  # The films (KOLNOA_HOME): the film CLI on the host writes them (apps/kolnoa/where.sh) and its `docker run` steps
+  # bind each project; the studio's service binds its own store (/work, KOLNOA_WORK_DIR), not this (DGO-2629).
+  - "data/kolnoa/projects"
+
 app-management:
   # Mounts the repository root so it can render and converge the deployment — that IS its job.
   # The repo is in git; a backup of it would be a backup of the source tree.

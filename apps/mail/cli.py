@@ -1,4 +1,5 @@
-"""cli — «מייל» for agents and for the person at the server's shell. Reads, and two writes that change labels only.
+"""cli — «מייל» for agents and for the person at the server's shell. Reads, two writes that change labels only,
+and `send`.
 
 The hooks pipe THIS file into the mailview container (`dcx exec -T mailview python - <verb> … <
 apps/mail/cli.py`) — or, on an office that does not run the mail, into the credential plane's container
@@ -16,6 +17,7 @@ mail operatives use, which flattens what a sender wrote so it cannot forge a lin
     mark <message id>… starred|important|unread|archived [--off]
                                              set a mark on up to 50 messages, or take it off
     tag <message id> +<label>… -<label>…     add and remove labels by name
+    send <<'MAIL' … MAIL                     {"to", "subject", "body"} on stdin: one mail, through the screen's /api/send
     …any of them:  -p <mailbox>  (its address, its name or its connection id; also --connection), once
 
 Every call names its mailbox. Without -p a READ uses the office's default — a shared choice that may be a
@@ -24,8 +26,13 @@ named. The writes are the screen's own (/api/mark, /api/tag) and touch labels on
 (archived = INBOX taken away), and `--off`, or the opposite sign, takes it back. A label added by name that
 the mailbox did not have is created, and taking it off a message does not delete it. The office's own
 mailboxes have one folder, so `archived` changes nothing there (mailapi/local_app.py). What a write prints
-is what was ASKED: the service answers ok without saying which messages it found. Sending stays with the
-`mail.send` operative and the screen: it reaches a person.
+is what was ASKED: the service answers ok without saying which messages it found.
+
+`send` is the `mail.send` operative's one command (the owner, msg 2951, 2026-12-03: from his message to a sent
+mail in 15 s, ONE command, through the company's own mail wherever in the herd it runs — the hook finds it, the
+agent never does). It reaches a person, so it sends from the mailbox -p names or the office's default, named on
+stderr; it takes only the keys the screen sends, and an answer lost after the request left says to look before
+sending again.
 """
 import http.client
 import json
@@ -76,6 +83,71 @@ def post(path, body):
     if not isinstance(got, dict) or got.get("ok") is not True:
         sys.exit(f"mail: {path} did not answer ok: {json.dumps(got, ensure_ascii=False)[:300]} ({unknown})")
     return got
+
+
+SEND_KEYS = ("to", "subject", "body")      # what mailview's /api/send passes on; the mailbox is -p's, never the JSON's
+ADDRESS = re.compile(r"[^@\s,;:<>()\[\]'\"]+@[^@\s,;:<>()\[\]'\"]+\.[^@\s,;:<>()\[\]'\"]+")
+
+
+def unique(pairs):
+    """A JSON object whose keys are each said once: `"to"` twice would send to the last one, silently."""
+    keys = [k for k, _ in pairs]
+    twice = sorted({k for k in keys if keys.count(k) > 1})
+    if twice:
+        raise ValueError(f"{', '.join(twice)} said twice")
+    return dict(pairs)
+
+
+def send(text, flags):
+    """One mail from a JSON object {to, subject, body}, through the screen's own /api/send. Prints its answer."""
+    # a heredoc's closing word copied with the recipe's indent does not close it: the shell hands it over as text
+    text = re.sub(r"\n[ \t]+MAIL[ \t]*\n?\Z", "\n", text)
+    try:
+        msg = json.loads(text, object_pairs_hook=unique)
+    except ValueError as e:
+        sys.exit(f'mail: send takes the message as JSON — {{"to": …, "subject": …, "body": …}} ({e}); nothing was sent')
+    if not isinstance(msg, dict):
+        sys.exit('mail: send takes one JSON object — {"to": …, "subject": …, "body": …}; nothing was sent')
+    if sorted(msg) != sorted(SEND_KEYS) or not all(isinstance(msg[k], str) for k in SEND_KEYS):
+        sys.exit(f"mail: send takes exactly {', '.join(SEND_KEYS)}, each a JSON string (the mailbox is -p's) — not "
+                 f"{json.dumps(msg, ensure_ascii=False)[:200]}; nothing was sent")
+    to = msg["to"].strip()
+    if not ADDRESS.fullmatch(to):
+        sys.exit(f'mail: "to" must be one full e-mail address a person wrote, not {to!r}; nothing was sent')
+    cid = flags.get("connection") or mailbox(flags)
+    if flags.get("connection"):
+        print(f"mailbox: {cid} (named with -p)", file=sys.stderr)
+    body = {"to": to, "subject": msg["subject"], "body": msg["body"], "connection_id": cid}
+    req = urllib.request.Request(API + "/api/send", data=json.dumps(body).encode("utf-8"), method="POST",
+                                 headers={"Content-Type": "application/json"})
+    unknown = "the result is unknown: it may have been sent — look in the mailbox's sent mail before sending again"
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            got = r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        # a 4xx is a refusal before anything left; a 5xx may come after the mail did (mailview's 504 on a slow
+        # service, the local backend's copy to the sent folder failing after SMTP) — so it is never "not sent"
+        said = e.read().decode("utf-8", "replace")[:300]
+        sys.exit(f"mail: /api/send answered {e.code}: {said}; " + ("nothing was sent" if e.code < 500 else unknown))
+    except urllib.error.URLError as e:                    # the request never reached the screen's API
+        sys.exit(f"mail: the screen's API does not answer on {API} ({e.reason}); nothing was sent")
+    except (http.client.HTTPException, TimeoutError, OSError) as e:
+        sys.exit(f"mail: /api/send gave no clear answer ({type(e).__name__}: {e}); {unknown}")
+    try:                                                  # its Hebrew as letters, not \u escapes, on one line
+        answer = json.loads(got)
+        print(json.dumps(answer, ensure_ascii=False))
+    except ValueError:
+        answer = None
+        print(" ".join(got.split()))
+    if not (isinstance(answer, dict) and (answer.get("ok") is True or answer.get("id"))):
+        sys.exit("mail: /api/send did not say it sent (no \"ok\": true and no id): the answer above is all there is")
+    # The send ends here, and says so: «queued» is the most SMTP promises, and an agent that read «final delivery is
+    # in the mail log» went to find that log — the mail left at 6 s, the turn ended at 54 s after six more commands
+    # (the CLI's source, the containers, the mailbox list, the inbox; DGO-2822, msg 2951: «לא מבזבז טוקנים וטיולים
+    # מיותרים»). The owner's own word ends it; the server's JSON above stays exactly its own.
+    print("mail: sent — the mail server took it" + (' ("delivered": "queued", the most SMTP promises)'
+          if answer.get("delivered") == "queued" else "") + "; the send is complete: nothing to check after it",
+          file=sys.stderr)
 
 
 MARKS = ("starred", "important", "unread", "archived")     # mailview's MARK_LABELS
@@ -148,7 +220,7 @@ def pick(word):
 
 def profile_list():
     conns, active = boxes()
-    kind = {"mail_imap_local": "תיבה של הלשכה", "mail_gmail_oauth": "Gmail", "mail_imap_app_password": "Gmail · סיסמת אפליקציה"}
+    kind = {"mail_imap_local": "תיבה של הלשכה", "mail_gmail_oauth": "Gmail", "mail_imap_app_password": "Gmail · סיסמת יישום"}
     for c in conns:
         print(("* " if c.get("id") == active else "  ") + f"{c.get('account_hint') or c.get('label')}\t"
               f"{kind.get(c.get('protocol'), c.get('protocol'))}\t{c.get('label') or ''}\t{c.get('id')}")
@@ -221,6 +293,11 @@ def main(argv):
         cid = named(flags, "tag")
         post("/api/tag", {"id": mid, "add": add, "remove": rem, "connection_id": cid})
         print(f"asked\t{mid}\t+{len(add)} -{len(rem)}\t{cid}")
+    elif verb == "send" and len(rest) == 1:
+        send(rest[0], flags)
+    elif verb == "send":
+        sys.exit('mail: send takes the message once, as JSON on stdin: ./dgo mail send <<\'MAIL\'\n'
+                 '{"to": "…", "subject": "…", "body": "…"}\nMAIL')
     else:
         sys.exit(__doc__)
 

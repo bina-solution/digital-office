@@ -15,6 +15,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.environ.setdefault("AZARIA_GROUP_DATA", tempfile.mkdtemp())
 sys.path.insert(0, HERE)
+import tests_offline  # noqa: E402,F401 — first: no test reaches a real door, vault, bot or settings file (DGO-3338)
 import botsource  # noqa: E402
 import voice  # noqa: E402
 
@@ -172,6 +173,14 @@ class EndToEnd(unittest.TestCase):
         self.tr.one(GROUP, 825, voice.recording_of(voice_msg()))
         self.assertEqual(self.replies[0][2], "תמלול ההקלטה: לא נשמע בה דיבור")
 
+    def test_an_english_dgo_hears_the_reply_in_english(self):
+        # the owner, msg 4834 (DGO-3486): what the DGO says is in its language — Examplef's is English
+        tests_offline.speak(self, "en")
+        Fake.seen["text"] = "  "
+        self.tr.one(GROUP, 825, voice.recording_of(voice_msg()))
+        self.assertEqual(self.replies[0][2], "The recording's transcript: no speech was heard in it")
+        self.assertIn(b'name="language"\r\n\r\nen\r\n', Fake.seen["post"]["body"])     # heard as English, too
+
     def test_a_failed_job_is_said(self):
         Fake.seen["fail"] = True
         self.tr.one(GROUP, 825, voice.recording_of(voice_msg()))
@@ -203,6 +212,46 @@ class Parts(unittest.TestCase):
         got = voice.parts("א" * 25, limit=10)
         self.assertEqual([len(p) for p in got], [10, 10, 5])
         self.assertEqual(voice.parts(""), [])
+
+
+class Resumed(unittest.TestCase):
+    """DGO-3043: msg 3556's job completed on the transcriber (23:11:59, 12-06) and its transcript never reached the
+    group — the relay held the job only while it waited. A taken job is kept until its reply is out, and a relay that
+    starts again delivers it."""
+
+    def setUp(self):
+        Fake.seen = {}
+        self.srv, self.url = serve()
+        self.store = os.path.join(tempfile.mkdtemp(), "relay", "voice-pending.json")
+        self.replies = []
+
+    def tearDown(self):
+        self.srv.shutdown()
+
+    def tr(self):
+        return voice.Transcriber(lambda: TOKEN, lambda c, m, t: self.replies.append((c, m, t)) or 1,
+                                 asr=self.url, api=self.url, sleep=lambda s: None, pending_path=self.store)
+
+    def test_a_job_left_waiting_is_delivered_when_the_relay_starts_again(self):
+        self.tr()._pending("tr_1", {"chat_id": GROUP, "mid": 3556, "at": 0})   # taken, then the relay stopped
+        again = self.tr()
+        self.assertEqual(again.resume(), 1)
+        self.assertEqual(self.replies, [(GROUP, 3556, "תמלול ההקלטה:\nכל דבר ביקום עשוי מחומר.")])
+        self.assertEqual(again.pending(), {})                    # let go once its reply is out
+
+    def test_a_finished_recording_leaves_nothing_pending(self):
+        tr = self.tr()
+        tr.one(GROUP, 825, voice.recording_of(voice_msg()))
+        self.assertEqual(len(self.replies), 1)
+        self.assertEqual(tr.pending(), {})
+
+    def test_a_job_the_transcriber_forgot_is_said_and_let_go(self):
+        tr = self.tr()
+        tr._pending("tr_gone", {"chat_id": GROUP, "mid": 3557, "at": 0})
+        self.assertEqual(tr.resume(), 1)
+        self.assertEqual(len(self.replies), 1)
+        self.assertTrue(self.replies[0][2].startswith("תמלול ההקלטה: לא הצלחתי לתמלל אותה"), self.replies)
+        self.assertEqual(tr.pending(), {})
 
 
 class HandedOn(unittest.TestCase):

@@ -60,6 +60,49 @@ async def main() -> None:
     await app.get_spans(hours=0.01, sources="none", look=1)
     check(app._watched(), "the shown screen's read does")
 
+    # a span door is asked every SPAN_SOURCE_IDLE_S with nobody looking, not every IDLE_POLL_S (DGO-3095): Plane's
+    # door rebuilt every project's spans for each ask — every six minutes for nobody, a quarter of a core and more
+    asked, paced = [], []
+
+    async def door(source, session=None, since_ms=None, hours=None):
+        asked.append(since_ms is not None)
+        return []
+
+    async def pace(active_s, idle_s=None):
+        paced.append((active_s, idle_s))
+        if len(paced) >= 2:
+            raise asyncio.CancelledError
+
+    async def broken(source, session=None, since_ms=None, hours=None):
+        asked.append(since_ms is not None)
+        raise OSError("door down")
+
+    async def run(fetch):
+        asked.clear(), paced.clear()
+        real_fetch, real_pace = app._fetch_span_source, app._pace
+        app._fetch_span_source, app._pace = fetch, pace
+        try:                                       # bounded: a loop that never waits through _pace never ends here
+            await asyncio.wait_for(app.span_pull_loop(None, None, {},
+                                                      app.SpanSource("http://door.invalid/spans", "door", "door", 10)), 3)
+        except (asyncio.CancelledError, asyncio.TimeoutError):
+            pass
+        finally:
+            app._fetch_span_source, app._pace = real_fetch, real_pace
+
+    idle = max(app.SPAN_SOURCE_POLL_S, float(os.environ.get("SPAN_SOURCE_IDLE_S") or 1800))
+    await run(door)
+    check(asked == [False, True], f"the loop seeded, then asked for what changed ({asked})")
+    want = (app.SPAN_SOURCE_POLL_S, idle)
+    check(paced and all(p == want for p in paced),
+          f"each wait asks for {want[0]:g} s while watched and {want[1]:g} s with nobody looking ({paced})")
+    # a door that fails: 15 s while watched, the other pollers' IDLE_POLL_S otherwise — never half an hour, its
+    # ok=false is an error in raphael's collector until the next ask clears it
+    await run(broken)
+    check(asked == [False, False] and paced and all(p == (15, None) for p in paced),
+          f"a failing door is asked again in 15 s while watched and at IDLE_POLL_S with nobody looking ({paced})")
+    check(getattr(app, "SPAN_SOURCE_IDLE_S", 0) > app.IDLE_POLL_S,
+          "a door waits longer than the other pollers with nobody looking")
+
 
 asyncio.run(main())
 print(f"{'OK' if not FAIL else 'FAILED'}: {len(FAIL)} failure(s)")

@@ -1,0 +1,19 @@
+{
+ "AGENTS.md": 8,
+ "README.md": 3,
+ "apps/dgo-extend/README.md": 3,
+ "apps/dgo-extend/SECOND-OFFICE.md": 2,
+ "apps/project-pln/README.md": 1,
+ "context/dgo/README.md": 1,
+ "context/dgo/app-engine-pattern.md": 1,
+ "context/dgo/automation-iac.md": 1,
+ "context/dgo/azaria-context-architecture.md": 1,
+ "context/dgo/browser42-cli.md": 1,
+ "context/dgo/build-your-first-app.md": 2,
+ "context/dgo/connection-status-standard.md": 2,
+ "context/dgo/dgo-architecture-2026.md": 1,
+ "context/dgo/fresh-office-cloud-sandbox-2026-10-15.md": 1,
+ "context/dgo/n8n-development.md": 1,
+ "context/dgo/platform-apps.md": 2,
+ "platform-base/forward-auth/README.md": 1
+}

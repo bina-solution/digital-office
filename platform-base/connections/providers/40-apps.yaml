@@ -3,7 +3,7 @@
 # ── Mail ───────────────────────────────────────────────────────────────────────
 - id: gmail-app-password
   title: Gmail app-password (IMAP/SMTP — the active mail backend)
-  title_he: סיסמת אפליקציה של Gmail (IMAP/SMTP)
+  title_he: סיסמת יישום של Gmail (IMAP/SMTP)
   kind: app-password
   env: GMAIL_IMAP_APP_PW
   envs_extra: [GMAIL_IMAP_USER, GMAIL_IMAP_HOST, GMAIL_IMAP_PORT, GMAIL_IMAP_MODE]
@@ -106,7 +106,7 @@
   wizard: "render the /api/bot/qr PNG inline; watch for pairing; mirror auth_info into the vault + 're-pair'"
 
 # chat-auth MOVED to apps/chat/app.json (contributes.connection_providers), 2026-10-07: the chat
-# service's admin login, shown under «סיסמאות אפליקציות» with an address to open. hp-laptop does not
+# service's admin login, shown under «סיסמאות יישומים» with an address to open. hp-laptop does not
 # run chat and its screen offered that login and that address anyway — the supabase-dashboard bug
 # again. The vault key is unchanged (and `wadmin-auth`, its old name, is still read:
 # RENAMED_CONNECTIONS in app.py).
@@ -188,6 +188,20 @@
   now: "vault -> bina-ds (its glm and glm-coding pi-ai routes read ZAI_API_KEY per request; set on Azaria's providers sheet, msg 2597)"
   probe: {type: present}
   wizard: "guided capture"
+
+- id: mcp-token-portable-ubuntu
+  title: The office's MCP door (azaria-tools), the Dell's token (portable-ubuntu)
+  kind: text-secret
+  env: MCP_TOKEN_PORTABLE_UBUNTU
+  # consumers: DERIVED from each app\'s connections[] (see catalog()) — do not author
+  optional: true
+  # ONE ROW PER OFFICE THAT READS ANOTHER OFFICE'S mcp (DGO-3062, the conductor 2026-12-14), named for the reader: one
+  # id means one thing on both ends, so the row copy (DGO_SERVE_SECRETS / DGO_TAKE_SECRETS) carries it as it carries
+  # azaria-door-portable-ubuntu. Minted where mcp runs, scoped no-app-changes, until revoked; never automint (a minted
+  # value refuses the copy), never typed, never in .env or a command line. The Dell's sessions (Claude app, Azaria)
+  # send it to the HP's mcp through apps/mcp/bridge/azaria_tools.py, from a mode-600 file `dgo mcp take-token` writes.
+  now: "minted where mcp runs (./dgo mcp token «the Dell» --no-app-changes --ttl 0 --row mcp-token-portable-ubuntu) -> given by DGO_SERVE_SECRETS=portable-ubuntu=row:mcp-token-portable-ubuntu; the Dell takes it (DGO_TAKE_SECRETS=hp-laptop=row:mcp-token-portable-ubuntu) and `./dgo mcp take-token` writes the bridge's 600 files"
+  probe: {type: present}
 
 # REMOVED — `jina-key`: its one stated consumer was librechat, which is not an app here (no
 # apps/librechat, no container), and JINA_API_KEY is referenced nowhere else. openai-key and

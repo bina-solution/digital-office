@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/pyval"
@@ -19,8 +20,18 @@ const (
 	genDir      = ".generated"
 )
 
-// legacyAppIDs mirrors LEGACY_APP_IDS: renamed apps whose old id may still be in a state file.
-var legacyAppIDs = map[string]string{"offices": "dgo-extend"}
+// legacyAppIDs mirrors LEGACY_APP_IDS, in its order: renamed apps whose old id may still be in a state file. A
+// list and not a map: Go ranges over a map in a random order, and the notes and the app order must be Python's.
+var legacyAppIDs = []struct{ old, now string }{{"offices", "dgo-extend"}, {"openmontage", "kolnoa"}}
+
+// retiredAppIDs mirrors RETIRED_APP_IDS: apps that left the product with no app taking their id (DGO-3309). A
+// state that still enables one, or binds a capability to it, is refused: the office still runs it, and the
+// capability's one remaining provider would take it over silently.
+var retiredAppIDs = map[string]string{"authentik": "retired (DGO-3309): forward-auth is the office's identity. An office that " +
+	"still runs authentik moves its people on the version it runs now (scripts/identity-swap), then takes this one"}
+
+// declaresLanguage is ensure_state's `re.search(r"(?m)^language[ \t]*:", restored)`.
+var declaresLanguage = regexp.MustCompile(`(?m)^language[ \t]*:`)
 
 // dispositions mirrors DISPOSITIONS, in its order (argparse lists them so as --state's choices).
 var dispositions = []string{"enabled", "disabled", "archived"}
@@ -63,7 +74,8 @@ func LoadState(repo string, stdout, stderr io.Writer) (*State, error) {
 		// Kept as it is, as load_state() keeps it — which first asks it, as a container, whether it
 		// holds a legacy id: a number or a bool is no container, and a list or a text that holds one
 		// has no way to rename it.
-		for old, now := range legacyAppIDs {
+		for _, id := range legacyAppIDs {
+			old, now := id.old, id.now
 			has, ok := holds(av, old)
 			if !ok {
 				return nil, died("%s: apps is %s, not a mapping", stateName, pyval.Repr(av))
@@ -74,16 +86,46 @@ func LoadState(repo string, stdout, stderr io.Writer) (*State, error) {
 		}
 		return &State{Doc: doc, Apps: apps, appsNot: av}, nil
 	}
-	for old, now := range legacyAppIDs {
+	// The one state that is never an office's own (DGO-3095, d1de0ad72): an apps block equal to the product
+	// default's is named on every read, as load_state() names it — the 12-07 night the office compiled the
+	// product's 16 apps as its own without a word.
+	if apps.Len() > 0 && defaultApps(repo) == yamlish.CanonicalJSON(apps) {
+		fmt.Fprintf(stderr, "  info  %s: its apps block is byte-identical to %s's — this is the PRODUCT's app set, not this office's own\n", stateName, defaultName)
+	}
+	for _, id := range legacyAppIDs {
+		old, now := id.old, id.now
 		if e, has := apps.Get(old); has {
 			if _, hasNew := apps.Get(now); !hasNew {
 				apps.Set(now, e)
 				apps.Delete(old)
-				fmt.Fprintf(stderr, "  info  platform.state.yaml: legacy app id '%s' is '%s' now — run apps/dgo-extend/hooks/migrate to rewrite the file\n", old, now)
+				fmt.Fprintf(stderr, "  info  platform.state.yaml: legacy app id '%s' is '%s' now — run apps/%s/hooks/migrate to rewrite the file\n", old, now, now)
 			}
 		}
 	}
 	return &State{Doc: doc, Apps: apps}, nil
+}
+
+// defaultApps is _default_apps(): the product default's apps block in its canonical spelling, or "" — a
+// file that is missing, unreadable or not YAML, or no apps mapping in it, never matches anything.
+func defaultApps(repo string) string {
+	text, err := readText(filepath.Join(repo, defaultName))
+	if err != nil {
+		return ""
+	}
+	v, err := yamlish.Unmarshal([]byte(text))
+	if err != nil {
+		return ""
+	}
+	doc, ok := v.(*yamlish.Map)
+	if !ok {
+		return ""
+	}
+	av, _ := doc.Get("apps")
+	apps, ok := av.(*yamlish.Map)
+	if !ok || apps.Len() == 0 {
+		return ""
+	}
+	return yamlish.CanonicalJSON(apps)
 }
 
 // holds is `x in c` for a value that is not a mapping: a list's items, a text's substrings; ok is
@@ -158,6 +200,17 @@ func ensureState(repo, path string, stdout io.Writer) error {
 		}
 		restored = def
 		said = fmt.Sprintf("  info  %s: created from %s (this checkout's first run)\n", stateName, defaultName)
+		// DGO-3007 «ברירת מחדל לפי המכונה»: a NEW office takes its machine's language, written into its own state
+		// here, once (ensure_state's twin); an office that exists keeps its language whatever the shell says.
+		// asked of the text as Python's read_text() hands it over: every \r\n and lone \r already a \n
+		text := strings.ReplaceAll(strings.ReplaceAll(string(restored), "\r\n", "\n"), "\r", "\n")
+		if machine := machineLanguage(); machine != "" && !declaresLanguage.MatchString(text) {
+			if text != "" && !strings.HasSuffix(text, "\n") {
+				text += "\n"
+			}
+			restored = []byte(text + "language: " + machine + "\n")
+			said = strings.TrimSuffix(said, "\n") + ", in the machine's language: " + machine + "\n"
+		}
 	}
 	// under the state lock, as reconcile.py's ensure_state() since DGO-616 (its _state_lock): data/.locks/
 	// platform.state is made and held, the file is looked at again — another first run may have created it

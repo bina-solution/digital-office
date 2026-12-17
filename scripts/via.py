@@ -18,7 +18,7 @@ How, first: THE JOB DOOR (DGO-1797, package 10). If the office runs `ci-runner` 
 (its CI_RUNNER_ACCEPT_FROM), a verb on its list (`./dgo ci-runner door` there) is asked as a NAMED job —
 `POST /api/door/jobs` through the link, which signs the request as this office — and its log is printed when it
 ends; the exit is the job's. No shell is opened there. Any other answer (no door, not this office's to ask, not a
-door verb) and the call goes on as before. `--put` files, and BBOX_VIA_DOOR=off, skip the door.
+door verb) and the call goes on as before. `--put` files, and DGO_VIA_DOOR=off, skip the door.
 How, else: `dgo remote <office> computers /api/computers/computer_local-local/exec`. That is the office's
 own Computers app, reached through the link with the link's own credential (scripts/remote.py), and it
 runs a shell on that office's machine. The checkout is the one the office's own containers were started
@@ -92,7 +92,7 @@ def _door_published(office: str) -> bool:
 
 
 def _door_verb(words: list) -> bool:
-    """Whether `bbox <words>` is a job the door runs, by the door's OWN check (apps/ci-runner/door.py `validate`
+    """Whether `dgo <words>` is a job the door runs, by the door's OWN check (apps/ci-runner/door.py `validate`
     over its jobs.json — the one copy, loaded from this checkout): a verb off the list then never costs a link round
     trip just to be told 400. A door.py that cannot be LOADED here is asked anyway (its own answer decides); a
     jobs.json that is missing here means nothing goes to the door — the host shell, as before the door existed."""
@@ -107,7 +107,7 @@ def _door_verb(words: list) -> bool:
 
 
 def door(office: str, words: list, timeout: int) -> tuple[int | None, str]:
-    """Ask `office`'s job door for `bbox <words>` → (the job's exit, "") when the door ran it, or (None, why) when the
+    """Ask `office`'s job door for `dgo <words>` → (the job's exit, "") when the door ran it, or (None, why) when the
     door is not the way — then the host shell is asked, and `why` is said if that fails too."""
     status, text = _remote_json(office, DOOR_APP, "/api/door/jobs", "POST", {"name": "bbox", "args": {"verb": words}})
     if status != 202:
@@ -173,7 +173,8 @@ def main(argv: list) -> int:
     if not rest:
         return usage()
     door_why = ""
-    if (not puts and (os.environ.get("BBOX_VIA_DOOR") or "on").lower() != "off" and _door_published(office)
+    if (not puts and (os.environ.get("DGO_VIA_DOOR") or os.environ.get("BBOX_VIA_DOOR") or "on").lower() != "off"   # until cli-108
+            and _door_published(office)
             and _door_verb(rest)):
         got, door_why = door(office, rest, timeout)
         if got is not None:

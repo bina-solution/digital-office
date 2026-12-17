@@ -27,7 +27,7 @@
 # pins Docker **28.5.2** and holds it; a second installer here would be a second owner of the same
 # fact, and the two would drift. It only REPORTS what is installed, because a machine that runs
 # Docker 29 is one where traefik v3.3 discovers ZERO routers, silently, and every host 404s
-# (CLAUDE.md). That report is what decides `engine.replace_docker: true`.
+# (context/dgo/running-the-stack.md). That report is what decides `engine.replace_docker: true`.
 #
 # It does NOT clone the checkout either: the converge's `code` step does that, with the git app's
 # token passed as a one-shot header and never written into .git/config.

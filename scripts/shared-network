@@ -19,7 +19,7 @@ f="${root}/.generated/shared-network.override.yml"
 if [ ! -e "${f}" ]; then printf 'traefik-network'; exit 0; fi
 n="$({ sed -n 's/^    name: "\([A-Za-z0-9][A-Za-z0-9_.-]*\)"[[:space:]]*$/\1/p' "${f}" 2>/dev/null || true; } | head -1)"
 if [ -z "${n}" ]; then
-  echo "[bbox] ${f} is there and gives the shared network no name — render again (python3 platform/manager/reconcile.py render); not falling back to traefik-network" >&2
+  echo "[dgo] ${f} is there and gives the shared network no name — render again (python3 platform/manager/reconcile.py render); not falling back to traefik-network" >&2
   exit 1
 fi
 printf '%s' "${n}"

@@ -446,13 +446,13 @@ Type=oneshot
 RemainAfterExit=yes
 TimeoutStartSec=infinity
 WorkingDirectory=/opt/office
-Environment=BBOX_WAIT_TIMEOUT=7200
+Environment=DGO_WAIT_TIMEOUT=7200
 # the project name the images were built and tagged with in CI (office-<service>), pinned as there
 Environment=COMPOSE_PROJECT_NAME=office
-# the network is the guest's own slirp: bbox's DNS probe (busybox, 60 s) can time out under emulation and
+# the network is the guest's own slirp: dgo's DNS probe (busybox, 60 s) can time out under emulation and
 # then rebuild every image serially
-Environment=BBOX_ASSUME_DNS_OK=1
-# bbox's progress and its verdict on the guest's serial console too: the app shows that console's tail
+Environment=DGO_ASSUME_DNS_OK=1
+# dgo's progress and its verdict on the guest's serial console too: the app shows that console's tail
 # while the office comes up, and try-guest.sh reads "up." there (the edge alone cannot tell: sign-in
 # answers 302 for every host before the console behind it is ready)
 StandardOutput=journal+console
@@ -470,11 +470,11 @@ ExecStartPre=-/usr/bin/resolvectl status --no-pager
 # state FIRST: ci-env.sh's CPU plan reads the state through the compiler, whose ensure_state() writes the
 # product's full default where there is none — and then the core was never copied (the 0.1.15 boot,
 # run 41302698368, pulled authentik and built every app for its whole 3.6 h). Said on the console.
-# BBOX_PREBUILT only while the checkout is the commit its images were built from: once it moves on, bbox
+# DGO_PREBUILT only while the checkout is the commit its images were built from: once it moves on, dgo
 # builds as everywhere (a prebuilt flag kept for good would hide a stale image). $$ is systemd's literal $.
 # Then the containers on the console: always when dgo failed, and when it exited 0 (as it does with
 # problems too) unless every container is clean.
-ExecStart=/bin/bash -c 'if [ ! -f platform.state.yaml ]; then cp platform.state.core.yaml platform.state.yaml || { echo "dgo-office: no platform.state.core.yaml to start from"; exit 1; }; fi; echo "dgo-office: $$(grep -cE "^ +[a-z0-9-]+: .*(enabled: *true|state: *enabled)" platform.state.yaml) apps on in platform.state.yaml"; [ -f .env ] || CI_IDENTITY=forward-auth CI_ENV_FORCE=1 CI_DEPLOYMENT_NAME=local CI_EDGE_PORT=8080 bash scripts/ci-env.sh; modprobe qemu_fw_cfg 2>/dev/null || true; t=/sys/firmware/qemu_fw_cfg/by_name/opt/dgo/edge-token/raw; v=""; if [ -r "$$t" ]; then v="$$(tr -dc A-Za-z0-9 < "$$t")"; fi; if [ -z "$$v" ] && grep -q "dgo.engine=avf" /proc/cmdline && [ -b /dev/vdb ]; then v="$$(head -c 64 /dev/vdb | tr -dc A-Za-z0-9)"; fi; if [ -s .env ] && { [ $${#v} -ge 32 ] || grep -q "^FORWARD_AUTH_EDGE_TOKEN=" .env; }; then if { grep -v "^FORWARD_AUTH_EDGE_TOKEN=" .env; if [ $${#v} -ge 32 ]; then echo "FORWARD_AUTH_EDGE_TOKEN=$$v"; fi; } > .env.edge && [ -s .env.edge ]; then mv .env.edge .env; else rm -f .env.edge; fi; if [ $${#v} -ge 32 ]; then echo "dgo-office: behind the native core of the phone, its token for this boot taken"; else echo "dgo-office: no core token this boot, the last one dropped"; fi; elif [ -d /sys/firmware ] && [ ! -d /sys/firmware/qemu_fw_cfg ]; then echo "dgo-office: no fw_cfg in this guest (qemu_fw_cfg)"; fi; if [ -s /var/lib/dgo/images-commit ] && [ "$$(git rev-parse HEAD 2>/dev/null)" = "$$(cat /var/lib/dgo/images-commit)" ]; then export BBOX_PREBUILT=1; fi; ./bbox run; s=$$?; if [ $$s = 0 ]; then /usr/local/bin/dgo-office-report --if-not-clean; else /usr/local/bin/dgo-office-report; fi; exit $$s'
+ExecStart=/bin/bash -c 'if [ ! -f platform.state.yaml ]; then cp platform.state.core.yaml platform.state.yaml || { echo "dgo-office: no platform.state.core.yaml to start from"; exit 1; }; fi; echo "dgo-office: $$(grep -cE "^ +[a-z0-9-]+: .*(enabled: *true|state: *enabled)" platform.state.yaml) apps on in platform.state.yaml"; [ -f .env ] || CI_IDENTITY=forward-auth CI_ENV_FORCE=1 CI_DEPLOYMENT_NAME=local CI_EDGE_PORT=8080 bash scripts/ci-env.sh; modprobe qemu_fw_cfg 2>/dev/null || true; t=/sys/firmware/qemu_fw_cfg/by_name/opt/dgo/edge-token/raw; v=""; if [ -r "$$t" ]; then v="$$(tr -dc A-Za-z0-9 < "$$t")"; fi; if [ -z "$$v" ] && grep -q "dgo.engine=avf" /proc/cmdline && [ -b /dev/vdb ]; then v="$$(head -c 64 /dev/vdb | tr -dc A-Za-z0-9)"; fi; if [ -s .env ] && { [ $${#v} -ge 32 ] || grep -q "^FORWARD_AUTH_EDGE_TOKEN=" .env; }; then if { grep -v "^FORWARD_AUTH_EDGE_TOKEN=" .env; if [ $${#v} -ge 32 ]; then echo "FORWARD_AUTH_EDGE_TOKEN=$$v"; fi; } > .env.edge && [ -s .env.edge ]; then mv .env.edge .env; else rm -f .env.edge; fi; if [ $${#v} -ge 32 ]; then echo "dgo-office: behind the native core of the phone, its token for this boot taken"; else echo "dgo-office: no core token this boot, the last one dropped"; fi; elif [ -d /sys/firmware ] && [ ! -d /sys/firmware/qemu_fw_cfg ]; then echo "dgo-office: no fw_cfg in this guest (qemu_fw_cfg)"; fi; if [ -s /var/lib/dgo/images-commit ] && [ "$$(git rev-parse HEAD 2>/dev/null)" = "$$(cat /var/lib/dgo/images-commit)" ]; then export DGO_PREBUILT=1; fi; ./bbox run; s=$$?; if [ $$s = 0 ]; then /usr/local/bin/dgo-office-report --if-not-clean; else /usr/local/bin/dgo-office-report; fi; exit $$s'
 
 [Install]
 WantedBy=multi-user.target

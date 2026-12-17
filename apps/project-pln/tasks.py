@@ -1,7 +1,10 @@
 #: tasks — read and move work items in this office's Plane, from the CLI
 #
-# tasks list [--project DGO] [--mine|--assignee <name>] [--state unstarted|started|completed] [--json]
-# tasks show DGO-12 [--body]    # …with --body also the item's description, as text
+# tasks list [--project DGO] [--mine|--assignee <name>] [--state unstarted|started|completed] [--json [--no-modules]]
+#            [--whole]
+#                                        # --no-modules: no `module` (each module's list is one request: ~205 on DGO)
+#                                        # --whole: read every item now, not only what changed (see ITEMS_DIR)
+# tasks show DGO-12 [--body] [--comments]   # …with --body also the item's description, as text; --comments its comments
 # tasks start DGO-12            # → the state in group `started`
 # tasks done DGO-12 [--comment "what was done, where, and the proof"]
 # tasks comment DGO-12 "…"
@@ -16,6 +19,8 @@
 #                                        # the old description is kept first, as a comment on the item
 # tasks rm DGO-12 --comment "why"        # NEVER deletes: the item moves to the project's cancelled state with
 #                                        # the reason as a comment; `tasks start` brings it back
+# tasks park DGO-12 --comment "why"      # out of «started», back to the queue (unstarted, else backlog), with the
+#                                        # reason first; never cancelled, `tasks start` brings it back
 # …`tasks item new|edit|rm …` is the same (the noun of `dgo <app> <noun> <verb>`, DGO-1252)
 # tasks batch @actions.jsonl             # many of the verbs above in ONE run: one JSON object per line,
 #                                        # {"verb","ref","comment"?,"words"?[]} — the project is paged once
@@ -45,6 +50,7 @@
 #              "module","url","updated_at"}]}
 # Every mutating verb prints one line unless `--json` is given, in which case it prints
 #   {"ok":true,"ref":"…","state":"…","group":"…","url":"…"}.
+import datetime
 import hashlib
 import html
 import json
@@ -52,6 +58,7 @@ import mimetypes
 import os
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -81,9 +88,23 @@ LINK_BASE = (os.environ.get("LINK_BASE") or CONSOLE).rstrip("/")
 KEY_RE = re.compile(r"[A-Z][A-Z0-9]{1,9}-[0-9]{1,7}")
 #: `attach`'s exit when Plane (or its store) ANSWERED and refused some of the files for good (their type, their
 #: size) and the rest landed: sending them again cannot change it — outbox.py's flush says so and lets the write
-#: go instead of holding the office's queue behind it. A refusal that may pass (5xx, 429, 401/403, the door's
-#: empty 404, no answer) exits 1 instead, and a replay keeps the write. Same number as outbox.py's ANSWERED_REFUSED.
+#: go instead of holding the office's queue behind it. Every verb's exit too when Plane answered that the item it
+#: names does not exist (`find`): nothing landed, and the flush sets the write aside in `held/`, kept. A refusal
+#: that may pass (5xx, 429, 401/403, the door's empty 404, no answer) exits 1 instead, and a replay keeps the
+#: write. Same number as outbox.py's ANSWERED_REFUSED.
 ANSWERED_REFUSED = 4
+#: The exit of a write refused for its LANGUAGE (DGO-3486, the owner's msg 4834): what the DGO keeps — an item's name and
+#: description, a comment, a reason — is written in the DGO's language. The hook asks it on its own machine, before any
+#: path to Plane, the hub or the outbox (`PLN_CHECK_ONLY=1 python3 tasks.py <the same words>` → `check`): this file runs
+#: from stdin in the container, where the rule (kept_language.py, beside it) is not. Same number as its REFUSED.
+LANGUAGE_REFUSED = 6
+CHECK_ONLY = bool(os.environ.get("PLN_CHECK_ONLY"))
+#: what this write keeps, (where, text) — filled by `main` under PLN_CHECK_ONLY, judged by `check`
+KEPT: list = []
+#: the DGO's language, handed in by the hook (kept_language.py --declared): the words this file writes itself are in it
+LANGUAGE = os.environ.get("DGO_LANGUAGE") or "he"
+#: the line an `edit` keeps above the description it replaces
+BEFORE_EDIT = {"he": "התיאור לפני העריכה:", "en": "The description before the edit:"}
 
 
 def item_link(ref: str) -> str:
@@ -131,6 +152,20 @@ def log(msg: str) -> None:
 def say(msg: str) -> None:
     """A line of PROGRESS — stderr, always, so a caller piping `--json` into a parser never sees it."""
     print(f"[project-pln] {msg}", file=sys.stderr, flush=True)
+
+
+def utc_minute(stamp) -> str:
+    """Plane's time («2026-12-14T05:38:12.1+02:00», or …Z) as «2026-12-14 03:38 UTC». Its first 16 characters were
+    printed with « UTC» after them, and Plane answers in the office's own zone: on the HP every comment read two hours
+    late (DGO-3473). A time with no zone is printed with none named, and one that cannot be read, as given."""
+    s = str(stamp or "")
+    try:
+        t = datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if t.tzinfo is None:
+            return t.strftime("%Y-%m-%d %H:%M")
+        return t.astimezone(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except (ValueError, OverflowError):              # OverflowError: year 1 or 9999 moved past the calendar's end
+        return s
 
 
 # A READ ON A BIG, SLOW PLANE MUST NOT LOOK LIKE A HANG (the owner, 2026-11-06: «נכשל מהר במקום להיתקע»).
@@ -219,6 +254,8 @@ READ = Read()
 # and a miss on a project identifier re-reads once (a project created since the cache was written).
 CACHE = os.environ.get("TASKS_CACHE") or "/tmp/plane-tasks-cache.json"
 CACHE_TTL = int(os.environ.get("TASKS_CACHE_TTL") or "1800")
+#: how long `show` looks for its item's module (module_members): past it the module says «—» (DGO-3244)
+MODULE_SEARCH_S = float(os.environ.get("TASKS_MODULE_SEARCH_S") or "15")
 
 
 def _cache_read() -> dict:
@@ -238,15 +275,39 @@ def cache_peek(key: str):
     return None
 
 
-def cache_put(key: str, v) -> None:
-    data = _cache_read()
-    data[key] = {"t": time.time(), "v": v}
+def _lock(path: str):
+    """An exclusive lock (on a file of its own) held until the returned file is closed; None where there is none
+    (no `fcntl`: Windows, where no office runs this CLI — there it writes unlocked, as it always did)."""
     try:
-        with open(CACHE + ".tmp", "w") as f:
+        import fcntl
+        f = open(path, "a")
+    except Exception:                                          # noqa: BLE001
+        return None
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX)
+    except Exception:                                          # noqa: BLE001
+        f.close()
+        return None
+    return f
+
+
+def cache_put(key: str, v) -> None:
+    # Many CLIs run at once on an office (every agent's `tasks`). Read-modify-write under one lock, through a file of
+    # this writer's own: with one shared `.tmp` two writers interleaved into it, or the later one wrote back a copy
+    # read before the other's key — a key lost, the cache truncated (DGO-3095's second reader).
+    lock = _lock(CACHE + ".lock")
+    try:
+        data = _cache_read()
+        data[key] = {"t": time.time(), "v": v}
+        tmp = f"{CACHE}.{os.getpid()}.{threading.get_ident()}.tmp"
+        with open(tmp, "w") as f:
             json.dump(data, f)
-        os.replace(CACHE + ".tmp", CACHE)
+        os.replace(tmp, CACHE)
     except Exception:                                          # noqa: BLE001 — a cache is never required
         pass
+    finally:
+        if lock:
+            lock.close()
 
 
 def cached(key: str, fetch, fresh: bool = False):
@@ -257,6 +318,309 @@ def cached(key: str, fetch, fresh: bool = False):
     v = fetch()
     cache_put(key, v)
     return v
+
+
+# A PROJECT'S ITEMS BETWEEN WHOLE READS (DGO-3095). Plane builds the WHOLE project for every page of `issues/` it
+# serves (see find()), and DGO is ~N items: 16 pages of 8–15 s on the loaded HP, past READ_DEADLINE, so a `list`
+# died with no answer while Plane worked for nobody, and its caller (the Stop hook's refresher, every 10 min per
+# checkout) asked again — 37–131 such pages an hour on 2026-12-09. So `list` keeps a project's items (the fields it
+# reads, ITEM_FIELDS) in a file of their own, ITEMS_DIR/<project id>.json (~1 MB for DGO, never in CACHE, which every
+# verb parses), and asks `order_by=-updated_at` only down to the newest item it keeps − DELTA_SLACK: one page, not
+# sixteen.
+# What a change does not show — an item deleted, moved to another project, or archived or closed by Plane's own bulk
+# writes (archive, automation: `bulk_update` sets no `updated_at`) — waits for the next WHOLE read, due WHOLE_TTL
+# after the last one began: the age the CLI already gives states, labels and modules. A whole read goes on from call
+# to call: a call reads its pages while its slice (WALK_SLICE: its caller waits) and its ceiling leave room for
+# another, keeps the cursor where it stopped, and the next call goes on from there. So it never dies at the ceiling
+# with its pages lost (that was the failure), and a `list` with kept items always has its answer, soon, whatever the
+# whole read does. Its pages are Plane's own order (`-created_at`); each call's changes keep the kept items current
+# meanwhile, so when it ends, the newer of an item's two copies is kept. An item removed between two of its calls
+# moves the one after it onto a page already read, so a kept item a whole read did not see is asked by itself
+# before it is dropped (_gone). One walker at a time (_lease). Only the first `list` (nothing kept) and `list
+# --whole` wait for a whole read: one that does not end within the ceiling gives up as before, and the next call
+# goes on from where it stopped (and, when it ends, reads what changed since it began). Every agent's `list` writes
+# here at once: a write merges, under a lock, with what is there (the newer whole read, and every item newer in
+# either). The kept items belong to the cache: a key in CACHE (`<pid>:items`) names their generation, so whoever
+# drops the cache file drops them with it. TASKS_DELTA=0 turns this off where tasks.py runs, like TASKS_CACHE (the
+# tests; hooks/tasks passes neither into the container).
+ITEMS_DIR = os.environ.get("TASKS_ITEMS_DIR") or CACHE + ".items"
+DELTA = (os.environ.get("TASKS_DELTA") or "1") != "0"
+DELTA_SLACK = 300        # s: an item saved before the last read but committed after it is still asked for
+WHOLE_TTL = CACHE_TTL    # s: a whole read is due this long after the last one began
+WALK_ROOM = 2.5          # a whole read asks for its next page only while the ceiling leaves this many of its pages
+WALK_SLICE = 30          # s: what a call that has its answer spends on a due whole read (its caller waits for it),
+                         # from the read's first page; one page is always read when the ceiling leaves room for it.
+                         # A caller in a hurry says so with its ceiling (PLANE_READ_DEADLINE: the Stop hook's is 20 s)
+VERIFY_MAX = 25          # kept items a whole read did not see, asked one by one at most (_gone)
+TOKEN = f"{os.getpid()}.{time.time():.3f}"   # this process, in the whole read's lease
+ITEM_FIELDS =("id", "sequence_id", "name", "state", "priority", "label_ids", "labels", "assignees",
+               "module_ids", "modules", "updated_at")
+
+
+def _ts(v) -> float:
+    """Plane's `updated_at` (ISO 8601) as epoch seconds; 0 when there is none."""
+    try:
+        return datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _slim(it: dict) -> dict:
+    """What `list` reads of an item (shape(), collect(), is_mine(), names_of(), module_of()), and nothing else."""
+    out = {k: it[k] for k in ITEM_FIELDS if k in it}
+    if isinstance(out.get("labels"), list):
+        out["labels"] = [x if isinstance(x, str) else {"id": x.get("id"), "name": x.get("name")} for x in out["labels"]]
+    if isinstance(out.get("assignees"), list):
+        out["assignees"] = [x if isinstance(x, str) else {k: x.get(k) for k in ("id", "display_name", "email")}
+                            for x in out["assignees"]]
+    return out
+
+
+def _items_file(pid: str) -> str:
+    return os.path.join(ITEMS_DIR, f"{pid}.json")
+
+
+def _generation(pid: str):
+    """The generation of the project's kept items that this cache file names, or None (dropped, or never kept)."""
+    v = (_cache_read().get(f"{pid}:items") or {}).get("v")
+    return v.get("gen") if isinstance(v, dict) else None
+
+
+def _load_items(pid: str) -> dict:
+    """The project's kept state: {"gen", "items", "mark", "whole_at", "walk", "page_secs"} — or {} when there is none
+    of this cache file's generation."""
+    gen = _generation(pid)
+    if not gen:
+        return {}
+    try:
+        with open(_items_file(pid)) as f:
+            held = json.load(f)
+    except Exception:                                          # noqa: BLE001 — none yet / unreadable: as none
+        return {}
+    return held if isinstance(held, dict) and held.get("gen") == gen else {}
+
+
+def _merge(mine: dict, there: dict) -> dict:
+    """Two `list`s' kept states at once: the newer whole read, every item newer in the other one on top of it (or
+    new since that whole read began), and the whole read in progress that went further."""
+    a, b = ((mine, there) if float(mine.get("whole_at") or 0) >= float(there.get("whole_at") or 0)
+            else (there, mine))
+    out = dict(a)
+    if isinstance(a.get("items"), dict) and isinstance(b.get("items"), dict):
+        items, since = dict(a["items"]), float(a.get("whole_at") or 0) - DELTA_SLACK
+        for k, it in b["items"].items():
+            u = _ts(it.get("updated_at"))
+            if u > _ts((items.get(k) or {}).get("updated_at")) and (k in items or u >= since):
+                items[k] = it
+        out["items"] = items
+        out["mark"] = max(float(a.get("mark") or 0), float(b.get("mark") or 0))
+    elif isinstance(b.get("items"), dict):
+        out.update(items=b["items"], mark=b.get("mark"), whole_at=b.get("whole_at"))
+    walks = [w for w in (a.get("walk"), b.get("walk"))
+             if isinstance(w, dict) and float(w.get("at") or 0) > float(out.get("whole_at") or 0)]
+    out["walk"] = max(walks, key=lambda w: (w.get("pages") or 0, w.get("at") or 0)) if walks else None
+    out["page_secs"] = mine.get("page_secs") or there.get("page_secs")
+    return out
+
+
+def _save_items(pid: str, held: dict) -> None:
+    """Write the project's kept state: under the lock, merged with what another `list` wrote meanwhile (one of the
+    same generation), and in this cache file's generation (a new one when it names none)."""
+    lock = None
+    try:
+        os.makedirs(ITEMS_DIR, exist_ok=True)
+        lock = _lock(_items_file(pid) + ".lock")
+        gen = _generation(pid)
+        if not gen:
+            gen = f"{time.time():.6f}.{os.getpid()}"
+            cache_put(f"{pid}:items", {"gen": gen})
+        try:
+            with open(_items_file(pid)) as f:
+                there = json.load(f)
+        except Exception:                                      # noqa: BLE001 — none yet / unreadable
+            there = None
+        if isinstance(there, dict) and there.get("gen") == gen:   # (a fresh read too: its whole read is the newer)
+            held = _merge(held, there)
+        held["gen"] = gen
+        tmp = f"{_items_file(pid)}.{os.getpid()}.{threading.get_ident()}.tmp"
+        with open(tmp, "w") as f:
+            json.dump(held, f)
+        os.replace(tmp, _items_file(pid))
+    except Exception:                                          # noqa: BLE001 — a cache is never required
+        pass
+    finally:
+        if lock:
+            lock.close()
+
+
+def _changes(p, q: str, held: dict) -> bool:
+    """Read what changed since the kept mark (− DELTA_SLACK), newest first, into the kept items, and move the mark to
+    the newest item read (every item at or after the floor was read). True when either changed (what the slack reads
+    again unchanged is not a change; the mark moves once, then stays)."""
+    mark = float(held.get("mark") or 0)
+    floor = mark - DELTA_SLACK
+    p.each = lambda rows, nxt: not rows or _ts(rows[-1].get("updated_at")) < floor   # older from here on: stop
+    try:
+        rows = p.page(q + "&order_by=-updated_at")
+    finally:
+        p.each = None
+    seen = [it for it in rows if isinstance(it, dict) and it.get("id") and _ts(it.get("updated_at")) >= floor]
+    got = [_slim(it) for it in seen if held["items"].get(it["id"]) != _slim(it)]
+    for it in got:
+        held["items"][it["id"]] = it
+    held["mark"] = max([mark] + [_ts(it.get("updated_at")) for it in seen])
+    return bool(got) or held["mark"] > mark
+
+
+def _after_give_up() -> None:
+    """A whole read gave up in a call that has its answer: Plane is slow, not gone. What is left of the call (another
+    project's changes, a page each) is asked again (`DOWN` was this read's timeout), within a minute of its own."""
+    global DOWN
+    DOWN = ""
+    if READ.deadline:
+        READ.deadline = READ.spent() + 60
+
+
+def _lease(pid: str, secs: float) -> bool:
+    """The project's whole read for this process for `secs` (renewed when it holds it already), unless another `list`
+    holds it: one walker at a time — two read the same pages for one page of progress. A small file of its own,
+    under the items' lock; where there is no lock (or no file), every caller may walk, as before."""
+    path, lock = os.path.join(ITEMS_DIR, f"{pid}.lease"), None
+    try:
+        os.makedirs(ITEMS_DIR, exist_ok=True)
+        lock = _lock(_items_file(pid) + ".lock")
+        try:
+            with open(path) as f:
+                now = json.load(f)
+        except Exception:                                      # noqa: BLE001 — none yet / unreadable: free
+            now = {}
+        if secs and now.get("by") != TOKEN and float(now.get("until") or 0) > time.time():
+            return False
+        if secs or now.get("by") == TOKEN:                     # take or renew it; secs 0 = give back one's own
+            with open(path, "w") as f:
+                json.dump({"by": TOKEN, "until": time.time() + secs if secs else 0}, f)
+        return True
+    except Exception:                                          # noqa: BLE001
+        return True
+    finally:
+        if lock:
+            lock.close()
+
+
+def _gone(p, pid: str, ids: list, room) -> set:
+    """Which of these kept items a whole read did not see are gone (deleted, archived, moved: Plane answers 404 or an
+    archived item), asked one by one — a page of the read skips one when an item before it went between two calls.
+    At most VERIFY_MAX, and only while `room()`: one not asked is kept as it is, for the next whole read to ask (an
+    item shown a while after it went is better than a live one hidden)."""
+    gone = set()
+    for iid in ids[:VERIFY_MAX]:
+        if not room():
+            break
+        out, code = http("GET", f"{p.base}/projects/{pid}/issues/{iid}/", None, p.h, timeout=READ.left())
+        if code == 404 or (code == 200 and isinstance(out, dict) and out.get("archived_at")):
+            gone.add(iid)
+    return gone
+
+
+def _walk(p, pid: str, q: str, held: dict, need: bool):
+    """Go on with the whole read in progress, or begin one: a page whenever the ceiling leaves room for it, and more
+    while this call's WALK_SLICE does too (`need`: up to the ceiling, since there is no answer without it). Returns
+    None when it stopped (the cursor is kept), else whether it began in an earlier call — the kept items are then
+    its items (or the kept copy, when newer), with what it did not see and is not gone (_gone)."""
+    w = held.get("walk")
+    if not (isinstance(w, dict) and isinstance(w.get("items"), dict) and w.get("per_page") == PER_PAGE):
+        w = held["walk"] = {"at": time.time(), "per_page": PER_PAGE, "cursor": None, "pages": 0, "items": {}}
+    began = time.monotonic()
+    earlier, clock = w["pages"] > 0, [began, float(held.get("page_secs") or 0)]
+
+    def no_room(first: bool) -> bool:
+        if need:
+            return False
+        page = clock[1]
+        if READ.deadline and READ.deadline - READ.spent() < WALK_ROOM * page:
+            return True                       # the ceiling: never a page that would end the call with no answer
+        return not first and time.monotonic() - began + 1.5 * page > WALK_SLICE
+
+    def each(rows, nxt) -> bool:              # after every answered page: keep it, and stop when the next won't fit
+        now = time.monotonic()
+        took, clock[0] = now - clock[0], now
+        clock[1] = took if not clock[1] else (clock[1] + took) / 2
+        held["page_secs"] = round(clock[1], 2)
+        for it in rows:
+            if isinstance(it, dict) and it.get("id"):
+                w["items"][it["id"]] = _slim(it)
+        w["cursor"], w["pages"] = nxt, w["pages"] + 1
+        return bool(nxt) and no_room(False)
+
+    if no_room(True):
+        return None
+    p.after, p.each = w["cursor"], each
+    try:
+        rows = p.page(q)
+    except SystemExit:
+        if need:
+            raise
+        _after_give_up()
+        return None
+    finally:
+        p.after = p.each = None
+    if not w["pages"]:                        # a page() that pages by itself (a stand-in): its answer is all of it
+        w["items"] = {it["id"]: _slim(it) for it in rows if isinstance(it, dict) and it.get("id")}
+    elif w["cursor"]:                         # stopped between pages: the next call goes on from the cursor
+        return None
+    items, old = dict(w["items"]), held.get("items")
+    if not isinstance(old, dict):                 # nothing kept: its items, and what changed since it began is next
+        newest = max([_ts(it.get("updated_at")) for it in items.values()] or [0.0])
+        held.update(items=items, whole_at=w["at"], mark=min(newest, w["at"]), walk=None)
+        return earlier
+    # Kept items: every change since the read began came to them already (each call reads its changes first), so
+    # of an item in both, the newer is kept (the read's on a tie: Plane's bulk writes set no updated_at), and the
+    # mark stays where those reads left it. What the read did not see is asked by itself (_gone), while the ceiling
+    # leaves room for the call's other reads; made or changed after the read began, it is there: nothing to ask.
+    for k, it in old.items():
+        if k in items and _ts(it.get("updated_at")) > _ts(items[k].get("updated_at")):
+            items[k] = it
+    unseen = [k for k in old if k not in items]
+    since = w["at"] - DELTA_SLACK
+    gone = _gone(p, pid, [k for k in unseen if _ts(old[k].get("updated_at")) < since],
+                 lambda: not READ.deadline or READ.deadline - READ.spent() >= WALK_ROOM * clock[1])
+    items.update({k: old[k] for k in unseen if k not in gone})
+    held.update(items=items, whole_at=w["at"], walk=None)
+    return earlier
+
+
+def project_items(p, pid: str, whole: bool = False) -> list:
+    """Every item of the project, as `list` reads them: the kept items with what changed since, and a whole read —
+    begun when one is due, gone on with while it is in progress, waited for when nothing is kept or when asked
+    (`--whole`). See ITEMS_DIR above."""
+    q = f"/projects/{pid}/issues/?expand=labels,assignees"
+    if not DELTA:
+        return p.page(q)
+    held = {} if whole else _load_items(pid)
+    has = isinstance(held.get("items"), dict)
+    need, wrote = whole or not has, False
+    leased = False
+    try:
+        if has:
+            wrote = _changes(p, q, held)          # the answer, whatever the whole read does next
+        due = need or held.get("walk") or time.time() - float(held.get("whole_at") or 0) >= WHOLE_TTL
+        lease = (READ.deadline or 600) + 90       # as long as this call can last (its ceiling, + _after_give_up's)
+        if due and (_lease(pid, lease) or need):  # one walker at a time; one with no answer without it walks anyway
+            leased = wrote = True
+            ended = _walk(p, pid, q, held, need)
+            if ended and not has:                 # nothing was kept while it went on, call to call: what changed since
+                try:
+                    _changes(p, q, held)
+                except SystemExit:
+                    if need:
+                        raise
+                    _after_give_up()
+    finally:
+        if wrote:
+            _save_items(pid, held)
+        if leased:
+            _lease(pid, 0)
+    return list(held["items"].values())
 
 
 def project_list(p, fresh: bool = False) -> list:
@@ -313,17 +677,26 @@ def module_members(p, pid: str, modules: dict, want: str = "") -> dict:
         hit = {"read": [], "map": {}, "since": time.time()}
     read, mp = set(hit["read"]), dict(hit["map"])
     if not (want and want in mp):
-        grew = False
+        # What is read is kept as it is read, and `show` gives the search MODULE_SEARCH_S: an item in no module read
+        # every module (~205 on DGO) on each `show`, the whole scan was cached only at its end, and a scan the caller's
+        # timeout killed kept nothing — measured 2026-12-11 17:07–17:19 and 17:47–17:52, ~70 module reads a minute
+        # from `show`s that never returned (DGO-3244). Past the deadline the module says «—», as an unread one does.
+        grew, unsaved, t0 = False, 0, time.monotonic()
         for mid in sorted(modules):
             if mid in read:
                 continue
+            if want and time.monotonic() - t0 > MODULE_SEARCH_S:
+                break
             ids = _module_items(p, P, mid)
             if ids is None:
                 continue
             read.add(mid)
-            grew = True
+            grew, unsaved = True, unsaved + 1
             for iid in ids:
                 mp.setdefault(iid, mid)
+            if unsaved >= 10:
+                cache_put(key, {"read": sorted(read), "map": mp, "since": hit["since"]})
+                unsaved = 0
             if want and want in mp:
                 break
         if grew:
@@ -461,14 +834,14 @@ def token_for(slug: str) -> tuple[str, str, str]:
 
 
 
-def collect(p, proj, want_mine, assignee, state_filter, with_modules: bool = False) -> list:
+def collect(p, proj, want_mine, assignee, state_filter, with_modules: bool = False, whole: bool = False) -> list:
     """The shaped, filtered rows of ONE project — the body `list` runs per project. The modules' lists are read only
     when the output carries `module` (`--json`): the text list does not print it (DGO-962's second reader)."""
-    pid, P = proj["id"], f"/projects/{proj['id']}"
+    pid = proj["id"]
     states, labels, modules = project_meta(p, pid)
     members = module_members(p, pid, modules) if modules and with_modules else {}
     rows = []
-    for it in p.page(f"{P}/issues/?expand=labels,assignees"):
+    for it in project_items(p, pid, whole):
         names = [(a.get("display_name") or a.get("email") or "") if isinstance(a, dict) else ""
                  for a in (it.get("assignees") or [])]
         ids = [a if isinstance(a, str) else a.get("id") for a in (it.get("assignees") or [])]
@@ -506,6 +879,11 @@ def me_from_app() -> tuple[str, str]:
 
 
 class Plane:
+    #: for one read by project_items() (see ITEMS_DIR): `after`, the cursor its first page is asked from; `each`, called
+    #: with every answered page and the cursor of the next (None: that was the last), True to stop there
+    after = None
+    each = None
+
     def __init__(self, key: str, me_id: str = "", me_email: str = ""):
         self.base = f"{BASE}/api/v1/workspaces/{WS_SLUG}"
         # No key = a request that is authenticated by the link's door instead (DGO-545/lnk-027).
@@ -540,21 +918,27 @@ class Plane:
         ask = f"{path}{sep}per_page={PER_PAGE}"
         shown = f"{self.base}{path}"          # what the person can open to see the same answer
         READ.url = shown                      # …and what the give-up message names, even if page 1 dies
-        out = self.call("GET", ask, timeout=READ.left())
+        out = self.call("GET", ask + (f"&cursor={self.after}" if self.after else ""), timeout=READ.left())
         if isinstance(out, list):
             READ.step(shown, len(out))
             return out
         rows = list((out or {}).get("results") or [])
         READ.step(shown, len(rows))
+        got = list(rows)
         while isinstance(out, dict) and out.get("next_page_results") and out.get("next_cursor"):
+            if self.each and self.each(got, out["next_cursor"]):
+                return rows                   # project_items(): it has what it needs from this read
             out = self.call("GET", f"{ask}&cursor={out['next_cursor']}", timeout=READ.left())
             if isinstance(out, list):
                 rows += out
                 READ.step(shown, len(out))
+                got = out
                 break
             got = list((out or {}).get("results") or [])
             rows += got
             READ.step(shown, len(got))
+        if self.each:
+            self.each(got, None)
         return rows
 
 
@@ -577,7 +961,10 @@ def main(argv: list[str]) -> int:
     assignee = ""
     state_filter = ""
     as_json = False
+    with_modules = True   # `list --json` fills `module`; `--no-modules` leaves it "" and reads no module list (below)
+    whole = False         # `list --whole`: every item read now, not only what changed since the last read (ITEMS_DIR)
     want_body = False
+    want_comments = False   # `show --comments`: the item's comments too, every page (a read of its own)
     comment = ""
     ref = ""
     words = []  # what follows the ref, by POSITION: the files of `attach`, the labels of `label`, the items of `link`
@@ -587,8 +974,18 @@ def main(argv: list[str]) -> int:
         a = args[i]
         if a == "--json":
             as_json = True
+        elif a == "--no-modules":
+            # `list --json` asks each module of the project for its items to fill `module` — ~205 requests on the
+            # HP, ~4 min of a full core in project-pln for one list (DGO-3095, 2026-12-09 19:37–19:41). A caller
+            # that never reads `module` (the Stop hook, work-left.py, on every session's stop) says so, and its
+            # rows carry `module: ""`. The default stays as it was: other callers may read `module` (AGENTS.md rule 8)
+            with_modules = False
+        elif a == "--whole":
+            whole = True
         elif a == "--body":
             want_body = True
+        elif a == "--comments":
+            want_comments = True
         elif a == "--mine":
             want_mine = True
         elif a in ("--project", "--assignee", "--state", "--comment", "--as", "--name", "--priority") and i + 1 < len(args):
@@ -616,7 +1013,9 @@ def main(argv: list[str]) -> int:
             if a in ("--project", "--assignee", "--state", "--comment", "--as", "--name", "--priority"):
                 sys.exit(f"[project-pln] tasks: {a} needs a value")
             sys.exit(f"[project-pln] tasks: unknown flag {a} — this command takes --project --assignee "
-                     "--state --comment --as --name --priority --json --body --mine; a comment from a file is "
+                     "--state --comment --as --name --priority --json --no-modules --whole --body --comments --mine; a comment "
+                     "from a "
+                     "file is "
                      "`--comment @<file>`")
         elif not ref and a:
             ref = a
@@ -658,7 +1057,7 @@ def main(argv: list[str]) -> int:
                 rc = 1
                 continue
             v, r, w = act.get("verb"), str(act.get("ref") or ""), act.get("words") or []
-            if (v not in ("done", "start", "comment", "take", "label", "unlabel", "link", "rm")
+            if (v not in ("done", "start", "comment", "take", "label", "unlabel", "module", "link", "rm", "park")
                     or not re.fullmatch(r"[A-Z][A-Z0-9]*-\d+", r) or not isinstance(w, list)):
                 print(f"  #{n}: {v} {r}: not a batch verb, a ref and a list of words — skipped")
                 rc = 1
@@ -667,11 +1066,13 @@ def main(argv: list[str]) -> int:
             if act.get("comment"):
                 one += ["--comment", str(act["comment"])]
             one += ["--as", slug]
+            at = len(KEPT)
             try:
                 rc |= main(one) or 0
             except (SystemExit, Exception) as e:   # one item's failure is that item's, not the batch's
                 print(f"  #{n}: {v} {r}: {e}")
                 rc = 1
+            KEPT[at:] = [(f"batch #{n}: {w}", t) for w, t in KEPT[at:]]
         return rc
 
     # --name and --priority belong to `new` and `edit` alone: taken by another verb they would be dropped in
@@ -691,18 +1092,33 @@ def main(argv: list[str]) -> int:
         ref, words = "", []
         if not re.fullmatch(r"[A-Z][A-Z0-9]*", project or "") or not new_name.strip():
             sys.exit('[project-pln] tasks new <PROJECT> "name" [--comment "description"|@file] [--priority p]')
-    if verb in ("edit", "rm"):
+    if verb in ("edit", "rm", "park"):
         if words:
             sys.exit(f"[project-pln] tasks {verb} {ref}: «{' '.join(words)}» is not a flag's value — the name is "
                      "--name, the words are --comment")
         if project and ref and "-" in ref and ref.rsplit("-", 1)[0] != project:
             sys.exit(f"[project-pln] tasks {verb} {ref}: the ref names {ref.rsplit('-', 1)[0]}, not {project}")
+    # What the DGO keeps is in the DGO's language (the owner, msg 4834, DGO-3486): its items' names and descriptions,
+    # their comments and the reasons a verb carries — and the task updates the group reads from them. Under
+    # PLN_CHECK_ONLY this run only says what Plane would keep, and stops before Plane: `check` judges it (stage 2,
+    # refused; stage 1 warned here, 3edbcded3). The verbs are those that post their text: `take` and the rest drop it.
+    if CHECK_ONLY:
+        if verb in ("new", "edit") and new_name.strip():
+            KEPT.append((f"tasks {verb} {ref or project} — the name", new_name))
+        if said.strip() and verb in ("new", "edit", "comment", "rm", "park", "start", "done"):
+            KEPT.append((f"tasks {verb} {ref or project} — "
+                         + ("the description" if verb in ("new", "edit") else "the comment"), said))
+        return 0
     if priority and priority not in ("urgent", "high", "medium", "low", "none"):
         sys.exit(f"[project-pln] tasks: --priority is urgent|high|medium|low|none, not {priority!r}")
     # A ref NAMES its project: `DGO-12` is in DGO. So `--project` is only needed to list, and a verb
     # that takes one item never has to be told twice which project it is in.
     if not project and ref and "-" in ref:
         project = ref.rsplit("-", 1)[0]
+    # `list DGO` names its project the way `new DGO "name"` does. Without this the word was read as a ref with no
+    # project in it, and the lookup asked for a project named "" (2026-12-14, the daily run's slice 9.10).
+    if verb == "list" and not project and ref and "-" not in ref:
+        project, ref = ref, ""
     # No project and no ref: this is "what is mine", and the answer is not "go and name a project".
     # Every project is searched and only the items assigned to me are kept — with `--assignee <name>`
     # the same rule applies to that person. A single project is a convenience default, never a
@@ -722,15 +1138,22 @@ def main(argv: list[str]) -> int:
             projects = project_list(p, fresh=True)
             wanted = [x for x in projects if x.get("identifier") == project]
         if not wanted:
-            sys.exit(f"[project-pln] no project with identifier {project} (have: "
-                     f"{', '.join(sorted(x.get('identifier','?') for x in projects))})")
+            said = (f"[project-pln] no project with identifier {project} (have: "
+                    f"{', '.join(sorted(x.get('identifier','?') for x in projects))})")
+            if not projects:                    # an empty list is no answer (an empty body, a lost membership): may pass
+                sys.exit(said)
+            # Plane listed its projects, fresh, and this is not one: final, as an item that does not exist is — a replay
+            # can never send it, so the outbox sets it aside instead of holding every later write (msg 825's «DGO-1805,…»)
+            print(said, file=sys.stderr)
+            sys.exit(ANSWERED_REFUSED)
     if all_projects:
         # ONE ceiling for the whole sweep: with no `--project` this walks every project in the workspace
         # (5 here, ~N items), and a ceiling per project would bound nothing.
         READ.begin(f"items of {len(wanted)} projects")
         cols = []
         for x in wanted:
-            cols += collect(p, x, want_mine, assignee, state_filter, with_modules=as_json)
+            cols += collect(p, x, want_mine, assignee, state_filter, with_modules=as_json and with_modules,
+                            whole=whole)
         rows = sorted(cols, key=lambda r: (r["project"], int(r["ref"].rsplit("-", 1)[-1] or 0)))
         if as_json:
             print(json.dumps({"tasks": rows}, ensure_ascii=False))
@@ -748,6 +1171,7 @@ def main(argv: list[str]) -> int:
     def uid_name(uid: str) -> str:
         """A name for a bare assignee id. The workspace's member list is one request, cached."""
         if not people:
+            people[""] = ""                   # read once, even when it answers nothing (a comment each must not re-ask)
             for m in p.page("/members/") or []:
                 mem = m.get("member") or m.get("member_id") or m.get("id")
                 if isinstance(mem, str):
@@ -834,6 +1258,15 @@ def main(argv: list[str]) -> int:
         out, code = http("GET", f"{p.base}/work-items/{proj['identifier']}-{want}/", None, p.h)
         if code == 200 and isinstance(out, dict) and out.get("id"):
             return out
+        if code == 404 and isinstance(out, dict) and "does not exist" in str(out.get("error") or ""):
+            # Plane's OWN answer on the route: there is no such item. Measured 2026-12-07 on hp-laptop: DGO-3581 →
+            # 404 «The requested resource does not exist.», while a route this edition lacks says «Page not found.»
+            # and the door's 404 has no body. Paging the project to be sure was two passes of ~2 min each on the HP,
+            # which a read's deadline cut as «gave up» — and hooks/tasks queues a «gave up» write as if Plane were
+            # away: a comment on a msg id taken for an item ref (msg 3581) waited first in line for good, and every
+            # later Plane write of the office waited behind it (DGO-3094). An answer, final: a replay cannot change it.
+            say(f"no work item {which} in {proj['identifier']} — Plane answered «{out['error']}»")
+            sys.exit(ANSWERED_REFUSED)
         for attempt in (0, 1):
             for it in issues():
                 if str(it.get("sequence_id")) == want:
@@ -858,7 +1291,10 @@ def main(argv: list[str]) -> int:
                    for a in (it.get("assignees") or []))
 
     if verb == "list":
-        raw = issues()
+        # what changed since the last read on top of what is kept (project_items); `show` and the writes still find
+        # their ONE item whole (find(), issues())
+        READ.begin(f"{proj['identifier']} items")
+        raw = project_items(p, pid, whole)
         if want_mine:
             raw = [it for it in raw if is_mine(it)]
         if assignee:
@@ -868,7 +1304,7 @@ def main(argv: list[str]) -> int:
         if state_filter:
             rows = [r for r in rows if r["group"] == state_filter]
         rows.sort(key=lambda r: int(r["ref"].rsplit("-", 1)[-1] or 0))
-        if as_json and modules:
+        if as_json and modules and with_modules:
             # the JSON carries `module` (the text list does not print it): from the modules' lists (DGO-962)
             members = module_members(p, pid, modules)
             for r in rows:
@@ -900,6 +1336,21 @@ def main(argv: list[str]) -> int:
             t["description"] = body.get("description_stripped") or html.unescape(
                 re.sub(r"<(br|/p|/li|/h\d)[^>]*>", "\n", body.get("description_html") or "")).strip()
             t["description"] = re.sub(r"<[^>]+>", "", t["description"]).strip()
+        if want_comments:
+            # …its comments, oldest first, every page: «read the item and its comment» took eight rounds and ended in
+            # Plane's database (issues/a-work-items-comments-cannot-be-read-from-the-tasks-cli.yaml). Its own flag, not
+            # --body: the Stop hook runs `show --body` for each changed item, and must not pay these reads too.
+            try:
+                rows = p.page(f"{P}/issues/{t['id']}/comments/")
+            except SystemExit as e:           # Plane refused: said as that, never «no comments»
+                rows, t["comments_error"] = [], str(e.code or "Plane did not answer")[:200]
+            t["comments"] = [{"at": utc_minute(c.get("created_at")),
+                              "by": str((c.get("actor_detail") or {}).get("display_name")
+                                        or (uid_name(c["actor"]) if isinstance(c.get("actor"), str) else "")),
+                              "text": (c.get("comment_stripped") or html.unescape(re.sub(r"<[^>]+>", "", re.sub(
+                                  r"<(br|/p|/li)[^>]*>", "\n", c.get("comment_html") or "")))).strip()}
+                             for c in sorted(rows, key=lambda c: str(c.get("created_at") or ""))
+                             if isinstance(c, dict)]
         if as_json:
             print(json.dumps({"tasks": [t]}, ensure_ascii=False))
         else:
@@ -910,6 +1361,11 @@ def main(argv: list[str]) -> int:
                   f"\n  files: {', '.join(t['files']) or '—'}\n  {t['url']}")
             if want_body:
                 print("\n" + (t["description"] or "(no description)"))
+            if want_comments:
+                print(f"\ncomments: {t['comments_error']}" if t.get("comments_error") else
+                      f"\ncomments ({len(t['comments'])}):" if t["comments"] else "\n(no comments)")
+                for c in t["comments"]:
+                    print(f"\n— {c['at']}  {c['by']}\n{c['text']}")
         return 0
 
     def para(text: str) -> str:
@@ -934,7 +1390,8 @@ def main(argv: list[str]) -> int:
             print(f"  {t['ref']}  {t['state']}  {t['url']}")
         return 0
 
-    if verb not in ("start", "done", "comment", "take", "attach", "label", "unlabel", "link", "edit", "rm"):
+    if verb not in ("start", "done", "comment", "take", "attach", "label", "unlabel", "module", "link", "edit", "rm",
+                    "park"):
         sys.exit(f"[project-pln] unknown verb {verb!r} — see ./dgo project-pln tasks --help")
     if not ref:
         sys.exit(f"[project-pln] tasks {verb} <REF>")
@@ -970,6 +1427,32 @@ def main(argv: list[str]) -> int:
         log(f"{ref} labelled {', '.join(names)}")
         if as_json:
             print(json.dumps({"ok": True, "ref": ref, "labels": names}, ensure_ascii=False))
+        return 0
+    if verb == "module":
+        # An item into a module of its project, by the module's name (DGO-3322's run, 2026-12-14: 489 open items had
+        # none, and no verb could put one in — the plan's step 1). Only an EXISTING module: a typo never makes one.
+        name = " ".join(more).strip()
+        if not name:
+            sys.exit("[project-pln] tasks module <REF> <module name>")
+        by_name = {v: k for k, v in modules.items()}
+        if name not in by_name:
+            by_name.update({m["name"]: m["id"] for m in cached(f"{pid}:modules", lambda: p.page(f"{P}/modules/"),
+                                                                fresh=True)})
+        if name not in by_name:
+            near = [n for n in by_name if name.lower() in n.lower()][:5]
+            sys.exit(f"[project-pln] {proj['identifier']} has no module «{name}» — nothing was changed"
+                     + (f" (close: {', '.join(near)})" if near else ""))
+        p.call("POST", f"{P}/modules/{by_name[name]}/module-issues/", {"issues": [it["id"]]})
+        # what `show` reads (module_members' kept map) learns it now: a module read before this write said «—» for
+        # the item until the read expired — a success line with nothing behind it (the first try, 03:3x)
+        key = members_key(pid, modules)
+        hit = cache_peek(key)
+        if isinstance(hit, dict) and isinstance(hit.get("map"), dict):
+            hit["map"][str(it["id"])] = by_name[name]   # item id → module ID, as module_members keeps it (the reader)
+            cache_put(key, hit)
+        log(f"{ref} in module «{name}»")
+        if as_json:
+            print(json.dumps({"ok": True, "ref": ref, "module": name}, ensure_ascii=False))
         return 0
     if verb == "unlabel":
         # The deliberate inverse of `label`, by name: only the labels named are taken off, never all of them.
@@ -1152,7 +1635,7 @@ def main(argv: list[str]) -> int:
             old = got.get("description_html") or ""
             if old.strip() and old.strip() not in ("<p></p>", "<p><br></p>"):   # an image alone is words too
                 p.call("POST", f"{P}/issues/{it['id']}/comments/",
-                       {"comment_html": "<p>התיאור לפני העריכה:</p>" + old})
+                       {"comment_html": "<p>%s</p>" % (BEFORE_EDIT.get(LANGUAGE) or BEFORE_EDIT["he"]) + old})
             change["description_html"] = para(comment)
         if not change:
             sys.exit('[project-pln] tasks edit <REF> [--name "…"] [--priority p] [--comment "new description"|@file]')
@@ -1171,6 +1654,18 @@ def main(argv: list[str]) -> int:
         p.call("POST", f"{P}/issues/{it['id']}/comments/", {"comment_html": para(comment)})
         p.call("PATCH", f"{P}/issues/{it['id']}/", {"state": st["id"]})
         log(f"{ref} → {st['name']} (cancelled), with the reason")
+    elif verb == "park":
+        # Out of «started» with its reason, NOT cancelled (DGO-3095, 2026-12-10 03:02): the hourly «likely» sweep found
+        # items started for days that nobody works now (DGO-1084), and the only verbs were done, rm and start — so a
+        # verdict could only be a comment, and «started» kept lying. Back to the queue: unstarted, else backlog.
+        if not comment:
+            sys.exit('[project-pln] tasks park <REF> --comment "why" — an item leaves «started» with its reason')
+        st = states.get("unstarted") or states.get("backlog")
+        if not st:
+            sys.exit(f"[project-pln] {proj['identifier']} has no state in group unstarted or backlog — nothing was changed")
+        p.call("POST", f"{P}/issues/{it['id']}/comments/", {"comment_html": para(comment)})   # the reason first, as rm
+        p.call("PATCH", f"{P}/issues/{it['id']}/", {"state": st["id"]})
+        log(f"{ref} → {st['name']} ({st.get('group')}), with the reason")
     elif verb == "take":
         mine = [my_id] if my_id else []
         others = ids_of(it)
@@ -1198,5 +1693,30 @@ def main(argv: list[str]) -> int:
     return 0
 
 
+def check(argv: list[str]) -> int:
+    """PLN_CHECK_ONLY — is what this write keeps in the DGO's language? Asked by the hook on its own machine, before
+    any path or queue; nothing is sent. 0; or LANGUAGE_REFUSED, the refusal said once for every part (each of a
+    batch's lines by its number); 2 when the rule is not beside this file (the hook says so and lets the write go)."""
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        try:
+            main(argv)
+        except SystemExit:
+            pass                                       # a usage error is the run's own to say, as it always was
+    here = os.path.dirname(os.path.abspath(globals().get("__file__") or "."))
+    if not os.path.isfile(os.path.join(here, "kept_language.py")):
+        print(f"[project-pln] the language rule is not beside tasks.py ({here}) — not checked")
+        return 2
+    sys.path.insert(0, here)
+    import kept_language
+    lang = kept_language.declared()
+    bad = [(where, text) for where, text in KEPT if kept_language.foreign(text, lang)]
+    if not bad:
+        return 0
+    print("[project-pln] " + kept_language.refusal(lang, "; ".join(w for w, _ in bad), " ".join(t for _, t in bad)))
+    return LANGUAGE_REFUSED
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(check(sys.argv[1:]) if CHECK_ONLY else main(sys.argv[1:]))

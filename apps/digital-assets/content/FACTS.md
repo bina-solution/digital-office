@@ -40,11 +40,12 @@ Say «מופע» for an instance, never "tenancy".
   core and make it an optional add-on.
 - The DGO console does **not yet** show users a link to the running version's source (work item
   DGO-657 is open). Do not claim it does.
-- **The latest public release is 0.3.7, 2026-11-24** (tag `v0.3.7` of the public repository; measured
-  2026-11-28). It is the desktop app «Digital Office», in five files:
-  - Windows 10/11, 64-bit: `.exe`, 116 MB;
-  - macOS 13 and later, Apple silicon or Intel: `.dmg`, 214 MB;
-  - Linux x86_64: `.deb` (96 MB), `.rpm` (86 MB) and an AppImage (120 MB).
+- **The latest public release is 0.3.12, 2026-12-04** (tag `v0.3.12` of the public repository, «the version to
+  take after 0.3.7»; measured 2026-12-05 from the release's own assets). It is the desktop app «Digital Office», in
+  six files:
+  - Windows 10/11, 64-bit: `.exe`, 108 MB;
+  - macOS 13 and later, one file per processor: Apple silicon `.dmg` (104 MB) or Intel `.dmg` (108 MB);
+  - Linux x86_64: `.deb` (94 MB), `.rpm` (85 MB) and an AppImage (118 MB).
   The installers are **not commercially signed**: Windows and macOS warn once, on the first open. The site's
   download page (https://digital-office.co.il/download.html) offers them, each with its SHA-256.
 - **Android 0.2.164, 2026-11-25, is a trial build** (a pre-release on the same releases page): one APK of
@@ -97,7 +98,7 @@ Say «מופע» for an instance, never "tenancy".
   2026-11-10. n8n stands behind it too since 2026-11-09 (DGO-1594; `apps/n8n/app.json` `auth: sso`), except
   its `/webhook/`, `/webhook-waiting/` and `/form/` addresses, which outside services call; behind the sign-in
   n8n keeps its own owner account.
-- **Apps:** installed, enabled, disabled and removed from the screen «ניהול אפליקציות».
+- **Apps:** installed, enabled, disabled and removed from the screen «ניהול יישומים».
   - On 2026-11-28 the office's catalog held 65 apps and 18 platform services, each declared in its own
     manifest, and all valid (`dgo apps validate` reads 84 manifests: those 83 and one second instance of an
     app).
@@ -143,7 +144,7 @@ Say «מופע» for an instance, never "tenancy".
 - **«רשתות חברתיות»:** every social network behind one interface, through the office browser.
 - **«דומיינים»:** domain expiry, DNS and registrars.
 - **«כל מקביל»:** a live timeline of everything running in parallel.
-- **Platform services:** «ניהול אפליקציות», «התראות», «מכונה», «ניהול נתונים».
+- **Platform services:** «ניהול יישומים», «התראות», «מכונה», «ניהול נתונים».
 
 ### Open-source projects that run inside DGO today
 

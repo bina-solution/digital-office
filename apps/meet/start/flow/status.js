@@ -17,6 +17,13 @@
   // why a pass waits or is off, as the server codes it (server.py flow_stages), in the status line's words
   const WAIT_SAYS = { "not-sent": "התמלול יתחיל בדקות הקרובות", "no-answer": "המתמלל לא ענה — הדף שואל שוב", recording: "ההקלטה נסגרת — התמלול יתחיל מיד אחריה" };
   const OFF_SAYS = { quiet: "הקלטת בדיקה — לא נשלחת לתמלול", missing: "התמלול לא נמצא אצל המתמלל" };
+  // the speech service's models, as the status line names them
+  const MODEL = { ivrit: "ivrit", whisper: "Whisper" };
+  // the meeting's transcript is the office's FIRST pass (Meetings › Settings: the server marks it `main`); a server from
+  // before the setting marks none, and its first pass was ivrit
+  const PASS_KEYS = ["ivrit", "whisper"];
+  const mainPass = (st) => st.find((x) => x.main && PASS_KEYS.includes(x.key)) || st.find((x) => x.key === "ivrit") || null;
+  const otherPass = (st, main) => st.find((x) => PASS_KEYS.includes(x.key) && x !== main) || null;
 
   const pad = (n) => String(n).padStart(2, "0");
   // 0:12:34 or 12:34 — a length of time
@@ -42,7 +49,7 @@
   /* the steps, as the page lists them: each with its Hebrew name, its state's word, and what it says */
   function steps(info) {
     return (info.stages || []).map((x) => ({
-      key: x.key, he: STEP[x.key] || x.key, state: x.state, word: STATE_WORD[x.state] || x.state,
+      key: x.key, he: x.label || STEP[x.key] || x.key, main: !!x.main, state: x.state, word: STATE_WORD[x.state] || x.state,
       detail: x.detail || "", why: x.why || "", pct: x.pct == null ? null : +x.pct, eta: x.eta || null,
       since: x.since || null, done_s: x.done_s == null ? null : +x.done_s, audio_s: x.audio_s == null ? null : +x.audio_s,
       ahead: x.ahead || 0, code: x.code || "",
@@ -52,7 +59,7 @@
   /* what the transcript pane says while it has no line: why, and when the lines come */
   function emptyOf(info, st, now) {
     const by = Object.fromEntries(st.map((x) => [x.key, x]));
-    const cap = by.captions, iv = by.ivrit || by.best;
+    const cap = by.captions, iv = mainPass(st) || by.best;
     const why = cap && cap.state !== "done" && cap.state !== "running" && cap.why ? `בפגישה הזו לא היו כתוביות חיות: ${cap.why}.` : "";
     if (info.state === "before") return { title: "הפגישה עוד לא התחילה", body: "כשהיא תתחיל, מה שנאמר יופיע כאן." };
     if (info.state === "live") return { title: "מחכים למילים הראשונות", body: why || "השורות מופיעות כאן כשמישהו מדבר." };
@@ -95,18 +102,17 @@
       const recWord = rec && rec.state === "running" ? "מוקלטת" : rec && rec.state === "failed" ? "ההקלטה נכשלה" : rec && rec.state === "waiting" ? "ההקלטה מתחילה" : "לא מוקלטת";
       return set(rec && rec.state === "failed" ? "plum" : "sky", "live", `בשידור · ${recWord}`, since, capNote || (cap && cap.state === "running" ? cap.detail : ""));
     }
-    const wh = by.whisper;
-    const whNote = wh && wh.state === "running" ? `Whisper: ${num(Math.floor(wh.pct || 0))}%` : wh && wh.state === "failed" ? `Whisper נכשל: ${wh.why || wh.detail}` : "";
+    const iv = mainPass(st), wh = otherPass(st, iv), whName = wh ? MODEL[wh.key] || wh.key : "";
+    const whNote = wh && wh.state === "running" ? `${whName}: ${num(Math.floor(wh.pct || 0))}%` : wh && wh.state === "failed" ? `${whName} נכשל: ${wh.why || wh.detail}` : "";
     if (state === "first") {
-      // the second pass is a help: only a failure of the recording or of the Hebrew pass is the meeting's headline
-      const failed = st.find((x) => x.state === "failed" && (x.key === "record" || x.key === "ivrit"));
+      // the second pass is a help: only a failure of the recording or of the first pass is the meeting's headline
+      const failed = st.find((x) => x.state === "failed" && (x.key === "record" || x === iv));
       if (failed) return set("plum", "alert", `${failed.he} נכשל — ${failed.why || failed.detail || "בלי סיבה ידועה"}`, "", capNote);
       if (by.record && by.record.state === "running") return set("sky", "spin", "ההקלטה נסגרת — התמלול יתחיל מיד אחריה", "", capNote);
-      const iv = by.ivrit;
       if (iv && iv.state === "running") {
         const of = iv.done_s != null && iv.audio_s ? `${len(iv.done_s)} מתוך ${len(iv.audio_s)}` : "";
         return set("sky", "spin", `מתמלל את הפגישה${iv.eta ? ` · צפוי ~${at(iv.eta, now)}` : ""}`, `${num(Math.floor(iv.pct || 0))}%`,
-          [of && `ivrit · ${of}`, capNote].filter(Boolean).join(" · "), Math.max(0, Math.min(100, iv.pct || 0)));
+          [of && `${MODEL[iv.key] || iv.key} · ${of}`, capNote].filter(Boolean).join(" · "), Math.max(0, Math.min(100, iv.pct || 0)));
       }
       if (iv && iv.state === "waiting") {
         const ahead = iv.ahead ? (iv.ahead === 1 ? "פגישה אחת לפניה" : `${num(iv.ahead)} לפניה`) : "";

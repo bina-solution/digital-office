@@ -10,7 +10,7 @@
   "page": "ai",
   "version": "0.1.0",
   "summary": {
-    "he": "הסוכן של הלשכה — DeepSeek Harness בעברית, עוקב אחרי כל האפליקציות ופועל בהן",
+    "he": "הסוכן של הלשכה — DeepSeek Harness בעברית, עוקב אחרי כל היישומים ופועל בהם",
     "en": "The office agent — a Hebrew-native DeepSeek Harness that follows and acts across every app"
   },
   "capabilities": [
@@ -78,6 +78,11 @@
       "id": "zai-key",
       "required": false,
       "note": "GLM (Z.ai): the key of the glm and glm-coding routes, set on Azaria's providers sheet (msg 2597, DGO-2753)"
+    },
+    {
+      "id": "gemini-key",
+      "required": false,
+      "note": "Google Gemini: the key of its route, set on Azaria's providers sheet (msg 4166/4177)"
     },
     {
       "id": "computers-exec-token",

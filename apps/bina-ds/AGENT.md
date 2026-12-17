@@ -10,16 +10,16 @@ runs in that app and counts against the owner's Claude plan.
 ## From the server's shell (`dgo agent`, layer 0)
 
 ```bash
-./dgo agent list                         # sessions: running / idle, title, goal
-./dgo agent show|log|follow <id>         # one session: its state, its history, live
-./dgo agent wait <id> [--for S]          # block until the turn ends (default 3600 s), print the answer
-./dgo agent new -t "<title>" "<text>"    # a new session, first message sent (- reads stdin)
-./dgo agent send <id> "<text>"           # queue a message; --steer into the running turn
-./dgo agent do <DGO-12>                  # hand him a work item: «complete task @project-pln/DGO-12»
-./dgo agent goal <id> get|set|pause|resume|clear|complete
-./dgo agent tasks list|show …            # his work items (dgo project-pln tasks --as azaria)
-./dgo agent doctor | whoami | models | presets
-./dgo agent --office <office> …          # the same verbs, on a linked office's agent
+./dgo azaria list                         # sessions: running / idle, title, goal
+./dgo azaria show|log|follow <id>         # one session: its state, its history, live
+./dgo azaria wait <id> [--for S]          # block until the turn ends (default 3600 s), print the answer
+./dgo azaria new -t "<title>" "<text>"    # a new session, first message sent (- reads stdin)
+./dgo azaria send <id> "<text>"           # queue a message; --steer into the running turn
+./dgo azaria do <DGO-12>                  # hand him a work item: «complete task @project-pln/DGO-12»
+./dgo azaria goal <id> get|set|pause|resume|clear|complete
+./dgo azaria tasks list|show …            # his work items (dgo project-pln tasks --as azaria)
+./dgo azaria doctor | whoami | models | presets
+./dgo azaria --office <office> …          # the same verbs, on a linked office's agent
 ```
 
 `<id>` may be a unique prefix, and `--json` gives the contract's JSON. Exit codes: 3 unreachable,
@@ -40,7 +40,7 @@ with the office's bearer token; `/v1/health` is open).
 ## Traps
 
 - **Never recreate bina-ds from inside a session.** The compose guard hands it to
-  `hooks/self-update`, which waits for quiet, forces after 3 h (5 min with `BBOX_UPDATE_NOW=1`), and
+  `hooks/self-update`, which waits for quiet, forces after 3 h (5 min with `DGO_UPDATE_NOW=1`), and
   rolls back if the new one is unhealthy.
 - An office that runs bina-ds off (the MacBook does) reaches a linked office's agent with
   `--office <office>`.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: test — this app's own check (it owns no key and no state: every call is to computers)
 # `dgo test terminal` — this app's own check.
 #
 # The terminal owns no key and no state: everything it does is a call to `computers`, so the only

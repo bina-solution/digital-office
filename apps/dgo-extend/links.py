@@ -22,11 +22,26 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import threading
+import time
 import urllib.error
 import urllib.request
 
 PROTOCOL = "dgo_link"
 CONNECTIONS_URL = os.environ.get("CONNECTIONS_URL", "http://connections:8990").rstrip("/")
+#: The link tokens this process holds, `iid -> (updated_at, token)`, and the vault's list of link rows as asked last
+#: (`rows`: `iid -> updated_at`), asked at most once a LIST_TTL — the list is no grant. A token is read again only
+#: when its row's `updated_at` moved (DGO-3549): the projection asks every link's tokens on every pass, ~10 grants an
+#: hour per link on the HP (2026-12-16) for secrets that had not changed. A row the list does not show (a pairing
+#: minted a moment ago) is read as before, a vault whose list has no `updated_at` too. Every write through `_call`
+#: (this module's, the pairing API's unpair and re-pair, the projection's) forgets what it touches — landed or not —
+#: and moves `_gen`, so an answer a write overtook is never kept; a check that AUTHORIZES (the link listener) or
+#: guards against an unpair passes `fresh=True` and reads the vault as before (DGO-3549's second reader).
+LIST_TTL = 60.0
+_held: dict = {}
+_stamps: dict = {"at": 0.0, "rows": {}}
+_gen = [0]
+_held_lock = threading.Lock()
 
 
 class LinkError(RuntimeError):
@@ -43,6 +58,16 @@ def _call(method: str, path: str, body: dict | None = None, timeout: float = 20)
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(CONNECTIONS_URL + path, data=data, method=method,
                                  headers={"content-type": "application/json"} if data else {})
+    try:
+        return _send(req, timeout)
+    finally:
+        if method != "GET" and path.startswith("/api/instances"):
+            # a write — landed or not — of one row (`/api/instances/<id>[/secret]`) or a new one (its id in the body)
+            parts = path.split("?", 1)[0].split("/")
+            _forget_held(parts[3] if len(parts) > 3 and parts[3] else str((body or {}).get("id") or "") or None)
+
+
+def _send(req, timeout: float) -> dict:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read() or b"{}")
@@ -102,9 +127,50 @@ def ensure(office: str, peer: str, direction: str, label: str = "") -> dict:
             "secret": {"token": token, "direction": direction}}
 
 
-def token(instance_id: str) -> str:
+def _stamp(instance_id: str):
+    """The row's `updated_at` as the list says it (asked at most once a LIST_TTL), or None: not listed, no stamp, or
+    a list that failed (never kept — the token is then read as before, and its failure is the error said)."""
+    now = time.time()
+    with _held_lock:
+        fresh = now - _stamps["at"] < LIST_TTL
+        rows, gen = _stamps["rows"], _gen[0]
+    if not fresh:
+        try:
+            got = _call("GET", f"/api/instances?protocol={PROTOCOL}")
+        except LinkError:
+            return None
+        rows = {str(r.get("id")): r.get("updated_at") for r in (got.get("instances") or []) if r.get("id")}
+        with _held_lock:
+            if _gen[0] == gen:                                # a write overtook this answer: not kept
+                _stamps.update(at=now, rows=rows)
+    return rows.get(instance_id)
+
+
+def _forget_held(instance_id: str | None = None) -> None:
+    """One row's held token (None: all of them) is dropped and the list asked again; answers in flight are not kept."""
+    with _held_lock:
+        _gen[0] += 1
+        _held.pop(instance_id, None) if instance_id else _held.clear()
+        _stamps["at"] = 0.0
+
+
+def token(instance_id: str, fresh: bool = False) -> str:
+    """A link's token. Held until the vault's list says it changed — unless `fresh`: a check that authorizes a peer,
+    or guards against an unpair, reads the vault now."""
+    with _held_lock:
+        gen = _gen[0]
+    stamp = None if fresh else _stamp(instance_id)
+    with _held_lock:
+        hit = _held.get(instance_id)
+    if hit and stamp is not None and hit[0] == stamp:
+        return hit[1]                                         # unchanged since it was read: no grant
     got = _call("GET", f"/api/instances/{instance_id}/secret")
-    return ((got.get("secret") or {})).get("token", "")
+    tok = ((got.get("secret") or {})).get("token", "")
+    if stamp is not None and tok:                             # an empty secret is never held: asked again
+        with _held_lock:
+            if _gen[0] == gen:                                # a write overtook this read: not kept
+                _held[instance_id] = (stamp, tok)
+    return tok
 
 
 def pair_names(home: str, peer: str) -> list[str]:
@@ -119,13 +185,14 @@ def pair_names(home: str, peer: str) -> list[str]:
     return names
 
 
-def pair_tokens(home: str, peer: str) -> list[tuple[str, str]]:
+def pair_tokens(home: str, peer: str, fresh: bool = False) -> list[tuple[str, str]]:
     """(instance id, token) for every secret this office holds for its link with `peer`. A name the
-    vault does not hold is skipped; a vault that fails raises, so it is never read as "no pair"."""
+    vault does not hold is skipped; a vault that fails raises, so it is never read as "no pair".
+    `fresh`: read the vault now (a check that authorizes, or guards against an unpair — see `token`)."""
     out = []
     for name in pair_names(home, peer):
         try:
-            tok = token(name)
+            tok = token(name, fresh)
         except LinkError as e:
             if e.status == 404:
                 continue

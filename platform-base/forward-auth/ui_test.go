@@ -140,7 +140,7 @@ func TestEveryPasswordFieldAsksForItsEye(t *testing.T) {
 	for name, data := range map[string]any{
 		"login":  loginForm{ReturnTo: "http://console.localhost/"},
 		"setup":  setupForm{Code: "c0de"},
-		"invite": inviteForm{Code: "c0de", User: "ron", Display: "Ron"},
+		"invite": inviteForm{Code: "c0de", User: "adel", Display: "Adel"},
 	} {
 		var b strings.Builder
 		if err := pages.ExecuteTemplate(&b, name, data); err != nil {

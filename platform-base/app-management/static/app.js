@@ -25,7 +25,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
 // ONE IS SAID AS ONE (G86): a count of one is its own sentence — «1 אפליקציות» is not Hebrew —
 // and every other count is the number with the plural. The rule is written out in
 // apps/mail/mailview/static/app.js.
-const num = (n) => Number(n).toLocaleString('he-IL');
+const num = (n) => Number(n).toLocaleString(L('he-IL', 'en-US'));
 const one = (n, single, many) => (Number(n) === 1 ? single : `${num(n)} ${many}`);
 
 const STATE = { apps: [], counts: {}, project: "", tab: "installed", q: "", office: "", jobs: new Map(),
@@ -161,15 +161,29 @@ const BINA_ICONS = {
   // the drawer were one screen. Keyed to app.json icon:"video" (meet) and icon:"phone" (android-emulator).
   video:     '<path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
   phone:     '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+  // one icon per app on the home (msg 2253, DGO-2693; the picture he was sent in msg 2325): each was shared by two or
+  // three tiles — message (טלגרם, עזריה בקבוצה), browser (דפדפן הלשכה), link (אינטרניק), key (גרסאות), building (הרחבת
+  // הלשכה), video (מצלמות)
+  send:      '<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/>',
+  users:     '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  compass:   '<circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"/>',
+  landmark:  '<line x1="3" x2="21" y1="22" y2="22"/><line x1="6" x2="6" y1="18" y2="11"/><line x1="10" x2="10" y1="18" y2="11"/><line x1="14" x2="14" y1="18" y2="11"/><line x1="18" x2="18" y1="18" y2="11"/><polygon points="12 2 20 7 4 7"/>',
+  copy:      '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  network:   '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
+  camera:    '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
 };
 /* @bina-icons:end */
 /* @bina-said:start */
-var binaSaid = (status) => (!status ? "אין תשובה מהשירות"
-  : status < 300 ? "התשובה אינה מה שהמסך ציפה לו — רענן את הדף"
-  : status === 401 ? "הכניסה פגה — רענן את הדף" : status === 403 ? "אין הרשאה לפעולה הזאת"
-  : status === 404 ? "השירות לא מכיר את הבקשה הזאת"
-  : status > 501 && status < 505 ? "השירות אינו זמין כרגע" : status >= 500 ? "השירות נתקל בשגיאה"
-  : "הבקשה נדחתה");
+// (in the office's language: the page's `L` from the bina-lang runtime when it has one, else the Hebrew — DGO-3313)
+var binaSaid = (status) => ((L) => (!status ? L("אין תשובה מהשירות", "The service did not answer")
+  : status < 300 ? L("התשובה אינה מה שהמסך ציפה לו — רענן את הדף", "The response wasn't what this page expected — refresh the page")
+  : status === 401 ? L("הכניסה פגה — רענן את הדף", "Your sign-in expired — refresh the page")
+  : status === 403 ? L("אין הרשאה לפעולה הזאת", "You don't have permission to do this")
+  : status === 404 ? L("השירות לא מכיר את הבקשה הזאת", "The service doesn't recognize this request")
+  : status > 501 && status < 505 ? L("השירות אינו זמין כרגע", "The service is not available right now")
+  : status >= 500 ? L("השירות נתקל בשגיאה", "The service ran into an error")
+  : L("הבקשה נדחתה", "The request was refused")))(
+    (typeof window !== "undefined" && typeof window.L === "function") ? window.L : (he) => he);
 // a request that could not even be sent answers like one that was refused, with status 0
 var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: async () => "" });
 /* @bina-said:end */
@@ -177,6 +191,8 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
 var binaAsk, binaTell;
 (function () {
   var doc = document;
+  // the office's language (DGO-3313): the page's `L` from the bina-lang runtime when it has one, else the Hebrew
+  function L(he, en) { try { return typeof window.L === "function" ? window.L(he, en) : he; } catch (e) { return he; } }
   var CSS = ".bask{position:fixed;inset:0;z-index:2147483000;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:16px;background:var(--scrim)}"
     + ".bask-card{display:flex;flex-direction:column;width:min(440px,100%);max-height:100%;overflow:auto;box-sizing:border-box;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow-lg);font:14px/1.5 var(--font,system-ui,sans-serif);text-align:start;outline:0}"
     + ".bask-card h2{margin:0 0 8px;font-size:16px;font-weight:800;line-height:1.35}"
@@ -186,6 +202,7 @@ var binaAsk, binaTell;
     + ".bask-facts{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0 0;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:9px}"
     + ".bask-facts dt{color:var(--muted);font-size:11px;font-weight:600;line-height:1.7}"
     + ".bask-facts dd{margin:0;font-size:12.5px;font-weight:600;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:right}"
+    + ".bask-card[dir=ltr] .bask-facts dd{text-align:left}"   // an English office's card (not `start`: with plaintext each value would pick its own side)
     + ".bask-field{display:grid;gap:5px;margin-top:10px;font-size:12px;font-weight:600;color:var(--muted)}"
     + ".bask-field input{font:inherit;font-size:13px;font-weight:400;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink)}"
     + ".bask-said{margin-top:10px;padding:8px 12px;border-radius:9px;border-inline-start:4px solid var(--red);background:color-mix(in srgb,var(--red) 14%,var(--surface));font-size:12.5px;overflow-wrap:anywhere}"
@@ -225,7 +242,7 @@ var binaAsk, binaTell;
       var scrim = el("div", "bask"), card = el("div", "bask-card"), read = el("div", "bask-read"), said = el("div", "bask-said");
       card.setAttribute("role", "alertdialog");
       card.setAttribute("aria-modal", "true");
-      card.setAttribute("dir", "rtl");
+      card.setAttribute("dir", (doc.documentElement && doc.documentElement.getAttribute("dir")) || "rtl");   // the page's
       card.setAttribute("tabindex", "-1");
       said.setAttribute("role", "alert");
       card.appendChild(el("h2", "", q.title));
@@ -244,8 +261,8 @@ var binaAsk, binaTell;
         lab.appendChild(field);
         card.appendChild(lab);
       }
-      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || "ביטול"),
-          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || "אישור");
+      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || L("ביטול", "Cancel")),
+          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || L("אישור", "OK"));
       no.setAttribute("type", "button");
       yes.setAttribute("type", "button");
       acts.appendChild(no);
@@ -255,7 +272,9 @@ var binaAsk, binaTell;
       scrim.appendChild(card);
       doc.body.appendChild(scrim);
 
-      function fit() { if (must) yes.disabled = field.value.trim() !== must; }
+      // (without case: a phone writes «Delete all» where the label shows «delete all»; Hebrew has none — a caller
+      // whose service compares exactly sends its own word, not the typed one)
+      function fit() { if (must) yes.disabled = field.value.trim().toLowerCase() !== String(must).toLowerCase(); }
       function home() { (field || (q.danger ? no : yes)).focus(); }
       function done(v) {
         doc.removeEventListener("keydown", key, true);
@@ -269,14 +288,14 @@ var binaAsk, binaTell;
         var v = field ? field.value : true;
         if (!q.run) return done(v);
         yes.disabled = no.disabled = true;                // in flight: busy, and there is nothing left to cancel
-        yes.textContent = "מבצע…";
+        yes.textContent = L("מבצע…", "Working…");
         said.textContent = "";
         card.focus();
         Promise.resolve(v).then(q.run).then(function () { done(v); }, function (e) {
-          yes.textContent = q.ok || "אישור";
+          yes.textContent = q.ok || L("אישור", "OK");
           yes.disabled = no.disabled = false;
           fit();
-          said.textContent = (e && e.message) || "הפעולה נכשלה";
+          said.textContent = (e && e.message) || L("הפעולה נכשלה", "The action failed");
           home();
         });
       }
@@ -384,42 +403,45 @@ const icon = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
      Error      — it is broken. Waiting will not fix it either, but re-auth is not the answer.
    Collapsing these into a red dot is exactly the failure that makes a dashboard untrustworthy. */
 const cond = (a, type) => (a.conditions || []).find((c) => c.type === type);
+// (every word below in the office's language: `L(he, en)`, the runtime inlined in index.html's head — DGO-3313)
 const REASON_HE = {
-  NotReady: "בהמתנה", AuthFailed: "נדרש חיבור מחדש", Error: "תקלה",
-  AllChecksPassed: "תקין", Disabled: "מושבתת", Archived: "בארכיון",
-  DockerUnavailable: "אין מידע", NotInstalled: "לא מותקנת",
-  SomeContainersDown: "חלק מהשירותים כבויים", NoContainersRunning: "לא פועל",
-  AllContainersRunning: "פועל", ContainersPresent: "מותקנת", InCatalog: "בקטלוג",
+  NotReady: L("בהמתנה", "Waiting"), AuthFailed: L("נדרש חיבור מחדש", "Needs reconnecting"), Error: L("תקלה", "Error"),
+  AllChecksPassed: L("תקין", "OK"), Disabled: L("מושבת", "Disabled"), Archived: L("בארכיון", "Archived"),
+  DockerUnavailable: L("אין מידע", "No information"), NotInstalled: L("לא מותקן", "Not installed"),
+  SomeContainersDown: L("חלק מהשירותים כבויים", "Some services are down"), NoContainersRunning: L("לא פועל", "Not running"),
+  AllContainersRunning: L("פועל", "Running"), ContainersPresent: L("מותקן", "Installed"), InCatalog: L("בקטלוג", "In the catalog"),
 };
-const COND_HE = { Resolved: "נמצאה", Installed: "מותקנת", Started: "הופעלה", Ready: "מוכנה" };
-const STATUS_HE = { True: "כן", False: "לא", Unknown: "לא ידוע" };
+const COND_HE = { Resolved: L("נמצא", "Resolved"), Installed: L("מותקן", "Installed"), Started: L("הופעל", "Started"), Ready: L("מוכן", "Ready") };
+const STATUS_HE = { True: L("כן", "Yes"), False: L("לא", "No"), Unknown: L("לא ידוע", "Unknown") };
 
 /* `installed` (desired) and `running` (actual) are different questions; the card answers both.
    A stopped installed app is not an uninstalled one, and blurring that is how a dashboard lies. */
 function statusBadge(a) {
-  if (!a.installed) return `<span class="badge b-stop"><i class="dot"></i>לא מותקנת</span>`;
+  if (!a.installed) return `<span class="badge b-stop"><i class="dot"></i>${L("לא מותקן", "Not installed")}</span>`;
   // Archived is NOT uninstalled: the images are gone, the data and the tile are not.
-  if (a.archived) return `<span class="badge b-arch"><i class="dot"></i>בארכיון · הנתונים נשמרו</span>`;
-  if (!a.enabled) return `<span class="badge b-off"><i class="dot"></i>מושבתת</span>`;
-  if (!a.total) return `<span class="badge b-run"><i class="dot"></i>מותקנת</span>`;
-  if (a.running === 0) return `<span class="badge b-off"><i class="dot"></i>נעצרה</span>`;
-  if (a.running < a.total) return `<span class="badge b-part"><i class="dot"></i>חלקי ${a.running}/${a.total}</span>`;
+  if (a.archived) return `<span class="badge b-arch"><i class="dot"></i>${L("בארכיון · הנתונים נשמרו", "Archived · the data is kept")}</span>`;
+  if (!a.enabled) return `<span class="badge b-off"><i class="dot"></i>${L("מושבת", "Disabled")}</span>`;
+  if (!a.total) return `<span class="badge b-run"><i class="dot"></i>${L("מותקן", "Installed")}</span>`;
+  if (a.running === 0) return `<span class="badge b-off"><i class="dot"></i>${L("נעצר", "Stopped")}</span>`;
+  if (a.running < a.total) return `<span class="badge b-part"><i class="dot"></i>${L("חלקי", "Partial")} ${a.running}/${a.total}</span>`;
   const ready = cond(a, "Ready");
   // Re-auth needed is its own badge: it is actionable, and "unhealthy" would send the operator
   // to the logs instead of to the connect button.
-  if (ready?.reason === "AuthFailed") return `<span class="badge b-auth"><i class="dot"></i>נדרש חיבור מחדש</span>`;
-  if (ready?.reason === "Error" || a.health === "unhealthy") return `<span class="badge b-bad"><i class="dot"></i>לא תקין</span>`;
-  if (ready?.reason === "NotReady") return `<span class="badge b-part"><i class="dot"></i>${esc(ready.message || "בהמתנה")}</span>`;
-  return `<span class="badge b-run"><i class="dot"></i>פועל ${a.running}/${a.total}</span>`;
+  if (ready?.reason === "AuthFailed") return `<span class="badge b-auth"><i class="dot"></i>${L("נדרש חיבור מחדש", "Needs reconnecting")}</span>`;
+  if (ready?.reason === "Error" || a.health === "unhealthy") return `<span class="badge b-bad"><i class="dot"></i>${L("לא תקין", "Not healthy")}</span>`;
+  if (ready?.reason === "NotReady") return `<span class="badge b-part"><i class="dot"></i>${esc(ready.message || L("בהמתנה", "Waiting"))}</span>`;
+  return `<span class="badge b-run"><i class="dot"></i>${L("פועל", "Running")} ${a.running}/${a.total}</span>`;
 }
 
 const bucket = (a) => (a.core ? "core" : a.installed ? "installed" : "store");
+// (each label stays literal — the UI map reads it, scripts/ui-coverage/inventory.py — with `label_en` beside
+// it; tabLabel() chooses where it is shown, DGO-3313)
 const TABS = [
-  { id: "installed", icon: "grid", label: "האפליקציות שלי", lede: "אפליקציות מותקנות — פתיחה, כיבוי והסרה." },
-  { id: "templates", icon: "layers", label: "תבניות עסק", lede: "תחום עסקי אחד, והאפליקציות שכבר בלשכה עונות לו. התקנת תבנית מפעילה את מה שחסר ומדלגת על מה שפועל." },
-  { id: "store", icon: "box", label: "חנות האפליקציות", lede: "זמינות להתקנה. התקנה מפעילה את השירותים של האפליקציה ומייבאת את האוטומציות שלה ל-n8n." },
-  { id: "core", icon: "server", label: "שירותי ליבה", lede: "התשתית של הלשכה — מוגנת מפני כיבוי והסרה." },
-  { id: "peers", icon: "globe", label: "לשכות מחוברות", lede: "לשכות מקושרות והאפליקציות שהן מריצות. אפליקציה של לשכה אחרת רצה שם — מכאן רק פותחים אותה." },
+  { id: "installed", icon: "grid", label: "היישומים שלי", label_en: "My apps", lede: L("יישומים מותקנים — פתיחה, כיבוי והסרה.", "Installed apps — open, switch off and remove.") },
+  { id: "templates", icon: "layers", label: "תבניות עסק", label_en: "Business templates", lede: L("תחום עסקי אחד, והיישומים שכבר בלשכה עונים לו. התקנת תבנית מפעילה את מה שחסר ומדלגת על מה שפועל.", "One line of business, and the apps already in the office that answer it. Installing a template switches on what is missing and skips what runs.") },
+  { id: "store", icon: "box", label: "חנות היישומים", label_en: "App store", lede: L("זמינים להתקנה. התקנה מפעילה את השירותים של היישום ומייבאת את האוטומציות שלו ל-n8n.", "Available to install. Installing starts the app's services and imports its automations into n8n.") },
+  { id: "core", icon: "server", label: "שירותי ליבה", label_en: "Core services", lede: L("התשתית של הלשכה — מוגנת מפני כיבוי והסרה.", "The office's infrastructure — protected from being switched off or removed.") },
+  { id: "peers", icon: "globe", label: "לשכות מחוברות", label_en: "Linked offices", lede: L("לשכות מקושרות והיישומים שהן מריצות. יישום של לשכה אחרת רץ שם — מכאן רק פותחים אותו.", "Linked offices and the apps they run. Another office's app runs there — from here it is only opened.") },
 ];
 /* One drawn icon from the office's shared set (BinaNav), the size of the text it sits in. */
 const ic = (n) => (typeof BinaNav === "undefined" ? "" : `<span class="gi">${BinaNav.svg(n)}</span>`);
@@ -430,18 +452,18 @@ const ic = (n) => (typeof BinaNav === "undefined" ? "" : `<span class="gi">${Bin
    rows, its own count pill and its own two rail media queries, which is how one office ended up
    with eleven menus: three restatements of what the component already knows. */
 let NAV = null;
-const HEAD_SUB = "מרכז הבקרה של הפלטפורמה";
+const HEAD_SUB = L("מרכז הבקרה של הפלטפורמה", "The platform's control center");
 
 function mountNav() {
   if (NAV || typeof BinaNav === "undefined") return NAV;
   const el = $("#sideNav"); if (!el) return null;
   NAV = BinaNav.mount(el, {
     id: "app-management",
-    brand: { name: "אפליקציות", sub: HEAD_SUB, avatar: "א" },
+    brand: { name: L("יישומים", "Apps"), sub: HEAD_SUB, avatar: L("י", "A") },
     /* ONE search box, in the menu, and it filters the store below — hence `filter:false`: what a
        person is looking for here is an app, not a menu row. */
     search: {
-      placeholder: "חיפוש אפליקציה…",
+      placeholder: L("חיפוש יישום…", "Search apps…"),
       filter: false,
       value: STATE.q,
       onInput: (q) => {
@@ -451,9 +473,9 @@ function mountNav() {
     },
     sections: [{
       id: "tabs",
-      title: "מצב האפליקציות",
+      title: L("מצב היישומים", "App status"),
       items: TABS.map((t) => ({
-        id: t.id, icon: t.icon, label: t.label, badge: "", title: t.label,
+        id: t.id, icon: t.icon, label: L(t.label, t.label_en), badge: "", title: L(t.label, t.label_en),
         // Entering the cases re-reads them: "what is already here" is a fact about NOW, and a list
         // read once at boot would offer to install an app the person installed a minute ago.
         onClick: () => {
@@ -499,16 +521,17 @@ function bucketize() {
    A failed read is never "no remote apps": what was last known stays, and the reason is printed. */
 const REMOTE = { apps: [], offices: [], link: null, reason: "", at: 0, linkAt: 0, linkErr: "" };
 const REMOTE_MSG = {
-  no_registry: "רשומת האפליקציות המרוחקות עוד לא נוצרה — אין לשכה מקושרת שמפרסמת אפליקציות.",
-  no_dgo: "אפליקציית הרחבת הלשכה אינה מותקנת, ולכן אין כאן מידע על לשכות מקושרות.",
-  no_link_api: "אפליקציית הרחבת הלשכה מותקנת אבל עוד לא מצהירה על לשכות מקושרות (אין /api/link).",
-  no_exclude: "השרת עוד לא מצהיר על מתג ההצגה (אין /api/link/exclude) — המתג יידלק כשהוא ייווצר.",
+  no_registry: L("רשומת היישומים המרוחקים עוד לא נוצרה — אין לשכה מקושרת שמפרסמת יישומים.", "The registry of remote apps does not exist yet — no linked office publishes apps."),
+  no_dgo: L("יישום הרחבת הלשכה אינו מותקן, ולכן אין כאן מידע על לשכות מקושרות.", "The DGO Extend app is not installed, so there is no information here about linked offices."),
+  no_link_api: L("יישום הרחבת הלשכה מותקן אבל עוד לא מצהיר על לשכות מקושרות (אין /api/link).", "The DGO Extend app is installed but does not declare linked offices yet (no /api/link)."),
+  no_exclude: L("השרת עוד לא מצהיר על מתג ההצגה (אין /api/link/exclude) — המתג יידלק כשהוא ייווצר.", "The server does not declare the show switch yet (no /api/link/exclude) — the switch lights up once it exists."),
 };
 
 // A name as another office sends it: a string, or `{he, en}` — a catalog carries its titles in both
 // languages. Written out as text it is "[object Object]", which is what every linked office's card
-// was titled once the catalog started sending the pair (seen on hp-laptop, 2026-10-05).
-const said = (v) => (typeof v === "string" ? v : v && typeof v === "object" ? (v.he || v.en || "") : "");
+// was titled once the catalog started sending the pair (seen on hp-laptop, 2026-10-05). The pair is read in
+// the office's language, the other one when that one is missing (DGO-3313).
+const said = (v) => (typeof v === "string" ? v : v && typeof v === "object" ? L(v.he || v.en || "", v.en || v.he || "") : "");
 
 // The office of a registry entry, and its label — the ONE reading of `remote`, identical to the
 // shell's (app.js remoteInfo): `label` is a string or `{he,en}`, and an office that did not answer
@@ -542,7 +565,7 @@ async function loadRemote() {
       REMOTE.reason = REMOTE.apps.length ? "" : REMOTE_MSG.no_registry;
     } catch (e) {
       console.warn("modules", e);
-      REMOTE.reason = "רשומת האפליקציות לא נענתה";
+      REMOTE.reason = L("רשומת היישומים לא נענתה", "The app registry did not answer");
     }
   }
   // the link half: dgo-extend owns the link plane. Cheap and read-only (its own words), and asked
@@ -556,7 +579,7 @@ async function loadRemote() {
         REMOTE.linkErr = "";
       } else {
         REMOTE.link = null;
-        REMOTE.linkErr = r.status === 404 ? REMOTE_MSG.no_dgo : `הרחבת הלשכה: ${binaSaid(r.status)}`;
+        REMOTE.linkErr = r.status === 404 ? REMOTE_MSG.no_dgo : `${L("הרחבת הלשכה:", "DGO Extend:")} ${binaSaid(r.status)}`;
       }
     } catch (e) {
       REMOTE.link = null;
@@ -631,10 +654,10 @@ function remoteCard(o, a) {
     </div>
     <div class="desc">${esc(a.desc || "")}</div>
     <div class="row">
-      <span class="badge b-rem"${officeHue(o)}><i class="dot"></i>${o.animal ? `<span class="office-animal">${icon(o.animal)}</span>` : ""}לשכה ${esc(o.label)}</span>
-      ${a.off ? `<span class="badge b-off">${esc(o.label)} לא זמינה כרגע</span>` : ""}
+      <span class="badge b-rem"${officeHue(o)}><i class="dot"></i>${o.animal ? `<span class="office-animal">${icon(o.animal)}</span>` : ""}${L("לשכה", "Office")} ${esc(o.label)}</span>
+      ${a.off ? `<span class="badge b-off">${esc(o.label)} — ${L("אין חיבור כרגע", "no link right now")}</span>` : ""}
     </div>
-    <div class="acts"><button class="btn ghost" data-act="openRemote" data-remote="${esc(a.id)}">פתח</button></div>
+    <div class="acts"><button class="btn ghost" data-act="openRemote" data-remote="${esc(a.id)}">${L("פתח", "Open")}</button></div>
   </article>`;
 }
 
@@ -649,7 +672,7 @@ function officeBar() {
   const nOf = (id) => REMOTE.apps.filter((m) => remoteOf(m).office === id).length;
   // "Everything" carries no number: it used to say «כל הלשכות 10» — the linked offices' apps — over
   // a list of this office's forty.
-  return `<div class="officebar">${chip("", "הכל")}${
+  return `<div class="officebar">${chip("", L("הכל", "All"))}${
     REMOTE.offices.map((o) => chip(o.office, o.label, nOf(o.office), o)).join("")}</div>`;
 }
 
@@ -660,12 +683,12 @@ function officeBar() {
 function peersHTML() {
   if (!REMOTE.offices.length) {
     const why = REMOTE.linkErr || (REMOTE.link ? REMOTE_MSG.no_link_api : "") || REMOTE.reason || REMOTE_MSG.no_registry;
-    return `<div class="empty">אין לשכות מקושרות להצגה.<br><span style="font-size:12px">${esc(why)}</span>
+    return `<div class="empty">${L("אין לשכות מקושרות להצגה.", "No linked offices to show.")}<br><span style="font-size:12px">${esc(why)}</span>
       <div style="margin-top:14px">${connectBtn()}</div></div>`;
   }
   return REMOTE.offices.map((o) => {
-    const state = o.linked === false ? "מקושרת בלי מנהרה"
-      : o.state === "up" ? "הקישור פעיל" : o.state === "down" ? "הקישור לא ענה" : "מקושרת";
+    const state = o.linked === false ? L("מקושרת בלי מנהרה", "Linked without a tunnel")
+      : o.state === "up" ? L("הקישור פעיל", "The link is up") : o.state === "down" ? L("הקישור לא ענה", "The link did not answer") : L("מקושרת", "Linked");
     return `<article class="card peer"${officeHue(o)}>
       <div class="top">
         <div class="ic">${officeAnimal(o, "server")}</div>
@@ -673,19 +696,19 @@ function peersHTML() {
           <div class="idl">${esc(o.office)}${o.machine ? " · " + esc(o.machine) : ""}</div></div>
       </div>
       <div class="row"><span class="badge ${o.off ? "b-off" : "b-run"}"><i class="dot"></i>${esc(state)}</span>
-        <span class="badge">${one(o.apps.length, "אפליקציה אחת", "אפליקציות")}</span></div>
+        <span class="badge">${one(o.apps.length, L("יישום אחד", "One app"), L("יישומים", "apps"))}</span></div>
       ${o.apps.length ? `<div class="peers-list">${o.apps.map((a) => `
-        <label class="peers-row${a.off ? " off" : ""}" title="${esc(a.off ? o.label + " לא זמינה כרגע" : o.label)}">
+        <label class="peers-row${a.off ? " off" : ""}" title="${esc(a.off ? o.label + L(" — אין חיבור כרגע", " — no link right now") : o.label)}">
           <span class="peers-ic${a.off ? "" : " is-remote"}"${officeHue(o)}>${icon(a.icon)}</span>
           <span class="peers-nm">${esc(a.name)}</span>
           <input type="checkbox" data-show="${esc(a.id)}" data-office="${esc(o.office)}"
                  data-alias="${esc(a.alias)}"${a.hidden ? "" : " checked"}>
         </label>`).join("")}</div>`
-        : `<div class="idl">אין אפליקציות מוצגות מהלשכה הזאת כרגע.</div>`}
+        : `<div class="idl">${L("אין יישומים מוצגים מהלשכה הזאת כרגע.", "No apps from this office are shown right now.")}</div>`}
     </article>`;
   }).join("") + `<div class="peers-foot">${connectBtn()}</div>`;
 }
-const connectBtn = () => `<button class="btn" data-act="connect">חיבור לשכה</button>`;
+const connectBtn = () => `<button class="btn" data-act="connect">${L("חיבור לשכה", "Link an office")}</button>`;
 
 /* The show/hide write. dgo-extend owns it (`serve.exclude`): this screen only says what the owner
    pressed, and reports the answer verbatim. A switch that flips on a 404 and says nothing is the
@@ -702,12 +725,12 @@ async function setRemoteHidden(office, alias, hidden, box) {
     }
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || d.detail || binaSaid(r.status));
-    binaTell(hidden ? `${alias} הוסתרה מהקונסול של הלשכה הזאת` : `${alias} תוצג שוב בקונסול`, "ok");
+    binaTell(hidden ? L(`${alias} הוסתרה מהקונסול של הלשכה הזאת`, `${alias} was hidden from this office's console`) : L(`${alias} תוצג שוב בקונסול`, `${alias} will be shown in the console again`), "ok");
     REMOTE.linkAt = 0;                       // the link half is stale now: re-read it
     await loadRemote(); render();
   } catch (e) {
     if (box) box.checked = !hidden;
-    binaTell(`השינוי לא נשמר: ${e.message}`, "bad", 9000);
+    binaTell(`${L("השינוי לא נשמר:", "The change was not saved:")} ${e.message}`, "bad", 9000);
   }
 }
 
@@ -733,8 +756,8 @@ const TPL = { items: [], at: 0, err: "", jobs: new Map() };
 /* How one app of a case reads on the card. `installed` = on and left alone; `enable` = here,
    containers exist, switched off; `install` = comes up from nothing. Those are the server's three
    actions, and there is deliberately no fourth word for them here. */
-const TPL_ACT = { installed: ["כבר כאן", "b-run", "dot"], enable: ["כאן, כבויה", "b-stop", "dot"],
-                  install: ["תותקן", "", ""] };
+const TPL_ACT = { installed: [L("כבר כאן", "Already here"), "b-run", "dot"], enable: [L("כאן, כבוי", "Here, off"), "b-stop", "dot"],
+                  install: [L("תותקן", "Will be installed"), "", ""] };
 
 async function loadTemplates(force) {
   if (!force && Date.now() - TPL.at < 15000) return;
@@ -747,7 +770,7 @@ async function loadTemplates(force) {
     TPL.err = "";
   } catch (e) {
     // A failed read is NEVER "no cases": what was last known stays, and the reason is printed.
-    TPL.err = e.message || "הקריאה לא נענתה";
+    TPL.err = e.message || L("הקריאה לא נענתה", "The read was not answered");
   }
 }
 
@@ -763,20 +786,20 @@ function tplCard(t) {
   const left = (t.plan || []).filter((p) => p.action !== "installed").length;
   const said = t.ready ? "" : `<div class="warnbox">${(t.problems || []).map(esc).join("<br>")}</div>`;
   const acts = !t.ready
-    ? `<span class="idl">לא ניתנת להתקנה</span>`
+    ? `<span class="idl">${L("לא ניתנת להתקנה", "Cannot be installed")}</span>`
     : `<button class="btn primary" data-act="tpl" data-id="${esc(t.id)}"${job ? " disabled" : ""}
-         title="${left ? `מתקין את ${one(left, "האפליקציה שאינה כאן", "האפליקציות שאינן כאן")} ומדלג על מה שפועל` : "כל האפליקציות של התבנית כבר פועלות"}">${
-        job ? "מתקין…" : left ? "התקנת התבנית" : "הכל כבר כאן"}</button>`;
+         title="${left ? L(`מתקין את ${one(left, "היישום שאינו כאן", "היישומים שאינם כאן")} ומדלג על מה שפועל`, `Installs ${one(left, "the app that is not here", "apps that are not here")} and skips what runs`) : L("כל היישומים של התבנית כבר פועלים", "All of the template's apps already run")}">${
+        job ? L("מתקין…", "Installing…") : left ? L("התקנת התבנית", "Install the template") : L("הכל כבר כאן", "All already here")}</button>`;
   return `<article class="card tpl" data-tpl="${esc(t.id)}">
     <div class="top"><div class="ic">${icon("layers")}</div>
       <div><div class="nm">${esc(t.name)}</div>
-        <div class="idl">${one((t.apps || []).length, "אפליקציה אחת", "אפליקציות")}${
-          left ? ` · ${one(left, "אחת תותקן", "יותקנו")}` : " · כולן כאן"}</div></div></div>
+        <div class="idl">${one((t.apps || []).length, L("יישום אחד", "One app"), L("יישומים", "apps"))}${
+          left ? ` · ${one(left, L("אחד יותקן", "one will be installed"), L("יותקנו", "will be installed"))}` : L(" · כולם כאן", " · all here")}</div></div></div>
     <div class="desc">${esc(t.promise || "")}</div>
     <div class="tpl-state">${chips}</div>
-    ${needs ? `<details class="tpl-needs"><summary>מה התבנית עונה — ${one((t.assets || []).length, "צורך אחד", "צרכים")}</summary>
+    ${needs ? `<details class="tpl-needs"><summary>${L("מה התבנית עונה —", "What the template answers —")} ${one((t.assets || []).length, L("צורך אחד", "one need"), L("צרכים", "needs"))}</summary>
       <ul>${needs}</ul></details>` : ""}
-    ${job ? `<div class="prog"><div class="bar"><i></i></div><div class="donerow">${esc(job.step || "מתקין…")}</div></div>` : ""}
+    ${job ? `<div class="prog"><div class="bar"><i></i></div><div class="donerow">${esc(job.step || L("מתקין…", "Installing…"))}</div></div>` : ""}
     ${said}
     <div class="acts">${acts}</div>
   </article>`;
@@ -784,12 +807,12 @@ function tplCard(t) {
 
 function tplHTML() {
   if (TPL.err) {
-    return `<div class="empty">רשימת התבניות לא נטענה — ${esc(TPL.err)}${
-      TPL.items.length ? "<br><span style=\"font-size:12px\">מוצג מה שנקרא לאחרונה.</span>" : ""}</div>`
+    return `<div class="empty">${L("רשימת התבניות לא נטענה —", "The list of templates did not load —")} ${esc(TPL.err)}${
+      TPL.items.length ? `<br><span style="font-size:12px">${L("מוצג מה שנקרא לאחרונה.", "What was read last is shown.")}</span>` : ""}</div>`
       + (TPL.items.length ? TPL.items.map(tplCard).join("") : "");
   }
   if (!TPL.items.length) {
-    return `<div class="empty">אין כאן תבניות עסקיות. תבנית היא קובץ אחד ב-<code>platform-base/app-management/templates/</code>.</div>`;
+    return `<div class="empty">${L("אין כאן תבניות עסקיות. תבנית היא קובץ אחד ב-", "There are no business templates here. A template is one file in ")}<code>platform-base/app-management/templates/</code>.</div>`;
   }
   return TPL.items.map(tplCard).join("");
 }
@@ -803,13 +826,14 @@ async function installTemplate(id) {
   const will = t.plan.filter((p) => p.action !== "installed");
   const here = t.plan.filter((p) => p.action === "installed");
   const ok = await binaAsk({
-    title: `להתקין את «${t.name}»?`, ok: "התקן",
-    body: "האפליקציות שאינן כאן יותקנו ויופעלו לפי הסדר, כל אחת עם מה שהיא צריכה — כמו התקנה מהחנות. מה שכבר פועל לא ייפגע.",
-    facts: [["יותקנו", will.map((p) => p.name).join(", ") || "—"],
-            ["כבר כאן", here.map((p) => p.name).join(", ") || "—"]],
+    title: L(`להתקין את «${t.name}»?`, `Install “${t.name}”?`), ok: L("התקן", "Install"),
+    body: L("היישומים שאינם כאן יותקנו ויופעלו לפי הסדר, כל אחד עם מה שהוא צריך — כמו התקנה מהחנות. מה שכבר פועל לא ייפגע.",
+      "The apps that are not here are installed and started in order, each with what it needs — like an install from the store. What already runs is not touched."),
+    facts: [[L("יותקנו", "Will be installed"), will.map((p) => p.name).join(", ") || "—"],
+            [L("כבר כאן", "Already here"), here.map((p) => p.name).join(", ") || "—"]],
   });
   if (!ok) return;
-  TPL.jobs.set(id, { step: "מתחיל…" }); render();
+  TPL.jobs.set(id, { step: L("מתחיל…", "Starting…") }); render();
   try {
     const r = await untilDone(`api/templates/${encodeURIComponent(id)}`, "install",
       { method: "POST", headers: { "Content-Type": "application/json" },
@@ -824,9 +848,10 @@ async function installTemplate(id) {
       throw new Error(why || d.error || binaSaid(r.status));
     }
     const done = (d.installed || []).length, skip = (d.skipped || []).length;
-    binaTell(`${t.name}: ${one(done, "אחת הותקנה", `${done} הותקנו`)}${skip ? ` · ${skip} כבר היו פועלות` : ""}`, "ok");
+    binaTell(L(`${t.name}: ${one(done, "אחת הותקנה", `${done} הותקנו`)}${skip ? ` · ${skip} כבר היו פועלות` : ""}`,
+      `${t.name}: ${one(done, "one installed", "installed")}${skip ? ` · ${skip} already running` : ""}`), "ok");
   } catch (e) {
-    binaTell(`התקנת «${t.name}» נכשלה: ${e.message}`, "bad", 12000);
+    binaTell(L(`התקנת «${t.name}» נכשלה: ${e.message}`, `Installing “${t.name}” failed: ${e.message}`), "bad", 12000);
   } finally {
     TPL.jobs.delete(id);
     await loadTemplates(true);              // the plan changed: what was installed is now "here"
@@ -852,8 +877,8 @@ function renderGrid() {
     return b;
   }
   const list = b[STATE.tab]
-    .filter((a) => !q || [a.name, a.name_en, a.id, a.summary].some((v) => String(v ?? "").toLowerCase().includes(q)))
-    .sort((a, x) => String(a.name).localeCompare(String(x.name), "he"));
+    .filter((a) => !q || [a.name, a.name_en, a.id, a.summary, a.summary_en].some((v) => String(v ?? "").toLowerCase().includes(q)))
+    .sort((a, x) => String(appName(a)).localeCompare(String(appName(x)), L("he", "en")));
 
   // The apps that run on a LINKED office are in the SAME list as the local ones ("my apps"),
   // because that is what they are to the person using them: apps this office opens. They are
@@ -871,15 +896,15 @@ function renderGrid() {
   $("#officebar").innerHTML = STATE.tab === "installed" ? officeBar() : "";
   const cards = list.map(card).concat(rem);
   $("#grid").innerHTML = cards.length ? cards.join("")
-    : `<div class="empty">${q || STATE.office ? "לא נמצאו אפליקציות שמתאימות לסינון."
-        : STATE.tab === "installed" && REMOTE.reason ? esc(REMOTE.reason) : "אין כאן אפליקציות."}</div>`;
+    : `<div class="empty">${q || STATE.office ? L("לא נמצאו יישומים שמתאימים לסינון.", "No apps match the filter.")
+        : STATE.tab === "installed" && REMOTE.reason ? esc(REMOTE.reason) : L("אין כאן יישומים.", "No apps here.")}</div>`;
   return b;
 }
 
 /* ── render ───────────────────────────────────────────────────────────────── */
 function render() {
   // Nothing is drawn before the catalog has answered ONCE. The linked offices' half arrives beside
-  // it and usually first; drawn alone it replaced the skeleton with "0 אפליקציות · 0 פועלות" and
+  // it and usually first; drawn alone it replaced the skeleton with "0 יישומים · 0 פועלים" and
   // those offices' cards — a false count, stated as a fact, for as long as the catalog took
   // (seconds after a restart). The page keeps its skeleton until there is something true to say;
   // the menu is drawn meanwhile, with no counts.
@@ -900,54 +925,62 @@ function render() {
   // The same numbers the menu shows, in the menu's own words. "ניתנות להתקנה" used to print the
   // server's `installable` — every app that is not core, installed or not — beside a store badge
   // that counts what is actually left to install: 25 against 18 on one screen.
-  $("#sub").textContent = `${one(c.total ?? 0, "אפליקציה אחת", "אפליקציות")} · ${one(c.running ?? 0, "אחת פועלת", "פועלות")} · ${one(b.store.length, "אחת בחנות", "בחנות")}` +
+  $("#sub").textContent = L(`${one(c.total ?? 0, "יישום אחד", "יישומים")} · ${one(c.running ?? 0, "אחד פועל", "פועלים")} · ${one(b.store.length, "אחד בחנות", "בחנות")}`,
+      `${one(c.total ?? 0, "One app", "apps")} · ${one(c.running ?? 0, "one running", "running")} · ${one(b.store.length, "one in the store", "in the store")}`) +
     (rem || REMOTE.offices.length
-      ? ` · ${rem} מרוחקות ${REMOTE.offices.length === 1 ? "בלשכה אחת" : `ב-${REMOTE.offices.length} לשכות`}` : "");
-  $("#note").textContent = `פרויקט ${STATE.project} · מתעדכן כל 5 שניות`;
+      ? L(` · ${rem} מרוחקים ${REMOTE.offices.length === 1 ? "בלשכה אחת" : `ב-${REMOTE.offices.length} לשכות`}`,
+          ` · ${rem} remote ${REMOTE.offices.length === 1 ? "in one office" : `in ${REMOTE.offices.length} offices`}`) : "");
+  $("#note").textContent = L(`פרויקט ${STATE.project} · מתעדכן כל 5 שניות`, `Project ${STATE.project} · updates every 5 seconds`);
 }
+
+// an app's name and summary in the office's language: the catalog sends both (`name_en`, `summary_en`) beside
+// the Hebrew (DGO-3313)
+const appName = (a) => L(a.name, a.name_en || a.name);
+const appSummary = (a) => L(a.summary || "", a.summary_en || a.summary || "");
 
 function card(a) {
   const job = STATE.jobs.get(a.id);
   // every button says what pressing it will do — the label names the verb, the title the effect
   const WILL = {
-    open: "פתיחת האפליקציה", detail: "מה האפליקציה צריכה ומה היא מתקינה",
-    install: a.installed ? "הפעלת השירותים של האפליקציה" : "התקנה והפעלה — כאן או בלשכה מקושרת",
-    disable: "עצירת השירותים; הנתונים נשמרים", uninstall: "הסרת האפליקציה מהלשכה הזאת",
-    move: "העברת האפליקציה והנתונים שלה ללשכה מקושרת",
-    archive: "פינוי מקום בדיסק: המכולות והתמונות מוסרות, הנתונים נשמרים",
-    unarchive: "הורדה והפעלה מחדש על הנתונים שנשמרו",
-    instance: "עותק נוסף ונפרד של האפליקציה: מכולות, נתונים, כתובת, אריח וכניסה משלו",
+    open: L("פתיחת היישום", "Open the app"), detail: L("מה היישום צריך ומה הוא מתקין", "What the app needs and what it installs"),
+    install: a.installed ? L("הפעלת השירותים של היישום", "Start the app's services") : L("התקנה והפעלה — כאן או בלשכה מקושרת", "Install and start — here or in a linked office"),
+    disable: L("עצירת השירותים; הנתונים נשמרים", "Stop the services; the data is kept"), uninstall: L("הסרת היישום מהלשכה הזאת", "Remove the app from this office"),
+    move: L("העברת היישום והנתונים שלו ללשכה מקושרת", "Move the app and its data to a linked office"),
+    archive: L("פינוי מקום בדיסק: המכולות והתמונות מוסרות, הנתונים נשמרים", "Free disk space: the containers and images are removed, the data is kept"),
+    unarchive: L("הורדה והפעלה מחדש על הנתונים שנשמרו", "Download and start again on the kept data"),
+    instance: L("עותק נוסף ונפרד של היישום: מכולות, נתונים, כתובת, אריח וכניסה משלו", "Another, separate copy of the app: its own containers, data, address, tile and sign-in"),
   };
   const btn = (cls, act, label) =>
     `<button class="btn ${cls}" data-act="${act}" data-id="${esc(a.id)}" title="${esc(WILL[act] || label)}"${job ? " disabled" : ""}>${label}</button>`;
 
+  const OPEN = L("פתח", "Open"), REMOVE = L("הסר", "Remove"), MOVE = L("העבר", "Move");
   let acts;
-  if (a.core) acts = a.launch ? btn("primary", "open", "פתח") : `<span class="idl">מוגן</span>`;
+  if (a.core) acts = a.launch ? btn("primary", "open", OPEN) : `<span class="idl">${L("מוגן", "Protected")}</span>`;
   else if (a.installed && a.enabled)
-    acts = (a.launch ? btn("primary", "open", "פתח") : "") + btn("", "disable", "כבה")
-      + (canCopy(a) ? btn("", "instance", "מופע נוסף") : "")
-      + (placeable().length && !copyOf(a) ? btn("", "move", "העבר") : "") + btn("danger", "uninstall", "הסר");
+    acts = (a.launch ? btn("primary", "open", OPEN) : "") + btn("", "disable", L("כבה", "Switch off"))
+      + (canCopy(a) ? btn("", "instance", L("מופע נוסף", "Another instance")) : "")
+      + (placeable().length && !copyOf(a) ? btn("", "move", MOVE) : "") + btn("danger", "uninstall", REMOVE);
   else if (a.archived)
     // Its data is still here, so the verb is restore, not install.
-    acts = btn("primary", "unarchive", "שחזר") + btn("danger", "uninstall", "הסר");
+    acts = btn("primary", "unarchive", L("שחזר", "Restore")) + btn("danger", "uninstall", REMOVE);
   else if (a.installed)
     // Installed but switched off: it stays in My apps and the primary action is to turn it back
     // on. Offering "Install" here would be a lie — it is already installed. Its data is here whether
     // it runs or not, so it can be moved from this state too (the move switches it on for the read).
-    acts = btn("primary", "install", "הפעל") + (placeable().length && !copyOf(a) ? btn("", "move", "העבר") : "")
-      + btn("", "archive", "לארכיון") + btn("danger", "uninstall", "הסר");
-  else acts = btn("primary", "install", "התקן") + btn("ghost", "detail", "פרטים");
+    acts = btn("primary", "install", L("הפעל", "Start")) + (placeable().length && !copyOf(a) ? btn("", "move", MOVE) : "")
+      + btn("", "archive", L("לארכיון", "Archive")) + btn("danger", "uninstall", REMOVE);
+  else acts = btn("primary", "install", L("התקן", "Install")) + btn("ghost", "detail", L("פרטים", "Details"));
 
   return `<article class="card${job ? " working" : ""}" data-id="${esc(a.id)}">
     <div class="top">
       <div class="ic">${icon(a.icon)}</div>
-      <div title="${esc(a.id)}"><div class="nm">${esc(a.name)}</div>
-        <div class="idl">גרסה <bdi>${esc(a.version || "1.0.0")}</bdi></div></div>
+      <div title="${esc(a.id)}"><div class="nm">${esc(appName(a))}</div>
+        <div class="idl">${L("גרסה", "Version")} <bdi>${esc(a.version || "1.0.0")}</bdi></div></div>
     </div>
-    <div class="desc">${esc(a.summary || "")}</div>
-    <div class="row">${statusBadge(a)}${a.core ? '<span class="badge">ליבה</span>' : ""}${copyOf(a)
-      ? `<span class="badge" title="עותק נפרד של האפליקציה: מכולות, נתונים, כתובת וכניסה משלו">מופע של ${esc(nameOfApp(copyOf(a).of))}</span>` : ""}${a.herd_home && !a.enabled
-      ? `<span class="badge" title="apps/computers/herd.yaml: העדר מריץ אותה בלשכה אחת, והשאר מגיעות אליה דרך הקישור">בעדר: רצה ב-${esc(a.herd_home_label || a.herd_home)}</span>` : ""}</div>
+    <div class="desc">${esc(appSummary(a))}</div>
+    <div class="row">${statusBadge(a)}${a.core ? `<span class="badge">${L("ליבה", "Core")}</span>` : ""}${copyOf(a)
+      ? `<span class="badge" title="${L("עותק נפרד של היישום: מכולות, נתונים, כתובת וכניסה משלו", "A separate copy of the app: its own containers, data, address and sign-in")}">${L("מופע של", "An instance of")} ${esc(nameOfApp(copyOf(a).of))}</span>` : ""}${a.herd_home && !a.enabled
+      ? `<span class="badge" title="${L("apps/computers/herd.yaml: העדר מריץ אותו בלשכה אחת, והשאר מגיעות אליו דרך הקישור", "apps/computers/herd.yaml: the herd runs it in one office, and the others reach it through the link")}">${L("בעדר: רץ ב-", "In the herd: runs on ")}${esc(a.herd_home_label || a.herd_home)}</span>` : ""}</div>
     ${job ? progress(job) : ""}
     <div class="acts">${acts}</div>
   </article>`;
@@ -972,30 +1005,32 @@ function openDetail(a) {
   $("#drawer").innerHTML = `
     <div class="dhead">
       <div class="ic">${icon(a.icon)}</div>
-      <div><div class="nm" id="dnm">${esc(a.name)}</div>
-        <div class="idl" title="${esc(a.id)}">${a.name_en ? esc(a.name_en) + " · " : ""}גרסה <bdi>${esc(a.version || "1.0.0")}</bdi></div></div>
-      <button class="x" data-act="close" aria-label="סגור" title="סגירה">${ic("x")}</button>
+      <div><div class="nm" id="dnm">${esc(appName(a))}</div>
+        <div class="idl" title="${esc(a.id)}">${(window.BinaLang || {}).lang === "en"
+          ? (a.name && a.name !== a.name_en ? esc(a.name) + " · " : "")
+          : (a.name_en ? esc(a.name_en) + " · " : "")}${L("גרסה", "Version")} <bdi>${esc(a.version || "1.0.0")}</bdi></div></div>
+      <button class="x" data-act="close" aria-label="${L("סגור", "Close")}" title="${L("סגירה", "Close")}">${ic("x")}</button>
     </div>
     <div class="dbody">
-      <p class="desc">${esc(a.summary || "")}</p>
-      <div class="dsect">מצב</div>
-      <div class="kv"><span>מותקנת</span><span>${a.installed ? "כן" : "לא"}</span></div>
-      <div class="kv"><span>שירותים פועלים</span><span>${a.running ?? 0}/${a.total ?? 0}</span></div>
-      <div class="kv"><span>שכבה</span><span>${a.layer ?? "?"}${a.core ? " · ליבה" : ""}</span></div>
-      <div class="kv"><span>סוג</span><span><code>${esc(a.kind || "service")}</code></span></div>
-      ${(a.conditions || []).length ? `<div class="dsect">תנאים</div>
+      <p class="desc">${esc(appSummary(a))}</p>
+      <div class="dsect">${L("מצב", "State")}</div>
+      <div class="kv"><span>${L("מותקן", "Installed")}</span><span>${a.installed ? L("כן", "Yes") : L("לא", "No")}</span></div>
+      <div class="kv"><span>${L("שירותים פועלים", "Services running")}</span><span>${a.running ?? 0}/${a.total ?? 0}</span></div>
+      <div class="kv"><span>${L("שכבה", "Layer")}</span><span>${a.layer ?? "?"}${a.core ? L(" · ליבה", " · core") : ""}</span></div>
+      <div class="kv"><span>${L("סוג", "Type")}</span><span><code>${esc(a.kind || "service")}</code></span></div>
+      ${(a.conditions || []).length ? `<div class="dsect">${L("תנאים", "Conditions")}</div>
       <div class="conds">${a.conditions.map((c) => `
         <div class="cond c-${c.status}">
           <span class="ct">${esc(COND_HE[c.type] || c.type)}</span>
           <span class="cs">${esc(STATUS_HE[c.status] || c.status)}</span>
           <span class="cr">${esc(REASON_HE[c.reason] || c.reason)}${c.message ? " · " + esc(c.message) : ""}</span>
         </div>`).join("")}</div>
-      <div class="kv"><span>נצפה מול דור</span><span>${esc(String(a.conditions[0].observedGeneration ?? "—"))}</span></div>` : ""}
-      <div class="dsect">שירותים</div>${pills(a.services)}
-      <div class="dsect">אחסון</div>${pills(a.volumes)}
-      <div class="dsect">בהסרה</div>
-      ${purge ? `<div class="warnbox">הסרה תמחק גם את נתוני האפליקציה (<code>on_uninstall: purge</code>).</div>`
-              : `<div class="kv"><span>הנתונים נשמרים</span><code>on_uninstall: keep</code></div>`}
+      <div class="kv"><span>${L("נצפה מול דור", "Observed generation")}</span><span>${esc(String(a.conditions[0].observedGeneration ?? "—"))}</span></div>` : ""}
+      <div class="dsect">${L("שירותים", "Services")}</div>${pills(a.services)}
+      <div class="dsect">${L("אחסון", "Storage")}</div>${pills(a.volumes)}
+      <div class="dsect">${L("בהסרה", "On removal")}</div>
+      ${purge ? `<div class="warnbox">${L("הסרה תמחק גם את נתוני היישום", "Removing also deletes the app's data")} (<code>on_uninstall: purge</code>).</div>`
+              : `<div class="kv"><span>${L("הנתונים נשמרים", "The data is kept")}</span><code>on_uninstall: keep</code></div>`}
     </div>`;
   $("#scrim").classList.add("on"); $("#drawer").classList.add("on");
 }
@@ -1011,15 +1046,15 @@ function notifyModulesChanged() {
 
 /* ── actions ──────────────────────────────────────────────────────────────── */
 const STEPS = {
-  install: [{ k: "svc", label: "מפעיל שירותים" }, { k: "bp", label: "מייבא אוטומציות" }],
-  disable: [{ k: "svc", label: "עוצר שירותים" }, { k: "bp", label: "מסיר אוטומציות" }],
-  archive: [{ k: "svc", label: "מסיר מכולות ותמונות" }, { k: "bp", label: "מסיר אוטומציות" }],
-  unarchive: [{ k: "svc", label: "מוריד ומפעיל מחדש" }, { k: "bp", label: "מייבא אוטומציות" }],
-  uninstall: [{ k: "svc", label: "מסיר מכולות" }, { k: "bp", label: "מסיר אוטומציות" }],
-  move: [{ k: "svc", label: "מעביר את האפליקציה" }, { k: "bp", label: "מכבה כאן" }],
-  instance: [{ k: "svc", label: "יוצר את המופע" }, { k: "bp", label: "מפעיל את המופע" }],
+  install: [{ k: "svc", label: L("מפעיל שירותים", "Starting services") }, { k: "bp", label: L("מייבא אוטומציות", "Importing automations") }],
+  disable: [{ k: "svc", label: L("עוצר שירותים", "Stopping services") }, { k: "bp", label: L("מסיר אוטומציות", "Removing automations") }],
+  archive: [{ k: "svc", label: L("מסיר מכולות ותמונות", "Removing containers and images") }, { k: "bp", label: L("מסיר אוטומציות", "Removing automations") }],
+  unarchive: [{ k: "svc", label: L("מוריד ומפעיל מחדש", "Downloading and starting again") }, { k: "bp", label: L("מייבא אוטומציות", "Importing automations") }],
+  uninstall: [{ k: "svc", label: L("מסיר מכולות", "Removing containers") }, { k: "bp", label: L("מסיר אוטומציות", "Removing automations") }],
+  move: [{ k: "svc", label: L("מעביר את היישום", "Moving the app") }, { k: "bp", label: L("מכבה כאן", "Switching off here") }],
+  instance: [{ k: "svc", label: L("יוצר את המופע", "Creating the instance") }, { k: "bp", label: L("מפעיל את המופע", "Starting the instance") }],
 };
-const nameOfApp = (id) => (STATE.apps.find((x) => x.id === id) || {}).name || id;
+const nameOfApp = (id) => { const a = STATE.apps.find((x) => x.id === id); return a ? appName(a) : id; };
 
 /* ── another copy of an app («מופע נוסף», DGO-1920) ──────────────────────────────────────────────
    A further copy of the app on THIS office — its own containers, data, address, tile and sign-in: two Claude
@@ -1027,9 +1062,10 @@ const nameOfApp = (id) => (STATE.apps.find((x) => x.id === id) || {}).name || id
    brings it up as it brings up any app; the copy then has a card of its own, with every verb an app has. */
 async function addInstance(a) {
   const ok = await binaAsk({
-    title: `להוסיף מופע נוסף של ${a.name}?`, ok: "הוסף מופע",
-    body: "עותק נפרד של האפליקציה בלשכה הזאת: מכולות, נתונים, כתובת, אריח וכניסה משלו.\nהאפליקציה הקיימת לא משתנה.",
-    facts: [["מופע של", a.name], ["נתונים", "חדשים, משלו"]],
+    title: L(`להוסיף מופע נוסף של ${a.name}?`, `Add another instance of ${appName(a)}?`), ok: L("הוסף מופע", "Add instance"),
+    body: L("עותק נפרד של היישום בלשכה הזאת: מכולות, נתונים, כתובת, אריח וכניסה משלו.\nהיישום הקיים לא משתנה.",
+      "A separate copy of the app in this office: its own containers, data, address, tile and sign-in.\nThe existing app does not change."),
+    facts: [[L("מופע של", "Instance of"), appName(a)], [L("נתונים", "Data"), L("חדשים, משלו", "New, its own")]],
   });
   if (!ok) return;
   const job = { action: "instance", steps: STEPS.instance.map((s, i) => ({ ...s, state: i === 0 ? "active" : "" })) };
@@ -1049,12 +1085,12 @@ async function addInstance(a) {
       code = j.status; b = await j.json().catch(() => ({}));
     }
     if (b.error) throw new Error(b.error);
-    job.steps[1].state = "done"; job.done = `נוסף: ${nameOfApp(d.id)}`; render();
-    binaTell(`נוסף מופע של ${a.name}`, "ok");
+    job.steps[1].state = "done"; job.done = `${L("נוסף:", "Added:")} ${nameOfApp(d.id)}`; render();
+    binaTell(L(`נוסף מופע של ${a.name}`, `Another instance of ${appName(a)} was added`), "ok");
   } catch (e) {
     job.steps.forEach((s) => { if (s.state === "active") s.state = "fail"; });
     render();
-    binaTell(`המופע של ${a.name} לא נוסף: ${e.message}`, "bad", 9000);
+    binaTell(L(`המופע של ${a.name} לא נוסף: ${e.message}`, `The instance of ${appName(a)} was not added: ${e.message}`), "bad", 9000);
   } finally {
     setTimeout(() => { STATE.jobs.delete(a.id); notifyModulesChanged(); render(); }, 1500);
   }
@@ -1066,12 +1102,12 @@ async function addInstance(a) {
    `base` is an app's API root on ANY office (this one's `api/apps/<id>`, or a linked office's
    through the console's door), which is what lets one function place an app anywhere. */
 const BRINGUP_HE = {
-  queued: "ממתין לתורו", state: "מעדכן את ההגדרות", prepare: "מכין את האפליקציה",
-  containers: "בונה ומפעיל שירותים", health: "ממתין שהשירותים יענו",
-  signin: "מחבר את הכתובת שלה לכניסה", onboard: "מגדיר את האפליקציה", automations: "מייבא אוטומציות",
-  restore: "משחזר את הנתונים שהגיעו", export: "מייצא את הנתונים מכאן",
-  place: "מתקין בלשכה השנייה ומשחזר שם את הנתונים", off: "מכבה כאן",
-  wake: "מדליק כאן כדי לקרוא את הנתונים",
+  queued: L("ממתין לתורו", "Waiting its turn"), state: L("מעדכן את ההגדרות", "Updating the settings"), prepare: L("מכין את היישום", "Preparing the app"),
+  containers: L("בונה ומפעיל שירותים", "Building and starting services"), health: L("ממתין שהשירותים יענו", "Waiting for the services to answer"),
+  signin: L("מחבר את הכתובת שלו לכניסה", "Connecting its address to the sign-in"), onboard: L("מגדיר את היישום", "Setting up the app"), automations: L("מייבא אוטומציות", "Importing automations"),
+  restore: L("משחזר את הנתונים שהגיעו", "Restoring the data that arrived"), export: L("מייצא את הנתונים מכאן", "Exporting the data from here"),
+  place: L("מתקין בלשכה השנייה ומשחזר שם את הנתונים", "Installing in the other office and restoring the data there"), off: L("מכבה כאן", "Switching off here"),
+  wake: L("מדליק כאן כדי לקרוא את הנתונים", "Switching on here to read the data"),
 };
 async function untilDone(base, verb, init, onStep) {
   let r = await fetch(`${base}/${verb}`, init).catch(binaNoAnswer);
@@ -1112,10 +1148,10 @@ function whereSheet({ a, title, body, here, verb }) {
       <div class="sheetcard" role="dialog" aria-modal="true">
         <h2>${esc(title)}</h2><p>${body}</p>
         <div class="peers-list where">
-          ${here ? row("", "monitor", "הלשכה הזאת", "המחשב שהקונסול הזה רץ עליו", true) : ""}
-          ${offices.map((o) => row(o.office, officeAnimal(o, "server"), o.label, "בודק מול הלשכה…", false, o)).join("")}
+          ${here ? row("", "monitor", L("הלשכה הזאת", "This office"), L("המחשב שהקונסול הזה רץ עליו", "The computer this console runs on"), true) : ""}
+          ${offices.map((o) => row(o.office, officeAnimal(o, "server"), o.label, L("בודק מול הלשכה…", "Checking with the office…"), false, o)).join("")}
         </div>
-        <div class="sheetacts"><button class="btn ghost" data-x="0">ביטול</button></div>
+        <div class="sheetacts"><button class="btn ghost" data-x="0">${L("ביטול", "Cancel")}</button></div>
       </div>`;
     $("#sheet").classList.add("on");
     let open = true;
@@ -1140,23 +1176,23 @@ function whereSheet({ a, title, body, here, verb }) {
       if (!el || !d || typeof d.ok !== "boolean") return;
       const free = (d.have || {}).memory_available_mb;
       const line = el.querySelector("[data-room]");
-      line.textContent = !d.ok ? (d.summary || "אין מקום")
-        : d.undeclared ? d.summary : free ? `יש מקום — ${size(free)} זיכרון פנויים` : "יש מקום";
+      line.textContent = !d.ok ? (d.summary || L("אין מקום", "No room"))
+        : d.undeclared ? d.summary : free ? L(`יש מקום — ${size(free)} זיכרון פנויים`, `There is room — ${size(free)} of memory free`) : L("יש מקום", "There is room");
       line.classList.toggle("warn", !d.ok);
-      line.title = "מה שהלשכה עצמה מדדה עכשיו: זיכרון פנוי, עומס ומקום בדיסק מול מה שהאפליקציה מצהירה";
+      line.title = L("מה שהלשכה עצמה מדדה עכשיו: זיכרון פנוי, עומס ומקום בדיסק מול מה שהיישום מצהיר", "What the office itself measured now: free memory, load and disk space against what the app declares");
       if (!d.ok && key) { const b = el.querySelector("[data-w]"); b.disabled = true; b.classList.remove("primary"); }
     };
     if (here) room("", `api/apps/${encodeURIComponent(a.id)}`);
     offices.forEach(async (o) => {
-      let sub = "הלשכה לא ענתה", on = false;
+      let sub = L("הלשכה לא ענתה", "The office did not answer"), on = false;
       try {
         const r = await fetch(`/a/app-management.${o.office}/api/apps`, { cache: "no-store" });
         const d = await r.json().catch(() => ({}));
         const theirs = (d.apps || []).find((x) => x.id === a.id);
-        if (!r.ok) sub = d.message || d.error || "הלשכה לא ענתה";
-        else if (!theirs) sub = "האפליקציה אינה בקטלוג של הלשכה הזאת";
-        else if (theirs.installed || theirs.enabled) sub = "כבר מותקנת שם";
-        else { sub = "אינה מותקנת שם"; on = true; }
+        if (!r.ok) sub = d.message || d.error || L("הלשכה לא ענתה", "The office did not answer");
+        else if (!theirs) sub = L("היישום אינו בקטלוג של הלשכה הזאת", "The app is not in that office's catalog");
+        else if (theirs.installed || theirs.enabled) sub = L("כבר מותקן שם", "Already installed there");
+        else { sub = L("אינו מותקן שם", "Not installed there"); on = true; }
       } catch { /* said above */ }
       const el = open && [...$("#sheet").querySelectorAll("[data-row]")].find((x) => x.dataset.row === o.office);
       if (!el) return;
@@ -1166,6 +1202,138 @@ function whereSheet({ a, title, body, here, verb }) {
       b.classList.toggle("primary", on && !here);
       if (on) room(o.office, officeApi(o, a.id));
     });
+  });
+}
+
+/* What a capability an app can REQUIRE gives, in words (DGO-3057): the store says why an app comes along with another
+   — «קליטת מסמכים, בשביל צ׳אט» — never the bare token, which stays in the row's title. One map per language, every
+   capability a manifest requires in each (test_brings_words.mjs reads them off the manifests); one nobody named yet
+   is shown as the token it is. */
+const capWords = (cap) => (L({
+  browser: "דפדפן משותף",
+  computers: "גישה למחשבי הלשכה",
+  "container-runtime": "הרצת מכולות",
+  "control-plane": "ניהול היישומים",
+  "data-api": "ממשק נתונים",
+  drive: "קבצים",
+  "drive-google": "קבצים בגוגל דרייב",
+  "drive-host": "קבצי המחשב",
+  "drive-local": "אחסון קבצים בלשכה",
+  identity: "כניסה מאובטחת",
+  "indox-api": "קליטת מסמכים",
+  kv: "מטמון ותורים",
+  ledger: "מאגר המסמכים העסקיים",
+  mail: "דואר",
+  "mail-organizer": "סידור הדואר",
+  "news-feed": "זרם חדשות",
+  "object-storage": "מאגר קבצים",
+  ocr: "קריאת טקסט ממסמכים",
+  "office-agent": "הסוכן של הלשכה",
+  recordings: "הקלטות פגישות",
+  secrets: "שמירת סודות",
+  sql: "בסיס נתונים",
+  workflow: "מנוע אוטומציות",
+}, {
+  browser: "a shared browser",
+  computers: "access to the office's computers",
+  "container-runtime": "running containers",
+  "control-plane": "app management",
+  "data-api": "a data API",
+  drive: "files",
+  "drive-google": "files in Google Drive",
+  "drive-host": "the computer's files",
+  "drive-local": "file storage in the office",
+  identity: "secure sign-in",
+  "indox-api": "document intake",
+  kv: "a cache and queues",
+  ledger: "the business documents' ledger",
+  mail: "mail",
+  "mail-organizer": "mail sorting",
+  "news-feed": "a news feed",
+  "object-storage": "an object store",
+  ocr: "reading text from documents",
+  "office-agent": "the office's agent",
+  recordings: "meeting recordings",
+  secrets: "keeping secrets",
+  sql: "a database",
+  workflow: "an automation engine",
+}))[cap] || `<code>${esc(cap)}</code>`;
+
+/* WHAT ELSE COMES (DGO-3057; the owner, msg 3566: «אם מתקינים משהו שצריך אותם אז זה יציע את זה בהתקנה»). An app
+   that requires a capability brings in its provider, and a provider may bring its own (צ׳אט → מסמכים נכנסים → מייל).
+   Said before anything is installed, started or restored: each app not running yet on the office it lands on, with
+   the need that brings it — that office's own answer (`brings`, its compiler's resolve), read from the app down (the
+   answer comes in install order, a provider first, so it is turned around). Resolves true (go on) or false (not
+   now). Nothing comes, or an office that cannot answer (one older than this question, a door that does not answer
+   in 15 s) → true, unasked, as before; a closure the compiler refuses → false, with its words — the enable would
+   fail on them. */
+const ASKING = new Set();   // the apps whose question is out: a second click while it is asked starts nothing
+async function bringsSheet(a, where, action) {
+  const base = where ? officeApi(where, a.id) : `api/apps/${encodeURIComponent(a.id)}`;
+  const btn = document.querySelector(`.card [data-act="${action}"][data-id="${CSS.escape(a.id)}"]`);
+  if (btn) btn.classList.add("busy");
+  let r = null, d = null;
+  try {
+    r = await fetch(`${base}/brings`, { cache: "no-store", signal: AbortSignal.timeout(15000) });
+    d = await r.json().catch(() => null);
+  } catch { /* not answered: asked nothing more, as before */ }
+  if (btn) btn.classList.remove("busy");
+  if (r && r.status === 409 && d && Array.isArray(d.refused)) {
+    binaTell(L(`${a.name}: המהדר מסרב למה שהיישום צריך — לא נעשה דבר`, `${appName(a)}: the compiler refuses what the app needs — nothing was done`), "bad",
+      { ms: 12000, more: d.refused.join(" · ") });
+    return false;
+  }
+  const rows = r && r.ok && d && Array.isArray(d.brings) ? d.brings : [];
+  if (!rows.length) return true;
+  // another sheet came up while this was asked (another app's «איפה»): that one stays; this one starts nothing
+  if ($("#sheet").classList.contains("on")) return false;
+  const verb = action === "unarchive" ? "restore" : a.installed ? "start" : "install";
+  const known = (x) => STATE.apps.find((y) => y.id === x.id) || {};
+  // ONE PER HERD (DGO-579) holds for what comes along too: a provider the herd runs on another office is a second,
+  // empty copy here — the enable asks that of the app itself (`anyway`), never of what it brings. Said for THIS office
+  // only: `herd_home` is a herd key and a linked office is named by its link id, so there it could not be told.
+  const away = (x) => (where ? "" : known(x).herd_home_label || known(x).herd_home || "");
+  const why = (x) => (x.capability
+    ? L(`${capWords(x.capability)}, בשביל ${esc(x.for_name)}`, `${capWords(x.capability)}, for ${esc(x.for_name_en || x.for_name)}`)
+    : L(`נדרש בשביל ${esc(x.for_name)}`, `needed by ${esc(x.for_name_en || x.for_name)}`));
+  const row = (x) => `
+    <div class="peers-row" title="${esc(`${x.id} · ${x.capability || "?"} → ${x.for}`)}">
+      <span class="peers-ic">${icon(known(x).icon || "box")}</span>
+      <span class="peers-nm">${esc(L(x.name, x.name_en || x.name))}<span class="idl">${why(x)}</span>${away(x)
+        ? `<span class="idl room warn">${L(`העדר מריץ אותו ב-${esc(away(x))} — כאן יותקן עותק שני, ריק`, `The herd runs it on ${esc(away(x))} — this office gets a second, empty copy`)}</span>` : ""}</span>
+    </div>`;
+  const n = rows.length + 1;
+  const words = {
+    install: [L(`להתקין את ${esc(a.name)}?`, `Install ${esc(appName(a))}?`), L("יותקן גם:", "Also installed:"), L(`התקן (${one(n, "יישום אחד", "יישומים")})`, `Install (${n} apps)`)],
+    start: [L(`להפעיל את ${esc(a.name)}?`, `Start ${esc(appName(a))}?`), L("יופעל גם:", "Also started:"), L(`הפעל (${one(n, "יישום אחד", "יישומים")})`, `Start (${n} apps)`)],
+    restore: [L(`לשחזר את ${esc(a.name)}?`, `Restore ${esc(appName(a))}?`), L("יופעל גם:", "Also started:"), L(`שחזר (${one(n, "יישום אחד", "יישומים")})`, `Restore (${n} apps)`)],
+  }[verb];
+  return new Promise((resolve) => {
+    $("#sheet").innerHTML = `
+      <div class="sheetcard" role="alertdialog" aria-modal="true" aria-labelledby="brings-h">
+        <h2 id="brings-h">${words[0]}</h2>
+        <p>${where ? L(`היישום צריך יכולות שאין עדיין ב-${esc(where.label)}.`, `The app needs capabilities ${esc(where.label)} does not have yet.`)
+          : L("היישום צריך יכולות שאין עדיין בלשכה הזאת.", "The app needs capabilities this office does not have yet.")}</p>
+        <div class="dsect">${words[1]}</div>
+        <div class="peers-list where">${rows.slice().reverse().map(row).join("")}</div>
+        <div class="sheetacts">
+          <button class="btn ghost" data-x="0">${L("ביטול", "Cancel")}</button>
+          <button class="btn primary" data-x="1" title="${esc(L(`${a.name} ועוד ${rows.length}`, `${appName(a)} and ${rows.length} more`))}">${words[2]}</button>
+        </div>
+      </div>`;
+    $("#sheet").classList.add("on");
+    const key = (e) => { if (e.key === "Escape") { e.preventDefault(); done(false); } };
+    const done = (v) => {
+      document.removeEventListener("keydown", key, true);
+      $("#sheet").classList.remove("on"); $("#sheet").innerHTML = ""; resolve(v);
+    };
+    document.addEventListener("keydown", key, true);
+    $("#sheet").onclick = (e) => {
+      const b = e.target.closest("[data-x]");
+      if (b) return done(b.dataset.x === "1");
+      if (e.target.id === "sheet") done(false);
+    };
+    $("#sheet").querySelector('[data-x="1"]').focus();
   });
 }
 
@@ -1180,8 +1348,8 @@ async function act(id, action) {
   let where = null;
   if (action === "install" && !a.installed && !a.archived && placeable().length) {
     where = await whereSheet({
-      a, here: true, verb: "התקן", title: `איפה להתקין את ${a.name}?`,
-      body: "האפליקציה תותקן ותופעל בלשכה שתבחר. מלשכה מקושרת היא נפתחת מכאן כמו כל אפליקציה אחרת.",
+      a, here: true, verb: L("התקן", "Install"), title: L(`איפה להתקין את ${a.name}?`, `Where should ${appName(a)} be installed?`),
+      body: L("היישום יותקן ויופעל בלשכה שתבחר. מלשכה מקושרת הוא נפתח מכאן כמו כל יישום אחר.", "The app is installed and started in the office you choose. From a linked office it opens from here like any other app."),
     });
     if (where === undefined) return;
   }
@@ -1193,11 +1361,18 @@ async function act(id, action) {
   if ((action === "install" || action === "unarchive") && !where && a.herd_home) {
     const there = a.herd_home_label || a.herd_home;
     if (!await binaAsk({
-      title: `להפעיל את ${a.name} גם כאן?`,
-      body: `העדר מריץ את ${a.name} ב-${there}, ומכאן היא נפתחת דרך הקישור.\nעותק שני כאן מתחיל ריק — בלי הנתונים ובלי הכניסות שיש שם.`,
-      facts: [["רצה ב", there], ["עותק שני", "הלשכה הזאת"]],
-      ok: "להפעיל עותק שני כאן", danger: true })) return;
+      title: L(`להפעיל את ${a.name} גם כאן?`, `Start ${appName(a)} here too?`),
+      body: L(`העדר מריץ את ${a.name} ב-${there}, ומכאן היא נפתחת דרך הקישור.\nעותק שני כאן מתחיל ריק — בלי הנתונים ובלי הכניסות שיש שם.`,
+        `The herd runs ${appName(a)} on ${there}, and from here it opens through the link.\nA second copy here starts empty — without the data and the sign-ins it has there.`),
+      facts: [[L("רצה ב", "Runs on"), there], [L("עותק שני", "Second copy"), L("הלשכה הזאת", "This office")]],
+      ok: L("להפעיל עותק שני כאן", "Start a second copy here"), danger: true })) return;
     anyway = true;
+  }
+  // …and what else it brings, asked of the office it lands on once WHERE is known (DGO-3057)
+  if ((action === "install" || action === "unarchive") && !a.enabled) {
+    if (ASKING.has(id)) return;
+    ASKING.add(id);
+    try { if (!await bringsSheet(a, where, action)) return; } finally { ASKING.delete(id); }
   }
   // …and when there was nothing to choose, the office is still asked whether it has ROOM — the
   // sheet above shows that answer per office; without the sheet nobody saw it. A "no" is the
@@ -1207,9 +1382,9 @@ async function act(id, action) {
       .then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (d && d.ok === false) {
       const ok = await binaAsk({
-        title: `להפעיל את ${a.name} בכל זאת?`, ok: "הפעל בכל זאת",
-        body: "הלשכה מדדה את המכונה שלה עכשיו, ולפי מה שמצאה אין לה מקום.",
-        facts: d.summary ? [["המדידה", d.summary]] : [],
+        title: L(`להפעיל את ${a.name} בכל זאת?`, `Start ${appName(a)} anyway?`), ok: L("הפעל בכל זאת", "Start anyway"),
+        body: L("הלשכה מדדה את המכונה שלה עכשיו, ולפי מה שמצאה אין לה מקום.", "The office measured its machine just now, and by what it found it has no room."),
+        facts: d.summary ? [[L("המדידה", "The measurement"), d.summary]] : [],
       });
       if (!ok) return;
     }
@@ -1220,19 +1395,23 @@ async function act(id, action) {
   if (action === "move") {
     const n = (a.volumes || []).length;
     where = await whereSheet({
-      a, here: false, verb: "העבר", title: `לאן להעביר את ${a.name}?`,
-      body: `האפליקציה תותקן בלשכה שתבחר, <b>הנתונים שלה יועברו אליה</b>${n ? ` (${one(n, "אחסון אחד", "אחסונים")})` : ""}
-        ונבדקים שם מול מה שיצא מכאן, ורק אז היא תכובה כאן. הנתונים שכאן נשמרים עד שתסיר אותה.${
-        asleep ? " האפליקציה אינה פועלת כאן כרגע, ולכן <b>תודלק לזמן קריאת הנתונים</b> ותכובה שוב." : ""}`,
+      a, here: false, verb: L("העבר", "Move"), title: L(`לאן להעביר את ${a.name}?`, `Where should ${appName(a)} move?`),
+      body: L(`היישום יותקן בלשכה שתבחר, <b>הנתונים שלו יועברו אליה</b>${n ? ` (${one(n, "אחסון אחד", "אחסונים")})` : ""}
+        ונבדקים שם מול מה שיצא מכאן, ורק אז הוא יכובה כאן. הנתונים שכאן נשמרים עד שתסיר אותו.${
+        asleep ? " היישום אינו פועל כאן כרגע, ולכן <b>יודלק לזמן קריאת הנתונים</b> ויכובה שוב." : ""}`,
+        `The app is installed in the office you choose, <b>its data is moved there</b>${n ? ` (${one(n, "one store", "stores")})` : ""}
+        and checked there against what left here, and only then is it switched off here. The data here is kept until you remove it.${
+        asleep ? " The app is not running here now, so it <b>is switched on for the time the data is read</b> and switched off again." : ""}`),
     });
     if (!where) return;
   }
 
   if (action === "archive") {
     const ok = await binaAsk({
-      title: `להעביר את ${a.name} לארכיון?`, ok: "העבר לארכיון",
-      body: "המכולות והתמונות יוסרו כדי לפנות מקום בדיסק. הנתונים והאפליקציה יישמרו, וניתן לשחזר בכל רגע.",
-      facts: a.volumes && a.volumes.length ? [["נשמר", a.volumes.join(", ")]] : [],
+      title: L(`להעביר את ${a.name} לארכיון?`, `Archive ${appName(a)}?`), ok: L("העבר לארכיון", "Archive"),
+      body: L("המכולות והתמונות יוסרו כדי לפנות מקום בדיסק. הנתונים והיישום יישמרו, וניתן לשחזר בכל רגע.",
+        "The containers and images are removed to free disk space. The data and the app are kept, and it can be restored at any time."),
+      facts: a.volumes && a.volumes.length ? [[L("נשמר", "Kept"), a.volumes.join(", ")]] : [],
     });
     if (!ok) return;
   }
@@ -1240,13 +1419,14 @@ async function act(id, action) {
     const purge = a.on_uninstall === "purge";
     // what the manifest declares about its data is a FACT of the question (a token, under a Hebrew key)
     const ok = await binaAsk({
-      title: `להסיר את ${a.name}?`, danger: true, ok: "הסר",
+      title: L(`להסיר את ${a.name}?`, `Remove ${appName(a)}?`), danger: true, ok: L("הסר", "Remove"),
       // a copy (DGO-1920) leaves the office with its card and tile; a copy added again under its name finds its data
-      body: purge ? "המכולות והנתונים של האפליקציה יימחקו."
-        : copyOf(a) ? `המופע יוסר מהלשכה, עם האריח שלו. הנתונים שלו יישמרו: מופע של ${nameOfApp(copyOf(a).of)} שיתווסף באותו שם ימצא אותם.`
-        : "המכולות יוסרו. הנתונים יישמרו, ותוכל להתקין מחדש.",
-      facts: [["בהסרה", `on_uninstall: ${purge ? "purge" : "keep"}`]]
-        .concat(a.volumes && a.volumes.length ? [[purge ? "יימחק" : "נשמר", a.volumes.join(", ")]] : []),
+      body: purge ? L("המכולות והנתונים של היישום יימחקו.", "The app's containers and data will be deleted.")
+        : copyOf(a) ? L(`המופע יוסר מהלשכה, עם האריח שלו. הנתונים שלו יישמרו: מופע של ${nameOfApp(copyOf(a).of)} שיתווסף באותו שם ימצא אותם.`,
+          `The instance is removed from the office, with its tile. Its data is kept: an instance of ${nameOfApp(copyOf(a).of)} added under the same name finds it.`)
+        : L("המכולות יוסרו. הנתונים יישמרו, ותוכל להתקין מחדש.", "The containers are removed. The data is kept, and you can install it again."),
+      facts: [[L("בהסרה", "On removal"), `on_uninstall: ${purge ? "purge" : "keep"}`]]
+        .concat(a.volumes && a.volumes.length ? [[purge ? L("יימחק", "Deleted") : L("נשמר", "Kept"), a.volumes.join(", ")]] : []),
     });
     if (!ok) return;
   }
@@ -1264,7 +1444,7 @@ async function act(id, action) {
       const cur = (d.apps || []).find((x) => x.id === id);
       if (!cur) return;
       const s = job.steps[0];
-      if (cur.total) s.note = `${cur.running}/${cur.total} ${cur.total === 1 ? "שירות" : "שירותים"}`;
+      if (cur.total) s.note = `${cur.running}/${cur.total} ${cur.total === 1 ? L("שירות", "service") : L("שירותים", "services")}`;
       const settled = action === "install" ? cur.running === cur.total && cur.total > 0 : cur.running === 0;
       if (settled && s.state === "active" && !job.following) { s.state = "done"; job.steps[1].state = "active"; }
       STATE.apps = d.apps; STATE.counts = d.counts || STATE.counts;
@@ -1294,34 +1474,34 @@ async function act(id, action) {
     // An app another enabled app REQUIRES (drive needs the object store) is not taken from under
     // it: the office refuses to archive, remove or move it, and a switch-off leaves it running.
     // Said here in the owner's words, with the apps' names — not the engine's sentence.
-    const nameOf = (x) => (STATE.apps.find((y) => y.id === x) || {}).name || x;
+    const nameOf = (x) => nameOfApp(x);
     const needs = (d.required_by || []).map(nameOf);
     if (!r.ok) throw new Error(needs.length
-      ? `היא נדרשת ע״י ${needs.join(", ")} — כבה או העבר אותן קודם`
+      ? L(`היא נדרשת ע״י ${needs.join(", ")} — כבה או העבר אותן קודם`, `It is required by ${needs.join(", ")} — switch them off or move them first`)
       : d.error || (d.create_errors || [])[0] || binaSaid(r.status));
 
     job.steps[0].state = "done";
     const bp = action === "move" ? (d.here || {}).blueprint : d.blueprint;
     const last = job.steps[1];
-    if (!bp) { last.state = "done"; last.note = "אין אוטומציות"; }
+    if (!bp) { last.state = "done"; last.note = L("אין אוטומציות", "No automations"); }
     else if (bp.ok) { last.state = "done"; last.note = bp.detail ? String(bp.detail).slice(0, 90) : ""; }
     else { last.state = "fail"; last.note = String(bp.detail || "").slice(0, 90); }
     render();
 
-    const verb = { install: where ? `הותקנה בלשכת ${where.label}` : "הותקנה", disable: "כובתה",
-                   uninstall: "הוסרה", archive: "הועברה לארכיון (הנתונים נשמרו)", unarchive: "שוחזרה",
-                   move: where ? `הועברה ללשכת ${where.label} — הנתונים שכאן נשמרו` : "" }[action];
+    const verb = { install: where ? L(`הותקן בלשכת ${where.label}`, `was installed in the ${where.label} office`) : L("הותקן", "was installed"), disable: L("כובה", "was switched off"),
+                   uninstall: L("הוסר", "was removed"), archive: L("הועבר לארכיון (הנתונים נשמרו)", "was archived (the data is kept)"), unarchive: L("שוחזר", "was restored"),
+                   move: where ? L(`הועבר ללשכת ${where.label} — הנתונים שכאן נשמרו`, `moved to the ${where.label} office — the data here is kept`) : "" }[action];
     if (action === "disable" && needs.length) {
-      binaTell(`${a.name} כובתה ברשימה שלך, אך ממשיכה לרוץ — ${needs.join(", ")} צריכה אותה`, "warn", 9000);
+      binaTell(L(`${a.name} כובה ברשימה שלך, אך ממשיך לרוץ — ${needs.join(", ")} צריך אותו`, `${appName(a)} was switched off in your list, but keeps running — ${needs.join(", ")} ${needs.length === 1 ? "needs" : "need"} it`), "warn", 9000);
     } else if (bp && bp.ok === false) {
       // An app can start fine and still fail to import its workflows. Swallowing that is how
       // "installed" stops meaning anything, so it is reported as a distinct, non-fatal warning.
-      binaTell(`${a.name} ${verb}, אך ייבוא האוטומציות נכשל — ${bp.detail || "שגיאה"}`, "warn", 9000);
-    } else binaTell(`${a.name} ${verb} בהצלחה`, "ok");
+      binaTell(L(`${a.name} ${verb}, אך ייבוא האוטומציות נכשל — ${bp.detail || "שגיאה"}`, `${appName(a)} ${verb}, but importing the automations failed — ${bp.detail || "error"}`), "warn", 9000);
+    } else binaTell(L(`${a.name} ${verb} בהצלחה`, `${appName(a)} ${verb}${action === "move" ? "" : " successfully"}`), "ok");
   } catch (e) {
     job.steps.forEach((s) => { if (s.state === "active") s.state = "fail"; });
     render();
-    binaTell(`הפעולה על ${a.name} נכשלה: ${e.message}`, "bad", 9000);
+    binaTell(L(`הפעולה על ${a.name} נכשלה: ${e.message}`, `The action on ${appName(a)} failed: ${e.message}`), "bad", 9000);
   } finally {
     clearInterval(watch);
     // Hold the finished job on screen so the outcome is READ before the card moves tab. An
@@ -1329,7 +1509,7 @@ async function act(id, action) {
     // actually completed, so it lingers longer and with an explicit final line.
     const linger = action === "uninstall" ? 2200 : 900;
     if (action === "uninstall" && job.steps.every((x) => x.state !== "fail")) {
-      job.done = "האפליקציה הוסרה";
+      job.done = L("היישום הוסר", "The app was removed");
       render();
     }
     setTimeout(() => {
@@ -1390,26 +1570,34 @@ const GLYPH = { critical: "error", warn: "alert", info: "info" };
    A power nobody translated is shown as the catalog wrote it; the original is always the tooltip. */
 const powerHe = (p) => {
   const said = String(p.text || ""), what = `<bdi>${esc(said.split(": ").slice(1).join(": "))}</bdi>`;
-  return ({
-    "docker-socket": "מקבלת את שקע ה־Docker — שליטה מלאה במכונה כולה, כולל כל אפליקציה אחרת והנתונים שלה.",
-    privileged: "רצה כמכולה עם הרשאות מלאות — יכולה לצאת אל המכונה עצמה.",
-    "host-path": `מקבלת תיקייה מהמכונה: ${what}`,
-    "host-port": `פותחת פורט במכונה: ${what}`,
-    "no-auth": "פותחת כתובת בלי כניסה אחת (SSO) לפניה.",
-    automations: `מייבאת ${(said.match(/\d+/) || ["?"])[0]} תהליכי אוטומציה אל n8n המשותף בהתקנה, ומסירה אותם בכיבוי.`,
-  })[p.id] || esc(said);
+  // the same sentences in the office's language: L(Hebrew map, English map) — one map per language (DGO-3313)
+  return (L({
+    "docker-socket": "מקבל את שקע ה־Docker — שליטה מלאה במכונה כולה, כולל כל יישום אחר והנתונים שלו.",
+    privileged: "רץ כמכולה עם הרשאות מלאות — יכול לצאת אל המכונה עצמה.",
+    "host-path": `מקבל תיקייה מהמכונה: ${what}`,
+    "host-port": `פותח פורט במכונה: ${what}`,
+    "no-auth": "פותח כתובת בלי כניסה אחת (SSO) לפניה.",
+    automations: `מייבא ${(said.match(/\d+/) || ["?"])[0]} תהליכי אוטומציה אל n8n המשותף בהתקנה, ומסיר אותם בכיבוי.`,
+  }, {
+    "docker-socket": "Gets the Docker socket — full control of the whole machine, including every other app and its data.",
+    privileged: "Runs as a fully privileged container — it can break out to the machine itself.",
+    "host-path": `Gets a folder of the machine: ${what}`,
+    "host-port": `Opens a port on the machine: ${what}`,
+    "no-auth": "Opens an address with no single sign-on (SSO) in front of it.",
+    automations: `Imports ${(said.match(/\d+/) || ["?"])[0]} automation workflows into the shared n8n on install, and removes them on switch-off.`,
+  }))[p.id] || esc(said);
 };
-const KIND_HE = { password: "סיסמה", "text-secret": "סוד", token: "אסימון", "app-password": "סיסמת אפליקציה",
-                  "oauth-client": "OAuth", "oauth-grant": "OAuth", "qr-session": "QR", "sa-key": "חשבון שירות",
-                  cert: "תעודה", config: "תצורה", derived: "נגזר" };
+const KIND_HE = { password: L("סיסמה", "Password"), "text-secret": L("סוד", "Secret"), token: L("אסימון", "Token"), "app-password": L("סיסמת יישום", "App password"),
+                  "oauth-client": "OAuth", "oauth-grant": "OAuth", "qr-session": "QR", "sa-key": L("חשבון שירות", "Service account"),
+                  cert: L("תעודה", "Certificate"), config: L("תצורה", "Configuration"), derived: L("נגזר", "Derived") };
 
 function provBanner(p) {
   if (!p) return "";
   const cls = p.verified ? "ok" : "no";
-  const head = p.verified ? "מקור מאומת" : "מקור לא מאומת";
+  const head = p.verified ? L("מקור מאומת", "Verified source") : L("מקור לא מאומת", "Unverified source");
   const body = p.verified
     ? esc(p.how || "")
-    : `לא נמצאה חתימה עבור הקובץ הזה. ${esc(p.how || "")} — אין דבר שמעיד מי יצר אותו.`;
+    : L(`לא נמצאה חתימה עבור הקובץ הזה. ${esc(p.how || "")} — אין דבר שמעיד מי יצר אותו.`, `No signature was found for this file. ${esc(p.how || "")} — nothing attests who made it.`);
   const sha = p.artifact_sha256 ? `<div><code>sha256:${esc(p.artifact_sha256)}</code></div>` : "";
   return `<div class="prov ${cls}"><div>${ic(p.verified ? "lock" : "alert")}</div>
     <div><b>${head}</b><div>${body}</div>${sha}</div></div>`;
@@ -1420,7 +1608,7 @@ function provBanner(p) {
 function disclosureSheet(pre) {
   const d = pre.disclosure || {};
   const t = d.title || {};
-  const name = t.he || t.en || d.id;
+  const name = L(t.he || t.en || d.id, t.en || t.he || d.id);
   const sect = (label, html) => `<div class="dsect">${esc(label)}</div>${html}`;
   const pills = (arr) => (arr && arr.length
     ? arr.map((v) => `<span class="pill">${esc(v)}</span>`).join("")
@@ -1428,41 +1616,41 @@ function disclosureSheet(pre) {
 
   const creds = (d.credentials || []).length
     ? `<ul class="creds">${d.credentials.map((c) =>
-        `<li>${ic("key")}<span>${esc(c.title_he || c.title || c.id)}</span>
-          <em title="${esc(c.kind)}">${esc(KIND_HE[c.kind] || c.kind)}${c.required ? "" : " · לא חובה"}</em></li>`).join("")}</ul>`
-    : `<div class="none">אינה מבקשת אף סוד. </div>`;
+        `<li>${ic("key")}<span>${esc(L(c.title_he || c.title || c.id, c.title || c.title_he || c.id))}</span>
+          <em title="${esc(c.kind)}">${esc(KIND_HE[c.kind] || c.kind)}${c.required ? "" : L(" · לא חובה", " · optional")}</em></li>`).join("")}</ul>`
+    : `<div class="none">${L("אינו מבקש אף סוד.", "It asks for no secret.")} </div>`;
 
   const powers = (d.powers || []).length
     ? `<ul class="risk">${d.powers.map((p) =>
         `<li class="${LVL[p.level] || ""}"><span class="g">${ic(GLYPH[p.level] || "info")}</span>
           <span title="${esc(p.text)}">${powerHe(p)}</span></li>`).join("")}</ul>`
-    : `<div class="none">אין הרשאות מיוחדות מעבר לרשת הפנימית.</div>`;
+    : `<div class="none">${L("אין הרשאות מיוחדות מעבר לרשת הפנימית.", "No special permissions beyond the internal network.")}</div>`;
 
   const pulls = (d.pulls_in || []).length
     ? `<ul class="risk">${d.pulls_in.map((p) =>
-        `<li><span class="g">${ic("box")}</span><span>${esc(p.title)} <code>${esc(p.id)}</code> —
-          תותקן גם היא, כי היא מספקת יכולת שהאפליקציה דורשת.</span></li>`).join("")}</ul>`
-    : `<div class="none">לא נגררת אף אפליקציה נוספת.</div>`;
+        `<li><span class="g">${ic("box")}</span><span>${esc(said(p.title))} <code>${esc(p.id)}</code> —
+          ${L("יותקן גם הוא, כי הוא מספק יכולת שהיישום דורש.", "it is installed too, because it provides a capability the app requires.")}</span></li>`).join("")}</ul>`
+    : `<div class="none">${L("לא נגרר אף יישום נוסף.", "No further app is pulled in.")}</div>`;
 
   const uses = (d.capabilities_used || []).length
     // a capability's name is an identifier (no manifest gives it a Hebrew one yet) — shown as the
     // token it is; whether the app cannot run without it is said in words
     ? d.capabilities_used.map((u) => `<span class="pill" title="${esc(u.capability)} (${esc(u.strength || "requires")})"><bdi>${
-        esc(u.capability)}</bdi> · ${u.strength === "wants" ? "רשות" : "חובה"}</span>`).join("")
-    : `<div class="none">אינה משתמשת ביכולות של אפליקציות אחרות.</div>`;
+        esc(u.capability)}</bdi> · ${u.strength === "wants" ? L("רשות", "optional") : L("חובה", "required")}</span>`).join("")
+    : `<div class="none">${L("אינו משתמש ביכולות של יישומים אחרים.", "It uses no capability of other apps.")}</div>`;
 
   const hosts = (d.hosts || []).length
     ? `<ul class="risk">${d.hosts.map((h) =>
-        `<li><span class="g">${ic("globe")}</span><span><code>${esc(h.url)}</code> → פורט ${esc(h.port)} ·
-          כניסה: ${h.auth === "sso" ? "מאחורי SSO" : esc(h.auth)}${h.tile ? " · מוסיפה אריח לתפריט" : ""}</span></li>`)
+        `<li><span class="g">${ic("globe")}</span><span><code>${esc(h.url)}</code> → ${L("פורט", "port")} ${esc(h.port)} ·
+          ${L("כניסה:", "sign-in:")} ${h.auth === "sso" ? L("מאחורי SSO", "behind SSO") : esc(h.auth)}${h.tile ? L(" · מוסיפה אריח לתפריט", " · adds a tile to the menu") : ""}</span></li>`)
         .join("")}</ul>`
-    : `<div class="none">אינה תופסת כתובת.</div>`;
+    : `<div class="none">${L("אינו תופס כתובת.", "It takes no address.")}</div>`;
 
   const r = d.resources || {};
   const auto = d.automations || {};
   const a = d.artifact || pre.provenance || {};
   const refusals = (pre.refusals || []).length
-    ? `<div class="prov bad"><div>${ic("error")}</div><div><b>ההתקנה נדחתה</b><ul style="margin:6px 0 0;padding-inline-start:18px">
+    ? `<div class="prov bad"><div>${ic("error")}</div><div><b>${L("ההתקנה נדחתה", "The install was refused")}</b><ul style="margin:6px 0 0;padding-inline-start:18px">
         ${pre.refusals.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div>`
     : "";
 
@@ -1470,27 +1658,27 @@ function disclosureSheet(pre) {
     $("#sheet").innerHTML = `
       <div class="sheetcard wide" role="alertdialog" aria-modal="true">
         <div class="dischead">
-          <h2 style="margin:0">${esc(name)} <span class="idl" title="${esc(pre.id)}">גרסה <bdi>${esc(pre.version || "?")}</bdi></span></h2>
-          <p style="margin:6px 0 0">${esc((d.summary || {}).he || (d.summary || {}).en || "")}</p>
+          <h2 style="margin:0">${esc(name)} <span class="idl" title="${esc(pre.id)}">${L("גרסה", "Version")} <bdi>${esc(pre.version || "?")}</bdi></span></h2>
+          <p style="margin:6px 0 0">${esc(said(d.summary || {}))}</p>
           ${provBanner(pre.provenance)}
           ${refusals}
         </div>
         <div class="discbody">
-          ${sect(`סודות שהאפליקציה תחזיק (${(d.credentials || []).length})`, creds)}
-          ${sect("מה היא תוכל לעשות במכונה", powers)}
-          ${sect("מה עוד יותקן", pulls)}
-          ${sect("יכולות שהיא צורכת", uses)}
-          ${sect("כתובות ופורטים", hosts)}
-          ${sect("אחסון", pills(d.volumes))}
-          ${sect("עלות", `<div class="kv"><span>מעבד</span><span>${esc(r.cpus ?? "—")}</span></div>
-            <div class="kv"><span>זיכרון</span><span>${esc(r.memory ?? "—")}</span></div>
-            <div class="kv"><span>אימג'ים</span><span>${esc((d.images || []).join(", ") || "—")}</span></div>
-            <div class="kv"><span>אוטומציות</span><span>${auto.n8n ? `${auto.workflows} תהליכי n8n` : "—"}</span></div>
-            ${a.size ? `<div class="kv"><span>גודל החבילה</span><span>${esc(a.size)} בתים</span></div>` : ""}`)}
+          ${sect(L(`סודות שהיישום יחזיק (${(d.credentials || []).length})`, `Secrets the app will hold (${(d.credentials || []).length})`), creds)}
+          ${sect(L("מה הוא יוכל לעשות במכונה", "What it can do on the machine"), powers)}
+          ${sect(L("מה עוד יותקן", "What else is installed"), pulls)}
+          ${sect(L("יכולות שהוא צורך", "Capabilities it uses"), uses)}
+          ${sect(L("כתובות ופורטים", "Addresses and ports"), hosts)}
+          ${sect(L("אחסון", "Storage"), pills(d.volumes))}
+          ${sect(L("עלות", "Cost"), `<div class="kv"><span>${L("מעבד", "CPU")}</span><span>${esc(r.cpus ?? "—")}</span></div>
+            <div class="kv"><span>${L("זיכרון", "Memory")}</span><span>${esc(r.memory ?? "—")}</span></div>
+            <div class="kv"><span>${L("אימג'ים", "Images")}</span><span>${esc((d.images || []).join(", ") || "—")}</span></div>
+            <div class="kv"><span>${L("אוטומציות", "Automations")}</span><span>${auto.n8n ? L(`${auto.workflows} תהליכי n8n`, `${auto.workflows} n8n workflows`) : "—"}</span></div>
+            ${a.size ? `<div class="kv"><span>${L("גודל החבילה", "Package size")}</span><span>${esc(a.size)} ${L("בתים", "bytes")}</span></div>` : ""}`)}
         </div>
         <div class="discacts">
-          <button class="btn ghost" data-x="0">ביטול</button>
-          <button class="btn primary" data-x="1"${pre.installable ? "" : " disabled"}>התקן</button>
+          <button class="btn ghost" data-x="0">${L("ביטול", "Cancel")}</button>
+          <button class="btn primary" data-x="1"${pre.installable ? "" : " disabled"}>${L("התקן", "Install")}</button>
         </div>
       </div>`;
     $("#sheet").classList.add("on");
@@ -1511,12 +1699,13 @@ async function previewAndInstall() {
   const go = $("#instgo");
   const ref = $("#instref").value.trim();
   if (!ref && !INSTALL_FILE) {
-    instNote(`<b>הדביקו כתובת</b> לחבילת אפליקציה (<code>.zip</code>/<code>.tar.gz</code>),
-      מזהה אפליקציה מהקטלוג החתום, או בחרו קובץ מהמחשב.`);
+    instNote(L(`<b>הדביקו כתובת</b> לחבילת יישום (<code>.zip</code>/<code>.tar.gz</code>),
+      מזהה יישום מהקטלוג החתום, או בחרו קובץ מהמחשב.`, `<b>Paste an address</b> of an app package (<code>.zip</code>/<code>.tar.gz</code>),
+      an app ID from the signed catalog, or choose a file from the computer.`));
     return;
   }
   go.classList.add("busy"); go.disabled = true;
-  instNote("בודק את החבילה — הורדה, אימות חתימה וגיבוב, ואימות המניפסט מול הקטלוג…");
+  instNote(L("בודק את החבילה — הורדה, אימות חתימה וגיבוב, ואימות המניפסט מול הקטלוג…", "Checking the package — download, signature and hash check, and the manifest against the catalog…"));
   let pre;
   try {
     let r;
@@ -1533,15 +1722,15 @@ async function previewAndInstall() {
     pre = await r.json().catch(() => null);
     if (!r.ok || !pre) throw new Error((pre && pre.error) || binaSaid(r.status));
   } catch (e) {
-    instNote(`<b style="color:var(--red)">נדחה:</b> ${esc(e.message)}`);
-    binaTell(`הבדיקה נכשלה: ${e.message}`, "bad", 9000);
+    instNote(`<b style="color:var(--red)">${L("נדחה:", "Refused:")}</b> ${esc(e.message)}`);
+    binaTell(L(`הבדיקה נכשלה: ${e.message}`, `The check failed: ${e.message}`), "bad", 9000);
     return;
   } finally { go.classList.remove("busy"); go.disabled = false; }
 
   const ok = await disclosureSheet(pre);
-  if (!ok) { instNote("בוטל — לא נכתב דבר."); return; }
+  if (!ok) { instNote(L("בוטל — לא נכתב דבר.", "Cancelled — nothing was written.")); return; }
 
-  instNote(`מתקין את <b>${esc(pre.id)}</b>…`);
+  instNote(L(`מתקין את <b>${esc(pre.id)}</b>…`, `Installing <b>${esc(pre.id)}</b>…`));
   try {
     const install = (more) => fetch("api/catalog/install", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -1555,29 +1744,30 @@ async function previewAndInstall() {
     if (r.status === 409 && d.herd) {
       const there = d.herd.label || d.herd.home;
       if (!await binaAsk({
-        title: `להפעיל את ${pre.id} גם כאן?`,
-        body: `העדר מריץ את ${pre.id} ב-${there}, ומכאן היא נפתחת דרך הקישור.\nעותק שני כאן מתחיל ריק — בלי הנתונים ובלי הכניסות שיש שם.`,
-        facts: [["רצה ב", there], ["עותק שני", "הלשכה הזאת"]],
-        ok: "להפעיל עותק שני כאן", danger: true })) { instNote("בוטל — לא נכתב דבר."); return; }
+        title: L(`להפעיל את ${pre.id} גם כאן?`, `Start ${pre.id} here too?`),
+        body: L(`העדר מריץ את ${pre.id} ב-${there}, ומכאן היא נפתחת דרך הקישור.\nעותק שני כאן מתחיל ריק — בלי הנתונים ובלי הכניסות שיש שם.`,
+          `The herd runs ${pre.id} on ${there}, and from here it opens through the link.\nA second copy here starts empty — without the data and the sign-ins it has there.`),
+        facts: [[L("רצה ב", "Runs on"), there], [L("עותק שני", "Second copy"), L("הלשכה הזאת", "This office")]],
+        ok: L("להפעיל עותק שני כאן", "Start a second copy here"), danger: true })) { instNote(L("בוטל — לא נכתב דבר.", "Cancelled — nothing was written.")); return; }
       r = await install({ anyway: true });
       d = await r.json().catch(() => null);
       if (!d) throw new Error(binaSaid(r.status));
     }
     if (r.status === 202) {                 // placed, and still being brought up: follow it to the end
       r = await untilDone(`api/apps/${encodeURIComponent(pre.id)}`, "job", { cache: "no-store" },
-        (step) => instNote(`מתקין את <b>${esc(pre.id)}</b> — ${esc(BRINGUP_HE[step] || "")}…`));
+        (step) => instNote(L(`מתקין את <b>${esc(pre.id)}</b> — ${esc(BRINGUP_HE[step] || "")}…`, `Installing <b>${esc(pre.id)}</b> — ${esc(BRINGUP_HE[step] || "")}…`)));
       d = Object.assign(d, await r.json().catch(() => ({})));
     }
     if (!r.ok) throw new Error(d.error || (d.create_errors || [])[0] || binaSaid(r.status));
-    instNote(`<b>${esc(pre.id)}</b> הותקנה — ${esc(d.installed_from || "")}`);
-    binaTell(`${pre.id} הותקנה והופעלה (${d.running ?? 0}/${d.total ?? 0} שירותים)`, "ok", 8000);
+    instNote(L(`<b>${esc(pre.id)}</b> הותקנה — ${esc(d.installed_from || "")}`, `<b>${esc(pre.id)}</b> was installed — ${esc(d.installed_from || "")}`));
+    binaTell(L(`${pre.id} הותקנה והופעלה (${d.running ?? 0}/${d.total ?? 0} שירותים)`, `${pre.id} was installed and started (${d.running ?? 0}/${d.total ?? 0} services)`), "ok", 8000);
     $("#instref").value = ""; INSTALL_FILE = null; $("#instfile").value = "";
     STATE.tab = "installed";
     notifyModulesChanged();
     await load();
   } catch (e) {
-    instNote(`<b style="color:var(--red)">ההתקנה נכשלה:</b> ${esc(e.message)}`);
-    binaTell(`ההתקנה נכשלה: ${e.message}`, "bad", 9000);
+    instNote(`<b style="color:var(--red)">${L("ההתקנה נכשלה:", "The install failed:")}</b> ${esc(e.message)}`);
+    binaTell(L(`ההתקנה נכשלה: ${e.message}`, `The install failed: ${e.message}`), "bad", 9000);
   }
 }
 
@@ -1587,20 +1777,20 @@ async function loadCatalogMeta() {
   try {
     const d = await (await fetch("api/catalog")).json();
     if (d.error) {
-      $("#instsub").textContent = "אין קטלוג חתום מקומי — ניתן להתקין מכתובת או מקובץ. " +
-        "(ליצירת קטלוג: ./dgo catalog build)";
+      $("#instsub").textContent = L("אין קטלוג חתום מקומי — ניתן להתקין מכתובת או מקובץ. ", "There is no local signed catalog — you can install from an address or a file. ") +
+        L("(ליצירת קטלוג: ./dgo catalog build)", "(to make a catalog: ./dgo catalog build)");
       return;
     }
     const ids = (d.entries || []).map((e) => e.id);
-    $("#instsub").innerHTML = `קטלוג חתום: <b>${esc((d.meta || {}).signature || "")}</b> · ` +
-      `${one(ids.length, "אפליקציה אחת", "אפליקציות")}: ${esc(ids.join(", "))}`;
+    $("#instsub").innerHTML = `${L("קטלוג חתום:", "Signed catalog:")} <b>${esc((d.meta || {}).signature || "")}</b> · ` +
+      `${one(ids.length, L("יישום אחד", "one app"), L("יישומים", "apps"))}: ${esc(ids.join(", "))}`;
   } catch { /* the store still works without a local catalog */ }
 }
 
 /* ── data ─────────────────────────────────────────────────────────────────── */
 /* A failed read is never "no apps". An error answer (the console's 502 when this service is slow,
    a restart in progress) used to be parsed as a catalog with no `apps` key and rendered as
-   "0 אפליקציות · אין כאן אפליקציות" — the one wrong answer this screen must never show. Now an error
+   "0 יישומים · אין כאן יישומים" — the one wrong answer this screen must never show. Now an error
    keeps the last list on screen and says what happened; with nothing loaded yet it says so plainly. */
 /* A tick that finds its last read still OUT is dropped. The list is asked for every 5 s — every
    second while a job runs — and an answer can take longer than that: on 2026-10-09 it took 5 to 13
@@ -1642,14 +1832,14 @@ function loadFailed(why) {
   STATE.loadError = why;
   if (STATE.apps.length) {
     render();
-    $("#note").textContent = `הרענון האחרון נכשל — מוצג המצב הקודם · ${why}`;
+    $("#note").textContent = `${L("הרענון האחרון נכשל — מוצג המצב הקודם ·", "The last refresh failed — the previous state is shown ·")} ${why}`;
     return;
   }
   // The note above says a failed read with nothing loaded "says so plainly" — the header printed the
   // opposite: "טוען את רשימת האפליקציות…" over a card that had already given up. A load that never
   // ends is the one thing this screen may not promise over a failure (DGO-521).
-  $("#sub").textContent = "רשימת האפליקציות לא נטענה";
-  $("#grid").innerHTML = `<div class="empty">רשימת האפליקציות עוד לא נטענה — שירות ניהול האפליקציות איטי או מופעל מחדש.
+  $("#sub").textContent = L("רשימת היישומים לא נטענה", "The list of apps did not load");
+  $("#grid").innerHTML = `<div class="empty">${L("רשימת היישומים עוד לא נטענה — שירות ניהול היישומים איטי או מופעל מחדש.", "The list of apps has not loaded yet — the app management service is slow or restarting.")}
     <br><span style="font-size:12px">${esc(why)}</span></div>`;
 }
 
@@ -1686,8 +1876,8 @@ $("#instfile").addEventListener("change", (e) => {
   INSTALL_FILE = e.target.files[0] || null;
   if (INSTALL_FILE) {
     $("#instref").value = "";
-    instNote(`נבחר קובץ: <b>${esc(INSTALL_FILE.name)}</b> (${one(INSTALL_FILE.size, "בייט אחד", "בתים")}). ` +
-      `קובץ שהועלה אינו חתום — אלא אם הגיבוב שלו מופיע בקטלוג החתום, וזה ייבדק בשלב הבא.`);
+    instNote(`${L("נבחר קובץ:", "File chosen:")} <b>${esc(INSTALL_FILE.name)}</b> (${one(INSTALL_FILE.size, L("בייט אחד", "one byte"), L("בתים", "bytes"))}). ` +
+      L(`קובץ שהועלה אינו חתום — אלא אם הגיבוב שלו מופיע בקטלוג החתום, וזה ייבדק בשלב הבא.`, `An uploaded file is not signed — unless its hash appears in the signed catalog, which the next step checks.`));
   }
 });
 $("#instref").addEventListener("input", () => {

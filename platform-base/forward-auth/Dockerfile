@@ -9,8 +9,9 @@
 # (TARGETOS/TARGETARCH, BuildKit's): an arm64 image made on an x86 machine — the Android guest,
 # android-engine.yml — compiles and tests natively, not under QEMU, where PBKDF2's 210 000 rounds a
 # sign-in ran the tests past go test's 10 minutes (run 41404405121). Built for its own platform, the same.
-# Go 1.27.4, pinned by digest: on 1.22/1.23 (out of support) govulncheck finds 47 advisories this service reaches (DGO-2520)
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
+# Go 1.27.5, pinned by digest: on 1.22/1.23 (out of support) govulncheck finds 47 advisories this service reaches (DGO-2520);
+# 1.27.4's http2 (GO-2026-7052) is fixed in 1.27.5
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build
 ARG TARGETOS TARGETARCH
 WORKDIR /src
 # go.mod first, sources second: an edit to a .go file does not invalidate the module layer.
@@ -30,7 +31,7 @@ RUN CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -trimpath -
 FROM scratch
 COPY --from=build /out/forward-auth /forward-auth
 # The service's own directory, 700 and owned by the uid it runs as: a NEW store mounted here
-# (data/forward-auth/state, which `bbox run` seeds from the image, DGO-2019) starts as a copy of it —
+# (data/forward-auth/state, which `dgo run` seeds from the image, DGO-2019) starts as a copy of it —
 # ownership included — so the service can write the users file at first-run setup and nobody else can
 # list it (DGO-1090).
 COPY --from=build --chown=65534:65534 /out/state /etc/forward-auth

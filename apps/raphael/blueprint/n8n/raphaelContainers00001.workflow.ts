@@ -58,6 +58,8 @@ const NOTIFY = 'http://notifications:8977/api/notifications';
 // ONE IS SAID AS ONE (DGO-526) — see the note in raphaelMachine00001; a Code node cannot import.
 const num = n => Number(n).toLocaleString('he-IL');
 const one = (n, single, many) => (Number(n) === 1 ? single : num(n) + ' ' + many);
+// the English twin's (DGO-3313): the notice carries title_en/body_en beside the Hebrew
+const oneEn = (n, single, many) => (Number(n) === 1 ? single : Number(n).toLocaleString('en-US') + ' ' + many);
 let ov;
 try {
   ov = await this.helpers.httpRequest({ method: 'GET', url: OV, json: true, timeout: 20000 });
@@ -83,7 +85,9 @@ if (crashed.length) {
       method: 'POST', url: NOTIFY, json: true, timeout: 20000,
       body: { source: 'raphael', source_id: 'scan-containers-crashed',
         title: 'רפאל: ' + one(crashed.length, 'קונטיינר אחד קרס או בלולאת ריסטארט', 'קונטיינרים קרסו או בלולאת ריסטארט'),
-        body: crashed.join(', ') + ' — מוצע לבדוק את היומנים ולשקול recreate', level: 'warn' },
+        body: crashed.join(', ') + ' — מוצע לבדוק את היומנים ולשקול recreate', level: 'warn',
+        title_en: 'Raphael: ' + oneEn(crashed.length, 'one container crashed or is in a restart loop', 'containers crashed or are in a restart loop'),
+        body_en: crashed.join(', ') + ' — check the logs and consider a recreate' },
     });
   } catch (e) { /* the notice is best-effort; the finding is still returned */ }
 } else {

@@ -187,4 +187,23 @@ s.fire('click'); ok(tell.children.length === 0, '…and leaves when it is presse
 binaTell('נשמר', 'ok', 3000); ok(timers[timers.length - 1][1] === 3000, 'a bare number is still the time it stays');
 tell.children.slice().forEach((n) => n.remove());
 
+/* ── the office's language (DGO-3313) ───────────────────────────────────────────────────────── */
+p = binaAsk({ title: 'Delete every saved secret?', danger: true, input: { label: 'To continue, type: Delete all', must: 'Delete all' } });
+field = card().all().find((n) => n.tag === 'input');
+field.value = 'delete all'; field.fire('input');
+ok(btn('danger').disabled === false, 'a typed word is matched without case — a phone capitalises the first letter, a person may not');
+field.value = 'delete al'; field.fire('input'); ok(btn('danger').disabled === true, '…and a near miss is still not it');
+press('Escape'); ok(await p === null, 'cancelled');
+// an English office: the page has the bina-lang runtime's L and <html dir="ltr">
+win.L = (he, en) => (en == null || en === '' ? he : en);
+doc.documentElement = { getAttribute: (k) => (k === 'dir' ? 'ltr' : null) };
+p = binaAsk({ title: 'Remove the computer?' });
+ok(card().attrs.dir === 'ltr' && btn('primary').textContent === 'OK' && card().find('bask-btn').some((b) => b.textContent === 'Cancel'),
+   'in an English office the card is left to right and its own buttons are English');
+press('Escape'); ok(await p === false, 'cancelled');
+delete win.L; delete doc.documentElement;
+p = binaAsk({ title: 'שם' });
+ok(card().attrs.dir === 'rtl' && btn('primary').textContent === 'אישור', 'and with no runtime on the page, Hebrew and right to left as before');
+press('Escape'); await p;
+
 console.log(`bina-ask: ${passed} checks passed`);

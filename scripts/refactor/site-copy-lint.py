@@ -46,10 +46,8 @@ HOME = "https://digital-office.co.il/"
 LEFTOVERS = ("*.bak", "*.bak*", "*.orig", "*~", "*.swp", ".DS_Store", "._*")
 #: a tracked file outside the site that holds one of its pages' bytes ON PURPOSE, with why. A declaration whose file
 #: no longer holds those bytes (or is gone) fails, so the list cannot outlive what it declares.
-KNOWN_COPIES = {
-    "context/private/research/DGO paper 2026-11-19/dgo-is-all-you-need.html":
-        "the paper's research run, dated and frozen: where /paper/ was written, not a place the site is edited from",
-}
+KNOWN_COPIES: dict[str, str] = {}   # the paper's research run (context/private/research/DGO paper 2026-11-19) left the
+                                    # list when /paper/ moved on from it: dgo, not bbox, then «All You Need Is DGO»
 
 
 def sha(data: bytes) -> str:

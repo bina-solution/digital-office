@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+#: sync-registry-converge — converge settings.sync_registry toward the tracked fixture (idempotent)
 """Converge `settings.sync_registry` toward the tracked fixture. Idempotent.
 
 WHY THIS EXISTS

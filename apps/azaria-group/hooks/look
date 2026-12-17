@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#: look [--json] — the group's look checked and set now: the bot «Azaria», the DGO mark as its picture, the office's logo as the group's:  ./dgo azaria-group look
+# Pipes the app's own CLI (apps/azaria-group/cli.py) into its container: no address, no key, no rebuild (DGO-2823).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T azaria-group python - look "$@" < "$(npath "${REPO_ROOT}")/apps/azaria-group/cli.py"

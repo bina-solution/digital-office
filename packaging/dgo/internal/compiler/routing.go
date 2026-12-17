@@ -109,7 +109,8 @@ func renderRouting(repo string, cat *Catalog, order []string, env *dotenv) (stri
 				return "", err
 			}
 			o.add(either(get(r, "service"), aid), "labels", labels...)
-			// on demand (DGO-1270): the idle window on the app, its routers again on the waker
+			// on demand (DGO-1270): the idle window on the app; and every app's routers again on the waker
+			// (DGO-3573), but never the waker's own
 			if truthy(get(r, "on_demand")) {
 				idle, err := onDemandIdle(aid, r)
 				if err != nil {
@@ -118,7 +119,11 @@ func renderRouting(repo string, cat *Catalog, order []string, env *dotenv) (stri
 				if waker != nil {
 					o.add(either(get(r, "service"), aid), "labels", onDemandLabel+"="+strconv.FormatInt(idle, 10),
 						onDemandAppLabel+"="+aid)
-					o.add(waker.svc, "labels", onDemandLabels(aid, r, labels)...)
+				}
+			}
+			if svc := pyval.Str(either(get(r, "service"), aid)); waker != nil && svc != waker.svc {
+				if twins := onDemandLabels(aid, r, labels); len(twins) > 0 {
+					o.add(waker.svc, "labels", twins...)
 					woken = true
 				}
 			}
@@ -189,34 +194,6 @@ func renderRouting(repo string, cat *Catalog, order []string, env *dotenv) (stri
 		}
 	}
 
-	// The hosts the COMMITTED sign-in blueprint resolves (`!Env [NAME_BASE_URL, default]`), compiled
-	// onto the services that apply blueprints — those that mount them — and only while authentik is on.
-	if enabled["authentik"] && cat.Apps["authentik"] != nil {
-		committed, _, err := committedSSOEstate(repo)
-		if err != nil {
-			return "", err
-		}
-		hostEnv, err := ssoHostEnv(repo, cat, order)
-		if err != nil {
-			return "", err
-		}
-		var lines []any
-		for _, k := range sortedKeys(hostEnv) {
-			if _, owned := committed[k]; owned {
-				lines = append(lines, k+"=${"+k+":-"+hostEnv[k]+"}")
-			}
-		}
-		appliers, err := composeServicesMounting(repo, cat.Apps["authentik"], "/blueprints/custom")
-		if err != nil {
-			return "", err
-		}
-		for _, svc := range appliers {
-			if len(lines) > 0 {
-				o.add(svc, "environment", lines...)
-			}
-		}
-	}
-
 	// The catalogue plane: an app's declared engine profiles, handed to it as JSON on its own variable.
 	for _, aid := range order {
 		doc := cat.Apps[aid].doc
@@ -261,6 +238,44 @@ func renderRouting(repo string, cat *Catalog, order []string, env *dotenv) (stri
 			return "", err
 		}
 		o.add(tgt, "environment", "PLATFORM_SERVICES="+yamlish.FlaskJSON(plat))
+	}
+
+	// The business's names for the console's home line (DGO-3330): where the first app serving brand.v1 is, never
+	// which app it is (G9).
+	brand := ""
+	for _, aid := range order {
+		caps, err := dicts(get(cat.Apps[aid].doc, "capabilities"), aid+": capabilities")
+		if err != nil {
+			return "", err
+		}
+		for _, c := range caps {
+			if s, ok := get(c, "endpoint").(string); ok && s != "" && pyEqual(get(c, "interface"), "brand.v1") {
+				brand = s
+				break
+			}
+		}
+		if brand != "" {
+			break
+		}
+	}
+	if brand != "" && console != nil {
+		tgt, err := routedService(console, "console", "console")
+		if err != nil {
+			return "", err
+		}
+		o.add(tgt, "environment", "BRAND_URL="+brand)
+	}
+
+	// an app's own domain (DGO-3211): https-redirect's belt answers only the office's names, so it is told the
+	// hosts `dgo-port80-own` sends it, from the same list
+	if port80Redirect(env, order) {
+		own, err := ownNameHosts(cat, order, env)
+		if err != nil {
+			return "", err
+		}
+		if len(own) > 0 {
+			o.add("https-redirect", "environment", "HTTPS_REDIRECT_HOSTS="+strings.Join(own, ","))
+		}
 	}
 
 	if o.svcs.Len() == 0 {
@@ -546,9 +561,14 @@ func onDemandIdle(appID string, r *yamlish.Map) (int64, error) {
 	return secs, nil
 }
 
+// priorityRe is reconcile.py's _PRIORITY: a router's own priority, as a whole number.
+var priorityRe = regexp.MustCompile(`^-?[0-9]{1,9}$`)
+
 // onDemandLabels is on_demand_labels(): every router `labels` declares for the route, again under
 // `<name>-wake-<suffix>` — the waker's service, priority 1, the route's middlewares and then the one
-// that names the app.
+// that names the app. A router whose own priority is 1 or below (not 0) gets no copy, a copy never carries
+// the original's priority, keeps only a provider's middlewares (not `@docker`, not a bare name), and nothing
+// at all is returned when no router is copied (DGO-3573).
 func onDemandLabels(appID string, r *yamlish.Map, labels []any) []any {
 	name := pyval.Str(either(get(r, "name"), appID))
 	pre := "traefik.http.routers." + name + "-"
@@ -568,11 +588,29 @@ func onDemandLabels(appID string, r *yamlish.Map, labels []any) []any {
 	}
 	var out []any
 	for _, suffix := range suffixes {
+		low := false
+		for _, f := range routers[suffix] {
+			if v := strings.TrimSpace(f.value); f.name == "priority" && priorityRe.MatchString(v) {
+				if n, _ := strconv.ParseInt(v, 10, 64); n <= 1 && n != 0 {
+					low = true
+				}
+			}
+		}
+		if low {
+			continue
+		}
 		p := "traefik.http.routers." + name + "-wake-" + suffix
 		var chain []string
 		for _, f := range routers[suffix] {
 			if f.name == "middlewares" {
-				chain = append(chain, f.value)
+				for _, m := range strings.Split(f.value, ",") {
+					if strings.Contains(m, "@") && !strings.HasSuffix(strings.TrimSpace(m), "@docker") {
+						chain = append(chain, m)
+					}
+				}
+				continue
+			}
+			if f.name == "priority" {
 				continue
 			}
 			value := f.value
@@ -582,6 +620,9 @@ func onDemandLabels(appID string, r *yamlish.Map, labels []any) []any {
 			out = append(out, p+"."+f.name+"="+value)
 		}
 		out = append(out, p+".priority=1", p+".middlewares="+strings.Join(append(chain, name+"-wake"), ","))
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return append(out, "traefik.http.middlewares."+name+"-wake.headers.customrequestheaders."+wakeHeader+"="+appID)
 }

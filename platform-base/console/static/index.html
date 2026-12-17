@@ -3,7 +3,23 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>הלשכה הדיגיטלית · ניהול תהליכים עסקיים</title>
+<title data-he="הלשכה הדיגיטלית · ניהול תהליכים עסקיים" data-en="Digital Office · business process management">הלשכה הדיגיטלית · ניהול תהליכים עסקיים</title>
+<!-- WHAT A LINK TO THIS PAGE LOOKS LIKE BEFORE ANYONE OPENS IT (the owner, msg 4081: «תצוגה מקדימה של הקישור»).
+     Measured 2026-12-10: bina-solutions.co.il carried og:title/description/url/site_name and previewed well, while this
+     console carried NONE — so every link the office sent previewed as a bare address. Telegram, WhatsApp and Slack read
+     exactly these tags; nothing here is drawn by the shell. The image is the office's own mark as an SVG (crawlers that
+     refuse SVG fall back to the title and description, which is why both are written out in full). -->
+<meta property="og:type" content="website"/>
+<meta property="og:site_name" content="הלשכה הדיגיטלית"/>
+<meta property="og:title" content="הלשכה הדיגיטלית · ניהול תהליכים עסקיים"/>
+<meta property="og:description" content="כל היישומים של העסק במקום אחד — קבצים, מייל, מסמכים, הנהלת חשבונות ומשימות, עם סוכן AI שמפעיל אותם. פלטפורמה שהעסק מריץ אצלו."/>
+<meta property="og:image" content="/mark-full.svg"/>
+<meta property="og:locale" content="he_IL"/>
+<meta name="twitter:card" content="summary"/>
+<meta name="twitter:title" content="הלשכה הדיגיטלית · ניהול תהליכים עסקיים"/>
+<meta name="twitter:description" content="כל היישומים של העסק במקום אחד, עם סוכן AI שמפעיל אותם."/>
+<meta name="twitter:image" content="/mark-full.svg"/>
+<meta name="description" content="הלשכה הדיגיטלית — כל היישומים של העסק במקום אחד, עם סוכן AI שמפעיל אותם."/>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
 <link rel="stylesheet" href="/style.css"/>
 <link rel="stylesheet" href="/desktop.css"/>
@@ -13,14 +29,14 @@
 <body>
 <!-- B6 a11y — the first tab stop, invisible until it has focus. Without it, reaching the content by
      keyboard means tabbing through the entire side nav on every single page load. -->
-<a class="skiplink" href="#content">דלג לתוכן</a>
+<a class="skiplink" href="#content" data-he="דלג לתוכן" data-en="Skip to content">דלג לתוכן</a>
 <div id="app">
   <!-- No side rail (DGO-2132): a computer is the desk (desktop.js), and this shell — every screen narrower than
        1024px — navigates by the home and the bar under it. The office's mark stays here, once, for the home's title
        (app.js homeTitle reads it). The <title> above carries the business's generic name: it is the string a
        browser tab shows before any JS has run, and app.js's applyBrand() names the business once it answers.
        The mark is a copy of platform-base/bina-ui/brand/mark.html, kept identical by gate G27. -->
-  <template id="brandMark"><span class="logo"><!-- @bina-brand:start --><svg viewBox="53.57 53.57 892.86 892.86" aria-hidden="true" focusable="false"><rect class="t" x="53.57" y="53.57" width="892.86" height="892.86" rx="196.43"/><rect x="267.32" y="276.79" width="71.25" height="71.25" rx="19.24" class="a"/><rect x="267.32" y="419.29" width="71.25" height="285" rx="19.24" class="m"/><path d="M429.06 276.79H675.59A19.24 19.24 0 0 1 694.82 296.02V685.05A19.24 19.24 0 0 1 675.59 704.29H429.06A19.24 19.24 0 0 1 409.82 685.05V296.02A19.24 19.24 0 0 1 429.06 276.79ZM500.31 348.04A19.24 19.24 0 0 0 481.07 367.27V613.8A19.24 19.24 0 0 0 500.31 633.04H604.34A19.24 19.24 0 0 0 623.57 613.8V367.27A19.24 19.24 0 0 0 604.34 348.04Z" class="m"/><rect x="516.7" y="419.29" width="71.25" height="142.5" rx="19.24" class="a"/></svg><!-- @bina-brand:end --></span></template>
+  <template id="brandMark"><span class="logo"><!-- @bina-brand:start --><svg viewBox="215 215 570 570" aria-hidden="true" focusable="false"><rect class="t" x="215" y="215" width="570" height="570"/><rect x="286.25" y="643.42" width="427.5" height="71.25" rx="19.24" class="m"/><path d="M305.49 287.17H694.51A19.24 19.24 0 0 1 713.75 306.41V552.93A19.24 19.24 0 0 1 694.51 572.17H305.49A19.24 19.24 0 0 1 286.25 552.93V306.41A19.24 19.24 0 0 1 305.49 287.17ZM376.74 358.42A19.24 19.24 0 0 0 357.5 377.66V481.68A19.24 19.24 0 0 0 376.74 500.92H623.26A19.24 19.24 0 0 0 642.5 481.68V377.66A19.24 19.24 0 0 0 623.26 358.42Z" class="m"/><rect x="428.75" y="394.04" width="142.5" height="71.25" rx="19.24" class="a"/></svg><!-- @bina-brand:end --></span></template>
   <main class="main">
     <header class="topbar">
       <div class="tb-left">
@@ -28,7 +44,7 @@
         <h1 id="viewTitle"></h1>
       </div>
       <div class="tb-right">
-        <button id="paletteBtn" class="search-btn" title="חיפוש מסך (Ctrl+K)"><svg class="ic-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>חיפוש</span><span class="kbd">Ctrl K</span></button>
+        <button id="paletteBtn" class="search-btn" title="חיפוש מסך (Ctrl+K)" data-he="חיפוש" data-en="Search"><svg class="ic-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span data-he="חיפוש" data-en="Search">חיפוש</span><span class="kbd">Ctrl K</span></button>
         <!-- The one control that gives an app the whole screen and takes it back (owner, 2026-10-12:
              «איך כדאי לאפשר מצב מסך מלא וחזרה כדי לאפשר את ייעול השימוש במסך»). On a phone the shell's
              own chrome costs 118px — 15% of the screen — before the app has drawn anything. Two icons
@@ -66,14 +82,16 @@
     <!-- tabindex="-1" so the skip link can actually move focus here; without it the browser scrolls
          to the anchor and leaves focus in the nav, which is the failure mode that makes skip links
          look present and do nothing. -->
-    <div class="content" id="content" tabindex="-1"><div class="spin">טוען…</div></div>
+    <div class="content" id="content" tabindex="-1"><div class="spin" data-he="טוען…" data-en="Loading…">טוען…</div></div>
     <div class="embedwrap hidden" id="embedwrap">
       <!-- allow: a framed app may ASK for the camera, microphone and screen, as it could in a tab of
            its own; the browser still asks the person. `*`, not the default 'src': a tile whose frame
            starts on the console (/a/<alias>/) and is redirected to the app's own host would otherwise
            lose it on arrival — the video meetings' tile does exactly that (apps/meet, DGO-826). An app
-           under /a/ is the console's own origin and had all of this already. -->
-      <div class="embed"><iframe id="frame" src="about:blank" allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; clipboard-write *"></iframe></div>
+           under /a/ is the console's own origin and had all of this already. Reading the clipboard is set per
+           app as the frame is aimed (app.js frameAllow, DGO-3149): only a desktop app the office streams; 'none'
+           until then, since a frame of the console's own origin has it by default. -->
+      <div class="embed"><iframe id="frame" src="about:blank" allow="camera *; microphone *; display-capture *; fullscreen *; autoplay *; clipboard-write *; clipboard-read 'none'"></iframe></div>
     </div>
   </main>
 </div>
@@ -85,6 +103,9 @@
 <!-- a link inside an embedded app that names the CONSOLE belongs to the shell, not to the frame
      (platform-base/console/test_frame_links.mjs runs the half that needs no browser) -->
 <script src="/frame-links.js"></script>
+<!-- in the Digital Office app the window's buttons stand over this page and its bar is the window's title bar
+     (DGO-3149): where they are, and the bar's ink they are drawn in -->
+<script src="/wco.js"></script>
 <!-- which tile a link names, when the name is the app's alias or another office's module id
      (platform-base/console/test_module_ref.mjs runs it without a browser) -->
 <script src="/module-ref.js"></script>
@@ -93,10 +114,16 @@
 <!-- an app that needs a person in another app's screen (a sign-in in the office browser) gets him
      there and back (DGO-1336; platform-base/console/test_handoffs.mjs runs its rule without a browser) -->
 <script src="/handoffs.js"></script>
+<!-- an app that draws its own window bar (Claude Desktop) gets no second one from the desk: its caption holds the
+     window and its own –▢✕ are the window's (DGO-3149; platform-base/console/test_own_frame.mjs runs it without a browser) -->
+<script src="/own-frame.js"></script>
 <script src="/desktop.js"></script>
 <script src="/desktop-memory.js"></script>
 <!-- the power & sleep card of the settings view (reads/writes the machine service) -->
 <script src="/power-settings.js"></script>
+<!-- the shell's OWN language (DGO-3003, the shell half of DGO-971): `/api/language` → <html lang dir>
+     and `t(he, en)` / `modName` / `modDesc` / `groupName`. Before app.js, which reads them while it draws. -->
+<script src="/shell-lang.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

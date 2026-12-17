@@ -29,7 +29,7 @@ docker version
 `./dgo install debian` checks the version: if a Docker other than 28 is installed, it stops and says so. To replace it (the containers stop, the data is kept):
 
 ```bash
-BBOX_REPLACE_DOCKER=1 ./dgo install debian
+DGO_REPLACE_DOCKER=1 ./dgo install debian
 ```
 
 ## Memory and disk

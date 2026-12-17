@@ -11,6 +11,7 @@ where it matters here: an item's `description_stripped` is Django's strip_tags o
 stdin, the RESULT line read back — the same contract hooks/plan speaks.
 """
 import contextlib
+import datetime
 import importlib.util
 import io
 import json
@@ -19,6 +20,7 @@ import re
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -43,6 +45,12 @@ class Store:
         self.projects, self.states, self.labels, self.modules, self.issues, self.members = {}, {}, {}, {}, {}, {}
         self.relations: dict = {}          # issue id -> the ids it `relates_to` (symmetric, as Plane keeps it)
         self.seq = 0
+        self.clock = 1_765_000_000         # Plane's `updated_at`: ten minutes later at every write (DGO-3156; past
+                                           # plan.py's DELTA_SLACK, so one page can reach back past a kept mark)
+
+    def now(self) -> str:
+        self.clock += 600
+        return datetime.datetime.fromtimestamp(self.clock, datetime.timezone.utc).isoformat()
 
     def since(self, mark: int) -> list:
         return self.calls[mark:]
@@ -75,7 +83,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _page(self, rows: list, q: dict):
         at = int(q.get("cursor") or 0)
-        self._send(200, {"results": rows[at:at + PAGE], "next_page_results": at + PAGE < len(rows), "next_cursor": str(at + PAGE)})
+        self._send(200, {"results": rows[at:at + PAGE], "next_page_results": at + PAGE < len(rows), "next_cursor": str(at + PAGE),
+                         "total_count": len(rows)})
 
     @staticmethod
     def _issue(i: dict, q: dict) -> dict:
@@ -173,14 +182,18 @@ class Handler(BaseHTTPRequestHandler):
                                 and i.get("external_source") == q["external_source"]), None)
                     return self._send(200, self._issue(hit, q)) if hit else \
                         self._send(404, {"error": "The required object does not exist."})
-                return self._page([self._issue(i, q) for i in s.issues[pid].values()], q)
+                rows = list(s.issues[pid].values())
+                if q.get("order_by") == "-updated_at":
+                    rows.sort(key=lambda i: i.get("updated_at") or "", reverse=True)
+                return self._page([self._issue(i, q) for i in rows], q)
             s.seq += 1
             iid = "iss-" + uuid.uuid4().hex[:6]
-            s.issues[pid][iid] = {"id": iid, "sequence_id": s.seq, "assignees": [], "labels": [], **body}
+            s.issues[pid][iid] = {"id": iid, "sequence_id": s.seq, "assignees": [], "labels": [], **body,
+                                  "updated_at": s.now()}
             return self._send(201, self._issue(s.issues[pid][iid], q))
         m = re.fullmatch(r"issues/([^/]+)/", sub)
         if m:
-            s.issues[pid][m.group(1)].update(body)
+            s.issues[pid][m.group(1)].update(body, updated_at=s.now())
             return self._send(200, self._issue(s.issues[pid][m.group(1)], q))
         m = re.fullmatch(r"work-items/([^/]+)/relations/", sub)
         if m:                               # `relates_to` both ways, as Plane stores one row and shows it on each side
@@ -370,6 +383,25 @@ def test_each_changed_field_is_one_patch():
     assert s.writes(s.since(mark)) == [] and r["updated"] == []
 
 
+def test_a_label_a_person_added_in_plane_is_never_stripped():
+    """v040's dry run (2026-12-10): items carried «חוסם 0.4», put on by hand in Plane and not in the plan; the PATCH
+    sent the plan's labels as the whole set, so an apply would have taken the release-blocker mark off."""
+    s = world()
+    plan = a_plan()
+    run(plan)
+    pid = next(iter(s.projects))
+    s.labels[pid]["lab-hand"] = {"id": "lab-hand", "name": "חוסם 0.4", "color": "#000000"}
+    s.item("a-001")["labels"] = s.item("a-001")["labels"] + ["lab-hand"]
+    mark = len(s.calls)
+    r, _ = run(plan)
+    assert s.writes(s.since(mark)) == [] and "item:a-001" in r["kept"]             # a label more in Plane: nothing to do
+    plan["modules"][0]["items"][0]["labels"] = ["שער", "באג"]
+    mark = len(s.calls)
+    r, _ = run(plan)
+    assert s.count(s.since(mark), "PATCH", r"/issues/") == 1 and r["updated"] == ["item:a-001"]
+    assert "lab-hand" in s.item("a-001")["labels"] and len(s.item("a-001")["labels"]) == 3, s.item("a-001")["labels"]
+
+
 def test_only_applies_the_named_keys():
     s = world()
     plan = a_plan()
@@ -423,6 +455,8 @@ def test_dry_run_changes_nothing_and_says_what_it_would():
     r, text = run(plan, PLANE_PLAN_DRY_RUN="1")
     assert s.writes(s.since(mark)) == []
     assert r["dry_run"] is True and "would update TST-2 [a-002]" in text
+    line = next(ln for ln in text.splitlines() if "would update TST-2 [a-002]" in ln)
+    assert line.rstrip().endswith("→ high") and "description" not in line and "name" not in line, line   # the field it differs in, and only it
     assert "item:a-002" in r["kept"] and r["updated"] == []
 
 
@@ -605,11 +639,9 @@ def test_every_declared_plan_parses_and_no_key_is_declared_twice():
         print("skip  test_every_declared_plan_parses_and_no_key_is_declared_twice: no yaml here")
         return
     seen: dict = {}
-    plans = [n for n in sorted(os.listdir(os.path.join(HERE, "plans"))) if n.endswith(".yaml")]
-    if not plans:   # a tree with no plans of its own: the public copy holds every office's plans back (DGO-2737)
-        print("skip  test_every_declared_plan_parses_and_no_key_is_declared_twice: this tree holds no plan")
-        return
-    for name in plans:
+    for name in sorted(os.listdir(os.path.join(HERE, "plans"))):
+        if not name.endswith(".yaml"):
+            continue
         with open(os.path.join(HERE, "plans", name), encoding="utf-8") as f:
             plan = yaml.safe_load(f)                                      # raises on the broken file, naming its line
         for module in plan.get("modules") or []:
@@ -620,6 +652,140 @@ def test_every_declared_plan_parses_and_no_key_is_declared_twice():
                 assert key not in seen, f"{key} is declared in {seen.get(key)} and {name}"
                 seen[key] = name
     assert seen, "no plan read"
+
+
+def test_a_title_the_project_already_holds_is_not_created_again():
+    # DGO-3090: the same decision under a second key became a second item (bs114: up to three copies each)
+    s = world()
+    plan = a_plan()
+    run(plan)
+    one = s.item("a-001")
+    plan["modules"][1]["items"].append({"key": "b-002", "name": "  ONE ", "description": "the same decision again"})
+    mark = len(s.calls)
+    r, _ = run(plan)
+    assert "item:b-002" not in r["created"], r["created"]
+    assert s.count(s.since(mark), "POST", r"/issues/$") == 0
+    assert any(p.startswith("b-002: not created") and f"TST-{one['sequence_id']}" in p for p in r["problems"]), r["problems"]
+
+
+PROJECT_PAGE = r"/projects/[^/]+/issues/\?(?!.*external_id)"     # the project's items, not a module's members
+
+
+def keep_items(s: Store, whole_ago: float = 0.0, mark: float | None = None, gen: str = "g1") -> dict:
+    """tasks.py's kept state of the test project, as `list` writes it (DGO-3095): every item but the newest (b-001
+    «four», then only in Plane: what the page of changes must bring), with the mark a little after the newest kept
+    one, so the page of three (four, three, two) reaches back past it. Returns {name: item}."""
+    pid = "proj-tst"
+    rows = sorted(s.issues[pid].values(), key=lambda i: i["updated_at"])
+    held = rows[:-1]
+    with open(os.environ["TASKS_CACHE"]) as f:
+        data = json.load(f)
+    data[f"{pid}:items"] = {"t": time.time(), "v": {"gen": gen}}
+    with open(os.environ["TASKS_CACHE"], "w") as f:
+        json.dump(data, f)
+    os.makedirs(os.environ["TASKS_CACHE"] + ".items", exist_ok=True)
+    newest = datetime.datetime.fromisoformat(held[-1]["updated_at"]).timestamp() + 301
+    with open(os.path.join(os.environ["TASKS_CACHE"] + ".items", f"{pid}.json"), "w") as f:
+        json.dump({"gen": "g1", "mark": newest if mark is None else mark, "whole_at": time.time() - whole_ago,
+                   "items": {i["id"]: {k: i[k] for k in ("id", "sequence_id", "name", "updated_at")} for i in held}}, f)
+    return {i["name"]: i for i in rows}
+
+
+def only_b002(s: Store, plan: dict, name: str):
+    """`--only b-002` with b-002 named `name`: (result, the project's pages it read)."""
+    items = plan["modules"][1]["items"]
+    if items[-1]["key"] != "b-002":
+        items.append({"key": "b-002", "name": name, "description": "a decision"})
+    items[-1]["name"] = name
+    mark = len(s.calls)
+    r, _ = run(plan, ["--only", "b-002"])
+    return r, [p for m, p in s.since(mark) if m == "GET" and re.search(PROJECT_PAGE, p)]
+
+
+def refused(r: dict, item: dict) -> bool:
+    return "item:b-002" not in r["created"] and any(
+        p.startswith("b-002: not created") and f"TST-{item['sequence_id']}" in p for p in r["problems"])
+
+
+def test_only_checks_a_title_against_kept_items_and_one_page_of_changes():
+    # DGO-3156: a run of one new key read the WHOLE project to check its title (~28 pages of DGO, 2–3 min at load)
+    s = world()
+    plan = a_plan()
+    run(plan)
+    by = keep_items(s)
+    for name, held_by in ((" FOUR ", by["four"]),      # only in Plane: the page of changes brings it
+                          ("ONE", by["one"])):          # only among the kept items: not on the page
+        r, pages = only_b002(s, plan, name)
+        assert len(pages) == 1 and "order_by=-updated_at" in pages[0], (name, pages)
+        assert refused(r, held_by) and s.count(s.calls, "POST", r"/issues/$") == 4, (name, r)
+    r, pages = only_b002(s, plan, "five")                # a new title: created, still from one page
+    assert "item:b-002" in r["created"] and len(pages) == 1, (r, pages)
+
+
+def test_only_takes_plane_s_copy_of_an_item_changed_since_it_was_kept():
+    s = world()
+    plan = a_plan()
+    run(plan)
+    one = keep_items(s)["one"]
+    one.update(name="uno", updated_at=s.now())          # renamed in Plane after the kept read
+    r, pages = only_b002(s, plan, "uno")
+    assert len(pages) == 1 and refused(r, one), (r, pages)
+    r, pages = only_b002(s, plan, "one")                 # its old name holds nothing any more
+    assert len(pages) == 1 and "item:b-002" in r["created"], (r, pages)
+
+
+def test_only_takes_the_kept_items_whatever_the_age_of_their_whole_read():
+    # measured live (03:14): tasks.py's whole read walks a page or two per `list`, its last one 4,548 s old while the
+    # changes were 375 s old — an age limit sent every report back to the whole project
+    s = world()
+    plan = a_plan()
+    run(plan)
+    by = keep_items(s, whole_ago=6 * 3600)
+    r, pages = only_b002(s, plan, "ONE")
+    assert len(pages) == 1 and "order_by=-updated_at" in pages[0] and refused(r, by["one"]), (r, pages)
+
+
+def test_only_takes_a_last_page_as_the_whole_project():
+    global PAGE
+    s, page = world(), PAGE
+    plan = a_plan()
+    run(plan)
+    by = keep_items(s, mark=0.0)                         # the page cannot reach back past a mark of 0 …
+    try:
+        PAGE = 100                                       # … but it is the only page: it IS the project
+        r, pages = only_b002(s, plan, "four")
+    finally:
+        PAGE = page
+    assert len(pages) == 1 and "order_by=-updated_at" in pages[0] and refused(r, by["four"]), (r, pages)
+
+
+def test_only_reads_the_whole_project_when_the_kept_items_cannot_answer():
+    # five items (one, two, three, extra, four), pages of three: the page of changes is never the last page
+    def drop_file(s):
+        os.remove(os.path.join(os.environ["TASKS_CACHE"] + ".items", "proj-tst.json"))
+
+    def drop_item(s):                                    # deleted in Plane: no change shows it, Plane's count does
+        del s.issues["proj-tst"][next(i for i, x in s.issues["proj-tst"].items() if x["name"] == "two")]
+
+    def bad_stamp(s):                                    # the page's oldest row: an `updated_at` that does not read
+        x = next(x for x in s.issues["proj-tst"].values() if x["name"] == "three")
+        x["updated_at"] += "x"                           # (still in its place in the order)
+
+    for why, kept, after in (("more changes than one page since the mark", {"mark": 0.0}, None),
+                             ("no generation of this cache file", {"gen": "another"}, None),
+                             ("no kept file", {}, drop_file),
+                             ("a kept item Plane no longer lists", {}, drop_item),
+                             ("a page row whose updated_at does not read", {}, bad_stamp)):
+        s = world()
+        plan = a_plan()
+        plan["modules"][0]["items"].append({"key": "a-004", "name": "extra", "description": ""})
+        run(plan)
+        by = keep_items(s, **kept)
+        if after:
+            after(s)
+        r, pages = only_b002(s, plan, "four")
+        assert len([p for p in pages if "order_by" not in p]) == 2, (why, pages)
+        assert refused(r, by["four"]), (why, r["problems"])
 
 
 if __name__ == "__main__":

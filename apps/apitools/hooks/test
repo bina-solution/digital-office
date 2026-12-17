@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #: run the feature-validation OCR/extraction suites against the live apitools engine
-# apps/apitools/hooks/test — `bbox test apitools` / `bbox apitools test`.
+# apps/apitools/hooks/test — `dgo test apitools` / `dgo apitools test`.
 #
 # These are apitools' OWN suites: they drive the engine's OCR, aligned-value, column and
 # balance-sheet extraction over real fixtures (apps/apitools/feature-validation/) and emit
@@ -64,14 +64,14 @@ export FV_CAPABILITIES="${FV_CAPABILITIES:-local}"
 FV="$(cn feature-validation-api)"
 if [ -z "$FV" ] && [ "$DO_UP" = 1 ]; then
   # Bring up the driver sidecar ourselves — an app's test entrypoint that only works when someone
-  # else has already started its harness is not an entrypoint. `${BBOX_COMPOSE}`, not `docker
+  # else has already started its harness is not an entrypoint. `${DGO_COMPOSE}`, not `docker
   # compose`: the latter is a plugin SEARCH that resolves to Docker Desktop's binary (and daemon)
   # wherever Desktop is installed — gate G32. scripts/dc is the wrong wrapper here: this is a
   # standalone, single-service stack, not part of the compiled one, so an explicit -f is correct.
   echo "### bringing up feature-validation-api (${FV_DIR#"${REPO_ROOT}/"}/docker-compose.yml)"
   . "${REPO_ROOT}/scripts/lib.sh"
   ensure_network
-  "${BBOX_COMPOSE}" -f "${FV_DIR}/docker-compose.yml" up -d --build feature-validation-api || true
+  "${DGO_COMPOSE}" -f "${FV_DIR}/docker-compose.yml" up -d --build feature-validation-api || true
   for _ in $(seq 1 40); do
     FV="$(cn feature-validation-api)"
     [ -n "$FV" ] && docker exec "$FV" python -c \
@@ -84,7 +84,7 @@ fi
 
 if [ -z "$FV" ]; then
   echo "feature-validation-api not running — cannot run feature validation."
-  echo "  start it with:  bbox test apitools   (or drop --no-up)"
+  echo "  start it with:  dgo test apitools   (or drop --no-up)"
   echo '<?xml version="1.0" encoding="UTF-8"?><testsuites><testsuite name="feature-validation" tests="1" failures="1"><testcase classname="feature-validation" name="feature-validation-api-up"><failure message="feature-validation-api container not found"/></testcase></testsuite></testsuites>' > "$CI_JUNIT_FV"
   exit 1
 fi

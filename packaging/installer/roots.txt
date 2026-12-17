@@ -2,6 +2,10 @@
 # (bash packaging/build-binaries.sh --pubkey root-a.pem). Every dgo-install embeds this file — it is the
 # whole of what a stub trusts — and packaging/build-binaries.sh signs a release against nothing else.
 #
-# It names no root until the owner's key ceremony (D1, packaging/installer/README.md). Until then every
-# stub is a development build that installs nothing, and build-binaries.sh refuses to sign a release.
+# Generation 1 (2026-12-06): two roots, made by the office for the 0.4.0 release (DGO-1208, DGO-2932).
+# Their private halves are /root/dgo-keys/root-a.pem and root-b.pem on the HP, OUTSIDE the checkout, mode
+# 600, and are to be moved to the owner's safe — they never leave it. Two, so one can retire while the
+# stubs in the world still trust the other.
 # Changing it is a new generation of stubs: review it like the release key it stands for.
+1ycUiIkI7/pUMc1NozfngumUN6ePcIuMaex2NFE4LCs=
+dAEnW0idzOWQ3oWI4OaUnT2UuHDqcPGFc5WuWh2EGjo=

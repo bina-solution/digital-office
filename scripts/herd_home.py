@@ -71,39 +71,55 @@ def herd(path):
     return offices, apps
 
 
-def home(app, me, registry=None, herd_file=None):
-    """(ours, url, why): url is "" when no linked office's copy may be used, and why then says so."""
+def homes(wanted, me, registry=None, herd_file=None):
+    """{app: (ours, office, alias, url, why)} for every app in `wanted`, the herd file and the registry read ONCE.
+    office, alias and url are "" when no linked office's copy may be used, and why then says so. The operatives
+    ask it for every app a linked office publishes (apps/operatives/ops.py): one home() each read the herd file
+    forty times, 9.6 s on the HP, past the 8 s the relay gives its matcher."""
     registry = registry or os.path.join(REPO, ".generated", "registry")
     offices, apps = herd(herd_file or os.path.join(REPO, "apps", "computers", "herd.yaml"))
 
     def names(o):
         return {o} | {str(a) for a in ((offices.get(o) or {}).get("aliases") or [])}
 
-    found = []
+    published = []
     for f in sorted(glob.glob(os.path.join(registry, "remote.*.json"))):
         try:
             with open(f, encoding="utf-8") as fh:
                 d = json.load(fh)
         except (OSError, ValueError):
             continue
-        if isinstance(d, dict) and d.get("app") == app:
+        if isinstance(d, dict) and d.get("app"):
             office = os.path.basename(f)[len("remote."):].split(".", 1)[0]
-            found.append((office, "http://%s.%s:%s" % (d.get("alias"), office, d.get("link_port") or d.get("port"))))
+            published.append((d["app"], office, d.get("alias"),
+                              "http://%s.%s:%s" % (d.get("alias"), office, d.get("link_port") or d.get("port"))))
     ours = bool(me) and any(me in names(o) for o in offices)
-    want = str(apps.get(app) or "")
-    homes = names(want) if want else set()
-    there = ", ".join(o for o, _ in found)
-    if want and ours and not any(o in homes for o, _ in found):
-        if me in homes:                       # asked only when it is not running here (apps/project-pln/where.sh)
-            why = "the herd runs %s on this office (%s), and it is not running here" % (app, want)
+    out = {}
+    for app in wanted:
+        found = [(o, a, u) for p, o, a, u in published if p == app]
+        want = str(apps.get(app) or "")
+        home_of = names(want) if want else set()
+        there = ", ".join(o for o, _, _ in found)
+        if want and ours and not any(o in home_of for o, _, _ in found):
+            if me in home_of:                 # asked only when it is not running here (apps/project-pln/where.sh)
+                why = "the herd runs %s on this office (%s), and it is not running here" % (app, want)
+            else:
+                why = ("the herd runs %s on %s (apps/computers/herd.yaml, apps:), and %s does not publish it right now "
+                       "— its link is down or its catalog is being rebuilt" % (app, want, want))
+            out[app] = (ours, "", "", "", why + ("; never another office's (%s)" % there if found else ""))
+        elif len(found) > 1 and not any(o in home_of for o, _, _ in found):
+            out[app] = (ours, "", "", "", ("%d linked offices publish %s (%s) and the herd (apps/computers/herd.yaml, "
+                                           "apps:) names none of them" % (len(found), app, there)))
         else:
-            why = ("the herd runs %s on %s (apps/computers/herd.yaml, apps:), and %s does not publish it right now "
-                   "— its link is down or its catalog is being rebuilt" % (app, want, want))
-        return ours, "", why + ("; never another office's (%s)" % there if found else "")
-    if len(found) > 1 and not any(o in homes for o, _ in found):
-        return ours, "", ("%d linked offices publish %s (%s) and the herd (apps/computers/herd.yaml, apps:) names "
-                          "none of them" % (len(found), app, there))
-    return ours, next((u for o, u in found if o in homes), found[0][1] if found else ""), ""
+            hit = next((f for f in found if f[0] in home_of), found[0] if found else ("", "", ""))
+            out[app] = (ours, hit[0], hit[1] or "", hit[2], "")
+    return out
+
+
+def home(app, me, registry=None, herd_file=None):
+    """(ours, url, why): url is "" when no linked office's copy may be used, and why then says so."""
+    ours, _, _, url, why = homes([app], me, registry, herd_file)[app]
+    return ours, url, why
 
 
 if __name__ == "__main__":

@@ -1,0 +1,31 @@
+services:
+  forms:
+    image: caddy:2-alpine
+    container_name: forms-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: forms
+    restart: unless-stopped
+    # Static files only, no directory listing: a form is reached by its exact address and nothing
+    # else in the folder is discoverable. The pages hold no data; what a customer types stays in
+    # their browser (the PDF is made on their device).
+    command: ["caddy", "file-server", "--root", "/srv", "--listen", ":80"]
+    volumes:
+      # in the DGO folder's data/forms/files (DGO-2019); on Examplex it was the volume forms_data, moved once by
+      # `dgo run` (app.json data.moved_from)
+      - ../../data/forms/files:/srv
+    networks:
+      - traefik-network
+    healthcheck:
+      # The folder has no index page (no listing on purpose), so / answers 404: check the port, not a page.
+      test: ["CMD", "nc", "-z", "127.0.0.1", "80"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: "0.1"
+          memory: 64M
+
+networks:
+  traefik-network:
+    external: true

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+#: accept — the INDOX acceptance harness: from a clean start, injected Gmail and Drive documents processed and upserted in ~5 min
 """
 indox-accept — acceptance/goal-check harness for INDOX.
 

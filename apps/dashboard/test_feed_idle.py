@@ -71,6 +71,119 @@ class Idle(unittest.TestCase):
         self.assertTrue(f.watched())
         self.assertFalse(f.watched(f.time.time() + f.WATCH_WINDOW + 1))
 
+    def test_the_office_that_runs_plane_keeps_its_live_ask_and_holds_the_full_read_while_nobody_looks(self):
+        """DGO-3095: on the HP the full read was ~240 requests every quarter of an hour with nobody at a screen."""
+        clock, calls = [100_000.0], []
+        looking, overflow = [False], [False]
+
+        class Stop(Exception):
+            pass
+
+        def sleep(s):
+            clock[0] += s
+            if clock[0] > stop_at[0]:
+                raise Stop()
+
+        def read(prev):
+            calls.append(("full", clock[0]))
+            return {"lines": [], "_live": {"high": 0}, "topics": [], "totals": {}, "events": []}
+
+        def live(state):
+            calls.append(("live", clock[0]))
+            was, overflow[0] = overflow[0], False
+            return [], was
+
+        fake_time = type("T", (), {"time": staticmethod(lambda: clock[0]), "sleep": staticmethod(sleep)})
+        saved = (f.time, f.plane_read, f.plane_live, f.recount, f.plane_through_door, f.watched, dict(f.PLANE))
+        f.time, f.plane_read, f.plane_live = fake_time, read, live
+        f.recount, f.plane_through_door, f.watched = (lambda live, topics: {}), (lambda: False), (lambda: looking[0])
+        f.PLANE.update(_live=None, live=[], topics=[], totals=None)
+        stop_at = [clock[0] + 2 * 3600]
+        try:
+            with self.assertRaises(Stop):
+                f.plane_loop()
+            full = [t for k, t in calls if k == "full"]
+            lives = [t for k, t in calls if k == "live"]
+            self.assertEqual(len(full), 1, f"two hours, nobody looking: the first full read only ({len(full)})")
+            self.assertLessEqual(abs(len(lives) - 2 * 3600 // f.IDLE_LIVE_EVERY), 2,
+                                 f"…and the live ask every IDLE_LIVE_EVERY all along, not every PLANE_LIVE_EVERY: the "
+                                 f"group's lines, a tenth of the asks ({len(lives)} in two hours; DGO-3148)")
+            calls.clear()
+            overflow[0] = True                      # more changed than one page holds: the lines it missed are the group's
+            stop_at[0] = clock[0] + f.FULL_RETRY + 3 * f.PLANE_LIVE_EVERY
+            with self.assertRaises(Stop):
+                f.plane_loop()
+            self.assertIn("full", [k for k, _ in calls], "an overflowed live ask still brings the full read")
+            calls.clear()
+            looking[0] = True                       # somebody opens the page
+            stop_at[0] = clock[0] + 2 * f.PLANE_LIVE_EVERY
+            with self.assertRaises(Stop):
+                f.plane_loop()
+            self.assertEqual([k for k, _ in calls][:1], ["full"], "a look brings the full read at once")
+        finally:
+            f.time, f.plane_read, f.plane_live, f.recount, f.plane_through_door, f.watched, plane = saved
+            f.PLANE.clear()
+            f.PLANE.update(plane)
+
+    def test_nobody_looking_plane_is_asked_once_in_five_minutes_and_a_look_or_an_overflow_is_served_at_once(self):
+        """DGO-3148: the HP's feed asked Plane 16 times in 10 minutes with nobody at a screen (load 51)."""
+        clock, calls, looking, overflow_at = [100_000.0], [], [False], [None]
+
+        class Stop(Exception):
+            pass
+
+        def sleep(s):
+            clock[0] += s
+            if clock[0] > stop_at[0]:
+                raise Stop()
+
+        def read(prev):
+            calls.append(("full", clock[0]))
+            return {"lines": [], "_live": {"high": 0}, "topics": [], "totals": {}, "events": []}
+
+        def live(state):
+            calls.append(("live", clock[0]))
+            due = overflow_at[0] is not None and clock[0] >= overflow_at[0]
+            if due:
+                overflow_at[0] = None
+            return [], due
+
+        def run(until):
+            stop_at[0] = until
+            with self.assertRaises(Stop):
+                f.plane_loop()
+
+        fake_time = type("T", (), {"time": staticmethod(lambda: clock[0]), "sleep": staticmethod(sleep)})
+        saved = (f.time, f.plane_read, f.plane_live, f.recount, f.plane_through_door, f.watched, dict(f.PLANE),
+                 f.IDLE_LIVE_EVERY)
+        f.time, f.plane_read, f.plane_live = fake_time, read, live
+        f.recount, f.plane_through_door, f.watched = (lambda live, topics: {}), (lambda: False), (lambda: looking[0])
+        f.PLANE.update(_live=None, live=[], topics=[], totals=None)
+        stop_at = [0.0]
+        try:
+            start = clock[0]
+            overflow_at[0] = start + 3600           # more changed than a page holds, an hour into the quiet
+            run(start + 3600 + 3 * f.IDLE_LIVE_EVERY)
+            window = [t for k, t in calls if k == "live" and start + 600 <= t < start + 1200]
+            self.assertLessEqual(len(window), 2, f"ten quiet minutes: {len(window)} asks, at most two")
+            ask = next(t for k, t in calls if k == "live" and t >= start + 3600)
+            fulls = [t for k, t in calls if k == "full" and t > start]
+            self.assertTrue(fulls and fulls[0] - ask <= f.PLANE_LIVE_EVERY,
+                            f"the overflowed ask at {ask - start:.0f} s brings the full read at once ({fulls})")
+            calls.clear()
+            looking[0] = True                       # somebody opens the page: asked at once, and every 30 s
+            run(clock[0] + 10 * f.PLANE_LIVE_EVERY)
+            self.assertGreaterEqual(len(calls), 9, f"while somebody looks, every PLANE_LIVE_EVERY ({len(calls)})")
+            calls.clear()
+            looking[0], f.IDLE_LIVE_EVERY = False, 0   # an office that chose «never» while nobody looks
+            run(clock[0] + 3600)
+            self.assertEqual([k for k, _ in calls if k == "live"], [], "IDLE_LIVE_EVERY 0: no live ask while quiet")
+        finally:
+            (f.time, f.plane_read, f.plane_live, f.recount, f.plane_through_door, f.watched, plane,
+             f.IDLE_LIVE_EVERY) = saved
+            f.PLANE.clear()
+            f.PLANE.update(plane)
+
     def test_the_group_through_a_door_waits_while_nobody_looks(self):
         reads, clock, slept = [], [1000.0], []
 

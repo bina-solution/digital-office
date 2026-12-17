@@ -1062,7 +1062,7 @@ class Retention(unittest.TestCase):
         # exactly these arguments, each its own: this office alone, grouped by host and path (never by tags, which
         # carry each run's own id), the policy split into flag and number, and no empty argument
         self.assertEqual(calls[verbs.index("forget")],
-                         ["--no-cache", "-q", "forget", "--host", "exampleu", "--group-by", "host,paths",
+                         ["-q", "--cache-dir=/cache", "forget", "--host", "exampleu", "--group-by", "host,paths",
                           "--keep-daily", "7", "--keep-weekly", "4", "--keep-monthly", "6"])
         self.assertIn({"step": "forget", "ok": True, "prune": False}, steps)
 
@@ -1264,13 +1264,19 @@ class Stale(unittest.TestCase):
         self.state.mkdir(parents=True)
         self.saved_dir, T.APP.STATE_DIR = T.APP.STATE_DIR, self.state
         self.sent: list[tuple[str, str]] = []
+        self.untwinned: list = []
         self.deliver = True
 
     def tearDown(self):
         T.APP.STATE_DIR = self.saved_dir
         (T.WORK / "targets.json").write_text(self.targets_saved)
+        # checked here, not raised in notify: a caller's `except Exception` (the prune-late path) would swallow it
+        self.assertEqual(self.untwinned, [], "every notice carries its English twin (DGO-3313)")
 
-    def notify(self, sid, title, body, level):
+    def notify(self, sid, title, body, level, en=None):
+        # every notice carries its English twin (DGO-3313): (title, body), its title with no Hebrew letter
+        if not (en and len(en) == 2 and en[0] and en[1] and not any("א" <= ch <= "ת" for ch in en[0])):
+            self.untwinned.append((sid, en))
         self.sent.append((sid, level))
         return self.deliver
 

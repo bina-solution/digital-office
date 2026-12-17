@@ -110,6 +110,15 @@ class Live(unittest.TestCase):
         self.run_live()
         self.assertFalse(os.path.exists(drive.LOCK), "no lock file: a drive in progress is never in its way")
 
+    def test_says_whether_the_apps_own_session_is_found(self):
+        """The adapter's health grades the hand-off by it: the Dell's door said ok for days while every new and send
+        was refused «no-app-session» (2026-12-10)."""
+        self.addCleanup(setattr, drive, "app_env", drive.app_env)
+        drive.app_env = lambda proc="/proc": None
+        self.assertIs(self.run_live()[1]["session"], False)
+        drive.app_env = lambda proc="/proc": {"DBUS_SESSION_BUS_ADDRESS": "unix:path=/x", "GNOME_KEYRING_CONTROL": "/k"}
+        self.assertIs(self.run_live()[1]["session"], True)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

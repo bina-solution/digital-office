@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>הפרוטוקול של המצלמה — Canon EOS 77D</title>
+<link rel="stylesheet" href="app.css?v=20261206-hidden">
+<style>
+.proto{max-width:980px}
+h1{font-size:22px}
+h2{font-size:17px;margin:26px 0 8px;font-weight:800}
+p,li{line-height:1.75}
+table{width:100%;border-collapse:collapse;margin:10px 0 18px;font-size:14px}
+th,td{text-align:right;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:13px}
+td.mono,span.mono,td code{font-family:var(--mono);direction:ltr;unicode-bidi:isolate;font-size:13px}
+.flow{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:10px 0}
+.flow li{margin:4px 0}
+.lead{color:var(--muted)}
+a.back{color:var(--sky-d);text-decoration:none;font-size:14px}
+</style>
+</head>
+<body>
+<div class="wrap proto">
+<header><h1>איך מדברים עם המצלמה</h1><span class="spacer"></span><a class="back" href="./">חזרה למצלמה</a></header>
+
+<p class="lead">המצלמה היא <b>Canon EOS 77D</b> (DSLR, 24.2MP, Wi-Fi מובנה). יש לה שני שערים, ושניהם אותו
+דבר מבפנים — פקודות על המצלמה:</p>
+<ul>
+  <li><b>CCAPI</b> (Camera Control API) — שער HTTP, בדיוק מה שהדפדפן יודע. <b>זה מה שהמסך הזה משתמש בו.</b></li>
+  <li><b>PTP</b> — פרוטוקול המצלמות הוותיק (USB, ובתוכו הרחבות של Canon). הרב-App-ים של אנדרואיד
+  מסוג «Canon EOS» (החיבור הישיר ששלט במצלמה דרך USB-OTG) מדבר איתו דרך ספריית libusb.</li>
+</ul>
+
+<h2>1. ההתחברות</h2>
+<ol>
+  <li>במצלמה: <b>תפריט ← תקשורת ← Wi-Fi ← חיבור לטלפון/מחשב</b> — המצלמה פותחת רשת Wi-Fi משלה או מצטרפת לרשת הבית.</li>
+  <li>המצלמה מציגה על המסך שלה את <b>כתובת ה-IP</b> שלה (בדרך כלל <span class="mono">192.168.1.2</span>).</li>
+  <li>המחשב שמארח את הלשכה חייב להיות באותה רשת Wi-Fi. הכתובת נכתבת פעם אחת במסך «מצלמות» — ונשמרת.</li>
+</ol>
+<p>אין סיסמה ואין התחברות: CCAPI לא דורש אימות בגרסה <span class="mono">ver100</span>. אם הופעל
+«מפתח API» במצלמה, הוא נשלח בכותרת <span class="mono">X-API-Key</span>.</p>
+
+<h2>2. הפרוטוקול — כל בקשה היא כתובת</h2>
+<p>בסיס: <span class="mono">http://&lt;ip&gt;:8080/ccapi/ver100/</span> · תשובות ב-XML או ב-JSON (לפי
+<span class="mono">Accept</span>) · <span class="mono">GET</span> לקריאה, <span class="mono">PUT</span> לשינוי, <span class="mono">POST</span> לפעולה.</p>
+<table>
+<tr><th>מה</th><th>בקשה</th><th>תשובה</th></tr>
+<tr><td>מי המצלמה, איזו קושחה</td><td class="mono">GET /ccapi/ver100/deviceinformation</td><td class="mono">productname, firmwareversion, serialnumber…</td></tr>
+<tr><td>סוללה / כרטיס</td><td class="mono">GET /ccapi/ver100/devicestatus/battery</td><td class="mono">{{batterylevel}}</td></tr>
+<tr><td>החשיפה הנוכחית</td><td class="mono">GET /ccapi/ver100/shooting/settings/{av|tv|iso|wb}</td><td class="mono">current + abilityXXX (מה שאפשר לבחור)</td></tr>
+<tr><td>שינוי צמצם/תריס/ISO</td><td class="mono">PUT /ccapi/ver100/shooting/settings/av</td><td>גוף: <span class="mono">{{"av":"f5.6"}}</span></td></tr>
+<tr><td>הפעלת תצוגה חיה</td><td class="mono">POST /ccapi/ver100/shooting/liveview</td><td>גוף: <span class="mono">{{"camera":"idle","liveviewsize":"medium"}}</span></td></tr>
+<tr><td>שליפת פריים</td><td class="mono">GET /ccapi/ver100/shooting/liveview/flipdetail?kind=image</td><td>JPEG (תמונה אחת בכל קריאה — זה הווידאו)</td></tr>
+<tr><td>לחיצה על הכפתור</td><td class="mono">POST /ccapi/ver100/shooting/control/shutterbutton</td><td>גוף: <span class="mono">{{"af":true,"afDrive":true}}</span> לחצי; פעמיים = צילום</td></tr>
+<tr><td>מה יש בכרטיס</td><td class="mono">GET /ccapi/ver100/contents/card1?kind=dir</td><td>תיקיות (100CANON). <span class="mono">?kind=number</span> = שמות הקבצים</td></tr>
+<tr><td>הורדת תמונה</td><td class="mono">GET /ccapi/ver100/contents/card1/100CANON/IMG_0001.JPG</td><td>JPEG מלא</td></tr>
+</table>
+
+<h2>3. מה קורה כשמצלמים מכאן — הצינור</h2>
+<ol class="flow">
+  <li>הדפדפן שולח <span class="mono">POST /api/shoot</span> לשרת של «מצלמות» (הדפדפן לא מדבר עם המצלמה ישירות —
+  המצלמה לא נותנת לדף לקרוא תשובות שלה, ואילו המסך מורץ בתוך הלשכה).</li>
+  <li>השרת לוחץ על המצלמה דרך CCAPI (חצי לחיצה לפוקוס, ואז לחיצה מלאה).</li>
+  <li>השרת שואל את הכרטיס מה התמונה החדשה ביותר, ומוריד אותה.</li>
+  <li>התמונה מועלית ל<b>«קבצים»</b> לתיקייה <span class="mono">/מצלמות</span> — ושם היא נשמרת, גם אם הכרטיס יאופס.</li>
+  <li>המסך מציג את התמונה ומודיע שנשמרה.</li>
+</ol>
+
+<h2>4. הקשר לפרוטוקול PTP (ה-USB)</h2>
+<p>PTP הוא ה-USB של המצלמה: אובייקטים, פקודות ופרמטרים, עם הרחבות של Canon. שם הפעולות נקראות לפי
+האותיות: <span class="mono">DS_MOVIESELECTSWON</span>, <span class="mono">PTP_DPC_CANON_EOS_EVFOutputDevice</span>.
+<b>CCAPI הוא אותו עולם בכתובות</b>: אותו מידע, אותו צילום, אותה תצוגה חיה — ולכן מעבר מיישום USB
+למסך הזה הוא שינוי של «איך קוראים», לא של «מה אפשר».</p>
+
+<h2>5. מגבלות שכדאי לדעת</h2>
+<ul>
+  <li>פוקוס לפי נקודה (AF על מסך התצוגה החיה) — <span class="mono">POST /shooting/liveview/afframeposition</span>;
+  לא מחווט במסך הזה.</li>
+  <li>בזמן תצוגה חיה המצלמה לפעמים לא מסכימה לשנות חלק מההגדרות — הצילום עצמו עובד תמיד.</li>
+  <li>המחשב חייב להיות באותה רשת של המצלמה. אם המצלמה פותחת רשת משלה, גם המחשב מתחבר אליה (ומאבד אינטרנט
+  לאותו זמן — המצלמה יכולה להיות ב«תשתית קיימת» כדי להיות בבית הרשת עם המחשב).</li>
+  <li>מצלמת המצלמה מכבה את ה-Wi-Fi בעצמה אחרי דקות של חוסר שימוש — המסך יגיד «לא מחובר» עד שמעירים אותה.</li>
+</ul>
+
+<h2>6. מקורות</h2>
+<ul>
+  <li>Canon — <a href="https://www.usa.canon.com/support/sdk">EOS SDK / CCAPI</a> (ההפצה הרשמית של CCAPI).</li>
+  <li>מדריך המצלמה (עברית) — <a href="https://cam.start.canon/he/C018/manual/c018.pdf">EOS 77D</a>, פרק «שימוש ב-CCAPI».</li>
+  <li><a href="https://github.com/felis/PTP_2.0">felis/PTP_2.0</a> — <span class="mono">canoneos.h</span>: קודי פקודות Canon ב-PTP.</li>
+</ul>
+</div>
+</body>
+</html>

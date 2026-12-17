@@ -1,7 +1,11 @@
 # android-emulator's image (DGO-1797, package 11): the Android SDK's emulator with one x86_64 system image, baked
 # at build time (the SDK no longer lives in a runner's home folder), the display on TigerVNC + websockify + noVNC
 # (browser42's stack), and python3 for the supervisor. Built on the Dell's office (one heavy job), never on the Mac.
-FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+# Ubuntu 26.04, not 24.04 (DGO-2871): its TigerVNC (1.15) gives the display the machine's GPU through DRI3
+# (`-rendernode`, start.sh), which 24.04's 1.13 cannot — and with no GPU on the display the emulator drew every frame
+# on the CPU. Mesa's drivers (libgl1-mesa-dri: Intel's iris, AMD's radeonsi…) draw; glxinfo (mesa-utils) tells start.sh
+# whether the display's GL is a GPU.
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 ARG CMDLINE_TOOLS=commandlinetools-linux-11076708_latest.zip
 ARG CMDLINE_TOOLS_SHA256=2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258
@@ -18,7 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libpulse0 libgl1 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libasound2t64 \
         libxkbcommon-x11-0 libxcb-xinerama0 libxcb-cursor0 libxrandr2 libxdamage1 libgbm1 libxkbfile1 \
         libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-sync1 \
-        libxcb-xfixes0 libxcb-xkb1 \
+        libxcb-xfixes0 libxcb-xkb1 libgl1-mesa-dri mesa-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # the SDK's command-line tools, checked against their published digest, then the emulator, platform-tools and ONE

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+#: fixture-sweep — remove every E2E fixture row from indox_test.incoming_documents, from the host
 r"""fixture-sweep — remove every E2E fixture row from indox_test.incoming_documents, from the host.
 
     python3 apps/indox/hooks/fixture-sweep.py --dry-run       # count, delete nothing

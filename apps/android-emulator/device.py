@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """device.py — the office's Android device, asked through its door (DGO-1797, package 12). Standard library only:
-a CI job in the office (ci-runner's agent), an agent, or `bbox` runs it — none of them starts an emulator itself.
+a CI job in the office (ci-runner's agent), an agent, or `dgo` runs it — none of them starts an emulator itself.
 
     python3 apps/android-emulator/device.py status
     python3 apps/android-emulator/device.py start [--by WHO]

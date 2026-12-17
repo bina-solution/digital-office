@@ -47,6 +47,7 @@ office's tiles and routes leave with it (`compiled` in the answer says how that 
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
 import re
 import secrets
@@ -97,6 +98,37 @@ DIAL_ONLY_HE = {
                    "כדי שתהיה נגישה: מגדירים `DGO_WG_ENDPOINT` ו-`DGO_WG_PUBLISH_PORT` בקובץ `.env` שלה "
                    "ופותחים את הפורט בחומת האש של המחשב."),
 }
+
+#: The same words for an office whose language is English (`language: en` in platform.state.yaml): the
+#: English screen around them is already translated, and these two sentences came from here in Hebrew
+#: (DGO-3313).
+DIAL_ONLY_EN = {
+    "wsl-nat": ("Windows runs it on a private network, and another computer on the network cannot reach it.",
+                "To make it reachable: run `dgo.cmd dialable` on this computer and then `dgo.cmd run`. "
+                "The command asks before changing anything: it writes `networkingMode=mirrored` into the user's `.wslconfig` "
+                "file and restarts `WSL`. Windows 11 22H2 or newer is required."),
+    "engine-guest": ("On a Mac it runs inside an engine that lets in browsing only, and another computer on the network cannot reach it.",
+                     "Offices that can be dialed: on a server, on a Linux computer, and on a Windows computer set up for it."),
+    "declared": ("It was configured that way.",
+                 "To make it reachable: remove the line `DGO_WG_AUTO=0` from the `.env` file and run `dgo run`."),
+    "undeclared": ("No address was declared for it.",
+                   "To make it reachable: set `DGO_WG_ENDPOINT` and `DGO_WG_PUBLISH_PORT` in its `.env` file "
+                   "and open the port in the computer's firewall."),
+}
+
+
+def office_language(env: dict | None = None) -> str:
+    """«he» or «en» — this office's language from the compiled registry's locale.json (the file the console
+    and every app read); «he» when it is absent or half-written."""
+    env = os.environ if env is None else env
+    path = env.get("OFFICE_LOCALE_FILE") or os.path.join(env.get("DGO_REGISTRY_DIR") or "/registry", "locale.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return "he"
+    code = str(doc.get("active") or "") if isinstance(doc, dict) else ""
+    return code if code in ("he", "en") else "he"
 
 
 class PairError(RuntimeError):
@@ -484,11 +516,11 @@ class Pairing:
             for a in apps or []:
                 row = by_name.get(str(a or "").strip().lower())
                 if not row:
-                    raise PairError(f"„{a}” אינה אפליקציה שהלשכה הזאת מריצה", 400)
+                    raise PairError(f"„{a}” אינו יישום שהלשכה הזאת מריצה", 400)
                 if row not in wanted:
                     wanted.append(row)
             if not wanted:
-                raise PairError("לא נבחרה אף אפליקציה — בחרו לפחות אחת, או „לא לתת דבר”", 400)
+                raise PairError("לא נבחר אף יישום — בחרו לפחות אחד, או „לא לתת דבר”", 400)
             new = {}
             for row in wanted:
                 have = serve.get(row["app"]) or serve.get(row["alias"])
@@ -498,7 +530,7 @@ class Pairing:
                 try:
                     port = int(row.get("port"))
                 except (TypeError, ValueError):
-                    raise PairError(f"לאפליקציה „{row['name']}” אין פורט ברישום של הלשכה", 400) from None
+                    raise PairError(f"ליישום „{row['name']}” אין פורט ברישום של הלשכה", 400) from None
                 spec = {"port": port}
                 try:
                     api = int(row.get("agent_api_port"))
@@ -545,7 +577,7 @@ class Pairing:
             self.offers.add(offer, priv)
         return {"rendezvous_id": offer["offer_id"], "text": pairing.offer_text(offer), "offer": offer,
                 "expires_at": offer["expires_at"], "listens": bool(listen),
-                "note": "ההצעה חיה בזיכרון עשר דקות; אתחול של האפליקציה מבטל אותה."}
+                "note": "ההצעה חיה בזיכרון עשר דקות; אתחול של היישום מבטל אותה."}
 
     def offer_state(self, rid: str) -> dict:
         with self.lock:
@@ -728,7 +760,7 @@ class Pairing:
         return {"rendezvous_id": rid, "code": reply["host_sas"], "peer": peer, "offer": offer,
                 "reply_text": pairing.reply_text(reply), "direction": direction, "tunnel": tunnel,
                 "expires_at": int(offer["expires_at"]),
-                "note": "הבקשה חיה בזיכרון עד שההצעה פגה; אתחול של האפליקציה מבטל אותה."}
+                "note": "הבקשה חיה בזיכרון עד שההצעה פגה; אתחול של היישום מבטל אותה."}
 
     def claim_state(self, rid: str) -> dict:
         """What the host is showing for a live claim — the reply to hand over and the six digits —
@@ -753,7 +785,7 @@ class Pairing:
             self._gc_claims()
             c = self.claims.get(rid)
             if not c:
-                raise PairError("אין כאן בקשת צימוד חיה במזהה הזה (אולי היא פגה, או שהאפליקציה אותחלה)", 404)
+                raise PairError("אין כאן בקשת צימוד חיה במזהה הזה (אולי היא פגה, או שהיישום אותחל)", 404)
             if _digits(code) != c["code"]:
                 raise PairError("קוד האישור אינו תואם — הצימוד לא נכתב", 400)
             home, offer, t = self._home(), c["offer"], c["tunnel"]
@@ -836,7 +868,8 @@ class Pairing:
         why = (ask() if ask else "") or "undeclared"
         if why not in DIAL_ONLY_HE:
             why = "undeclared"
-        reason, fix = DIAL_ONLY_HE[why]
+        words = DIAL_ONLY_EN if office_language() == "en" else DIAL_ONLY_HE
+        reason, fix = words[why]
         return {"why": why, "reason": reason, "fix": fix}
 
     def unpair(self, oid: str) -> dict:
@@ -1341,7 +1374,7 @@ def selftest() -> list[str]:
     if listen_now(said, {"macbook": "192.168.16.100\n:51830"}) != said:
         problems.append("a reported host that ends in a line break is not an address: the declaration stands")
     named = {"endpoint": "office.example.org", "port": 51830}
-    if listen_now(named, {"hp-laptop": "93.184.216.1:51830"}) != named:
+    if listen_now(named, {"hp-laptop": "93.184.216.2:51830"}) != named:
         problems.append("a declared NAME is a decision, not a lease: the number it resolves to does not replace it")
     # …and WHO says that address: the office that dials the pair, from its tunnel's own reading —
     # never the dialed end (what it measures is the dialer's own source), never a dead tunnel.

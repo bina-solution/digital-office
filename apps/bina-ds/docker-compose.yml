@@ -23,7 +23,7 @@ services:
       dockerfile: Dockerfile
       args:
         # The compose in this image is the HOST's — app-management's compose file says why.
-        COMPOSE_VERSION: ${BBOX_COMPOSE_VERSION:-2.40.3}
+        COMPOSE_VERSION: ${DGO_COMPOSE_VERSION:-2.40.3}
     container_name: bina-ds-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: bina-ds
     restart: unless-stopped
@@ -132,6 +132,13 @@ services:
       # one that does not gets the project's own `obsidian_vault` volume, created on first use.
       # An office with no Obsidian still starts: the mount is a named volume that docker creates.
       - ${OBSIDIAN_VAULT_HOST:-obsidian_vault}:/workspace/vault
+      # THE OFFICE'S MEMORY, read-only (DGO-3117): Azaria starts with its index (MEMORY.md) as Claude Code does, and
+      # opens a note when a task touches it. The folder is the Claude app's, which hooks/prepare finds on the host and
+      # names in .env — one line every caller of compose reads, so this service compiles one way whoever asks. An
+      # office without one mounts no-agent-memory/, this app's own folder with no index in it. A named folder that is
+      # gone later stays named (from a container every drive looks gone), and docker makes it again, empty — owned by
+      # root on a Linux host, and not at all where the host mounts that home read-only.
+      - ${BINA_DS_AGENT_MEMORY:-./no-agent-memory}:/office-memory:ro
     # The agent.v1 adapter, published on the docker HOST's loopback only — the one door `dgo agent`
     # uses from any host: on Linux directly, on the macOS engine through Lima's loopback forward
     # (measured 2026-09-30: a guest 127.0.0.1 port answers on the Mac's 127.0.0.1 with no config).
@@ -143,8 +150,11 @@ services:
     healthcheck:
       # A public static asset: index itself is authenticated, so it cannot be the probe. Since DeepSeek
       # Harness 0.2.x the harness listens on ONE address, the one it shares with the edge, which
-      # entrypoint.sh chooses at boot and records in /tmp/dsh-bind-host — so the probe asks there.
-      test: ["CMD", "node", "-e", "fetch('http://'+require('fs').readFileSync('/tmp/dsh-bind-host','utf8').trim()+':3080/favicon.svg').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      # entrypoint.sh chooses at boot and records in /tmp/dsh-bind-host — so the probe asks there first.
+      # /tmp is not ours alone: on 2026-12-05 23:40 the record was gone from a two-day-old container and
+      # the probe failed 94 times in a row, marking a running office «unhealthy» (the pulse's one warning).
+      # The file is a shortcut, not the truth: with it missing the probe asks the container's OWN addresses.
+      test: ["CMD", "node", "-e", "const os=require('os'),fs=require('fs');const t=[];try{t.push(fs.readFileSync('/tmp/dsh-bind-host','utf8').trim())}catch{};(async()=>{for(const i of Object.values(os.networkInterfaces()).flat()){if(i&&i.family==='IPv4'&&!i.internal)t.push(i.address)}for(const h of t){try{if((await fetch('http://'+h+':3080/favicon.svg')).ok)process.exit(0)}catch{}}process.exit(1)})()"]
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: ${HEALTHCHECK_TIMEOUT:-8s}
       retries: 5
@@ -206,10 +216,9 @@ services:
         source: ${BBOX_REPO_HOST:-../../}
         target: ${BBOX_REPO_HOST:-/workspace/office}
         read_only: true
-      - type: volume
-        source: ${OBSIDIAN_VAULT_HOST:-obsidian_vault}
-        target: /workspace/vault
-        read_only: true
+      # The short form, as bina-ds above: a host folder named by OBSIDIAN_VAULT_HOST or the named volume.
+      # The long `type: volume` form refuses a path and made the whole project invalid (DGO-3360).
+      - ${OBSIDIAN_VAULT_HOST:-obsidian_vault}:/workspace/vault:ro
     networks:
       - traefik-network
     deploy:

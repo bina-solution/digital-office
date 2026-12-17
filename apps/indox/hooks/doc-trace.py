@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+#: doc-trace — the exact execution trace of one or more incoming documents across every n8n workflow and instance that touched them
 """INDOX per-document RUNTIME TRACER.
 
 Aggregates the EXACT execution trace of one (or more) incoming_documents across ALL n8n

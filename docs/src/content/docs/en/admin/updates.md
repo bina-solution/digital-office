@@ -18,7 +18,7 @@ In `.env`:
 
 **An office installed from the public version** follows nothing by itself: the install leaves both lines empty. For it to update, write `DGO_BRANCH=main` and `DGO_FOLLOW=main` in `.env`, and run `./dgo run`. From then on, every new public version is taken, run and checked, and nothing is pushed back.
 
-`./dgo run` (without an app's name) installs the computer's timer according to the declaration, on two conditions: the computer has systemd, and `bbox` runs as root or with sudo without a password. If not, it says that the office does not follow, and installs nothing. In that case, turn on `follow-runner` (below).
+`./dgo run` (without an app's name) installs the computer's timer according to the declaration, on two conditions: the computer has systemd, and `dgo` runs as root or with sudo without a password. If not, it says that the office does not follow, and installs nothing. In that case, turn on `follow-runner` (below).
 
 ## One cycle
 

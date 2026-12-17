@@ -1,0 +1,29 @@
+# knesset-cloud — «רשת ענן הכנסת» (KNST-14): one stdlib server, its collector and its page; its state in data/knesset-cloud/store.
+# No image of its own: the pinned Python base runs the app's code, mounted read-only — nothing to build, no image on disk.
+services:
+  knesset-cloud:
+    image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
+    pull_policy: missing
+    container_name: knesset-cloud-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: knesset-cloud
+    restart: unless-stopped
+    networks: [traefik-network]
+    working_dir: /app
+    command: ["python3", "-u", "server.py"]
+    environment:
+      KC_DATA: /data
+      KC_SEED: /app/seed
+      KC_PORT: "8989"
+      KC_REFRESH_HOURS: ${KNESSET_CLOUD_REFRESH_HOURS:-6}
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./:/app:ro
+      - ../../data/knesset-cloud/store:/data
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8989/healthz',timeout=3)"]
+      interval: ${HEALTHCHECK_INTERVAL:-60s}
+      timeout: 5s
+      retries: 3
+networks:
+  traefik-network:
+    external: true

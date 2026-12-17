@@ -45,6 +45,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 LINE_DEFAULT = "dgo-stable"          # the line every office takes from (AGENTS.md), when .env names no DGO_FOLLOW
 PUBLIC = "public"                    # the remote of the public copy
+PUBLIC_REPO = "bina-solution/digital-office"   # its address: a client office clones it, so there it is `origin`
 PUBLIC_WAIT_S = 5
 SLACK_S = 5                          # an image created this close before the build began is still the build's
 # a batch's number where a line commit's subject puts it: «batch 98: …», «line: batch 157 — …», or the older
@@ -161,19 +162,31 @@ def newest_tag(names) -> str | None:
     return max(tags)[1] if tags else None
 
 
+def public_remote(repo: Path) -> str | None:
+    """The remote of the public copy: the one named PUBLIC, else the one whose address is PUBLIC_REPO. Every client
+    office clones the public copy, so its `origin` is it — by name alone each client said «public release unknown»
+    (Examplef, 2026-12-17)."""
+    remotes = (git(repo, "remote") or "").split()
+    if PUBLIC in remotes:
+        return PUBLIC
+    at = re.compile(r"[/:]" + re.escape(PUBLIC_REPO) + r"(?:\.git)?/?$")
+    return next((r for r in remotes if at.search(git(repo, "remote", "get-url", r) or "")), None)
+
+
 def public(repo: Path) -> dict:
     """The public copy's newest v* tag, asked of the remote; where it does not answer, the newest one tagged here
     is said beside the miss (`local`), never in its place."""
     local = newest_tag((git(repo, "tag", "-l", "v*") or "").split())
-    remotes = (git(repo, "remote") or "").split()
-    if PUBLIC not in remotes:
-        return {"remote": PUBLIC, "tag": None, "local": local, "error": f"this checkout has no remote named {PUBLIC}"}
-    rc, out = run(["git", "-C", str(repo), "ls-remote", "--tags", "--refs", PUBLIC, "v*"], PUBLIC_WAIT_S)
-    if rc != 0:
+    name = public_remote(repo)
+    if name is None:
         return {"remote": PUBLIC, "tag": None, "local": local,
-                "error": f"{PUBLIC} did not answer in {PUBLIC_WAIT_S} s" if rc == 124 else f"{PUBLIC} could not be read"}
+                "error": f"this checkout has no remote named {PUBLIC}, nor one at {PUBLIC_REPO}"}
+    rc, out = run(["git", "-C", str(repo), "ls-remote", "--tags", "--refs", name, "v*"], PUBLIC_WAIT_S)
+    if rc != 0:
+        return {"remote": name, "tag": None, "local": local,
+                "error": f"{name} did not answer in {PUBLIC_WAIT_S} s" if rc == 124 else f"{name} could not be read"}
     tag = newest_tag(r.partition("\t")[2].removeprefix("refs/tags/") for r in out.splitlines())
-    return {"remote": PUBLIC, "tag": tag, "local": local, "error": None if tag else f"{PUBLIC} has no v* tag"}
+    return {"remote": name, "tag": tag, "local": local, "error": None if tag else f"{name} has no v* tag"}
 
 
 # ── layer 2: the line's batch ─────────────────────────────────────────────────────────────────────────────────────
@@ -379,7 +392,7 @@ def record(repo: Path, since: float, project: str, refs: list[str], head: str = 
                       indent=1, sort_keys=True, ensure_ascii=False) + "\n"
     put_text(p, text)
     _chown_like(p, data)
-    print(f"[bbox] version record: {len(new)} image(s) built at {off['version']} (data/versions/images.json)",
+    print(f"[dgo] version record: {len(new)} image(s) built at {off['version']} (data/versions/images.json)",
           file=sys.stderr)
     return 0
 
@@ -463,7 +476,7 @@ def main(argv: list[str]) -> int:
         try:
             return record(repo, a.since, a.project, a.images, a.head)
         except Exception as e:                         # noqa: BLE001 — a record never fails the build that made it
-            print(f"[bbox] version record not written: {e} — the build stands", file=sys.stderr)
+            print(f"[dgo] version record not written: {e} — the build stands", file=sys.stderr)
             return 0
     v = gather(repo, a.project)
     print(json.dumps(v, indent=1, ensure_ascii=False) if a.json else text(v))

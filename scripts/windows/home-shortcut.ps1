@@ -21,8 +21,8 @@ try {
     $s.TargetPath = $Target
     $s.Description = 'The digital office - its folder on WSL''s own disk (DGO-2019)'
     $s.Save()
-    Write-Host "[bbox] the office's folder is on the Desktop: $lnk -> $Target"
+    Write-Host "[dgo] the office's folder is on the Desktop: $lnk -> $Target"
 } catch {
-    Write-Host "[bbox] note: the Desktop shortcut was not made ($($_.Exception.Message)); the folder is $Target"
+    Write-Host "[dgo] note: the Desktop shortcut was not made ($($_.Exception.Message)); the folder is $Target"
 }
 exit 0

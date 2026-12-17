@@ -19,8 +19,9 @@ Three things, one owner:
   * the CHECK: sum of caps over the ENABLED apps <= host_cpus x cpu_overcommit, both declared beside
     host_mem / mem_overcommit in platform/profiles/perf-profiles.yml. Overcommit is legitimate
     (services are not all hot at once); the ratio is a number someone chose.
-  * the PLAN (`--render`): every enabled service's cap scaled by budget/declared_sum (never up,
-    floor 0.1 so no service is starved) — scripts/perf-profile-apply writes it to
+  * the PLAN (`--render`): every enabled service's cap scaled by budget/declared_sum, and none under the
+    budget's even share between 0.1 and 0.25 of a core (floor_for: so no service is starved — a cap declared
+    under that is planned AT it) — scripts/perf-profile-apply writes it to
     .generated/cpu-budget.yml. No compose file is edited by hand. On an emulated CPU no service is
     capped at all instead (render_overlay says why).
   * the APPLY (`--apply`): the plan told to the KERNEL — `docker update --cpus` on every running
@@ -65,6 +66,8 @@ from importlib import import_module  # noqa: E402
 _g30 = import_module("memory-budget-lint")  # read_env, enabled_apps: one reading of "enabled"
 ROOTS = ("apps", "platform-base")
 FLOOR = 0.1                      # below this a service cannot even answer its health probe
+FLOOR_MAX = 0.25                 # what every capped service runs at where the machine affords it (floor_for)
+FLOOR_CORES = 3.0                # the floors of all capped services together: at most this many times the real cores
 PLAN = "x-cpu-budget"            # the plan's key in the rendered file: an extension field, so compose reads past it
 ENVREF = re.compile(r"^\$\{(\w+)(?::?-(.*?))?\}$")
 
@@ -185,6 +188,34 @@ def scale_for(rows, budget):
     return lo
 
 
+def floor_for(budget, n, cores=None):
+    """The least any capped service is planned at: an even share, between FLOOR and FLOOR_MAX.
+
+    FLOOR alone (0.1 of a core) is enough to answer a health probe and not enough to do it on time: an interpreter
+    start is about a third of a core-second, three seconds of wall time at 0.1. Measured on the HP, 2026-12-03
+    (DGO-2818), the kernel's own counters over 200 s, 72 running services, the same office under four plans one after
+    the other: at this file's 0.1, 13 services were throttled in more than half their periods, 42 in more than a
+    tenth, 1,163 s held back in all; with nothing planned under 0.25, 5 / 37 / 686 s — at a higher load. The small
+    ones are what every request passes through (the link, the redirect, the vault's proxy, the watchdogs), and a
+    quarter of a core each is no load: it is a ceiling for their bursts.
+
+    Not a flat 0.25: on a small machine the floors of fifty services would BE the 2026-09-30 condition this gate
+    exists against (47 vCPU of quota on 4 cores). So the floor is an even share — of the budget, and of FLOOR_CORES
+    times the machine's REAL cores when that is less (a profile's budget follows the cores it claims: `ci-small`
+    says 16 on a box that may have one) — and never more than FLOOR_MAX. Six real cores over 66 services: 0.25.
+    Four over 57: 0.21. Two over 40: 0.15. One: 0.1.
+
+    WHAT IT COSTS, said plainly: the plan's sum may pass the budget — by n x the floor at most, where it could pass
+    it by n x 0.1 before — because `scale_for` divides the budget by the declared caps and floors and does not know
+    this one. On the HP: budget 24, plan 30.3 (5.1x its cores against the chosen 4.0). The floors themselves stay
+    under FLOOR_CORES x the real cores, and the plan's head says its own sum."""
+    if not n:
+        return FLOOR
+    room = budget if not cores else min(budget, FLOOR_CORES * float(cores))
+    share = int(room / n * 100) / 100            # rounded DOWN to a hundredth: n shares never pass the room
+    return max(FLOOR, min(FLOOR_MAX, share))
+
+
 def emulated():
     """True on a machine whose CPU is emulated: QEMU without KVM (TCG), the way the Android app's
     engine runs the office on a phone (DGO-1084). `systemd-detect-virt --vm` names it `qemu`; a KVM
@@ -198,7 +229,7 @@ def emulated():
 
 
 def render_overlay(rows, budget, path, cores=None, slow=None):
-    """Write the plan. Scale = min(1, budget/sum): caps only ever go DOWN.
+    """Write the plan. Scale = min(1, budget/sum): a cap is scaled DOWN, and never planned under floor_for().
 
     Two parts, read by two readers (see the module docstring for why they are apart):
       `services:`  what a container is CREATED with when its own cap is more than this machine has
@@ -227,16 +258,20 @@ def render_overlay(rows, budget, path, cores=None, slow=None):
     scale = scale_for(capped, budget)
     created = {s: {"deploy": {"resources": {"limits": {"cpus": f"{cores:g}"}}}}
                for _c, s, _a, _r, _f, over in capped if over}
-    plan = {s: max(FLOOR, round(c * scale, 2), round(floor, 2)) for c, s, _, _, floor, _o in capped}
-    held = [(s, floor) for c, s, _, _, floor, _o in capped if floor and c * scale < floor]
+    least = floor_for(budget, len(capped), cores)
+    plan = {s: max(least, round(c * scale, 2), round(floor, 2)) for c, s, _, _, floor, _o in capped}
+    # (a declared floor under `least` is not what holds its service: the least is — the head does not name it)
+    held = [(s, floor) for c, s, _, _, floor, _o in capped if floor and c * scale < floor and floor >= least]
     head = ("# GENERATED by scripts/perf-profile-apply — do not edit. Gate G65 (cpu-budget-lint.py).\n"
             f"# Enabled services declare {total:.2f} vCPU of caps; the profile's budget is {budget:.2f}\n"
-            f"# (host_cpus x cpu_overcommit), so the caps are scaled by {scale:.3f} (floor {FLOOR}).\n"
+            f"# (host_cpus x cpu_overcommit), so the caps are scaled by {scale:.3f} (floor {least:g}).\n"
             + (f"# {len(held)} service(s) declare a floor of their own (reservations.cpus or x-cpu-floor), held AT\n"
                f"# it, the budget taken out of the rest first: "
                + ", ".join(f"{s} {f:g}" for s, f in sorted(held)) + ".\n" if held else "")
-            + f"# The plan's own sum is {sum(plan.values()):.2f} vCPU.\n"
-            f"# `{PLAN}` is that scale per service, told to the kernel after every `up` (docker update) —\n"
+            + f"# The plan's own sum is {sum(plan.values()):.2f} vCPU"
+            + (f" — above the budget: no service is planned under {least:g} of a core (floor_for).\n"
+               if sum(plan.values()) > budget else ".\n")
+            + f"# `{PLAN}` is that scale per service, told to the kernel after every `up` (docker update) —\n"
             "# never part of a container's configuration. `services:` is merged LAST by\n"
             "# reconcile.compose_files() and holds only a cap this machine has too few cores to create.\n")
     body = yaml.safe_dump({"services": created, PLAN: plan}, sort_keys=True, allow_unicode=True)
@@ -276,7 +311,8 @@ def apply(path, running, docker=("docker",), dry=False):
     — or, with `dry`, what would be (scripts/config-by-caller.sh asks exactly that).
 
     A container compose has just created holds its DECLARED cap until this runs — seconds at a
-    higher cap, on the way to the right one. A restart keeps what was set; only a re-creation loses
+    higher cap (or a lower one, where the plan's floor is above it), on the way to the right one. A restart
+    keeps what was set; only a re-creation loses
     it, and a re-creation is an `up`, which is followed by this.
     """
     plan = (yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8")) or {}).get(PLAN) or {}
@@ -344,6 +380,27 @@ def self_test():
                        y["services"] == {"big": {"deploy": {"resources": {"limits": {"cpus": "4"}}}}}))
         checks.append(("native: over budget, the plan scales the caps down", y[PLAN]["big"] < 4))
         checks.append(("native: a declared floor holds", y[PLAN]["pg"] >= 0.25))
+        # the least any service is planned at (floor_for, DGO-2818): the budget's even share, FLOOR..FLOOR_MAX
+        checks.append(("native: no service is planned under what the budget affords each (2.0 over 3: a quarter)",
+                       y[PLAN]["proxy"] == 0.25 and min(y[PLAN].values()) == 0.25))
+        checks.append(("floor: a 6-core office (24 over 66 services) plans nothing under a quarter of a core",
+                       floor_for(24.0, 66, 6) == 0.25))
+        checks.append(("floor: a small budget shares what it has (8 over 40 → 0.2), and never under FLOOR (2 over 40)",
+                       floor_for(8.0, 40) == 0.2 and floor_for(2.0, 40) == FLOOR and floor_for(1.0, 0) == FLOOR))
+        checks.append(("floor: the machine's REAL cores bound it, whatever the profile's budget claims "
+                       "(16 over 57 on 4 cores → 0.21; over 40 on 2 → 0.15; on 1 → FLOOR)",
+                       floor_for(16.0, 57, 4) == 0.21 and floor_for(16.0, 40, 2) == 0.15
+                       and floor_for(16.0, 40, 1) == FLOOR))
+        checks.append(("floor: a share is rounded DOWN (4 over 27 → 0.14, 8 over 45 → 0.17: up, either passes its room)",
+                       floor_for(4.0, 27) == 0.14 and floor_for(8.0, 45) == 0.17))
+        checks.append(("floor: the shares alone never pass their room",
+                       all(floor_for(b, n) * n <= b + 1e-9 or floor_for(b, n) == FLOOR
+                           for b in (2.0, 4.0, 8.0, 16.0, 24.0, 32.0) for n in (3, 20, 27, 40, 45, 57, 66, 120))))
+        small = [(0.2, "s%d" % i, "x", "0.2", 0.0) for i in range(40)] + [(8.0, "big", "x", "8", 0.0)]
+        render_overlay(small, 4.0, pathlib.Path(d) / "small.yml", cores=4, slow=False)
+        ys = yaml.safe_load((pathlib.Path(d) / "small.yml").read_text(encoding="utf-8"))
+        checks.append(("floor: on a small machine (4 over 41 services) the least stays FLOOR",
+                       min(ys[PLAN].values()) == FLOOR))
         render_overlay(rows, 2.0, p, cores=4, slow=True)
         txt = p.read_text(encoding="utf-8")
         y = yaml.safe_load(txt)
@@ -474,7 +531,7 @@ def main():
         out = sys.argv[sys.argv.index("--render") + 1]
         scale, n = render_overlay(rows, budget, out)
         print(f"      rendered {out}: {n} cap(s) scaled by {scale:.3f}")
-        return 0        # the render IS the remedy; a rendered estate is within budget by construction
+        return 0        # the render IS the remedy: the caps scaled to the budget, none under floor_for()
     # The rendered plan IS the remedy: when .generated/cpu-budget.yml exists and was rendered for
     # this profile against this declared sum, every `up` is followed by its application to the
     # running containers, and the check passes on it. A stale plan (different sum) does not count.
@@ -487,7 +544,8 @@ def main():
             return 0
         if f"declare {total:.2f} vCPU" in head and f"budget is {budget:.2f}" in head:
             print(f"G65 PASS — over budget on paper ({total:.2f} > {budget:g}), but the rendered plan "
-                  f".generated/cpu-budget.yml scales the enabled caps to fit (applied after every `up`).")
+                  f".generated/cpu-budget.yml scales the enabled caps to it (its head says the plan's own sum; "
+                  "applied after every `up`).")
             return 0
         print("      (.generated/cpu-budget.yml is STALE — rendered for another sum/profile; re-run perf-profile-apply)")
     if total > budget:

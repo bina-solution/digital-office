@@ -109,7 +109,7 @@
   function PreviewView({ it }) {
     const [bad, setBad] = hooks.useState(false);
     if (bad) return html`<${Msg} it=${it} title=${L("אין עדיין תצוגה לקובץ הזה", "No preview for this file yet")}
-      text=${L("השרת לא הכין תמונה שלו. אפשר להוריד אותו או לפתוח באפליקציה מתאימה.", "The server has no picture of it. Download it or open it with an app.")}>
+      text=${L("השרת לא הכין תמונה שלו. אפשר להוריד אותו או לפתוח ביישום מתאים.", "The server has no picture of it. Download it or open it with an app.")}>
       <${OpenWithButtons} it=${it} /></${Msg}>`;
     return html`<${ZoomImage} src=${thumbUrl(it, 2048)} alt=${it.name} onFail=${() => setBad(true)} />`;
   }
@@ -494,7 +494,7 @@
   function NoView({ it }) {
     const k = T.kindOf(it);
     return html`<${Msg} it=${it} title=${it.name} text=${(NOVIEW[k] || T.label(it)) + " · " + fmtSize(it.size) + " · " +
-      (F.ui.openWithFor(it).length ? L("אפשר לפתוח אותו באפליקציה:", "Open it with an app:") : L("אין לו עדיין תצוגה מובנית — אפשר להוריד אותו.", "There is no built-in view for it yet — download it."))}>
+      (F.ui.openWithFor(it).length ? L("אפשר לפתוח אותו ביישום:", "Open it with an app:") : L("אין לו עדיין תצוגה מובנית — אפשר להוריד אותו.", "There is no built-in view for it yet — download it."))}>
       <${OpenWithButtons} it=${it} /></${Msg}>`;
   }
 

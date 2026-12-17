@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { atWork, createHomeFolder, decide, hasSessions } from "../home-folder.mjs";
+import { atWork, createHomeFolder, decide, hasSessions, recordsOf, sessionFiles } from "../home-folder.mjs";
 
 const OFFICE = "/mnt/c/Users/user/Desktop/Desktop/MyDGO";
 
@@ -30,6 +30,15 @@ test("decide: only a signed-in account, never handed, that has not worked here",
   assert.equal(decide({ signedIn: true, account: "a", handed: [], worked: true }).hand, null);
   assert.equal(decide({ signedIn: true, account: "a", handed: [], worked: false, busy: true }).hand, null);
   assert.equal(decide({ signedIn: true, account: "a", handed: ["b"], worked: false }).hand, "a");
+});
+
+test("the sessions the app can open are the signed-in account's — every store when no account is named", () => {
+  const names = (d) => sessionFiles(d).map((f) => path.basename(path.dirname(path.dirname(f))) + "/" + path.basename(f)).sort();
+  assert.deepEqual(names(desk({ account: "new", sessions: [["old", "/a"], ["new", "/b"]] })), ["new/local_1.json"]);
+  assert.deepEqual(names(desk({ sessions: [["old", "/a"], ["new", "/b"]] })), ["new/local_1.json", "old/local_0.json"]);
+  const odd = desk({ sessions: [["old", "/a"]] });
+  fs.writeFileSync(path.join(odd, ".config", "Claude", "config.json"), JSON.stringify({ lastKnownAccountUuid: 7 }));
+  assert.deepEqual(names(odd), ["old/local_0.json"]);   // not a string: no account named, so nothing is hidden
 });
 
 test("sessions count for their own account only, in any folder", () => {
@@ -94,4 +103,38 @@ test("an account that has worked here (any folder), or a signed-out app, is neve
   await mk(true).tick();
   await mk(false).tick();
   assert.equal(calls.length, 0);
+});
+
+test("recordsOf: each record parsed once until its file changes; one just written, again; a changed one, seen (DGO-2818)", () => {
+  const d = desk({ account: "a", sessions: [["a", OFFICE], ["a", OFFICE]] });
+  const files = sessionFiles(d);
+  const old = new Date(Date.now() - 60_000);
+  files.forEach((f) => fs.utimesSync(f, old, old));                 // written a minute ago
+  const cache = new Map();
+  const first = recordsOf(d, cache);
+  assert.deepEqual([...first.keys()].sort(), ["local_0", "local_1"]);
+  assert.equal(cache.size, 2);
+  const parse = JSON.parse;
+  let parsed = 0;
+  JSON.parse = (...a) => { parsed++; return parse(...a); };
+  try {
+    const again = recordsOf(d, cache);
+    assert.equal(parsed, 1, "only the config read again, no record");   // currentAccount reads config.json
+    assert.equal(again.get("local_0"), first.get("local_0"), "the same record, not parsed again");
+    fs.writeFileSync(files[0], JSON.stringify({ sessionId: "local_0", cwd: OFFICE, title: "renamed" }));
+    parsed = 0;
+    assert.equal(recordsOf(d, cache).get("local_0").title, "renamed", "a changed file is read");
+    assert.equal(parsed, 2);
+    assert.equal(cache.has(files[0]), false, "…and, written this second, not kept yet");
+    parsed = 0;
+    recordsOf(d, cache);
+    assert.equal(parsed, 2, "a file of this second is read on the next pass too");
+  } finally {
+    JSON.parse = parse;
+  }
+  fs.rmSync(files[1]);
+  assert.deepEqual([...recordsOf(d, cache).keys()], ["local_0"]);
+  assert.equal(cache.has(files[1]), false, "a removed record is forgotten");
+  fs.writeFileSync(files[0], "{ half a rec");
+  assert.equal(recordsOf(d, cache).size, 0, "a record mid-write is skipped, as before");
 });

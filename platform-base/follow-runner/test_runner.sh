@@ -62,6 +62,11 @@ fresh dgo-stable; BBOX_SHARED_NETWORK=office-net FOLLOW_NETWORK=own-net runner; 
 ok "FOLLOW_NETWORK, where it is set, before the office's name" 'grep -q -- "--network own-net " <<<"${line}"'
 ok "declared: the whole cycle, not the heal alone" 'grep -q "bash ${T}/office/scripts/follow.sh$" <<<"${line}"'
 
+# a stopped take cleared through a file: this service sees the checkout read-only, the cycle does not (DGO-2159)
+fresh dgo-stable; mkdir -p "${T}/office/data/follow"; : > "${T}/office/data/follow/clear.request"; runner; line="$(run_line)"
+ok "clear.request: \`follow.sh clear\` in a cycle of its own, short-bounded, before any take" \
+   '[ "$(ran)" = 1 ] && grep -q "clear asked" "${T}/out" && grep -q "timeout -k 60 3m bash ${T}/office/scripts/follow.sh clear$" <<<"${line}"'
+
 fresh dgo-stable; FOLLOW_USER=1000:1000 runner; line="$(run_line)"
 ok "FOLLOW_USER declares the writer, with the socket's group" 'grep -q -- "--user 1000:1000 --group-add $(stat -c %g "${T}/sock")" <<<"${line}"'
 

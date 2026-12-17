@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+#: prepare — the GPU the phone draws on: a render node of this machine, written to .env (ANDROID_EMULATOR_GPU_DEVICE)
+# Run by `dgo run` before the services start (run_app_hooks), and by hand as `./dgo android-emulator prepare`.
+#
+# The device drew every frame on the CPU (swiftshader: 4 fps and «Pixel Launcher isn't responding» on the Dell, msg
+# 3196, DGO-2871) while the machine had two GPUs nobody used. docker-compose.yml maps the node this names, keeping its
+# own path inside (libdrm matches a node by its path, as Ollama's OLLAMA_GPU_DEVICE); start.sh gives it to the display
+# (Xvnc's DRI3), and the emulator draws on it (`-gpu host`). Unset — no GPU here — /dev/null is mapped and the device
+# draws on the CPU as before.
+#
+# Chosen here: a node no other app of the office holds (OLLAMA_GPU_DEVICE: the Dell's Radeon is Ollama's), Intel's
+# first — the GPU inside the CPU's package: always powered, and a frame read back to the display stays in the same
+# memory. A node the office chose itself is kept while it exists; one that is gone is let go, or the next `up` would
+# fail to map it.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"   # say, read_env_value, env_set, env_unset
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+DRM="${ANDROID_EMULATOR_DRM_ROOT:-/sys/class/drm}"     # the tests' own tree; the machine's otherwise
+DEV="${ANDROID_EMULATOR_DEV_ROOT:-/dev/dri}"
+have="$(read_env_value ANDROID_EMULATOR_GPU_DEVICE)"
+taken="$(read_env_value OLLAMA_GPU_DEVICE)"
+same() { [ -n "$1" ] && [ -n "$2" ] && [ "$(readlink -f "$1" 2>/dev/null || echo "$1")" = "$(readlink -f "$2" 2>/dev/null || echo "$2")" ]; }
+# kept while the machine has it — its device, or, where this runs without /dev/dri (a container), its sysfs entry —
+# and while it is not Ollama's: render nodes are numbered in the order the drivers load, which a boot may change
+if [ -n "${have}" ] && ! same "${have}" "${taken}" && { [ -c "${have}" ] || [ -e "${DRM}/$(basename "${have}")" ]; }; then
+  say "[android-emulator] the phone draws on ${have} (ANDROID_EMULATOR_GPU_DEVICE)"
+  exit 0
+fi
+pick=""
+for node in "${DRM}"/renderD*; do
+  # a GPU on the bus says its vendor; a node without one is a virtual device (WSL's vgem, vkms) and draws nothing
+  vendor="$(cat "${node}/device/vendor" 2>/dev/null)" || continue
+  dev="${DEV}/$(basename "${node}")"
+  [ -c "${dev}" ] || continue
+  same "${dev}" "${taken}" && continue
+  if [ "${vendor}" = "0x8086" ]; then pick="${dev}"; break; fi
+  [ -n "${pick}" ] || pick="${dev}"
+done
+if [ -n "${pick}" ]; then
+  env_set ANDROID_EMULATOR_GPU_DEVICE "${pick}" && say "[android-emulator] the phone draws on ${pick} (ANDROID_EMULATOR_GPU_DEVICE written to .env)"
+elif [ -n "${have}" ]; then
+  env_unset ANDROID_EMULATOR_GPU_DEVICE && say "[android-emulator] ${have} is gone or Ollama's, and no other GPU is free here: the phone draws on the CPU (ANDROID_EMULATOR_GPU_DEVICE removed from .env)"
+else
+  say "[android-emulator] no free GPU here: the phone draws on the CPU"
+fi
+exit 0

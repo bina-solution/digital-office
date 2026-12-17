@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -37,6 +38,27 @@ class TaskWatchdogTests(unittest.TestCase):
             task = json.loads(path.read_text())
             self.assertEqual(task["state"], "stalled")
             self.assertEqual(task["failure"]["code"], "stall_timeout")
+
+    def test_a_settled_task_is_read_once_until_its_file_changes(self):
+        # DGO-2818: 784 of the HP's 785 tasks were done, and each was read, locked and read again every 5 s
+        with tempfile.TemporaryDirectory() as directory, patch.object(MODULE, "TASKS", Path(directory)):
+            path = write_task(directory, "old", {"slug": "old", "state": "finished", "stage": "done", "created_at": 0})
+            young = write_task(directory, "young", {"slug": "young", "state": "finished", "stage": "done", "created_at": 0})
+            os.utime(path, (1, 1))                           # written long ago: remembered; `young` just now: not yet
+            reads = []
+            real = Path.read_text
+            with patch.object(Path, "read_text", lambda self, *a, **k: reads.append(self.name) or real(self, *a, **k)):
+                MODULE.sweep(current=10_000)
+                MODULE.sweep(current=10_005)
+                self.assertEqual(sorted(reads), ["task.json"] * 3,
+                                 "a finished task read on the first pass only; one written within the second, again")
+                self.assertNotIn(young, MODULE._settled)
+                # …and made active again by a write (another size, another time), it is read and can stall
+                path.write_text(json.dumps({"slug": "old", "state": "active", "stage": "inspecting", "created_at": 0,
+                                            "heartbeat_at": 10, "first_activity_at": 10, "again": True}))
+                self.assertEqual(MODULE.sweep(current=10 + MODULE.STALL_SECONDS + 1), ["old"])
+            MODULE._settled.clear()
+            self.assertEqual(json.loads(path.read_text())["state"], "stalled")
 
     def test_recent_stage_reentry_counts_as_activity(self):
         # Regression for incident 20260804-sub2: a task whose stage was entered long ago
@@ -119,18 +141,26 @@ class TaskWatchdogTests(unittest.TestCase):
             order = []
             current = 10 + MODULE.STALL_SECONDS + 1
             with patch.object(MODULE, "NOTIFICATIONS_URL", "http://notifications.test:8977"), \
-                    patch.object(MODULE.handoff, "notify_human", side_effect=lambda slug, body, link, url=None, since=None: order.append(("notice", slug, body, link, url, since)) or True), \
+                    patch.object(MODULE.handoff, "notify_human", side_effect=lambda slug, body, link, url=None, since=None, title=None, title_en=None, body_en=None: order.append(("notice", slug, body, link, url, since, title, title_en, body_en)) or True), \
                     patch.object(MODULE, "broker_command", side_effect=lambda command: order.append(("broker", command["action"])) or {"ok": True}), \
                     patch.dict("os.environ", {"CONSOLE_BASE_URL": "console.localhost:8080", "AUTH_PROTOCOL": "http"}):
                 self.assertEqual(MODULE.sweep(current=current), ["slow"])
         self.assertEqual([step[0] for step in order], ["notice", "broker"])
-        _, slug, body, link, url, since = order[0]
+        _, slug, body, link, url, since, title, title_en, body_en = order[0]
         self.assertEqual((slug, url, since), ("slow", "http://notifications.test:8977", current))
+        self.assertEqual(title_en, "The office browser — a task stopped: slow")
+        # a stall is no person's step: its title says the task stopped, never «נדרש אדם» (12-14, three under load)
+        self.assertEqual(title, "דפדפן הלשכה — משימה נעצרה: slow")
         self.assertEqual(link, "http://console.localhost:8080/a/browser42/")
         self.assertNotIn("/handoff/", link)
         self.assertIn("שוחררה", body)
         self.assertIn("stall_timeout", body)
         self.assertIn("inspecting", body)
+        # the English twin (DGO-3313): the same facts, no Hebrew letter
+        self.assertIn("released", body_en)
+        self.assertIn("stall_timeout", body_en)
+        self.assertIn("«inspecting»", body_en)
+        self.assertFalse(any("֐" <= ch <= "׿" for ch in body_en), body_en)
 
     def test_a_full_queue_is_capacity_one_row_a_day_not_a_person(self):
         # DGO-2111 root 16: a task that never left the queue met a full browser. Its notice is ONE row under a
@@ -141,7 +171,7 @@ class TaskWatchdogTests(unittest.TestCase):
             calls = []
             first = 10 + MODULE.ALLOCATED_STALL_SECONDS + 1
             with patch.object(MODULE, "NOTIFICATIONS_URL", "http://notifications.test:8977"), \
-                    patch.object(MODULE.handoff, "notify_human", side_effect=lambda slug, body, link, url=None, title=None, since=None: calls.append((slug, body, title, since)) or True), \
+                    patch.object(MODULE.handoff, "notify_human", side_effect=lambda slug, body, link, url=None, title=None, since=None, title_en=None, body_en=None: calls.append((slug, body, title, since, title_en, body_en)) or True), \
                     patch.object(MODULE, "broker_command", return_value={"ok": True}), \
                     patch.object(MODULE, "span_close_tab"), patch.object(MODULE, "span_watchdog_stale"):
                 write_task(str(Path(directory) / "tasks"), "q1", {"slug": "q1", "state": "active", "stage": "allocated", "created_at": 10, "heartbeat_at": 10})
@@ -156,6 +186,11 @@ class TaskWatchdogTests(unittest.TestCase):
         self.assertIn("«q2»", calls[1][1])
         self.assertIn("לא צעד של אדם", calls[1][1])
         self.assertNotIn("נדרש אדם", calls[1][2])
+        # the English twin (DGO-3313): its own title, the same count and slug, no Hebrew letter
+        self.assertEqual(calls[1][4], "The office browser is busy — tasks did not start")
+        self.assertTrue(calls[1][5].startswith("2 tasks did not start today, the last one «q2»"), calls[1][5])
+        self.assertIn("not a person's step", calls[1][5])
+        self.assertFalse(any("֐" <= ch <= "׿" for ch in calls[1][4] + calls[1][5]))
 
     def _sweep_with_spans(self, task_payload: dict, current: int, spans_enabled: bool = True):
         """Run one sweep with urllib.request.urlopen mocked; returns (stalled, span POSTs)."""

@@ -47,6 +47,12 @@ CASES = [
     ("Gates: true is not 'run'", "mac-dgo", "subject\n\nGates: true\n", "false"),
     ("the line quoted inside prose does not ask", "mac-dgo",
      "subject\n\nThe workflow asks for\n\nGates: run\n\nwhen you want it.\n", "false"),
+    # THE SHAPE THE LINE'S BATCHES ARE ACTUALLY WRITTEN IN (DGO-2145): the marker as the LAST line of
+    # the body, its result after it, the sign-off below. Batches 257–270 were written this way and asked
+    # for nothing — gates and green skipped, refs/green frozen, no office able to take a version.
+    ("the batch shape asks: the marker ends the body, above the sign-off", "dgo-stable",
+     "line: batch 270 — public-export\n\nprose of the batch, ending here.\n"
+     "Gates: run \u2014 fast lane 70/70 PASS (+73 self-tests).\n\nCo-Authored-By: X <x@y>\n", "true"),
     ("the line inside a fenced block does not ask", "mac-dgo",
      "docs: the marker\n\n```\nGates: run\n```\n", "false"),
     ("a stray non-trailer line in the final block breaks it", "mac-dgo",
@@ -60,6 +66,19 @@ CASES = [
      "batch 30 asks for its gates run [gates]\n", "true"),
     ("a quotation of the old marker asks nothing", "mac-dgo",
      "plans: herd-406 — a quoted [gates] in this sentence must not fire\n", "false"),
+    # THE SHAPE THAT STOPPED THE LINE FOR THREE DAYS (DGO-2918, msg 3314) — the batches' marker glued under a prose
+    # line as the LAST line of the body — ASKS: the line decided so (DGO-2145, the case «the batch shape asks»
+    # above), and the HP's take of dgo-stable (DGO-3095) keeps that answer over the HP's own earlier `false`.
+]
+
+#: shapes whose ANSWER is `false` and whose REASON must name the marker it found — the second half of DGO-2918.
+#: A look-alike that is NOT the body's last line (prose after it) still asks nothing, and is still said.
+SAYS = [
+    ("the reason names the line it found", "dgo-stable",
+     "subject\n\nOne file, public-export.py.\nGates: run — fast lane 70/70 PASS\nand prose after it.\n\n"
+     "Co-Authored-By: X <x@y>\n", "line 4"),
+    ("…and what was on it", "dgo-stable",
+     "subject\n\nbody\nGates: run — fast lane 70/70 PASS\nmore prose\n", "fast lane 70/70 PASS"),
 ]
 
 
@@ -73,6 +92,22 @@ def main() -> int:
                              capture_output=True, text=True).stdout.strip()
         if got != want:
             findings.append(f"gates-asked answered {got!r} where {want!r} was right: {label}")
+    # A MARKER IT REFUSED IS NAMED IN THE REASON (DGO-2918). Three days of dgo-stable batches wrote the marker in a
+    # shape this script refuses, and the answer `false` reached a workflow that skips — so the one thing the writer
+    # could have acted on, «your marker is in the wrong shape», was never said. It is said now, and this keeps it said.
+    for label, branch, message, needle in SAYS:
+        err = subprocess.run(["bash", str(SCRIPT), "--branch", branch], input=message,
+                             capture_output=True, text=True).stderr
+        if needle not in err:
+            findings.append(f"gates-asked refused the marker without saying why — {label}: "
+                            f"stderr has no {needle!r}")
+    # …and it stays an ANSWER: the workflow reads it under `set -euo pipefail`, so a non-zero exit here would turn a
+    # skipped run into a red one on every push that quotes the marker.
+    rc = subprocess.run(["bash", str(SCRIPT), "--branch", "dgo-stable"],
+                        input="subject\n\nprose\nGates: run — x\n", capture_output=True, text=True).returncode
+    if rc != 0:
+        findings.append(f"gates-asked exited {rc} on a refused marker — it must answer false and exit 0 "
+                        f"(gates-hosted.yml runs it under `set -euo pipefail`)")
     # THE DECISION MUST COME FROM THE SCRIPT, in one job, and no other job may decide on a substring.
     # A cheap substring PRE-FILTER is allowed — and only in `decide` — because it costs the runner a
     # checkout for nothing on every push to those two branches; it is not allowed to be the answer.

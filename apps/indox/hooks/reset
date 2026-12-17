@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: reset — clear INDOX to its initial state and reseed its structural config, through the «INDOX Reset + Setup» workflow
 # Clear INDOX to its initial state and (re)seed structural config — entirely through the API layer,
 # by running the canonical "INDOX Reset + Setup" workflow. Supersedes the old host-side
 # reset-company-state, which wrote the database directly and drifted from what the API believed.

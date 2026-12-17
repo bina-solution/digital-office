@@ -1,0 +1,85 @@
+{
+  "id": "kadima",
+  "title": {
+    "he": "קדימה",
+    "en": "Progress"
+  },
+  "layer": 3,
+  "people": "admins",
+  "kind": "service",
+  "page": "services",
+  "version": "0.1.0",
+  "summary": {
+    "he": "כמה הלשכה מתקדמת, מה המכונה נותנת, ואיפה הגבול — verdict לתקופה הקרובה ותכנון התקדמות מרבית",
+    "en": "How fast the office moves, what the machine gives, and where the ceiling is — a verdict and a planning sheet"
+  },
+  "capabilities": [],
+  "use": [
+    {
+      "capability": "identity",
+      "strength": "requires",
+      "after": true
+    }
+  ],
+  "connections": [],
+  "compose": "docker-compose.yml",
+  "agent": {
+    "context": "AGENT.md",
+    "order": 30
+  },
+  "routing": [
+    {
+      "host": "kadima",
+      "port": 9001,
+      "auth": "sso",
+      "on_demand": {"idle": "2h"},
+      "emit_labels": true,
+      "module": {
+        "group": "ניהול הלשכה",
+        "icon": "activity",
+        "embed": true,
+        "alias": "kadima",
+        "id": "kadima",
+        "name": "קדימה",
+        "desc": "קצב ההתקדמות, משאבים, עצימות וגבולות — ולתכנן איפה זה נוחת",
+        "order": 20,
+        "service": "kadima",
+        "url": "http://kadima:9001",
+        "url_env": "KADIMA_URL",
+        "passthrough": [
+          {
+            "path": "/",
+            "match": "prefix",
+            "transport": "http",
+            "strip_mount_prefix": true
+          }
+        ]
+      },
+      "sso": {
+        "slug": "kadima",
+        "display_name": "Kadima",
+        "default_host": "kadima.localhost",
+        "base_url_env": "KADIMA_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "data": {
+    "volumes": [],
+    "paths": [
+      "data/kadima/state"
+    ],
+    "on_uninstall": "keep"
+  },
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://kadima:9001/healthz",
+      "interval": "30s"
+    }
+  },
+  "resources": {
+    "cpus": "0.2",
+    "memory": "128M"
+  }
+}

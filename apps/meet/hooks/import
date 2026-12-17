@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: import <file> --room <name> --when <YYYY-MM-DDTHH:MM> [--source zoom --source-id <id>] [--title "…"] [--who "a, b"] [--host "…"] [--url <link>] [--initiator qa-host] [--even-while-recording] [--dry-run] [--json] — a recording made elsewhere (a Zoom meeting, a phone) becomes a meeting of this office:  ./dgo meet import call.mp4 --room room108 --when 2026-11-24T10:00 --source zoom
+#: import <file> --room <name> --when <YYYY-MM-DDTHH:MM> [--source zoom --source-id <id>] [--title "…"] [--who "a, b"] [--host "…"] [--url <link>] [--initiator qa-host] [--even-while-recording] [--dry-run] [--json] — a recording made elsewhere (a Zoom meeting, a phone) becomes a meeting of this office:  ./dgo meet import call.mp4 --room exu108 --when 2026-11-24T10:00 --source zoom
 # The file is streamed INTO the recorder's container (meet-jibri owns the store and has ffmpeg) and placed there by
 # tools/import/import_recording.py, handed to python on stdin — nothing is baked into an image. It only places:
 # the video, the sound, and metadata.json — built in a private folder and put in the store in ONE step. From there
@@ -13,7 +13,7 @@
 # finding the file gone, stops within seconds and places nothing.
 # A test: `--initiator qa-host` (one of MEET_QUIET_INITIATORS) — listed, but handed to no workflow and given no item.
 # With `--json` every outcome — this hook's own refusals too — is one JSON line: {"ok", "state", …}.
-# From Windows (dgo.cmd runs bbox from the repository's root): the file as /mnt/c/…, or relative to the repository.
+# From Windows (dgo.cmd runs dgo from the repository's root): the file as /mnt/c/…, or relative to the repository.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"

@@ -59,13 +59,13 @@ var Always = []string{".github/workflows/go-test.yml", "platform-base/console/re
 // declared here, by package folder within its module, WIDELY: a package that runs reconcile.py, catalog.py, the
 // console or app-management on the real checkout runs on any change of the trees those read, until the children's
 // reads are recorded too (ci-wheel.yaml wci-101). Each was read off the tests: engine/oracle_test.go runs bash on
-// scripts/ci-env.sh and quotes bbox.cmd, debian-install.sh, packaging/macos and two ai/context documents; the
+// scripts/ci-env.sh and quotes dgo.cmd, debian-install.sh, packaging/macos and two context/dgo documents; the
 // compiler's validate, enabled-apps and read-verb tests run reconcile.py over the checkout; store's oracle runs
 // catalog.py over the tree, and store and installer build packaging/relsign (with packaging/trust) and run it.
 var Extra = map[string]map[string][]string{
 	"packaging/dgo": {
-		"internal/engine": {"scripts/lib.sh", "scripts/ci-env.sh", "bbox", "dgo", "bbox.cmd", "debian-install.sh",
-			".env.ex", "packaging/macos/", "ai/context/healthy-baseline.md", "ai/context/running-on-wsl.md"},
+		"internal/engine": {"scripts/lib.sh", "scripts/ci-env.sh", "bbox", "dgo", "bbox.cmd", "dgo.cmd", "debian-install.sh",
+			".env.ex", "packaging/macos/", "context/dgo/healthy-baseline.md", "context/dgo/running-on-wsl.md"},
 		"internal/store":    {"apps/", "platform-base/", "platform/", "scripts/", "packaging/relsign/", "packaging/trust/"},
 		"internal/compiler": {"apps/", "platform-base/", "platform/", "scripts/", "compose.yml", "platform.state.yaml", "platform.state.default.yaml", "platform.state.core.yaml", ".env.ex"},
 		"internal/console":  {"platform-base/", "platform/", "apps/"},

@@ -45,11 +45,12 @@ INSTALLED=/etc/apparmor.d/docker-default
 #: The engine generation this copy of the template was rendered against. A far newer engine may
 #: deny a socket family this copy does not (see the profile's header), so install stops rather
 #: than quietly relaxing the host — `--force` is the way past, with the reason written down.
-TEMPLATE_MAX_ENGINE_MAJOR="${BBOX_APPARMOR_MAX_ENGINE:-30}"
+# read before lib.sh, which may not load here (run as root on the host): the former name too
+TEMPLATE_MAX_ENGINE_MAJOR="${DGO_APPARMOR_MAX_ENGINE:-${BBOX_APPARMOR_MAX_ENGINE:-30}}"   # until cli-108
 . "${SELF_DIR}/lib.sh" 2>/dev/null || { ok() { echo "$*"; }; warn() { echo "! $*"; }; bad() { echo "x $*"; }; }
 die() { echo "[apparmor] error: $*" >&2; exit 1; }
 
-PROBE_IMAGE="${BBOX_APPARMOR_PROBE_IMAGE:-alpine:latest}"
+PROBE_IMAGE="${DGO_APPARMOR_PROBE_IMAGE:-${BBOX_APPARMOR_PROBE_IMAGE:-alpine:latest}}"   # lib.sh may not have loaded: until cli-108
 
 # ── the two facts ────────────────────────────────────────────────────────────────────────────
 # Printed by the probe container: the label on line 1, then SIGNAL=ok|denied|unknown.

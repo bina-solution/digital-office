@@ -18,7 +18,7 @@ path is a plain 404 here (measured 2026-11-04). What it does publish is the door
 is a supported surface of the office's own sign-in, so this script drives exactly it — and then it
 VERIFIES the result against the address the suite will be aimed at before it writes anything.
 
-WHERE THE APPROVAL COMES FROM. `.env` — the same file `bbox` reads, which is also where the credential
+WHERE THE APPROVAL COMES FROM. `.env` — the same file `dgo` reads, which is also where the credential
 plane's own entry for these secrets points (`GET http://connections:8990/api/connections` reports
 `source: "env"` for them, so the vault and this file are one fact and not two). The names are
 `AUTHENTIK_BOOTSTRAP_USER` / `AUTHENTIK_BOOTSTRAP_PASSWORD`, carried through the authentik → forward-auth
@@ -130,7 +130,9 @@ def read_env(path=REPO_ROOT / '.env'):
         if not s or s.startswith('#') or '=' not in s:
             continue
         k, v = s.split('=', 1)
-        env[k.strip()] = v.strip().strip('"').strip("'")
+        # `${NAME}` is a key read above, as compose reads it: the HP's CONSOLE_BASE_URL is
+        # `console.${DEPLOYMENT_DOMAIN}`, which was aimed at literally (2026-12-14)
+        env[k.strip()] = re.sub(r'\$\{(\w+)\}', lambda m: env.get(m.group(1), ''), v.strip().strip('"').strip("'"))
     return env
 
 

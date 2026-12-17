@@ -22,6 +22,7 @@ hosts:
   connections:        {env: CONNECTIONS_BASE_URL,      local: connections.localhost,       auth: authentik, tier: first_party}
   mailview:           {env: MAILVIEW_BASE_URL,         local: mail.localhost,              auth: authentik, tier: first_party}
   drive:         {env: DRIVE_BASE_URL,            local: drive.localhost,             auth: authentik, tier: first_party}
+  accounts:           {env: ACCOUNTS_BASE_URL,         local: accounts.localhost,          auth: authentik, tier: first_party}
   # [2026-10-29] the recorder (`הקלטות`): not a route of anybody's own — a MODULE embedded on drive
   # (`routing[]` entry with no `host`, served at drive's `/rec/` behind `/a/recorder/`). The shell
   # frames it, so this row is a fallback address only; it exists because the row is where tier and
@@ -35,7 +36,6 @@ hosts:
   n8n:                {env: N8N_BASE_URL,              local: n8n.localhost,               auth: own,       tier: third_party}
   portainer:          {env: PORTAINER_BASE_URL,        local: portainer.localhost,         auth: own,       tier: third_party}
   glitchtip:          {env: GLITCHTIP_BASE_URL,        local: glitchtip.localhost,         auth: authentik, tier: third_party}
-  authentik:          {env: AUTH_BASE_URL,             local: auth.localhost,              auth: none,      tier: third_party}
   supabase-studio:    {env: SUPABASE_STUDIO_BASE_URL,  local: supabase-studio.localhost,   auth: authentik, tier: third_party}
   redisinsight:       {env: REDISINSIGHT_BASE_URL,     local: redisinsight.localhost,      auth: authentik, tier: third_party}
   # The sample third-party app, installed from the signed catalog. It is first_party by tier
@@ -54,6 +54,7 @@ hosts:
   telegram-tv:        {env: TELEGRAM_TV_BASE_URL,      local: telegram-tv.localhost,       auth: authentik, tier: first_party}
   # [2026-11-03] the office's Telegram (DGO-1300): one page, three places (account, chats, flow)
   telegram:           {env: TELEGRAM_BASE_URL,         local: telegram.localhost,          auth: authentik, tier: first_party}
+  telegram-desktop:   {env: TELEGRAM_DESKTOP_BASE_URL, local: telegram-desktop.localhost, auth: authentik, tier: first_party}
   git:                {env: GIT_BASE_URL,              local: git.localhost,               auth: authentik, tier: first_party}
   sites:              {env: SITES_BASE_URL,            local: sites.localhost,             auth: authentik, tier: first_party}
   domains:            {env: DOMAINS_BASE_URL,          local: domains.localhost,           auth: authentik, tier: first_party}
@@ -63,9 +64,14 @@ hosts:
   meet-zoom:          {env: MEET_ZOOM_BASE_URL,        local: meet-zoom.localhost,         auth: authentik, tier: first_party}
   # …and Zoom's own client in the office (the same app, on demand): one stream, Zoom's window
   zoom-desktop:       {env: MEET_ZOOM_DESKTOP_BASE_URL, local: meet-zoom-desktop.localhost, auth: authentik, tier: third_party}
-  computers:          {env: COMPUTERS_BASE_URL,        local: computers.localhost,         auth: authentik, tier: first_party}
+  # [2026-12-10] the Telegram provider of «פגישות» (DGO-2118): the group's stream, the recordings said «פגישה»
+  meet-telegram:      {env: MEET_TELEGRAM_BASE_URL,    local: meet-telegram.localhost,     auth: authentik, tier: first_party}
+  computers:         {env: COMPUTERS_BASE_URL,        local: computers.localhost,         auth: authentik, tier: first_party}
   # [2026-10-21] the security app (DGO-890): who comes in, what goes out, the bans — embedded at /a/security/
   security:           {env: SECURITY_BASE_URL,         local: security.localhost,          auth: authentik, tier: first_party}
+  accounting:         {env: ACCOUNTING_BASE_URL,       local: accounting.localhost,        auth: authentik, tier: first_party}
+  cameras:            {env: CAMERAS_BASE_URL,          local: cameras.localhost,           auth: authentik, tier: first_party}
+  sms-019:            {env: SMS_019_BASE_URL,          local: sms-019.localhost,           auth: authentik, tier: first_party}
   # [2026-10-22] the office's vault: real Obsidian served by Ignis — a third party's screen, framed
   # on its own host
   obsidian:           {env: OBSIDIAN_BASE_URL,         local: obsidian.localhost,          auth: authentik, tier: third_party}
@@ -135,9 +141,20 @@ hosts:
   dgo-cloud:          {env: DGO_CLOUD_BASE_URL,        local: dgo-cloud.localhost,         auth: none,      tier: first_party}
   # [2026-11-18] «קבוצת בינה סולושנס», the company at a glance (DGO-1974): a framed tile in «עסק», behind the sign-in
   bs-group:           {env: BS_GROUP_BASE_URL,         local: bs-group.localhost,          auth: authentik, tier: first_party}
-  openmontage:        {env: OPENMONTAGE_BASE_URL,      local: openmontage.localhost,       auth: authentik, tier: first_party}
+  # [2026-12-05] «קולנוע», the film studio (DGO-2629): the video studio `openmontage` folded into it
+  kolnoa:             {env: KOLNOA_BASE_URL,           local: kolnoa.localhost,            auth: authentik, tier: first_party}
   # [2026-11-25] «עזריה בקבוצה», the office's group and Azaria in it (DGO-2504): a framed tile in «תקשורת», behind the sign-in
   azaria-group:       {env: AZARIA_GROUP_BASE_URL,     local: azaria-group.localhost,      auth: authentik, tier: first_party}
+  # [2026-12-09] «קדימה» (DGO-3024): a framed tile in «ניהול הלשכה», behind the office's sign-in — the tile was in
+  # the rail with no row here, so the inventory could not place it and `dgo ui-map` refused to build (gate, DGO-3095)
+  kadima:             {env: KADIMA_URL,                local: kadima.localhost,            auth: authentik, tier: first_party}
+  # [2026-12-09] MCP, the office's connector for AI apps (its app.json: `auth: sso`, a framed tile in «תשתית»).
+  # The row is the tile's place; `auth` is the office's sign-in — the connector's own OAuth endpoints are excluded
+  # in its app.json, not here.
+  mcp:                {env: MCP_BASE_URL,              local: mcp.localhost,               auth: authentik, tier: first_party}
+  # [2026-12-15] «נוכחות», the office's time clock (DGO-3503, ec6e957b2): a framed tile in «עבודה וקבצים», behind the
+  # office's sign-in (`auth: sso` in its app.json routing), so first_party; its url_env is ATTENDANCE_URL, as kadima's is
+  attendance:         {env: ATTENDANCE_URL,            local: attendance.localhost,        auth: authentik, tier: first_party}
 
 # ── apps that live INSIDE the console shell ─────────────────────────────────
 # The console is the product. A user never visits my-docs.localhost — they open the console and
@@ -178,14 +195,14 @@ single_view:
   # per window (`#/m/concurrency/w/<hours>`), so its extractor in inventory.py counts the timeline AND
   # the window instead of declaring one screen.
   browser42:          {path: "/view/", title: "Browser42 — תצוגת דפדפן חי"}
-  hello-bina:         {path: "/", title: "שלום לשכה — אפליקציית דוגמה"}
+  hello-bina:         {path: "/", title: "שלום לשכה — יישום דוגמה"}
   # [2026-10-22] Obsidian's own app (Ignis): one screen, the vault — its notes are the owner's, not views
   obsidian:           {path: "/", title: "אובסידיאן — הכספת"}
   # [2026-10-31] CAD (DGO-1076): one stream, FreeCAD's window; its families are addressed by `./dgo cad`
   cad:                {path: "/", title: "מודלים תלת־ממד — FreeCAD"}
   # [2026-10-31] Bina Claude (DGO-1074): one stream each — the Claude Desktop app's pixels, and a TTY. Their
   # screens are inside the software they stream; the sessions are addressed by `./dgo bina-claude sessions`.
-  claude:             {path: "/", title: "קלוד דסקטופ — אפליקציית Claude"}
+  claude:             {path: "/", title: "קלוד דסקטופ — יישום Claude"}
   # [2026-11-11] the office's Android phone (DGO-1797 pkg 11): one screen — since 2026-11-13 the app's own
   # (server/screen/index.html: the state, start/stop, the live display), its probe in inventory.py. The phone's
   # screens are the phone's own; its apps and installs are addressed by apps/android-emulator/device.py
@@ -199,6 +216,18 @@ single_view:
   meet-zoom:          {path: "/", title: "זום — ההקלטות של החשבון וכניסתן ל«פגישות»"}
   # [2026-11-25] Zoom's own client (DGO-2364): one stream, Zoom's window; its meetings are addressed by Zoom itself
   zoom-desktop:       {path: "/", title: "זום דסקטופ — תוכנת Zoom בלשכה"}
+  # [2026-12-10] the Telegram provider (DGO-2118): one page, no router — the recordings and what happened, as data
+  meet-telegram:      {path: "/", title: "פגישות מהקבוצה — הקלטות שנאמר עליהן «פגישה» וכניסתן ל«פגישות»"}
+  # [2026-12-09] MCP (DGO-3095): ONE page — the connection address, the tokens, the connected apps and the
+  # recent calls. A tool's own calls are a link (`/calls/<tool>`), data on that page and not a screen of its
+  # own; a token is never in an address. Its `hosts` row above is what makes the tile placeable at all.
+  mcp:                {path: "/", title: "MCP — חיבור אסוכן AI ללשכה, האסימונים והקריאות"}
+  # [2026-12-12] the local models (DGO-3266): ONE page — the models the office holds, which are loaded now and the
+  # memory they use; the rows do not open, and adding a model is OLLAMA_PULL, never the screen. Probed in inventory.py.
+  ollama:             {path: "/", title: "מודלים מקומיים — המודלים שהלשכה מחזיקה ומה טעון עכשיו"}
+  # [2026-12-12] the CI runner (DGO-3266): ONE page — the runner's state now, its last jobs and GitHub's queue; the
+  # rows do not open, and `?run=<id>` (one run's rows marked) is data read from the link. Probed in inventory.py.
+  ci-runner:          {path: "/", title: "מריץ CI — המריץ של הלשכה, העבודות האחרונות והתור"}
   # [2026-11-10] the wrapped chat clients (DGO-1264): one stream each; their screens are the vendor's own.
   element:            {path: "/", title: "אלמנט — הלקוח הרשמי של Element"}
   signal:             {path: "/", title: "סיגנל — הלקוח הרשמי של Signal"}
@@ -254,9 +283,6 @@ third_party_screens:
     - {id: containers,  path: "/#!/1/docker/containers", title: "Portainer — Containers"}
   glitchtip:
     - {id: issues,      path: "/",                  title: "GlitchTip — Issues"}
-  authentik:
-    - {id: login,       path: "/if/flow/default-authentication-flow/", title: "Authentik — Login"}
-    - {id: admin,       path: "/if/admin/",         title: "Authentik — Admin"}
   supabase-studio:
     - {id: tables,      path: "/",                  title: "Supabase Studio — Tables"}
   redisinsight:
@@ -275,11 +301,11 @@ states:
   # coverage report then exposed as an uncovered render branch.
     # The home. `#/` renders it on every screen (route(), DGO-2122): the phone's home in its content, and on a
     # computer «בית» over the desk (desktop.js, DGO-2132) — so this one view is honest at both profiles.
-    - {id: home,           of: "#/",        title: "מסך בית — משגר האפליקציות"}
+    - {id: home,           of: "#/",        title: "מסך בית — משגר היישומים"}
     # the phone's open apps: open one, go home, raise the switcher. The phone shell's surface — the bar shows under
     # 1024px, and a computer is the desk — so on a desktop run the last step is a no-op on a hidden button and the
     # shot is the desk with its home, which is honest for that profile.
-    - {id: switcher,       of: "#/m/drive", title: "מסך בית — אפליקציות פתוחות",
+    - {id: switcher,       of: "#/m/drive", title: "מסך בית — יישומים פתוחים",
        steps: [{js: "location.hash='#/'"}, {js: "var b=document.getElementById('bnOpen'); if(b&&b.offsetParent) b.click();"}]}
     # the search, opened by the shell's own function: its button is the phone's top bar, which the desk hides
     # (DGO-2132 — on a computer the desk's bar has the search), so a click would wait for nothing there

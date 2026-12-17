@@ -32,6 +32,20 @@ for a in "$@"; do
   esac
 done
 [ ${#PASSTHRU[@]} -gt 0 ] || { sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 2; }
+# `-F <file>` is `--comment @<file>`: it is how `./dgo agent new -F` takes a file, so agents type it here too. It went
+# in as the words «-F <path>» and answered «commented» — five reports lost on 2026-12-17 alone (DGO-3486, DGO-3572 ×3,
+# DGO-3530; issues/tasks-comment-posts-a-short-flag-and-its-file-path-as-the-comment.yaml). A missing file is refused,
+# and so is any other one-letter flag: none exists here (0 callers in 7,913 tracked files, 2026-12-17), and one would
+# otherwise be posted as a word of the comment.
+for i in "${!PASSTHRU[@]}"; do
+  if [ "${PASSTHRU[$i]}" = "-F" ] && [ $((i + 1)) -lt ${#PASSTHRU[@]} ]; then
+    PASSTHRU[$i]="--comment"
+    v="${PASSTHRU[$((i + 1))]}"; [ "${v:0:1}" = "@" ] || PASSTHRU[$((i + 1))]="@${v}"
+  elif [[ "${PASSTHRU[$i]}" =~ ^-[A-Za-z]$ ]]; then
+    say "${cr}[project-pln] ${PASSTHRU[$i]}: no such flag — a comment from a file is --comment @<file> (or -F <file>)${c0}"
+    exit 2
+  fi
+done
 # `--as <slug>`: whose token to act with. Kept as a shell-level convenience so the value can default
 # from the environment (the skill sets it) without the applier having to know about .env at all.
 for i in "${!PASSTHRU[@]}"; do
@@ -112,6 +126,27 @@ if [ "${ARGS[0]:-}" = attach ]; then
     [ -f "${a}" ] || { say "${cr}[project-pln] attach: ${a} is not a file dgo can read here — on a Mac it runs in its engine, which sees only the checkout: put the file under it (ci-artifacts/ is ignored by git)${c0}"; exit 2; }
   done
 fi
+# WHAT THE DGO KEEPS IS IN ITS LANGUAGE (DGO-3486, the owner's msg 4834): asked HERE, on this machine, before any path
+# to Plane, the hub or the outbox — a write refused now is never kept, to land later through a replay. The rule is
+# kept_language.py; what a write keeps is tasks.py's own reading of these same words (PLN_CHECK_ONLY: nothing is sent).
+# Refused is its own exit, 6, with the words in the DGO's language and in English on stderr (and as JSON under --json).
+# A replay only warns: one refusal there would hold the whole queue behind it (one the hub refuses, outbox.py sets
+# aside in held/). A check that could not run is said and holds nothing.
+case "${PASSTHRU[0]}" in
+  new|edit|comment|rm|park|start|done|item|batch)
+    LANG_OUT="$(PLN_CHECK_ONLY=1 python3 "$(npath "${APPLIER}")" "${PASSTHRU[@]}" 2>&1)"; LANG_RC=$?
+    if [ "${LANG_RC}" = 6 ] && [ -n "${PLN_OUTBOX_REPLAY:-}" ]; then
+      printf '%s\n' "[project-pln] WARNING — kept before the rule, so sent as it was kept: ${LANG_OUT#\[project-pln\] }" >&2
+    elif [ "${LANG_RC}" = 6 ]; then
+      printf '%s\n' "${LANG_OUT}" >&2
+      if printf '%s\n' "${PASSTHRU[@]}" | grep -qx -- '--json'; then
+        python3 -c 'import json, sys; print(json.dumps({"ok": False, "refused": "language", "message": sys.argv[1]}, ensure_ascii=False))' "${LANG_OUT}"
+      fi
+      exit 6
+    elif [ "${LANG_RC}" != 0 ]; then
+      printf '%s\n' "[project-pln] the language check did not run (exit ${LANG_RC}), so the write goes on: ${LANG_OUT:0:300}" >&2
+    fi ;;
+esac
 WORKSPACE="${PLANE_LOCAL_WORKSPACE:-$(read_env PLANE_LOCAL_WORKSPACE)}"
 if [ -z "${WORKSPACE}" ]; then
   WORKSPACE="$(python3 -c 'import sys,yaml;print((yaml.safe_load(open(sys.argv[1],encoding="utf-8")).get("workspace") or {}).get("slug",""))' "$(npath "${APP_DIR}")/bootstrap.yaml" 2>/dev/null)"
@@ -247,11 +282,21 @@ HERD_FILE="${REPO_ROOT}/apps/computers/herd.yaml"
 HUB_CONSOLE="$(sed -n 's/^hub_console:[[:space:]]*\([A-Za-z0-9.-]*\).*/\1/p' "${HERD_FILE}" 2>/dev/null | head -1)"
 ME="$(read_env DGO_OFFICE_ID)"
 LINK_BASE="${CONSOLE_URL}"
+# grep reads to the end (not -q): under pipefail a `grep -q` that matched in awk's first 4 KB and quit left awk's
+# next write a SIGPIPE (141), and the office read as no herd office's — the intermittent console.localhost links
+# (F3, DGO-3244): the offices section is 4.8 KB, its match at byte 2440; measured 2026-12-14 with a slow second write.
 if [ -n "${HUB_CONSOLE}" ] && [ -n "${ME}" ] && awk '/^offices:/{f=1;next} /^[^ #]/{f=0} f' "${HERD_FILE}" 2>/dev/null \
-     | grep -Eq "^  ${ME}:|^    aliases: \[([^]]*[ ,])?${ME}([ ,][^]]*)?\]"; then
+     | grep -E "^  ${ME}:|^    aliases: \[([^]]*[ ,])?${ME}([ ,][^]]*)?\]" >/dev/null; then
   LINK_BASE="https://${HUB_CONSOLE}"
+elif [ -n "${HUB_CONSOLE}" ]; then
+  # an office of the herd fell back to its own console: say why, so the intermittent `console.localhost` links of
+  # 2026-12-11 (DGO-3244, queue F3) name their cause the next time they happen
+  echo "[project-pln] the item link falls back to ${CONSOLE_URL}: office id «${ME}», hub console «${HUB_CONSOLE}», herd file ${HERD_FILE} $( [ -r "${HERD_FILE}" ] && echo readable || echo UNREADABLE)" >&2
 fi
+# the DGO's language, as the compiler declared it: the words the applier writes itself are in it (DGO-3486)
+DGO_LANGUAGE="$(python3 "$(npath "${APP_DIR}/kept_language.py")" --declared 2>/dev/null)"
 dcx exec -T \
+  -e DGO_LANGUAGE="${DGO_LANGUAGE}" \
   -e PLANE_API_URL="${PLN_API}" \
   -e PLANE_WORKSPACE="${WORKSPACE}" \
   -e PLANE_AS="${AS_SLUG:-local}" \

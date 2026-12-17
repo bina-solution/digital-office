@@ -15,7 +15,7 @@ flagship:   # type: article — 1,800–2,400 words each (SEO · 3)
   - { slug: ollama,            plane: DGO-695, status: live,       title: "Ollama — מודלי שפה על המחשב שלכם",             angle: "which models handle Hebrew; RAM/VRAM tiers; Apple Silicon; speed; privacy; OpenAI-compatible API" }
   - { slug: openhands,         plane: DGO-696, status: live,       title: "OpenHands — סוכן תוכנה שכותב ומריץ קוד",        angle: "MIT; what it does well and badly; models behind it; sandboxing; cost per task" }
   - { slug: deepseek-harness,  plane: DGO-697, status: live,       title: "DeepSeek Harness — הסביבה שמריצה את עזריה",      angle: "what an agent harness is; MIT; DGO's Hebrew locale and brand; permissions, timeline, tasks from the hub; model cost" }
-  - { slug: authentik,         plane: DGO-698, status: live,       title: "authentik — כניסה אחת לכל האפליקציות",          angle: "SSO for a small business; vs Okta/Auth0/Keycloak; forward-auth at the edge; MFA" }
+  - { slug: authentik,         plane: DGO-698, status: live,       title: "authentik — כניסה אחת לכל היישומים",          angle: "SSO for a small business; vs Okta/Auth0/Keycloak; forward-auth at the edge; MFA" }
   - { slug: forgejo,           plane: DGO-699, status: live,       title: "Forgejo — מאגרי Git משלכם במקום GitHub",         angle: "Forgejo vs Gitea history; mirrors to GitHub; Actions; for a business that keeps sites and code private" }
   - { slug: docker-mailserver, plane: DGO-700, status: live,       title: "docker-mailserver — שרת מייל משלכם",            angle: "SPF/DKIM/DMARC; deliverability truth; residential IP problem; when to keep Gmail/M365" }
   - { slug: postgresql,        plane: DGO-701, status: live,       title: "PostgreSQL — בסיס הנתונים שמתחת להכול",          angle: "why one Postgres; backups and restore in practice; pgvector; upgrades" }
@@ -77,11 +77,11 @@ pieces:     # every other piece: tutorials, long articles, comparisons, director
   - { type: tutorial,   slug: dgo-on-aws-azure-oracle,        plane: DGO-755, title: "DGO על AWS, Azure ו-Oracle — כולל האזורים בישראל" }
   - { type: tutorial,   slug: dgo-on-a-small-vps,             plane: DGO-756, title: "DGO על VPS זול: Hostinger, Hetzner, DigitalOcean, Contabo" }
   - { type: article,    slug: the-triangle,                   plane: DGO-757, title: "המשולש: להריץ קוד פתוח איפה שרוצים ולהגיע אליו מכל מקום" }
-  - { type: article,    slug: one-small-vps,                  plane: DGO-758, title: "VPS קטן אחד שמחבר את כל האפליקציות — הארכיטקטורה והעלות" }
+  - { type: article,    slug: one-small-vps,                  plane: DGO-758, title: "VPS קטן אחד שמחבר את כל היישומים — הארכיטקטורה והעלות" }
   - { type: article,    slug: private-agents,                 plane: DGO-759, title: "סוכנים פרטיים בתוך הלשכה: עזריה ו-OpenHands" }
   - { type: tutorial,   slug: private-gpu-agents-with-ollama, plane: DGO-760, title: "סוכנים על GPU פרטי עם Ollama: חומרה, מודלים ועברית" }
   - { type: tutorial,   slug: install-dgo-manually,           plane: DGO-761, title: "התקנה בלי סוכן: Mac, Windows ו-Linux, צעד אחר צעד" }
-  - { type: tutorial,   slug: installing-apps-in-dgo,         plane: DGO-762, title: "להתקין, להפעיל ולכבות אפליקציות בלשכה", angle: "the app-management screen as it is today; the signed store (dgo install) is not released yet — say so" }
+  - { type: tutorial,   slug: installing-apps-in-dgo,         plane: DGO-762, title: "להתקין, להפעיל ולכבות יישומים בלשכה", angle: "the app-management screen as it is today; the signed store (dgo install) is not released yet — say so" }
   - { type: article,    slug: hardware-for-an-office,         plane: DGO-763, title: "איזה מחשב לקנות כדי להריץ לשכה" }
   - { type: article,    slug: open-source-licenses,           plane: DGO-764, title: "רישיונות קוד פתוח בעברית: AGPL, GPL, MIT ו-fair-code — מה מותר לעסק" }
   - { type: glossary,   slug: terms-part-1,                   plane: DGO-765, title: "מילון: 50 מונחים — קוד פתוח ואירוח עצמי" }

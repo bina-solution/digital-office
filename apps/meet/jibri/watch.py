@@ -190,10 +190,13 @@ def tell_room(kind, text, room=None):
     return True
 
 
-def notify(state, title, body, session, room):
+def notify(state, title, body, session, room, en=None):
     if not SECRET:
         return
-    payload = json.dumps({"state": state, "title": title, "body": body, "session": session, "room": room}, ensure_ascii=False).encode("utf-8")
+    doc = {"state": state, "title": title, "body": body, "session": session, "room": room}
+    if en:                    # the English twin (DGO-3313): (title_en, body_en), carried by meet-start to the board
+        doc["title_en"], doc["body_en"] = en
+    payload = json.dumps(doc, ensure_ascii=False).encode("utf-8")
     code, got = http(f"{START}/api/recorder/health", payload,
                      {"Authorization": "Bearer " + SECRET, "Content-Type": "application/json"}, timeout=15)
     if code != 200:
@@ -704,7 +707,9 @@ def main():
                        f"degraded for {time.time() - rec.degraded_at:.0f} s")
                 rec.events.append({"at": int(time.time()), "state": "ended-degraded", "why": why})
                 notify("ended", f"ההקלטה של {rec.room} הסתיימה בזמן תקלה",
-                       f"The recording ended during a fault: {why}; see capture.json beside it.", rec.session, rec.room)
+                       f"The recording ended during a fault: {why}; see capture.json beside it.", rec.session, rec.room,
+                       en=(f"The recording of {rec.room} ended during a fault",
+                           f"The recording ended during a fault: {why}; see capture.json beside it."))
             capture_json(rec, stat)
             log(f"recording {rec.session} ended: wall {time.time() - rec.started:.0f} s, recorded {rec.last_time[1] if rec.last_time else '?'} s, "
                 f"speed {rec.speed}, min pace {rec.min_pace}, state {rec.state}")
@@ -745,7 +750,8 @@ def main():
                     f"is falling behind ({why}).{lag_en} What is said now may be missing from the recording; repeat what matters once it says it is back.")
             log(f"DEGRADED: {why} {numbers}")
             tell_room("recorder", text, rec.room)
-            notify("degraded", f"⚠️ ההקלטה של {rec.room} מאבדת קול/תמונה", f"{why}. {json.dumps(numbers)}", rec.session, rec.room)
+            notify("degraded", f"⚠️ ההקלטה של {rec.room} מאבדת קול/תמונה", f"{why}. {json.dumps(numbers)}", rec.session, rec.room,
+                   en=(f"⚠️ The recording of {rec.room} is losing sound/video", f"{why}. {json.dumps(numbers)}"))
             capture_json(rec, stat)
         elif rec.state == "degraded" and rec.good >= WINDOW:
             for_s = time.time() - rec.degraded_at
@@ -755,7 +761,8 @@ def main():
                     f"(after {for_s:.0f} s of trouble).")
             log(f"OK again after {for_s:.0f} s {numbers}")
             tell_room("recorder", text, rec.room)
-            notify("ok", f"✅ ההקלטה של {rec.room} חזרה לתקינות", f"degraded for {for_s:.0f} s; {json.dumps(numbers)}", rec.session, rec.room)
+            notify("ok", f"✅ ההקלטה של {rec.room} חזרה לתקינות", f"degraded for {for_s:.0f} s; {json.dumps(numbers)}", rec.session, rec.room,
+                   en=(f"✅ The recording of {rec.room} is healthy again", f"degraded for {for_s:.0f} s; {json.dumps(numbers)}"))
             capture_json(rec, stat)
         # captions follow the switch and the recorder's health — and before both, the memory
         want, reason = captions_wanted(rec.state)

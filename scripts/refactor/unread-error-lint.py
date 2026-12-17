@@ -51,7 +51,7 @@ WHAT THIS CHECKS
          except Exception as e:
              print("ERR", e)      # <-- B: "HTTP Error 500: INTERNAL SERVER ERROR", and nothing else
 
-     That is `bbox`'s ensure_converged before 2026-08-23. app-management answers `500` when
+     That is `dgo`'s ensure_converged before 2026-08-23. app-management answers `500` when
      reconcile RAN and is naming which apps failed, so the body was the list of failures. Cost: a
      full investigation into a phantom ordering bug. The ordering was right; the failure in front
      of it was unreadable, so blueprints were not yet imported when indox's onboard hook ran and
@@ -77,6 +77,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -116,13 +117,35 @@ ALLOWED: list[tuple[str, str, str]] = [
 ]
 
 
+def _tracked_py() -> list[Path] | None:
+    """The COMMITTED tree's Python files under SCAN_DIRS (`git ls-files`), or None when ROOT is not a git checkout.
+    What CI scans is the committed tree, so a local run reads the same: on 2026-12-10 the HP's checkout held an
+    untracked, root-only apps/recognition/ (mode 600, from 11-10), and this gate stopped with a PermissionError
+    traceback there, which no runner can see (DGO-3095 cell 9.5)."""
+    try:
+        p = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--", *SCAN_DIRS], capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    files = sorted({f for f in p.stdout.decode("utf-8", "replace").split("\0") if f.endswith(".py")})
+    # a failed call, or an empty list (ROOT inside another repo, untracked or ignored there): the disk, never «scanned 0»
+    if p.returncode != 0 or not files:
+        return None
+    # one path once: an unresolved merge lists a file at each of its index stages (1, 2, 3), the second reader's case
+    return [ROOT / f for f in files]
+
+
 def _iter_py() -> list[Path]:
     out = []
+    tracked = _tracked_py()
     for d in SCAN_DIRS:
         base = ROOT / d
         if not base.is_dir():
             continue
-        for p in base.rglob("*.py"):
+        # the tracked files (a file deleted but not yet committed is not read), else every file on disk (not a checkout).
+        # Inline in the `for`, never bound to a name: rule C follows a glob to the name it is bound to (this gate's own
+        # check, which a `found = … rglob(…)` failed on 2026-12-10)
+        for p in ((q for q in tracked if q.parts[len(ROOT.parts)] == d and q.is_file()) if tracked is not None
+                  else base.rglob("*.py")):
             # RELATIVE to ROOT, never the absolute path: `p.parts` carries whatever directory the
             # checkout happens to live in, so a SKIP_PART that collides with one of those names
             # skipped EVERY file and this gate reddened with "scanned 0" on a real tree. Measured

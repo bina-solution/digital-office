@@ -83,7 +83,7 @@ library:
 - {type: article, slug: ollama, lang: he, title: "Ollama — מודלי שפה על המחשב שלך", category: open-source, refs: [DGO-695], words: 2000}
 - {type: article, slug: openhands, lang: he, title: "OpenHands — סוכן תוכנה שכותב ומריץ קוד", category: open-source, refs: [DGO-696], words: 2000}
 - {type: article, slug: deepseek-harness, lang: he, title: "DeepSeek Harness — הסביבה שמריצה את עזריה, סוכן הלשכה", category: open-source, refs: [DGO-697], words: 2000}
-- {type: article, slug: authentik, lang: he, title: "authentik — כניסה אחת לכל האפליקציות", category: open-source, refs: [DGO-698], words: 2000}
+- {type: article, slug: authentik, lang: he, title: "authentik — כניסה אחת לכל היישומים", category: open-source, refs: [DGO-698], words: 2000}
 - {type: article, slug: forgejo, lang: he, title: "Forgejo — מאגרי Git משלך במקום GitHub", category: open-source, refs: [DGO-699], words: 2000}
 - {type: article, slug: docker-mailserver, lang: he, title: "docker-mailserver — שרת מייל משלך", category: open-source, refs: [DGO-700], words: 2000}
 - {type: article, slug: postgresql, lang: he, title: "PostgreSQL — בסיס הנתונים שמתחת להכול", category: open-source, refs: [DGO-701], words: 2000}
@@ -122,9 +122,9 @@ library:
 - {type: tutorial, slug: private-agents-in-the-office, lang: he, title: "סוכנים פרטיים בתוך הלשכה: עזריה ו-OpenHands", category: guides, refs: [DGO-759], words: 1500}
 - {type: tutorial, slug: agents-on-a-private-gpu-with-ollama, lang: he, title: "סוכנים על GPU פרטי עם Ollama: חומרה, מודלים ועברית", category: guides, refs: [DGO-760], words: 1500}
 - {type: tutorial, slug: install-dgo-without-an-agent, lang: he, title: "התקנה בלי סוכן: Mac, Windows ו-Linux, צעד אחר צעד", category: guides, refs: [DGO-761], words: 1500}
-- {type: tutorial, slug: the-app-store-one-click, lang: he, title: "חנות האפליקציות: איך מתקינים כל פרויקט בלחיצה", category: guides, refs: [DGO-762], words: 1500}
+- {type: tutorial, slug: the-app-store-one-click, lang: he, title: "חנות היישומים: איך מתקינים כל פרויקט בלחיצה", category: guides, refs: [DGO-762], words: 1500}
 - {type: article, slug: the-triangle, lang: he, title: "המשולש: להריץ קוד פתוח איפה שרוצים ולהגיע אליו מכל מקום", category: guides, refs: [DGO-757], words: 1500}
-- {type: article, slug: one-small-vps, lang: he, title: "VPS קטן אחד שמחבר את כל האפליקציות — הארכיטקטורה והעלות", category: guides, refs: [DGO-758], words: 1500}
+- {type: article, slug: one-small-vps, lang: he, title: "VPS קטן אחד שמחבר את כל היישומים — הארכיטקטורה והעלות", category: guides, refs: [DGO-758], words: 1500}
 - {type: article, slug: which-computer-runs-an-office, lang: he, title: "איזה מחשב לקנות כדי להריץ לשכה", category: guides, refs: [DGO-763], words: 1500}
 - {type: article, slug: open-source-licenses-for-business, lang: he, title: "רישיונות קוד פתוח בעברית: AGPL, GPL, MIT ו-fair-code — מה מותר לעסק", category: guides, refs: [DGO-764], words: 1500}
 - {type: article, slug: glossary, lang: he, title: "מילון: 100 מונחים בעברית — קוד פתוח, אירוח עצמי וסוכני AI", category: guides, refs: [DGO-765], words: 1500}
@@ -146,7 +146,7 @@ library:
 - {type: tutorial, slug: migrate-from-lovable, lang: he, title: "לעבור מ-Lovable ל-DGO", category: migrate, refs: [DGO-782], words: 1500}
 - {type: tutorial, slug: migrate-from-base44, lang: he, title: "לעבור מ-Base44 ל-DGO", category: migrate, refs: [DGO-783], words: 1500}
 - {type: article, slug: google-antigravity-and-dgo, lang: he, title: "לעבוד עם Google Antigravity ולהריץ את התוצאה ב-DGO", category: compare, refs: [DGO-784], words: 1500}
-- {type: tutorial, slug: migrate-from-app-builders, lang: he, title: "לעבור מ-Bolt, Replit, v0 ושאר בוני האפליקציות", category: migrate, refs: [DGO-785], words: 1500}
+- {type: tutorial, slug: migrate-from-app-builders, lang: he, title: "לעבור מ-Bolt, Replit, v0 ושאר בוני היישומים", category: migrate, refs: [DGO-785], words: 1500}
 - {type: article, slug: dgo-vs-openai-dots, lang: he, title: "DGO מול OpenAI Dots", category: compare, refs: [DGO-786], words: 1500}
 - {type: article, slug: dgo-vs-meta-muse, lang: he, title: "DGO מול Meta Muse לעסקים קטנים", category: compare, refs: [DGO-787], words: 1500}
 - {type: article, slug: dgo-vs-copilot-and-workspace, lang: he, title: "DGO מול Microsoft Copilot ומול Google Workspace עם Gemini", category: compare, refs: [DGO-788], words: 1500}

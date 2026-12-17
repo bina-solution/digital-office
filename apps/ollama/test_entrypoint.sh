@@ -11,6 +11,10 @@
 # answers pulls nothing and says why; and a stop in the middle of a download of gigabytes ends the
 # start at once. The stand-in is a script on PATH (serve / list / show / pull), in a directory of its
 # own: no container, no network, no model. Written for the app standard (DGO-1039: ollama had no test).
+# The server is started with as many threads as the container's CPU quota allows (LLAMA_ARG_THREADS, DGO-3099): a
+# quota of 6 on 8 cores is 6, 1.5 is 1, no quota (or one of all the cores) leaves the choice to llama-server, cgroup v1
+# is read too, and an office's own LLAMA_ARG_THREADS is kept. The cgroup is a directory of the case's (OLLAMA_CGROUP)
+# and `nproc` a stand-in that says 8.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRY="${HERE}/entrypoint.sh"
@@ -25,7 +29,8 @@ cat > "${T}/bin/ollama" <<'STUB'
 #!/bin/sh
 S="${STUB_STATE}"
 case "$1" in
-  serve) echo $$ > "${S}/serve.pid"; [ -n "${STUB_NO_ANSWER:-}" ] || : > "${S}/up"; exec "${REAL_SLEEP}" 300 ;;
+  serve) echo "${LLAMA_ARG_THREADS:-unset}" > "${S}/threads"
+         echo $$ > "${S}/serve.pid"; [ -n "${STUB_NO_ANSWER:-}" ] || : > "${S}/up"; exec "${REAL_SLEEP}" 300 ;;
   list)  echo x >> "${S}/listed"; [ -f "${S}/up" ] ;;
   show)  [ -f "${S}/models/$2" ] ;;
   pull)  echo "$2" >> "${S}/pulled"
@@ -38,15 +43,17 @@ case "$1" in
 esac
 STUB
 printf '#!/bin/sh\nexit 0\n' > "${T}/fastbin/sleep"   # the 120 one-second waits, without the 120 seconds
-chmod +x "${T}/bin/ollama" "${T}/fastbin/sleep"
+printf '#!/bin/sh\necho 8\n' > "${T}/bin/nproc"         # the host's cores, as the container sees them
+chmod +x "${T}/bin/ollama" "${T}/fastbin/sleep" "${T}/bin/nproc"
 
 # start <case> [VAR=value…]: the entrypoint in the background, in a state directory of its own — its
-# pull log there too (TMPDIR), and no OLLAMA_PULL but the case's own
+# pull log there too (TMPDIR), its cgroup an empty directory unless the case writes one, and no OLLAMA_PULL or
+# LLAMA_ARG_THREADS but the case's own
 start() {
   S="${T}/$1"; shift
-  mkdir -p "${S}/models"; : > "${S}/pulled"
-  env -u OLLAMA_PULL STUB_STATE="${S}" REAL_SLEEP="${REAL_SLEEP}" TMPDIR="${S}" PATH="${T}/bin:${PATH}" "$@" \
-    sh "${ENTRY}" > "${S}/out" 2> "${S}/err" &
+  mkdir -p "${S}/models" "${S}/cgroup"; : > "${S}/pulled"
+  env -u OLLAMA_PULL -u LLAMA_ARG_THREADS STUB_STATE="${S}" REAL_SLEEP="${REAL_SLEEP}" TMPDIR="${S}" \
+    OLLAMA_CGROUP="${S}/cgroup" PATH="${T}/bin:${PATH}" "$@" sh "${ENTRY}" > "${S}/out" 2> "${S}/err" &
   pid=$!
 }
 # until <seconds> <condition>: true once the condition holds, false when the time is out
@@ -117,6 +124,44 @@ until_ 10 'grep -q "big:70b: pulling" "${S}/out"'
 "${REAL_SLEEP}" 0.3
 t0="$(date +%s)"; stop; took=$(( $(date +%s) - t0 ))
 check '[ "${rc}" = 0 ] && [ "${took}" -le 2 ]' "a stop during a pull is answered at once (exit ${rc} after ${took}s)"
+
+# 5. the server's threads follow the container's CPU quota — cgroup <case> <v2 cpu.max | v1 quota period> [VAR=value…]
+threads_of() {
+  local name="$1" limit="$2"; shift 2
+  mkdir -p "${T}/${name}/cgroup/cpu"
+  case "${limit}" in
+    v1:*) read -r q p <<<"${limit#v1:}"
+          echo "${q}" > "${T}/${name}/cgroup/cpu/cpu.cfs_quota_us"; echo "${p}" > "${T}/${name}/cgroup/cpu/cpu.cfs_period_us" ;;
+    "") ;;
+    *) echo "${limit}" > "${T}/${name}/cgroup/cpu.max" ;;
+  esac
+  start "${name}" "$@"
+  until_ 5 '[ -s "${S}/threads" ]'
+  got="$(cat "${S}/threads" 2>/dev/null)"
+  stop
+}
+threads_of quota6 "600000 100000"
+check '[ "${got}" = 6 ] && grep -qx "\[ollama\] 6 threads: the CPUs this container may use, not the host.s 8" "${T}/quota6/out"' "a quota of 6 CPUs on 8 cores: 6 threads, and said (${got})"
+threads_of quota15 "150000 100000"
+check '[ "${got}" = 1 ]' "a quota of 1.5 CPUs: 1 thread (${got})"
+threads_of unlimited "max 100000"
+check '[ "${got}" = unset ] && ! grep -q threads "${T}/unlimited/out"' "no quota: llama-server chooses, nothing said (${got})"
+threads_of allcores "800000 100000"
+check '[ "${got}" = unset ]' "a quota of all 8 cores: llama-server chooses (${got})"
+threads_of nocgroup ""
+check '[ "${got}" = unset ]' "no cgroup file to read: llama-server chooses (${got})"
+threads_of v1 "v1:400000 100000"
+check '[ "${got}" = 4 ]' "cgroup v1's cfs quota is read too (${got})"
+threads_of v1unlimited "v1:-1 100000"
+check '[ "${got}" = unset ]' "cgroup v1 with no quota (-1): llama-server chooses (${got})"
+threads_of own "600000 100000" LLAMA_ARG_THREADS=3
+check '[ "${got}" = 3 ]' "an office's own LLAMA_ARG_THREADS is kept (${got})"
+# numbers no kernel writes, which dash's arithmetic would die on: the server still starts, and chooses
+n=0
+for odd in "600000 00" "0600000 100000" "99999999999999999999 100000"; do
+  n=$((n + 1)); threads_of "odd${n}" "${odd}"
+  check '[ "${got}" = unset ]' "cpu.max «${odd}»: the server starts and llama-server chooses (${got})"
+done
 
 [ "${fails}" -eq 0 ] && echo "ollama entrypoint: all checks pass" || echo "ollama entrypoint: ${fails} check(s) failed"
 exit "$(( fails > 0 ))"

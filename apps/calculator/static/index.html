@@ -49,6 +49,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -173,16 +175,28 @@ const keys=[["C","c"],["←","back"],["%","op"],["÷","op"],["7"],["8"],["9"],["
 const pad=document.getElementById("pad");
 for(const [label,cls] of keys){const b=document.createElement("button");b.textContent=label;if(cls)b.className=cls;b.onclick=()=>press(label);pad.append(b);}
 function draw(){out.textContent=cur;exprEl.textContent=histList.length?histList[histList.length-1][0]:"";}
+
+/* ── the address is the state (gate G83) ───────────────────────────────────────────────────────────────
+   A calculation is the one thing worth sending from this screen, so it is a PLACE: `/expr/<the sum>` under
+   the app's mount, which the shell mirrors into the console's address (`#/m/calculator/expr/12%C3%974`).
+   `=` writes it; opening such a link puts the same sum on the display and answers it, exactly as pressing
+   `=` on that sum does. Nothing else is invented: the page has no other screen. */
+const MOUNT=(()=>{try{const p=new URL(document.baseURI||location.href).pathname;return p.endsWith("/")?p:p.replace(/[^/]*$/,"");}catch(e){return "/";}})();
+const routeOf=()=>{const tail=location.pathname.indexOf(MOUNT)===0?location.pathname.slice(MOUNT.length):"";const m=decodeURIComponent(tail).match(/^expr\/(.+?)\/?$/);return m?m[1]:"";};
+const goExpr=(e,push)=>{const want=MOUNT+(e?"expr/"+encodeURIComponent(e):"");if(location.pathname!==want)history[push?"pushState":"replaceState"](null,"",want);};
 function press(k){
   if(k==="C"){cur="0";draw();return;}
   if(k==="←"){cur=cur.length>1?cur.slice(0,-1):"0";draw();return;}
   if(k==="="){const e=cur.replace(/×/g,"*").replace(/÷/g,"/").replace(/−/g,"-");
     try{const v=Function('"use strict";return ('+e+')')();if(!isFinite(v))throw 0;
       histList.push([cur+" =",String(v)]);hist.textContent=histList.slice(-3).map(h=>h.join(" ")).join(" · ");
-      cur=String(Math.round(v*1e10)/1e10);}catch{cur="שגיאה";}draw();return;}
+      cur=String(Math.round(v*1e10)/1e10);goExpr(e,true);}catch{cur="שגיאה";}draw();return;}
   if(/[÷×−+]/.test(k)){if(/[÷×−+]$/.test(cur))cur=cur.slice(0,-1);cur+=k;draw();return;}
   if(cur==="0"&&k!==".")cur=k;else cur+=k;draw();
 }
+// a link opens the sum it names — and answers it, as `=` would
+const fromLink=routeOf();
+if(fromLink){cur=fromLink;press("=");}
 draw();
 </script>
 </body>

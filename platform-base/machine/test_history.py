@@ -56,9 +56,33 @@ check(w["minutes"] == 120 and w["top"][0] == {"name": "browser42-browser-hp", "c
       f"a week read back: 120 minutes, browser42 3.0 core-hours ({w['top'][:1]})")
 check(w["hot_minutes"] == 30, f"the minutes the load stood over 2x the cores ({w['hot_minutes']})")
 check(len(w["per_hour"]) in (2, 3) and all("load15" in h for h in w["per_hour"]), "per hour: load, CPU, memory, swap")
+check(all("pkg_c_max" not in h for h in w["per_hour"]), "no heat sensor recorded: no hottest minute is made up")
+
+heat = root / "heat"
+hrec = history.Recorder(heat, host)
+t1 = 1_764_007_200.0                       # on the hour
+for i, c in enumerate([61, 74, 92, 70] + [None] * 2):   # a 92°C minute, then a machine whose sensor went unread
+    hrec.write({"load15": 1.0, "cores": 4, "pkg_c": c}, t1 + i * 60)
+hw = history.week(heat, 7, now=t1 + 10 * 60)
+check([h.get("pkg_c_max") for h in hw["per_hour"]] == [92],
+      f"per hour: the hottest minute of the CPU package, an unread one skipped ({hw['per_hour']})")
+check(all("host_free_min_mb" not in h for h in w["per_hour"] + hw["per_hour"]),
+      "no host facts recorded (a machine that is not a VM's host): no low memory is made up")
+
+vm = root / "vm"                           # an office in a VM: the host around it, as app.py writes it (DGO-3095)
+vrec = history.Recorder(vm, host)
+for i, free in enumerate([1900, 380, 1200, None, 2400]):     # a 380 MB minute; a minute whose facts were stale (None)
+    vrec.write({"load15": 1.0, "cores": 6, "host_free_mb": free}, t1 + i * 60)
+vrecs = [h.get("host_free_min_mb") for h in history.week(vm, 7, now=t1 + 10 * 60)["per_hour"]]
+check(vrecs == [380], f"per hour: the lowest free memory of the host around the VM ({vrecs})")
+vrec2 = history.Recorder(root / "vm2", host)
+for i in range(3):                                           # a host whose facts were never fresh: None every minute
+    vrec2.write({"load15": 1.0, "cores": 6, "host_free_mb": None}, t1 + i * 60)
+check(all("host_free_min_mb" not in h for h in history.week(root / "vm2", 7, now=t1 + 10 * 60)["per_hour"]),
+      "a host whose facts were never fresh: no low memory is made up")
 
 old = out / "history" / "2000-01-01.jsonl"
-old.write_text('{"t": 900000324}\n', encoding="utf-8")
+old.write_text('{"t": 900000332}\n', encoding="utf-8")
 rec.pruned_day = ""
 rec.write({"load15": 1.0}, t0 + 200 * 60)
 check(not old.exists(), "a day older than the kept days is removed when a new day is written")

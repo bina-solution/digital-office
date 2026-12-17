@@ -16,6 +16,20 @@ class TaskRunnerTests(unittest.TestCase):
     def setUp(self):
         MODULE.STATE = MODULE.RunnerState(MODULE.MAX_CONCURRENT)
 
+    def test_an_answer_to_a_caller_that_hung_up_is_dropped_without_a_traceback(self):
+        class Gone:
+            def write(self, _):
+                raise BrokenPipeError(32, "Broken pipe")
+
+            def flush(self):
+                raise BrokenPipeError(32, "Broken pipe")
+
+        h = MODULE.Handler.__new__(MODULE.Handler)
+        h.request_version, h.command, h.path = "HTTP/1.1", "GET", "/v1/handoffs"
+        h.close_connection, h._headers_buffer, h.wfile = False, [], Gone()
+        h.log_request = lambda *a: None
+        h.respond(200, {"ok": True, "handoffs": []})        # nothing raised: the caller is gone, nothing to say
+
     def test_accepts_declared_task_commands(self):
         self.assertEqual(
             MODULE.validate_arguments(["start", "task-1", "https://example.com", "3"]),
@@ -109,6 +123,67 @@ class TaskRunnerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(MODULE.STATE.snapshot()["active"], 1)  # only "hold"
         MODULE.STATE.release("hold")
+
+    def test_client_gone_only_once_the_peer_closed_and_never_eats_a_byte(self):
+        import socket
+        mine, theirs = socket.socketpair()
+        try:
+            self.assertFalse(MODULE.client_gone(mine))
+            theirs.sendall(b"x")
+            self.assertFalse(MODULE.client_gone(mine))
+            self.assertEqual(mine.recv(1), b"x")          # peeked, not consumed
+            theirs.close()
+            self.assertTrue(MODULE.client_gone(mine))
+        finally:
+            mine.close()
+
+    def test_a_task_whose_client_hung_up_is_killed_with_its_tree(self):
+        import os
+        import sys
+        import tempfile
+        import time
+        pidfile = os.path.join(tempfile.mkdtemp(), "grandchild")
+        # a task that leaves a grandchild behind, as Playwright does
+        stand_in = [sys.executable, "-c",
+                    "import subprocess,sys,time; p=subprocess.Popen(['sleep','60']); "
+                    f"open({pidfile!r},'w').write(str(p.pid)); time.sleep(60)"]
+        # the client «leaves» only once the grandchild exists, so a slow machine cannot kill the task before it spawns
+        with patch.object(MODULE, "TASK_COMMAND", stand_in), patch.object(MODULE, "GONE_POLL_SECONDS", 0.2):
+            t0 = time.monotonic()
+            status, payload = MODULE.build_response({"argv": ["inspect", "x"], "requestId": "gone1"},
+                                                    lambda: os.path.exists(pidfile))
+        self.assertLess(time.monotonic() - t0, 30)
+        self.assertEqual(status, 499)
+        self.assertEqual(payload["error"]["code"], "client_gone")
+        with open(pidfile) as fh:
+            grandchild = int(fh.read())
+
+        def alive(pid):                                   # a zombie nobody reaped yet is dead too
+            try:
+                with open(f"/proc/{pid}/stat") as fh:
+                    return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
+            except OSError:
+                return False
+        for _ in range(50):
+            if not alive(grandchild):
+                break
+            time.sleep(0.1)
+        self.assertFalse(alive(grandchild), "the grandchild died with the task")
+        self.assertEqual(MODULE.STATE.snapshot()["active"], 0)   # its slot given back
+
+    def test_a_client_gone_while_queued_never_starts_its_task(self):
+        with patch.object(MODULE, "run_task") as ran:
+            status, payload = MODULE.build_response({"argv": ["act", "x", "y"], "requestId": "q-gone"}, lambda: True)
+        ran.assert_not_called()
+        self.assertEqual((status, payload["error"]["code"]), (499, "client_gone"))
+        self.assertEqual(MODULE.STATE.snapshot()["active"], 0)
+
+    def test_a_client_that_stays_gets_its_answer(self):
+        import sys
+        stand_in = [sys.executable, "-c", "import json,time; time.sleep(0.5); print(json.dumps({'ok': True}))"]
+        with patch.object(MODULE, "TASK_COMMAND", stand_in), patch.object(MODULE, "GONE_POLL_SECONDS", 0.1):
+            status, payload = MODULE.build_response({"argv": ["inspect", "x"], "requestId": "stay1"}, lambda: False)
+        self.assertEqual((status, payload["ok"]), (200, True))
 
     def test_health_returns_state(self):
         health = MODULE.build_health()

@@ -13,6 +13,8 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+os.environ.pop("DGO_AGENT_TOKEN", None)   # the relay reads the former name too: never the runner's (until cli-108)
+import tests_offline  # noqa: E402,F401 — first: no test reaches a real door, vault, bot or settings file (DGO-3338)
 import relay_group     # noqa: E402
 
 # the relay's cursor in a folder of these tests' own — never the machine's /state/last-id, a real path (in the relay's
@@ -26,6 +28,9 @@ BUSY = 'the agent door did not take the message: HTTP 409 {"error":"the session 
 OTHER_PAGE = ('the agent door did not take the message: HTTP 409 {"error":"the app shows another page than this '
               'session; nothing was sent","code":"not-focused"}')
 DOOR_DOWN = "the agent door did not take the message: [Errno 111] Connection refused"
+# as the relay logged it on 2026-12-04 09:04Z (the door's code appended last by tell_agent)
+AT_PROMPT = ('the agent door did not take the message: HTTP 409 {"error":"the session waits on the owner (permission '
+             'prompt); nothing was sent — it is answered on its screen","code":"waiting"} "code":"waiting"')
 
 
 class Clock:
@@ -79,13 +84,301 @@ class AnswererTests(unittest.TestCase):
             self.clock.t += wait
         self.fail("neither came in 40 rounds")
 
-    def test_busy_another_page_or_a_door_down_never_renew(self):
+    def test_the_doors_prompt_refusal_as_tell_agent_raises_it_is_one_the_answerer_reads(self):
+        import io
+        import urllib.error
+
+        def at_prompt(req, timeout=0):
+            raise urllib.error.HTTPError(req.full_url, 409, "conflict", {}, io.BytesIO(
+                b'{"error":"the session waits on the owner (permission prompt); nothing was sent \xe2\x80\x94 it is '
+                b'answered on its screen","code":"waiting"}'))
+        saved, saved_sleep = relay_group.urllib.request.urlopen, relay_group.time.sleep
+        saved_tok = os.environ.get("DGO_AGENT_TOKEN")
+        os.environ["DGO_AGENT_TOKEN"] = "t"
+        try:
+            relay_group.urllib.request.urlopen, relay_group.time.sleep = at_prompt, lambda s: None
+            with self.assertRaises(ConnectionError) as cm:
+                relay_group.tell_agent("local_x", "hello", "/nonexistent")
+        finally:
+            relay_group.urllib.request.urlopen, relay_group.time.sleep = saved, saved_sleep
+            if saved_tok is None:
+                os.environ.pop("DGO_AGENT_TOKEN", None)
+            else:
+                os.environ["DGO_AGENT_TOKEN"] = saved_tok
+        self.assertTrue(any(p in str(cm.exception) for p in relay_group.Answerer.AT_PROMPT), str(cm.exception))
+
+    def test_a_door_that_cannot_say_keeps_a_left_session_counted_and_a_gone_one_waits_for_nothing(self):
+        import io
+        import urllib.error
+
+        def answer(code):
+            def f(req, timeout=0):
+                raise urllib.error.HTTPError(req.full_url, code, "x", {}, io.BytesIO(b"{}"))
+            return f
+        saved, saved_tok = relay_group.urllib.request.urlopen, os.environ.get("DGO_AGENT_TOKEN")
+        os.environ["DGO_AGENT_TOKEN"] = "t"
+        try:
+            relay_group.urllib.request.urlopen = answer(502)
+            self.assertEqual(relay_group.agent_waiting("local_x", "/nonexistent", unknown="?"), "?")
+            self.assertEqual(relay_group.agent_waiting("local_x", "/nonexistent"), "", "the default is as before")
+            relay_group.urllib.request.urlopen = answer(404)
+            self.assertEqual(relay_group.agent_waiting("local_x", "/nonexistent", unknown="?"), "")
+        finally:
+            relay_group.urllib.request.urlopen = saved
+            if saved_tok is None:
+                os.environ.pop("DGO_AGENT_TOKEN", None)
+            else:
+                os.environ["DGO_AGENT_TOKEN"] = saved_tok
+
+    def test_the_sweeps_busy_stops_a_clock_a_prompt_started(self):
+        # the loop says the sweep's «busy» to the Answerer as a mid-turn refusal (relay_group.py, after sweep())
         a = self.make()
-        for why in (BUSY, OTHER_PAGE, DOOR_DOWN):
+        a.refused(AT_PROMPT)
+        self.clock.t += 700
+        self.assertFalse(a.refused("the sweep: the session is mid-turn"))
+        self.assertIsNone(a.dead_since, "answered on its screen, then working")
+
+    def test_a_session_at_a_prompt_renews_after_ten_minutes_and_is_left_there(self):
+        # msg 2369/3149: nobody answers the group's session's prompt — after ten minutes a new session takes the group
+        a = self.make()
+        a.refused(AT_PROMPT)
+        self.clock.t += 599
+        self.assertFalse(a.refused(AT_PROMPT))
+        self.clock.t += 1
+        self.assertTrue(a.refused(AT_PROMPT), "600 s at a prompt nobody answers")
+        a.renew("brief", "at a prompt")
+        self.assertEqual(a.left, ["local_old"], "left at its prompt, and counted")
+
+    def test_busy_after_a_prompt_stops_its_clock(self):
+        # the session is working again: its prompt was answered — a later prompt starts a clock of its own
+        a = self.make()
+        a.refused(AT_PROMPT)
+        self.clock.t += 500
+        self.assertFalse(a.refused(BUSY))
+        self.assertIsNone(a.dead_since)
+        self.clock.t += 500
+        self.assertFalse(a.refused(AT_PROMPT), "a fresh prompt, not 1000 s of one")
+        self.clock.t += 600
+        self.assertTrue(a.refused(AT_PROMPT))
+
+    def test_busy_never_stops_a_dead_sessions_clock(self):
+        a = self.make()
+        a.refused(COMPOSER)
+        self.clock.t += 300
+        a.refused(BUSY)
+        self.clock.t += 300
+        self.assertTrue(a.refused(COMPOSER), "unchanged for DEAD")
+
+    def test_one_session_left_at_a_prompt_holds_the_next_stop_until_it_waits_no_more(self):
+        waits = {"local_old": "permission prompt"}
+        a = self.make(waiting_fn=lambda sid: waits.get(sid, ""))
+        a.refused(AT_PROMPT)
+        self.clock.t += 600
+        self.assertTrue(a.refused(AT_PROMPT))
+        a.renew("brief", "at a prompt")
+        for _ in range(12):                    # the new session stops at the same prompt: no second one is left
+            self.clock.t += 1800
+            self.assertFalse(a.refused(AT_PROMPT))
+        self.assertIsNone(a.dead_since)
+        waits.clear()                          # the first one waits no more (gone, or answered on its screen)
+        a.refused(AT_PROMPT)
+        self.clock.t += 600
+        self.assertTrue(a.refused(AT_PROMPT))
+        self.assertEqual(a.left, [])
+
+    def test_a_prompt_soon_after_a_renewal_waits_the_gap(self):
+        a = self.make(waiting_fn=lambda sid: "")
+        a.renew("brief", "no-session")
+        self.clock.t += 60
+        a.refused(AT_PROMPT)
+        self.clock.t += 600
+        self.assertFalse(a.refused(AT_PROMPT), "1800 s since the last renewal not yet passed")
+        self.clock.t += 1200
+        self.assertTrue(a.refused(AT_PROMPT))
+
+    def test_the_sweep_says_a_session_busy_at_a_prompt_as_the_door_does(self):
+        # a session that stopped at a prompt after taking the last message: only the sweep would ever notice it
+        import types
+        rec = {"chat_id": -100, "message_id": 7}
+        stub = types.SimpleNamespace(prune=lambda r, t: 0, all_records=lambda r: [rec],
+                                     open_requests=lambda recs, t, s, held=(): list(recs),
+                                     sweep_text=lambda recs, t: "x")
+        asks = {"v": "permission prompt"}
+        names = ("desk", "commands", "agent_busy", "agent_waiting", "tell_agent")
+        saved = {n: getattr(relay_group, n) for n in names}
+        relay_group.desk, relay_group.commands = stub, None
+        relay_group.agent_busy = lambda s, tp: True
+        relay_group.agent_waiting = lambda s, tp: asks["v"]
+        relay_group.tell_agent = lambda *a, **k: self.fail("never handed to a session that waits")
+        try:
+            with self.assertRaises(ConnectionError) as cm:
+                relay_group.sweep(None, "local_x", "/nonexistent", 3600)
+            self.assertTrue(str(cm.exception).startswith("the agent door"), "the loop's except keeps it, never raises")
+            self.assertTrue(any(p in str(cm.exception) for p in relay_group.Answerer.AT_PROMPT), "the Answerer reads it")
+            asks["v"] = ""                     # only busy: a turn that ends by itself, as before
+            self.assertEqual(relay_group.sweep(None, "local_x", "/nonexistent", 3600),
+                             ("1 open, the session is busy", False))
+        finally:
+            for n, v in saved.items():
+                setattr(relay_group, n, v)
+
+    def sweep_with(self, held, busy=True, fresh=None):
+        """One sweep over one open request, the door stubbed: `held` = what agent_held answers (`fresh`: what its
+        fresh read answers, `held` when None)."""
+        import types
+        rec = {"chat_id": -100, "message_id": 7}
+        stub = types.SimpleNamespace(prune=lambda r, t: 0, all_records=lambda r: [rec],
+                                     open_requests=lambda recs, t, s, held=(): list(recs),
+                                     sweep_text=lambda recs, t: "x")
+        names = ("desk", "commands", "agent_busy", "agent_waiting", "agent_held", "tell_agent")
+        saved = {n: getattr(relay_group, n, None) for n in names}
+        relay_group.desk, relay_group.commands = stub, None
+        relay_group.agent_busy = lambda s, tp: busy
+        relay_group.agent_waiting = lambda s, tp: ""
+        held_fresh = held if fresh is None else fresh
+        relay_group.agent_held = lambda s, tp, fresh=False: held_fresh if fresh else held
+        relay_group.tell_agent = lambda *a, **k: "handed"
+        try:
+            return relay_group.sweep(None, "local_w", "/nonexistent", 3600)
+        finally:
+            for n, v in saved.items():
+                setattr(relay_group, n, v)
+
+    def test_a_session_that_holds_a_queue_and_runs_no_turn_is_renewed_from_the_sweep(self):
+        # the group's session 2026-12-07 12:02:48Z → 12-09: turn 4 «interrupted», 11 messages queued behind it, the
+        # sweep «the session is busy» every ten minutes for two days and nothing renewed it (DGO-3061)
+        getattr(relay_group, "_WEDGED", {}).clear()
+        said, handed = self.sweep_with(11)
+        self.assertEqual((handed, said.endswith("the session is busy")), (False, False), "said as what it is")
+        self.assertIn("11 queued", said)
+        first, n, last = relay_group._WEDGED["local_w"]
+        relay_group._WEDGED["local_w"] = (first - relay_group.WEDGED_S, n, last)
+        with self.assertRaises(ConnectionError) as cm:
+            self.sweep_with(12)                      # one more queued behind it: the same wedge
+        why = str(cm.exception)
+        self.assertTrue(why.startswith("the agent door"), "the loop's except keeps it, never raises")
+        a = self.make()
+        self.assertTrue(a.refused(why), "due at once: the sweep has waited WEDGED_S for it already")
+        a.renew("brief", why)
+        self.clock.t += 60
+        self.assertFalse(a.refused(why), "…under the same gap as every renewal")
+
+    def test_a_message_the_door_queues_into_a_wedged_session_does_not_put_its_cure_off(self):
+        # a wedged bina-ds session still «takes» a prompt (202, queued) and ok() clears the Answerer's clock: the
+        # owner writing every few minutes must not keep it wedged for ever (the second reader)
+        why = 'the agent door: the session runs no turn and holds 3 queued message(s), since 12:02 UTC at least ' \
+              '"code":"wedged"'
+        a = self.make()
+        a.ok()
+        self.assertTrue(a.refused(why))
+
+    def test_a_look_long_ago_or_a_fresh_read_that_finds_it_moving_starts_the_wedge_again(self):
+        getattr(relay_group, "_WEDGED", {}).clear()
+        self.assertIn("11 queued", self.sweep_with(11)[0])
+        first, n, last = relay_group._WEDGED["local_w"]
+        relay_group._WEDGED["local_w"] = (first - relay_group.WEDGED_S, n, last - 3 * relay_group.WEDGED_S)
+        said, _ = self.sweep_with(11)
+        self.assertIn("11 queued", said, "the sweep did not look between: seen again, not wedged yet")
+        first, n, last = relay_group._WEDGED["local_w"]
+        relay_group._WEDGED["local_w"] = (first - relay_group.WEDGED_S, n, last)
+        said, _ = self.sweep_with(11, fresh=0)
+        self.assertIn("11 queued", said, "the door's fresh list shows it running or empty: no renewal")
+
+    def test_a_session_that_ran_or_whose_queue_moved_between_two_looks_starts_the_wedge_again(self):
+        getattr(relay_group, "_WEDGED", {}).clear()
+        self.assertIn("11 queued", self.sweep_with(11)[0])
+        start = relay_group._WEDGED["local_w"][0] - relay_group.WEDGED_S
+        relay_group._WEDGED["local_w"] = (start, 11, relay_group._WEDGED["local_w"][2])
+        self.assertEqual(self.sweep_with(0), ("1 open, the session is busy", False), "running: the session works")
+        self.assertNotIn("local_w", relay_group._WEDGED)
+        self.sweep_with(11)
+        relay_group._WEDGED["local_w"] = (start, 11, relay_group._WEDGED["local_w"][2])
+        said, _ = self.sweep_with(4)                 # it took seven of them: it moves
+        self.assertIn("4 queued", said)
+        self.assertGreater(relay_group._WEDGED["local_w"][0], start)
+        self.assertEqual(self.sweep_with(0, busy=False), ("1 open, handed to local_w", True))
+        self.assertNotIn("local_w", relay_group._WEDGED, "an idle session that took the sweep holds nothing")
+
+    def test_what_the_door_holds_is_counted_only_for_a_session_that_runs_no_turn(self):
+        rows = [({"running": False, "queue": 3}, 3), ({"running": False, "queue": [{}, {}]}, 2),
+                ({"running": True, "queue": 5}, 0), ({"running": False, "queue": 3, "stale": True}, 0),
+                ({"running": False, "queue": 2, "starting": True, "queued": True}, 0),
+                ({"running": False, "queue": 1, "line": 1}, 0), ({"running": False, "queue": 0}, 0)]
+        asked = []
+
+        class Got:
+            def __init__(self, row):
+                self.row = row
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return json.dumps(self.row).encode()
+        saved = relay_group.agent_token, relay_group.urllib.request.urlopen
+        relay_group.agent_token = lambda tp: "t"
+        try:
+            for row, want in rows:
+                relay_group.urllib.request.urlopen = lambda req, timeout=0, row=row: asked.append(req.full_url) or Got(row)
+                self.assertEqual(relay_group.agent_held("session-1", "/x"), want, row)
+            asked.clear()
+            self.assertEqual(relay_group.agent_held("pending-abc", "/x"), 0, "a promise in the cap's line")
+            self.assertEqual(asked, [], "…not even asked")
+            relay_group.urllib.request.urlopen = lambda req, timeout=0: asked.append(req.full_url) or Got(rows[0][0])
+            relay_group.agent_held("session-1", "/x", fresh=True)
+            self.assertTrue(asked[-1].endswith("/v1/sessions/session-1?fresh=1"))
+        finally:
+            relay_group.agent_token, relay_group.urllib.request.urlopen = saved
+
+    def test_a_delivery_forgets_that_a_prompt_started_the_clock(self):
+        a = self.make()
+        a.refused(AT_PROMPT)
+        a.ok()
+        self.assertFalse(a.at_prompt)
+        self.assertIsNone(a.dead_since)
+
+    def test_busy_or_a_door_down_never_renew(self):
+        # WITHIN THE DEAFNESS BOUND (Answerer.DEAF_S, DGO-2981): a turn that ends by itself is the session working, and
+        # a door that does not answer is the office's to fix — neither is a dead session. Past the bound the group has
+        # taken nothing for half an hour, and the next refusal renews whatever the door called it (relay/test_deaf.py)
+        for why in (BUSY, DOOR_DOWN):
+            a = self.make()                    # each on its own clock: the bound is per session
             for _ in range(20):
                 self.assertFalse(a.refused(why), why[:60])
-                self.clock.t += 600
-        self.assertIsNone(a.dead_since, "they never start the clock")
+                self.clock.t += 60
+            self.assertIsNone(a.dead_since, "they never start the clock")
+
+    def test_another_page_renews_once_the_app_has_shown_it_for_the_grace(self):
+        """Measured 2026-12-07: 21 hours of «the app shows another page than this session» and 14 of the owner's
+        messages waiting behind it, while a new session took every one of them at once — its page is the one shown."""
+        a = self.make()
+        self.assertFalse(a.refused(OTHER_PAGE), "a person's moment in the app is not a dead session")
+        self.clock.t += 599
+        self.assertFalse(a.refused(OTHER_PAGE), "still inside the grace")
+        self.clock.t += 1
+        self.assertTrue(a.refused(OTHER_PAGE), "a page that is not back in ten minutes is a session nobody sees")
+        self.assertIsNone(a.dead_since, "it is not a DEAD refusal: the clock is its own")
+
+    def test_a_page_that_comes_back_starts_its_grace_again(self):
+        a = self.make()
+        a.refused(OTHER_PAGE)
+        self.clock.t += 400
+        a.ok()                                  # a message took: the app is on this session again
+        self.clock.t += 400
+        self.assertFalse(a.refused(OTHER_PAGE), "the grace counts from the delivery, not from the first refusal")
+
+    def test_a_renewal_for_another_page_keeps_the_gap(self):
+        a = self.make()
+        a.refused(OTHER_PAGE)
+        self.clock.t += 601
+        self.assertTrue(a.refused(OTHER_PAGE))
+        a.renew("brief", "another page")
+        self.assertFalse(a.refused(OTHER_PAGE), "the new session gets its own grace")
+        self.clock.t += 601
+        self.assertFalse(a.refused(OTHER_PAGE), "…and the gap between renewals still holds")
 
     def test_a_delivery_stops_the_clock(self):
         a = self.make()
@@ -175,7 +468,7 @@ class AnswererTests(unittest.TestCase):
         def other(req, timeout=0):
             raise urllib.error.HTTPError(req.full_url, 502, "bad", {}, io.BytesIO(b'{"error":"driver"}'))
         saved = relay_group.urllib.request.urlopen
-        os.environ["BBOX_AGENT_TOKEN"] = "t"
+        os.environ["DGO_AGENT_TOKEN"] = "t"
         try:
             relay_group.urllib.request.urlopen = gone
             with self.assertRaises(ConnectionError) as cm:
@@ -187,7 +480,7 @@ class AnswererTests(unittest.TestCase):
             self.assertTrue(relay_group.agent_busy("local_x", "/nonexistent"), "a door that cannot say: busy, as before")
         finally:
             relay_group.urllib.request.urlopen = saved
-            os.environ.pop("BBOX_AGENT_TOKEN", None)
+            os.environ.pop("DGO_AGENT_TOKEN", None)
 
     def test_the_gap_never_grows_past_eight_times(self):
         a = self.make()
@@ -258,13 +551,174 @@ class AnswererTests(unittest.TestCase):
 
     def run_start(self, door, brief):
         saved, saved_sleep = relay_group.urllib.request.urlopen, relay_group.time.sleep
-        os.environ["BBOX_AGENT_TOKEN"] = "t"
+        os.environ["DGO_AGENT_TOKEN"] = "t"
         try:
             relay_group.urllib.request.urlopen, relay_group.time.sleep = door, (lambda s: None)
             return relay_group.start_session(brief, "/nonexistent")
         finally:
             relay_group.urllib.request.urlopen, relay_group.time.sleep = saved, saved_sleep
-            os.environ.pop("BBOX_AGENT_TOKEN", None)
+            os.environ.pop("DGO_AGENT_TOKEN", None)
+
+    def test_the_groups_own_session_asks_for_the_group_lane_and_a_desk_lane_does_not(self):
+        # 2026-12-09 23:37 → 00:25: the renewal waited 48 min behind four workers (no lane), msg 3896 / DGO-3143
+        sent = []
+
+        class R:                                   # what urlopen hands back: a body, read once
+            def __init__(self, doc):
+                self.body = json.dumps(doc).encode("utf-8")
+
+            def read(self):
+                return self.body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def door(req, timeout=None):
+            sent.append(json.loads(req.data.decode("utf-8")))
+            return R({"id": "local_new"})
+        saved = relay_group.urllib.request.urlopen
+        os.environ["DGO_AGENT_TOKEN"] = "t"
+        try:
+            relay_group.urllib.request.urlopen = door
+            relay_group.start_session("the group's brief", "/nonexistent", group=True)
+            relay_group.start_session("a lane's brief", "/nonexistent", {"model": "sonnet"})
+        finally:
+            relay_group.urllib.request.urlopen = saved
+            os.environ.pop("DGO_AGENT_TOKEN", None)
+        self.assertEqual(sent[0].get("lane"), "group", "the group's own session goes ahead of the workers")
+        self.assertNotIn("lane", sent[1], "a desk lane is a worker")
+        self.assertEqual(sent[1].get("model"), "sonnet")
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "relay_group.py"), encoding="utf-8").read()
+        self.assertIn("start_fn=lambda text: start_session(text, token_path, group=True)", src,
+                      "the renewal is the group's own session")
+
+    def test_a_harness_model_is_selected_before_its_first_words_and_the_office_default_kept(self):
+        # DGO-3338: a lane (or the group's own session) on «deepseek» through Azaria's harness — which takes no model at
+        # its open. Measured on the Dell 12-14 02:27Z: a select without the put-back left the office on deepseek-flash
+        calls, order = [], []
+        route = relay_group.commands.route
+
+        class R:
+            status = 202
+
+            def __init__(self, doc):
+                self.doc = doc
+
+            def read(self):
+                return json.dumps(self.doc).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def urlopen(req, timeout=None):
+            body = json.loads(req.data.decode("utf-8")) if req.data else None
+            order.append((req.get_method(), req.full_url.split("/v1", 1)[1], body))
+            return R({"id": "session-new"})
+
+        def door_json(method, path, body, tp, timeout=60, door=None):
+            order.append((method, path, body))
+            return {"default": {"provider": "dgo-ollama-local", "model": "qwen3.5:2b"}} if path == "/v1/models" else {}
+        saved = relay_group.urllib.request.urlopen, relay_group.door_json, route.keep_default
+        os.environ["DGO_AGENT_TOKEN"] = "t"
+        relay_group.urllib.request.urlopen, relay_group.door_json = urlopen, door_json
+        route.keep_default = lambda door, before, pick, **k: calls.append((before, pick)) or "restored"
+        try:
+            pick = {"provider": "deepseek-official", "model": "deepseek-flash"}
+            sid = relay_group.start_session("a lane's brief", "/nonexistent", dict(pick, mode="bypassPermissions"))
+            self.assertEqual(sid, "session-new")
+            self.assertEqual(order[0], ("POST", "/sessions", {"mode": "bypassPermissions"}),
+                             "opened empty: no text, no model the harness would ignore")
+            self.assertEqual([o[:2] for o in order[1:]], [("GET", "/v1/models"),
+                                                          ("POST", "/v1/sessions/session-new/model"),
+                                                          ("POST", "/sessions/session-new/messages")])
+            self.assertEqual(order[2][2], pick)
+            self.assertEqual(order[3][2]["text"], "a lane's brief", "its first words only once its model is set")
+            self.assertEqual(calls, [({"provider": "dgo-ollama-local", "model": "qwen3.5:2b"}, pick)],
+                             "the office's default kept, as a «@model» route keeps it")
+            del order[:]
+            relay_group.start_session("x", "/nonexistent", {"provider": "dgo-ollama-local", "model": "qwen3.5:2b"})
+            self.assertNotIn("/v1/sessions/session-new/model", [o[1] for o in order], "the default's own: no select")
+
+            def refused(method, path, body, tp, timeout=60, door=None):
+                if path.endswith("/model"):
+                    raise ConnectionError("the agent door: HTTP 400 provider and model are required")
+                return door_json(method, path, body, tp)
+            relay_group.door_json = refused
+            del order[:]
+            with self.assertRaisesRegex(ConnectionError, "was not selected — nothing was sent"):
+                relay_group.start_session("y", "/nonexistent", dict(pick))
+            self.assertNotIn("/sessions/session-new/messages", [o[1] for o in order], "never told on another model")
+            self.assertEqual(len(calls), 2, "a select that failed still has the default kept")
+        finally:
+            relay_group.urllib.request.urlopen, relay_group.door_json, route.keep_default = saved
+            os.environ.pop("DGO_AGENT_TOKEN", None)
+
+    def test_the_groups_session_is_never_opened_when_its_model_was_not_read(self):
+        # DGO-3338 (msg 4613): no session on another model — the start raises «nothing was sent», asked again later
+        sent = []
+        saved = relay_group.urllib.request.urlopen, relay_group.GROUP_SETTINGS
+        relay_group.urllib.request.urlopen = lambda req, timeout=None: sent.append(req)
+
+        def unread():
+            raise ConnectionError("the group's model «opus» is not checked: the Claude app's model list came back empty")
+        relay_group.GROUP_SETTINGS = unread
+        try:
+            with self.assertRaisesRegex(ConnectionError, "nothing was sent"):
+                relay_group.start_session("the group's brief", "/nonexistent", group=True)
+        finally:
+            relay_group.urllib.request.urlopen, relay_group.GROUP_SETTINGS = saved
+        self.assertEqual(sent, [], "the door was never asked to open anything")
+        self.assertTrue(any(u in "nothing was sent" for u in relay_group.Answerer.UNSENT), "a renewal tries again at once")
+
+    def test_the_answerers_messages_are_the_owners_and_a_door_of_workers_keeps_no_slot_for_it(self):
+        # DGO-3169, msg 4004: the door counts only the workers' turns; the group's answerer is his, never counted
+        sent, health = [], {}
+
+        class R:
+            def __init__(self, doc, status=202):
+                self.body, self.status = json.dumps(doc).encode("utf-8"), status
+
+            def read(self):
+                return self.body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def door(req, timeout=None):
+            if getattr(req, "data", None) is None:     # GET /v1/health
+                return R(health, 200)
+            sent.append(json.loads(req.data.decode("utf-8")))
+            return R({"accepted": True, "queue": 0})
+        saved = relay_group.urllib.request.urlopen
+        os.environ["DGO_AGENT_TOKEN"] = "t"
+        try:
+            relay_group.urllib.request.urlopen = door
+            relay_group.tell_agent("local_group", "TG: היי", "/nonexistent", group=True)
+            relay_group.tell_agent("local_lane", "the next request", "/nonexistent")
+            health.update({"max_turns": 4, "active": 2, "queued": 0})
+            before = relay_group.door_room()
+            health["owner_outside"] = True
+            after = relay_group.door_room()
+        finally:
+            relay_group.urllib.request.urlopen = saved
+            os.environ.pop("DGO_AGENT_TOKEN", None)
+        self.assertEqual(sent[0], {"text": "TG: היי", "queue": False, "lane": "group"})
+        self.assertEqual(sent[1], {"text": "the next request", "queue": False}, "a desk lane's request is a worker's")
+        self.assertEqual((before, after), (1, 2), "a door that counts his turns keeps one for the answerer; one of workers, none")
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "relay_group.py"), encoding="utf-8").read()
+        answerer = [ln for ln in src.splitlines() if "tell_agent(ans.session" in ln or "tell_agent(session, desk.sweep_text" in ln]
+        self.assertEqual(len(answerer), 5, answerer)
+        self.assertTrue(all("group=True" in ln for ln in answerer), "every message to the answerer is the group's")
+        self.assertIn("send=lambda sid, text: tell_agent(sid, text, token_path),", src, "a lane's is a worker's")
 
     def test_a_start_the_door_could_not_confirm_is_found_by_its_brief_and_kept(self):
         # measured 2026-11-25 09:02Z: «Return pressed, but no new session shows the text yet» — the session HAD started
@@ -353,13 +807,13 @@ class AnswererTests(unittest.TestCase):
 
     def run_tell(self, door, session):
         saved, saved_sleep = relay_group.urllib.request.urlopen, relay_group.time.sleep
-        os.environ["BBOX_AGENT_TOKEN"] = "t"
+        os.environ["DGO_AGENT_TOKEN"] = "t"
         try:
             relay_group.urllib.request.urlopen, relay_group.time.sleep = door, (lambda s: None)
             return relay_group.tell_agent(session, "כן תמחק", "/nonexistent")
         finally:
             relay_group.urllib.request.urlopen, relay_group.time.sleep = saved, saved_sleep
-            os.environ.pop("BBOX_AGENT_TOKEN", None)
+            os.environ.pop("DGO_AGENT_TOKEN", None)
 
     def test_a_message_to_a_promise_whose_start_ended_is_a_dead_session_whatever_the_cut(self):
         # DGO-2613: the door says «no-session» for a later message to a promise whose start may have been delivered; its
@@ -387,13 +841,13 @@ class AnswererTests(unittest.TestCase):
                            ({"id": P, "starting": True, "queued": True}, ""),
                            ({"id": "local_became"}, "")):
             saved = relay_group.urllib.request.urlopen
-            os.environ["BBOX_AGENT_TOKEN"] = "t"
+            os.environ["DGO_AGENT_TOKEN"] = "t"
             try:
                 relay_group.urllib.request.urlopen = self.promise_door(read)
                 self.assertEqual(relay_group.promise_lost(P, "/nonexistent"), want, read)
             finally:
                 relay_group.urllib.request.urlopen = saved
-                os.environ.pop("BBOX_AGENT_TOKEN", None)
+                os.environ.pop("DGO_AGENT_TOKEN", None)
 
     def test_silent_needs_the_time_an_idle_session_and_no_reply_since(self):
         a = self.make(silent_after=3600)
@@ -529,6 +983,38 @@ class DeskCountsTests(unittest.TestCase):
         self.assertEqual((c["open"], c["unanswered"]), (2, 1))
         self.assertEqual(c["oldest_days"], 15.0, "a closed record is not the oldest open one")
         self.assertGreaterEqual(c["due_now"], 1)
+        self.assertEqual(c["stuck"], 0, "touched an hour ago: not stuck, however old the request")
+
+    def test_a_request_working_with_nothing_new_for_a_day_is_named(self):
+        # DGO-3094 fix 3: the week's audit found 48 of his asks «working» more than a day with nothing new on them,
+        # and the status said only «oldest 15 days»
+        if relay_group.desk is None:
+            self.skipTest("desk.py is not beside this file")
+        t = 1_800_000_000.0
+        iso = relay_group.iso
+        recs = [
+            {"message_id": 3412, "state": "working", "at": iso(t - 9 * 86400), "updated": iso(t - 3.2 * 86400),
+             "items": ["DGO-3061"], "answers": [5]},
+            {"message_id": 3500, "state": "working", "at": iso(t - 2 * 86400), "updated": iso(t - 25 * 3600),
+             "answers": [6]},
+            {"message_id": 3600, "state": "working", "at": iso(t - 5 * 86400), "updated": iso(t - 3600),
+             "answers": [7]},
+            {"message_id": 3700, "state": "received", "at": iso(t - 4 * 86400), "updated": iso(t - 4 * 86400)},
+            {"message_id": 3800, "state": "done", "at": iso(t - 6 * 86400), "updated": iso(t - 6 * 86400),
+             "answers": [8]},
+        ] + [{"message_id": 4000 + i, "state": "working", "at": iso(t - 3 * 86400), "updated": iso(t - 2 * 86400),
+              "answers": [9]} for i in range(relay_group.STUCK_NAMED)]
+        real = relay_group.desk.all_records
+        relay_group.desk.all_records = lambda r: recs
+        try:
+            c = relay_group.desk_counts(None, t, 1800)
+        finally:
+            relay_group.desk.all_records = real
+        self.assertEqual(c["stuck"], 2 + relay_group.STUCK_NAMED,
+                         "«working» and a day without a word; not one touched an hour ago, not received, not done")
+        self.assertEqual(len(c["stuck_named"]), relay_group.STUCK_NAMED, "the oldest ten by name, the rest counted")
+        self.assertEqual(c["stuck_named"][0], {"msg": 3412, "days": 3.2, "items": ["DGO-3061"]}, "longest first")
+        self.assertNotIn(3500, [s["msg"] for s in c["stuck_named"]], "25 h is the shortest: counted, not named")
 
 
 class StageTwoTests(unittest.TestCase):
@@ -575,8 +1061,8 @@ class StageTwoTests(unittest.TestCase):
         saved_cid = relay_group.own_container_id
         relay_group.own_container_id = lambda: "c" * 64
         saved = relay_group.urllib.request.urlopen
-        env = {k: os.environ.get(k) for k in ("RELAY_AGENT_SERVICE", "BBOX_AGENT_TOKEN")}
-        os.environ.pop("BBOX_AGENT_TOKEN", None)
+        env = {k: os.environ.get(k) for k in ("RELAY_AGENT_SERVICE", "DGO_AGENT_TOKEN")}
+        os.environ.pop("DGO_AGENT_TOKEN", None)
         relay_group.forget_token()
         try:
             relay_group.urllib.request.urlopen = vault
@@ -602,6 +1088,65 @@ class StageTwoTests(unittest.TestCase):
             relay_group.urllib.request.urlopen = saved
             relay_group.own_container_id = saved_cid
             relay_group.forget_token()
+            for k, v in env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_a_route_opens_its_session_on_the_door_that_keeps_a_catalog(self):
+        """Examplen's office, msg 22 (2026-12-03): its group answers through Claude Desktop, whose door lists no providers,
+        so every «@ds» fell to the answerer and waited about an hour — a route goes to bina-ds there."""
+        env = {k: os.environ.get(k) for k in ("AGENT_URL", "ROUTE_AGENT_URL")}
+        saved = relay_group._resolves
+        try:
+            os.environ.pop("ROUTE_AGENT_URL", None)
+            relay_group._resolves = lambda host: True
+            os.environ["AGENT_URL"] = "http://bina-claude:3082"
+            self.assertEqual(relay_group.route_door(), ("http://bina-ds:3081", "bina-ds"))
+            relay_group._resolves = lambda host: False                       # an office that runs no bina-ds
+            self.assertEqual(relay_group.route_door(), ("http://bina-claude:3082", ""), "its own door, as before")
+            os.environ["AGENT_URL"] = "http://bina-ds:3081/"
+            self.assertEqual(relay_group.route_door(), ("http://bina-ds:3081", ""), "the answerer's own token")
+            os.environ["ROUTE_AGENT_URL"] = "http://bina-ds-2:3081/"
+            self.assertEqual(relay_group.route_door(), ("http://bina-ds-2:3081", "bina-ds-2"))
+        finally:
+            relay_group._resolves = saved
+            for k, v in env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_a_routes_token_is_its_own_doors_never_the_answerers(self):
+        asked = []
+
+        class R:
+            def __enter__(s): return s
+            def __exit__(s, *a): return False
+            def read(s): return b'{"token":"DS-T0K"}'
+
+        def vault(req, timeout=0):
+            asked.append(req.full_url)
+            return R()
+        saved, saved_cid = relay_group.urllib.request.urlopen, relay_group.own_container_id
+        env = {k: os.environ.get(k) for k in ("RELAY_AGENT_SERVICE", "DGO_AGENT_TOKEN")}
+        relay_group.own_container_id = lambda: "c" * 64
+        relay_group.urllib.request.urlopen = vault
+        try:
+            os.environ["RELAY_AGENT_SERVICE"] = "bina-claude"
+            os.environ["DGO_AGENT_TOKEN"] = "THE-ANSWERERS"
+            self.assertEqual(relay_group.agent_token("", "bina-ds"), "DS-T0K")
+            self.assertTrue(asked[0].endswith("/api/agent-token/bina-ds"))
+            self.assertEqual(relay_group.agent_token(""), "THE-ANSWERERS", "the answerer's own stays its own")
+            relay_group.agent_token("", "bina-ds")
+            self.assertEqual(len(asked), 1, "kept five minutes in memory, apart from the answerer's")
+            relay_group.forget_token("bina-ds")
+            relay_group.agent_token("", "bina-ds")
+            self.assertEqual(len(asked), 2, "a door that refused it (401) is asked again")
+        finally:
+            relay_group.urllib.request.urlopen, relay_group.own_container_id = saved, saved_cid
+            relay_group._TOKENS.clear()
             for k, v in env.items():
                 if v is None:
                     os.environ.pop(k, None)
@@ -713,7 +1258,7 @@ class OnlyApprovedReplayTests(unittest.TestCase):
         names = ("Redis", "tell_agent", "bot_token", "mark_received", "notify")
         saved = {n: getattr(relay_group, n) for n in names}
         relay_group.Redis = lambda *a, **k: r
-        relay_group.tell_agent = lambda session, text, tp: sent.append(text)
+        relay_group.tell_agent = lambda session, text, tp, group=False: sent.append(text)
         relay_group.bot_token = lambda label: ""
         relay_group.mark_received = lambda *a, **k: None
         relay_group.notify = lambda *a, **k: True
@@ -758,7 +1303,7 @@ class OnlyApprovedReplayTests(unittest.TestCase):
         names = ("Redis", "tell_agent", "bot_token", "mark_received", "notify")
         saved = {n: getattr(relay_group, n) for n in names}
         relay_group.Redis = lambda *a, **k: r
-        relay_group.tell_agent = lambda session, text, tp: sent.append(text)
+        relay_group.tell_agent = lambda session, text, tp, group=False: sent.append(text)
         relay_group.bot_token = lambda label: ""
         relay_group.mark_received = lambda *a, **k: None
         relay_group.notify = lambda *a, **k: True
@@ -829,12 +1374,12 @@ class LoopTests(unittest.TestCase):
             return _orig(op, *a)
         r.cmd = cmd
 
-        def tell(session, text, token_path):
+        def tell(session, text, token_path, group=False):
             if session == "local_dead":
                 raise ConnectionError(COMPOSER)
             state["sent"].append((session, text))
 
-        def start(text, token_path):
+        def start(text, token_path, **_):          # start_session's keywords (group=, DGO-3143) are the real one's
             state["started"].append(text)
             return "local_fresh"
 
@@ -922,7 +1467,7 @@ class SweepLoopTests(unittest.TestCase):
         saved = {n: getattr(relay_group, n) for n in names}
         relay_group.Redis = lambda *a, **k: r
         relay_group.sweep = fake_sweep
-        relay_group.start_session = lambda text, tp: state["started"].append(text) or "local_fresh"
+        relay_group.start_session = lambda text, tp, **_: state["started"].append(text) or "local_fresh"
         relay_group.bot_token = lambda label: ""
         relay_group.tell_group = lambda *a: True
         relay_group.notify = lambda *a, **k: True

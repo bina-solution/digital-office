@@ -9,7 +9,7 @@
   "version": "1.0.0",
   "system": true,
   "summary": {
-    "he": "מעטפת מערכת העסק — כל האפליקציות במקום אחד",
+    "he": "מעטפת מערכת העסק — כל היישומים במקום אחד",
     "en": "The unified business-system shell"
   },
   "capabilities": [
@@ -63,7 +63,7 @@
         "embed": false,
         "path_mount": true,
         "name": "המרכז",
-        "desc": "מסך הבית של הלשכה — כל האפליקציות במקום אחד",
+        "desc": "מסך הבית של הלשכה — כל היישומים במקום אחד",
         "alias": "console-home"
       }
     }
@@ -98,6 +98,8 @@
     "/api/links",
     "/api/language",
     "/api/shade-notes",
+    "/api/brand-names",
+    "/api/members",
     "/healthz",
     "/a"
   ]

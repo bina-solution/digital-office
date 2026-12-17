@@ -81,14 +81,19 @@ const health = await get(HEALTH);
 if (!health.ok) {
   problems.push({ id: 'pulse-agent-unreachable', level: 'error',
     title: 'הדופק: הסוכן של הלשכה לא עונה',
-    body: 'בקשת התקינות ל-bina-ds נכשלה: ' + health.error });
+    body: 'בקשת התקינות ל-bina-ds נכשלה: ' + health.error,
+    // the English twin (DGO-3313): each problem carries title_en/body_en, sent beside the Hebrew
+    title_en: "The pulse: Azaria is not answering",
+    body_en: 'The health request to bina-ds failed: ' + health.error });
 } else {
   const h = health.body || {};
   fingerprint.harness = h.harness; fingerprint.uptime_s = h.uptime_s; fingerprint.sessions = h.sessions;
   if (h.ok !== true || h.harness !== 'up') {
     problems.push({ id: 'pulse-agent-down', level: 'error',
       title: 'הדופק: ההרנס של הסוכן אינו למעלה',
-      body: 'harness=' + String(h.harness) + ' ok=' + String(h.ok) + ' — הסוכן לא יבצע עבודה עד שיחזור.' });
+      body: 'harness=' + String(h.harness) + ' ok=' + String(h.ok) + ' — הסוכן לא יבצע עבודה עד שיחזור.',
+      title_en: "The pulse: Azaria's harness is not up",
+      body_en: 'harness=' + String(h.harness) + ' ok=' + String(h.ok) + ' — Azaria will do no work until it is back.' });
   }
 }
 
@@ -96,12 +101,15 @@ if (!health.ok) {
 const machine = await get(MACHINE);
 if (!machine.ok) {
   problems.push({ id: 'pulse-machine-unreachable', level: 'warn',
-    title: 'הדופק: אפליקציית המכונה לא עונה',
-    body: 'לא הצלחתי לקרוא את מצב הקונטיינרים: ' + machine.error });
+    title: 'הדופק: יישום המכונה לא עונה',
+    body: 'לא הצלחתי לקרוא את מצב הקונטיינרים: ' + machine.error,
+    title_en: 'The pulse: the machine app is not answering',
+    body_en: 'Could not read the state of the containers: ' + machine.error });
 } else {
   // ONE IS SAID AS ONE (DGO-526) — see the note in raphaelMachine00001; a Code node cannot import.
   const num = n => Number(n).toLocaleString('he-IL');
   const one = (n, single, many) => (Number(n) === 1 ? single : num(n) + ' ' + many);
+  const oneEn = (n, single, many) => (Number(n) === 1 ? single : Number(n).toLocaleString('en-US') + ' ' + many);
 const containers = Array.isArray(machine.body && machine.body.containers) ? machine.body.containers : [];
   const self = containers.find((c) => ((c.labels || {})['com.docker.compose.service']) === 'machine');
   const project = self ? (self.labels || {})['com.docker.compose.project'] : null;
@@ -111,7 +119,9 @@ const containers = Array.isArray(machine.body && machine.body.containers) ? mach
   if (unhealthy.length) {
     problems.push({ id: 'pulse-containers-unhealthy', level: 'warn',
       title: 'הדופק: ' + one(unhealthy.length, 'קונטיינר אחד לא בריא', 'קונטיינרים לא בריאים'),
-      body: unhealthy.join(', ') });
+      body: unhealthy.join(', '),
+      title_en: 'The pulse: ' + oneEn(unhealthy.length, 'one container is unhealthy', 'containers are unhealthy'),
+      body_en: unhealthy.join(', ') });
   }
 }
 
@@ -140,6 +150,7 @@ if (problems.length) {
     try {
       await this.helpers.httpRequest({ method: 'POST', url: NOTIFY, json: true, timeout: 15000,
         body: { source: 'raphael', source_id: problem.id, title: problem.title, body: problem.body,
+                title_en: problem.title_en, body_en: problem.body_en,
                 // AN OFFICE-RELATIVE PATH, not an address (DGO-531). This used to be an absolute
                 // address with the macOS engine's edge port written as a constant, so on this office —
                 // whose console does not stand at that address — «פתח במקור» opened a tab
@@ -157,7 +168,8 @@ if (problems.length) {
       await this.helpers.httpRequest({ method: 'POST', url: NOTIFY, json: true, timeout: 15000,
         body: { source: 'raphael', source_id: 'wake-' + problem.id,
                 title: 'בקשת השכמה מהאוטומציה: ' + problem.title,
-                body: problem.body, level: 'warn' } });
+                body: problem.body, level: 'warn',
+                title_en: 'Wake request from the automation: ' + problem.title_en, body_en: problem.body_en } });
     } catch (e) { /* a failed wake request never hides the finding */ }
   }
 }

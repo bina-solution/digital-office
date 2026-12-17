@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+//: v2-actions-test — stack-free equivalence test: the INDOX v2 action layer against v1
 // Stack-free EQUIVALENCE test for the INDOX v2 ACTION layer.
 // The v2 collections + driver-shell are verbatim extractions of v1; this asserts that every
 // carried-over node is byte-identical to its v1 original (type + typeVersion + parameters +

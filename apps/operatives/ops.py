@@ -19,8 +19,9 @@ The file is a short YAML front matter and numbered steps:
     1. ./dgo project-pln tasks comment <ref> "<text>"
 
 Where an operative can run is computed, never written: here when its app is enabled in this office
-(platform.state.yaml), through a linked office when that office publishes the app
-(.generated/registry/remote.<office>.<alias>.json), otherwise nowhere. A request is matched to its
+(platform.state.yaml), else through the ONE linked office the herd's rule picks among those that publish
+it (.generated/registry/remote.<office>.<alias>.json; scripts/herd_home.py: the company's own office, never
+a client's because it sorts first), otherwise nowhere. A request is matched to its
 operative by the words of `when`, `title` and `title_he`; a small model is then handed that one recipe
 instead of a list of everything the office can do.
 
@@ -29,6 +30,7 @@ Usage: ops.py list [<group>] | show <id> | find "<request>" [--show] | match (JS
 from __future__ import annotations
 
 import glob
+import importlib.util
 import json
 import os
 import re
@@ -144,19 +146,41 @@ def enabled_apps(path: str | None = None) -> dict[str, bool]:
     return out
 
 
+def office_id() -> str:
+    """This office's id: DGO_OFFICE_ID from the environment, else from the checkout's .env."""
+    if os.environ.get("DGO_OFFICE_ID"):
+        return os.environ["DGO_OFFICE_ID"].strip()
+    try:
+        with open(os.path.join(ROOT, ".env"), encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("DGO_OFFICE_ID="):
+                    return line.split("=", 1)[1].split(" #", 1)[0].strip().strip("'\"")
+    except OSError:
+        pass
+    return ""
+
+
 def linked_apps() -> dict[str, list[tuple[str, str]]]:
-    """app → [(office, alias)] that this office reaches over a link."""
-    out: dict[str, list[tuple[str, str]]] = {}
-    for path in sorted(glob.glob(os.path.join(ROOT, ".generated", "registry", "remote.*.json"))):
+    """app → [(office, alias)]: the one linked office whose copy of the app this office uses — the herd's rule
+    (scripts/herd_home.py), the one `dgo mail` and `tasks` follow. An app no linked office's copy may serve is
+    left out. The first file by name won before: on the HP the mail recipe went to examplef, a client's office,
+    and Azaria spent 6 min 41 s and 23 tool calls finding the company's mail himself (msg 2951, 2026-12-03)."""
+    apps = set()
+    for path in glob.glob(os.path.join(ROOT, ".generated", "registry", "remote.*.json")):
         try:
             with open(path, encoding="utf-8") as f:
                 d = json.load(f)
         except (OSError, ValueError):
             continue
-        office = ((d.get("remote") or {}).get("office")) or ""
-        if d.get("app") and office:
-            out.setdefault(d["app"], []).append((office, d.get("alias") or d["app"]))
-    return out
+        if isinstance(d, dict) and d.get("app"):
+            apps.add(d["app"])
+    if not apps:
+        return {}
+    spec = importlib.util.spec_from_file_location("herd_home", os.path.join(ROOT, "scripts", "herd_home.py"))
+    herd_home = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(herd_home)
+    picked = herd_home.homes(sorted(apps), office_id())
+    return {app: [(office, alias or app)] for app, (_, office, alias, _, _) in picked.items() if office}
 
 
 def where(op: dict, enabled: dict, linked: dict) -> str:

@@ -190,6 +190,16 @@ class Layers(unittest.TestCase):
         self.assertEqual((p["tag"], p["local"]), (None, "v9.9.9"))
         self.assertIn("could not be read", p["error"])
 
+    def test_public_is_found_by_its_address_on_a_client(self):
+        bare = self.tmp / "bina-solution" / "digital-office.git"     # a client clones the public copy: `origin`
+        bare.parent.mkdir()
+        sh(self.tmp, "git", "init", "-q", "--bare", str(bare))
+        sh(self.r.root, "git", "tag", "v0.3.12", self.r.l1)
+        sh(self.r.root, "git", "remote", "add", "origin", str(bare))
+        sh(self.r.root, "git", "push", "-q", "origin", "--tags")
+        p = version.public(self.r.root)
+        self.assertEqual((p["remote"], p["tag"], p["error"]), ("origin", "v0.3.12", None))
+
 
 class Engine(unittest.TestCase):
     """The record and the images, with docker stood in by FAKE_DOCKER."""
@@ -377,7 +387,7 @@ class LibWiring(unittest.TestCase):
     def test_dcx_records_after_a_build_only(self):
         for args, rc, want in (("build web", 0, True), ("up -d --build web", 0, True), ("build web", 1, True),
                                ("up -d web", 0, False), ("config", 0, False), ("ps", 0, False)):
-            r = lib(STUBS + f'BBOX_COMPOSE=/bin/true; dcx {args}; echo "rc=$?"', {"RC": str(rc)})
+            r = lib(STUBS + f'DGO_COMPOSE=/bin/true; dcx {args}; echo "rc=$?"', {"RC": str(rc)})
             self.assertIn(f"rc={rc}", r.stdout, f"dcx {args}: its exit code is the command's")
             self.assertEqual("RECORD " in r.stdout, want, f"dcx {args}: {r.stdout!r} {r.stderr[-300:]!r}")
             if want:
@@ -417,7 +427,7 @@ class ConfigIsTheSameAtEveryCommit(unittest.TestCase):
             extra = ("deploy_ledger_gate() { :; }; compose_admit() { :; }; compose_when_idle_split() { return 1; }\n"
                      "compose_self_guard() { return 1; }; images_record() { :; }; deploy_ledger_record() { :; }\n"
                      "ccr_clamp_nofile() { :; }; dgo_assert_engine_socket() { :; }\n" + extra)
-        r = lib(f'BBOX_COMPOSE="{stub}"; {extra}\ndcx {cmd}; echo "rc=$?"', {"GIT_DIR": str(git_dir)})
+        r = lib(f'DGO_COMPOSE="{stub}"; {extra}\ndcx {cmd}; echo "rc=$?"', {"GIT_DIR": str(git_dir)})
         self.assertIn("rc=0", r.stdout, r.stderr[-500:])
         return out.read_text()
 

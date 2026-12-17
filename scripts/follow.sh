@@ -130,7 +130,9 @@ LINE_WAIT_MIN="${LINE_WAIT_MIN#"${LINE_WAIT_MIN%%[![:space:]]*}"}"; LINE_WAIT_MI
 case "${LINE_WAIT_MIN}" in ''|*[!0-9]*|0*|??????*) [ -z "${LINE_WAIT_MIN}" ] || warn "DGO_FOLLOW_LINE_WAIT_MIN=${LINE_WAIT_MIN} is not 1–99999 minutes — 60 applies"; LINE_WAIT_MIN=60 ;; esac
 SRC=origin                              # where a cycle fetches and pushes: origin, or the URL resolve_src() makes
 VIA_USED=""                             # …and the office of DGO_FOLLOW_VIA whose git app answered this cycle
+HERE_PATH=""                            # …and, when that was «here», its path: the push asks here_url again (DGO-3131)
 VIA_WHY=""                              # …or, when none did, what each one said
+NO_BRANCH=""                            # push_branch: origin answered that it has no DGO_BRANCH — nothing pushed (DGO-3540)
 OFFICE="$(read_env DGO_OFFICE_ID)"; OFFICE="${OFFICE:-${DN}}"
 STATE_DIR="${REPO_ROOT}/data/follow"
 STATE="${STATE_DIR}/state"
@@ -144,7 +146,7 @@ APPS_START="?" MODEL_START="" SWITCHED=""   # a take's start, and its switches (
 export GIT_TERMINAL_PROMPT=0            # a timer has no terminal: a missing credential fails, never waits
 # Every compose command a cycle runs (`dgo run`, a folder's or a held service's `up`) waits for a quiet moment of an app
 # at work, even one it names: nobody pressed anything (lib.sh compose_when_idle_split, DGO-2129)
-export BBOX_RECREATE_WHEN_IDLE=1
+export DGO_RECREATE_WHEN_IDLE=1
 # Every HTTP transfer a cycle makes is bounded like its probe (DGO-1876). A door that answered the probe and then goes
 # silent mid-pack fails the fetch or the push in a minute, and the cycle says so. The MacBook's door did exactly that
 # from 10:09Z on 2026-11-13, its engine's share hung; without the bound the cycle, and every later one, waited for its
@@ -166,40 +168,89 @@ st_set() {   # st_set KEY VALUE [KEY VALUE…] — a dry run writes nothing
   for a in "$@"; do [ $((i % 2)) = 0 ] && keys="${keys}${keys:+|}${a}"; i=$((i + 1)); done
   { grep -vE "^(${keys})=" "${STATE}" 2>/dev/null || true
     while [ $# -ge 2 ]; do printf '%s=%s\n' "$1" "$(printf '%s' "$2" | tr '\n' ' ')"; shift 2; done
-  } > "${tmp}" && mv -f "${tmp}" "${STATE}"
+  } > "${tmp}" && { chmod 644 "${tmp}" 2>/dev/null || :; } && mv -f "${tmp}" "${STATE}"   # readable by every runner (DGO-3124)
 }
 logline() {
   [ "${DRY}" = 1 ] && return 0
   mkdir -p "${STATE_DIR}" && printf '%s %s\n' "$(date -u '+%F %T UTC')" "$*" >> "${STATE_DIR}/log"
 }
+# state_dir_to_owner — a cycle run as root leaves the cycle's own folder its checkout owner's (DGO-3124). The timer runs
+# every cycle as the owner (install_timer: User=), the follow-runner and `dgo.cmd` as root. A root cycle that left
+# data/follow, its state and its log root's made every later timer cycle lose its state and its log line, and with them
+# the keys that keep a notice from being said twice (the HP, from 2026-12-07 to 12-09: «Permission denied» on
+# state.new and log in 2–4 cycles an hour, said only in the journal). The folder, its log and what is in it go back to
+# the owner, and in a folder of its own the owner's rename over a root-written state is allowed (st_set writes it 644,
+# so a root umask of 077 never hides it). Nothing changes on a checkout root owns, on a dry run, or when the folder is a
+# link or lies outside the checkout; a refused chown never fails the cycle. (Not `own_state`: that name is taken below,
+# by whether platform.state.yaml is untracked, and in bash the later definition wins.)
+state_dir_to_owner() {
+  [ "$(id -u)" = 0 ] && [ "${DRY}" != 1 ] || return 0
+  local o top dir
+  o="$(stat -c %u:%g "${REPO_ROOT}" 2>/dev/null)" || return 0
+  [ "${o%%:*}" != 0 ] || return 0
+  mkdir -p "${STATE_DIR}" || return 0
+  top="$(CDPATH='' cd -- "${REPO_ROOT}" 2>/dev/null && pwd -P)" && dir="$(CDPATH='' cd -- "${STATE_DIR}" 2>/dev/null && pwd -P)" \
+    || return 0
+  case "${dir}/" in "${top}/"?*) ;; *) return 0 ;; esac
+  touch "${dir}/log" && chown -R -- "${o}" "${dir}" 2>/dev/null   # the physical folder: a link's target, never the link
+  return 0
+}
+
+# lock_ready <lock file> — the cycle's lock opens for every runner of the cycle (DGO-3129). The timer runs cycles as the
+# checkout's owner, the follow-runner and `dgo.cmd` as root, and flock(1) opens its file read-only (O_CREAT, 0666 minus
+# the umask): a lock root made under umask 022 opens for the owner, but under a root umask of 077 a data/.locks is 700
+# and a lock 600, and every later timer cycle would exit before it starts, said only in the journal. data/.locks is made
+# by `dgo run` too (lib.sh's heavy_admit and others), before any cycle, so making it right here is not enough: the folder
+# and the lock are made under umask 022, and a folder or lock that is there gets read (and the folder search) for every
+# runner — only ever added, never taken away; a runner that may not change them (the owner, on root's) changes nothing.
+# Read is all flock needs, so the lock is never writable by others. A link is never followed: a dangling one is left to
+# flock as before, and neither is chmodded through. A folder that cannot be made stops the cycle (as `mkdir -p … ||
+# exit 1` did); a lock that cannot be made is left to flock, as before.
+lock_ready() {
+  local d; d="$(dirname -- "$1")"
+  ( umask 022 && mkdir -p -- "${d}" ) || return 1
+  [ -L "${d}" ] || chmod a+rx -- "${d}" 2>/dev/null
+  if [ ! -e "$1" ] && [ ! -L "$1" ]; then
+    ( umask 022 && : >> "$1" ) 2>/dev/null
+  elif [ -f "$1" ] && [ ! -L "$1" ]; then
+    chmod a+r -- "$1" 2>/dev/null
+  fi
+  return 0
+}
 
 # ── the owner's one row in the notice centre ─────────────────────────────────────────────────────
 post_notice() {   # level title body [id] — the office's one row (follow:<office>), or a row of its own (follow:<id>)
+  # [title_en] [body_en] after [id]: the English twin (DGO-3313), sent only when given ("" for the id: the office's row)
   if [ -n "${DGO_FOLLOW_NOTIFY_CMD:-}" ]; then "${DGO_FOLLOW_NOTIFY_CMD}" "$@"; return; fi
   local cid
   cid="$("${REPO_ROOT}/scripts/dc" ps -q notifications 2>/dev/null | head -1)"
   [ -n "${cid}" ] || { say "the notice centre is not running here — not told: $2"; return 1; }
   python3 -c 'import json, sys
 sid = "follow:" + (sys.argv[5] if len(sys.argv) > 5 and sys.argv[5] else sys.argv[1])
-print(json.dumps({"source": "follow", "source_id": sid, "level": sys.argv[2],
-                  "title": sys.argv[3][:200], "body": sys.argv[4][:2000], "meta": {"office": sys.argv[1]}},
-                 ensure_ascii=False))' "${OFFICE}" "$@" \
+n = {"source": "follow", "source_id": sid, "level": sys.argv[2],
+     "title": sys.argv[3][:200], "body": sys.argv[4][:2000], "meta": {"office": sys.argv[1]}}
+for i, k, cut in ((6, "title_en", 200), (7, "body_en", 2000)):   # the English twin (DGO-3313)
+    if len(sys.argv) > i and sys.argv[i]:
+        n[k] = sys.argv[i][:cut]
+print(json.dumps(n, ensure_ascii=False))' "${OFFICE}" "$@" \
     | docker exec -i "${cid}" python3 -c 'import sys, urllib.request
 r = urllib.request.Request("http://127.0.0.1:8977/api/notifications", data=sys.stdin.buffer.read(),
                            method="POST", headers={"Content-Type": "application/json"})
 sys.exit(0 if urllib.request.urlopen(r, timeout=15).status in (200, 201) else 1)' >/dev/null 2>&1
 }
 tell() {   # title body — told once per distinct text; the row is updated, never duplicated
+  # [title_en] [body_en]: the English twin (DGO-3313); the key stays the Hebrew's, so a twin never re-tells a row
   local key; key="$(printf '%s\n%s' "$1" "$2" | cksum | cut -d' ' -f1)"
   say "$1 — $2"
   [ "${DRY}" = 1 ] && return 0
   [ "$(st_get NOTICE)" = "${key}" ] && return 0
-  post_notice error "$1" "$2" && st_set NOTICE "${key}"
+  post_notice error "$1" "$2" "" "${3:-}" "${4:-}" && st_set NOTICE "${key}"
 }
 all_clear() {   # close the open row, if there is one
   [ "${DRY}" = 1 ] && return 0
   [ -n "$(st_get NOTICE)" ] || return 0
-  post_notice info "המשרד מעודכן שוב — ${OFFICE}" "back to normal: $1" && st_set NOTICE "" TOLD_PENDING ""
+  post_notice info "המשרד מעודכן שוב — ${OFFICE}" "back to normal: $1" "" "The office is up to date again — ${OFFICE}" \
+    && st_set NOTICE "" TOLD_PENDING ""
 }   # (a take line still waiting is old news once the office is back to normal: never said after it)
 
 # THE SERVICES' OWN ROW (DGO-2123; the king's second reader, 2026-11-20). An alarm about services after a take — on the
@@ -220,6 +271,8 @@ all_clear() {   # close the open row, if there is one
 # drops them all, and the next cycle closes it (and posts again until it could).
 svc_name() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; }   # a service's name — never a word of a sentence
 tell_svc() {   # title body kind [name…] — told once per distinct text on the services' row; its causes kept once told
+  # The English twin (DGO-3313) rides in the call's own environment, the names being open-ended:
+  # TWIN_TITLE="…" [TWIN_BODY="…"] tell_svc … (a prefix assignment: it ends with the call).
   local key t="$1" b="$2" kind="$3" n causes
   shift 3
   key="$(printf '%s\n%s' "${t}" "${b}" | cksum | cut -d' ' -f1)"
@@ -231,7 +284,7 @@ tell_svc() {   # title body kind [name…] — told once per distinct text on th
     [[ " ${causes} " == *" ${kind}:${n} "* ]] || causes="${causes:+${causes} }${kind}:${n}"
   done
   if [ "$(st_get SVC_NOTICE)" != "${key}" ]; then
-    post_notice error "${t}" "${b}" "svc:${OFFICE}" || return 1   # not told: nothing kept for it, as tell() keeps nothing
+    post_notice error "${t}" "${b}" "svc:${OFFICE}" "${TWIN_TITLE:-}" "${TWIN_BODY:-}" || return 1   # not told: nothing kept for it, as tell() keeps nothing
     st_set SVC_NOTICE "${key}" SVC_TOLD "${causes}"                # SVC_TOLD: what the row's text speaks for
   fi
   st_set SVC_CAUSES "${causes}"
@@ -276,11 +329,13 @@ svc_clear() {   # a cycle, before anything it tells: drop the causes found gone;
       # (the third reader); a cause between its two good readings is still the same cause
       [ "$(sed 's/settling:/fell:/g' <<<"${out}")" = "$(st_get SVC_TOLD | sed 's/settling:/fell:/g')" ] \
         || { post_notice error "עדיין פתוח: שירותים אחרי עדכון — ${OFFICE}" "Still open: ${out} (dgo follow status; once put right by hand: dgo follow clear services)." "svc:${OFFICE}" \
+               "Still open: services after an update — ${OFFICE}" \
              && st_set SVC_TOLD "${out}"; } || true
       return 0
     fi
   fi
   post_notice info "השירותים רצים שוב על הקוד העדכני — ${OFFICE}" "back to normal: every service ${BRANCH} $(short HEAD) runs is on its code" "svc:${OFFICE}" \
+    "The services run on the latest code again — ${OFFICE}" \
     && st_set SVC_NOTICE "" SVC_CAUSES "" SVC_TOLD ""
 }
 told_took() {   # what tgt — a good take of dgo-stable is news too (DGO-1329: «every important event», a take first
@@ -295,7 +350,8 @@ told_took() {   # what tgt — a good take of dgo-stable is news too (DGO-1329: 
   # …except where the own branch IS what the office follows (a client office on the public release): there a take of
   # it is the new version, and nobody else tells it (DGO-1819)
   [ "$1" = "${FOLLOW}" ] || { [ "${FOLLOW}" = "${BRANCH}" ] && [ "$1" = "origin/${FOLLOW}" ]; } || return 0
-  if post_notice info "המשרד התעדכן ל־${1#origin/} ${sha}" "$(git log -1 --format=%s "$2" 2>/dev/null)" "took:${OFFICE}:${sha}"
+  if post_notice info "המשרד התעדכן ל־${1#origin/} ${sha}" "$(git log -1 --format=%s "$2" 2>/dev/null)" "took:${OFFICE}:${sha}" \
+       "The office was updated to ${1#origin/} ${sha}"
   then say "told: took $1 ${sha}"; st_set TOLD_PENDING ""
   else say "the take of $1 ${sha} could not be told — the next cycle tells it"; st_set TOLD_PENDING "$1 $2"
   fi
@@ -318,8 +374,25 @@ git_said() {   # what git printed → its verdict in one line: its first fatal:/
   line="$(grep -a -m1 -E '^(fatal|error):' <<<"$1" || tail -n 1 <<<"$1")"
   sed -E "s/^fatal: unable to access '[^']*': /fatal: /" <<<"${line}"
 }
+# here_url <path> — the address of THIS office's own git app for this cycle (DGO-3131). Inside the office's network (the
+# follow-runner) the service's name answers, `git:8978`. On the host (dgo-follow.timer, User=) that name resolves to
+# nothing, and every timer cycle ended «Could not resolve host: git» (the HP: 40 in 24 h until 2026-12-09, said only in
+# the journal while the cycle's log was root's, DGO-3124). There the address is the one the engine gives the git
+# service's running container of this office's compose project (office_project), on its network. With neither, the
+# name is kept, and the probe after it says why.
+here_url() {
+  local id="" ip=""
+  if ! getent hosts git >/dev/null 2>&1; then
+    id="$(docker ps -q --filter "label=com.docker.compose.project=$(office_project)" \
+            --filter label=com.docker.compose.service=git --filter status=running 2>/dev/null | head -n 1)"
+    [ -z "${id}" ] || ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "${id}" \
+                             2>/dev/null | awk '{print $1}')"
+  fi
+  printf 'http://%s:8978%s' "${ip:-git}" "$1"
+}
+
 resolve_src() {   # SRC = origin, or the first git app of DGO_FOLLOW_VIA that ANSWERS now, in order; fails, said
-  SRC=origin; VIA_USED=""; VIA_WHY=""
+  SRC=origin; VIA_USED=""; VIA_WHY=""; HERE_PATH=""
   [ -n "${VIA}" ] || return 0
   local entry office path port url err rc probe="${VIA_PROBE}" cap="" why line   # VIA_PROBE: checked where it is read
   # git's low-speed bound stops a door that accepts and goes silent; timeout(1) also bounds a connect to an address that
@@ -333,12 +406,12 @@ resolve_src() {   # SRC = origin, or the first git app of DGO_FOLLOW_VIA that AN
       # THIS office's own git app — no link, no other machine (DGO-2623: the HP's since 2026-11-27, the owner: «שה-HP
       # יוכל להיות המרכז העבודה … לא דרך מכשיר אחר»). Its service answers on the office's own network, where the
       # follow-runner runs (measured: ls-remote of dgo-stable through git:8978 from follow-runner-hp).
-      port=8978; url="http://git:8978${path}"
+      port=8978; url="$(here_url "${path}")"; HERE_PATH="${path}"
     else
     # the DOOR the link publishes for it (registry.link_port), which is what `dgo remote` itself calls — not the app's
     # own port, which only the serving office's network answers on (that one is only the last resort, for a record the
     # compiler has not rendered yet: then the probe below fails, and the next office is asked)
-    port="$("${DGO_FOLLOW_BBOX:-${REPO_ROOT}/dgo}" remote "${office}" git-accounts --json 2>/dev/null \
+    port="$("${DGO_FOLLOW_BBOX:-$(office_cmd)}" remote "${office}" git-accounts --json 2>/dev/null \
             | python3 -c 'import json, sys
 d = json.load(sys.stdin)
 print(int((d.get("registry") or {}).get("link_port") or d["app"]["port"]))' 2>/dev/null)" || port=""
@@ -374,16 +447,38 @@ push_branch() {   # sha → DGO_BRANCH where this cycle fetched from (never forc
   # push when origin's branch, as this cycle fetched it, already IS that commit (a take of the office's own branch is a
   # fast-forward to it): an office with no right to push — a client office on the public release — would otherwise be
   # refused every cycle and told so every cycle (DGO-1819).
+  NO_BRANCH=""
   [ "$(git rev-parse -q --verify "refs/remotes/origin/${BRANCH}")" = "$1" ] && return 0
   # …nor when origin's branch already CONTAINS it: a session pushed HEAD on top of a verified take before its pending push
   # ran (the HP pushes its branch all day), and pushing the older merge would be refused as a non-fast-forward every
   # cycle, its row never cleared (the second reader of DGO-2145)
   git merge-base --is-ancestor "$1" "refs/remotes/origin/${BRANCH}" 2>/dev/null && return 0
+  # «here» on the host is an address, and a take that recreated the git app gave it a new one: asked again (DGO-3131)
+  [ "${VIA_USED}" != here ] || SRC="$(here_url "${HERE_PATH}")"
+  # …nor when origin has no such branch: a client office on a branch of its own (office/examplen) that follows the public
+  # release, whose origin IS that release — it holds no office/examplen and takes no push. A take never makes a branch on
+  # the remote (the branch rule, AGENTS.md); the push was refused every cycle and its row never closed (DGO-3540).
+  # Origin's own answer decides (ls-remote's exit 2: no such ref), never a tracking ref a failed fetch left unmade.
+  if ! git rev-parse -q --verify "refs/remotes/origin/${BRANCH}" >/dev/null; then
+    local rc=0; git ls-remote --exit-code "${SRC}" "refs/heads/${BRANCH}" >/dev/null 2>&1 || rc=$?
+    [ "${rc}" != 2 ] || { NO_BRANCH=1; return 0; }
+  fi
   git push -q "${SRC}" "$1:refs/heads/${BRANCH}" 2>/dev/null || return 1
   git update-ref "refs/remotes/origin/${BRANCH}" "$1"
 }
 
 # ── the gates ─────────────────────────────────────────────────────────────────────────────────────
+app_runs() {   # → a git app's /listRuns JSON for DGO_FOLLOW, when this cycle's source IS one; fails otherwise
+  # The source is SRC — origin, or the office of DGO_FOLLOW_VIA it fetches through (the Dell reads the HP's app) — as
+  # `http(s)://<app>/git/gh/<account>/<owner>/<repo>.git`, the way every office of the herd clones (DGO-3101)
+  if [ -n "${DGO_FOLLOW_APP_CMD:-}" ]; then "${DGO_FOLLOW_APP_CMD}"; return; fi
+  local url="${SRC:-origin}" base acct slug
+  case "${url}" in http://*|https://*) ;; *) url="$(git remote get-url "${url}" 2>/dev/null)" || return 1 ;; esac
+  [[ "${url}" =~ ^(https?://[^/]+)/git/gh/([^/]+)/(.+)$ ]] || return 1
+  base="${BASH_REMATCH[1]}" acct="${BASH_REMATCH[2]}" slug="${BASH_REMATCH[3]%.git}"
+  printf '{"account":"%s","repo":"%s","branch":"%s","limit":100,"workflow":"%s"}' "${acct}" "${slug}" "${FOLLOW}" "${GATES}" \
+    | curl -sf --connect-timeout 5 --max-time 30 -H 'Content-Type: application/json' --data-binary @- "${base}/listRuns"
+}
 gh_api() {   # <path under repos/<owner>/<repo>/> → GitHub's JSON for it, with the checkout's own git credential; fails
   # when origin is not on GitHub or the call does not answer (5 s to connect: a host whose packets to GitHub are dropped
   # loses seconds, not a minute, per call). Never print the URL: it may carry a credential.
@@ -395,6 +490,17 @@ gh_api() {   # <path under repos/<owner>/<repo>/> → GitHub's JSON for it, with
   tok="$(printf 'protocol=https\nhost=github.com\n\n' | git credential fill 2>/dev/null | sed -n 's/^password=//p')"
   { [ -z "${tok}" ] || printf 'header = "Authorization: Bearer %s"\n' "${tok}"; } \
     | curl -sf --connect-timeout 5 --max-time 30 -K - -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/${slug}/$1"
+}
+release_shas() {   # the commits of origin/DGO_FOLLOW's first parents that a release tag vX.Y.Z names, one per line
+  # --prune: a tag withdrawn on the remote is no release here either; a fetch that fails reads none (not the last ones)
+  git fetch -q --prune "${SRC}" "+refs/tags/v*:refs/follow/tags/v*" 2>/dev/null || return 0
+  local fp name obj peeled
+  fp="$(git rev-list --first-parent "origin/${FOLLOW}" 2>/dev/null)" || return 0
+  git for-each-ref --format='%(refname:strip=3) %(objectname) %(*objectname)' 'refs/follow/tags/v*' 2>/dev/null \
+    | while read -r name obj peeled; do
+        [[ "${name}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue      # v0.4.0-rc.1 is no release
+        grep -qx "${peeled:-${obj}}" <<<"${fp}" && printf '%s\n' "${peeled:-${obj}}"
+      done
 }
 green_shas() {   # the commits of DGO_FOLLOW whose ${GATES} run succeeded, one per line; fails when none can be read
   if [ -n "${DGO_FOLLOW_GREEN_CMD:-}" ]; then "${DGO_FOLLOW_GREEN_CMD}"; return; fi
@@ -421,15 +527,49 @@ sys.exit(0 if any(j.get("name") == "green" and j.get("conclusion") == "success"
   done <<EOF
 ${going}
 EOF
-  [ -z "${api}" ] || { printf '%s\n' "${api}"; return 0; }
+  # each answer opens with «#src <what was read>» (DGO-3101: a «none green» names its source, never only a NO)
+  [ -z "${api}" ] || { printf '#src %s\n%s\n' "GitHub's API" "${api}"; return 0; }
+  # …or through the office's own git app, when origin IS that app (DGO-3101): gh_api reads only a github.com origin,
+  # so an office whose origin is its app read refs/green alone — and refs/green sat off the line from 2026-12-05 to
+  # 12-09, so every cycle said «none green» while the line's gates were green. The app's /listRuns names each run's
+  # workflow FILE and its whole commit.
+  local app
+  app="$(app_runs | GATES="${GATES}" python3 -c 'import json, os, sys
+g = os.environ["GATES"]
+for r in (json.load(sys.stdin).get("data") or {}).get("runs", []):
+    if str(r.get("path", "")).endswith("/" + g) and r.get("conclusion") == "success" and r.get("head_sha"):
+        print(r["head_sha"])' 2>/dev/null)" || app=""
   # Where the API cannot be read: gates-hosted's own record as git data (its green job moves refs/green/<branch> to
   # each green commit), from wherever this cycle fetches. Only then — a ref is a weaker word than the API: refs/green
   # cannot be protected the way a branch is, and anyone who may push to the repository may move it.
   if git fetch -q "${SRC}" "+refs/green/${FOLLOW}:refs/follow/green/${FOLLOW}" 2>/dev/null; then
     ref="$(git rev-parse -q --verify "refs/follow/green/${FOLLOW}^{commit}")" || ref=""
   fi
-  [ -n "${ref}" ] || { say "neither GitHub's API nor refs/green/${FOLLOW} could be read — no gates" >&2; return 1; }
-  printf '%s\n' "${ref}"
+  # The app lists COMPLETED runs only; refs/green moves at a run's green job, before its re-ask ends (DGO-2123) — so
+  # beside the app's answer refs/green is read too, never instead of it (the second reader): the newest of either.
+  if [ -n "${app}" ]; then
+    printf '#src %s\n%s\n%s\n' "the office's git app (/listRuns)${ref:+ and refs/green/${FOLLOW} = $(short "${ref}")}" "${app}" "${ref}"
+    return 0
+  fi
+  # …and last, a RELEASE (DGO-2784): the public repository receives only released versions — each cut after its gates,
+  # step 3's own premise — and runs no gates of its own, so neither the API nor refs/green has anything there. A client
+  # on its own office/<name> branch that follows public main then followed nothing (4 of 5 clients, measured 2026-12-12).
+  # A release tag vX.Y.Z (never a pre-release, never another family such as android-*) on origin/DGO_FOLLOW's first
+  # parents is its green. Read only when no green record exists at all, and only where the followed branch is the public
+  # release's `main` (.env.ex): on the line a tag is no proof of its gates, and an API that blinks while refs/green cannot
+  # be fetched must not make one green (the second reader).
+  if [ -z "${ref}" ] && [ "${FOLLOW}" = main ]; then
+    local tags
+    tags="$(release_shas)"
+    if [ -n "${tags}" ]; then
+      printf '#src %s\n%s\n' "the release tags on ${FOLLOW} (no gates run there)" "${tags}"
+      return 0
+    fi
+  fi
+  [ -n "${ref}" ] || { say "neither GitHub's API, refs/green/${FOLLOW} nor a release tag on ${FOLLOW} could be read — no gates" >&2; return 1; }
+  local where="refs/green/${FOLLOW} = $(short "${ref}")"
+  git merge-base --is-ancestor "${ref}" "origin/${FOLLOW}" 2>/dev/null || where="${where}, which is not on ${FOLLOW}"
+  printf '#src %s\n%s\n' "${where}" "${ref}"
 }
 line_wait() {   # [runners|runners-required] — the ${GATES} runs of DGO_FOLLOW with a job no runner has taken yet, one line
   # of fields split by | (an empty one stays empty): "<minutes the oldest job waited>|<how many runs>|<the oldest's
@@ -479,7 +619,7 @@ line_waits() {   # the line itself: a gates job of DGO_FOLLOW queued over LINE_W
   # waits that long AND no runner is listed offline: GitHub ends a job after 24 h in the queue, and a re-ask job then
   # queues fresh, so «none waits» alone would close it while the runner is still off. Where the API cannot be read (an
   # office fetching through another's git app), nothing is said or closed: a row told stays until a cycle reads it.
-  local w mins n sha since off told level title mode=""
+  local w mins n sha since off told level title mode="" title_en=""   # title_en: the English twin (DGO-3313)
   told="$(st_get LINE_TOLD)"   # "<level>[-off] <commit>": -off when the row named runners offline
   case "${told}" in *-off\ *) mode=runners-required ;; ?*) mode=runners ;; esac
   w="$(line_wait "${mode}")" || return 0
@@ -488,14 +628,18 @@ line_waits() {   # the line itself: a gates job of DGO_FOLLOW queued over LINE_W
   if [ "${mins}" -lt "${LINE_WAIT_MIN}" ]; then
     [ -n "${told}" ] && [ -z "${off}" ] || return 0
     post_notice info "קו השחרור זז שוב — ${OFFICE}" "No ${GATES} job of ${FOLLOW} has waited for a runner longer than ${LINE_WAIT_MIN} min any more." "line:${OFFICE}" \
+      "The release line moves again — ${OFFICE}" \
       && st_set LINE_TOLD ""
     return 0
   fi
   level=warning; title="קו השחרור ממתין לשרת בדיקות — ${OFFICE}"
+  title_en="The release line is waiting for a test server — ${OFFICE}"
   [ -z "${off}" ] || title="קו השחרור עומד: שרת הבדיקות כבוי (${off}) — ${OFFICE}"
+  [ -z "${off}" ] || title_en="The release line is stuck: the test server is off (${off}) — ${OFFICE}"
   if [ -n "${off}" ] || [ "${mins}" -ge $((LINE_WAIT_MIN * 3)) ]; then level=error; fi
   case "${told}" in error*) return 0 ;; warning*) [ "${level}" = error ] || return 0 ;; esac
   post_notice "${level}" "${title}" "${n} ${GATES} run(s) of ${FOLLOW} have a job waiting for a runner, the oldest ($(short "${sha}")) since ${since} UTC${off:+; offline: ${off}}. Until a runner takes them, no office can take anything newer than ${FOLLOW}'s last green commit." "line:${OFFICE}" \
+    "${title_en}" \
     && st_set LINE_TOLD "${level}${off:+-off} ${sha}"
 }
 
@@ -781,14 +925,14 @@ held_retry() {   # what an `up` held because its app was at work (data/.held/<se
     else
       # --wait: a recreate here is health-checked as a take's is; one that never gets healthy keeps its note, and says so
       # shellcheck disable=SC2086 — a list of service names
-      "${REPO_ROOT}/scripts/dc" up -d --no-deps --wait --wait-timeout 300 ${list} \
+      taken "${REPO_ROOT}/scripts/dc" up -d --no-deps --wait --wait-timeout 300 ${list} \
         > "${STATE_DIR}/run-$(date -u '+%Y%m%dT%H%M%S')-held.log" 2>&1 \
         || logline "held: bringing up ${list} failed or did not get healthy (data/follow/run-*-held.log)"
     fi
   fi
   # Still held after hours means its app was never idle at a cycle: a session's job that never ends, a watcher left
   # running. That could hold it for good with nobody the wiser, so the office is told, once per hold, with what its
-  # app says; whoever knows decides (BBOX_RECREATE_BUSY=1 brings it up now). DGO-2129's third reader. In a row of its own
+  # app says; whoever knows decides (DGO_RECREATE_BUSY=1 brings it up now). DGO-2129's third reader. In a row of its own
   # (held:<office>:<service>): the office's one row is the take's, and the cycle's own «back to normal» would close it.
   local now since said key told keep="" age
   now="$(date -u +%s)"; told="$(st_get HELD_TOLD)"
@@ -803,8 +947,8 @@ t = datetime.datetime.strptime(sys.argv[1], "%Y-%m-%d %H:%M:%S UTC").replace(tzi
 print(int(float(sys.argv[2]) - t.timestamp()))' "${since}" "${now}" 2>/dev/null)" || age=0
     [ "${age:-0}" -ge "${DGO_FOLLOW_HELD_TELL_S:-21600}" ] || continue
     post_notice warning "שירות ממתין שעות לרגע שקט — ${OFFICE}" \
-      "${s} has been held since ${since}: its app is at work (${said}). follow brings it up at the first quiet cycle; BBOX_RECREATE_BUSY=1 brings it up now, and cuts what runs there." \
-      "held:${OFFICE}:${s}" || continue
+      "${s} has been held since ${since}: its app is at work (${said}). follow brings it up at the first quiet cycle; DGO_RECREATE_BUSY=1 brings it up now, and cuts what runs there." \
+      "held:${OFFICE}:${s}" "A service has waited hours for a quiet moment — ${OFFICE}" || continue
     keep="${keep} ${key}"
   done
   # a told hold that ended closes its own row; one whose closing could not be posted is tried again next cycle
@@ -814,26 +958,56 @@ print(int(float(sys.argv[2]) - t.timestamp()))' "${since}" "${now}" 2>/dev/null)
     s="${k%%@*}"
     if [ -f "${d}/${s}" ]; then keep="${keep} ${k}"; continue; fi   # held again since: its row closes when that hold ends
     post_notice info "שירות חזר לפעול — ${OFFICE}" "${s} is held no more: its app was idle at a cycle, and it was brought up." \
-      "held:${OFFICE}:${s}" || keep="${keep} ${k}"
+      "held:${OFFICE}:${s}" "A service is running again — ${OFFICE}" || keep="${keep} ${k}"
   done
   [ "${keep# }" = "${told}" ] || st_set HELD_TOLD "${keep# }"
 }
 
-office_disk() {   # admit | reclaim | free — the disk floor of a take (lib.sh disk_admit, disk_reclaim, disk_free_gb)
+office_disk() {   # admit | reclaim | free | volume — the disk floor of a take (lib.sh disk_admit, disk_reclaim, disk_free_gb, wsl_volume)
   if [ -n "${DGO_FOLLOW_DISK_CMD:-}" ]; then "${DGO_FOLLOW_DISK_CMD}" "$1"; return; fi
   case "$1" in
-    admit)   BBOX_DISK_ENFORCE=1 disk_admit "follow ${FOLLOW}" 2>/dev/null ;;   # a take never starts on a short disk
+    # a take never starts on a short disk — nor, under WSL, on a short Windows drive under the distro's disk (DGO-2318)
+    admit)   DGO_DISK_ENFORCE=1 DGO_DISK_WSL_ENFORCE=1 disk_admit "follow ${FOLLOW}" 2>/dev/null ;;
     reclaim) disk_reclaim ;;
     free)    disk_free_gb ;;
+    volume)  wsl_volume ;;
   esac
 }
 
-office_heal() {   # a container left behind in a network namespace is recreated (lib.sh netns_rejoin) — never a stop
+volume_short() {   # <floor> — 0 when, under WSL, the Windows drive under the distro's disk is what holds a take back:
+  # under the floor, and no fuller than the disk office_disk free reads (DGO-2318). VOLUME is set to wsl_volume's line.
+  local vg free
+  VOLUME="$(office_disk volume)"; vg="$(wsl_volume_gib "${VOLUME}")"
+  [ -n "${vg}" ] && [ "${vg}" -lt "$1" ] || return 1
+  free="$(office_disk free)"
+  [ -z "${free}" ] || [ "${vg}" -le "${free}" ]
+}
+
+room_dry() {   # a dry run says what room() would say of the Windows drive under WSL — read only, nothing given back
+  local floor; floor="$(disk_floor_gb)"
+  if volume_short "${floor}"; then
+    say "a take would be refused, unless giving back the rebuildable frees it: $(wsl_volume_said "${VOLUME}" "${floor}"). What frees it: $(wsl_volume_frees "${VOLUME}")"
+  elif [ -n "$(wsl_volume_gib "${VOLUME}")" ]; then
+    say "disk: $(wsl_volume_said "${VOLUME}" "${floor}")"
+  fi
+  return 0
+}
+
+office_heal() {   # a container left behind in a network namespace is recreated (lib.sh netns_rejoin), one with no nameserver restarted (dns_rejoin) — never a stop
   # After a reboot the engine restores containers in parallel, and a `network_mode: container:<x>` start that comes
   # before x is up fails and is never retried: the HP's door (dgo-link) and dgo-carry stayed shut for 43 minutes after
   # the WSL restart of 2026-11-05, and nothing on any office ran netns_rejoin outside a `dcx up`. It reads state and
   # does nothing when nothing is stale, so it runs at the start of every cycle — following or not (DGO-1393).
   if [ -n "${DGO_FOLLOW_HEAL_CMD:-}" ]; then "${DGO_FOLLOW_HEAL_CMD}" || true; return 0; fi
+  # first, a tracked executable that lost its mode gets it back (lib.sh mode_heal, DGO-3121): an edit over the WSL share
+  # left `dgo` 644 and every `./dgo` answered «Permission denied» while git showed a clean tree (2026-12-09 18:48)
+  local gave; gave="$(mode_heal | tr '\n' ' ')"
+  [ -z "${gave}" ] || say "gave the mode git records (100755) back to: ${gave% }"
+  netns_rejoin || say "${cy}recreating a container left out of its network namespace failed — the next cycle tries again${c0}"
+  # …and one started before the host had a nameserver resolves nothing outside for its whole life (lib.sh dns_rejoin):
+  # after the door's own heal above, so its restarts never keep the door shut, and before a second netns_rejoin, which
+  # recreates whatever lived in a restarted container's namespace (it reads state: nothing stale, nothing done)
+  dns_rejoin || say "${cy}restarting a container that has no nameserver failed — the next cycle tries again${c0}"
   netns_rejoin || say "${cy}recreating a container left out of its network namespace failed — the next cycle tries again${c0}"
   return 0
 }
@@ -843,7 +1017,17 @@ room() {   # 0 when a take may build here; otherwise the cycle is put off, and t
   # never the one refused half-way; and never told over a notice already open about something else (a conflict keeps
   # its row until it is cleared)
   office_disk admit && return 0
-  [ -n "$(st_get NOTICE)" ] || tell "לא ניתן לעדכן: הדיסק כמעט מלא — ${OFFICE}" "Free space is under the floor of $(disk_floor_gb) GiB (BBOX_DISK_MIN_GB) even after the dangling images and the build cache were given back: no take builds here until space is freed. What holds it: ./dgo machine storage."
+  # …under WSL the Windows drive under the distro's disk, named with what frees it (DGO-2318); its free space only in
+  # the cycle's line, so that the owner's row is not told again each time the number moves
+  local floor; floor="$(disk_floor_gb)"
+  if volume_short "${floor}"; then
+    [ -n "$(st_get NOTICE)" ] || tell "לא ניתן לעדכן: כונן ${VOLUME%% *}: של Windows כמעט מלא — ${OFFICE}" "The Windows drive ${VOLUME%% *}: holds this distro's disk (ext4.vhdx), and its free space is under the floor of ${floor} GiB (DGO_DISK_MIN_GB) even after the dangling images and the build cache were given back: no take builds here until it is freed. What frees it: $(wsl_volume_frees "${VOLUME}")." \
+      "Cannot update: Windows drive ${VOLUME%% *}: is almost full — ${OFFICE}"
+    finish skipped "disk: $(wsl_volume_said "${VOLUME}" "${floor}")"
+    return 1
+  fi
+  [ -n "$(st_get NOTICE)" ] || tell "לא ניתן לעדכן: הדיסק כמעט מלא — ${OFFICE}" "Free space is under the floor of $(disk_floor_gb) GiB (DGO_DISK_MIN_GB) even after the dangling images and the build cache were given back: no take builds here until space is freed. What holds it: ./dgo machine storage." \
+    "Cannot update: the disk is almost full — ${OFFICE}"
   finish skipped "disk: $(office_disk free) GiB free, under the floor of $(disk_floor_gb) GiB"
   return 1
 }
@@ -852,8 +1036,8 @@ room() {   # 0 when a take may build here; otherwise the cycle is put off, and t
 # built batch 98 for ~8 minutes at load 26 on its two cores. Where this office runs the image store's mirror
 # (apps/image-store) AND opted in — DGO_FOLLOW_IMAGES=1 in its .env: one office first, measured, then the rest — the
 # take PULLS the images the line's proof named for its very target (refs/images/<line>), tags each under the name its
-# compose file gives it, builds the other first-party images itself (an unchanged one is a cache hit), and runs `bbox
-# run` without --build (BBOX_PREBUILT): `--build` would build again what was just pulled. Any step that fails, and the
+# compose file gives it, builds the other first-party images itself (an unchanged one is a cache hit), and runs `dgo
+# run` without --build (DGO_PREBUILT): `--build` would build again what was just pulled. Any step that fails, and the
 # take builds as it always did — never half pulled: a build overwrites whatever tag a pull had set.
 # AN IMAGE STANDS IN FOR THIS OFFICE'S OWN BUILD ONLY WHERE IT IS THAT BUILD (images_choose; the reader, DGO-2123):
 # a service of this office runs it; that service builds from the image's own directory with its own Dockerfile and
@@ -918,7 +1102,7 @@ images_build() {   # the services that were not pulled, built as compose builds 
   if [ -n "${DGO_FOLLOW_BUILD_CMD:-}" ]; then "${DGO_FOLLOW_BUILD_CMD}" "$@"; return; fi
   ( cd "${REPO_ROOT}" && dcx build "$@" )
 }
-images_pull() {   # $1 the target → 0: its images pulled and the rest built, so the take runs with BBOX_PREBUILT; 1: as today
+images_pull() {   # $1 the target → 0: its images pulled and the rest built, so the take runs with DGO_PREBUILT; 1: as today
   local tgt="$1" lines port tag id digest name pulled="" others t0 cfg choice pulls whys w
   [ "$(read_env DGO_FOLLOW_IMAGES)" = 1 ] || return 1
   t0="$(date +%s)"
@@ -971,17 +1155,59 @@ for i, e in sorted((d.get("images") or {}).items()):
   return 0
 }
 
+# The checkout's command as the checkout is NOW: ./dgo since 0.4, or only the alias where a rollback has just put back a
+# release from before it (until cli-108) — so going back can bring that office up again (the second reader, cli-107).
+office_cmd() { if [ -f "${REPO_ROOT}/dgo" ]; then printf '%s' "${REPO_ROOT}/dgo"; else printf '%s' "${REPO_ROOT}/bbox"; fi; }   # until cli-108
+# taken <command…> — run the checkout's own code (its dgo, its scripts/dc), whose tree may be one from before cli-105c
+# that reads the settings' former names (a build's heavy.first word, the disk admitted): both go, in this subshell only
+# (lib.sh dgo_former_names), so this process never keeps a former-name copy an unset would miss
+taken() { ( dgo_former_names; exec "$@" ); }
+
 office_run() {   # dgo run, logged; the exit code is the run's
   # A rollback goes back ON PURPOSE: the deploy ledger (scripts/lib.sh, deploy_ledger_gate) refuses a bring-up that
   # drops what runs here unless the command says so — without it the checkout was back at the commit before while the
   # containers stayed on the failed take, and the owner was told the office was back (the second reader, r030-205).
   local back=0; [ "$1" = rollback ] && back=1
   # …and is never refused for the disk (disk_admit): going back is how the office stays what it was
-  local admitted="${BBOX_DISK_ADMITTED:-}"; [ "${back}" = 1 ] && admitted=1
-  if [ -n "${DGO_FOLLOW_RUN_CMD:-}" ]; then BBOX_ALLOW_ROLLBACK="${back}" BBOX_DISK_ADMITTED="${admitted}" "${DGO_FOLLOW_RUN_CMD}" "$1"; return; fi
+  local admitted="${DGO_DISK_ADMITTED:-}"; [ "${back}" = 1 ] && admitted=1
+  # the tree it runs may be one from before cli-105c, which reads the settings' former names: both go, in this
+  # subshell only (lib.sh dgo_former_names)
+  if [ -n "${DGO_FOLLOW_RUN_CMD:-}" ]; then
+    ( export DGO_DISK_ADMITTED="${admitted}" DGO_ALLOW_ROLLBACK="${back}"; dgo_former_names
+      exec "${DGO_FOLLOW_RUN_CMD}" "$1" ); return
+  fi
   # A take is judged by what follows it (settle, lost: the services this office runs), never by the run's fatal
   # exit (DGO-995): a take whose image did not build stays and is rebuilt below (DGO-1356) — so the old exit
-  BBOX_RUN_FATAL_EXIT=0 BBOX_ALLOW_ROLLBACK="${back}" BBOX_DISK_ADMITTED="${admitted}" "${REPO_ROOT}/dgo" run > "${STATE_DIR}/run-$(date -u '+%Y%m%dT%H%M%S')-$1.log" 2>&1
+  # (exported before dgo_former_names, which hands on only what is exported: an older tree gets both names)
+  ( export DGO_DISK_ADMITTED="${admitted}" DGO_ALLOW_ROLLBACK="${back}" DGO_RUN_FATAL_EXIT=0; dgo_former_names
+    exec "$(office_cmd)" run ) > "${STATE_DIR}/run-$(date -u '+%Y%m%dT%H%M%S')-$1.log" 2>&1
+}
+
+# ── A SCOPED BACKUP BEFORE THE OFFICE IS RECREATED (DGO-3006) ────────────────────────────────────
+# The owner, bs115: «גיבוי לפני עדכון — לא לגבות את כל השרת כל פעם, ולנקות גיבויים ישנים». `dgo export` IS the whole server
+# (measured 2026-11-28 on vps1: about 15 GB staged against 9.7 GB free, with the file stores — 7.4 GB of recordings,
+# 3.6 GB of n8n storage, 3.4 GB of ASR cache — dwarfing everything an update can damage), and this cycle never called it:
+# a take had no copy behind it at all. scripts/pre-update-backup.py takes what the update can damage — the compiled
+# .generated/, platform.state.yaml, .env, every database's logical dump (by the app that owns it), and the stores of the
+# apps whose OWN files the merge changes — and prunes the old copies by the retention it declares. It fails CLOSED: a copy
+# that could not be taken means the take does not run (AGENTS.md, «no recreate without its backup»).
+pre_update_backup() {   # prev merged → 0 with a copy taken (or this commit's already taken), 1 when there is none
+  local prev="$1" merged="$2" rc=0 log; local -a t=()
+  if [ -n "${DGO_FOLLOW_BACKUP_CMD:-}" ]; then "${DGO_FOLLOW_BACKUP_CMD}" "${prev}" "${merged}"; return; fi
+  command -v timeout >/dev/null 2>&1 && t=(timeout 1800)
+  log="${STATE_DIR}/backup-$(date -u '+%Y%m%dT%H%M%S')-$(short "${merged}").log"
+  mkdir -p "${STATE_DIR}"
+  span "backing up what the update can damage"
+  ( cd "${REPO_ROOT}" && "${t[@]}" python3 scripts/pre-update-backup.py take --commit "${prev}" --ref "${merged}" ) \
+    > "${log}" 2>&1 || rc=$?
+  case "${rc}" in
+    0|2) say "backup: $(sed -n 's/^\[pre-update\] //p' "${log}" | tail -1)"
+         sed -n 's/^\[pre-update\] //p' "${log}" | tail -n 30 | while read -r l; do logline "backup: ${l}"; done ;;
+    *)   say "backup: NOT TAKEN (exit ${rc}) — ${log}"
+         tail -n 5 "${log}" | while read -r l; do say "  ${l}"; done ;;
+  esac
+  [ "${rc}" = 2 ] && rc=0
+  return "${rc}"
 }
 
 old_images() {   # the services running an image older than their own build files (lib.sh stale_images), names only
@@ -1010,7 +1236,7 @@ old_images() {   # the services running an image older than their own build file
 office_rebuild() {   # dgo run of exactly these services, logged: it builds what it brings up (--build, or the serial build)
   # its exit is the run's, fatal included (DGO-995): a build that fails here is now told, as the caller always meant
   if [ -n "${DGO_FOLLOW_RUN_CMD:-}" ]; then "${DGO_FOLLOW_RUN_CMD}" rebuild "$@"; return; fi
-  "${REPO_ROOT}/dgo" run "$@" > "${STATE_DIR}/run-$(date -u '+%Y%m%dT%H%M%S')-rebuild.log" 2>&1
+  taken "$(office_cmd)" run "$@" > "${STATE_DIR}/run-$(date -u '+%Y%m%dT%H%M%S')-rebuild.log" 2>&1
 }
 
 # ── code mounted as a FOLDER (issues/a-service-that-mounts-its-code-as-a-folder-keeps-running-the-old-code-…) ──────
@@ -1082,7 +1308,7 @@ folders_changed() {   # <before> <merged> <since epoch> → "<service> <app>" pe
 }
 office_recreate() {   # recreate exactly these services: no build, no dependency
   if [ -n "${DGO_FOLLOW_RUN_CMD:-}" ]; then "${DGO_FOLLOW_RUN_CMD}" recreate "$@"; return; fi
-  "${REPO_ROOT}/scripts/dc" up -d --no-deps --force-recreate "$@" > "${STATE_DIR}/run-$(date -u '+%Y%m%dT%H%M%S')-recreate.log" 2>&1
+  taken "${REPO_ROOT}/scripts/dc" up -d --no-deps --force-recreate "$@" > "${STATE_DIR}/run-$(date -u '+%Y%m%dT%H%M%S')-recreate.log" 2>&1
 }
 busy_holds() {   # <service> <folder's app> <busy apps, one per line> → 0 when one of them is this service's
   local b
@@ -1143,13 +1369,15 @@ folders_retry() {   # a cycle after a take: what folders_refresh left (busy, or 
   local before after bad=""
   before="$(settle)" || { logline "folders: the services cannot be read — the retry waits"; return 0; }
   folders_refresh "${since}" "${live[@]}" \
-    || tell_svc "שירות רץ על קוד ישן אחרי עדכון — ${OFFICE}" "${names} mount their code as a folder the last take changed, and recreating them failed again (data/follow/run-*-recreate.log): they run the code from before it until recreated." folders ${names}
+    || TWIN_TITLE="A service runs old code after an update — ${OFFICE}" \
+       tell_svc "שירות רץ על קוד ישן אחרי עדכון — ${OFFICE}" "${names} mount their code as a folder the last take changed, and recreating them failed again (data/follow/run-*-recreate.log): they run the code from before it until recreated." folders ${names}
   if after="$(settle)"; then bad="$(lost "${before}" "${after}")"; else bad="the services cannot be read"; fi
   # the services the loss names — or, when the services could not be read at all, the ones just recreated (never the
   # first word of that sentence: its second reader)
   local fell="${names}"; [ "${bad}" = "the services cannot be read" ] || fell="$(awk '{print $1}' <<<"${bad}")"
   # shellcheck disable=SC2086 — the names, one word each
-  [ -z "${bad}" ] || tell_svc "שירות נפל אחרי עדכון — ${OFFICE}" "Recreating ${names}, whose code is mounted as a folder the last take changed, left: ${bad//$'\n'/, }. A session must look." fell ${fell}
+  [ -z "${bad}" ] || TWIN_TITLE="A service fell after an update — ${OFFICE}" \
+    tell_svc "שירות נפל אחרי עדכון — ${OFFICE}" "Recreating ${names}, whose code is mounted as a folder the last take changed, left: ${bad//$'\n'/, }. A session must look." fell ${fell}
   return 0
 }
 
@@ -1182,11 +1410,15 @@ install_timer() {
   # TimeoutStartSec above the heavy slot's own 3-hour wait, so a run that queued behind a build is not killed mid-take.
   # WorkingDirectory=-: systemd strips a value's trailing space, and a checkout's path may end in one (the MacBook's
   # does, and its engine's guest runs this): a directory it then cannot find is not fatal — dgo finds its own root.
+  # ExecStart runs the checkout's command as it is when the timer fires: ./dgo, or the alias where a rollback put back a
+  # release from before 0.4 (until cli-108). The path is written in literally, so no `$` reaches systemd's expansion.
+  local fstart="/bin/sh -c '[ -f \"${REPO_ROOT}/dgo\" ] && exec \"${REPO_ROOT}/dgo\" follow; exec \"${REPO_ROOT}/bbox\" follow'"   # until cli-108
+  local hstart="/bin/sh -c '[ -f \"${REPO_ROOT}/dgo\" ] && exec \"${REPO_ROOT}/dgo\" follow heal; exec \"${REPO_ROOT}/bbox\" follow heal'"   # until cli-108
   svc="$(printf '%s\n' '[Unit]' \
     "Description=DGO follow: heal what a reboot left behind$([ -n "${FOLLOW}" ] && echo ", and take ${FOLLOW} into ${BRANCH} when its gates are green") (scripts/follow.sh)" \
     'After=docker.service network-online.target' 'Wants=network-online.target' '' \
     '[Service]' 'Type=oneshot' "User=${owner}" "WorkingDirectory=-${REPO_ROOT}" \
-    "ExecStart=\"${REPO_ROOT}/bbox\" follow" 'Nice=10' 'TimeoutStartSec=6h')"   # cli-107 renames it, until cli-108
+    "ExecStart=${fstart}" 'Nice=10' 'TimeoutStartSec=6h')"   # cli-107: each office's own run rewrites it
   tim="$(printf '%s\n' '[Unit]' "Description=DGO follow, every 30 minutes (scripts/follow.sh)" '' \
     '[Timer]' 'OnBootSec=15min' 'OnUnitInactiveSec=30min' 'RandomizedDelaySec=5min' '' \
     '[Install]' 'WantedBy=timers.target')"
@@ -1194,13 +1426,16 @@ install_timer() {
   # loaded with a take, and the door waited with it: the HP's dgo-link waited 45 minutes on 2026-11-05. The heal
   # only reads state when nothing is stale, so it runs 3 and 8 minutes after a boot. At 3 minutes the engine may
   # still be restoring containers; a recreate that could not yet join its namespace's owner is put right at 8. A heal
-  # gets 3 minutes: with systemd's 90 s to stop it, a hung one has ended before 8 minutes, a trigger systemd drops while
-  # the service still runs, and long before the first cycle, which leaves at once while a heal holds the lock.
+  # gets 12 minutes, and its dns_rejoin 9 of them for restarts instead of a cycle's 90 s: on 2026-12-13 the HP booted
+  # with 80 containers that had no nameserver (the drop-in's 80 s ran out before WSL wrote the file), a restart costs
+  # ~7.5 s, and the 3-minute heal of before was killed at 06:58 with 71 still stale — 47 were left for the 30-minute
+  # cycles, two hours of no git route, no follow and four client links down. A trigger systemd drops while the service
+  # still runs (8 minutes) is the same heal; the first cycle leaves at once while a heal holds the lock.
   hsvc="$(printf '%s\n' '[Unit]' \
     'Description=DGO heal: recreate what a reboot left out of a shared network namespace (scripts/follow.sh heal)' \
     'After=docker.service' '' \
     '[Service]' 'Type=oneshot' "User=${owner}" "WorkingDirectory=-${REPO_ROOT}" \
-    "ExecStart=\"${REPO_ROOT}/bbox\" follow heal" 'Nice=10' 'TimeoutStartSec=3min')"   # cli-107 renames it, until cli-108
+    'Environment=DNS_REJOIN_BUDGET_S=540' "ExecStart=${hstart}" 'Nice=10' 'TimeoutStartSec=12min')"
   htim="$(printf '%s\n' '[Unit]' 'Description=DGO heal, 3 and 8 minutes after a boot (scripts/follow.sh heal)' '' \
     '[Timer]' 'OnBootSec=3min' 'OnBootSec=8min' '' \
     '[Install]' 'WantedBy=timers.target')"
@@ -1218,6 +1453,38 @@ install_timer() {
       || ${sudo} systemctl enable --now "${t}.timer" >/dev/null 2>&1 \
       || { say "${cy}could not enable ${t}.timer${c0}"; return 1; }
   done
+  # …and the hourly progress measure: the office judges its own last hour and writes its one correction, with no
+  # session watching (scripts/progress.py, DGO-3113). Its own unit, so a follow that is not declared still measures.
+  [ ! -f "${REPO_ROOT}/scripts/progress.py" ] || python3 "$(npath "${REPO_ROOT}")/scripts/progress.py" install >/dev/null 2>&1 \
+    || say "${cy}could not install the hourly progress timer (scripts/progress.py install)${c0}"
+  # …and the run clock's: a run whose window opened is started by the office itself (scripts/shabbat.py, DGO-3118)
+  [ ! -f "${REPO_ROOT}/scripts/shabbat.py" ] || python3 "$(npath "${REPO_ROOT}")/scripts/shabbat.py" install >/dev/null 2>&1 \
+    || say "${cy}could not install the run clock's timer (scripts/shabbat.py install)${c0}"
+  install_dns_wait "${sudo}" || return 0   # said when it fails; the follow timer stands on its own
+}
+
+# The engine starts after the host has a nameserver (DGO-3095). The engine hands each container the host's
+# /etc/resolv.conf as it is when the container STARTS (lib.sh dns_rejoin), and it restores every container the moment
+# it starts. On WSL the file is written by WSL's own init, not by a unit docker.service can be ordered after: on
+# 2026-12-08 the HP's engine brought 77 containers back 12 s after the boot, before the file existed, and every one of
+# them resolved no name outside the office for 32 hours. So the engine waits for a `nameserver` line — 80 seconds at
+# most, then it starts anyway (a host whose network is down for a day still gets its office; dns_rejoin restarts what
+# started without one, 3 and 8 minutes after the boot and in every cycle). 80, under systemd's default 90 s start
+# timeout: the `-` forgives a failed wait, not a timed-out one, and a distribution's unit may not set TimeoutStartSec=0
+# as docker-ce's does. Where the host's resolver is local (systemd-resolved's stub, a server's static file) the line is
+# there from the start and the wait costs nothing. A drop-in, so the package's own unit is never edited.
+install_dns_wait() {
+  local sudo="$1" d="${DGO_DNS_WAIT_DIR:-/etc/systemd/system/docker.service.d}" want   # a seam for test_dns_rejoin.py
+  [ -n "$(systemctl list-unit-files docker.service --no-legend 2>/dev/null)" ] || return 0   # no engine unit on this host
+  want="$(printf '%s\n' '# Written by scripts/follow.sh (install_dns_wait, DGO-3095): the engine waits up to 80 s for a nameserver,' \
+    '# so the containers it restores at boot get an upstream (lib.sh dns_rejoin heals any that did not).' \
+    '[Service]' \
+    "ExecStartPre=-/bin/sh -c 'timeout 80 sh -c \"until grep -qs ^nameserver /etc/resolv.conf; do sleep 1; done\" || echo \"no nameserver in /etc/resolv.conf after 80 s: the engine starts anyway\"'")"
+  [ "$(cat "${d}/20-dgo-nameserver.conf" 2>/dev/null)" = "${want}" ] && return 0
+  ${sudo} mkdir -p "${d}" && printf '%s\n' "${want}" | ${sudo} tee "${d}/20-dgo-nameserver.conf" >/dev/null \
+    && ${sudo} systemctl daemon-reload \
+    || { say "${cy}could not write the engine's wait for a nameserver into ${d}${c0}"; return 1; }
+  say "the engine now waits for a nameserver before it starts (up to 80 s, from the next boot): ${d}/20-dgo-nameserver.conf"
 }
 
 # ── A DECLARED HOLD (DGO-2126; the owner's #1949, «ניהול עדכונים מאורגן») ──────────────────────────────────────────
@@ -1282,7 +1549,7 @@ held() {   # the cycle of a held office: nothing taken — said once in the log 
   if [ "$(st_get HOLD_TOLD)" != "${says}" ]; then
     post_notice info "העדכון העצמי מושהה — ${OFFICE}" \
       "held: ${says}. While it holds, no follow cycle fetches, merges, takes or rebuilds anything of ${FOLLOW}; the heal goes on. \`dgo follow status\` shows it, and \`dgo follow release\` ends it$([ -z "${H_UNTIL}" ] || printf ' before its time')." \
-      "hold:${OFFICE}" && st_set HOLD_TOLD "${says}"
+      "hold:${OFFICE}" "The self-update is on hold — ${OFFICE}" && st_set HOLD_TOLD "${says}"
   fi
   st_set LAST_AT "$(date -u '+%F %T UTC')" LAST_RESULT held LAST_DETAIL "${says}" HOLD "${H_REASON}" HOLD_UNTIL "${H_UNTIL}"
 }
@@ -1299,7 +1566,7 @@ hold_over() {   # a cycle the hold no longer stops: a hold it said has ended —
   fi
   if [ -n "${told}" ]; then
     post_notice info "המשרד מתעדכן שוב לבד — ${OFFICE}" "hold ended: ${told} — ${why}. The follow cycles take ${FOLLOW} again." \
-      "hold:${OFFICE}" && st_set HOLD_TOLD ""
+      "hold:${OFFICE}" "The office updates by itself again — ${OFFICE}" && st_set HOLD_TOLD ""
   fi
   return 0
 }
@@ -1364,9 +1631,17 @@ status() {
   if [ -n "${FOLLOW}" ] && git rev-parse -q --verify "refs/remotes/origin/${FOLLOW}" >/dev/null; then
     behind="$(git rev-list --count "HEAD..origin/${FOLLOW}")"
   fi
-  say "HEAD $(short HEAD) on $(git rev-parse --abbrev-ref HEAD) — ${behind} commit(s) of origin/${FOLLOW:-?} not in it (as of the last fetch)"
+  if [ -n "${FOLLOW}" ]; then
+    say "HEAD $(short HEAD) on $(git rev-parse --abbrev-ref HEAD) — ${behind} commit(s) of origin/${FOLLOW} not in it (as of the last fetch)"
+  else
+    say "HEAD $(short HEAD) on $(git rev-parse --abbrev-ref HEAD) — it follows nothing, so there is no branch to be behind"
+  fi
+  # The timer is monotonic (OnUnitInactiveSec), and a monotonic timer's NextElapseUSecRealtime is EMPTY: Exampleu said
+  # «active, next: » on 2026-12-12. list-timers prints the next elapse as a date for either kind («-» when none, «n/a»
+  # on an older systemd, Debian 12's 252).
   command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet "${UNIT}.timer" 2>/dev/null \
-    && timer="active, next: $(systemctl show -p NextElapseUSecRealtime --value "${UNIT}.timer" 2>/dev/null)"
+    && timer="active, next: $(systemctl list-timers --all --no-legend "${UNIT}.timer" 2>/dev/null \
+      | awk '$1 == "-" || $1 == "n/a" { print "none"; exit } { print $1, $2, $3, $4; exit }')"
   # an office operated from containers runs its cycles from the `follow-runner` app instead (r030-205)
   docker ps -q --filter "name=^follow-runner-${DN}\$" 2>/dev/null | grep -q . \
     && timer="${timer}; the follow-runner app runs (follow-runner-${DN})"
@@ -1374,7 +1649,27 @@ status() {
   say "last cycle: $(st_get LAST_AT) $(st_get LAST_RESULT) — $(st_get LAST_DETAIL)"
   [ -z "$(st_get LAST_VIA)" ] || say "last fetched through the git app of $(st_get LAST_VIA)"
   [ -z "$(st_get TAKING)" ] || say "a take is open: $(st_get TAKING) (merged: $(st_get MERGED))"
-  [ -z "$(st_get FAILED_TARGET)" ] || say "not taken again until a newer one is green$([ -z "$(st_get FAILED_HEAD)" ] || printf ' or %s moves past %s (a conflict)' "${BRANCH}" "$(short "$(st_get FAILED_HEAD)")"): $(short "$(st_get FAILED_TARGET)") ($(st_get FAILED_AT))"
+  if [ -n "$(st_get FAILED_TARGET)" ]; then
+    # The sentence must be the rule the take actually keeps (take(), below): the same target is tried again as soon
+    # as the office's HEAD moves, and only a HEAD that has not moved waits for a newer green. Measured 2026-12-10: the
+    # HP's HEAD was 80bf79ffc while the refusal recorded 3cd6656ff, so the next cycle would retry — and `follow status`
+    # still said «not taken again until … hp-dgo moves past 3cd6656ff (a conflict)», a rule that commitment is not on
+    # the line at all (it is a pre-rewrite commit). The line lied about the guard; the night's manager chased it.
+    # …and an UNHEALTHY take has its own rule (one retry after DGO_FOLLOW_RETRY_H, DGO-2159), and no FAILED_HEAD: it
+    # fell into «on a conflict … tries it again» below, which take() never does for it (2026-12-13).
+    local fh ft; fh="$(st_get FAILED_HEAD)"; ft="$(st_get FAILED_TARGET)"
+    if [ "$(st_get FAILED_KIND)" = unhealthy ]; then
+      if [ "$(st_get FAILED_RETRIED)" = "${ft}" ]; then
+        say "$(short "${ft}") left the office unhealthy ($(st_get FAILED_AT)) and its one retry did too — not taken again until a newer one is green"
+      else
+        say "$(short "${ft}") left the office unhealthy ($(st_get FAILED_AT)) — tried again once, ${DGO_FOLLOW_RETRY_H:-6} h after that"
+      fi
+    elif [ -z "${fh}" ] || [ "${fh}" = "$(git rev-parse HEAD)" ]; then
+      say "not taken again until a newer one is green: $(short "${ft}") was refused ($(st_get FAILED_AT))${fh:+ and $(git rev-parse --abbrev-ref HEAD) has not moved since}"
+    else
+      say "$(short "$(st_get FAILED_TARGET)") was refused ($(st_get FAILED_AT)) on a conflict, and $(git rev-parse --abbrev-ref HEAD) has moved since ($(short "${fh}") → $(short HEAD)) — the next cycle tries it again"
+    fi
+  fi
 }
 
 # THE TAKE ON «כל מקביל» (C25, the manager's 8.6). The office's concurrency view names every heavy thing that runs and
@@ -1431,13 +1726,15 @@ finish() {   # result detail — the cycle's one line, in the state and the log
       # …never across a declared hold: the days it held were no cycle put off (HOLD_ENDED, hold_over)
       ended="$(st_get HOLD_ENDED)"; [ -z "${ended}" ] || [ "${ended}" -le "${since}" ] || since="${ended}"
       [ $((now - since)) -lt "${DGO_FOLLOW_STALE_S:-86400}" ] || [ -n "$(st_get NOTICE)" ] \
-        || tell "המשרד לא התעדכן מ-${FOLLOW} יותר מיממה — ${OFFICE}" "Since $(date -u -d "@${since}" '+%F %T UTC' 2>/dev/null || echo "${since}"), every follow cycle was put off. The last reason is in \`dgo follow status\` and data/follow/log." ;;
+        || tell "המשרד לא התעדכן מ-${FOLLOW} יותר מיממה — ${OFFICE}" "Since $(date -u -d "@${since}" '+%F %T UTC' 2>/dev/null || echo "${since}"), every follow cycle was put off. The last reason is in \`dgo follow status\` and data/follow/log." \
+             "The office has not updated from ${FOLLOW} for more than a day — ${OFFICE}" ;;
   esac
 }
 
 # ── a take: one ref into the office branch, verified or undone ─────────────────────────────────────
 moved_on_top() {   # target — the take stays open (sticky) until a session clears it; ONE text wherever it is found
-  tell "עדכון נעצר: הענף זז בזמן העדכון — ${OFFICE}" "The take of $(short "$1") into ${BRANCH} was not finished: a commit landed on top of it meanwhile, which nothing checked, so nothing was pushed or rolled back. A session must check ${BRANCH}, then run \`dgo follow clear\`."
+  tell "עדכון נעצר: הענף זז בזמן העדכון — ${OFFICE}" "The take of $(short "$1") into ${BRANCH} was not finished: a commit landed on top of it meanwhile, which nothing checked, so nothing was pushed or rolled back. A session must check ${BRANCH}, then run \`dgo follow clear\`." \
+    "Update stopped: the branch moved during the update — ${OFFICE}"
   finish blocked "HEAD moved on top of the open take of $(short "$1")"
 }
 reset_keep() {   # <commit> — `git reset --keep`, and what it rewrote stays the checkout owner's (no git hook runs on a
@@ -1451,7 +1748,7 @@ merge_abort() {   # `git merge --abort`, and what the merge and the abort wrote 
   # the merge failed, and an abort is a reset). HEAD..MERGE_HEAD is a superset of what they touched.
   # ANOTHER WRITER'S INDEX LOCK (DGO-2637). git refuses an abort while .git/index.lock exists, and on 2026-11-28 at
   # 10:27 a session's `git add` held it the moment the HP's cycle aborted: the checkout stayed mid-merge, conflict markers
-  # in bbox and follow.sh, until a session aborted it by hand at ~10:31. That lock is its writer's, held for seconds: the
+  # in dgo and follow.sh, until a session aborted it by hand at ~10:31. That lock is its writer's, held for seconds: the
   # abort waits for it to go, looking every second up to LOCK_WAIT, and tries again. It never removes it — a writer at
   # work holds it; a dead writer's is stale_locks', at the next cycle.
   local touched gd err waited=0; touched="$(git diff --name-only --no-renames -z HEAD MERGE_HEAD 2>/dev/null | base64 -w0)"
@@ -1476,17 +1773,29 @@ rollback() {   # prev merged target why — back to the commit before the take, 
     # which local changes stopped it — a path changed here that the take also moved — named, so the writer is known (C5:
     # the HP, 2026-11-27 23:43Z, said only «refused», and nobody could tell whose edit held it on an unhealthy take)
     local held; held="$(comm -12 <(git diff --name-only HEAD 2>/dev/null | sort -u) <(git diff --name-only "${prev}" HEAD 2>/dev/null | sort -u) | head -5 | paste -sd, - | sed 's/,/, /g')"
-    tell "עדכון נכשל ולא חזר אחורה — ${OFFICE}" "Taking $(short "${tgt}") into ${BRANCH} left the office unhealthy (${why}), and going back to $(short "${prev}") was refused by git (local changes in the files it moves${held:+: ${held}}). Each cycle tries again; a session can look at \`git status\`."
+    tell "עדכון נכשל ולא חזר אחורה — ${OFFICE}" "Taking $(short "${tgt}") into ${BRANCH} left the office unhealthy (${why}), and going back to $(short "${prev}") was refused by git (local changes in the files it moves${held:+: ${held}}). Each cycle tries again; a session can look at \`git status\`." \
+      "Update failed and was not rolled back — ${OFFICE}"
     finish failed "$(short "${tgt}") unhealthy, and the rollback was refused${held:+ — local changes in ${held}}"; return 1
   fi
-  st_set FAILED_TARGET "${tgt}" FAILED_AT "$(date -u '+%F %T UTC')" FAILED_HEAD ""
+  # FAILED_KIND unhealthy: a take that RAN and left the office unhealthy (a build deadline, a slow start) — the one kind
+  # take() tries again, once (DGO-2159). FAILED_RETRIED holds the target already retried (take() clears FAILED_TARGET
+  # when it retries, so the target itself is the mark): this same target failing again keeps it, and waits.
+  local retried=""; [ "$(st_get FAILED_RETRIED)" = "${tgt}" ] && retried="${tgt}"
+  st_set FAILED_TARGET "${tgt}" FAILED_AT "$(date -u '+%F %T UTC')" FAILED_HEAD "" FAILED_KIND unhealthy FAILED_RETRIED "${retried}"
   office_run rollback || rc=$?
+  # the copy this take took is the one nobody can re-create: the retention keeps it BROKEN_DAYS, not RETENTION_DAYS
+  # (DGO-3006 — `mark` writes it into the copy's own manifest, and a failure here costs that window and nothing else)
+  # npath: python.exe is a native binary and cannot open an MSYS-form /c/Users/... path, so on Windows this line
+  # never recorded the marker (G10 DGO-3095)
+  python3 "$(npath "${REPO_ROOT}")/scripts/pre-update-backup.py" mark --commit "${merged}" >>"$(npath "${STATE_DIR}")/log" 2>&1 \
+    || logline "mark: could not record that $(short "${merged}") was unhealthy"
   TAKE_PREV="" TAKE_MERGED=""   # back on prev: nothing the take did is "retired" any more
   # a REPORT of what is still down, not a verdict: nothing is spared here — «healthy again» must never be said over a
   # service that ran before and is down now, whatever it leans on (the second reader, 2026-11-11)
   still="$(settle)" && still="$(LOST_SPARE=0 lost "$(st_get BEFORE | tr ';' '\n')" "${still}")" || still="the services cannot be read"
   st_set TAKING "" MERGED "" BEFORE "" WHY ""
-  tell "עדכון ${FOLLOW} נכשל והוחזר — ${OFFICE}" "$(short "${tgt}") left the office unhealthy (${why}), so ${BRANCH} is back at $(short "${prev}")$( [ -z "${still}" ] && [ "${rc}" = 0 ] && echo ', healthy again' || echo "; still not healthy: ${still//$'\n'/, }${still:+ }(dgo run exit ${rc})"). It is not taken again until a newer one is green. Logs: data/follow/."
+  tell "עדכון ${FOLLOW} נכשל והוחזר — ${OFFICE}" "$(short "${tgt}") left the office unhealthy (${why}), so ${BRANCH} is back at $(short "${prev}")$( [ -z "${still}" ] && [ "${rc}" = 0 ] && echo ', healthy again' || echo "; still not healthy: ${still//$'\n'/, }${still:+ }(dgo run exit ${rc})"). It is not taken again until a newer one is green. Logs: data/follow/." \
+    "Update of ${FOLLOW} failed and was rolled back — ${OFFICE}"
   # the log's line says what the notice says: whole again or what is still down (C5: data/follow/log read alone could not
   # tell the Dell's rollback of 11-11, «up, with problems», from the HP's of 11-14, «up»)
   finish failed "$(short "${tgt}") unhealthy, rolled back to $(short "${prev}")$( [ -z "${still}" ] && [ "${rc}" = 0 ] && echo ', healthy again' || echo "; still not healthy: ${still//$'\n'/, }${still:+ }(dgo run exit ${rc})")"
@@ -1525,7 +1834,7 @@ carried() {   # path target → 0 when HEAD's version of the path (mode and blob
 # 2026-11-28 (C2): the HP's take of batch 156 met six conflicts, five of them dgo-stable's copies of hp-dgo's own
 # versions (20561f693, 9333957ad, b5faabbf9 ×2, f5e4c4576) while hp-dgo went on writing the same files; every take of a
 # cherry-picking line conflicts that way while the office keeps working. A path the target changed on its own — a blob
-# this branch never had (that night: bbox) — still stops the take.
+# this branch never had (that night: dgo) — still stops the take.
 newer_here() {   # path target → 0 when the TARGET's version of the path (mode and blob) is one HEAD's side had SINCE the base
   local theirs c
   [ "$1" = platform.state.yaml ] && return 1
@@ -1611,7 +1920,8 @@ settle_carried() {   # target conflicts(newline list) → 0 when every conflict 
   if [ -n "${state}" ]; then
     say "platform.state.yaml conflicted with ${FOLLOW}: this office's own kept, whole"
     # told, in a row of its own: a version whose code needs a change of its state would run on the state before it
-    post_notice warning "platform.state.yaml של ${FOLLOW} לא נלקח — ${OFFICE}" "Taking ${FOLLOW} $(short "${tgt}") into ${BRANCH}, platform.state.yaml conflicted: this office's own was kept, whole, and ${FOLLOW}'s changes to it were not taken (git diff ${BRANCH} $(short "${tgt}") -- platform.state.yaml). A session looks when the version needs them." "state:${OFFICE}:$(short "${tgt}")" || true
+    post_notice warning "platform.state.yaml של ${FOLLOW} לא נלקח — ${OFFICE}" "Taking ${FOLLOW} $(short "${tgt}") into ${BRANCH}, platform.state.yaml conflicted: this office's own was kept, whole, and ${FOLLOW}'s changes to it were not taken (git diff ${BRANCH} $(short "${tgt}") -- platform.state.yaml). A session looks when the version needs them." "state:${OFFICE}:$(short "${tgt}")" \
+      "${FOLLOW}'s platform.state.yaml was not taken — ${OFFICE}" || true
   fi
 }
 
@@ -1744,7 +2054,7 @@ state_kept() {   # rev cmd… — a git command that moves the tree to rev, with
 # THE TAKE, PREDICTED (DGO-2637). A take whose conflicts do not settle used to be found out by merging it in the live
 # checkout: on 2026-11-28 at 10:27 the HP's cycle merged dgo-stable 44f22a9c9 into hp-dgo, met seven conflicts that
 # settle_carried could not settle (dgo settles only once batch 157 is green), and its abort failed (merge_abort) — the
-# checkout stayed mid-merge, conflict markers in bbox and follow.sh, and every `./dgo` on the HP failed on a syntax error
+# checkout stayed mid-merge, conflict markers in dgo and follow.sh, and every `./dgo` on the HP failed on a syntax error
 # until a session aborted the merge by hand. Each cycle that tried such a take again opened that window again. So the
 # merge is made first in git's object store alone (`git merge-tree --write-tree`, git 2.38+: no working tree, no index),
 # and each conflict it names is asked settle_kind's question. A take that would leave one unsettled is refused before
@@ -1770,11 +2080,12 @@ predict_take() {   # target what → PREDICTED and UNSETTLED for a merge of the 
 }
 tell_conflict() {   # what target files — the one text of a conflicted take, whether merged and aborted or refused unmerged
   # no HEAD in the text: tell() says a text once, and a retry after an unrelated commit is the same conflict
-  tell "לא ניתן לעדכן: התנגשות במיזוג — ${OFFICE}" "Merging $1 $(short "$2") into ${BRANCH} conflicts in $3— aborted; ${BRANCH} is unchanged. A session must merge it by hand."
+  tell "לא ניתן לעדכן: התנגשות במיזוג — ${OFFICE}" "Merging $1 $(short "$2") into ${BRANCH} conflicts in $3— aborted; ${BRANCH} is unchanged. A session must merge it by hand." \
+    "Cannot update: merge conflict — ${OFFICE}"
 }
 refuse_predicted() {   # target what — the predicted take refused, the checkout untouched: failed and told as a conflict is
   local files; files="$(tr '\n' ' ' <<<"${PREDICTED}")"
-  st_set FAILED_TARGET "$1" FAILED_AT "$(date -u '+%F %T UTC')" FAILED_HEAD "$(git rev-parse HEAD)"
+  st_set FAILED_TARGET "$1" FAILED_AT "$(date -u '+%F %T UTC')" FAILED_HEAD "$(git rev-parse HEAD)" FAILED_KIND "" FAILED_RETRIED ""
   tell_conflict "$2" "$1" "${files}"
   span "not attempted — would conflict in ${files}" error
   finish failed "the take of $(short "$1") would conflict in ${files}— not attempted"
@@ -1784,13 +2095,24 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
   local tgt what="$2" changed dirty overlap rest added present apps_before apps_after before after bad prev merged out rc conflicts
   tgt="$(git rev-parse "$1")" || return 1
   if [ "$(st_get FAILED_TARGET)" = "${tgt}" ]; then
+    # A take that ran and left the office UNHEALTHY may have failed on something passing — the Dell's console build hit
+    # «context deadline exceeded» on 2026-12-12 14:22 and the Dell then waited 29 h for a newer green that did not come
+    # (DGO-2159). So that kind, and only that kind, is tried again ONCE, DGO_FOLLOW_RETRY_H (6) hours after it failed;
+    # failing again, it waits for a newer one as before. A conflict and a broken state file keep their own rules below.
+    local at=""
+    [ "$(st_get FAILED_KIND)" = unhealthy ] && [ "$(st_get FAILED_RETRIED)" != "${tgt}" ] \
+      && at="$(date -u -d "$(st_get FAILED_AT | sed 's/ UTC$//')" +%s 2>/dev/null)"
+    if [ -n "${at}" ] && [ $(( $(date -u +%s) - at )) -ge $(( ${DGO_FOLLOW_RETRY_H:-6} * 3600 )) ]; then
+      say "${what} $(short "${tgt}") left the office unhealthy at $(st_get FAILED_AT): trying it again, once"
+      st_set FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" FAILED_KIND "" FAILED_RETRIED "${tgt}"
     # A CONFLICT is the two sides together: once the office's branch has moved (someone resolved it there), the
     # same target is tried again. The HP waited for a newer dgo-stable after its own .env.ex was fixed (DGO-1299).
-    if [ -z "$(st_get FAILED_HEAD)" ] || [ "$(st_get FAILED_HEAD)" = "$(git rev-parse HEAD)" ]; then
+    elif [ -z "$(st_get FAILED_HEAD)" ] || [ "$(st_get FAILED_HEAD)" = "$(git rev-parse HEAD)" ]; then
       finish waiting "${what} $(short "${tgt}") failed at $(st_get FAILED_AT); waiting for a newer one"; return 0
+    else
+      say "${BRANCH} moved since ${what} $(short "${tgt}") conflicted with it: trying it again"
+      st_set FAILED_TARGET "" FAILED_AT "" FAILED_HEAD ""
     fi
-    say "${BRANCH} moved since ${what} $(short "${tgt}") conflicted with it: trying it again"
-    st_set FAILED_TARGET "" FAILED_AT "" FAILED_HEAD ""
   fi
   # a take is first in line for the slot from here on, though the slot was free when the cycle looked: a build that
   # takes it during the merge would have the take's own `dgo run` poll behind it like everybody (DGO-1887)
@@ -1845,12 +2167,14 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
   # refused before anything moves: these are the office's side, never the target's fault (no FAILED_TARGET)
   if [ -n "${fresh_staged}" ]; then
     [ "${DRY}" = 1 ] && say "a cycle would first wait up to ${WRITER_WAIT}s for their writer"
-    tell "לא ניתן לעדכן: שינויים מוכנים לקומיט — ${OFFICE}" "The index of ${BRANCH} holds staged changes ($(head -5 <<<"${fresh_staged}" | tr '\n' ' ')), touched within $((KEEP_AFTER / 3600)) h; a merge would refuse. Commit or unstage them; nothing was merged."
+    tell "לא ניתן לעדכן: שינויים מוכנים לקומיט — ${OFFICE}" "The index of ${BRANCH} holds staged changes ($(head -5 <<<"${fresh_staged}" | tr '\n' ' ')), touched within $((KEEP_AFTER / 3600)) h; a merge would refuse. Commit or unstage them; nothing was merged." \
+      "Cannot update: changes staged for commit — ${OFFICE}"
     finish blocked "staged changes in the checkout"; return 1
   fi
   if [ -n "${fresh_rest}" ]; then
     fresh_rest="$(sed '/^$/d' <<<"${fresh_rest}")"
-    tell "לא ניתן לעדכן: שינויים מקומיים בקבצים שהעדכון משנה — ${OFFICE}" "Uncommitted changes here in: ${fresh_rest//$'\n'/ } — ${what} $(short "${tgt}") changes them too, and they were touched within $((KEEP_AFTER / 3600)) h. Commit or drop them on ${BRANCH}; nothing was merged."
+    tell "לא ניתן לעדכן: שינויים מקומיים בקבצים שהעדכון משנה — ${OFFICE}" "Uncommitted changes here in: ${fresh_rest//$'\n'/ } — ${what} $(short "${tgt}") changes them too, and they were touched within $((KEEP_AFTER / 3600)) h. Commit or drop them on ${BRANCH}; nothing was merged." \
+      "Cannot update: local changes in files the update changes — ${OFFICE}"
     finish blocked "local changes in ${fresh_rest//$'\n'/ }"; return 1
   fi
   keep="$(sed '/^$/d' <<<"${keep}")"; unstage="$(sed '/^$/d' <<<"${unstage}")"
@@ -1881,7 +2205,8 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
   done <<<"${added}"
   keep="$(printf '%s\n%s' "${keep}" "${same}" | sed '/^$/d' | awk '!s[$0]++')"
   if [ -n "${present}" ]; then
-    tell "לא ניתן לעדכן: קבצים מקומיים במקום שהעדכון מוסיף — ${OFFICE}" "${what} $(short "${tgt}") adds ${present}which already exist here, untracked or ignored. Move them away; nothing was merged."
+    tell "לא ניתן לעדכן: קבצים מקומיים במקום שהעדכון מוסיף — ${OFFICE}" "${what} $(short "${tgt}") adds ${present}which already exist here, untracked or ignored. Move them away; nothing was merged." \
+      "Cannot update: local files where the update adds files — ${OFFICE}"
     finish blocked "files already where the take adds them: ${present}"; return 1
   fi
   # an app in use right now (a meeting) is not recreated under its people: the next cycle tries again
@@ -1959,7 +2284,7 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
       say "kept left work in $(short HEAD) on ${BRANCH}: ${keep//$'\n'/ }"
       post_notice warning "שמרתי עבודה שנשארה לא מקומטת — ${OFFICE}" \
         "$(wc -l <<<"${keep}" | tr -d ' ') file(s) changed here and left (carried by ${FOLLOW}, or untouched for $((KEEP_AFTER / 3600)) h or more) were kept in commit $(short HEAD) on ${BRANCH} before taking ${what} $(short "${tgt}"): ${keep//$'\n'/ }. Nothing was lost; a session can look at them there." \
-        "kept:${OFFICE}:$(short HEAD)" || true
+        "kept:${OFFICE}:$(short HEAD)" "Kept work that was left uncommitted — ${OFFICE}" || true
     fi
   fi
   # THE FILES THE TARGET STOPS TRACKING that this office keeps: copied aside now, put back after the merge (KEPT)
@@ -1986,17 +2311,19 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
     [ -n "${files}" ] || files="$(tr '\n' ' ' <<<"${conflicts:-}" | sed 's/^ *$//')"
     if [ -e "${gd}/MERGE_HEAD" ] && ! merge_abort 2>/dev/null; then
       keep_back; KEPT=""
-      tell "עדכון נתקע באמצע מיזוג — ${OFFICE}" "Merging ${what} $(short "${tgt}") into ${BRANCH} conflicted${files:+ in ${files}}, and \`git merge --abort\` failed: the checkout is mid-merge. A session must finish or abort it, then run \`dgo follow clear\`."
+      tell "עדכון נתקע באמצע מיזוג — ${OFFICE}" "Merging ${what} $(short "${tgt}") into ${BRANCH} conflicted${files:+ in ${files}}, and \`git merge --abort\` failed: the checkout is mid-merge. A session must finish or abort it, then run \`dgo follow clear\`." \
+        "Update stuck mid-merge — ${OFFICE}"
       finish blocked "mid-merge, abort failed"; return 1
     fi
     keep_back; KEPT=""   # aborted or refused: the kept files as they were, still tracked
     st_set TAKING "" MERGED "" BEFORE ""
     if [ -n "${files}" ]; then
-      st_set FAILED_TARGET "${tgt}" FAILED_AT "$(date -u '+%F %T UTC')" FAILED_HEAD "${prev}"
+      st_set FAILED_TARGET "${tgt}" FAILED_AT "$(date -u '+%F %T UTC')" FAILED_HEAD "${prev}" FAILED_KIND "" FAILED_RETRIED ""
       tell_conflict "${what}" "${tgt}" "${files}"
       finish failed "merge of $(short "${tgt}") conflicts in ${files}"; return 1
     fi
-    tell "לא ניתן לעדכן: git סירב למיזוג — ${OFFICE}" "Merging ${what} $(short "${tgt}") into ${BRANCH} was refused before it started: $(printf '%s' "${out}" | head -3 | tr '\n' ' ') Nothing was merged."
+    tell "לא ניתן לעדכן: git סירב למיזוג — ${OFFICE}" "Merging ${what} $(short "${tgt}") into ${BRANCH} was refused before it started: $(printf '%s' "${out}" | head -3 | tr '\n' ' ') Nothing was merged." \
+      "Cannot update: git refused the merge — ${OFFICE}"
     finish blocked "merge refused: $(printf '%s' "${out}" | head -1)"; return 1
   fi
   merged="$(git rev-parse HEAD)"; st_set MERGED "${merged}"
@@ -2022,8 +2349,9 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
     reset_keep "${prev}" 2>/dev/null || { finish failed "the declared apps cannot be read, and undoing the merge was refused"; return 1; }
     st_set TAKING "" MERGED "" BEFORE ""
     if [ -n "$(declared_apps "${prev}")" ]; then   # ours reads, the merged one does not: the target's fault, not retried
-      st_set FAILED_TARGET "${tgt}" FAILED_AT "$(date -u '+%F %T UTC')" FAILED_HEAD ""
-      tell "לא ניתן לעדכן: platform.state.yaml שבור אחרי המיזוג — ${OFFICE}" "Merged with ${what} $(short "${tgt}"), platform.state.yaml cannot be parsed. Nothing ran; ${BRANCH} is back at $(short "${prev}"). A session must merge it by hand."
+      st_set FAILED_TARGET "${tgt}" FAILED_AT "$(date -u '+%F %T UTC')" FAILED_HEAD "" FAILED_KIND "" FAILED_RETRIED ""
+      tell "לא ניתן לעדכן: platform.state.yaml שבור אחרי המיזוג — ${OFFICE}" "Merged with ${what} $(short "${tgt}"), platform.state.yaml cannot be parsed. Nothing ran; ${BRANCH} is back at $(short "${prev}"). A session must merge it by hand." \
+        "Cannot update: platform.state.yaml is broken after the merge — ${OFFICE}"
       finish failed "platform.state.yaml unreadable after merging $(short "${tgt}")"; return 1
     fi
     finish skipped "the apps platform.state.yaml declares cannot be read (the file, or python3 + yaml) — nothing ran"; return 0
@@ -2035,15 +2363,32 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
     minus="$(comm -23 <(printf '%s\n' "${apps_before}") <(printf '%s\n' "${apps_after}") | tr '\n' ' ')"
     reset_keep "${prev}" 2>/dev/null || { finish failed "the apps would change, and undoing the merge was refused"; return 1; }
     st_set TAKING "" MERGED "" BEFORE "" FAILED_TARGET "${tgt}" FAILED_AT "$(date -u '+%F %T UTC')" FAILED_HEAD ""
-    tell "לא ניתן לעדכן: העדכון משנה אילו אפליקציות רצות כאן — ${OFFICE}" "${what} $(short "${tgt}") would change which apps this office runs (${plus:+on: ${plus}}${minus:+off: ${minus}}). That is this office's decision, not a merge's: nothing ran, ${BRANCH} is back at $(short "${prev}"). A session must take it by hand."
+    tell "לא ניתן לעדכן: העדכון משנה אילו יישומים רצים כאן — ${OFFICE}" "${what} $(short "${tgt}") would change which apps this office runs (${plus:+on: ${plus}}${minus:+off: ${minus}}). That is this office's decision, not a merge's: nothing ran, ${BRANCH} is back at $(short "${prev}"). A session must take it by hand." \
+      "Cannot update: the update changes which apps run here — ${OFFICE}"
     finish blocked "the take would change the enabled apps (${plus:+on: ${plus}}${minus:+off: ${minus}})"; return 1
+  fi
+  # BEFORE ANYTHING IS RECREATED: the scoped copy of what this take can damage, and the old copies pruned by their
+  # retention (DGO-3006). Nothing has run yet at this point, so a copy that cannot be taken is undone by bringing
+  # ${BRANCH} back to where it was — never by a recreate on a copy-less take.
+  if ! pre_update_backup "${prev}" "${merged}"; then
+    if reset_keep "${prev}" 2>/dev/null; then
+      st_set TAKING "" MERGED "" BEFORE ""
+      tell "עדכון לא בוצע — לא נלקח גיבוי — ${OFFICE}" "The take of ${what} $(short "${tgt}") was NOT run: the scoped backup before it could not be taken (data/follow/backup-*.log says where). Nothing was recreated, and ${BRANCH} is back at $(short "${prev}"). The next cycle tries again." \
+        "Update not done — no backup was taken — ${OFFICE}"
+      finish failed "no backup before the take — nothing ran, ${BRANCH} back at $(short "${prev}")"
+    else
+      tell "עדכון נתקע — לא נלקח גיבוי ולא ניתן לחזור — ${OFFICE}" "The scoped backup before taking $(short "${tgt}") could not be taken, and going back to $(short "${prev}") was refused by git. Nothing was recreated. A session must look at \`git status\` and \`dgo follow clear\`." \
+        "Update stuck — no backup was taken and it cannot go back — ${OFFICE}"
+      finish failed "the backup before the take failed, and undoing the merge was refused"
+    fi
+    return 1
   fi
   say "took ${what} $(short "${tgt}") into ${BRANCH} — bringing the office up on it"
   local took_at; took_at="$(date +%s)"   # a container started from here on runs the take's code (folders_changed)
   # ready-made images (images_pull): pulled, and the rest built — then the run builds nothing again; else as always
   rc=0
   span "bringing the office up on $(short "${tgt}")"
-  if images_pull "${tgt}"; then BBOX_PREBUILT=1 office_run take || rc=$?; else office_run take || rc=$?; fi
+  if images_pull "${tgt}"; then DGO_PREBUILT=1 office_run take || rc=$?; else office_run take || rc=$?; fi
   if after="$(settle)"; then note_switched; bad="$(lost "${before}" "${after}")"; else bad="the services cannot be read"; fi
   [ "${rc}" = 0 ] || bad="${bad:+${bad}$'\n'}dgo run exited ${rc}"
   if [ -n "${bad}" ]; then
@@ -2067,6 +2412,7 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
     if office_rebuild ${old}; then
       svc_drop images ${old}   # a rebuild that worked: what an earlier one left on the old code is current now
     else
+      TWIN_TITLE="Services run old code after an update — ${OFFICE}" \
       tell_svc "שירותים רצים על קוד ישן אחרי עדכון — ${OFFICE}" "After taking ${what} $(short "${tgt}"), ${old} run images older than their sources and building them again failed (data/follow/run-*-rebuild.log): the code is merged, and those services run the code from before it. A later take that rebuilds them closes this; once put right by hand: dgo follow clear services." images ${old} && rebuilt=0
     fi
   fi
@@ -2079,31 +2425,36 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
   if ! folded="$(folders_changed "${prev}" "${merged}" "${took_at}")"; then
     # nothing to keep for a retry (the services are unknown), and the next cycle finds HEAD at the target: said, once
     # …on the services' row: the «green is in the branch» path re-checks nothing, so it must not close it (its reader)
+    TWIN_TITLE="Services whose code is mounted as a folder were not checked — ${OFFICE}" \
     tell_svc "לא נבדקו שירותים שהקוד שלהם מותקן כתיקייה — ${OFFICE}" "After taking ${what} $(short "${tgt}"), the services whose code is mounted as a folder could not be checked (data/follow/log): one may run the code from before the take. A session must look, and then: dgo follow clear services." unchecked "$(short "${tgt}")" && rebuilt=0
     folded=""   # whatever a failed check printed is no list to recreate (as before: this branch recreated nothing)
   fi   # (a later take's check that runs is no answer to this one: it reads its own diff — the third reader)
   if [ -n "${folded}" ]; then
     while IFS= read -r fl_svc; do [ -n "${fl_svc}" ] && fl+=("${fl_svc}"); done <<<"${folded}"
     folders_refresh "${took_at}" "${fl[@]}" \
-      || { tell_svc "שירות רץ על קוד ישן אחרי עדכון — ${OFFICE}" "After taking ${what} $(short "${tgt}"), recreating the services whose code is mounted as a folder the take changed failed (data/follow/run-*-recreate.log): they run the code from before it; the next cycle tries again." folders $(printf '%s\n' "${fl[@]}" | awk '{print $1}') && rebuilt=0; }
+      || { TWIN_TITLE="A service runs old code after an update — ${OFFICE}" \
+           tell_svc "שירות רץ על קוד ישן אחרי עדכון — ${OFFICE}" "After taking ${what} $(short "${tgt}"), recreating the services whose code is mounted as a folder the take changed failed (data/follow/run-*-recreate.log): they run the code from before it; the next cycle tries again." folders $(printf '%s\n' "${fl[@]}" | awk '{print $1}') && rebuilt=0; }
     if after="$(settle)"; then note_switched; bad_after="$(lost "${before}" "${after}")"; else bad_after="the services cannot be read"; fi
     local fell_after; fell_after="$(printf '%s\n' "${fl[@]}" | awk '{print $1}')"
     [ "${bad_after}" = "the services cannot be read" ] || fell_after="$(awk '{print $1}' <<<"${bad_after}")"
     # shellcheck disable=SC2086 — the names, one word each
     [ -z "${bad_after}" ] \
-      || { tell_svc "שירות נפל אחרי עדכון — ${OFFICE}" "After taking ${what} $(short "${tgt}"), recreating the services whose code is mounted as a folder the take changed left: ${bad_after//$'\n'/, }. The take is merged; a session must look." fell ${fell_after} && rebuilt=0; }
+      || { TWIN_TITLE="A service fell after an update — ${OFFICE}" \
+           tell_svc "שירות נפל אחרי עדכון — ${OFFICE}" "After taking ${what} $(short "${tgt}"), recreating the services whose code is mounted as a folder the take changed left: ${bad_after//$'\n'/, }. The take is merged; a session must look." fell ${fell_after} && rebuilt=0; }
   fi
   if [ "$(git rev-parse HEAD)" != "${merged}" ]; then moved_on_top "${tgt}"; return 1; fi
-  local held=""; [ "$(git rev-parse -q --verify "refs/remotes/origin/${BRANCH}")" = "${merged}" ] && held=1
+  local held=""; [ "$(git rev-parse -q --verify "refs/remotes/origin/${BRANCH}")" = "${merged}" ] && held="origin's own commit (nothing to push)"
   # the merge itself, not HEAD: a commit landing between the check above and the push is never pushed unchecked
   if push_branch "${merged}"; then
+    [ -z "${NO_BRANCH}" ] || held="origin has no ${BRANCH} (this office's own: nothing to push)"
     st_set TAKING "" MERGED "" BEFORE "" FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" PUSH_PENDING ""
-    finish took "${what} $(short "${tgt}") into ${BRANCH} at $(short HEAD), healthy, $([ -n "${held}" ] && echo "origin's own commit (nothing to push)" || echo pushed)${VIA_USED:+, through ${VIA_USED}}${SWITCHED:+; switched during the take: ${SWITCHED//$'\n'/, }}"
+    finish took "${what} $(short "${tgt}") into ${BRANCH} at $(short HEAD), healthy, ${held:-pushed}${VIA_USED:+, through ${VIA_USED}}${SWITCHED:+; switched during the take: ${SWITCHED//$'\n'/, }}"
     [ "${rebuilt}" = 0 ] || told_took "${what}" "${tgt}"   # a failed rebuild's row names the take, and stays open
   else
     st_set TAKING "" MERGED "" BEFORE "" FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" PUSH_PENDING "${merged}"
     finish took "${what} $(short "${tgt}") into ${BRANCH}, healthy — the push${VIA_USED:+ through ${VIA_USED}} was refused, the next cycle pushes again${SWITCHED:+; switched during the take: ${SWITCHED//$'\n'/, }}"
-    tell "המשרד עודכן אבל הענף לא נדחף — ${OFFICE}" "${BRANCH} took ${what} $(short "${tgt}") and is healthy, but pushing it${VIA_USED:+ through ${VIA_USED}} was refused; the next cycle pushes again."
+    tell "המשרד עודכן אבל הענף לא נדחף — ${OFFICE}" "${BRANCH} took ${what} $(short "${tgt}") and is healthy, but pushing it${VIA_USED:+ through ${VIA_USED}} was refused; the next cycle pushes again." \
+      "The office was updated but the branch was not pushed — ${OFFICE}"
   fi
   # What the take's builds replaced is given back now, not the day the disk is full (DGO-1393): the dangling images —
   # never a tagged image, a volume or a container; the build cache keeps its weekly prune (scripts/dc). After the push
@@ -2146,10 +2497,11 @@ recover() {   # an open take from a cycle that did not finish → 0 to go on, 1 
   if [ "${head}" = "${prev}" ]; then
     if [ -n "${merged}" ]; then   # rolled back, then stopped before the run: run it, so the office matches its files
       local why rc=0; why="$(st_get WHY)"
-      st_set FAILED_TARGET "${tgt}" FAILED_AT "$(date -u '+%F %T UTC')" FAILED_HEAD ""
+      st_set FAILED_TARGET "${tgt}" FAILED_AT "$(date -u '+%F %T UTC')" FAILED_HEAD "" FAILED_KIND "" FAILED_RETRIED ""
       office_run rollback || rc=$?
       st_set TAKING "" MERGED "" BEFORE "" WHY ""
-      tell "עדכון ${FOLLOW} נכשל והוחזר — ${OFFICE}" "$(short "${tgt}") left the office unhealthy (${why:-its take was stopped before it was verified}), so ${BRANCH} is back at $(short "${prev}") (dgo run exit ${rc}). It is not taken again until a newer one is green. Logs: data/follow/."
+      tell "עדכון ${FOLLOW} נכשל והוחזר — ${OFFICE}" "$(short "${tgt}") left the office unhealthy (${why:-its take was stopped before it was verified}), so ${BRANCH} is back at $(short "${prev}") (dgo run exit ${rc}). It is not taken again until a newer one is green. Logs: data/follow/." \
+        "Update of ${FOLLOW} failed and was rolled back — ${OFFICE}"
       finish failed "$(short "${tgt}") rolled back by an earlier cycle; the office was brought up on $(short "${prev}") again"
       return 1
     fi
@@ -2199,7 +2551,7 @@ CI_ON_SLOT=""                                 # the CI job's holder line, when t
 WANT_LOCK="${REPO_ROOT}/data/.locks/heavy.want"
 WANT_HOLDER="" GAP_WHY=""
 runner_listening() {   # «false» once the runner's listener is stopped (no job can start); «true»; or «» unread
-  "${DGO_FOLLOW_BBOX:-${REPO_ROOT}/dgo}" ci-runner status --json 2>/dev/null | python3 -c 'import json, sys
+  "${DGO_FOLLOW_BBOX:-$(office_cmd)}" ci-runner status --json 2>/dev/null | python3 -c 'import json, sys
 d = json.load(sys.stdin).get("data") or {}
 print("true" if d.get("listener") else "false")' 2>/dev/null
 }
@@ -2253,6 +2605,7 @@ stale_locks() {   # <git dir> — removes (a dry run: names) each git lock in it
 # ── one cycle ─────────────────────────────────────────────────────────────────────────────────────
 cycle() {
   local gd green target slot
+  state_dir_to_owner              # first: a root cycle's writes must never lock the owner's cycles out (DGO-3124)
   if [ "${DRY}" != 1 ]; then
     # under a heavy job the heal waits for the next trigger or cycle — said, since not every heavy job runs an `up`
     if [ "$(heavy_slot_status)" = free ]; then office_heal; else say "the heal is put off: a heavy job holds the slot"; fi
@@ -2267,7 +2620,9 @@ cycle() {
   # fetch, the settling of an open take, an earlier take's recreates, a take. Once it is over, said once, and on.
   if hold_parse "${HOLD_DECL}"; then held; return 0; fi
   hold_over
-  [ -n "${BRANCH}" ] || { tell "לא ניתן לעקוב: DGO_BRANCH ריק — ${OFFICE}" "DGO_FOLLOW=${FOLLOW} is declared, but the office's own branch (DGO_BRANCH) is not: nothing is merged without it."; return 1; }
+  [ "${DRY}" != 1 ] || room_dry   # first, since a dry run blocked further on never reaches the take's own room()
+  [ -n "${BRANCH}" ] || { tell "לא ניתן לעקוב: DGO_BRANCH ריק — ${OFFICE}" "DGO_FOLLOW=${FOLLOW} is declared, but the office's own branch (DGO_BRANCH) is not: nothing is merged without it." \
+    "Cannot follow: DGO_BRANCH is empty — ${OFFICE}"; return 1; }
   mkdir -p "${REPO_ROOT}/data/.locks" "${STATE_DIR}" || return 1
   # A CI job on the slot: the cycle still reads the line, and a take asks the runner to stand aside (want_gap) —
   # unless a take is open (recover() may need the slot). Anything else on the slot (a build, a recreate, a take) is
@@ -2292,7 +2647,8 @@ cycle() {
     [ -n "${CI_ON_SLOT}" ] || { finish skipped "a heavy job holds the slot: ${slot}"; return 0; }
   fi
   [ "$(git rev-parse --abbrev-ref HEAD)" = "${BRANCH}" ] \
-    || { tell "לא ניתן לעקוב: המשרד לא על הענף שלו — ${OFFICE}" "The checkout is on $(git rev-parse --abbrev-ref HEAD), not ${BRANCH} (DGO_BRANCH). Nothing was merged."; finish blocked "not on ${BRANCH}"; return 1; }
+    || { tell "לא ניתן לעקוב: המשרד לא על הענף שלו — ${OFFICE}" "The checkout is on $(git rev-parse --abbrev-ref HEAD), not ${BRANCH} (DGO_BRANCH). Nothing was merged." \
+         "Cannot follow: the office is not on its own branch — ${OFFICE}"; finish blocked "not on ${BRANCH}"; return 1; }
   gd="$(git rev-parse --absolute-git-dir)"
   stale_locks "${gd}"   # first: a dead writer's lock would read as «in flight» below, and refuse every commit meanwhile
   # a merge OUR open take left mid-way (the cycle killed between its conflicted merge and the carried commit) is ours to
@@ -2314,12 +2670,14 @@ cycle() {
   local e bad=""
   for e in ${_VIA_LIST[@]+"${_VIA_LIST[@]}"}; do case "${e}" in *:/*) ;; *:*) bad="${e}"; break ;; esac; done
   if [ -n "${bad}" ]; then
-    tell "לא ניתן לעקוב: נתיב לא תקין ב-DGO_FOLLOW_VIA — ${OFFICE}" "DGO_FOLLOW_VIA names «${bad}»: an office's own path is <office>:/git/gh/<account>/<owner>/<repo>.git, starting with /. Nothing was fetched."
+    tell "לא ניתן לעקוב: נתיב לא תקין ב-DGO_FOLLOW_VIA — ${OFFICE}" "DGO_FOLLOW_VIA names «${bad}»: an office's own path is <office>:/git/gh/<account>/<owner>/<repo>.git, starting with /. Nothing was fetched." \
+      "Cannot follow: an invalid path in DGO_FOLLOW_VIA — ${OFFICE}"
     finish blocked "DGO_FOLLOW_VIA entry ${bad}: its path must start with /"; return 1
   fi
   # …and a declaration missing (an office named without a path of its own, and no DGO_FOLLOW_VIA_PATH): no cycle fixes that
   if [ -z "${VIA_PATH}" ] && via_bare; then
-    tell "לא ניתן לעקוב: DGO_FOLLOW_VIA_PATH ריק — ${OFFICE}" "DGO_FOLLOW_VIA=${VIA} is declared, but not the path of the repository on its git app (DGO_FOLLOW_VIA_PATH=/git/gh/<account>/<owner>/<repo>.git, or <office>:/git/gh/… for one office). Nothing was fetched."
+    tell "לא ניתן לעקוב: DGO_FOLLOW_VIA_PATH ריק — ${OFFICE}" "DGO_FOLLOW_VIA=${VIA} is declared, but not the path of the repository on its git app (DGO_FOLLOW_VIA_PATH=/git/gh/<account>/<owner>/<repo>.git, or <office>:/git/gh/… for one office). Nothing was fetched." \
+      "Cannot follow: DGO_FOLLOW_VIA_PATH is empty — ${OFFICE}"
     finish blocked "DGO_FOLLOW_VIA=${VIA} without DGO_FOLLOW_VIA_PATH"; return 1
   fi
   resolve_src || { finish skipped "the git app of $(via_names) cannot be reached (DGO_FOLLOW_VIA)${VIA_WHY:+ — ${VIA_WHY:0:300}}"; return 0; }
@@ -2353,7 +2711,8 @@ cycle() {
       finish skipped "git could not read ${BRANCH} against origin/${BRANCH} (exit ${up}/${down}) — not a divergence"; return 0
     fi
     if [ "${down}" = 0 ]; then take "origin/${BRANCH}" "origin/${BRANCH}"; return; fi
-    tell "לא ניתן לעקוב: הענף של המשרד התפצל — ${OFFICE}" "${BRANCH} here and origin/${BRANCH} have each moved since they last met. A session must join them; nothing was merged."
+    tell "לא ניתן לעקוב: הענף של המשרד התפצל — ${OFFICE}" "${BRANCH} here and origin/${BRANCH} have each moved since they last met. A session must join them; nothing was merged." \
+      "Cannot follow: the office's branch has diverged — ${OFFICE}"
     finish blocked "${BRANCH} diverged from origin/${BRANCH}"; return 1
   fi
   # An office that follows its OWN branch (DGO_FOLLOW = DGO_BRANCH: a client office on the public release, whose every
@@ -2362,15 +2721,16 @@ cycle() {
   if [ "${FOLLOW}" = "${BRANCH}" ]; then
     finish current "${BRANCH} at $(short HEAD) holds origin's $(short "origin/${BRANCH}")"
     # PUSH_PENDING too: one left by a cycle from before this rule is never pushed (the office may not push)
-    [ "${DRY}" = 1 ] || { st_set FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" PUSH_PENDING ""; all_clear "${BRANCH} $(short HEAD) holds origin's"; }
+    [ "${DRY}" = 1 ] || { st_set FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" FAILED_KIND "" FAILED_RETRIED "" PUSH_PENDING ""; all_clear "${BRANCH} $(short HEAD) holds origin's"; }
     return 0
   fi
 
   green="$(green_shas)" || green=""
+  local src; src="$(sed -n 's/^#src //p' <<<"${green}")"; green="$(sed '/^#src /d;/^$/d' <<<"${green}")"
   [ "${DRY}" = 1 ] || line_waits
   [ -n "${green}" ] || { finish skipped "no green ${GATES} run on ${FOLLOW} could be read"; return 0; }
   target="$(git rev-list --first-parent -n 300 "origin/${FOLLOW}" | grep -Fx -f <(printf '%s\n' "${green}") | head -1)"
-  [ -n "${target}" ] || { finish skipped "none of the last 300 commits of ${FOLLOW} has a green ${GATES} run"; return 0; }
+  [ -n "${target}" ] || { finish skipped "none of the last 300 commits of ${FOLLOW} has a green ${GATES} run${src:+ (read: ${src})}"; return 0; }
   if git merge-base --is-ancestor "${target}" HEAD; then
     # a verified take whose push was refused: that merge is pushed, never HEAD (a session may have added to it since)
     local pending; pending="$(st_get PUSH_PENDING)"
@@ -2379,7 +2739,7 @@ cycle() {
     fi
     finish current "${FOLLOW} green at $(short "${target}") is in ${BRANCH}"
     [ "${DRY}" = 1 ] || [ -n "$(st_get PUSH_PENDING)" ] \
-      || { st_set FAILED_TARGET "" FAILED_AT "" FAILED_HEAD ""; all_clear "${FOLLOW} $(short "${target}") is in ${BRANCH}"; }
+      || { st_set FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" FAILED_KIND "" FAILED_RETRIED ""; all_clear "${FOLLOW} $(short "${target}") is in ${BRANCH}"; }
     return 0
   fi
   take "${target}" "${FOLLOW}"
@@ -2392,7 +2752,7 @@ case "${1:-}" in
     # One at a time. flock(1) holds the lock itself (-o: the cycle and everything it starts do not inherit it), so a
     # process a `dgo run` leaves behind cannot put off every later cycle (the reason heavy_detach exists, lib.sh).
     if [ -z "${DGO_FOLLOW_LOCKED:-}" ] && command -v flock >/dev/null 2>&1; then
-      mkdir -p "${REPO_ROOT}/data/.locks" || exit 1
+      lock_ready "${REPO_ROOT}/data/.locks/follow" || exit 1
       DGO_FOLLOW_LOCKED=1 DGO_FOLLOW_COPY="${_COPY}" DGO_FOLLOW_HERE="${HERE}" \
         flock -n -o -E 75 "${REPO_ROOT}/data/.locks/follow" bash "${_COPY}" "$@"
       rc=$?
@@ -2409,6 +2769,15 @@ case "${1:-}" in
     # runs it as root): a session's `clear` there was refused by the file system and still said «forgotten», so the take
     # stayed open behind a sentence saying it was not (the HP, 2026-11-27, DGO-1887).
     unwritten="follow: NOTHING was forgotten — ${STATE} cannot be written by $(id -un 2>/dev/null || id -u) (its folder is $(stat -c %U "${STATE_DIR}" 2>/dev/null || echo '?')'s): run this verb as the cycle runs (the follow-runner's image, as its user)"
+    # …and the cause it names must be the cause: inside follow-runner-<office> the checkout is mounted READ-ONLY, so
+    # root there could write nothing while this said «cannot be written by root» over a root-owned file (the Dell,
+    # 2026-12-13, DGO-2159). When no file can be created in the folder and the checkout ITSELF is a read-only mount
+    # point (/proc/mounts, matched exactly, its \040 spaces undone), that is what is said, with the way that works.
+    if ! ( : > "${STATE_DIR}/.clear-probe.$$" ) 2>/dev/null \
+       && awk -v d="${REPO_ROOT}" '{ m = $2; gsub(/\\040/, " ", m); if (m == d && $4 ~ /^ro(,|$)/) f = 1 } END { exit !f }' /proc/mounts 2>/dev/null; then
+      unwritten="follow: NOTHING was forgotten — ${REPO_ROOT} is mounted read-only here (a follow-runner's own mount): run this verb as a cycle runs (the follow-runner's image, with the checkout mounted read-write at its own path)"
+    fi
+    rm -f "${STATE_DIR}/.clear-probe.$$" 2>/dev/null
     if [ "${2:-}" = services ]; then
       # the services' row (tell_svc), after a session put it right by hand: its causes go, and the next cycle's
       # svc_clear closes the row — and posts again until it could (a close posted here and lost would never return)
@@ -2416,8 +2785,10 @@ case "${1:-}" in
       st_set SVC_CAUSES "" 2>/dev/null || die "${unwritten}"
       say "follow: the services' row's causes are dropped (${causes}) — the next cycle closes it"
     else
-      st_set TAKING "" MERGED "" VERIFIED "" BEFORE "" WHY "" FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" 2>/dev/null \
+      st_set TAKING "" MERGED "" VERIFIED "" BEFORE "" WHY "" FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" FAILED_KIND "" FAILED_RETRIED "" 2>/dev/null \
         || die "${unwritten}"
+      # a follow-runner office asks for this by a file (platform-base/follow-runner/runner.sh, DGO-2159): answered, gone
+      rm -f "${STATE_DIR}/clear.request" 2>/dev/null
       say "follow: the open take and the failed target are forgotten — the next cycle follows ${FOLLOW:-<nothing>} again"
     fi ;;
   hold)    shift; hold_verb "$@" ;;

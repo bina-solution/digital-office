@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+#: run — one run of the desk now and wait for it: [N articles, default 6] [--dry: pick and read only] [--no-deliver]
+# Delivery is the app's own setting (TECHGLOB_DELIVER) unless --no-deliver says not now; it is never forced on.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+want=6; dry=false; deliver=""
+for a in "$@"; do
+  case "${a}" in
+    --dry) dry=true ;;
+    --no-deliver) deliver=',"deliver":false' ;;
+    ''|*[!0-9]*) echo "usage: run [N] [--dry] [--no-deliver]" >&2; exit 2 ;;
+    *) want="${a}" ;;
+  esac
+done
+"${SCRIPT_DIR}/_call" POST /api/run "{\"want\":${want},\"dry\":${dry},\"wait\":true${deliver}}"

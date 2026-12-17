@@ -11,6 +11,7 @@ package main
 // a colour: the wall is shapes, painted through a mask with the palette's tokens.
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -20,7 +21,7 @@ import (
 	"net/http"
 )
 
-//go:embed ui/page.css ui/bina-wall.svg ui/pages.html ui/return.js ui/reveal.js
+//go:embed ui/page.css ui/bina-wall.svg ui/pages.html ui/return.js ui/reveal.js ui/account.js
 var uiFiles embed.FS
 
 var (
@@ -31,24 +32,33 @@ var (
 	returnJS = uiFile("ui/return.js")
 	// every password field's eye: shown, hidden again (ui/reveal.js, msg 1980) — a file of this host's, like return.js
 	revealJS = uiFile("ui/reveal.js")
+	// the account and members pages' script (ui/account.js, DGO-2843): the invitation link selected, a removal asked
+	accountJS = uiFile("ui/account.js")
 	// The stylesheet's address carries its own hash: it is cached for a day, and a binary with a new
 	// sheet asks for a new address instead of being served yesterday's. The scripts the same way.
-	pageCSSVersion  = version(pageCSS)
-	returnJSVersion = version(returnJS)
-	revealJSVersion = version(revealJS)
-	pages           = template.Must(template.New("pages").
-			Funcs(template.FuncMap{
-			"css":    func() string { return pageCSSVersion },
-			"js":     func() string { return returnJSVersion },
-			"reveal": func() string { return revealJSVersion },
-			"head":   func(title, base string) pageHead { return pageHead{Title: title, Base: base} },
+	pageCSSVersion   = version(pageCSS)
+	returnJSVersion  = version(returnJS)
+	revealJSVersion  = version(revealJS)
+	accountJSVersion = version(accountJS)
+	pages            = template.Must(template.New("pages").
+				Funcs(template.FuncMap{
+			"css":     func() string { return pageCSSVersion },
+			"js":      func() string { return returnJSVersion },
+			"reveal":  func() string { return revealJSVersion },
+			"account": func() string { return accountJSVersion },
+			"head":    func(title, base string) pageHead { return pageHead{Title: title, Base: base} },
+			// a page that holds more than a form — the account, the office's people (account.go): the wide card
+			"wide": func(title string) pageHead { return pageHead{Title: title, Wide: true} },
 		}).
 		ParseFS(uiFiles, "ui/pages.html"))
 )
 
 // pageHead is what the top of every page needs: its title, and where this app's own files are — nothing
 // (this host) on a page answered here, the sign-in host's address on one answered on another host.
-type pageHead struct{ Title, Base string }
+type pageHead struct {
+	Title, Base string
+	Wide        bool
+}
 
 func version(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:6]) }
 
@@ -67,7 +77,15 @@ func renderPage(w http.ResponseWriter, status int, name string, data any) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = pages.ExecuteTemplate(w, name, data)
+	writePage(w, pages, name, data)
+}
+
+// writePage renders a page whole and writes it in the office's language (lang.go): said once, as one text, so a
+// phrase is never split across two writes.
+func writePage(w io.Writer, set *template.Template, name string, data any) {
+	var b bytes.Buffer
+	_ = set.ExecuteTemplate(&b, name, data)
+	_, _ = w.Write(speak(b.Bytes()))
 }
 
 // renderFramedSignIn is what a FRAME gets where the sign-in form would be (handlers.go login): no form, no field — one
@@ -77,14 +95,14 @@ func renderFramedSignIn(w http.ResponseWriter, signIn string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	_, _ = io.WriteString(w, `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">`+
-		`<meta name="viewport" content="width=device-width,initial-scale=1"><title>כניסה</title>`+
-		`<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;`+
-		`font-family:system-ui,sans-serif;background:#f3f5f7;color:#1f2a17}main{max-width:22rem;padding:1.5rem;text-align:center}`+
-		`a{display:inline-block;margin-top:1rem;padding:.75rem 1.5rem;border-radius:.6rem;background:#475734;color:#fff;`+
-		`text-decoration:none;font-weight:600}</style></head><body><main>`+
-		`<p>כדי לפתוח את המסך הזה צריך להיכנס שוב ללשכה.</p>`+
-		`<a href="`+html.EscapeString(signIn)+`" target="_top">כניסה</a></main></body></html>`)
+	_, _ = w.Write(speak([]byte(`<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">` +
+		`<meta name="viewport" content="width=device-width,initial-scale=1"><title>כניסה</title>` +
+		`<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;` +
+		`font-family:system-ui,sans-serif;background:#f3f5f7;color:#1f2a17}main{max-width:22rem;padding:1.5rem;text-align:center}` +
+		`a{display:inline-block;margin-top:1rem;padding:.75rem 1.5rem;border-radius:.6rem;background:#475734;color:#fff;` +
+		`text-decoration:none;font-weight:600}</style></head><body><main>` +
+		`<p>כדי לפתוח את המסך הזה צריך להיכנס שוב ללשכה.</p>` +
+		`<a href="` + html.EscapeString(signIn) + `" target="_top">כניסה</a></main></body></html>`)))
 }
 
 // problem is a failure a person can meet on this app, said as the office says one: what it is (Title),
@@ -104,7 +122,7 @@ func renderProblem(w http.ResponseWriter, status int, p problem) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = pages.ExecuteTemplate(w, "problem", p)
+	writePage(w, pages, "problem", p)
 }
 
 // notFound is an address on this app that is no page: the card, with the way to the sign-in page.
@@ -129,6 +147,9 @@ func serveUI(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	case "/ui/reveal.js":
 		body = revealJS
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	case "/ui/account.js":
+		body = accountJS
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	case "/bina-wall.svg":
 		body = wallSVG

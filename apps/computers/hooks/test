@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: test — this app's own tests: three suites, each a promise the office depends on (DGO-553)
 # `dgo test computers` — this app's own tests, the one way this platform runs them.
 #
 # Three suites, and each holds a different promise the office depends on (DGO-553):

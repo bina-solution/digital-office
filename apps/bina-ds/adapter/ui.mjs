@@ -18,7 +18,7 @@
 // (Sec-Fetch-Site), and every write as JSON.
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync, existsSync, readdirSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import path from "node:path";
 
@@ -29,6 +29,54 @@ const CLAUDE_CONTAINER = process.env.BINA_CLAUDE_CONTAINER || `bina-claude-${pro
 const FILES = { "index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "app.css": "text/css; charset=utf-8",
                 "vendor/markdown-it.min.js": "text/javascript; charset=utf-8" };
 const ID = /^[A-Za-z0-9_.-]{1,96}$/;
+
+// ── the office's language (context/dgo/platform-language.md, DGO-3321) ──────────────────────────
+// ONE fact for the whole office, compiled into .generated/registry/locale.json. The console writes it into every page it
+// frames through its proxy — but this screen is a console PASSTHROUGH (app.json: the edge sends /a/bina/* straight here)
+// and azaria.<domain> is served here too, so the page never heard it, and an English office (EXW, msg 4675) got Hebrew.
+// So this door does what the console's proxy does for the pages it frames: `<html lang dir>` and `<meta name="bina-lang">`
+// on the page (pageHTML), and its own sentences in the same language (L). Re-read when the file changes (looked at at most
+// every 2 s), so a switch needs no restart; the last good document while it is half-written; Hebrew while there is none.
+let officeDir = process.env.DSH_OFFICE_ROOT || "/workspace/office";  // createUi's `office`
+const LANG_FALLBACK = { active: "he", dir: "rtl" };
+const langSeen = { at: 0, mtime: null, doc: LANG_FALLBACK };
+function officeLanguage() {
+  if (Date.now() - langSeen.at < 2000) return langSeen.doc;
+  langSeen.at = Date.now();
+  const file = path.join(officeDir, ".generated", "registry", "locale.json");
+  try {
+    const mtime = statSync(file).mtimeMs;
+    if (mtime !== langSeen.mtime) {
+      const d = JSON.parse(readFileSync(file, "utf8"));
+      if (d && /^[a-z]{2,3}(-[a-z0-9]{2,8})?$/.test(String(d.active || "")) && (d.dir === "rtl" || d.dir === "ltr")) {
+        Object.assign(langSeen, { mtime, doc: { active: d.active, dir: d.dir } });
+      }
+    }
+  } catch { /* no file (never compiled): Hebrew; half-written: the last good one */ }
+  return langSeen.doc;
+}
+// a sentence of this door in the office's language: the Hebrew is the source, the English rides beside it
+const L = (he, en) => (officeLanguage().active === "en" ? en : he);
+// an office's {he, en} label in that language, the other one when that one is missing
+const labelIn = (l) => (l ? String(L(l.he || l.en || "", l.en || l.he || "")) : "");
+// The page, with the office's language on it before its first frame (the console's _apply_html_lang + _inject_lang):
+// the direction IS the layout, so it is written into the document, not flipped by a script after it painted.
+const HTML_OPEN = /<html\b[^>]*>/i, HEAD_OPEN = /<head\b[^>]*>/i;
+function pageHTML(html) {
+  const { active, dir } = officeLanguage();
+  const m = HTML_OPEN.exec(html);
+  if (m) {
+    let tag = m[0];
+    for (const [name, value] of [["lang", active], ["dir", dir]]) {
+      const attr = new RegExp(`(\\s${name}\\s*=\\s*)("[^"]*"|'[^']*'|[^\\s>]+)`, "i");
+      tag = attr.test(tag) ? tag.replace(attr, `$1"${value}"`) : `${tag.slice(0, -1)} ${name}="${value}">`;
+    }
+    html = html.slice(0, m.index) + tag + html.slice(m.index + m[0].length);
+  }
+  const meta = `<meta name="bina-lang" content="${active}" data-dir="${dir}">`;
+  const h = HEAD_OPEN.exec(html);
+  return h ? html.slice(0, h.index + h[0].length) + meta + html.slice(h.index + h[0].length) : html;
+}
 
 class UiError extends Error { constructor(status, message, code = null) { super(message); this.status = status; this.code = code; } }
 
@@ -110,15 +158,50 @@ function claudeAppsIn(office) {
   appsCache.set(office, { at: Date.now(), apps });
   return apps;
 }
+// ── every Claude Desktop this office can REACH: its own, and each linked office's ────────────────
+// The owner (msg 3367): «לא מראה לי את כל הקלוד דסקטופ שיש לנו גישה אליהם … שאוכל גם לראות ולהשתמש בקלוד שרץ
+// בדל». A linked office publishes its apps as `remote:` entries, and layer 0 renders one record per app
+// (`.generated/registry/remote.<office>.<alias>.json`) carrying the name the far office gives it, its office's own
+// label and the agent API's port on the link. The list is read from those records — the compiler's, never a list
+// kept here — so an office that is linked or unlinked is offered or dropped by its own declaration.
+// These are NOT the office's own apps: a conversation is not opened in them from this door (its sign-in and its
+// token are the far office's), so the screen offers what it can honestly offer — to see that it answers and to open
+// its own screen. Health is asked without a token on purpose: an agent.v1 door answers its health before its gate.
+const remoteCache = new Map();                                      // office → { at, apps }
+function remoteClaudeApps(office) {
+  const hit = remoteCache.get(office);
+  if (hit && Date.now() - hit.at < 30000) return hit.apps;
+  const reg = path.join(office, ".generated", "registry");
+  const apps = [];
+  try {
+    for (const f of readdirSync(reg).filter((n) => n.startsWith("remote.") && n.endsWith(".json")).sort()) {
+      let r = null;
+      try { r = JSON.parse(readFileSync(path.join(reg, f), "utf8")); } catch { continue; }
+      const app = String((r && r.app) || ""), rem = (r && r.remote) || {};
+      if (app !== CLAUDE_OF && !app.startsWith(`${CLAUDE_OF}-`)) continue;
+      // no agent API published, or no office to name: it cannot be asked anything from here, so it is not offered
+      const port = Number(r && r.agent_api_port) || 0;
+      if (!port || !rem.office) continue;
+      const id = String((r && r.id) || `${app}.${rem.office}`);
+      const l = rem.label && typeof rem.label === "object" ? rem.label : null;
+      apps.push({ id, key: app.slice(CLAUDE_OF.length + 1) || "", title: r.title && typeof r.title === "object" ? r.title : null,
+                  api: `http://${id}:${port}`, container: null, declared: true, remote: true,
+                  office: String(rem.office), office_name: labelIn(l) || String(rem.office) });
+    }
+  } catch { /* no registry here: this office sees only its own */ }
+  remoteCache.set(office, { at: Date.now(), apps });
+  return apps;
+}
 // Each app's action token, read from its own container (as `dgo agent --app <id>` does), never handed to a browser.
 const claudeTokens = new Map(), tokenFailedAt = new Map();
 function readClaudeToken(app) {
   // (no token, no request: nothing left this door — a message is «not sent», never «not known», code no-exec)
-  if (Date.now() - (tokenFailedAt.get(app.id) || 0) < 60000) return Promise.reject(new UiError(502, "אפליקציית Claude של הלשכה אינה זמינה", "no-exec"));
+  const absent = () => L("יישום Claude של הלשכה אינו זמין", "The office's Claude app is not available");
+  if (Date.now() - (tokenFailedAt.get(app.id) || 0) < 60000) return Promise.reject(new UiError(502, absent(), "no-exec"));
   return new Promise((resolve, reject) => {
     execFile("docker", ["exec", app.container, "sh", "-c", 'cat "$AGENT_TOKEN_FILE"'], { timeout: 10000 }, (err, out) => {
       const t = String(out || "").trim();
-      if (err || !t) { tokenFailedAt.set(app.id, Date.now()); return reject(new UiError(502, err ? "אפליקציית Claude של הלשכה אינה זמינה" : "לאפליקציית Claude אין עדיין טוקן פעולה", "no-exec")); }
+      if (err || !t) { tokenFailedAt.set(app.id, Date.now()); return reject(new UiError(502, err ? absent() : L("ליישום Claude אין עדיין טוקן פעולה", "The Claude app has no action token yet"), "no-exec")); }
       resolve(t);
     });
   });
@@ -128,46 +211,60 @@ async function tokenOf(app) {
   if (!claudeTokens.has(app.id)) claudeTokens.set(app.id, await tokenReader(app));
   return claudeTokens.get(app.id);
 }
+// What this screen hands the Claude app is a person's own turn (agent.v1 `lane: "owner"`, DGO-3169): the app's cap of
+// running turns is the workers', and his message never waits in its line for it (msg 4004: «לא אמור להיות תור»).
+const OWNER = "owner";
 // What the Claude door's refusal MEANS, in the words the person reads (the codes are bina-claude's agent.v1
 // and its desktop driver's; the English original goes to this container's log, never to the screen —
 // «לא נשלח: nothing was sent: the text is not in the composer…» reached the owner's phone, EXU-64 07:41).
-const SENT_NOTHING = "לא נשלח דבר — אפשר לשלוח שוב.";
+// Each entry is read when it is said (a getter), so it is in the office's language of that moment.
+const sentNothing = () => L("לא נשלח דבר — אפשר לשלוח שוב.", "Nothing was sent — you can send again.");
+// Anthropic refused the app's account a token, so the app started no conversation (bina-claude `account-refused`,
+// DGO-3572): Anthropic's own code in the words when the door gave it — the phone said «handing over…» while it happened
+const refusedSays = (why) => `${L(`Anthropic דחתה את החשבון שמחובר ליישום Claude${why ? ` (${why})` : ""}, ולכן השיחה לא נפתחה.`,
+  `Anthropic refused the account the Claude app is signed in with${why ? ` (${why})` : ""}, so the conversation did not start.`)} ${sentNothing()}`;
+// a code's words, with Anthropic's code when the door gave it (`refused`: its answer, or a promise's read)
+const saysFor = (code, refused) => (code === "account-refused" && refused
+  ? refusedSays(String(refused).replace(/[^a-z_]/g, "").slice(0, 60)) : CLAUDE_SAYS[code]);
 const CLAUDE_SAYS = {
-  "not-sent": `המסך של אפליקציית Claude לא היה מוכן לקבל את ההודעה. ${SENT_NOTHING}`,
-  "no-window": `המסך של אפליקציית Claude לא פתוח. ${SENT_NOTHING}`,
-  "dropped": `אפליקציית Claude לא פתחה שיחה חדשה בזמן. ${SENT_NOTHING}`,
-  "not-focused": `אפליקציית Claude מציגה עכשיו שיחה אחרת. ${SENT_NOTHING}`,
-  "no-app": `אפליקציית Claude לא ענתה. ${SENT_NOTHING}`,
-  "no-app-session": `אפליקציית Claude של הלשכה לא זמינה כרגע. ${SENT_NOTHING}`,
-  "no-exec": `אפליקציית Claude של הלשכה לא זמינה כרגע. ${SENT_NOTHING}`,
-  "locked": "Claude מטפל ברגע זה בהודעה אחרת. לא נשלח דבר — שלחו שוב בעוד רגע.",
-  "busy": "השיחה הזאת עובדת עכשיו. אפשר לשלוח כשהיא מסיימת, או לעצור אותה.",
-  "waiting": "השיחה הזאת מחכה לאישור או לתשובה שלך באפליקציה הרשמית.",
-  "no-session": "השיחה הזאת לא נמצאה באפליקציית Claude.",
-  "not-confirmed": "ההודעה נמסרה ל-Claude אבל עוד לא מופיעה בשיחה. בדקו ברשימה לפני ששולחים שוב.",
-  "unknown": "לא ידוע אם ההודעה נשלחה. בדקו ברשימה לפני ששולחים שוב.",
+  get "account-refused"() { return refusedSays(""); },
+  get "not-sent"() { return `${L("המסך של יישום Claude לא היה מוכן לקבל את ההודעה.", "The Claude app's screen was not ready to take the message.")} ${sentNothing()}`; },
+  get "no-window"() { return `${L("המסך של יישום Claude לא פתוח.", "The Claude app's screen is not open.")} ${sentNothing()}`; },
+  get "dropped"() { return `${L("יישום Claude לא פתח שיחה חדשה בזמן.", "The Claude app did not open a new conversation in time.")} ${sentNothing()}`; },
+  get "not-focused"() { return `${L("יישום Claude מציג עכשיו שיחה אחרת.", "The Claude app is showing another conversation now.")} ${sentNothing()}`; },
+  get "no-app"() { return `${L("יישום Claude לא ענה.", "The Claude app did not answer.")} ${sentNothing()}`; },
+  get "no-app-session"() { return `${L("יישום Claude של הלשכה לא זמין כרגע.", "The office's Claude app is not available right now.")} ${sentNothing()}`; },
+  get "no-exec"() { return `${L("יישום Claude של הלשכה לא זמין כרגע.", "The office's Claude app is not available right now.")} ${sentNothing()}`; },
+  get "locked"() { return L("Claude מטפל ברגע זה בהודעה אחרת. לא נשלח דבר — שלחו שוב בעוד רגע.", "Claude is handling another message right now. Nothing was sent — send again in a moment."); },
+  get "busy"() { return L("השיחה הזאת עובדת עכשיו. אפשר לשלוח כשהיא מסיימת, או לעצור אותה.", "This conversation is working now. You can send when it finishes, or stop it."); },
+  get "waiting"() { return L("השיחה הזאת מחכה לאישור או לתשובה שלך ביישום הרשמי.", "This conversation is waiting for your approval or answer in the official app."); },
+  get "no-session"() { return L("השיחה הזאת לא נמצאה ביישום Claude.", "This conversation was not found in the Claude app."); },
+  get "not-confirmed"() { return L("ההודעה נמסרה ל-Claude אבל עוד לא מופיעה בשיחה. בדקו ברשימה לפני ששולחים שוב.", "The message was handed to Claude but does not show in the conversation yet. Check the list before sending again."); },
+  get "unknown"() { return L("לא ידוע אם ההודעה נשלחה. בדקו ברשימה לפני ששולחים שוב.", "It is not known whether the message was sent. Check the list before sending again."); },
   // the text went into the app's composer, and something stopped it before Return (a turn began, another page came up)
-  "left-in-composer": "ההודעה נכנסה לתיבת הכתיבה באפליקציית Claude אבל לא נשלחה — היא מחכה שם. אפשר לשלוח אותה משם.",
-  "too-large": "ההודעה ארוכה מדי לאפליקציית Claude.",
-  "no-text": "ההודעה ריקה.",
-  "not-started": "השיחה עוד נפתחת באפליקציית Claude — אפשר לעצור אותה כשהיא מתחילה.",
+  get "left-in-composer"() { return L("ההודעה נכנסה לתיבת הכתיבה ביישום Claude אבל לא נשלחה — היא מחכה שם. אפשר לשלוח אותה משם.", "The message went into the Claude app's composer but was not sent — it is waiting there. You can send it from there."); },
+  get "too-large"() { return L("ההודעה ארוכה מדי ליישום Claude.", "The message is too long for the Claude app."); },
+  get "no-text"() { return L("ההודעה ריקה.", "The message is empty."); },
+  // it waited in the line past its limit (bina-claude's line, DGO-3159): that late it would reach a session that moved on
+  get "stale"() { return `${L("ההודעה חיכתה בתור יותר מדי זמן ולא נמסרה, כדי שלא תגיע באיחור.", "The message waited in the queue too long and was not handed over, so that it does not arrive late.")} ${sentNothing()}`; },
+  get "not-started"() { return L("השיחה עוד נפתחת ביישום Claude — אפשר לעצור אותה כשהיא מתחילה.", "The conversation is still opening in the Claude app — you can stop it once it starts."); },
 };
 // The refusals after which NOTHING reached the app (bina-claude's own UNSENT, and a text it would not take): the
 // words may be sent again. Every other failure (unknown, not-confirmed, a timeout, a code not known here) may have
 // delivered the message, so it is said as «not known», and the words are not offered again (DGO-2044, second reader).
-const UNSENT = new Set(["no-text", "not-sent", "dropped", "locked", "busy", "waiting", "no-window", "no-app", "no-app-session",
-                        "not-focused", "no-session", "no-exec", "too-large", "token"]);
+const UNSENT = new Set(["no-text", "not-sent", "dropped", "stale", "locked", "busy", "waiting", "no-window", "no-app",
+                        "no-app-session", "not-focused", "no-session", "no-exec", "too-large", "token", "account-refused"]);
 // What a refused STOP means (a stop is not a message: «send again» would be wrong here); the screen says «לא נעצר: …»
 const CANCEL_SAYS = {
-  "locked": "Claude מטפל ברגע זה בהודעה אחרת — אפשר לעצור בעוד רגע.",
-  "busy": "אפליקציית Claude עסוקה כרגע בשיחה אחרת — אפשר לעצור בעוד רגע.",
-  "dropped": "אפליקציית Claude לא הציגה את השיחה בזמן — אפשר לנסות שוב.",
-  "not-confirmed": "נלחץ Esc, אבל השיחה עדיין עובדת — אפשר לנסות שוב, או לעצור באפליקציה הרשמית.",
-  "unknown": "אפליקציית Claude לא ענתה בזמן — ייתכן שהשיחה כבר נעצרה.",
-  "not-started": "השיחה עוד נפתחת באפליקציית Claude — אפשר לעצור אותה כשהיא מתחילה.",
-  "no-app": "אפליקציית Claude לא עונה כרגע — אפשר לנסות לעצור בעוד רגע.",
-  "no-exec": "אפליקציית Claude של הלשכה לא זמינה כרגע — אפשר לנסות לעצור בעוד רגע.",
-  "token": "אפליקציית Claude לא קיבלה את הבקשה — אפשר לנסות לעצור בעוד רגע.",
+  get "locked"() { return L("Claude מטפל ברגע זה בהודעה אחרת — אפשר לעצור בעוד רגע.", "Claude is handling another message right now — you can stop in a moment."); },
+  get "busy"() { return L("יישום Claude עסוק כרגע בשיחה אחרת — אפשר לעצור בעוד רגע.", "The Claude app is busy with another conversation — you can stop in a moment."); },
+  get "dropped"() { return L("יישום Claude לא הציג את השיחה בזמן — אפשר לנסות שוב.", "The Claude app did not show the conversation in time — you can try again."); },
+  get "not-confirmed"() { return L("נלחץ Esc, אבל השיחה עדיין עובדת — אפשר לנסות שוב, או לעצור ביישום הרשמי.", "Esc was pressed, but the conversation is still working — try again, or stop it in the official app."); },
+  get "unknown"() { return L("יישום Claude לא ענה בזמן — ייתכן שהשיחה כבר נעצרה.", "The Claude app did not answer in time — the conversation may have stopped already."); },
+  get "not-started"() { return L("השיחה עוד נפתחת ביישום Claude — אפשר לעצור אותה כשהיא מתחילה.", "The conversation is still opening in the Claude app — you can stop it once it starts."); },
+  get "no-app"() { return L("יישום Claude לא עונה כרגע — אפשר לנסות לעצור בעוד רגע.", "The Claude app is not answering right now — try stopping in a moment."); },
+  get "no-exec"() { return L("יישום Claude של הלשכה לא זמין כרגע — אפשר לנסות לעצור בעוד רגע.", "The office's Claude app is not available right now — try stopping in a moment."); },
+  get "token"() { return L("יישום Claude לא קיבל את הבקשה — אפשר לנסות לעצור בעוד רגע.", "The Claude app did not accept the request — try stopping in a moment."); },
 };
 async function claude(app, method, p, body, timeoutMs) {
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -188,9 +285,9 @@ async function claude(app, method, p, body, timeoutMs) {
       console.error(`[bina-ds] ui: ${app.id} ${method} ${p}: ${e && e.message}`);
       // a connection that never opened sent nothing; a timeout may have (the app could be pressing keys)
       if (e && e.cause && ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH"].includes(e.cause.code)) {
-        throw new UiError(502, method === "GET" ? "אפליקציית Claude לא עונה כרגע." : CLAUDE_SAYS["no-app"], "no-app");
+        throw new UiError(502, method === "GET" ? L("יישום Claude לא עונה כרגע.", "The Claude app is not answering right now.") : CLAUDE_SAYS["no-app"], "no-app");
       }
-      throw new UiError(504, method === "GET" ? "אפליקציית Claude לא ענתה בזמן." : CLAUDE_SAYS.unknown, method === "GET" ? "no-answer" : "unknown");
+      throw new UiError(504, method === "GET" ? L("יישום Claude לא ענה בזמן.", "The Claude app did not answer in time.") : CLAUDE_SAYS.unknown, method === "GET" ? "no-answer" : "unknown");
     }
     if (r.status === 401 && attempt === 0) { claudeTokens.delete(app.id); continue; }   // a recreated app has a new token
     const text = await r.text();
@@ -201,7 +298,7 @@ async function claude(app, method, p, body, timeoutMs) {
       const code = json && typeof json.code === "string" ? json.code : null;
       // a refusal this door does not know: for a read, the app did not answer as it should; for a message, it may
       // have gone, so it is not said to be unsent
-      const said = CLAUDE_SAYS[code] || (method === "GET" ? "אפליקציית Claude לא ענתה כמו שצריך." : CLAUDE_SAYS.unknown);
+      const said = saysFor(code, json && json.refused) || (method === "GET" ? L("יישום Claude לא ענה כמו שצריך.", "The Claude app did not answer as it should.") : CLAUDE_SAYS.unknown);
       throw new UiError(r.status === 404 ? 404 : 502, said, code || (method === "GET" ? "no-answer" : "unknown"));
     }
     return json;
@@ -237,10 +334,10 @@ async function claudeAll(app, id) {
     } catch (e) {
       if (e instanceof UiError) throw e;
       console.error(`[bina-ds] ui: Claude history of ${id}: ${e && e.message}`);
-      throw new UiError(504, "ההיסטוריה המלאה של Claude לא נטענה בזמן. אפשר לנסות שוב.");
+      throw new UiError(504, L("ההיסטוריה המלאה של Claude לא נטענה בזמן. אפשר לנסות שוב.", "Claude's whole history did not load in time. You can try again."));
     } finally { clearTimeout(timer); ctl.abort(); }
   }
-  throw new UiError(502, "אפליקציית Claude של הלשכה לא זמינה כרגע.");
+  throw new UiError(502, L("יישום Claude של הלשכה לא זמין כרגע.", "The office's Claude app is not available right now."));
 }
 async function claudeStatus(app) {
   try {
@@ -251,7 +348,10 @@ async function claudeStatus(app) {
 // What the screen is told about each Claude app: its id (the console's tile is `#/m/<id>`), its key and title, its state.
 const claudeFacts = async (apps) => (await Promise.all(apps.map((app) => claudeStatus(app))))
   .map((s, i) => ({ id: apps[i].id, key: apps[i].key || "", title: apps[i].title,
-                    declared: typeof apps[i].declared === "boolean" ? apps[i].declared : null, ...s }));
+                    declared: typeof apps[i].declared === "boolean" ? apps[i].declared : null,
+                    // a Claude Desktop of a LINKED office (msg 3367): which office runs it and what that office calls itself
+                    ...(apps[i].remote ? { remote: true, office: apps[i].office, office_name: apps[i].office_name } : {}),
+                    ...s }));
 
 // ── where Azaria may run (DGO-2036): the cloud providers, where each one's key comes from, and the
 // office's computers that serve a local model ──────────────────────────────────────────────────────
@@ -267,6 +367,7 @@ const OFFERS = {
   openai: { ref: "OPENAI_API_KEY", connection: "openai-key", name: "OpenAI" },
   anthropic: { ref: "ANTHROPIC_API_KEY", connection: "anthropic-key", name: "Anthropic" },
   glm: { ref: "ZAI_API_KEY", connection: "zai-key", name: "GLM (Z.ai)" },
+  google: { ref: "GEMINI_API_KEY", connection: "gemini-key", name: "Google Gemini" },
 };
 // A local model's route is `dgo-ollama-<office>` (tools/llm-routes.mjs): this office's own Ollama, or a
 // linked office's. A label is what an office calls ITSELF, so it is shown only for an office of our own herd (the
@@ -281,12 +382,14 @@ async function vaultWrite(connection, value) {
   const r = await fetch(`${VAULT}/api/set/${encodeURIComponent(connection)}`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ value }),
     signal: AbortSignal.timeout(15000) });
-  if (!r.ok) throw new UiError(502, "הסודות של הלשכה לא קיבלו את המפתח, ולכן לא שונה דבר. אפשר לנסות שוב.");
+  if (!r.ok) throw new UiError(502, keyRefused());
 }
+const keyRefused = () => L("הסודות של הלשכה לא קיבלו את המפתח, ולכן לא שונה דבר. אפשר לנסות שוב.",
+                           "The office's secrets did not take the key, so nothing changed. You can try again.");
 const LOCAL = /^dgo-ollama-([a-z0-9][a-z0-9-]{0,62})$/;
 function computerOf(office, route) {
   const id = (LOCAL.exec(route) || [])[1] || "";
-  if (id === "local") return { id, name: "המחשב של הלשכה", here: true, ours: true };
+  if (id === "local") return { id, name: L("המחשב של הלשכה", "The office's computer"), here: true, ours: true };
   const reg = path.join(office, ".generated", "registry");
   let ours = false;
   try {
@@ -294,12 +397,12 @@ function computerOf(office, route) {
     for (const [oid, o] of Object.entries((herd && herd.offices) || {}))
       if (oid === id || (Array.isArray(o && o.aliases) && o.aliases.includes(id))) ours = true;
   } catch { /* no herd registry here: no office is known to be ours */ }
-  if (!ours) return { id, name: `${id} · מחוץ לעדר`, here: false, ours: false };
+  if (!ours) return { id, name: `${id} · ${L("מחוץ לעדר", "outside the herd")}`, here: false, ours: false };
   try {
     for (const f of readdirSync(reg).filter((n) => n.startsWith(`remote.${id}.`) && n.endsWith(".json")).sort()) {
       const r = JSON.parse(readFileSync(path.join(reg, f), "utf8"));
       const l = r && r.remote && r.remote.label;
-      if (l && (l.he || l.en)) return { id, name: String(l.he || l.en), here: false, ours: true };
+      if (l && (l.he || l.en)) return { id, name: labelIn(l), here: false, ours: true };
     }
   } catch { /* its registry is unreadable: its id */ }
   return { id, name: id, here: false, ours: true };
@@ -311,7 +414,10 @@ function azariaRow(s) {
   const asks = (s.questions || []).filter((q) => q && q.questions && q.questions.length);
   return { id: s.id, engine: "azaria", title: s.title || null, running: !!s.running, waiting: asks.length ? "question" : null,
            updated_at: s.updated_at || null, turns: s.turns ?? null, model: s.model || null, model_label: label(s.model), preset: s.preset || null,
-           todos: Array.isArray(s.todos) ? s.todos : null, questions: asks, can_retry: !!s.can_retry, queue: s.queue || 0 };
+           cost: s.cost || null,
+           todos: Array.isArray(s.todos) ? s.todos : null, questions: asks, can_retry: !!s.can_retry, queue: s.queue || 0,
+           // the messages in the harness inbox, for the queue dock (DGO-3502)
+           queue_items: Array.isArray(s.queue_items) ? s.queue_items : [] };
 }
 // How much of its model's context window a Claude conversation uses, as its app's door measured it (DGO-2575: the ring
 // beside the run mode; bina-claude server.mjs contextOf): {used, window} in tokens, or null — a door that says nothing,
@@ -343,6 +449,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
                            follow = null, upload = null, claudeApps = null, claudeToken = null, officeEngine = null,
                            vaultSet = null }) {
   tokenReader = claudeToken || readClaudeToken;                    // this door's own: nothing kept from another
+  if (office) { officeDir = office; Object.assign(langSeen, { at: 0, mtime: null, doc: LANG_FALLBACK }); }   // whose language it speaks
   claudeTokens.clear(); tokenFailedAt.clear(); appsCache.clear();
   const appsNow = claudeApps || (() => claudeAppsIn(office));
   // Which Claude app holds a conversation: the one the screen names (`app`, from this door's own row), else the one
@@ -483,13 +590,15 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     // each Claude app's own menus (DGO-2575): its live model catalog, its run modes, and what its composer starts a new
     // conversation with — read from that app's door; one that does not answer leaves the screen its measured list
     const apps = appsNow(), claudes = await claudeFacts(apps);
+    // the Claude Desktops of the linked offices: seen and opened here, never run from this office's door
+    const remote = await claudeFacts(remoteClaudeApps(office));
     const menus = await Promise.all(apps.map((app, i) => (claudes[i].installed ? claude(app, "GET", "/v1/models", null, 5000).catch(() => null) : null)));
     claudes.forEach((c, i) => { const m = menus[i]; if (m && Array.isArray(m.models) && m.models.length) { c.catalog = { models: m.models, modes: m.modes || null }; c.composer = m.composer || null; } });
     // the office's default engine (engine.mjs, GET/PUT /v1/engine; the owner, msg 1895): what a NEW conversation on
     // this screen opens with when this device has not chosen one
     let office_engine = null;
     try { office_engine = officeEngine ? officeEngine() : null; } catch { office_engine = null; }
-    return { azaria: catalog, claude: claudes[0], claudes, computers, office_engine };
+    return { azaria: catalog, claude: claudes[0], claudes, remote_claudes: remote, computers, office_engine };
   }
 
   // Every place a conversation can run, and what each one needs: a cloud provider (is its key there, and
@@ -514,7 +623,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     });
     const local = groups.filter((g) => LOCAL.test(g.id)).map((g) => ({ id: g.id, computer: computerOf(office, g.id),
       models: (g.models || []).map((m) => m.id), routable: can(g.id) }));
-    return { cloud, local, claude: claudes[0], claudes, keys_read: !!creds };
+    return { cloud, local, claude: claudes[0], claudes, remote_claudes: await claudeFacts(remoteClaudeApps(office)), keys_read: !!creds };
   }
   // A provider's key, taken from the office's secrets: its reference points at its connection from now on
   // (the value is the pointer, never a key). Refused for anything outside the table above, and never written over
@@ -522,14 +631,14 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   // is the whole value, so it would replace that key with whatever the vault holds — maybe nothing (second reader).
   async function bindKey(id) {
     const o = Object.hasOwn(OFFERS, id) ? OFFERS[id] : null;
-    if (!o) throw new UiError(404, "אין ספק כזה");
+    if (!o) throw new UiError(404, L("אין ספק כזה", "No such provider"));
     let v = null;
     try { const d = await rpc("credentials/describe", { refs: [o.ref] }); v = ((d && (d.views || d)) || {})[o.ref] || null; }
     catch { v = null; }
     // an answer that does not SAY whether the key is there (no view, another shape) is not «no key» (second reader)
-    if (!v || typeof v.configured !== "boolean") throw new UiError(503, "לא ידוע כרגע מאיפה המפתח של הספק, ולכן לא שונה דבר. אפשר לנסות שוב.");
+    if (!v || typeof v.configured !== "boolean") throw new UiError(503, L("לא ידוע כרגע מאיפה המפתח של הספק, ולכן לא שונה דבר. אפשר לנסות שוב.", "It is not known right now where the provider's key comes from, so nothing changed. You can try again."));
     if (v.configured && !String(v.source || "").startsWith("office-vault:"))
-      throw new UiError(409, `ל-${o.name} כבר יש מפתח שעובד, והוא נשאר כמו שהוא.`);
+      throw new UiError(409, L(`ל-${o.name} כבר יש מפתח שעובד, והוא נשאר כמו שהוא.`, `${o.name} already has a key that works, and it stays as it is.`));
     await rpc("credentials/set", { ref: o.ref, value: `vault:${o.connection}` });
     return { id, connection: o.connection };
   }
@@ -542,15 +651,15 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   // door's own words, and what comes back is where the key lives and whether the harness now sees one.
   async function setKey(id, body) {
     const o = Object.hasOwn(OFFERS, id) ? OFFERS[id] : null;
-    if (!o) throw new UiError(404, "אין ספק כזה");
+    if (!o) throw new UiError(404, L("אין ספק כזה", "No such provider"));
     const key = body && typeof body.key === "string" ? body.key.trim() : "";
     // a provider's key is one token: no spaces or line breaks, not a pointer, of a sane length
     if (key.length < 8 || key.length > KEY_MAX || /\s/.test(key) || key.startsWith(VAULT_POINTER))
-      throw new UiError(400, "זה לא נראה כמו מפתח של ספק: מדביקים את המפתח עצמו, בשורה אחת.");
+      throw new UiError(400, L("זה לא נראה כמו מפתח של ספק: מדביקים את המפתח עצמו, בשורה אחת.", "That does not look like a provider's key: paste the key itself, on one line."));
     try { await (vaultSet || vaultWrite)(o.connection, key); }
-    catch (e) { throw e instanceof UiError ? e : new UiError(502, "הסודות של הלשכה לא קיבלו את המפתח, ולכן לא שונה דבר. אפשר לנסות שוב."); }
+    catch (e) { throw e instanceof UiError ? e : new UiError(502, keyRefused()); }
     try { await rpc("credentials/set", { ref: o.ref, value: `${VAULT_POINTER}${o.connection}` }); }
-    catch { throw new UiError(502, `המפתח נשמר בסודות של הלשכה, אבל ${o.name} עוד לא הופנה אליו. אפשר לנסות שוב.`); }
+    catch { throw new UiError(502, L(`המפתח נשמר בסודות של הלשכה, אבל ${o.name} עוד לא הופנה אליו. אפשר לנסות שוב.`, `The key is saved in the office's secrets, but ${o.name} does not point to it yet. You can try again.`)); }
     let v = null;
     try { const d = await rpc("credentials/describe", { refs: [o.ref] }); v = ((d && (d.views || d)) || {})[o.ref] || null; }
     catch { v = null; }
@@ -621,7 +730,8 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
         // no app keeps this promise any more (it restarted, or a day went by): its start may have sent before it forgot
         else if (gone) {
           f = { at: Date.now(), text: words, code: "no-session", maybe: true,
-                error: "אפליקציית Claude כבר לא מכירה את השיחה הזאת — ייתכן שההודעה נשלחה לפני כן. בדקו ברשימה." };
+                error: L("יישום Claude כבר לא מכיר את השיחה הזאת — ייתכן שההודעה נשלחה לפני כן. בדקו ברשימה.",
+                         "The Claude app no longer knows this conversation — the message may have been sent before. Check the list.") };
           failedSend.set(id, f);
         }
         // the app cannot be asked right now (a deploy): still on its way, asked again next read — for five minutes
@@ -635,7 +745,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
           // what the app says is kept (the list then carries the row, and every later read says the same)
           const code = typeof said.failed === "string" ? said.failed : (said.blank ? "never-started" : "unknown");
           f = { at: Date.now(), text: words, code,
-                error: code === "never-started" ? `ההודעה לא הגיעה לאפליקציית Claude. ${SENT_NOTHING}` : (CLAUDE_SAYS[code] || CLAUDE_SAYS.unknown),
+                error: code === "never-started" ? `${L("ההודעה לא הגיעה ליישום Claude.", "The message did not reach the Claude app.")} ${sentNothing()}` : (saysFor(code, said.refused) || CLAUDE_SAYS.unknown),
                 ...(code === "never-started" || UNSENT.has(code) ? {} : { maybe: true }) };
           failedSend.set(id, f);
         }
@@ -685,12 +795,14 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
 
   // One message to Azaria: its text, the files attached to it (by the receipts their upload gave), and the
   // person's own time zone. rc.3's prompt parts: text · {file, receiptId} (an image's receipt enters as the image).
-  async function promptAzaria(id, text, receipts, tz) {
+  // `mode` (DGO-3502): "queue" waits in the harness inbox for the next turn; "steer" puts the message into the
+  // RUNNING turn's next step, so the agent reads it now — the harness's own `agent.steer`.
+  async function promptAzaria(id, text, receipts, tz, mode = "queue") {
     const content = [];
     if (text) content.push({ type: "text", text });
     for (const r of receipts) content.push({ type: "file", receiptId: r });
-    if (!content.length) throw new UiError(400, "ההודעה ריקה");
-    await rpc("session/prompt", { request: { requestId: randomUUID(), sessionId: id, mode: "queue", content, ...(tz ? { clientTimeZone: tz } : {}) } });
+    if (!content.length) throw new UiError(400, L("ההודעה ריקה", "The message is empty"));
+    await rpc("session/prompt", { request: { requestId: randomUUID(), sessionId: id, mode: mode === "steer" ? "steer" : "queue", content, ...(tz ? { clientTimeZone: tz } : {}) } });
   }
   const receiptsOf = (b) => (Array.isArray(b.receipts) ? b.receipts.filter((r) => typeof r === "string" && r).slice(0, 20) : []);
   const tzOf = (b) => (typeof b.tz === "string" && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(b.tz) ? b.tz : null);
@@ -698,11 +810,11 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   async function create(b) {
     const text = typeof b.text === "string" ? b.text.trim() : "";
     if (b.engine === "claude") {
-      if (!text && !b.hold) throw new UiError(400, "ההודעה ריקה");
+      if (!text && !b.hold) throw new UiError(400, L("ההודעה ריקה", "The message is empty"));
       // the Claude app it runs in: the one chosen (by its id, only one of this office's), else the first
       const apps = appsNow();
       const app = typeof b.app === "string" && b.app ? apps.find((a) => a.id === b.app) : apps[0];
-      if (!app) throw new UiError(404, "אפליקציית Claude הזאת לא נמצאה בלשכה.");
+      if (!app) throw new UiError(404, L("יישום Claude הזה לא נמצא בלשכה.", "This Claude app is not in the office."));
       // the conversation opens AT ONCE: the app gives a promise of one (`pending-…`) in milliseconds, and its first
       // message — which drives the app's own screen — starts it in the background, under the same id
       // (asking for a promise sends nothing: if the app does not answer, it is «not answering», never «not known»).
@@ -710,14 +822,14 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
       // first message goes (DGO-2575). `hold`: the files come first, then the message (send below).
       const r = await claude(app, "POST", "/v1/sessions", claudeSettingsOf(b), 15000).catch(() => { throw new UiError(502, CLAUDE_SAYS["no-app"], "no-app"); });
       const pid = typeof r?.id === "string" ? r.id : "";
-      if (!ID.test(pid)) throw new UiError(502, `אפליקציית Claude לא פתחה שיחה. ${SENT_NOTHING}`);
+      if (!ID.test(pid)) throw new UiError(502, `${L("יישום Claude לא פתח שיחה.", "The Claude app did not open a conversation.")} ${sentNothing()}`);
       owner.set(pid, app.id);
       if (b.hold) return { id: pid, engine: "claude", app: app.id, held: true };
-      inBackground(app, pid, text, () => claude(app, "POST", `/v1/sessions/${encodeURIComponent(pid)}/messages`, { text }));
+      inBackground(app, pid, text, () => claude(app, "POST", `/v1/sessions/${encodeURIComponent(pid)}/messages`, { text, lane: OWNER }));
       return { id: pid, engine: "claude", app: app.id, pending: true };
     }
     // `hold`: open the conversation without a message yet — its files are uploaded to it first
-    if (!text && !b.hold) throw new UiError(400, "ההודעה ריקה");
+    if (!text && !b.hold) throw new UiError(400, L("ההודעה ריקה", "The message is empty"));
     const created = await rpc("session/create", { request: { cwd: office, ...(b.preset ? { agentPreset: String(b.preset) } : {}) } });
     const id = created.sessionId;
     // A model chosen for this conversation (the picker's choice, or a fallback from a default without a key).
@@ -733,22 +845,45 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     const text = typeof b.text === "string" ? b.text.trim() : "";
     const receipts = receiptsOf(b);
     if (engineOf(id) === "claude") {
-      if (!text && !receipts.length) throw new UiError(400, "ההודעה ריקה");
+      if (b.mode === "steer") throw new UiError(400, L("הפרעה היא רק בשיחה של עזריה — ב-Claude אפשר להוסיף לתור ולעצור.", "Steering is only for Azaria's conversation — in Claude, queue or stop."));
+      if (!text && !receipts.length) throw new UiError(400, L("ההודעה ריקה", "The message is empty"));
       // accepted at once; handed to the app in the background (its read-back says how it went). Its files were taken
       // by the app's door already (upload below): their receipts go with the text, and the app attaches them with
       // its own «add files» before Return (DGO-2575)
       const hint = typeof b.app === "string" ? b.app : null, target = realOf(id) || id;
-      if (sending.has(id) || sending.has(target)) throw new UiError(409, "ההודעה הקודמת עוד נמסרת ל-Claude. אפשר לשלוח כשהיא נכנסת.");
+      if (sending.has(id) || sending.has(target)) throw new UiError(409, L("ההודעה הקודמת עוד נמסרת ל-Claude. אפשר לשלוח כשהיא נכנסת.", "The previous message is still being handed to Claude. You can send once it is in."));
       inBackground(appOf(target, hint), target, text || receipts.map((r) => r.split("/").pop()).join(", "),
-        () => viaApp(target, hint, (app) => claude(app, "POST", `/v1/sessions/${encodeURIComponent(target)}/messages`, { text, ...(receipts.length ? { files: receipts } : {}) })));
+        () => viaApp(target, hint, (app) => claude(app, "POST", `/v1/sessions/${encodeURIComponent(target)}/messages`, { text, lane: OWNER, ...(receipts.length ? { files: receipts } : {}) })));
       return { accepted: true, id: target, background: true };
-    } else { await promptAzaria(id, text, receipts, tzOf(b)); refreshList(true); }
+    } else {
+      await promptAzaria(id, text, receipts, tzOf(b), b.mode === "steer" ? "steer" : "queue");
+      refreshList(true);
+      return { accepted: true, id, mode: b.mode === "steer" ? "steer" : "queue" };
+    }
     return { accepted: true, id };
+  }
+
+  // One message already waiting in Azaria's queue (DGO-3502): send it into the running turn now («steer» — the
+  // harness's own queue action), or take it out of the queue. The screen's queue dock, beside the composer.
+  async function queueAction(id, itemId, b) {
+    if (engineOf(id) === "claude") throw new UiError(501, AZARIA_ONLY());
+    const kind = typeof b.action === "string" ? b.action : "";
+    if (typeof itemId !== "string" || !itemId || (kind !== "steer" && kind !== "remove")) throw new UiError(400, L("בקשה לא תקינה", "An invalid request"));
+    try {
+      await rpc("session/updateQueue", { request: { sessionId: id, itemId, action: { kind } } });
+    } catch (e) {
+      const code = String((e && e.code) || "");
+      if (/queue-item-not-found/.test(code)) throw new UiError(409, L("ההודעה הזאת כבר לא בתור.", "That message is no longer in the queue."));
+      if (/steer-unavailable/.test(code)) throw new UiError(409, L("אי אפשר להפריע כרגע — עזריה כבר לא באמצע צעד. היא תגיע בתורה.", "Cannot steer now — Azaria is no longer mid-step. It will go in its turn."));
+      throw e;
+    }
+    refreshList(true);
+    return { accepted: true, id, item_id: itemId, action: kind };
   }
 
   // A failed turn continued as it was (the harness's conversationContinuation): an empty prompt resumes it.
   async function retry(id) {
-    if (engineOf(id) === "claude") throw new UiError(501, AZARIA_ONLY);
+    if (engineOf(id) === "claude") throw new UiError(501, AZARIA_ONLY());
     await rpc("session/prompt", { request: { requestId: randomUUID(), sessionId: id, mode: "queue", content: [] } });
     refreshList(true);
     return { accepted: true, id };
@@ -757,12 +892,12 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   // A sent message, edited: the conversation is forked just before it (the original stays as it was), and the
   // new words go to the fork — the Claude apps' edit-and-branch.
   async function edit(id, b) {
-    if (engineOf(id) === "claude") throw new UiError(501, AZARIA_ONLY);
+    if (engineOf(id) === "claude") throw new UiError(501, AZARIA_ONLY());
     const seq = Math.floor(Number(b.seq)), text = typeof b.text === "string" ? b.text.trim() : "";
-    if (!(seq > 0) || !text) throw new UiError(400, "בקשה לא תקינה");
+    if (!(seq > 0) || !text) throw new UiError(400, L("בקשה לא תקינה", "An invalid request"));
     const v = await rpc("session/fork", { request: { sessionId: id, atSeq: seq - 1 } });
     const fork = v?.sessionId || v;
-    if (typeof fork !== "string") throw new UiError(502, "עזריה לא הצליח לפתוח את הגרסה החדשה של השיחה.");
+    if (typeof fork !== "string") throw new UiError(502, L("עזריה לא הצליח לפתוח את הגרסה החדשה של השיחה.", "Azaria could not open the new version of the conversation."));
     await promptAzaria(fork, text, [], tzOf(b));
     refreshList(true);
     return { id: fork, engine: "azaria", forked_from: id };
@@ -770,13 +905,13 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
 
   // The answer to what Azaria asked (ask_user_question): one item per question, by its id.
   async function answer(id, b) {
-    if (engineOf(id) === "claude") throw new UiError(501, AZARIA_ONLY);
+    if (engineOf(id) === "claude") throw new UiError(501, AZARIA_ONLY());
     const callId = typeof b.call_id === "string" ? b.call_id : "";
     const answers = Array.isArray(b.answers) ? b.answers.map((a) => ({ id: String(a.id), selected: Array.isArray(a.selected) ? a.selected.map(String) : [],
       ...(typeof a.custom === "string" && a.custom.trim() ? { custom: a.custom.trim() } : {}) })) : [];
-    if (!callId || !answers.length) throw new UiError(400, "לא נבחרה תשובה");
+    if (!callId || !answers.length) throw new UiError(400, L("לא נבחרה תשובה", "No answer was chosen"));
     const ok = await rpc("userQuestions/answer", { agent: id, callId, answer: { answers } });
-    if (ok === false) throw new UiError(409, "עזריה עוד מחכה לתשובה במסך אחר, או שהשאלה כבר נסגרה. נסו שוב בעוד רגע.");
+    if (ok === false) throw new UiError(409, L("עזריה עוד מחכה לתשובה במסך אחר, או שהשאלה כבר נסגרה. נסו שוב בעוד רגע.", "Azaria is still waiting for an answer on another screen, or the question was already closed. Try again in a moment."));
     refreshList(true);
     return { accepted: true, id };
   }
@@ -787,14 +922,14 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     const mediaType = /^[a-z]+\/[a-z0-9.+-]+$/i.test(q.get("type") || "") ? q.get("type") : "";
     const parts = [];
     let size = 0;
-    for await (const chunk of req) { size += chunk.length; if (size > MAX_UPLOAD) throw new UiError(413, "הקובץ גדול מדי (עד 25MB)."); parts.push(chunk); }
-    if (!size) throw new UiError(400, "הקובץ ריק");
+    for await (const chunk of req) { size += chunk.length; if (size > MAX_UPLOAD) throw new UiError(413, L("הקובץ גדול מדי (עד 25MB).", "The file is too large (up to 25MB).")); parts.push(chunk); }
+    if (!size) throw new UiError(400, L("הקובץ ריק", "The file is empty"));
     if (engineOf(id) === "claude") {
       // a file for a Claude conversation is kept by its app's door, beside the app, until the message that carries it
       // attaches it with the app's own «add files» (DGO-2575); its receipt is the door's
       const hint = q.get("app"), target = realOf(id) || id;
       const r = await viaApp(target, hint, (app) => claude(app, "POST", `/v1/sessions/${encodeURIComponent(target)}/upload?${new URLSearchParams({ name })}`, Buffer.concat(parts), 60000));
-      if (!r || typeof r.receipt !== "string") throw new UiError(502, "אפליקציית Claude לא קיבלה את הקובץ.");
+      if (!r || typeof r.receipt !== "string") throw new UiError(502, L("יישום Claude לא קיבל את הקובץ.", "The Claude app did not take the file."));
       return { receipt: r.receipt, name };
     }
     return upload(id, name, mediaType, Buffer.concat(parts));
@@ -802,17 +937,17 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
 
   // A conversation's own name, and putting it away (the harness archives; it has no delete) or back. These are
   // the harness's: a Claude conversation is renamed and archived in the official app itself.
-  const AZARIA_ONLY = "את זה עושים לשיחת Claude באפליקציה הרשמית.";
+  const AZARIA_ONLY = () => L("את זה עושים לשיחת Claude ביישום הרשמי.", "For a Claude conversation, that is done in the official app.");
   async function rename(id, b) {
-    if (engineOf(id) === "claude") throw new UiError(501, AZARIA_ONLY);
+    if (engineOf(id) === "claude") throw new UiError(501, AZARIA_ONLY());
     const title = typeof b.title === "string" ? b.title.trim().slice(0, 120) : "";
-    if (!title) throw new UiError(400, "השם ריק");
+    if (!title) throw new UiError(400, L("השם ריק", "The name is empty"));
     await rpc("session/rename", { request: { sessionId: id, title } });
     refreshList(true);
     return { id, title };
   }
   async function shelve(id, on) {
-    if (engineOf(id) === "claude") throw new UiError(501, AZARIA_ONLY);
+    if (engineOf(id) === "claude") throw new UiError(501, AZARIA_ONLY());
     const r = on
       ? await rpc("workspace/archiveSession", { request: { sessionId: id, stopActivity: true } })
       : await rpc("workspace/unarchiveSession", { request: { sessionId: id } });
@@ -825,7 +960,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   // sets them in the official app's own menus and answers with what the app's record now says (DGO-2575)
   async function claudeSet(id, b, verb) {
     const set = claudeSettingsOf(b);
-    if (verb === "mode" ? !set.mode : !Object.keys(set).some((k) => k !== "mode")) throw new UiError(400, "לא נבחר מה לשנות");
+    if (verb === "mode" ? !set.mode : !Object.keys(set).some((k) => k !== "mode")) throw new UiError(400, L("לא נבחר מה לשנות", "Nothing was chosen to change"));
     const hint = typeof b.app === "string" ? b.app : null, target = realOf(id) || id;
     const body = verb === "mode" ? { mode: set.mode } : Object.fromEntries(Object.entries(set).filter(([k]) => k !== "mode"));
     const r = await viaApp(target, hint, (app) => claude(app, "POST", `/v1/sessions/${encodeURIComponent(target)}/${verb}`, body, 120000));
@@ -835,7 +970,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   async function switchModel(id, b) {
     if (engineOf(id) === "claude") return claudeSet(id, b, "model");
     const provider = typeof b.provider === "string" ? b.provider : "", model = typeof b.model === "string" ? b.model : "";
-    if (!provider || !model) throw new UiError(400, "לא נבחר מודל");
+    if (!provider || !model) throw new UiError(400, L("לא נבחר מודל", "No model was chosen"));
     await rpc("session/selectModel", { request: { sessionId: id, provider, model, ...(b.effort ? { reasoningEffort: String(b.effort) } : {}) } });
     refreshList(true);
     return { id, model: { provider, model } };
@@ -845,7 +980,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     if (engineOf(id) === "claude") {
       const t = realOf(id) || id;
       // what a refused stop means is not what a refused message means («send again» would be wrong here)
-      if (sending.has(id) || sending.has(t)) throw new UiError(409, "ההודעה עוד נמסרת ל-Claude — אפשר לעצור כשהיא נכנסת.", "handing");
+      if (sending.has(id) || sending.has(t)) throw new UiError(409, L("ההודעה עוד נמסרת ל-Claude — אפשר לעצור כשהיא נכנסת.", "The message is still being handed to Claude — you can stop once it is in."), "handing");
       await viaApp(t, hint, (app) => claude(app, "POST", `/v1/sessions/${encodeURIComponent(t)}/cancel`, {})).catch((e) => {
         if (e instanceof UiError && CANCEL_SAYS[e.code]) throw new UiError(e.status === 504 ? 504 : 409, CANCEL_SAYS[e.code], e.code);
         throw e;
@@ -882,18 +1017,18 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   }
 
   async function readJson(req) {
-    if (!/^application\/json\b/i.test(String(req.headers["content-type"] || ""))) throw new UiError(415, "בקשה לא תקינה");
+    if (!/^application\/json\b/i.test(String(req.headers["content-type"] || ""))) throw new UiError(415, L("בקשה לא תקינה", "An invalid request"));
     const parts = [];
     let size = 0;
-    for await (const chunk of req) { size += chunk.length; if (size > 400000) throw new UiError(413, "ההודעה ארוכה מדי"); parts.push(chunk); }
-    try { return size ? JSON.parse(Buffer.concat(parts).toString("utf8")) : {}; } catch { throw new UiError(400, "בקשה לא תקינה"); }
+    for await (const chunk of req) { size += chunk.length; if (size > 400000) throw new UiError(413, L("ההודעה ארוכה מדי", "The message is too long")); parts.push(chunk); }
+    try { return size ? JSON.parse(Buffer.concat(parts).toString("utf8")) : {}; } catch { throw new UiError(400, L("בקשה לא תקינה", "An invalid request")); }
   }
 
   function serveFile(res, name) {
     const file = path.join(WEB, name);
     if (!existsSync(file)) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }); res.end("not found"); return; }
     res.writeHead(200, { "content-type": FILES[name], "cache-control": "no-cache", "x-content-type-options": "nosniff" });
-    res.end(readFileSync(file));
+    res.end(name === "index.html" ? pageHTML(readFileSync(file, "utf8")) : readFileSync(file));
   }
 
   /** The screen and its door. Answers null when the path is not the screen's (agent.v1 goes on). */
@@ -950,10 +1085,11 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
           payload = await messages(id, lim, q.get("app"));
         }
         else if (req.method === "POST" && parts[2] === "messages") { payload = await send(id, await readJson(req)); status = 202; }
+        else if (req.method === "POST" && parts[2] === "queue") { const cb = await readJson(req); payload = await queueAction(id, cb.item_id, cb); status = 202; }
         else if (req.method === "POST" && parts[2] === "cancel") { const cb = await readJson(req).catch(() => ({})); payload = await cancel(id, typeof cb.app === "string" ? cb.app : null); status = 202; }
         else if (req.method === "POST" && parts[2] === "model") payload = await switchModel(id, await readJson(req));
         else if (req.method === "POST" && parts[2] === "mode") {
-          if (engineOf(id) !== "claude") throw new UiError(501, "מצב ריצה יש לשיחת Claude");
+          if (engineOf(id) !== "claude") throw new UiError(501, L("מצב ריצה יש לשיחת Claude", "Only a Claude conversation has a run mode"));
           payload = await claudeSet(id, await readJson(req), "mode");
         }
         else if (req.method === "POST" && parts[2] === "rename") payload = await rename(id, await readJson(req));
@@ -965,13 +1101,13 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
           await readJson(req).catch(() => ({}));
           payload = await shelve(id, parts[2] === "archive");
         }
-        else throw new UiError(404, "אין כאן דבר כזה");
-      } else throw new UiError(404, "אין כאן דבר כזה");
+        else throw new UiError(404, L("אין כאן דבר כזה", "Nothing like that here"));
+      } else throw new UiError(404, L("אין כאן דבר כזה", "Nothing like that here"));
     } catch (e) {
       status = e instanceof UiError ? e.status : (e.status || 502);
       // the harness's own words (English, a code) go to the log; the person reads what it means
       if (!(e instanceof UiError)) console.error(`[bina-ds] ui: ${req.method} ${p}: ${e && (e.code || "")} ${e && e.message}`);
-      payload = { error: e instanceof UiError ? e.message : "עזריה לא הצליח לבצע את זה כרגע. אפשר לנסות שוב." };
+      payload = { error: e instanceof UiError ? e.message : L("עזריה לא הצליח לבצע את זה כרגע. אפשר לנסות שוב.", "Azaria could not do that right now. You can try again.") };
     }
     res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
     res.end(JSON.stringify(payload));

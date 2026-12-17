@@ -1,0 +1,20 @@
+{
+  "for": "meet",
+  "id": "telegram",
+  "kind": "external",
+  "service": "https://api.telegram.org",
+  "why_external": "Telegram is a service of Telegram FZ-LLC, not software an office can run: the app bridges the office's own bot in the office's group. Nothing of Telegram runs here",
+  "ladder": [
+    {
+      "rung": "official-api",
+      "state": "in-use",
+      "needs": "the office's bot (the vault's telegram_bot instance, the one azaria-group's relay uses) in the office's group, heard through the bot (azaria-group: group.source = bot)",
+      "evidence": "core.telegram.org/bots/api#getfile: a bot may download a file of up to 20 MB; getFile returns file_path, valid for at least an hour, read at https://api.telegram.org/file/bot<token>/<file_path>. #sendmessage with reply_parameters answers the recording. The group's updates are NOT polled here: Telegram gives a bot's updates to one getUpdates reader (a second gets 409), and that reader is azaria-group's relay (relay/botsource.py), which puts every message of the group on dgo:flow:azaria-group and keeps each file id under dgo:azaria-group:file:<chat>:<message>. Read 2026-12-10 (DGO-2118)"
+    },
+    {
+      "rung": "account",
+      "state": "not-built",
+      "evidence": "A recording over 20 MB is beyond the Bot API; the owner's own Telegram account (the telegram app, MTProto) reads any size — the carrying path of DGO-1805. Until it is built, a bigger recording is answered in the group once, with that reason"
+    }
+  ]
+}

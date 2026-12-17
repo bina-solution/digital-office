@@ -9,7 +9,7 @@ What it watches
                 which port — the outbound map, and inbound that never touches the edge (SSH, mail,
                 the link's UDP).
   names         the DNS answers the machine receives and the server name of every TLS connection it
-                opens — so an address on the map reads `api.github.com`, not `140.82.112.5`. A kernel
+                opens — so an address on the map reads `api.github.com`, not `93.184.216.25`. A kernel
                 filter (netparse.BPF_DNS_SNI) hands it those packets and nothing else.
   sign-ins      the machine's sshd, from its journal (accepted keys by fingerprint, failures).
   facts         interfaces, routes, the gateway, every listening socket, the router behind the
@@ -75,7 +75,7 @@ def one_attempt(conns: dict, ev: dict) -> bool:
     """Is this sshd event a NEW attempt on a new connection? (DGO-1597)
 
     sshd writes one failed attempt as two lines, and both name the same socket — `Invalid user x from
-    1.2.3.4 port 51234`, then `Failed password for invalid user x from 1.2.3.4 port 51234 ssh2` (or
+    93.184.216.4 port 51234`, then `Failed password for invalid user x from 93.184.216.4 port 51234 ssh2` (or
     `Connection closed by invalid user … port 51234 [preauth]`). The (address, port) pair IS the
     connection, so a second failure on a connection already counted is the same try: it is dropped,
     and the count, the screen and the jail's evidence all say one. A SUCCESS is never dropped — one
@@ -168,12 +168,19 @@ def closed_lines(desired: dict, now: float) -> list:
               f"add rule {chain} ip6 saddr {CLOSED_NOT_PUBLIC6} accept",
               f"add rule {chain} ip saddr @allow4 accept",
               f"add rule {chain} ip6 saddr @allow6 accept"]
-    # the ports a stranger still reaches (app.py CLOSED_OPEN_PORTS): 80 is Let's Encrypt's validation, so a
+    # the ports a stranger still reaches (app.py closed_open_ports): 80 is Let's Encrypt's validation, so a
     # closed office still renews its certificates — in Exampleu's office every renewal failed while closed
     # (EXU-102). Matched before docker's DNAT (-100), so it is the port the machine publishes.
     ports = sorted({int(p) for p in (c.get("ports") or []) if str(p).isdigit() and 0 < int(p) < 65536})
     if ports:
         lines.append(f"add rule {chain} tcp dport {{ {', '.join(str(p) for p in ports)} }} accept")
+    # …and the ports opened by MEASURE (app.py closed_open_ports, DGO-3523): IPv4 only. Docker's proxy hands an
+    # IPv6 client to traefik as the bridge's own private address, so the `.localhost` routers on `web` (n8n's hooks,
+    # drive's files — platform-base/traefik/config/local-names.yaml's own gap) would answer an IPv6 stranger in
+    # cleartext; Let's Encrypt reaches the office's names over IPv4 (the second reader of DGO-3523).
+    ports4 = sorted({int(p) for p in (c.get("ports4") or []) if str(p).isdigit() and 0 < int(p) < 65536})
+    if ports4:
+        lines.append(f"add rule {chain} meta nfproto ipv4 tcp dport {{ {', '.join(str(p) for p in ports4)} }} accept")
     lines.append(f"add rule {chain} meta nfproto {{ ipv4, ipv6 }} counter drop")
     return lines
 
@@ -906,7 +913,7 @@ def _local(tag: str) -> str:
 
 
 def upnp(ip: str) -> dict | None:
-    msg = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\n"
+    msg = ("M-SEARCH * HTTP/1.1\r\nHOST: 93.184.216.26:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\n"
            "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n").encode()
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.settimeout(2.5)

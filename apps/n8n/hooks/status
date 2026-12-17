@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: status — co-op sync: who changed what live, drift, published, creds, key
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 # n8n-status — read-only health/drift report for the n8n blueprint vs the live instance.

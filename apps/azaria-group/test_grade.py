@@ -44,6 +44,20 @@ class GradeTests(unittest.TestCase):
         self.assertIn("18 overdue", text)
         self.assertIn("connected as ED", text)
 
+    def test_requests_working_a_day_with_nothing_new_are_named_not_graded(self):
+        # DGO-3094 fix 3: which of his asks stand, how long, under which item — so whoever reads the status takes it
+        dk = dict(relay()["desk"], stuck=12, stuck_named=[{"msg": 3412, "days": 3.2, "items": ["DGO-3061"]},
+                                                          {"msg": 3500, "days": 1.1, "items": []}])
+        code, _, lines, facts = channel.grade(relay(desk=dk), ACCOUNT, NOW)
+        self.assertEqual(code, 0, "named, not a problem of the channel's")
+        text = "\n".join(lines)
+        self.assertIn("12 «working» with nothing new for over a day: msg 3412 (3.2 d, DGO-3061); msg 3500 (1.1 d)"
+                      " · and 10 more", text)
+        self.assertIn("דלפק: 12 בקשות «בעבודה» בלי שום דבר חדש יותר מיום: msg 3412 (3.2 d, DGO-3061)",
+                      "\n".join(facts["he"]))
+        code, _, lines, _ = channel.grade(relay(), ACCOUNT, NOW)
+        self.assertNotIn("nothing new", "\n".join(lines), "none stuck: no line")
+
     def test_the_two_deaf_days_are_a_one_with_the_refusal(self):
         why = 'HTTP 502 {"error":"nothing was sent: the composer is not empty'
         code, _, lines, facts = channel.grade(

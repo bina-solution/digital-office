@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (d / "AGENT.md").write_text("# Operating demo\n\nIts vocabulary and its traps.\n")
     (d / "hooks" / "list").write_text("#!/usr/bin/env bash\n#: list — every thing the demo holds\necho\n")
     (d / "hooks" / "flow").write_text("#!/usr/bin/env bash\nset -u\n#: flow — what happened, live\necho\n")
-    # bbox's own app_verbs: the verb is the base name, whatever its ending (`./dgo demo sweep` runs sweep.py)
+    # dgo's own app_verbs: the verb is the base name, whatever its ending (`./dgo demo sweep` runs sweep.py)
     (d / "hooks" / "sweep.py").write_text("#!/usr/bin/env python3\n#: sweep — clear what is old\n")
     (d / "hooks" / "check.mjs").write_text("#!/usr/bin/env node\n#: check — the app answers\n")
     (d / "hooks" / "__pycache__").mkdir()

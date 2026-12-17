@@ -14,7 +14,7 @@ app for this business's own herd, and another business's office as a card of its
     its office's card (`o:<office>`) — and that tile or card names the office in its tooltip;
   * an alias that runs BOTH here and on a linked office is ONE tile, this office's own, and the other copy
     is on its office's page (`#/o/<office>`);
-  * an office that does not answer dims its tile (`.is-offline`) and says `… לא זמינה כרגע` in the tooltip.
+  * an office that does not answer dims its tile (`.is-offline`) and says `… — אין חיבור כרגע` in the tooltip.
 Non-zero exit on the first failed assertion, so it can gate.
 
     python3 scripts/remote-ui-capture.py                       # http://console:8000, /tmp/out
@@ -102,7 +102,7 @@ def open_home(pg, office: str = "") -> None:
 def rows(pg) -> list[dict]:
     """Every place of the open home as the DOM holds it — an app's tile (its id) or a machine's or office's card
     (`o:<office>`), with its address and its tooltip."""
-    # `said`: the tooltip AND the words drawn on it — an office's card writes «לא זמינה כרגע» in its own line, not in
+    # `said`: the tooltip AND the words drawn on it — an office's card writes «אין חיבור כרגע» in its own line, not in
     # its tooltip (which is the office's name), and a tile writes it under its name as well as in its tooltip.
     return pg.evaluate("""() => [...document.querySelectorAll('.lt[data-hid], .lo[data-office]')].map(a => ({
         id: a.dataset.hid || 'o:' + a.dataset.office, title: a.title || '', href: a.getAttribute('href') || '',
@@ -221,7 +221,7 @@ def main() -> int:
             else:
                 r = where(seen, off)
                 check(f"{profile}/an unreachable office says so: its tile or card dims and says it in words",
-                      bool(r and r["offline"] and "לא זמינה כרגע" in r["said"]),
+                      bool(r and r["offline"] and "אין חיבור כרגע" in r["said"]),
                       f"said={r and r['said']!r} offline={r and r['offline']}")
                 if r:
                     capture(pg, out, profile, "offline-tile", place(r["id"]))

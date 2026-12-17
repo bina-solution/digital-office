@@ -94,9 +94,43 @@ _INLINE = re.compile(r"^(image/(png|jpeg|gif|webp|avif|bmp|x-icon|vnd\.microsoft
                      r"audio/.+|video/.+|application/pdf|text/plain)$")
 _TEXTUAL = re.compile(r"^(text/.+|application/(json|xml|yaml|toml|sql|x-tex|x-ipynb\+json|x-subrip))$")
 
+#: Types a browser DRAWS or PLAYS rather than reads as a document. `sandbox` is refused on them by
+#: Chrome's own media player and by the PDF viewer (a video that arrives sandboxed shows a black frame at
+#: 0:00 — the owner's phone, 2026-12-07), and none of them can run anything. An SVG DOES carry script and
+#: keeps the sandbox.
+_NO_SANDBOX = re.compile(r"^(video/.+|audio/.+|image/(?!svg\+xml).+|application/pdf)$")
+
 #: The page around a file's bytes can do nothing at all: no script, no form, no frame of ours.
 CSP = ("default-src 'none'; img-src 'self' data: blob:; media-src 'self' blob:; "
        "style-src 'unsafe-inline'; font-src 'self' data:; sandbox")
+
+
+def viewer_kind(name, mime=None):
+    """Which element a share link's VIEWER PAGE puts around the bytes — the one place that decides, so a
+    link to a video opens a player and a link to anything else opens the card it deserves."""
+    m = (mime or mime_for(name)).split(";")[0].strip().lower()
+    if m.startswith("video/"):
+        return "video"
+    if m.startswith("audio/"):
+        return "audio"
+    if m.startswith("image/"):
+        return "image"
+    if m == "application/pdf":
+        return "pdf"
+    return "other"
+
+
+def human_size(n):
+    """`2537756` → `2.4 MB` (a page's own caption; never a number a person has to divide)."""
+    try:
+        n = float(n or 0)
+    except (TypeError, ValueError):
+        return ""
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return (f"{int(n)} {unit}" if unit == "B" else f"{n:.1f} {unit}")
+        n /= 1024
+    return ""
 
 
 def content_disposition(kind, name):
@@ -120,7 +154,8 @@ def serve_headers(name, mime, want="inline", etag=None):
     hdrs = {"Content-Type": served,
             "Content-Disposition": content_disposition("inline" if inline else "attachment", name),
             "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": CSP.replace("; sandbox", "") if served == "application/pdf" else CSP,
+            "Content-Security-Policy": (CSP.replace("; sandbox", "")
+                                        if _NO_SANDBOX.match(served) else CSP),
             "Accept-Ranges": "bytes",
             "Cache-Control": "private, max-age=0, must-revalidate"}
     if etag:

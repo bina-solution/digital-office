@@ -15,16 +15,62 @@
 # of a sign-in's answer holds its one-time code). A link is only ever handed to a RUNNING app: one started
 # from here would not be desktop/autostart's, which would then start a second one every 3 s. A sign-in's
 # answer that the app took closes the sign-in window it came from (desktop/signin-browser).
+#
+# THE ACCESSIBILITY TREE FROM THE APP'S START (DGO-3300, measured in DGO-3299). A program reads the window's elements
+# and presses its buttons by name through AT-SPI only when the app opened its tree at its start: switching the bus's
+# IsEnabled on while it runs registers nothing (DISPLAY-MAP). Four things, all here because every start of the app
+# runs this file:
+#   ACCESSIBILITY_ENABLED=1         Chromium loads its AT-SPI bridge only if this is 1, or the session's toolkit-
+#                                   accessibility or the bus's IsEnabled says so, read once at its start. Without it the
+#                                   app (6.28899.6, Electron 45.3.3) took the flag below and still never joined the bus
+#                                   (measured on a copy, 2026-12-14). Set for the app, not for the display's session:
+#                                   what the app starts inherits it (its Claude Code sessions, and the sign-in browser,
+#                                   which then opens its tree too — a program on this display could already see and
+#                                   type into that window through X11)
+#   --force-renderer-accessibility  the pages' tree built from the start (the app does not refuse it, unlike its
+#                                   debugging switches)
+#   NO_AT_BRIDGE unset              Chromium sets NO_AT_BRIDGE=1 in its own process, so every Claude Code session it
+#                                   runs has it, and an app started again from a session would inherit it; whether it
+#                                   would close the bridge was not measured, and unsetting it costs nothing
+#   the AT-SPI bus up               asked for here, so it is up before the app (the session bus starts
+#                                   at-spi-bus-launcher, which the image has); the app would ask for it itself otherwise
+# This file is mounted from the checkout (docker-compose.yml), so a change here needs no image, only the container's
+# recreate.
 APP="${BINA_CLAUDE_APP_BIN:-/usr/lib/claude-desktop/claude-desktop}"
 LOG="${HOME:-/config}/.claude-open-url.log"
 TMP="${TMPDIR:-/tmp}"
 note() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "$LOG" 2>/dev/null || true; }
+unset NO_AT_BRIDGE
+export ACCESSIBILITY_ENABLED=1
 
 link=""
 for a in "$@"; do
   case "$a" in claude://*) link="$a" ;; esac
 done
-[ -n "$link" ] || exec "$APP" --no-sandbox --disable-gpu --password-store=gnome-libsecret "$@"
+if [ -z "$link" ]; then
+  # Only where a session bus is named (without one, dbus-send would launch a bus of its own), and never longer than 5 s:
+  # asked in the background and polled, because nothing may end the call by a signal. Started from inside the app (a
+  # session's relaunch), this file runs under the app's AppArmor stack (claude-desktop//&docker-default), where no
+  # process may signal another: `timeout` cannot end the call, and dbus-send's --reply-timeout bounds the call but not
+  # the connection, so a bus that accepts and never answers would hold the app's start (both measured 2026-12-14).
+  # A call still waiting after 5 s holds only itself; `timeout` ends it wherever a signal can be sent.
+  if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-send >/dev/null 2>&1 \
+     && answer="$(mktemp "${TMP}/claude-desktop-a11y.XXXXXX" 2>/dev/null)"; then
+    ( timeout 5 dbus-send --session --print-reply --reply-timeout=5000 --dest=org.a11y.Bus /org/a11y/bus \
+        org.a11y.Bus.GetAddress >/dev/null 2>&1
+      r=$?; [ -e "${answer}" ] && echo "${r}" > "${answer}" ) </dev/null >/dev/null 2>&1 &
+    asked=$!
+    i=0
+    while [ ! -s "${answer}" ] && [ "${i}" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    if [ -s "${answer}" ]; then wait "${asked}"; fi           # it has answered: reaped here, not left to the app
+    if [ "$(cat "${answer}" 2>/dev/null)" != 0 ]; then
+      printf '%s claude-desktop: the accessibility bus did not answer in 5 s; the app asks for it again as it starts\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >&2
+    fi
+    rm -f "${answer}"
+  fi
+  exec "$APP" --no-sandbox --disable-gpu --password-store=gnome-libsecret --force-renderer-accessibility "$@"
+fi
 
 bare="$(printf '%s' "${link%%[?#]*}" | tr -d '\000-\037\177')"
 case "$link" in
@@ -36,7 +82,8 @@ if ! ps -u "$(id -u)" -o args= | grep -E "^${APP}( |\$)" | grep -v -e "--type=" 
   note "dropped ${what} ${bare}: the app is not running (it starts again by itself; press the button again)"
   exit 1
 fi
-"$APP" --no-sandbox --disable-gpu --password-store=gnome-libsecret "$@" >/dev/null 2>&1
+# The same flags as a start: should the app end between the check above and this line, this copy becomes the app.
+"$APP" --no-sandbox --disable-gpu --password-store=gnome-libsecret --force-renderer-accessibility "$@" >/dev/null 2>&1
 rc=$?
 if [ "$rc" -ne 0 ]; then
   note "failed to deliver ${what} ${bare} (exit ${rc})"

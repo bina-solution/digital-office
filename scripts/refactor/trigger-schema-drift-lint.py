@@ -350,7 +350,11 @@ def live_trigger_schemas() -> dict[str, set[str]] | None:
     Returns None (with a printed reason) when the stack isn't reachable — never raises, because a
     missing stack must not be reported as 'no drift'."""
     import subprocess
-    env = {"DOCKER_HOST": "unix:///run/bbox-docker.sock", "PATH": os.environ.get("PATH", "")}
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    from engine_sock import host   # lib.sh's one definition of the engine socket (DGO-2484)
+    # lib.sh's choice only: this gate never read the former env name, and a new reader of it would be one more caller
+    # for the rename to move (dgo-caller-lint's env count)
+    env = {"DOCKER_HOST": host() or "unix:///var/run/docker.sock", "PATH": os.environ.get("PATH", "")}
     try:
         ps = subprocess.run(["docker", "ps", "--format", "{{.Names}}"],
                             capture_output=True, text=True, timeout=30, env=env)

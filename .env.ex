@@ -220,6 +220,13 @@ PERFORMANCE_PROFILE=
 #                           `docker update` gives it.
 #   BROWSER42_CPU_FLOOR=2   the same for the office browser (default 2, never above BROWSER42_CPUS; DGO-2028).
 #   BROWSER42_MEMORY=3g     the office browser's memory ceiling (default 3g). Changing it re-creates the browser.
+#   The same floor for nine more services (default 0 = the budget's scaled cap stands; DGO-2818). Set on the HP,
+#   where scaled to 0.10–0.88 of a core the kernel held them back in 15–72% of their periods (cpu.stat, 2026-12-03):
+#     APP_MANAGEMENT_CPU_FLOOR=1   AZARIA_GROUP_CPU_FLOOR=0.2   AZARIA_GROUP_RELAY_CPU_FLOOR=1
+#     BINA_CLAUDE_CPU_FLOOR=1      COMPUTERS_CPU_FLOOR=1        CONNECTIONS_CPU_FLOOR=1
+#     DGO_EXTEND_CPU_FLOOR=0.5     MACHINE_CPU_FLOOR=0.5        PROJECT_PLN_CPU_FLOOR=1
+#   …and SECURITY_CPU_FLOOR=0.5 (DGO-2886): at 0.25 an answer of the host overview from memory met its background
+#   reading and took 0.6 s instead of 16 ms (throttled in 20% of its periods, 2026-12-05).
 # Container health-check timing, shared by every service of apps/meet as
 # `${HEALTHCHECK_INTERVAL:-30s}` / `${HEALTHCHECK_TIMEOUT:-10s}`. Empty = those defaults; raise them
 # on a slow machine whose Jitsi services need longer than a 10s probe before they answer.
@@ -317,7 +324,7 @@ CI_RUNNER_BASE_URL=ci-runner.${DEPLOYMENT_DOMAIN}
 # The branch is declared here, per office. The guard `scripts/claude-hooks/office-branch.py` (a Claude Code
 # hook on every `git` command) refuses a commit, a push or a branch switch that would break it, and
 # only WARNS while this stays empty. Set it on every office; never copy it between offices.
-DGO_BRANCH=
+DGO_BRANCH=main
 # Stage 2 of the rule for everyone who is not a Claude session (DGO-850). With 1, `dgo run` and `dgo baseline`
 # refuse to start from another named branch. A detached checkout, as a converge makes, is only said. Left empty,
 # they say it and start. Set it once every office has declared its DGO_BRANCH.
@@ -334,7 +341,7 @@ DGO_HOST_ROOT_VIA_DOCKER=
 # commit in the checkout. DGO_FOLLOW_GATES: the workflow whose success makes a commit takeable. A client
 # office installed from the public release follows it with DGO_BRANCH=main and DGO_FOLLOW=main: each new
 # public commit (a version) is taken, run and checked the same way, and nothing is pushed back.
-DGO_FOLLOW=
+DGO_FOLLOW=main
 DGO_FOLLOW_GATES=gates-hosted.yml
 # A HOLD (DGO-2126): while declared, no follow cycle fetches, merges, takes or rebuilds anything; the heal goes on, and
 # `dgo follow status` names it. The value is the reason, in words, and ` until <UTC ISO time>` ends it by itself;
@@ -360,7 +367,7 @@ FOLLOW_EVERY=1800
 DGO_FOLLOW_SLOT_WAIT=
 # Seconds a take waits for the writer of staged changes (a session's `git add`, its commit not yet made) before it is
 # refused on them (1–99999; empty or anything else = 900). The load never puts a cycle off: only the disk floor
-# (BBOX_DISK_MIN_GB) and, for a build, the heavy slot's memory floor (BBOX_HEAVY_MIN_MB) do (C2).
+# (DGO_DISK_MIN_GB) and, for a build, the heavy slot's memory floor (DGO_HEAVY_MIN_MB) do (C2).
 DGO_FOLLOW_WRITER_WAIT_S=
 # Seconds after which a git lock in the checkout (index.lock, HEAD.lock, logs/HEAD.lock, packed-refs.lock, refs/**/*.lock)
 # is a dead writer's: each cycle removes it and says so (1–99999; empty or anything else = 3600). git never does.
@@ -433,6 +440,10 @@ TELEGRAM_TV_BASE_URL=telegram-tv.${DEPLOYMENT_DOMAIN}
 # group.chat_id=…`): the relay listens there and `say` writes there. This title is only a fallback for an office that
 # chose nothing there. Empty = no fallback: no group is written in the code (DGO-2504, azg-203).
 TELEGRAM_GROUP=
+# The office's owner in its Telegram group: his Telegram id(s), comma separated. «dgo <words>» typed there runs the
+# office's command line and its output is his reply — his alone (DGO-2858). Empty = only his own account's messages,
+# which a group heard through the bot never has.
+GROUP_OWNER_IDS=
 # The mail UI (mailview) host. Until 2026-09-17 the mail app declared no base_url_env, so its
 # authentik provider was compiled with a hard "http://mail.localhost" on EVERY deployment — and a
 # deployment whose edge is not on :80 (the macOS engine, :8080) could not reach it at all.
@@ -457,6 +468,10 @@ FORGE_URL=http://forge:3000
 # fall back to *.localhost, which no domain deployment can reach.
 CONSOLE_BASE_URL=console.${DEPLOYMENT_DOMAIN}
 CONNECTIONS_BASE_URL=connections.${DEPLOYMENT_DOMAIN}
+# The hub's console, where a person opens every link from anywhere (apps/computers/herd.yaml `hub_console`,
+# DGO-1433). An office whose own console is a `.localhost` name (a laptop at home) declares it, and the office
+# browser's hand-off links open there: https://<hub>/go/browser42.<DGO_OFFICE_ID>/handoff/<slug> (msg 2334).
+CONSOLE_PUBLIC_URL=
 # (MAIL_UI_BASE_URL is gone: the mail API no longer serves a browser client of its own — mailview
 # at mail.* is the one mail client. n8n, mailview and the console reach mailapi by container name.)
 # The app gallery (מכונה/apps) and the alerts centre (התראות). Neither was declared here, so
@@ -489,7 +504,7 @@ CONNECTIONS_ROOT_KEY=
 # and hand-typed into the VPS's .env. That is exactly the un-recreatable state this file exists to
 # prevent. The DEFAULTS BELOW ARE THE LAPTOP-SAFE ONES and are safe to ship; the comment on each
 # says what a PUBLIC deployment must set instead. A public deployment also needs DNS —
-# context/private/docs/mail-multi-tenant.md §DNS has the five records, and GO-LIVE.md §8 has the exact block
+# context/private/docs/mail-multi-tenant.md §DNS has the five records, and context/private/docs/GO-LIVE.md §8 has the exact block
 # used by the bina-devops staging deployment.
 #
 # The domain this server IS — the deployment's OWN subdomain, the same one the web is served on.
@@ -658,7 +673,7 @@ OLLAMA_KEEP_ALIVE=10m
 OLLAMA_DEDICATED=
 # The Ollama release this office BUILDS (apps/ollama/Dockerfile): empty = the Dockerfile's one default. An office
 # whose model needs a newer release says it here, and keeps it across every take — never a hand edit of the file.
-# It takes effect when the image is built: `dgo run` builds (`up --build`); with BBOX_PREBUILT it starts the image
+# It takes effect when the image is built: `dgo run` builds (`up --build`); with DGO_PREBUILT it starts the image
 # already there, whatever its version — `docker exec ollama-engine-<office> ollama --version` says which.
 OLLAMA_VERSION=
 # Its caps (default 1.5 cores, 6G). Ollama takes OLLAMA_MEMORY for the memory of the machine and loads whatever fits
@@ -670,6 +685,26 @@ OLLAMA_VERSION=
 # OLLAMA_MODELS_DIR=/mnt/dgo-data/dgo/ollama
 # Its GPU, through Vulkan (AMD or Intel; /sys/class/drm/renderD*/device/vendor says which node):
 # OLLAMA_GPU_DEVICE=/dev/dri/renderD129
+
+# The Android emulator (apps/android-emulator; on the Dell). Its GPU is found by the app itself at bring-up
+# (hooks/prepare writes ANDROID_EMULATOR_GPU_DEVICE: a render node with a vendor, Intel's first, never Ollama's);
+# unset, the phone draws on the CPU. `off` keeps it on the CPU whatever the machine has (DGO-2871).
+# ANDROID_EMULATOR_GPU_DEVICE=/dev/dri/renderD128
+# ANDROID_EMULATOR_GPU=auto
+# The cores the CPU budget may not scale it below (gate G65's x-cpu-floor; default 2, its one physical core), the
+# guest's memory and /data, the minutes nobody used it before it stops itself (0: never), another KVM node:
+# ANDROID_EMULATOR_CPU_FLOOR=2
+# ANDROID_EMULATOR_MEMORY_MB=3072
+# ANDROID_EMULATOR_PARTITION_MB=8192
+# ANDROID_EMULATOR_IDLE_STOP_MIN=20
+# ANDROID_KVM_DEVICE=/dev/kvm
+# The numbers `./dgo android-emulator phone call` may dial (comma-separated; DGO-3244). Unset: the emulator's own
+# numbers only — the same verb will drive a real phone, where a wrong number is a real call:
+# ANDROID_PHONE_ALLOW=5554,5556
+
+# WB Fence CPQ (apps/wb-cpq, EXW's office — DGO-2366): the CPQ image built on this machine from EXW's own source and
+# never pulled — required where the app is enabled (`wb-fence-cpq:latest` as the move builds it; another tag rolls back).
+# WB_CPQ_IMAGE=wb-fence-cpq:latest
 
 # WhatsApp Evolution API
 WHSP2_EVOLUTION_BASE_URL=whsp2-evo.${DEPLOYMENT_DOMAIN}
@@ -770,8 +805,8 @@ AUTHENTIK_BASE_URL=auth.${DEPLOYMENT_DOMAIN}
 # A LOCAL box overrides both per the note above; a public deploy changes neither.
 AUTH_EXTERNAL_URL=auth.${DEPLOYMENT_DOMAIN}
 AUTH_PROTOCOL=https
-# forward-auth (platform-base/forward-auth, DGO-1090): the identity service in Go that replaces
-# authentik. Its own host — `auth` stays authentik's while both exist.
+# forward-auth (platform-base/forward-auth, DGO-1090): the identity service in Go that replaced
+# authentik (gone from the product since DGO-3309).
 FORWARD_AUTH_BASE_URL=signin.${DEPLOYMENT_DOMAIN}
 # Its cookie signing key: hex, 32 bytes or more (scripts/ci-env.sh writes one). Empty: it refuses to start.
 # minted per office by scripts/env-secrets.py: 96 random hex characters
@@ -813,7 +848,9 @@ GOOGLE_OAUTH_CLIENT_SECRET=
 
 # Machine dashboard
 MACHINE_BASE_URL=machine.${DEPLOYMENT_DOMAIN}
-# Comma-separated allow-list. Leave empty to disable cleanup execution.
+# Comma-separated allow-list of the machine's cleanups. docker_prune_keep_rollback (what nothing uses, each app's
+# newest rollback tag kept: `dgo machine prune`) is on without being listed; `-docker_prune_keep_rollback` turns it
+# off. Empty: that one only (DGO-2874).
 MACHINE_CLEANUP_ALLOWED_ACTIONS=
 
 # Security («אבטחה», platform-base/security): who reaches the office and what it calls, with a built-in
@@ -832,8 +869,9 @@ SECURITY_EGRESS_EXTRA=
 # closed, every address of these countries (ISO codes, comma separated) still reaches the office. Empty = only
 # what signed in within 30 days, the linked offices and what the owner allowed. Exampleu's office sets IL.
 SECURITY_CLOSED_COUNTRIES=
-# ports everyone still reaches while closed; empty = none. 80 lets Let's Encrypt renew the certificates — set it
-# only where port 80 does nothing but redirect (a server office with https-redirect): elsewhere it serves the apps
+# ports everyone still reaches while closed. Empty = MEASURED: 80 opens by itself while the edge answers port 80
+# with nothing but the 308 to https (a server office with https-redirect), so Let's Encrypt validates new apps and
+# renews; elsewhere 80 serves apps in cleartext and stays shut (DGO-3523). A list wins; `none` = nothing at all.
 SECURITY_CLOSED_OPEN_PORTS=
 # the day's account of the door (digest.py): HH:MM in SECURITY_DIGEST_TZ (SECURITY_DIGEST_HOUR=20, a whole hour,
 # is Exampleu's form and wins when set)
@@ -1294,3 +1332,8 @@ DGO_WG_AUTO=
 # The office's screen turns it into a sentence with what would change it; the hook clears it on the
 # first run in which the machine can receive.
 DGO_WG_DIAL_ONLY=
+# «קדימה» may cap these containers when the office's intensity changes (DGO-3024, msg 3498). Empty =
+# it plans and does not cap. The machine app refuses any name of its own list (MACHINE_LIMIT_CONTAINERS).
+KADIMA_LIMIT_CONTAINERS=bina-ds-hp,azaria-group-relay-hp
+# …and the same list, so the machine app allows exactly what «קדימה» may touch.
+MACHINE_LIMIT_CONTAINERS=bina-ds-hp,azaria-group-relay-hp

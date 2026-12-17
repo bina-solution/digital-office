@@ -14,6 +14,7 @@ import path from "node:path";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { officeEnv } from "./office.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.join(HERE, "..", "server.mjs");
@@ -34,7 +35,9 @@ const FAKE_DOCKER = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path");
 const root = process.env.FAKE_ROOT, desk = process.env.BINA_CLAUDE_DESKTOP_HOME;
 const args = process.argv.slice(2), c = args.indexOf("-c");
-const verb = args[c + 2], sid = args[c + 3] || null;
+// the driver goes in as «-c <loader> <part…>» since driverArgs (DGO-3344, 17020fd90); the loader names its parts' count
+const nparts = Number((/range\\((\\d+)\\)/.exec(args[c + 1] || "") || [])[1] || 0);
+const verb = args[c + 2 + nparts], sid = args[c + 3 + nparts] || null;
 const conf = (() => { try { return JSON.parse(fs.readFileSync(path.join(root, "fake.json"), "utf8")); } catch { return {}; } })();
 const text = verb === "new" || verb === "send" ? fs.readFileSync(0, "utf8").trim() : "";
 const say = (j) => {
@@ -47,6 +50,12 @@ const busy = (id) => fs.writeFileSync(liveFile(id), JSON.stringify({ hostSession
 setTimeout(() => {
   if (verb === "live") return say({ ok: true, dead: conf.dead || [] });
   if (conf.refuse) return say({ ok: false, code: conf.refuse, error: conf.error || "the fake driver refuses: " + conf.refuse, ...(conf.left ? { left: true } : {}) });
+  if (verb === "cancel") {                        // Esc: a busy turn stops, its session stays
+    let st = null;
+    try { st = JSON.parse(fs.readFileSync(liveFile(sid), "utf8")).status; } catch { /* no process */ }
+    if (st === "busy") fs.writeFileSync(liveFile(sid), JSON.stringify({ hostSessionId: sid, status: "idle", startedAt: Date.now() }));
+    return say({ ok: true, id: sid, cancelled: st === "busy" });
+  }
   const own = (conf.refuseText || {})[text];
   if (own) return say({ ok: false, code: own, error: "nothing was sent: the composer is not empty (the fake refuses " + text + ")" });
   if (verb === "new" && conf.lateNew) {           // typed and sent, its session not seen in time: made, and «not-confirmed»
@@ -90,7 +99,7 @@ function freePort() {
 }
 
 // An adapter on a fresh office (or, with `root`, the same office again: a restart)
-async function adapter({ cap, busy = 0, idle = [], root = null }) {
+async function adapter({ cap, busy = 0, idle = [], root = null, env = {} }) {
   const fresh = !root;
   root = root || fs.mkdtempSync(path.join(os.tmpdir(), "turn-cap-"));
   const state = path.join(root, "state"), desk = path.join(root, "desk"), bin = path.join(root, "bin");
@@ -107,10 +116,12 @@ async function adapter({ cap, busy = 0, idle = [], root = null }) {
   }
   const port = await freePort();
   const child = spawn(process.execPath, [SERVER], { stdio: ["ignore", "ignore", "pipe"], env: {
-    ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_ROOT: root, BBOX_REPO_HOST: REPO,
+    ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_ROOT: root, ...officeEnv(REPO),
     BINA_CLAUDE_STATE: state, AGENT_TOKEN_FILE: path.join(state, "api-token"), BINA_CLAUDE_DESKTOP_HOME: desk,
     BINA_CLAUDE_ADAPTER_PORT: String(port), BINA_CLAUDE_MAX_TURNS: String(cap), BINA_CLAUDE_SIGNIN_WATCH: "off",
-    BINA_CLAUDE_HOME_FOLDER: "off", BINA_CLAUDE_DESKTOP_CONTAINER: "fake-desktop", BINA_CLAUDE_LINE_EVERY_MS: "100", BINA_CLAUDE_ADOPT_EVERY_MS: "200" } });
+    BINA_CLAUDE_HOME_FOLDER: "off", BINA_CLAUDE_DESKTOP_CONTAINER: "fake-desktop", BINA_CLAUDE_LINE_EVERY_MS: "100", BINA_CLAUDE_ADOPT_EVERY_MS: "200",
+    BINA_CLAUDE_MIN_MB: "0",                          // the memory floor is the tests' own to set: never this machine's
+    ...env } });
   let err = "";
   child.stderr.on("data", (d) => { err += d; });
   const base = `http://127.0.0.1:${port}`;
@@ -225,6 +236,21 @@ test("another message while a drive runs waits in the line — never «locked» 
   assert.deepEqual(a.sent().map((x) => x.text).sort(), ["a lane's message", "היי", "שיחה חדשה"].sort());
   await sleep(500);
   assert.equal(a.sent().length, 3, "each went once");
+});
+
+test("a message to a session in its own turn waits in the line — never «busy» back to its sender — and goes when that turn ends (msg 3210)", async (t) => {
+  const a = await adapter({ cap: 8, idle: ["local_s"] });
+  t.after(a.stop);
+  setLive(a.desk, "local_s", "busy");               // «שישי» works; the office is far under its cap
+  const r = await a.call("POST", "/v1/sessions/local_s/messages", { text: "שבת שלום" });
+  assert.deepEqual([r.status, r.json && r.json.queued, r.json && r.json.queue], [202, true, 1], a.log());
+  assert.match(r.json.note, /in a turn/);
+  await sleep(400);                                 // the line looks every 100 ms here: it waits for the turn
+  assert.deepEqual(a.calls().filter((c) => c.verb === "send"), [], "nothing was pressed into a session in its turn");
+  a.turnEnds("local_s");
+  assert.ok(await until(() => a.sent().length === 1), a.log());
+  assert.deepEqual(a.sent().map((x) => [x.sid, x.text]), [["local_s", "שבת שלום"]]);
+  assert.ok(await until(() => a.line().length === 0), "it left the line once delivered");
 });
 
 test("a queued message the driver may have delivered leaves the line, is never sent again, and its sender finds it by its id", async (t) => {
@@ -480,4 +506,104 @@ test("a late session is never guessed: two promises with the same words, or othe
     const r = (await a.call("GET", `/v1/sessions/${id}`)).json;
     assert.deepEqual([r.id, r.failed], [id, "not-confirmed"], a.log());
   }
+});
+
+// ── the owner's turns, the memory floor, the hung turns (DGO-3169, the owner's msg 4004) ──────────────────────────────
+
+test("the owner's turns never wait for the cap and are not counted: his console's chat, his group (DGO-3169)", async (t) => {
+  // 2026-12-10: 6 turns ran of 4, and a new chat in his console answered «בתור ל-Claude · מקום 2»
+  const a = await adapter({ cap: 1, busy: 2, idle: ["local_s"] });
+  t.after(a.stop);
+  const w = await a.call("POST", "/v1/sessions", { text: "worker brief" });
+  assert.deepEqual([w.status, w.json.queued], [202, true], "a worker's turn waits at 2 of 1");
+  // his console's chat (azaria ui.mjs): a promise, then its first message, `lane: "owner"`
+  const p = await a.call("POST", "/v1/sessions", {});
+  const m = await a.call("POST", `/v1/sessions/${p.json.id}/messages`, { text: "שלום", lane: "owner" });
+  assert.deepEqual([m.status, m.json.queue, m.json.queued], [202, 0, undefined], a.log());
+  assert.match(m.json.id, /^local_fake/);
+  const g = await a.call("POST", "/v1/sessions", { text: "/sonnet היי", lane: "group" });   // his group's start
+  assert.equal(g.status, 201, a.log());
+  const s = await a.call("POST", "/v1/sessions/local_s/messages", { text: "מה המצב", lane: "owner" });
+  assert.deepEqual([s.status, s.json.queue], [202, 0]);
+  assert.deepEqual(a.sent().map((c) => c.text), ["שלום", "/sonnet היי", "מה המצב"]);
+  const h = (await a.call("GET", "/v1/health")).json;
+  assert.deepEqual([h.max_turns, h.active, h.running, h.owner, h.owner_outside], [1, 2, 5, 3, true],
+    "the cap counts the workers' turns only");
+  a.turnEnds("local_s");                            // a worker's message to his session: its next turn is a worker's
+  const back = await a.call("POST", "/v1/sessions/local_s/messages", { text: "work" });
+  assert.deepEqual([back.status, back.json.queued], [202, true], "at the cap a worker's waits");
+});
+
+test("below the memory floor a worker's turn waits, and the owner's makes a worker's turn yield — resumed later (DGO-3169)", async (t) => {
+  const mem = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "meminfo-")), "meminfo");
+  const avail = (mb) => fs.writeFileSync(mem, `MemTotal: 12000000 kB\nMemAvailable: ${mb * 1024} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n`);
+  avail(300);
+  const a = await adapter({ cap: 4, idle: ["local_w", "local_s"], env: { BINA_CLAUDE_MEMINFO: mem, BINA_CLAUDE_MIN_MB: "500" } });
+  t.after(a.stop);
+  setLive(a.desk, "local_w", "busy");               // a worker's turn runs
+  setLive(a.desk, "local_s", "busy");               // …and his session is in a turn of its own
+  const w = await a.call("POST", "/v1/sessions", { text: "worker brief" });
+  assert.deepEqual([w.status, w.json.queued], [202, true], "under the cap, below the floor: a worker's waits");
+  // his group's answerer (`queue: false`) to his session in its turn: the app refuses it «busy» — nobody yields for it
+  const refused = await a.call("POST", "/v1/sessions/local_s/messages", { text: "עוד", lane: "group", queue: false });
+  assert.deepEqual([refused.status, refused.json.code], [409, "busy"]);
+  await sleep(400);
+  assert.ok(!a.calls().some((c) => c.verb === "cancel"), "a message the app refused cancels nobody");
+  a.turnEnds("local_s");
+  const o = await a.call("POST", "/v1/sessions/local_s/messages", { text: "שלום", lane: "owner" });
+  assert.deepEqual([o.status, o.json.queue], [202, 0], a.log());
+  assert.ok(await until(() => a.calls().some((c) => c.verb === "cancel")), a.log());
+  assert.deepEqual(a.calls().filter((c) => c.verb !== "live").map((c) => [c.verb, c.sid, c.ok]),
+    [["send", "local_s", false], ["send", "local_s", true], ["cancel", "local_w", true]],
+    "his went at once, then the worker's turn yielded — never his own session");
+  a.turnEnds("local_s");
+  await a.call("POST", "/v1/sessions/local_s/messages", { text: "ועוד", lane: "owner" });
+  setLive(a.desk, "local_x", "busy");
+  await sleep(400);
+  assert.equal(a.calls().filter((c) => c.verb === "cancel").length, 1, "one worker yields at a time (YIELD_MS)");
+  assert.ok(a.line().some((x) => x.target === "local_w" && x.keep && /paused your turn/.test(x.text)),
+    "the yielded worker's resume waits in the line, as a wake");
+  await sleep(500);
+  assert.deepEqual(a.sent().filter((c) => c.sid !== "local_s"), [], "below the floor nothing of the workers' starts");
+  avail(4000);
+  assert.ok(await until(() => a.sent().some((c) => c.sid === "local_w")), a.log());
+  assert.ok(await until(() => a.sent().some((c) => c.verb === "new" && c.text === "worker brief")), a.log());
+});
+
+test("a turn with no step for 20 min is hung: named by its last tool call, not counted; past 60 min cancelled once (DGO-3169)", async (t) => {
+  const a = await adapter({ cap: 1, idle: ["local_h", "local_m"], env: { BINA_CLAUDE_HUNG_EVERY_MS: "200" } });
+  t.after(a.stop);
+  const proj = path.join(a.desk, ".claude/projects/p");
+  fs.mkdirSync(proj, { recursive: true });
+  const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+  const transcript = (cli, rows) => fs.writeFileSync(path.join(proj, `${cli}.jsonl`), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  // local_ccaa8b8b, 2026-12-10: its last step a preview_start; after it only a message queued into it, and the app's lines
+  const stuck = (min) => transcript("cli-h", [
+    { type: "assistant", timestamp: ago(min + 1), message: { content: [{ type: "text", text: "now the mock" },
+      { type: "tool_use", name: "mcp__Claude_Browser__preview_start", input: { name: "brand-assets-mock" } }] } },
+    { type: "user", timestamp: ago(min), message: { content: [{ type: "tool_result", content: "updated" }] } },
+    { type: "queue-operation", timestamp: ago(1), operation: "enqueue", content: "are you there?" },
+    { type: "custom-title", customTitle: "Digital assets branding UI redesign" }]);
+  stuck(30);
+  setLive(a.desk, "local_h", "busy", { sessionId: "cli-h", statusUpdatedAt: Date.now() - 40 * 60000 });
+  // a long turn that moves: begun an hour ago, its last step a minute ago
+  transcript("cli-m", [{ type: "assistant", timestamp: ago(1), message: { content: [{ type: "tool_use", name: "Bash", input: { command: "make" } }] } }]);
+  setLive(a.desk, "local_m", "busy", { sessionId: "cli-m", statusUpdatedAt: Date.now() - 60 * 60000 });
+  const health = async () => (await a.call("GET", "/v1/health")).json;
+  assert.ok(await until(async () => ((await health()).hung || []).length === 1), a.log());
+  const h = await health();
+  assert.deepEqual(h.hung.map((x) => [x.id, x.last_tool]), [["local_h", "mcp__Claude_Browser__preview_start(brand-assets-mock)"]]);
+  assert.ok(h.hung[0].idle_min >= 29 && h.hung[0].idle_min <= 31, JSON.stringify(h.hung));
+  assert.deepEqual([h.running, h.active], [2, 1], "the hung turn holds no slot of the cap");
+  assert.equal((await a.call("GET", "/v1/sessions/local_h")).json.hung.last_tool, "mcp__Claude_Browser__preview_start(brand-assets-mock)");
+  assert.equal((await a.call("GET", "/v1/sessions/local_m")).json.hung, undefined, "a long turn that moves is not hung");
+  await sleep(500);
+  assert.ok(!a.calls().some((c) => c.verb === "cancel"), "under its limit a hung turn is only named");
+  stuck(70);                                        // the same turn, 70 min without a step
+  setLive(a.desk, "local_h", "busy", { sessionId: "cli-h", statusUpdatedAt: Date.now() - 80 * 60000 });
+  assert.ok(await until(() => a.calls().some((c) => c.verb === "cancel" && c.sid === "local_h")), a.log());
+  assert.ok(await until(async () => ((await health()).hung || []).length === 0), a.log());
+  await sleep(600);
+  assert.equal(a.calls().filter((c) => c.verb === "cancel").length, 1, "cancelled once; local_m untouched");
+  assert.equal((await a.call("GET", "/v1/sessions/local_h")).status, 200, "the session stays");
 });

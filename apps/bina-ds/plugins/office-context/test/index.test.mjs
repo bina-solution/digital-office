@@ -2,9 +2,10 @@
 // twin, and falls back to the whole briefs when the twin cannot be read (EXU-64).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { apply, purposeOf, renderIndex } from '../lib/index.js'
 
 const BRIEF = '# Operating «עזריה»\n\n<!-- a comment -->\nThe office\'s **AI**: a Hebrew agent harness.\n\n## Traps\n- a long trap the index must not carry\n'
@@ -77,7 +78,115 @@ test('the section is read once, and again only when the compiler rewrites its fi
   assert.match(s.text(), /1 app\(s\):[\s\S]*`mail`/)
 })
 
+test('a new session reuses the render: the first turn of a new conversation reads nothing (DGO-2758)', () => {
+  const root = office()
+  const first = section(root).text()
+  rmSync(join(root, '.generated/registry/agent-context.json'))   // a second session's row, with nothing left to read
+  rmSync(join(root, '.generated/registry/agent-context.md'))
+  assert.equal(section(root).text(), first)
+})
+
 test('the live registry renders: every app has a line', () => {
   const doc = { apps: [{ id: 'a', title: 'א', brief: 'Does A.' }] }
   assert.equal(renderIndex(doc, '/nowhere').split('\n- ').length - 1, 1)
+})
+
+// DGO-3117: a second row gives Azaria the office's memory index whole, as Claude starts with it.
+const MEMORY = '- [The office moved](office-moved.md) — the checkout is /home/x/MyDGO now\n- [Gates](gates.md) — one at a time\n'
+
+function memory() {
+  const root = office()
+  mkdirSync(join(root, 'context/private/memory'), { recursive: true })
+  writeFileSync(join(root, 'context/private/memory/MEMORY.md'), MEMORY)
+  return root
+}
+
+test('two rows, two sections: the index and the memory side by side, neither shadowing the other', () => {
+  const root = memory()
+  const apps = section(root)
+  const mem = section(root, { path: join(root, 'context/private/memory/MEMORY.md'), mode: 'full',
+    section: 'bina:office-memory', order: 410, lead: 'The memory index; its files are in context/private/memory/.' })
+  assert.equal(apps.name, 'bina:office-context')
+  assert.equal(apps.order, 400)
+  assert.equal(mem.name, 'bina:office-memory')
+  assert.equal(mem.order, 410)
+  assert.equal(mem.interpolate, false)
+  assert.equal(mem.text(), `The memory index; its files are in context/private/memory/.\n\n${MEMORY}`)
+  assert.match(apps.text(), /2 app\(s\):/)
+})
+
+test('a relative path is read from the office checkout', () => {
+  const root = memory()
+  const was = process.env.DSH_OFFICE_ROOT
+  process.env.DSH_OFFICE_ROOT = `${root}/`
+  try {
+    let registered
+    const ctx = { effect: (fn) => fn(), systemPrompt: { section: (s) => { registered = s } } }
+    apply(ctx, { path: 'context/private/memory/MEMORY.md', mode: 'full', section: 'bina:office-memory-rel' })
+    assert.equal(registered.text(), MEMORY)
+  } finally {
+    if (was === undefined) delete process.env.DSH_OFFICE_ROOT; else process.env.DSH_OFFICE_ROOT = was
+  }
+})
+
+test("a row that names a section names its own: outside bina:, the default's name or not a word is refused", () => {
+  const bad = ['deployment:persona-x', 'harness:identity', 'bina:', 'bina:Has Space', 7, 'bina:office-context']
+  for (const section of bad) {
+    let registered = 'none'
+    const ctx = { effect: (fn) => fn(), systemPrompt: { section: (s) => { registered = s } } }
+    apply(ctx, { path: join(memory(), 'context/private/memory/MEMORY.md'), mode: 'full', section })
+    assert.equal(registered, 'none', String(section))
+  }
+})
+
+test('an order is a number, written as one or as a string; anything else adds nothing', () => {
+  const root = memory()
+  const path = join(root, 'context/private/memory/MEMORY.md')
+  assert.equal(section(root, { path, mode: 'full', section: 'bina:office-memory-o1', order: '410' }).order, 410)
+  assert.equal(section(root, { path, mode: 'full', section: 'bina:office-memory-o2', order: 'soon' }), undefined)
+})
+
+test('the lead comes before the index too, not only before a whole file', () => {
+  const text = section(office(), { section: 'bina:office-context-led', lead: 'Read the brief first.' }).text()
+  assert.match(text, /^Read the brief first\.\n\n# /)
+})
+
+test('an absolute path stays as given, the platform\'s own kind included', () => {
+  const was = process.env.DSH_OFFICE_ROOT
+  process.env.DSH_OFFICE_ROOT = '/office'
+  try {
+    let registered
+    const ctx = { effect: (fn) => fn(), systemPrompt: { section: (s) => { registered = s } } }
+    const abs = join(memory(), 'context/private/memory/MEMORY.md')   // C:\… on Windows, /tmp/… elsewhere
+    apply(ctx, { path: abs, mode: 'full', section: 'bina:office-memory-abs' })
+    assert.equal(registered.text(), MEMORY)
+  } finally {
+    if (was === undefined) delete process.env.DSH_OFFICE_ROOT; else process.env.DSH_OFFICE_ROOT = was
+  }
+})
+
+test('a memory that is not there gives an empty section, never a throw', () => {
+  const s = section(office(), { path: '/nowhere/MEMORY.md', mode: 'full', section: 'bina:office-memory-none',
+    lead: 'never alone' })
+  assert.equal(s.text(), '')
+})
+
+test('what an agent loads at start, counted: the entry file and one file per row (DGO-3117)', (t) => {
+  // The office's own entry file as the harness gives it (cap 64 KB, adapter/server.mjs), and one section per row:
+  // files and bytes, so a change that grows what every turn carries shows here first. The rows read this test's
+  // fixture office; the office's real numbers are the log line each row writes at start («… bytes from …»).
+  const agentsMd = fileURLToPath(new URL('../../../../../AGENTS.md', import.meta.url))   // the checkout's root
+  if (!existsSync(agentsMd)) return t.skip('no checkout around this copy of the plugin (an image), no AGENTS.md')
+  const root = memory()
+  const parts = [
+    ['AGENTS.md', readFileSync(agentsMd, 'utf8')],
+    ['the apps index (fixture)', section(root).text()],
+    ['the memory index (fixture)', section(root, { path: join(root, 'context/private/memory/MEMORY.md'), mode: 'full',
+      section: 'bina:office-memory-count' }).text()],
+  ]
+  const bytes = parts.map(([, text]) => Buffer.byteLength(text))
+  t.diagnostic(`start context: ${parts.length} files, ${bytes.reduce((a, b) => a + b, 0)} bytes`
+    + ` (${parts.map(([n], i) => `${n} ${bytes[i]}`).join(', ')})`)
+  assert.equal(parts.filter(([, text]) => text.length > 0).length, 3, 'each of the three is loaded')
+  assert.ok(bytes[0] <= 64 * 1024, `AGENTS.md is ${bytes[0]} bytes, over the harness's 64 KB cap: it is cut`)
 })

@@ -92,6 +92,35 @@ CREATE UNIQUE INDEX IF NOT EXISTS visit_paths_key ON visit_paths(site_id, hour, 
 CREATE TABLE IF NOT EXISTS visit_refs (site_id TEXT, hour INTEGER, ref TEXT, hits INTEGER);
 CREATE UNIQUE INDEX IF NOT EXISTS visit_refs_key ON visit_refs(site_id, hour, ref);
 
+-- sessions: a stay, which no single hit can describe (checks/sessions.py). Kept hourly, like the
+-- counts above and for the same reason, and bucketed by the hour the stay STARTED so a session
+-- read in a window is a session of that window. `secs` and `deep` cover stays with two requests
+-- or more only: a one-request stay is a `singles` bounce, and has no duration to average.
+CREATE TABLE IF NOT EXISTS visit_sessions (
+  site_id TEXT NOT NULL, hour INTEGER NOT NULL,
+  sessions INTEGER NOT NULL DEFAULT 0, deep INTEGER NOT NULL DEFAULT 0,
+  secs INTEGER NOT NULL DEFAULT 0, singles INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS visit_sessions_key ON visit_sessions(site_id, hour);
+
+-- visitors: one row per visitor PER DAY, by hashed address (checks/sessions.key_for), so
+-- «מבקרים ייחידיים» over a week is a COUNT(DISTINCT key) — a person who came on Sunday and on
+-- Wednesday is one visitor, not two. The hourly `uniques` above cannot answer that: it forgets
+-- the address when the hour turns, by design, and summing it counts one person per hour.
+CREATE TABLE IF NOT EXISTS visit_visitors (
+  site_id TEXT NOT NULL, day INTEGER NOT NULL, key TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS visit_visitors_key ON visit_visitors(site_id, day, key);
+CREATE INDEX IF NOT EXISTS visit_visitors_day ON visit_visitors(site_id, day);
+
+-- countries: where this day's visitors came from, COUNTED, never listed — the owner's msg 3412 («מאיפה המבקרים
+-- הייחודיים כמה מישראל וכמה משאר המדינות»). The address itself is asked about once, at the moment a visitor is new
+-- for the day, and only its country is kept: no visitor's address is written here, and nothing here can name one.
+CREATE TABLE IF NOT EXISTS visit_countries (
+  site_id TEXT NOT NULL, day INTEGER NOT NULL, cc TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (site_id, day, cc)
+);
+
 CREATE TABLE IF NOT EXISTS runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   site_id TEXT NOT NULL, check_name TEXT NOT NULL,   -- NOT `check`: a SQLite keyword (CHECK)
@@ -346,13 +375,104 @@ def top_refs(sid: str, days: int = 7, limit: int = 10) -> list[dict]:
     return [_row(r) for r in rows]
 
 
+def add_session(session: dict | None) -> None:
+    """One ended stay (checks/sessions.py) → the hour it STARTED. Never raises: a stay is a
+    nicety of the report and must not fail the request that happened to close it."""
+    if not session or not session.get("started"):
+        return
+    started = int(session["started"])
+    hour = started - (started % 3600)
+    hits = int(session.get("hits") or 1)
+    deep = 1 if hits >= 2 else 0
+    try:
+        conn().execute(
+            "INSERT INTO visit_sessions (site_id, hour, sessions, deep, secs, singles) "
+            "VALUES (?,?,1,?,?,?) ON CONFLICT(site_id, hour) DO UPDATE SET "
+            "sessions=sessions+1, deep=deep+excluded.deep, secs=secs+excluded.secs, "
+            "singles=singles+excluded.singles",
+            (session["site_id"], hour, deep, int(session.get("secs") or 0) if deep else 0,
+             0 if deep else 1))
+    except sqlite3.Error:
+        pass
+
+
+def mark_country(sid: str, ts: int, cc: str) -> None:
+    """One more visitor of `cc` today (an ISO code, or "" for an address nothing could place)."""
+    cc = (cc or "").strip().upper()[:2]
+    day = int(ts or now())
+    day -= day % 86400
+    try:
+        conn().execute("INSERT INTO visit_countries (site_id, day, cc, n) VALUES (?,?,?,1) "
+                       "ON CONFLICT(site_id, day, cc) DO UPDATE SET n=n+1", (sid, day, cc))
+    except sqlite3.Error:
+        pass
+
+
+#: Visitor keys already written by THIS process, so a busy page does not write one row per request.
+#: Only a cache: `visit_visitors` has (site, day, key) as its primary key, so a cache that is
+#: cleared (memory bound) or lost (restart) can try again and still counts each visitor once a day.
+_visitor_seen: set[tuple[str, int, str]] = set()
+_visitor_lock = threading.Lock()
+VISITOR_CACHE_CAP = 200_000
+
+
+def mark_visitor(sid: str, ts: int, key: str) -> bool:
+    """Record that this visitor was here today. True when it is a new one for the day."""
+    if not sid or not key:
+        return False
+    day = int(ts or now())
+    day -= day % 86400
+    k = (sid, day, key)
+    with _visitor_lock:
+        if k in _visitor_seen:
+            return False
+        if len(_visitor_seen) >= VISITOR_CACHE_CAP:
+            _visitor_seen.clear()
+        _visitor_seen.add(k)
+    try:
+        cur = conn().execute(
+            "INSERT OR IGNORE INTO visit_visitors (site_id, day, key) VALUES (?,?,?)",
+            (sid, day, key))
+        return cur.rowcount > 0
+    except sqlite3.Error:
+        return False
+
+
 def visits_total(sid: str, days: int = 7) -> dict:
+    """The window's numbers: what a card shows, and what the visits tab explains.
+
+    `uniques` is kept as it always was — addresses told apart per HOUR, summed — because other
+    screens read it and it is a true statement about hours. `visitors` is the one the owner asked
+    for: distinct people (hashed addresses) over the whole window, so somebody who came on Sunday
+    and again on Wednesday is one of them, not two. `avg_secs` averages stays of two requests or
+    more; a one-request stay has no duration and is reported as `bounce_pct` instead.
+    """
     since = now() - days * 86400
     r = conn().execute("SELECT SUM(hits) hits, SUM(uniques) uniques, SUM(bots) bots, "
                        "SUM(errors) errors, SUM(bytes) bytes FROM visits "
                        "WHERE site_id=? AND hour>=?", (sid, since)).fetchone()
-    return {"hits": r["hits"] or 0, "uniques": r["uniques"] or 0, "bots": r["bots"] or 0,
-            "errors": r["errors"] or 0, "bytes": r["bytes"] or 0, "days": days}
+    day_since = since - (since % 86400)
+    v = conn().execute("SELECT COUNT(DISTINCT key) n FROM visit_visitors "
+                       "WHERE site_id=? AND day>=?", (sid, day_since)).fetchone()
+    s = conn().execute("SELECT SUM(sessions) sessions, SUM(deep) deep, SUM(secs) secs, "
+                       "SUM(singles) singles FROM visit_sessions "
+                       "WHERE site_id=? AND hour>=?", (sid, since)).fetchone()
+    hits, bots = r["hits"] or 0, r["bots"] or 0
+    sessions, deep = s["sessions"] or 0, s["deep"] or 0
+    cc_rows = conn().execute("SELECT cc, SUM(n) n FROM visit_countries WHERE site_id=? AND day>=? "
+                             "GROUP BY cc", (sid, day_since)).fetchall()
+    il = sum(int(x["n"]) for x in cc_rows if (x["cc"] or "").upper() == "IL")
+    other = sum(int(x["n"]) for x in cc_rows if (x["cc"] or "").upper() not in ("IL", ""))
+    unplaced = sum(int(x["n"]) for x in cc_rows if not (x["cc"] or "").strip())
+    out = {"hits": hits, "uniques": r["uniques"] or 0, "bots": bots,
+           "countries": {"IL": il, "other": other, "unknown": unplaced},
+           "errors": r["errors"] or 0, "bytes": r["bytes"] or 0, "days": days,
+           "visitors": v["n"] or 0, "sessions": sessions, "deep": deep,
+           "singles": s["singles"] or 0,
+           "avg_secs": round((s["secs"] or 0) / deep) if deep else None,
+           "bounce_pct": round(100.0 * (s["singles"] or 0) / sessions, 1) if sessions else None,
+           "pages_per_visit": round((hits - bots) / sessions, 1) if sessions else None}
+    return out
 
 
 # ── runs and findings ────────────────────────────────────────────────────────────────────────────

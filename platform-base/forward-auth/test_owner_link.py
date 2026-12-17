@@ -25,15 +25,15 @@ sys.path.insert(0, HERE)
 import owner_link  # noqa: E402
 
 CODE = "c0de" * 12
-LINK = "https://signin.noa.example.co.il/setup?code=%s&rd=https://console.noa.example.co.il/" % CODE
+LINK = "https://signin.examplen.example.co.il/setup?code=%s&rd=https://console.examplen.example.co.il/" % CODE
 TOKEN = "123456789:" + "A" * 35
-NOA, OWNER, FROM = "noa.client@example.com", "pm@example.com", "office@noa.example.co.il"
-TIMED_OUT = "connect to gmail-smtp-in.l.google.com[1.2.3.4]:25: Connection timed out"
+EXAMPLEN, OWNER, FROM = "examplen.client@example.com", "pm@example.com", "person80@example.com"
+TIMED_OUT = "connect to gmail-smtp-in.l.google.com[93.184.216.4]:25: Connection timed out"
 
 
 def lines_for(qid, msgid, to, verdict):
     return ["x postfix/cleanup[7]: %s: message-id=%s" % (qid, msgid),
-            "x postfix/smtp[9]: %s: to=<%s>, relay=gmail-smtp-in.l.google.com[1.2.3.4]:25, status=%s (%s)"
+            "x postfix/smtp[9]: %s: to=<%s>, relay=gmail-smtp-in.l.google.com[93.184.216.4]:25, status=%s (%s)"
             % (qid, to, verdict, TIMED_OUT if verdict == "deferred" else "250 2.0.0 OK")]
 
 
@@ -81,22 +81,22 @@ def no_code_in(dc):
 
 
 def test_mask_and_env_value():
-    assert owner_link.mask(NOA) == "n...@example.com"
-    assert owner_link.mask("8600000091") == "Telegram 86...91"
-    assert owner_link.mask("@noafr") == "Telegram @n..."
+    assert owner_link.mask(EXAMPLEN) == "n...@example.com"
+    assert owner_link.mask("8686762691") == "Telegram 86...91"
+    assert owner_link.mask("@natifr") == "Telegram @n..."
     out = io.StringIO()
-    assert owner_link.main(["--mask=-1001234567895", "--mask=" + NOA], out=out) == 0   # a leading «-» is a value
+    assert owner_link.main(["--mask=-1001234567890", "--mask=" + EXAMPLEN], out=out) == 0   # a leading «-» is a value
     assert out.getvalue().strip() == "Telegram -1...95, n...@example.com"
     with tempfile.TemporaryDirectory() as d:
         env = os.path.join(d, ".env")
         with open(env, "w") as f:
-            f.write("A=person59@example.com  # the owner\nB='person60@example.com'\n")
-        assert owner_link.env_value(env, "A") == "person59@example.com" and owner_link.env_value(env, "B") == "person60@example.com"
+            f.write("A=person81@example.com  # the owner\nB='person82@example.com'\n")
+        assert owner_link.env_value(env, "A") == "person81@example.com" and owner_link.env_value(env, "B") == "person82@example.com"
 
 
 def test_mail_sent_says_where_and_never_the_code():
     dc = FakeDC("sent")
-    rc, out = send(["--email=" + NOA, "--from=" + FROM, "--office=noa"], dc)
+    rc, out = send(["--email=" + EXAMPLEN, "--from=" + FROM, "--office=examplen"], dc)
     assert rc == 0 and out.strip() == "sent to n...@example.com", out
     assert CODE not in out
     no_code_in(dc)
@@ -106,17 +106,17 @@ def test_mail_sent_says_where_and_never_the_code():
 
 
 def test_client_and_manager_each_get_one_and_each_is_said():
-    dc = FakeDC({NOA: "sent", OWNER: "deferred"})
-    rc, out = send(["--email=" + NOA, "--email=" + OWNER, "--from=" + FROM], dc)
+    dc = FakeDC({EXAMPLEN: "sent", OWNER: "deferred"})
+    rc, out = send(["--email=" + EXAMPLEN, "--email=" + OWNER, "--from=" + FROM], dc)
     assert rc == 0, out                                       # one reached: the link is not printed
     assert out.splitlines()[0] == "sent to n...@example.com"
     assert out.splitlines()[1].startswith("could not send to p...@example.com: not delivered: " + TIMED_OUT)
-    assert [email.message_from_bytes(m)["To"] for m in dc.messages] == [NOA, OWNER] and CODE not in out
+    assert [email.message_from_bytes(m)["To"] for m in dc.messages] == [EXAMPLEN, OWNER] and CODE not in out
 
 
 def test_mail_not_delivered_is_said_and_taken_off_the_queue():
     dc = FakeDC("deferred")
-    rc, out = send(["--email=" + NOA, "--from=" + FROM, "--wait=30"], dc)
+    rc, out = send(["--email=" + EXAMPLEN, "--from=" + FROM, "--wait=30"], dc)
     assert rc == 1, out
     assert out.strip() == "could not send to n...@example.com: not delivered: %s; taken off its queue" % TIMED_OUT
     assert ["exec", "-T", "mailserver", "postsuper", "-d", "4AbC000001"] in dc.calls
@@ -125,7 +125,7 @@ def test_mail_not_delivered_is_said_and_taken_off_the_queue():
 
 def test_mail_the_log_never_showed_is_not_called_removed():
     dc = FakeDC(seen=False)
-    rc, out = send(["--email=" + NOA, "--from=" + FROM, "--wait=30"], dc)
+    rc, out = send(["--email=" + EXAMPLEN, "--from=" + FROM, "--wait=30"], dc)
     assert rc == 1 and "its log never showed it in 30s: it may still be in its queue" in out, out
     assert not any("postsuper" in c for c in dc.calls)
 
@@ -135,10 +135,10 @@ def test_mail_through_a_content_filter_is_followed_to_its_real_delivery():
         return ["x postfix/cleanup[7]: %s: message-id=%s" % (qid, msgid),
                 "x postfix/smtp[8]: %s: to=<%s>, relay=127.0.0.1[127.0.0.1]:10024, status=sent "
                 "(250 2.0.0 from MTA(smtp:[127.0.0.1]:10025): 250 2.0.0 Ok: queued as 5DeF9999)" % (qid, to),
-                "x postfix/smtp[9]: 5DeF9999: to=<%s>, relay=gmail-smtp-in.l.google.com[1.2.3.4]:25, "
+                "x postfix/smtp[9]: 5DeF9999: to=<%s>, relay=gmail-smtp-in.l.google.com[93.184.216.4]:25, "
                 "status=deferred (%s)" % (to, TIMED_OUT)]
     dc = FakeDC(lines=filtered)
-    rc, out = send(["--email=" + NOA, "--from=" + FROM], dc)
+    rc, out = send(["--email=" + EXAMPLEN, "--from=" + FROM], dc)
     assert rc == 1 and "not delivered: " + TIMED_OUT in out, out      # the hand-off to the filter is not «sent»
     assert ["exec", "-T", "mailserver", "postsuper", "-d", "5DeF9999"] in dc.calls
 
@@ -146,17 +146,17 @@ def test_mail_through_a_content_filter_is_followed_to_its_real_delivery():
 def test_mail_to_an_alias_is_read_by_orig_to():
     def aliased(qid, msgid, to, verdict):
         return ["x postfix/cleanup[7]: %s: message-id=%s" % (qid, msgid),
-                "x postfix/lmtp[9]: %s: to=<box@noa.example.co.il>, orig_to=<%s>, relay=dovecot, status=sent "
+                "x postfix/lmtp[9]: %s: to=<person83@example.com>, orig_to=<%s>, relay=dovecot, status=sent "
                 "(250 2.0.0 Saved)" % (qid, to)]
-    rc, out = send(["--email=" + NOA, "--from=" + FROM], FakeDC(lines=aliased))
+    rc, out = send(["--email=" + EXAMPLEN, "--from=" + FROM], FakeDC(lines=aliased))
     assert rc == 0 and out.strip() == "sent to n...@example.com", out
 
 
 def test_mail_bounced_and_mail_down_are_said():
-    rc, out = send(["--email=" + NOA, "--from=" + FROM], FakeDC("bounced"))
+    rc, out = send(["--email=" + EXAMPLEN, "--from=" + FROM], FakeDC("bounced"))
     assert rc == 1 and out.startswith("could not send to n...@example.com: refused:"), out
     dc = FakeDC(sendmail_rc=1, sendmail_err=b'service "mailserver" is not running')
-    rc, out = send(["--email=" + NOA, "--from=" + FROM], dc)
+    rc, out = send(["--email=" + EXAMPLEN, "--from=" + FROM], dc)
     assert rc == 1 and out.strip() == "could not send to n...@example.com: the office's own mail is not running", out
 
 
@@ -179,7 +179,7 @@ def test_telegram_sent_with_the_link_in_the_body_only():
         env = os.path.join(d, ".env")
         with open(env, "w") as f:
             f.write("TELEGRAM_BOT_TOKEN=your-telegram-bot-token-here\nDGO_OWNER_TELEGRAM_BOT_TOKEN=%s\n" % TOKEN)
-        rc, out = send(["--telegram=8600000091", "--env-file=" + env], urlopen=urlopen)
+        rc, out = send(["--telegram=8686762691", "--env-file=" + env], urlopen=urlopen)
     assert rc == 0 and out.strip() == "sent to Telegram 86...91", out
     assert CODE not in seen[0].full_url and TOKEN not in out
     assert json.loads(seen[0].data)["text"].count(LINK) == 1
@@ -195,9 +195,9 @@ def test_telegram_refused_and_no_bot_are_said_and_mail_is_still_tried():
         with open(env, "w") as f:
             f.write("DGO_OWNER_TELEGRAM_BOT_TOKEN=%s\n" % TOKEN)
         dc = FakeDC("sent")
-        rc, out = send(["--telegram=8600000091", "--env-file=" + env, "--email=" + NOA, "--from=" + FROM], dc, urlopen)
+        rc, out = send(["--telegram=8686762691", "--env-file=" + env, "--email=" + EXAMPLEN, "--from=" + FROM], dc, urlopen)
         assert rc == 0 and "presses Start with the bot first" in out and "sent to n...@example.com" in out, out
-        rc, out = send(["--telegram=8600000091", "--env-file=" + os.path.join(d, "none")])
+        rc, out = send(["--telegram=8686762691", "--env-file=" + os.path.join(d, "none")])
         assert rc == 1 and "the office has no Telegram bot" in out and CODE not in out, out
 
 
@@ -229,10 +229,10 @@ elif "postsuper" in args:
     open(os.path.join(state, "postsuper"), "a").write(args[-1] + "\n")
     print("postsuper: Deleted: 1 message", file=sys.stderr)
 '''
-ENV = ("BUSINESS_NAME=noa\nCOMPANY_SLUG=noa\nCOMPANY_BASE_DOMAIN=example.co.il\n"
+ENV = ("BUSINESS_NAME=examplen\nCOMPANY_SLUG=examplen\nCOMPANY_BASE_DOMAIN=example.co.il\n"
        "DEPLOYMENT_DOMAIN=${COMPANY_SLUG}.${COMPANY_BASE_DOMAIN}\nAUTH_PROTOCOL=https\n"
        "FORWARD_AUTH_BASE_URL=signin.${DEPLOYMENT_DOMAIN}\nCONSOLE_BASE_URL=console.${DEPLOYMENT_DOMAIN}\n"
-       "MAIL_DOMAIN=${DEPLOYMENT_DOMAIN}\nDGO_OWNER_EMAIL=%s  # the client\nDGO_MANAGER_EMAIL=%s\n" % (NOA, OWNER))
+       "MAIL_DOMAIN=${DEPLOYMENT_DOMAIN}\nDGO_OWNER_EMAIL=%s  # the client\nDGO_MANAGER_EMAIL=%s\n" % (EXAMPLEN, OWNER))
 
 
 def run_hook(verdict, *hook_args, runs=1, then_env=""):
@@ -264,7 +264,7 @@ def run_hook(verdict, *hook_args, runs=1, then_env=""):
         for i in range(runs):
             if then_env and i == runs - 1 and runs > 1:
                 with open(os.path.join(d, ".env"), "w") as f:
-                    f.write(ENV.replace("DGO_OWNER_EMAIL=" + NOA, then_env))
+                    f.write(ENV.replace("DGO_OWNER_EMAIL=" + EXAMPLEN, then_env))
             p = subprocess.run(["bash", os.path.join(fa, "hooks", "owner-link"), *hook_args], env=env,
                                capture_output=True, text=True, timeout=300)
 
@@ -284,9 +284,9 @@ def test_hook_sends_to_client_and_manager_and_no_line_or_argument_holds_the_code
     assert p.returncode == 0, printed
     assert "[forward-auth] sent to n...@example.com\n[forward-auth] sent to p...@example.com\n" in p.stdout, printed
     assert CODE not in printed and CODE not in argv, (printed, argv)
-    assert [email.message_from_string(m)["To"] for m in messages] == [NOA, OWNER]
-    assert all("/setup?code=%s&rd=https://console.noa.example.co.il/" % CODE in body(m) for m in messages)
-    assert all("From: noa <office@noa.example.co.il>" in m for m in messages)
+    assert [email.message_from_string(m)["To"] for m in messages] == [EXAMPLEN, OWNER]
+    assert all("/setup?code=%s&rd=https://console.examplen.example.co.il/" % CODE in body(m) for m in messages)
+    assert all("From: examplen <person80@example.com>" in m for m in messages)
     assert marked and not postsuper
     # sent once: the next bring-up says so and sends nothing (the marker is per code and people)
     p, argv, messages, postsuper, code, marked = run_hook("sent", "--once", runs=2)
@@ -303,17 +303,17 @@ def test_hook_cannot_send_says_so_prints_the_link_as_before_and_never_fails_a_br
         said = [l for l in lines if l.startswith("[forward-auth] could not send to ")]
         assert len(said) == 2 and all("Connection timed out" in l and CODE not in l for l in said), lines
         assert [l for l in lines if CODE in l] == [
-            "[forward-auth] first run: open https://signin.noa.example.co.il/setup?code=%s"
-            "&rd=https://console.noa.example.co.il/" % CODE]
+            "[forward-auth] first run: open https://signin.examplen.example.co.il/setup?code=%s"
+            "&rd=https://console.examplen.example.co.il/" % CODE]
         assert postsuper.split() == ["9F000001", "9F000002"] and not marked and CODE not in argv
 
 
 def test_hook_other_people_named_after_it_was_sent_get_a_new_code():
     p, argv, messages, postsuper, code, marked = run_hook(
-        "sent", "--once", runs=2, then_env="DGO_OWNER_EMAIL=noa.other@example.com")
+        "sent", "--once", runs=2, then_env="DGO_OWNER_EMAIL=examplen.other@example.com")
     assert p.returncode == 0, p.stdout + p.stderr
     assert "a new link was made, and the old one no longer works" in p.stdout
     assert re.fullmatch(r"[0-9a-f]{48}", code) and code != CODE         # the code file holds the new one
     assert CODE in body(messages[0]) and code in body(messages[-1]) and CODE not in body(messages[-1])
-    assert email.message_from_string(messages[-2])["To"] == "noa.other@example.com"
+    assert email.message_from_string(messages[-2])["To"] == "examplen.other@example.com"
     assert code not in p.stdout + p.stderr and code not in argv

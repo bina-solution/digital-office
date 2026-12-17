@@ -43,6 +43,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -178,8 +180,72 @@ main{padding:12px;max-width:760px;margin:auto}
 .time{font:inherit;padding:5px 6px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);width:auto;min-width:7.2em}
 #reports .row{flex-wrap:nowrap}           /* the hour and its switch stay beside the report's name on a phone; */
 #reports .row .grow{flex:1 1 0}           /* the name wraps inside its own column instead */
+/* the item updates (DGO-3317): a kind's line as the group last read it, under its switch */
+.upd-sub{margin-top:10px;font-weight:600}
+.upd-ex{margin-top:4px;padding:4px 8px;border-radius:8px;background:var(--surface-2);font-size:13px;overflow-wrap:anywhere}
+.num{font:inherit;padding:2px 6px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);width:4.2em}
 .field{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);min-width:0}
 .btn{border:0;border-radius:10px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer;background:var(--olive);color:var(--olive-ink)}
 .note{background:var(--warn-soft);color:var(--ink);border:1px solid var(--lime-line);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:13px}
+/* «להפעיל את עזריה בקבוצה» (DGO-2790): numbered steps — a done one says what it has (✓), the one to do now is open, the
+   ones after it wait dimmed */
+.setup{border-color:var(--accent-line)}
+/* a.btn's / .row's / the grid's own display would show what is hidden (measured: «הוסף» with no bot) */
+.setup [hidden],.tok[hidden],.row[hidden],.stats[hidden]{display:none}
+.setup.all-done{border-color:var(--olive-line)}
+.test{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap}
+.checks{list-style:none;margin:6px 0 0;padding:0;font-size:13px;flex-basis:100%}
+.checks li{position:relative;padding:3px 0;padding-inline-start:22px}
+.checks li::before{position:absolute;inset-inline-start:2px;font-weight:700}
+.checks li.c0::before{content:"✓";color:var(--ok)}
+.checks li.c1::before{content:"!";color:var(--warn)}
+.checks li.c2::before{content:"✗";color:var(--danger)}
+.checks li.wait{color:var(--muted)}
+.stat small{display:block;font-size:11px;line-height:1.3;color:var(--muted);margin-top:2px}
+nav button .s{display:none}
+/* a phone: the short tab names, every tab in the bar (the owner's photo at 395 px cut «דוחות מתוזמנים», msg 2959) */
+@media (max-width:560px){
+  nav{gap:2px;padding:8px 6px}
+  nav button{padding:8px 9px}
+  nav button .l{display:none}
+  nav button .s{display:inline}
+  .stats{grid-template-columns:repeat(2,1fr)}
+}
+.setup p{margin:0 0 6px}
+.note.bad{background:var(--danger-soft);border-color:var(--plum-line)}
+.steps{list-style:none;margin:6px 0 0;padding:0;counter-reset:st}
+.steps li{counter-increment:st;position:relative;padding:10px 0;padding-inline-start:36px;border-top:1px solid var(--line)}
+.steps li:first-child{border-top:0}
+.steps li::before{content:counter(st);position:absolute;inset-inline-start:0;top:9px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;background:var(--surface-2);color:var(--muted)}
+.steps li.now::before{background:var(--accent);color:var(--accent-ink)}
+.steps li.done::before{content:"✓";background:var(--ok-soft);color:var(--ok)}
+.steps li.later{opacity:.65}
+.steps li > b{display:block}
+.steps li.done:not(.redo) .todo,.steps li:not(.done) .done-note{display:none}
+.steps .todo > *{margin-top:6px}
+.steps .note{margin-bottom:0}
+.steps a:not(.btn){color:var(--sky-d)}
+.tok{display:flex;gap:8px;flex-wrap:wrap}
+.tok .field{flex:1 1 180px;direction:ltr}
+a.btn{display:inline-block;text-decoration:none}
+/* «גרסה חדשה» under «עדכונים» (DGO-3510): a version's apps, each with its mark — a row the .row family has no form for.
+   .btn.ghost is the second voice of .btn (the card's footer: one family, primary first), and .chip.info the palette's
+   «it informs» (sky) for the source office — this screen had neither */
+.btn.ghost{background:var(--surface);color:var(--olive-d);border:1px solid var(--line)}
+.btn:disabled{opacity:.5;cursor:default}
+.chip.info{background:var(--sky-soft);color:var(--info)}
+#ver-card .ver-apps{display:flex;flex-direction:column;gap:2px;padding:0 0 4px}
+#ver-card .ver-app{display:flex;align-items:center;gap:8px;min-height:32px;padding:2px;border-radius:8px;font-size:13px}
+#ver-card .ver-app:has(input){cursor:pointer}             /* a row with a mark answers the pointer; a listed-only one not */
+#ver-card .ver-app:has(input):hover{background:var(--olive-soft)}
+#ver-card .ver-app input{flex:none;margin:0}
+#ver-card .ver-app .nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ver-card .ver-app .muted{flex:none;font-size:12px}
+#ver-card .muted,#ver-card .ver-app{font-variant-numeric:tabular-nums}
+#ver-card .ver-act{gap:8px}
+#ver-card .ver-act .btn{min-height:32px}
+#ver-card .row label.muted{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+#ver-card p.muted{margin:8px 0 0}
+.link{border:0;background:none;padding:0;font:inherit;color:var(--sky-d);text-decoration:underline;cursor:pointer}
 .toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:13px;opacity:0;transition:.2s;pointer-events:none}
 .toast.show{opacity:.92}

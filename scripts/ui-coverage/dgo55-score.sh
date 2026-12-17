@@ -2,7 +2,7 @@
 # dgo55-score.sh — ONE command: the beauty score of bina-ds and mail, at desktop AND at 390.
 #
 # The owner's ask (DGO-55) is comparative: "i want beauty score on both of thees windows (bina-ds
-# and mail) all compared". That is two apps × two profiles, and doing it by hand is four `bbox
+# and mail) all compared". That is two apps × two profiles, and doing it by hand is four `dgo
 # ui-map` runs, four score runs and one person reading four files. This is the one command.
 #
 # WHAT IT DOES, per profile:

@@ -52,6 +52,20 @@ if [ ! -e "${DSH_HOME}/.settings-reimported" ] && [ -e "${DSH_HOME}/settings.yam
 fi
 export DSH_HOME
 
+# THE OFFICE'S LANGUAGE (DGO-3321, context/dgo/platform-language.md): the compiled fact, read once at start — for the
+# harness's own interface (an overlay after the profile's, below) and for the notices this file sends. Hebrew, the
+# profile's own, when the office was never compiled. A switch reaches this interface at the container's next start;
+# Azaria's own screen (adapter/ui.mjs) follows it at once.
+REPO_HOST="${BBOX_REPO_HOST:-/workspace/office}"   # the checkout, as mounted here — read once (its rename: DGO-2484)
+OFFICE_LANG="$(python3 -c 'import json, re, sys
+try:
+    a = json.load(open(sys.argv[1])).get("active")
+except Exception:
+    a = None
+print(a if isinstance(a, str) and re.fullmatch(r"[a-z]{2,3}(-[a-z0-9]{2,8})?", a) else "he")' \
+  "${REPO_HOST}/.generated/registry/locale.json" 2>/dev/null || echo he)"
+say() { if [ "${OFFICE_LANG}" = en ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }   # say "<he>" "<en>"
+
 # A cordis.patch.yml in the HOME is a second plugin layer — dsh stacks it over the profile's — that
 # every image version shares and none can roll back from. Measured 2026-09-30 13:13-14:24: an agent
 # wrote a "temporary" plugin insert there to try a plugin without a rebuild; the old image then named
@@ -66,7 +80,8 @@ for stray in "${DSH_HOME}/cordis.patch.yml" "${DSH_HOME}/cordis.patch.yaml"; do
   mv "${stray}" "${aside}"
   echo "entrypoint: ${stray} is not a layer this deployment boots from — moved to ${aside}." >&2
   echo "entrypoint: plugins are declared in the image's profile (apps/bina-ds/harness/profile/cordis.patch.yml): change it there and rebuild (./scripts/dc up -d --build bina-ds)." >&2
-  BINA_DS_BOOT_NOTICE="הקובץ ${stray} הוזז ל-${aside}. תוספים מוגדרים רק בפרופיל שבתמונה (apps/bina-ds/harness/profile/cordis.patch.yml): שנה שם ובנה מחדש — לעולם לא בנפח הנתונים."
+  BINA_DS_BOOT_NOTICE="$(say "הקובץ ${stray} הוזז ל-${aside}. תוספים מוגדרים רק בפרופיל שבתמונה (apps/bina-ds/harness/profile/cordis.patch.yml): שנה שם ובנה מחדש — לעולם לא בנפח הנתונים." \
+    "The file ${stray} was moved to ${aside}. Plugins are declared only in the image's profile (apps/bina-ds/harness/profile/cordis.patch.yml): change them there and rebuild — never in the data volume.")"
 done
 unset stray aside
 
@@ -100,6 +115,15 @@ fi
 git config --global --add safe.directory '*' 2>/dev/null || true
 git config --global user.name  "${GIT_AUTHOR_NAME:-עזריה}" 2>/dev/null || true
 git config --global user.email "${GIT_AUTHOR_EMAIL:-azaria@bina.local}" 2>/dev/null || true
+# …and the same identity in the environment, which outranks a command's own `-c user.name=…`: while
+# this file set one, the commits made on hp-dgo's own line (not from the shared one) carry Azaria under
+# seven more — «Bina Azaria (hp-laptop)» 11, azaria <azaria@solutions> 10, Azaria
+# <person13@example.com> 8, Azaria <person14@example.com> 4, azaria <azaria@office> 3, … — most
+# first seen 2026-12-06/07 (DGO-3095, the analysis §6.5). dsh hands these to every tool process: its
+# scrub drops only /KEY|PASSWORD|SECRET|TOKEN/ and DSH_* names (dsh-subprocess). `--author` still wins,
+# and an office that names its committer apart keeps it.
+export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-עזריה}" GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-azaria@bina.local}"
+export GIT_COMMITTER_NAME="${GIT_COMMITTER_NAME:-${GIT_AUTHOR_NAME}}" GIT_COMMITTER_EMAIL="${GIT_COMMITTER_EMAIL:-${GIT_AUTHOR_EMAIL}}"
 
 # ── pushes leave through the office's own proxy (DGO-62) ────────────────────────────────────────
 # `origin` is https://github.com/... and STAYS that way; this rewrite sends it to the git app, which
@@ -133,7 +157,7 @@ office_git_proxy
 
 # dsh parses `<cwd>/.env` at boot, so the process keeps starting from the profile directory
 # (which has none). DSH_OFFICE_ROOT tells the office-workspace plugin where the checkout is.
-if [ -d "${BBOX_REPO_HOST:-/workspace/office}" ]; then export DSH_OFFICE_ROOT="${BBOX_REPO_HOST:-/workspace/office}"; fi
+if [ -d "${REPO_HOST}" ]; then export DSH_OFFICE_ROOT="${REPO_HOST}"; fi
 # The action token of the agent.v1 adapter (context/dgo/agent-contract.md): minted ONCE into the
 # volume, root-only, exported to both processes of this container. `dgo agent` reads it through the
 # engine; it is never an .env value and never leaves the volume otherwise.
@@ -175,7 +199,8 @@ node /opt/bina/adapter/server.mjs &
 # The stray-patch notice (above), delivered once the harness is coming up; same upsert row every
 # time (source_id), so repeated boots do not pile up notifications.
 if [ -n "${BINA_DS_BOOT_NOTICE:-}" ]; then
-  ( sleep 5; python3 -c 'import json, sys; print(json.dumps({"source": "bina-ds", "source_id": "boot-stray-patch", "level": "warning", "title": "בינה: קובץ תוספים בנפח הנתונים הוזז הצידה", "body": sys.argv[1], "link": "/#/m/bina"}, ensure_ascii=False))' "${BINA_DS_BOOT_NOTICE}" \
+  ( sleep 5; python3 -c 'import json, sys; print(json.dumps({"source": "bina-ds", "source_id": "boot-stray-patch", "level": "warning", "title": sys.argv[2], "body": sys.argv[1], "link": "/#/m/bina"}, ensure_ascii=False))' "${BINA_DS_BOOT_NOTICE}" \
+      "$(say "בינה: קובץ תוספים בנפח הנתונים הוזז הצידה" "Bina: a plugins file in the data volume was moved aside")" \
       | curl -fsS -m 10 -H 'Content-Type: application/json' --data-binary @- http://notifications:8977/api/notifications >/dev/null 2>&1 || true ) &
 fi
 
@@ -210,7 +235,9 @@ if [ -s "${EXIT_LOG}" ]; then
   case "${last}" in
     *"exit=0"*) : ;;   # a clean exit is still worth the line above, and is not worth a notification
     *)
-      ( sleep 8; python3 -c 'import json, sys; print(json.dumps({"source": "bina-ds", "source_id": "harness-exit", "level": "warning", "title": "בינה יצאה מעצמה והלשכה הופעלה מחדש", "body": sys.argv[1], "link": "/#/m/bina"}, ensure_ascii=False))' "התהליך של בינה הסתיים מעצמו והמכולה הופעלה מחדש. הרשומה: ${last}" \
+      ( sleep 8; python3 -c 'import json, sys; print(json.dumps({"source": "bina-ds", "source_id": "harness-exit", "level": "warning", "title": sys.argv[2], "body": sys.argv[1], "link": "/#/m/bina"}, ensure_ascii=False))' \
+          "$(say "התהליך של בינה הסתיים מעצמו והמכולה הופעלה מחדש. הרשומה: ${last}" "Bina's process ended by itself and its container was restarted. The record: ${last}")" \
+          "$(say "בינה יצאה מעצמה והלשכה הופעלה מחדש" "Bina exited by itself and was restarted")" \
           | curl -fsS -m 10 -H 'Content-Type: application/json' --data-binary @- http://notifications:8977/api/notifications >/dev/null 2>&1 || true ) &
       ;;
   esac
@@ -219,6 +246,13 @@ fi
 
 cd /opt/bina/harness/profile
 set -- node_modules/.bin/dsh --profile "${DSH_PROFILE}" --patch /opt/bina/harness/profile/cordis.patch.yml
+# …and the office's language over the profile's `preference: he` (above): an English office's full interface opens in
+# English. Written here at every start, never kept: the fact is the office's, not this container's.
+if [ "${OFFICE_LANG}" != he ]; then
+  printf '%s\n' "# written by entrypoint.sh at start: the office's language (.generated/registry/locale.json, DGO-3321)" \
+    "- id: locale" "  config:" "    preference: ${OFFICE_LANG}" > /tmp/office-locale.patch.yml
+  set -- "$@" --patch /tmp/office-locale.patch.yml
+fi
 # The office's agent presets (עזריה, רפאל, עזריה · מקומי), one patch file each beside the profile:
 # since 0.2.x a preset is a row of the preset registry (`@deepseek-ai/dsh-agent-preset`), not a
 # directory the harness discovers, so each is composed in as its own overlay, in name order.

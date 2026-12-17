@@ -455,7 +455,7 @@ def main(argv: list[str] | None = None) -> int:
     on_disk = REPO / OVERLAY
     if on_disk.is_file() and on_disk.read_text(encoding="utf-8") != view["text"]:
         print("NOTE stale    the overlay on disk differs from the one this declaration compiles to — "
-              "the running estate was rendered from an older declaration (run a render/`./bbox run`)")
+              "the running estate was rendered from an older declaration (run a render/`./dgo run`)")
     if "--inject" in argv:
         return inject(view)
     try:

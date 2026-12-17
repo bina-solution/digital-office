@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+#: write the community server's name and two secrets into .env, once (its admin's password and its register key)
+# prepare — apps/community's bring-up step, run by `dgo run` and by the apps screen's install before the
+# containers start. Idempotent: a value already in .env is kept, never written again.
+#
+#   COMMUNITY_SERVER_NAME           the Matrix server's name: the routed host on the first run (COMMUNITY_BASE_URL,
+#                                   else community.<DEPLOYMENT_DOMAIN>), then pinned. It is in every member's id and
+#                                   never changes: an office whose domain moves keeps it (a new name is a new, empty
+#                                   server), while Element follows the routed host.
+#   COMMUNITY_ADMIN_PASSWORD        the office's admin's password on the server (24 letters and digits). A new one
+#                                   would lock the seed out of the admin account it made.
+#   COMMUNITY_REGISTRATION_SECRET   the Synapse-style register door's key: only the seed uses it (32 bytes, hex)
+#
+# The secrets are shown in «חיבורים ומפתחות» (app.json contributes.connection_providers). Nothing is printed but
+# names and the server's name.
+set -euo pipefail
+export PYTHONIOENCODING=utf-8
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+ENV_FILE="${REPO_ROOT}/.env"
+[ -f "$ENV_FILE" ] || { echo "[community] no .env yet — nothing to prepare"; exit 0; }
+python3 - "$ENV_FILE" <<'PY'
+import os, re, secrets, string, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8", newline="") as f:
+    text = f.read()
+nl = "\r\n" if "\r\n" in text else "\n"
+
+
+def raw(name):
+    """The LAST assignment wins (compose's rule); quotes and a trailing comment are not the value."""
+    val = None
+    for ln in text.split(nl):
+        m = re.match(rf"^\s*{re.escape(name)}\s*=(.*)$", ln)
+        if m:
+            val = m.group(1).split(" #", 1)[0].strip().strip("'\"")
+    return val
+
+
+REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?-)([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def value(name, depth=0):
+    """The value compose would see: ${X}, ${X:-default}, ${X-default} and $X resolved from this file (then the
+    environment), as .env.ex itself writes DEPLOYMENT_DOMAIN=${COMPANY_SLUG}.${…} (apps/meet/hooks/prepare's rule)."""
+    val = raw(name)
+    if val is None and name in os.environ:
+        val = os.environ[name]
+    if val is None or depth > 8:
+        return val
+
+    def sub(m):
+        ref = m.group(1) or m.group(4)
+        got = value(ref, depth + 1)
+        if m.group(2) == ":-" and not got:
+            return m.group(3) or ""
+        if m.group(2) == "-" and got is None:
+            return m.group(3) or ""
+        return got or ""
+    return REF.sub(sub, val)
+
+
+def put(body, name, val):
+    lines = body.split(nl)
+    last = max((i for i, ln in enumerate(lines) if re.match(rf"^\s*{re.escape(name)}\s*=", ln)), default=-1)
+    if last >= 0:
+        lines[last] = f"{name}={val}"
+        return nl.join(lines)
+    return body.rstrip("\r\n") + nl + f"{name}={val}" + nl
+
+
+alnum = string.ascii_letters + string.digits
+SECRETS = (("COMMUNITY_ADMIN_PASSWORD", lambda: "".join(secrets.choice(alnum) for _ in range(24))),
+           ("COMMUNITY_REGISTRATION_SECRET", lambda: secrets.token_hex(32)))
+new = text
+said = []
+if all(raw(n) is None for n, _ in SECRETS) and raw("COMMUNITY_SERVER_NAME") is None:
+    new = new.rstrip("\r\n") + nl + nl + "# Written by apps/community/hooks/prepare: the community server's name and secrets (written once)." + nl
+if not raw("COMMUNITY_SERVER_NAME"):
+    domain = (value("DEPLOYMENT_DOMAIN") or "localhost").strip().rstrip(".")
+    name = (value("COMMUNITY_BASE_URL") or "").strip() or f"community.{domain}"
+    new = put(new, "COMMUNITY_SERVER_NAME", name)
+    said.append(f"the server's name is {name}, pinned")
+for name, mint in SECRETS:
+    if not raw(name):
+        new = put(new, name, mint())
+        said.append(f"minted {name}")
+if new != text:
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(new)
+for line in said:
+    print(f"[community] {line} (.env)")
+PY

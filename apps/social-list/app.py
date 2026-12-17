@@ -42,6 +42,7 @@ import activity
 import browser_session
 import fixture
 import platforms
+import provider_client
 import webengine
 from adapters import adapter_for
 from adapters import browser as browser_adapter
@@ -129,6 +130,12 @@ def ops_list():
 @app.get("/providers")
 def providers():
     return platforms.catalog()
+
+
+@app.get("/api/providers")
+async def api_providers(status: int = 0):
+    """The provider apps (`social-*`) this office runs or is given, by name (provider_client.py)."""
+    return {"providers": await run_in_threadpool(provider_client.describe, bool(status))}
 
 
 @app.get("/connections")

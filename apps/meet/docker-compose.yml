@@ -116,6 +116,9 @@ services:
       - ./prosody/mod_meet_auto_record.lua:/prosody-plugins-custom/mod_meet_auto_record.lua:ro
       - ./prosody/mod_meet_share_notice.lua:/prosody-plugins-custom/mod_meet_share_notice.lua:ro
       - ./prosody/mod_meet_silent_mic.lua:/prosody-plugins-custom/mod_meet_silent_mic.lua:ro
+      # …and a recorded room where nobody shares a screen or a camera is told so, with the fix (MEET-53:
+      # 72 minutes of the calculator recorded as a purple circle on black).
+      - ./prosody/mod_meet_no_picture.lua:/prosody-plugins-custom/mod_meet_no_picture.lua:ro
       # …and the recorder's watchdog (jibri/watch.py) speaks to the recorded room through a door here
       # (HTTP on 5280, meet-net only, a bearer secret): «⚠️ ההקלטה מאבדת קול/תמונה», the captions.
       - ./prosody/mod_meet_recorder_watch.lua:/prosody-plugins-custom/mod_meet_recorder_watch.lua:ro
@@ -132,8 +135,12 @@ services:
       ENABLE_P2P: "false"
       ENABLE_RECORDING: "1"
       ENABLE_IPV6: "0"
-      XMPP_MUC_MODULES: meet_auto_record,meet_share_notice,meet_silent_mic,meet_recorder_watch,meet_captions
+      XMPP_MUC_MODULES: meet_auto_record,meet_share_notice,meet_silent_mic,meet_no_picture,meet_recorder_watch,meet_captions
       MEET_AUTO_RECORD: ${MEET_AUTO_RECORD:-1}
+      # The no-picture guard (MEET-53): a recorded room where nobody sends a picture (no unmuted camera, no
+      # shared screen) for this many seconds is told, and told again every REPEAT seconds while it stays so.
+      MEET_NO_PICTURE_SECONDS: ${MEET_NO_PICTURE_SECONDS:-60}
+      MEET_NO_PICTURE_REPEAT_SECONDS: ${MEET_NO_PICTURE_REPEAT_SECONDS:-300}
       # The silent-microphone guard (DGO-959): how long a microphone that is on may send nothing
       # before its owner is told (0 = off), and where the bridge's debug REST answers.
       MEET_SILENT_MIC_SECONDS: ${MEET_SILENT_MIC_SECONDS:-20}
@@ -496,6 +503,10 @@ services:
       # the recorder is not on; this container is on both.
       MEET_RECORDER_PEERS: meet-jibri-${DEPLOYMENT_NAME:-bina-deployment}
       MEET_RECORDER_WATCH_SECRET: ${MEET_RECORDER_WATCH_SECRET:-}
+      # The services app's door (/api/services/host-link, the machines' port; EXF-566): its «Video call» gets a NEW
+      # recorded room (svc-…) and its admin's host link in it, in English. Only that app's container, by address, as
+      # the workflow's are; it can name no room, so it moderates no meeting it did not just make. None there: nobody.
+      MEET_SERVICES_PEERS: examplech-services-${DEPLOYMENT_NAME:-bina-deployment}
       MEET_NOTIFY_URL: ${MEET_NOTIFY_URL:-http://notifications:8977}
       # The meetings' watch and the live transcripts (start/server.py, examplef 2026-10-27): whether a
       # meeting should be recording (as prosody does), and how long a recorded meeting's live transcript
@@ -503,6 +514,9 @@ services:
       MEET_AUTO_RECORD: ${MEET_AUTO_RECORD:-1}
       MEET_LIVE_WAIT_HOURS: ${MEET_LIVE_WAIT_HOURS:-6}
       MEET_SPEECH_URL: ${MEET_SPEECH_URL:-http://apitools-asr:8987}
+      # The office's transcription languages, in order, before anyone chooses in «פגישות › הגדרות» (start/server.py
+      # transcription(); e.g. "en,he"). Empty: ivrit, then Whisper as spoken — every office's order before the setting.
+      MEET_TRANSCRIPTION: ${MEET_TRANSCRIPTION:-}
       # «קבצים»: the drive storage every meeting's recording and sound are copied into (to_drive). Named, never
       # left to the console's binding — the drive refuses an automation that names no identity (apps/drive/app.py
       # §3) — and it must be the storage the console SHOWS, or the owner never sees «פגישות»: Exampleu's console is

@@ -28,7 +28,7 @@ end, not silently dropped.
 ### 1. Desired state had four writers and no schema
 
 `platform.state.yaml` — the file the whole platform compiles from — was written by four independent
-regex implementations (`bbox`, `app-management._set_disposition`, `appinstall.state_upsert`,
+regex implementations (`dgo`, `app-management._set_disposition`, `appinstall.state_upsert`,
 `packaging/qa-fix-loop.sh`) in **two incompatible shapes**, against one shared reader. Only that
 shared reader (`reconcile.disposition()`, which parses both shapes) kept it from breaking. Each copy
 carried its own bugs: dgo had already fixed one locally — the old pattern matched only
@@ -55,7 +55,7 @@ and documented as "the same one `dgo run` uses". This also brought the control p
 `ensure_portainer_password` (a gallery app that ships **disabled**, minted every run),
 `ensure_acme_perms` (traefik's), `ccr_warn_browser42` (in the library every entry point sources).
 Wrong on layering — and wrong operationally, because **installing from the apps screen never runs
-bbox**, so none of them fired on that path.
+dgo**, so none of them fired on that path.
 
 → **each app owns its own**, at `<root>/<id>/hooks/prepare`, invoked generically by
 `run_app_hooks prepare` over `reconcile.py enabled-apps`. dgo names no app.
@@ -83,7 +83,7 @@ including `docker-compose`, and that directory outranks the distro's. Every `dgo
 Desktop's compose (`v2.34.0-desktop.1`) while the package this project installs sat unused at
 `v5.3.1`. The engine was independent; the **toolchain was not**.
 
-→ `BBOX_COMPOSE` names the project's own plugin by path. No fallback chain, no machine tweak —
+→ `DGO_COMPOSE` names the project's own plugin by path. No fallback chain, no machine tweak —
 Desktop's symlinks are untouched and simply not consulted.
 
 ---
@@ -117,7 +117,7 @@ graceful docker stops ever recorded). Every teardown orphaned in-flight n8n exec
 labels *"Workflow did not finish, possible out-of-memory issue"* — a string that is not evidence of
 an OOM and cost the team hours.
 
-**The root defect was selection.** `bbox:202` read
+**The root defect was selection.** `dgo:202` read
 
     prof="prod"; [ $n -le 4 ] && prof="vps"; [ $n -le 2 ] && prof="ci-small"
 
@@ -128,7 +128,7 @@ Declared limits reached **4.46x physical** and two services were uncapped entire
 
 | Fact | Owner now | Was also decided by |
 |---|---|---|
-| which profile this machine gets | `platform/manager/select-profile.py`, from `requires: {cores, mem_gb}` per profile | `bbox:202` (cores only); `packaging/linux/adapt-host.py` (cores only, install-time) |
+| which profile this machine gets | `platform/manager/select-profile.py`, from `requires: {cores, mem_gb}` per profile | `dgo:202` (cores only); `packaging/linux/adapt-host.py` (cores only, install-time) |
 | concurrency / slot counts | the profile — every value pinned in `perf-profiles.yml` | `apitools/src/utils/autoscale.py` (cgroup-derived) |
 | cgroup CPU quota read | `autoscale._cgroup_cpu_quota()` | `apitools/gunicorn.conf.py::_allotted_cpus()` — a byte-for-byte duplicate, same app, two files |
 | "is the machine well enough to start work" | `scripts/ops/admission-thresholds.sh` | `ops/prejob_waitfree.sh` (6 GiB; since DGO-1797 `apps/ci-runner/prejob.sh`, by class) and `machine-health-guard.sh --admit` (1.5 GiB), disagreeing |
@@ -219,7 +219,7 @@ Each verified against a live estate, not just gates: 39 containers, 0 unhealthy,
 
 - `perf-profile` upserts 8 settings keys before supabase has migrated, so on a from-scratch install
   they are silently dropped (`relation "settings" does not exist`). Reproduced twice.
-- `bbox:629` hardcodes an INDOX workflow id (`IndoxResetFull01`); `apps/indox/hooks/demo.py:51`
+- `dgo:629` hardcodes an INDOX workflow id (`IndoxResetFull01`); `apps/indox/hooks/demo.py:51`
   already owns that constant. Needs an app-side hook to move to.
 - `scripts/lib.sh` still holds `CCR_FIRSTPARTY_BUILD` (a hand-kept 13-app list — `scripts/built-images.py`
   can derive it) and `N8N_CONTAINER`/`PG_CONTAINER`.
@@ -230,7 +230,7 @@ Each verified against a live estate, not just gates: 39 containers, 0 unhealthy,
 
 **Gate that does not exist yet**
 
-Gate G9 was extended to scan `bbox` and `lib.sh` — a planted violation was **not caught**, because
+Gate G9 was extended to scan `dgo` and `lib.sh` — a planted violation was **not caught**, because
 its detectors match config files and `x["appid"]` subscripts, neither of which applies to shell. The
 extension was reverted rather than ship a gate that cannot see. Catching shell-side app naming needs
 a real detector, and until it exists nothing prevents §3 from regressing.

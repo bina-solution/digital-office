@@ -34,12 +34,15 @@ def check(cond, what):
         FAIL.append(what)
 
 
-def run(script, env_text, mint=None, rename=None, aside=None, template=None, generator=None):
+def run(script, env_text, mint=None, rename=None, aside=None, template=None, generator=None, head=None):
     """(facts printed, .env afterwards) of one of step_env's scripts, run where the files are.
     `rename` = (old, new) domains; `aside` collects the files the script left beside .env; `template` and
     `generator` stand in the checkout's `.env.ex` and scripts/env-secrets.py (default: the made-up template
-    and no generator)."""
+    and no generator); `head` is the checkout's .git/HEAD (default: no checkout)."""
     with tempfile.TemporaryDirectory() as d:
+        if head is not None:
+            Path(d, ".git").mkdir()
+            Path(d, ".git", "HEAD").write_text(head, encoding="utf-8")
         Path(d, ".env.ex").write_text(TEMPLATE if template is None else template, encoding="utf-8")
         if generator is not None:
             Path(d, "scripts").mkdir()
@@ -139,6 +142,33 @@ def main() -> int:
         globals()["TEMPLATE"] = saved
     check("DGO_IDENTITY" not in env and "A_KEY_THIS_VERSION_NEEDS=1" in env,
           "the template's identity is never appended to an existing office's .env; other new keys still are")
+    # A converged office runs its declared commit, detached: it follows nothing (DGO-3540). The public template's
+    # DGO_BRANCH=main and DGO_FOLLOW=main — appended to an .env that lacks them, or already in one — are emptied and
+    # said; a branch of the office's own stays; an empty DGO_FOLLOW stays and says nothing; and a checkout on a branch
+    # (an env step run on its own), or no checkout at all, changes nothing
+    detached, on_branch = "0123456789abcdef0123456789abcdef01234567\n", "ref: refs/heads/office/examplen\n"
+    globals()["TEMPLATE"] = saved + "DGO_BRANCH=main\nDGO_BRANCH_ENFORCE=\nDGO_FOLLOW=main\n"
+    try:
+        facts, env, _ = run(converge.ENV_MERGE, generated, mint="0", head=detached)
+        on, on_env, _ = run(converge.ENV_MERGE, generated, mint="0", head=on_branch)
+        none, none_env, _ = run(converge.ENV_MERGE, generated, mint="0")
+        blank = run(converge.ENV_MERGE, generated, mint="0", head="")[0]
+    finally:
+        globals()["TEMPLATE"] = saved
+    check(blank.get("UNFOLLOWED") == "", "an empty .git/HEAD is not read as detached")
+    check(re.search(r"^DGO_FOLLOW=$", env, re.M) and re.search(r"^DGO_BRANCH=$", env, re.M) and "=main" not in env
+          and facts.get("UNFOLLOWED") == "DGO_BRANCH=main,DGO_FOLLOW=main",
+          f"the template's main/main is emptied on a detached office: {facts.get('UNFOLLOWED')!r}")
+    check("DGO_FOLLOW=main" in on_env and "DGO_BRANCH=main" in on_env and on.get("UNFOLLOWED") == ""
+          and "DGO_FOLLOW=main" in none_env and none.get("UNFOLLOWED") == "",
+          "a checkout on its branch, or no checkout, keeps its follow (an env step run on its own)")
+    facts, env, _ = run(converge.ENV_MERGE, generated + "DGO_BRANCH=vps1-dgo\nDGO_FOLLOW='dgo-stable' # the line\n"
+                        "DGO_FOLLOW_GATES=g.yml\n", mint="0", head=detached)
+    check(re.search(r"^DGO_FOLLOW=$", env, re.M) and "DGO_BRANCH=vps1-dgo" in env and "DGO_FOLLOW_GATES=g.yml" in env
+          and facts.get("UNFOLLOWED") == "DGO_FOLLOW=dgo-stable",
+          f"an office's own DGO_FOLLOW is emptied too; its own branch and nothing else stay: {env!r}")
+    facts, env, _ = run(converge.ENV_MERGE, generated + "DGO_FOLLOW=\n", mint="0", head=detached)
+    check(facts.get("UNFOLLOWED") == "" and env.endswith("DGO_FOLLOW=\n"), "an empty DGO_FOLLOW is left and not said")
     facts, env, _ = run(converge.ENV_MERGE, generated + "CONNECTIONS_ROOT_KEY=CHANGE_ME\n", mint="1")
     check(facts.get("MINTED") == "CONNECTIONS_ROOT_KEY" and "CHANGE_ME" not in env
           and env.count("CONNECTIONS_ROOT_KEY=") == 1, "a placeholder key in a fresh .env is replaced, once")
@@ -346,6 +376,13 @@ def main() -> int:
         sent.clear()
         converge.step_env(office, {}, lambda *_: None)
         check("DGO_RENAME" not in sent[-1], "an office that was never renamed sends no rename")
+        # an emptied DGO_FOLLOW is said in the converge's own words (DGO-3540)
+        said = []
+        converge.must = lambda m, cmd, t, why: sent.append(cmd) or (
+            "TEMPLATE=0\n" if len(sent) % 2 else "DOMAIN=x.example\nUNFOLLOWED=DGO_FOLLOW=main\n")
+        sent.clear()
+        converge.step_env(office, {}, said.append)
+        check(any("DGO_FOLLOW=main" in s for s in said), f"an emptied DGO_FOLLOW is said: {said}")
     finally:
         converge.exec_on, converge.must = real_exec, real_must
     for f in FAIL:

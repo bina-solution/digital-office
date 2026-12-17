@@ -5,3 +5,5 @@ requests==2.32.3
 # door_client.py, ssh's ProxyCommand. `websockets.asyncio` exists from 13 and uvicorn[standard] asks
 # only for >=10.4, which is a floor rather than a promise, so the version that carries the API is said.
 websockets>=13,<18
+# the error reporting the manifest declares (sentry_platform: python; G128) — started only when SENTRY_DSN is set
+sentry-sdk>=2,<3

@@ -43,7 +43,7 @@ log = logging.getLogger("sites.runtime")
 
 #: The REMOTE machine's compose. Kept as a name rather than inlined at each call site because the
 #: distinction it carries is the whole safety story of this module: the office host's own engine is
-#: addressed through `bbox`/`scripts/dc` only, and this app holds no socket to it (gate G32). Every
+#: addressed through `dgo`/`scripts/dc` only, and this app holds no socket to it (gate G32). Every
 #: use below is `ssh <machine> "… ${COMPOSE} …"`.
 COMPOSE = "docker compose"
 
@@ -278,6 +278,17 @@ NGINX_LOG_FORMAT = """# THE one log the office reads. JSON, one object per line,
 # It sits OUTSIDE `server {}` because nginx accepts `log_format` only in the `http` context, and this
 # file is included from conf.d (which IS http context). A definition inside the server block is a
 # startup error — i.e. a site that does not come up at all. The server block only needs the NAME.
+# THE VISITOR'S OWN ADDRESS, NOT THE EDGE'S (DGO-2953, msg 3412). A site on an office is served THROUGH that
+# office's traefik, so `$remote_addr` was traefik's container address on EVERY line — measured on vps1
+# 2026-12-07: 8,534 log objects and 9 distinct "ips", all of them 172.18.0.x or 127.0.0.1. Every count the
+# office drew from this file («uniques 640», «visitors 328») and every country split was therefore counting
+# the proxy. `real_ip` takes the client from the edge's X-Forwarded-For instead, and only from a private
+# range, so a forged header from the internet cannot claim an address.
+set_real_ip_from 10.0.0.0/8;
+set_real_ip_from 172.16.0.0/12;
+set_real_ip_from 192.168.0.0/16;
+real_ip_header X-Forwarded-For;
+real_ip_recursive on;
 log_format bina_json escape=json '{"t":"$time_iso8601","ip":"$remote_addr","m":"$request_method",\\
 "u":"$request_uri","s":$status,"b":$body_bytes_sent,"r":"$http_referer","a":"$http_user_agent",\\
 "h":"$host","rt":$request_time}';"""
@@ -486,12 +497,21 @@ def probe_edge(machine_id: str) -> dict:
     # the file provider's middleware catalogue — the only way to know whether `compress@file` can
     # be referenced on THIS machine (a label naming a middleware that does not exist means the
     # router is dropped by traefik, and the site 404s while its container reports healthy).
+    # `find`, not `cat <dir>/*.yaml <dir>/*.yml`: a glob that matches nothing stays literal in sh, so
+    # the cat exited 1 on every edge without a `.yml` file AFTER printing the `.yaml` ones — every
+    # read recorded by `computers` as a failed command (EXU-194: 42 of 42 on 29.11, 7335 bytes each),
+    # and a real failure looked the same there. Now its exit code is 0 when the files were read (none
+    # is an empty catalogue) and not 0 for a missing directory or an unreadable file; this probe
+    # still reads stdout only, so both of those are an empty catalogue HERE, as before.
+    # The trailing `/` is load-bearing: without it a provider directory that is a symlink is not
+    # entered and the read "succeeds" empty. `-mindepth 1`: the directory itself is never a match.
+    # Hidden `.x.yaml` files are read too; the glob skipped them.
     for e in edges:
         d = e.get("file_provider")
         if not d:
             continue
-        cmd = (f"docker exec {q(e['container'])} sh -c "
-               f"{q('cat ' + d.rstrip('/') + '/*.yaml ' + d.rstrip('/') + '/*.yml 2>/dev/null')}")
+        cmd = (f"docker exec {q(e['container'])} find {q(d.rstrip('/') + '/')} -mindepth 1 -maxdepth 1 "
+               "'(' -name '*.yaml' -o -name '*.yml' ')' -exec cat '{}' +")
         text = stdout_of(machine_id, cmd, timeout=45)
         e["middlewares"] = _middlewares_from(text)
     return {"edges": edges, "found": bool(edges)}

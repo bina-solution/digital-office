@@ -218,12 +218,13 @@ def main() -> int:
         fake = types.SimpleNamespace(
             vault_list=lambda: ([{"id": "gone", "protocol": "git_github_app"}, {"id": "ok", "protocol": "git_github_app"},
                                  {"id": "pat", "protocol": "git_github_pat"}], None),
-            vault_secret=lambda cid: None if cid == "gone" else {"app_id": APP_ID, "webhook_secret": SECRET})
+            # accounts.vault_secret's own signature: the drain asks with max_age=0 (a webhook secret is read fresh)
+            vault_secret=lambda cid, max_age=None: None if cid == "gone" else {"app_id": APP_ID, "webhook_secret": SECRET})
         sys.modules["accounts"] = fake
         look = webhooks.vault_secret_for()
         check(look(APP_ID) == SECRET and look("777") == "", "one App's failed secret read leaves the others' in the map")
         sys.modules["accounts"] = types.SimpleNamespace(vault_list=lambda: ([], "the vault is down"),
-                                                        vault_secret=lambda cid: None)
+                                                        vault_secret=lambda cid, max_age=None: None)
         check(webhooks.vault_secret_for()(APP_ID) is None, "a vault that does not answer is «can't tell», never «no App»")
         sink = webhooks.events_sink(state)
         sink({"delivery": "d", "event": "ping", "title": "a b"})

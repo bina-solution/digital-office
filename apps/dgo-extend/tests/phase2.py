@@ -8,7 +8,7 @@ acceptance of that whole sentence, one check per clause:
 
   · the machine is in the fleet and answers the office key (DGO-35) — with its own numbers;
   · Docker there is **28.x** — on 29 traefik v3.3 discovers ZERO routers while reporting healthy, so
-    every host 404s and it looks like a hundred unrelated failures (CLAUDE.md);
+    every host 404s and it looks like a hundred unrelated failures (context/dgo/running-the-stack.md);
   · the office is declared with a commit the machine can actually FETCH (a local commit cannot be
     deployed: the remote clones from the repository);
   · the last converge is green: containers healthy and `console.<domain>` answering;

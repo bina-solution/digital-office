@@ -6,7 +6,7 @@
 # and OrbStack are proprietary and are never used — see packaging/macos.md.
 #
 # What this guest is, in one line: Ubuntu 24.04 (arm64) + Docker CE 28.5.2 pinned + the repo
-# mounted at the SAME PATH as on the host, so `./bbox run` inside it is byte-for-byte the VPS run.
+# mounted at the SAME PATH as on the host, so `./dgo run` inside it is byte-for-byte the VPS run.
 #
 # Read by packaging/macos/engine.sh, which passes the sizing (--cpus/--memory/--disk) and the
 # mount (--mount ~:w) as flags — those depend on the machine, the template does not.
@@ -67,13 +67,13 @@ portForwards:
 # engine.sh hands both to it as BBOX_HOST_LAN_ADDR / BBOX_HOST_UDP_PORT — and only when THIS instance
 # really forwards the port — where `apps/dgo-extend/hooks/prepare` turns them into the office's
 # declared address (contract §"the engine's half"). macOS may ask for incoming-connection consent on
-# the first packet; `./bbox engine doctor` says whether the port is really held.
+# the first packet; `./dgo engine doctor` says whether the port is really held.
 - guestPort: 51830
   hostPort: 51830
   hostIP: "0.0.0.0"
   proto: udp
 # The engine's socket, exposed on the host for `docker`/`limactl`-free inspection and for any
-# host-side tool that wants the PROJECT engine (never Desktop's). bbox itself runs in-guest.
+# host-side tool that wants the PROJECT engine (never Desktop's). dgo itself runs in-guest.
 - guestSocket: "/var/run/docker.sock"
   hostSocket: "{{.Dir}}/sock/docker.sock"
 
@@ -304,7 +304,7 @@ probes:
   hint: See "/var/log/cloud-init-output.log" in the guest (limactl shell bbox sudo cat /var/log/cloud-init-output.log)
 
 message: |
-  The bbox project engine is up (Docker 28.x inside a Lima/vz guest).
+  The dgo project engine is up (Docker 28.x inside a Lima/vz guest).
   Host-side socket: {{.Dir}}/sock/docker.sock
-  Run the stack:    ./bbox run          (bbox hands itself into the guest)
+  Run the stack:    ./dgo run          (dgo hands itself into the guest)
   Open it:          http://console.localhost:8080

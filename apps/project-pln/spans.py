@@ -52,7 +52,11 @@ BASE = (os.environ.get("PLANE_API_URL") or "http://127.0.0.1").rstrip("/")
 VAULT = (os.environ.get("CONNECTIONS_URL") or "http://connections:8990").rstrip("/")
 WS = os.environ.get("PLANE_WORKSPACE") or "bina"
 DEFAULT_PROJECTS = [p.strip() for p in (os.environ.get("PLANE_SPANS_PROJECTS") or "").split(",") if p.strip()]
-CACHE_SECONDS = float(os.environ.get("PLANE_SPANS_CACHE", "30"))
+# Never two builds closer than this. 30 s while every build read every item (a pause of N × the build was the only
+# rest Plane got); 300 since a build reads what changed (DGO-3095): a build of seconds times N was otherwise a build
+# every minute or two, all day, for a picture nobody needs fresher than five minutes — and still fresher than the
+# half hour a whole build every 8 × 231 s gave it.
+CACHE_SECONDS = float(os.environ.get("PLANE_SPANS_CACHE", "300"))
 # A rebuild reads every item of every project through Plane's own API, and that read IS the load. Measured
 # 2026-11-17 on the HP: one build took 231 s, so a fixed 30 s pause after it kept Plane busy with this feed
 # ~88% of the time, and every agent's `tasks show`/`list` queued behind it (DGO-1340). So the pause scales
@@ -120,7 +124,7 @@ def ms(value) -> int | None:
         return None
 
 
-def page(key: str, path: str) -> list | None:
+def page(key: str, path: str, until_ms: int | None = None) -> list | None:
     """Every page, transparently — or `None` when Plane could not be read at all.
 
     `None` and `[]` are different answers and the difference is the whole reason this returns one:
@@ -128,6 +132,9 @@ def page(key: str, path: str) -> list | None:
     the second as if it were the first is how a slow API turns into a timeline that reads "nothing
     is happening" — measured 2026-10-01, when a loaded engine made `/projects/` answer in 71s while
     the request timeout was 20s and the endpoint reported zero spans with a straight face.
+
+    `until_ms`, for rows asked newest first (`order_by=-updated_at`): the pages down to the first row updated before
+    it, and no further — every row after it is older still.
     """
     sep = "&" if "?" in path else "?"
     out, code = http("GET", f"{BASE}/api/v1/workspaces/{WS}{path}{sep}per_page=100",
@@ -137,13 +144,86 @@ def page(key: str, path: str) -> list | None:
     if not isinstance(out, dict):                                    # a body we cannot read
         return None
     rows = list(out.get("results") or [])
-    while out.get("next_page_results") and out.get("next_cursor"):
+    older = lambda got: until_ms is not None and bool(got) and (ms(got[-1].get("updated_at")) or 0) < until_ms
+    while out.get("next_page_results") and out.get("next_cursor") and not older(rows):
         out, code = http("GET", f"{BASE}/api/v1/workspaces/{WS}{path}{sep}per_page=100"
                                  f"&cursor={out['next_cursor']}", headers={"X-API-Key": key})
         if code not in (200, 201) or not isinstance(out, dict):
-            break
+            # Some pages are not all of them: a partial read would be KEPT as the whole project until the next whole
+            # read (six hours — project_rows), or taken for all that changed, its watermark moved past the rest. Before
+            # DGO-3095 the rows read so far were returned, and the hole lasted one build (the second reader).
+            return None
         rows += list(out.get("results") or [])
     return rows
+
+
+# A project's items, kept between builds (DGO-3095). Every page of a project's items costs Plane about the same,
+# whatever the page's size: its list counts sub-items, links and attachments for every item of the project before it
+# pages. A build that read every item every time read DGO's 3,099 in 31 such pages, and with the control centre and the
+# company page reading the same way, Plane and its database averaged two thirds of a core with nobody looking (32.7% +
+# 33.0%, the HP, 2026-12-09 14:23–14:53). So a project is read whole on the first build and every FULL_EVERY seconds; in
+# between, only the items Plane changed since the newest change it has already read (Plane's own `updated_at`, never this
+# reader's clock; less OVERLAP_MS, for a save that took its time to land), newest first — one page in an ordinary five
+# minutes — merged into what was kept.
+# - The whole read is newest first too. It takes minutes; in Plane's own order (newest made first) a page read late can
+#   hold an item changed after an earlier page was read, and its stamp would carry the mark past that earlier item's
+#   change. Newest first, an item changed during the read moves above the pages already read: the mark is the newest
+#   stamp of the read's first page, and every later change is newer than it (the second reader).
+# - A whole read that fails keeps what was kept: what changed is read as on any build, and the whole read is tried
+#   again in WHOLE_RETRY seconds — the timeline never freezes on the one read Plane finds hardest.
+# - States are read every build (one small page: a state renamed or moved to another group shows at once); modules
+#   when a changed item names one that is not kept, and at every whole read.
+# - Put right only at the next whole read: what moves no item's `updated_at` (an item deleted or archived, a module
+#   renamed), and a row an offset page skipped because one before it left the list as it was read.
+FULL_EVERY = float(os.environ.get("PLANE_SPANS_FULL_EVERY") or 6 * 3600)
+WHOLE_RETRY = 1800.0
+OVERLAP_MS = 120_000
+_kept: dict = {}          # project id → {"items": {id: row}, "states": [...], "modules": [...], "full": s, "mark": ms}
+
+
+def _newest(rows: list, mark: int = 0) -> int:
+    """The newest `updated_at` among `rows` (unix ms), never under `mark`."""
+    return max([mark] + [ms(r.get("updated_at")) or 0 for r in rows])
+
+
+def _module_ids(it: dict) -> list:
+    return [m if isinstance(m, str) else (m.get("module_id") or m.get("id")) for m in (it.get("module_ids") or [])]
+
+
+def project_rows(key: str, pid: str, now: float | None = None) -> tuple | None:
+    """(states, modules, items) of one project — whole, or what changed merged into what was kept (above). `None` when
+    Plane could not be read; what was kept is then left as it was, its watermark too, so nothing is skipped."""
+    now = time.time() if now is None else now
+    P, k = f"/projects/{pid}", _kept.get(pid)
+    items_path = f"{P}/issues/?expand=labels,assignees&order_by=-updated_at"
+    if k is None or now - k["full"] >= FULL_EVERY:
+        states, modules = page(key, f"{P}/states/"), page(key, f"{P}/modules/")
+        items = page(key, items_path) if states is not None and modules is not None else None
+        if items is not None:
+            k = _kept[pid] = {"items": {it["id"]: it for it in items if it.get("id")}, "states": states,
+                              "modules": modules, "full": now, "mark": _newest(items)}
+            # what changed while it read: an item changed then moved above the pages already read (skipped by them,
+            # its place taken twice by another) — one page more, so this build already has it, once (the second
+            # reader); not read, the next build reads it as it reads any change
+            late = page(key, items_path, until_ms=k["mark"] - OVERLAP_MS)
+            if late is not None:
+                k["items"].update({it["id"]: it for it in late if it.get("id")})
+                k["mark"] = _newest(late, k["mark"])
+            return states, modules, list(k["items"].values())
+        if k is None:
+            return None
+        k["full"] = now - FULL_EVERY + WHOLE_RETRY          # the whole read again in WHOLE_RETRY; what changed now
+    changed = page(key, items_path, until_ms=k["mark"] - OVERLAP_MS)
+    if changed is None:
+        return None
+    states, modules = page(key, f"{P}/states/"), k["modules"]
+    if {m for it in changed for m in _module_ids(it)} - {None} - {m.get("id") for m in modules}:
+        modules = page(key, f"{P}/modules/")
+    if states is None or modules is None:
+        return None
+    k["states"], k["modules"], k["mark"] = states, modules, _newest(changed, k["mark"])
+    k["items"].update({it["id"]: it for it in changed if it.get("id")})
+    return states, modules, list(k["items"].values())
 
 
 def build(since_ms: int | None) -> list | None:
@@ -156,16 +236,15 @@ def build(since_ms: int | None) -> list | None:
         return None
     wanted = [p for p in projects if not DEFAULT_PROJECTS or p.get("identifier") in DEFAULT_PROJECTS]
     for proj in wanted:
-        pid, P = proj["id"], f"/projects/{proj['id']}"
+        pid = proj["id"]
         # A read that could not happen makes the WHOLE build unusable, not just that project: measured
         # 2026-10-01, one project's issue page timed out at 60s and the endpoint answered ONE span
         # (the other project's) with a straight face — a partial timeline is read as "the work
         # stopped", which is worse than serving the previous complete one.
-        raw_states = page(key, f"{P}/states/")
-        raw_modules = page(key, f"{P}/modules/")
-        raw_items = page(key, f"{P}/issues/?expand=labels,assignees")
-        if raw_states is None or raw_modules is None or raw_items is None:
+        rows = project_rows(key, pid)
+        if rows is None:
             return None
+        raw_states, raw_modules, raw_items = rows
         states = {s["id"]: s for s in raw_states}
         modules = {m["id"]: m.get("name", "") for m in raw_modules}
         for it in raw_items:

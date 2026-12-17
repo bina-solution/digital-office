@@ -115,8 +115,10 @@ if [ -f "${DEDUPE}" ]; then
 fi
 
 BODY="הסשן ${AGENT} מתבקש לאשר/להמשיך את סשן ה-King. סימן: ${BLOCKED}. כתובת: ${URL}"
+# the English twin (DGO-3313): title_en/body_en beside the Hebrew
+BODY_EN="Session ${AGENT} is asked to approve/continue the King session. Marker: ${BLOCKED}. Address: ${URL}"
 curl -s -o /dev/null --max-time 10 -X POST "${NOTIFY}" -H 'content-type: application/json' \
-  -d "$(python3 -c 'import json,sys;print(json.dumps({"source":"claude-keeper","source_id":"wake king","level":"warn","title":"King ממתין לאישור: "+sys.argv[1],"body":sys.argv[2]}))' "${BLOCKED}" "${BODY}")" \
+  -d "$(python3 -c 'import json,sys;print(json.dumps({"source":"claude-keeper","source_id":"wake king","level":"warn","title":"King ממתין לאישור: "+sys.argv[1],"body":sys.argv[2],"title_en":"King is waiting for approval: "+sys.argv[1],"body_en":sys.argv[3]}))' "${BLOCKED}" "${BODY}" "${BODY_EN}")" \
   && printf '%s\n' "${NOW}" > "${DEDUPE}" \
   && say "posted a wake request for ${AGENT} (blocked on '${BLOCKED}')" \
   || say "could not post the wake request to ${NOTIFY}"

@@ -44,6 +44,99 @@
         if ((base && links.length) || ++ticks > 60) { clearInterval(timer); }
     }, 500);
 })();
+// «פתיחה ביישום» — OPEN IN THE APP (DGO-2997, the bs115 meeting: «כפתור «פתיחה ביישום» בהצטרפות לפגישה
+// מהדפדפן»). A person who came from a browser lands on Jitsi's room page, on its pre-join card, and stays
+// in the browser even with the native app installed. This adds the handoff — one corner button, built on
+// Jitsi's own deep link: the scheme its apps answer on is its bundle's constant (libs/app.bundle.min.js:
+// "org.jitsi.meet:"), and Jitsi's own deeplinking builds exactly this URL, `appScheme + ":"` over this
+// address without its scheme — so the office's own server and room, with the jwt the host's door minted,
+// travel to the app. Degrades cleanly: nothing is navigated without the person's click, the web card is
+// untouched and keeps the join, a handoff that found no app says so, an office that turns it off
+// (config.dgoOpenInApp.mode = 'off', read at every tick) gets nothing, and it is never drawn in an iframe
+// (the console frames apps), on the recorder, on the welcome page (no room to hand over), or once the
+// person is in the room.
+(function () {
+    var SCHEME = 'org.jitsi.meet';
+    // read at the tick, not here: Jitsi's config lands with its own scripts, after this file (a mode set
+    // another way — a page, a test, a later config — must still be obeyed)
+    function cfg() { try { return (window.config && window.config.dgoOpenInApp) || {}; } catch (e) { return {}; } }
+    function scheme() { return cfg().scheme || SCHEME; }
+    function recorder() {
+        try { return !!(window.config && window.config.iAmRecorder) || /iAmRecorder=true/.test(location.hash); } catch (e) { return false; }
+    }
+    // Jitsi's own deep link (its deeplinking.launchInWebButton/lne): https://meet/bs115?jwt=… → org.jitsi.meet://meet/bs115?jwt=…
+    function appUrl() {
+        return location.href.replace(/^[a-z][a-z0-9.+-]*:/i, scheme() + ':');
+    }
+    function room() {
+        var path = location.pathname.replace(/\/+$/, '');
+        return path.slice(path.lastIndexOf('/') + 1);
+    }
+    function frame() {
+        try { return window.self !== window.top; } catch (e) { return true; }
+    }
+    // Where it shows: a corner of the page, not a place inside Jitsi's own layout — its class names carry
+    // a build hash that changes with every upgrade, and a button that has to be found in its pre-join card
+    // is a button that disappears at the next image bump. It goes once the person is IN the room: the
+    // handoff is for a person on the way in, and after that the corner belongs to the live-captions chip.
+    function joined() {
+        try { return !!(window.APP && APP.conference && APP.conference.isJoined()); } catch (e) { return false; }
+    }
+    var SESSION = 30 * 60 * 1000;      // a ✕ holds for half an hour in this tab, then the way to the app is offered again
+    var chip = null, note = null, closedFor = 0;
+    function close() {
+        closedFor = Date.now();             // this tab, this session: Jitsi reloads the page on a settings
+        if (chip) { chip.remove(); chip = null; note = null; }   // change, and a ✕ that comes back is a ✕
+    }
+    function build() {
+        if (chip || !document.body) { return; }
+        chip = document.createElement('div');
+        chip.id = 'meet-open-app';
+        chip.setAttribute('dir', 'rtl');
+        chip.setAttribute('role', 'complementary');
+        var open = document.createElement('a');
+        open.id = 'meet-open-app-link';
+        open.rel = 'noopener';
+        open.href = appUrl();
+        open.textContent = 'פתיחה ביישום · Open in app';
+        // the click is the person's, so the browser may hand the address to the app; one that is not
+        // installed answers nothing and this page stays exactly as it is — that is the clean degradation.
+        // A page that still has the focus a moment later is a page the app did not take: say so, and the
+        // «הצטרפות» below is still the way in.
+        open.addEventListener('click', function () {
+            setTimeout(function () {
+                if (note || document.visibilityState === 'hidden' || !document.hasFocus()) { return; }
+                note = document.createElement('p');
+                note.id = 'meet-open-app-note';
+                note.dir = 'rtl';
+                note.setAttribute('role', 'status');
+                note.textContent = 'לא נמצא יישום במכשיר הזה — אפשר להצטרף כאן בדפדפן. · No app found on this device — you can join in the browser.';
+                chip.appendChild(note);
+            }, 1500);
+        });
+        var x = document.createElement('button');
+        x.type = 'button'; x.id = 'meet-open-app-close';
+        x.setAttribute('aria-label', 'סגירה · Close');
+        x.textContent = '✕';
+        x.onclick = close;
+        chip.appendChild(open); chip.appendChild(x);
+        document.body.appendChild(chip);
+    }
+    function tick() {
+        var off = cfg().mode === 'off';
+        if (off || frame() || recorder() || !room() || joined() || (closedFor && Date.now() - closedFor < SESSION)) {
+            if (chip) { chip.remove(); chip = null; note = null; }
+            return;
+        }
+        build();
+        if (chip) { chip.firstChild.href = appUrl(); }        // the jwt of this load, never a stale one
+    }
+    setInterval(tick, 1500);
+    // this file is included in the page's head, before there is a body to draw in: the first tick waits
+    if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', tick); } else { tick(); }
+    // what a page reader measures it by (the same shape as window.__dgoCaptions)
+    window.__dgoOpenInApp = { url: appUrl, scheme: scheme, shown: function () { return !!chip; } };
+})();
 // Recording by default is the server's (prosody/mod_meet_auto_record.lua, DGO-831): the phone apps
 // run no page script, so a page cannot be what records a meeting.
 
@@ -141,6 +234,93 @@
     }
     watchPermission();
     setInterval(tick, 2000);
+})();
+
+// THE NO-PICTURE BANNER (MEET-53, 2026-11-20: two people at one laptop went through the cap calculator
+// for 72 minutes — «this one», «here», «save» — in a recorded meeting with no camera and no shared
+// screen; the recording is a purple circle on black, and nothing on the page said so). While the room
+// is recorded and NOBODY sends a picture (no unmuted camera or screen track, local or remote) for
+// NO_PICTURE ms, an amber banner says the recording sees nothing, with «Share screen» and «Camera».
+// Closed, it comes back after AGAIN ms while the room is still empty. Never on the recorder's page.
+// The server says the same in the chat, for the phone apps too (prosody/mod_meet_no_picture.lua).
+(function () {
+    var NO_PICTURE = 45000, AGAIN = 300000;
+    function recorder() {
+        try { return !!(window.config && window.config.iAmRecorder) || /iAmRecorder=true/.test(location.hash); } catch (e) { return false; }
+    }
+    function state() { try { return APP.store.getState(); } catch (e) { return null; } }
+    function recording(s) {
+        var r = s && s['features/recording'];
+        var list = (r && r.sessionDatas) || [];
+        for (var i = 0; i < list.length; i++) {
+            if (list[i] && (list[i].status === 'on' || list[i].status === 'pending') && list[i].mode !== 'stream') { return true; }
+        }
+        return false;
+    }
+    function picture(s) {
+        var tracks = (s && s['features/base/tracks']) || [];
+        for (var i = 0; i < tracks.length; i++) {
+            var t = tracks[i];
+            if (t && t.mediaType !== 'audio' && !t.muted) { return true; }
+        }
+        return false;
+    }
+    var ICON = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="3" y1="3" x2="21" y2="19"/></svg>';
+    var banner = null, emptySince = 0, closedAt = 0;
+    function hide() { if (banner) { banner.remove(); banner = null; } }
+    // The toolbar's own screen-share button, found by what it does (its label, in Hebrew or English) —
+    // its click is the user's, so the browser's screen picker opens; Jitsi's «D» shortcut is the fallback.
+    function shareScreen() {
+        var buttons = document.querySelectorAll('.toolbox-button[aria-label], [role="button"][aria-label]');
+        for (var i = 0; i < buttons.length; i++) {
+            var label = buttons[i].getAttribute('aria-label') || '';
+            if (/(share.*screen|screen.*shar|שית.*מסך|שתף.*מסך)/i.test(label) && !/audio|שמע|video|סרטון/i.test(label)) {
+                buttons[i].click(); return;
+            }
+        }
+        ['keydown', 'keyup'].forEach(function (type) {
+            window.dispatchEvent(new KeyboardEvent(type, { key: 'd', code: 'KeyD', keyCode: 68, which: 68, bubbles: true }));
+        });
+    }
+    function show(seconds) {
+        hide();
+        var mins = Math.max(1, Math.round(seconds / 60));
+        banner = document.createElement('div');
+        banner.id = 'meet-picture-banner';
+        banner.setAttribute('role', 'alert');
+        var icon = document.createElement('div'); icon.className = 'meet-mic-icon'; icon.innerHTML = ICON;
+        var text = document.createElement('div'); text.className = 'meet-mic-text';
+        var he = document.createElement('div'); he.dir = 'rtl';
+        he.textContent = 'ההקלטה לא רואה כלום — ' + (seconds < 90 ? 'אף אחד' : 'כבר ' + mins + ' דקות אף אחד') + ' לא משתף מסך ואין מצלמה פתוחה. אם מראים משהו על המחשב, לחצו «שתף מסך» — אחרת מה שרואים לא יישמר בהקלטה.';
+        var en = document.createElement('div'); en.dir = 'ltr'; en.className = 'meet-mic-en';
+        en.textContent = 'The recording sees nothing — ' + (seconds < 90 ? 'nobody' : 'for ' + mins + ' min nobody') + ' has shared a screen and no camera is on. If you are showing something on the computer, click "Share screen", or what you see will not be in the recording.';
+        text.appendChild(he); text.appendChild(en);
+        var actions = document.createElement('div'); actions.className = 'meet-mic-actions';
+        var share = document.createElement('button'); share.type = 'button'; share.textContent = 'שתף מסך · Share screen';
+        share.onclick = shareScreen;
+        var camera = document.createElement('button'); camera.type = 'button'; camera.className = 'meet-picture-camera'; camera.textContent = 'מצלמה · Camera';
+        camera.onclick = function () { try { APP.conference.muteVideo(false); } catch (e) { /* Jitsi shows its own error */ } };
+        var close = document.createElement('button'); close.type = 'button'; close.className = 'meet-mic-close';
+        close.setAttribute('aria-label', 'סגור · Close'); close.textContent = '✕';
+        close.onclick = function () { closedAt = Date.now(); hide(); };
+        actions.appendChild(share); actions.appendChild(camera); actions.appendChild(close);
+        banner.appendChild(icon); banner.appendChild(text); banner.appendChild(actions);
+        var mic = document.getElementById('meet-mic-banner');
+        if (mic) { banner.style.top = mic.offsetHeight + 'px'; }      // under the microphone banner, never over it
+        document.body.appendChild(banner);
+    }
+    function tick() {
+        if (recorder()) { return; }
+        var s = state(), joined = false;
+        try { joined = !!(window.APP && APP.conference && APP.conference.isJoined()); } catch (e) { joined = false; }
+        if (!joined || !recording(s) || picture(s)) { emptySince = 0; closedAt = 0; hide(); return; }
+        var now = Date.now();
+        if (!emptySince) { emptySince = now; }
+        if (banner || now - emptySince < NO_PICTURE || (closedAt && now - closedAt < AGAIN)) { return; }
+        show((now - emptySince) / 1000);
+    }
+    window.__dgoNoPicture = { tick: tick };
+    setInterval(tick, 3000);
 })();
 
 // LIVE CAPTIONS (jibri/watch.py, MEET_LIVE_CAPTIONS): the server posts each transcribed 30-s stretch
@@ -307,7 +487,7 @@
         error: ['שירות זיהוי הדיבור לא זמין עכשיו — הדברים שלך נכנסים רק להקלטה. מנסה שוב.', 'The speech service is unavailable right now — your words are only in the recording. Retrying.'],
         idle: ['', '']
     };
-    var WHY = { off: 'כיבה', nomic: 'בלי מיקרופון', unsupported: 'דפדפן שלא מזהה דיבור', error: 'תקלה בזיהוי', idle: 'מצטרף', none: 'אפליקציה או דפדפן ישן' };
+    var WHY = { off: 'כיבה', nomic: 'בלי מיקרופון', unsupported: 'דפדפן שלא מזהה דיבור', error: 'תקלה בזיהוי', idle: 'מצטרף', none: 'יישום או דפדפן ישן' };
     var chip = null, panel = null, ui = {};
     function button(label, act) {
         var b = document.createElement('button');
@@ -477,6 +657,23 @@
 })();
 </script>
 <style>
+    /* «פתיחה ביישום» (plugin.head.html): a pill across the top of the page a person joins from, over the
+       preview and clear of every control Jitsi draws (its pre-join column and its toolbar sit lower), the
+       same measure and type as the office's other pills, 44-px faces, no motion. */
+    #meet-open-app { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2147481590;
+        max-width: min(460px, calc(100vw - 24px));
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 8px 10px;
+        border: 1px solid rgba(255,255,255,.18); border-radius: 12px; background: rgba(12, 12, 14, .82); color: #fff;
+        box-shadow: 0 4px 16px rgba(0,0,0,.35); font: 15px/1.35 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+    #meet-open-app-link { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 16px; border-radius: 8px;
+        background: #fff; color: #1c1c1e; font-weight: 600; text-decoration: none; }
+    #meet-open-app-link:hover { background: #ececef; }
+    #meet-open-app-link:focus-visible, #meet-open-app-close:focus-visible { outline: 3px solid #8ab4f8; outline-offset: 2px; }
+    #meet-open-app-close { font: inherit; font-size: 18px; line-height: 1; min-width: 44px; min-height: 44px; padding: 4px 10px;
+        border: 0; border-radius: 8px; background: transparent; color: #fff; cursor: pointer; }
+    #meet-open-app-close:hover { background: rgba(255,255,255,.15); }
+    #meet-open-app-note { flex: 1 1 100%; margin: 0; font-size: 14px; opacity: .95; }
+    @media (max-width: 600px) { #meet-open-app { top: 48px; font-size: 14px; } }
     /* Media keeps its own direction: a mirrored layout must not mirror a shared screen's text. */
     html[dir="rtl"] video { direction: ltr; }
     /* Numbers, addresses and codes read left-to-right inside a right-to-left line. */
@@ -511,6 +708,21 @@
     #meet-mic-banner button:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
     #meet-mic-banner button.meet-mic-close { background: transparent; color: var(--meet-on-alert); font-size: 20px; padding: 4px 10px; }
     #meet-mic-banner button.meet-mic-close:hover { background: rgba(255,255,255,.15); }
+    /* The no-picture banner (MEET-53): the microphone banner's shape in amber, under it when both show. */
+    #meet-picture-banner { --meet-warn: #7a4300; --meet-on-warn: #ffffff; position: fixed; top: 0; left: 0; right: 0; z-index: 2147482990;
+        background: var(--meet-warn); color: var(--meet-on-warn); font: 16px/1.45 -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+        padding: 10px 16px; padding-top: max(10px, env(safe-area-inset-top)); box-shadow: 0 2px 8px rgba(0,0,0,.35);
+        display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+    #meet-picture-banner .meet-mic-icon { flex: 0 0 auto; display: flex; }
+    #meet-picture-banner .meet-mic-text { flex: 1 1 320px; min-width: 0; }
+    #meet-picture-banner .meet-mic-en { opacity: .9; font-size: 14px; margin-top: 2px; }
+    #meet-picture-banner .meet-mic-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    #meet-picture-banner button { font: inherit; font-weight: 600; min-height: 44px; min-width: 44px; background: var(--meet-on-warn); color: var(--meet-warn);
+        border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+    #meet-picture-banner button.meet-picture-camera { background: transparent; color: var(--meet-on-warn); box-shadow: inset 0 0 0 2px var(--meet-on-warn); }
+    #meet-picture-banner button:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
+    #meet-picture-banner button.meet-mic-close { background: transparent; color: var(--meet-on-warn); box-shadow: none; font-size: 20px; padding: 4px 10px; }
+    @media (max-width: 600px) { #meet-picture-banner { font-size: 15px; } }
     /* The newest caption, over the video, near the bottom but above the toolbar. */
     #meet-captions { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); max-width: min(900px, 92vw); z-index: 2147482000;
         background: rgba(0,0,0,.75); color: #fff; font: 20px/1.35 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; padding: 8px 14px;

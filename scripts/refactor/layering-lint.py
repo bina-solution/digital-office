@@ -219,9 +219,12 @@ def scan():
             # comment DOCUMENTING this very fix quotes the endpoints it removed — so a gate that
             # reads comments reports the fix as the bug.
             code = re.sub(r"(?m)(^|\s)(#|//).*$", " ", text)
-            owners = {toks[m.group(1)]
-                      for rx in (CODE_ENDPOINT, CODE_SUBSCRIPT)
-                      for m in rx.finditer(code) if m.group(1) in toks}
+            # A container name dials an app (http://mailapi:8970); an INDEX names one only by its app id, as
+            # CODE_SUBSCRIPT says — a compose service name as a key is a word: machine's snapshot has a
+            # "storage" field, and supabase a service called storage (2026-12-05, the HP's settling merge).
+            ids = set(toks.values())
+            owners = ({toks[m.group(1)] for m in CODE_ENDPOINT.finditer(code) if m.group(1) in toks}
+                      | {m.group(1) for m in CODE_SUBSCRIPT.finditer(code) if m.group(1) in ids})
             if owners:
                 config.append((rel, sorted(owners)))
             continue

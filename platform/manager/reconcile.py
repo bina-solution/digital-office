@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""platform manager — the reconciler/compiler behind `bbox reconcile`.
+"""platform manager — the reconciler/compiler behind `dgo reconcile`.
 
     apps/*/app.json  +  platform.state.yaml   ->   .generated/   ->   docker compose
 
@@ -53,6 +53,10 @@ STATE = REPO / "platform.state.yaml"
 # person. ensure_state() below is the one place the two meet, and it only ever CREATES the office's
 # file — it never replaces one. See platform.state.default.yaml's header for the whole argument.
 DEFAULT_STATE = REPO / "platform.state.default.yaml"
+# The reason a person gives for rendering an office that lost most of its apps on purpose (DGO-3095):
+# `render --allow-shrink "<why>"`, or the same sentence in the environment for a caller that has no
+# argv of its own. See refuse_shrink().
+SHRINK_ENV = "DGO_ALLOW_SHRINK"
 SCHEMA = REPO / "platform/schema/app.schema.json"
 GEN = REPO / ".generated"
 
@@ -95,7 +99,7 @@ MAX_BRIEF_BYTES = 6000
 #     -> COMPANY_SLUG          example
 #        -> DEPLOYMENT_NAME    example                        -> n8n-example, mailserver-example, …
 #        -> DEPLOYMENT_DOMAIN  example.digital-office.co.il   -> console.example…, n8n.example…, …
-#        -> MAIL_DOMAIN        = DEPLOYMENT_DOMAIN            -> person66@example.com
+#        -> MAIL_DOMAIN        = DEPLOYMENT_DOMAIN            -> person89@example.com
 #        -> MAIL_DKIM_SELECTOR example
 #        -> GLITCHTIP_ORG_SLUG example
 #
@@ -106,7 +110,7 @@ MAX_BRIEF_BYTES = 6000
 # line-by-line (scripts/lib.sh `read_env` builds every `<svc>-<DEPLOYMENT_NAME>` container name).
 #
 # Render time is the right moment because it is the ONLY moment guaranteed to precede every use:
-# `bbox run` calls ensure_rendered() before compose, and compose_files() renders a missing
+# `dgo run` calls ensure_rendered() before compose, and compose_files() renders a missing
 # .generated/. A fresh clone thus needs no manual step and no bootstrap script.
 #
 # Scope is deliberately narrow: it rewrites ONLY an assignment sitting directly under a
@@ -365,6 +369,18 @@ LANGUAGES = {
 DEFAULT_LANGUAGE = "he"
 
 
+def machine_language() -> str:
+    """The machine's own language, when it names one this platform has (DGO-3007, bs115 8:33: «ברירת מחדל לפי
+    המכונה»): the locale's language part, asked as POSIX asks it — LC_ALL, then LC_MESSAGES, then LANG, the first
+    that is set. `en_US.UTF-8` is en, `he_IL.UTF-8` is he; C, POSIX and a language with no dictionary say nothing ("")."""
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        raw = os.environ.get(var, "")
+        if raw:
+            code = raw.split(".")[0].split("@")[0].split("_")[0].strip().lower()
+            return code if code in LANGUAGES else ""
+    return ""
+
+
 def state_language(state) -> str:
     """The office's declared language, or DEFAULT_LANGUAGE when it declares none.
 
@@ -416,7 +432,7 @@ def current_disposition(aid):
 
     set_disposition() answers "did the file change?", which is False BOTH when the app is absent and
     when it is already in the requested state — and the caller reported that single False as "not
-    found in platform.state.yaml". So the second `bbox apps enable <app>` of any app exited 1 with
+    found in platform.state.yaml". So the second `dgo apps enable <app>` of any app exited 1 with
     advice ("use --create to add it") that was already satisfied, and the idempotent case looked
     exactly like a typo. Asking the reader instead of inferring from a no-op separates them.
     """
@@ -662,7 +678,7 @@ def render_host_devices(cat):
 def set_disposition(aid, dispo, by="user", create=False):
     """THE writer for apps.<id> in platform.state.yaml. One implementation, beside the reader.
 
-    Until this existed the desired-state file had FOUR independent regex writers — bbox's inline
+    Until this existed the desired-state file had FOUR independent regex writers — dgo's inline
     python, app-management's _set_disposition, appinstall's state_upsert and packaging/qa-fix-loop.sh
     — each doing its own text surgery on the same brace block, in TWO incompatible shapes, with no
     schema and no validation anywhere. `disposition()` above is why that never exploded: one shared
@@ -676,7 +692,7 @@ def set_disposition(aid, dispo, by="user", create=False):
     Writes the explicit `{ state: <dispo>, by: <who> }` form. The legacy `{ enabled: bool }` form
     still parses (see disposition()), so nothing has to be rewritten to adopt this. Replaces the
     WHOLE brace block, so it transitions out of `archived` correctly — the bug that made
-    `bbox apps enable <archived-app>` report success and change nothing.
+    `dgo apps enable <archived-app>` report success and change nothing.
 
     Returns True if the file changed. `create=True` appends a new entry (install path) instead of
     failing when the app has no entry yet.
@@ -693,7 +709,7 @@ def set_disposition(aid, dispo, by="user", create=False):
 
     def keep(m):
         # The entry's OTHER keys are not this writer's (`workflows:`, DGO-945): kept as written, after
-        # the two it owns, so `bbox apps enable meet` does not silently move Meet's workflows back.
+        # the two it owns, so `dgo apps enable meet` does not silently move Meet's workflows back.
         others = [kv.strip() for kv in m.group(2).split(",")
                   if kv.strip() and kv.split(":", 1)[0].strip() not in ("state", "by", "enabled")]
         return m.group(1) + (f"{{ state: {dispo}, by: {by}, {', '.join(others)} }}" if others else repl)
@@ -720,7 +736,9 @@ def set_disposition(aid, dispo, by="user", create=False):
                 last = i
     if last is None:
         raise ValueError("platform.state.yaml has no apps: block to extend")
-    lines.insert(last + 1, f"  {aid}:".ljust(20) + repl + f"   # added by {by}")
+    # the space after the colon is part of the key, not of the padding: an id of 17 characters or more filled the
+    # column and was written `bina-claude-willi:{ …`, which no YAML reader parses (the Dell, 2026-12-05, DGO-2868)
+    lines.insert(last + 1, f"  {aid}: ".ljust(20) + repl + f"   # added by {by}")
     _write_state("\n".join(lines) + "\n")
     return True
 
@@ -882,6 +900,30 @@ def remote_block():
     return block if isinstance(block, list) else []
 
 
+def _kept_language(have, block):
+    """The per-office declarations that survive a re-project of the `remote:` block — carried by office id.
+
+    THE BLOCK IS REBUILT FROM A LINKED OFFICE'S CATALOG, and a catalog says nothing about the two or three
+    things declared HERE about that office. The language it reads (DGO-3003) is one of them: a projection
+    pass that ran while EXF's `language: en` stood rewrote the whole block without it, and the office that
+    reads English went back to Hebrew with nothing saying so. So the writer that owns this block carries it
+    over — by office id, from the block the file has now — and an incoming entry that brings its own word
+    keeps its own.
+    """
+    kept = {}
+    for e in have or []:
+        if isinstance(e, dict) and str(e.get("office") or "").strip() and e.get("language"):
+            kept[str(e["office"]).strip().lower()] = e["language"]
+    out = []
+    for e in block or []:
+        if isinstance(e, dict) and not e.get("language"):
+            was = kept.get(str(e.get("office") or "").strip().lower())
+            if was:
+                e = dict(e, language=was)
+        out.append(e)
+    return out
+
+
 @_under_state_lock
 def set_remote(block):
     """THE writer for `remote:` in platform.state.yaml. Returns (changed, errors).
@@ -904,6 +946,9 @@ def set_remote(block):
     """
     if not isinstance(block, list):
         return False, ["remote must be a list of offices"]
+    # …and what was declared here about an office survives the re-project (`_kept_language`), so that a
+    # catalog pass never silently turns an office back to this office's language.
+    block = _kept_language(remote_block(), block)
     _entries, errs = serve.plan({"remote": block}, load_catalog())
     if errs:
         return False, list(errs)
@@ -986,8 +1031,21 @@ def load_catalog():
 #: history: an office that already ran the old name has `offices: {state: enabled}` written in its
 #: state file, and without this it would come up with an app that no longer exists and none of its own
 #: — and because `run_app_hooks` only visits ENABLED apps, the rename's own migration hook could
-#: never run to fix it. The read is normalized here; apps/dgo-extend/hooks/migrate rewrites the file.
-LEGACY_APP_IDS = {"offices": "dgo-extend"}
+#: never run to fix it. The read is normalized here; the new app's hooks/migrate (its prepare runs it) rewrites
+#: the file. `openmontage` → `kolnoa` (2026-12-05, DGO-2629): the video studio folded into «קולנוע»; the public
+#: 0.3.x shipped `openmontage`, so an office may have it enabled.
+LEGACY_APP_IDS = {"offices": "dgo-extend", "openmontage": "kolnoa"}
+
+#: App ids that were RETIRED: the app left the product and no app took its id. authentik went on 2026-12-13
+#: (DGO-3309, the owner: «כבר עברנו לauth משלנו»); forward-auth had been every office's identity since its
+#: window (r030-004/006). A state may still name one. Switched off, it is a line to tidy (an info). Switched
+#: on, or bound to a capability, it is an office that still RUNS it, and compiling that state would move it
+#: silently onto whatever provides the capability now — forward-auth is then the ONE identity provider, so
+#: rule 1 below never even reads the binding — and its people would arrive without their accounts. That
+#: state is refused, naming the way out.
+RETIRED_APP_IDS = {"authentik": "retired (DGO-3309): forward-auth is the office's identity. An office that "
+                                "still runs authentik moves its people on the version it runs now "
+                                "(scripts/identity-swap), then takes this one"}
 
 
 def ensure_state():
@@ -1030,6 +1088,15 @@ def ensure_state():
                      f"it from")
         restored = DEFAULT_STATE.read_text(encoding="utf-8")
         said = f"  info  {STATE.name}: created from {DEFAULT_STATE.name} (this checkout's first run)"
+        # DGO-3007 (bs115 8:33, «ברירת מחדל לפי המכונה»): a NEW office takes its machine's language, written into
+        # its own state here, once. It is never read again on a later render: an office that exists keeps its
+        # language whatever the shell that compiles it says (a Claude session's LANG is en_US, the HP's office Hebrew).
+        machine = machine_language()
+        if machine and not re.search(r"(?m)^language[ \t]*:", restored):
+            if restored and not restored.endswith("\n"):   # read_text() has made every line end a \n already
+                restored += "\n"
+            restored += f"language: {machine}\n"
+            said += f", in the machine's language: {machine}"
     else:
         said = f"  info  {STATE.name}: restored from the commit this checkout was on (ORIG_HEAD)"
     with _state_lock():
@@ -1039,17 +1106,51 @@ def ensure_state():
         _write_state(restored)
 
 
+def _default_apps():
+    """The apps block of the product default, in the one form a comparison can trust, or None.
+
+    Compared as bytes over the PARSED block (sorted keys, JSON): the question is whether this office's app
+    set IS the product's, not whether two people wrapped it in the same comments. None — missing,
+    unreadable, or no apps — never matches anything."""
+    try:
+        doc = yaml.safe_load(DEFAULT_STATE.read_text(encoding="utf-8")) or {}
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return None
+    apps = doc.get("apps") if isinstance(doc, dict) else None
+    if not isinstance(apps, dict) or not apps:
+        return None
+    return _canonical_apps(apps)
+
+
+def _canonical_apps(apps):
+    """An apps block as _default_apps() compares it (sorted keys, JSON), or None when it has none: a key YAML did
+    not type as text (`on:` is True) cannot be sorted beside the others, and json.dumps raised TypeError there, out
+    of load_state() and through every verb (DGO-2511: validate answered a traceback where it named the bad id).
+    No product default has such a key, so None is the honest answer: it matches nothing."""
+    try:
+        return json.dumps(apps, sort_keys=True, ensure_ascii=False)
+    except TypeError:
+        return None
+
+
 def load_state():
     ensure_state()
     st = yaml.safe_load(STATE.read_text(encoding="utf-8")) or {}
     if st.get("schema_version") != 1:
         sys.exit(f"FATAL platform.state.yaml schema_version {st.get('schema_version')} unsupported (expected 1)")
     apps = st.get("apps") or {}
+    # The one state that is never an office's own (DGO-3095): 2026-12-07 05:20Z, platform.state.yaml held
+    # platform.state.default.yaml's apps block — 16 apps on, no azaria-group — and read as a state the
+    # compiler had merely refreshed. Naming the default file on every read is what makes that shape say
+    # what it is, before anyone acts on it.
+    if apps and _canonical_apps(apps) is not None and _default_apps() == _canonical_apps(apps):
+        print(f"  info  {STATE.name}: its apps block is byte-identical to {DEFAULT_STATE.name}'s — this is "
+              f"the PRODUCT's app set, not this office's own", file=sys.stderr)
     for old_id, new_id in LEGACY_APP_IDS.items():
         if old_id in apps and new_id not in apps:
             apps[new_id] = apps.pop(old_id)
             print(f"  info  platform.state.yaml: legacy app id '{old_id}' is '{new_id}' now — "
-                  f"run apps/dgo-extend/hooks/migrate to rewrite the file", file=sys.stderr)
+                  f"run apps/{new_id}/hooks/migrate to rewrite the file", file=sys.stderr)
     return st
 
 
@@ -1362,11 +1463,14 @@ def validate(cat):
             else:
                 size = (a["_dir"] / rel).stat().st_size
                 if size > MAX_BRIEF_BYTES:
-                    errs.append(
-                        f"{aid}: agent.context '{rel}' is {size} bytes, over the {MAX_BRIEF_BYTES} "
-                        f"budget — this file is injected into EVERY agent session, so it buys its "
-                        f"size from every other app's brief. Cut it to what a caller cannot read "
-                        f"off the manifest (what the app is FOR, its vocabulary, its traps).")
+                    # a WARNING, never an error: one brief's length froze every render of Examplex and of vps1
+                    # (2026-12-11, DGO-3265). The render injects it cut at the budget (render_agent_context);
+                    # G114 still fails a gate run on it, so the size is held where it is written.
+                    print(f"WARN {aid}: agent.context '{rel}' is {size} bytes, over the {MAX_BRIEF_BYTES} "
+                          f"budget — injected cut at {MAX_BRIEF_BYTES}. It is injected into EVERY agent "
+                          f"session, so it buys its size from every other app's brief. Cut it to what a "
+                          f"caller cannot read off the manifest (what the app is FOR, its vocabulary, its "
+                          f"traps).", file=sys.stderr)
 
         comp = a.get("compose")
         # a compose that is not text (`"compose": 5`) is the type check's to say; joining it to the path was a
@@ -1414,7 +1518,12 @@ def resolve(cat, state, roots=None):
         enabled = enabled_ids(state, cat)
         parts = {p["id"] for a in cat.values() for p in app_parts(a)}   # named in the state as an app is (DGO-2542)
         for aid in (state.get("apps") or {}):
-            if aid not in cat and aid not in parts:
+            if aid in RETIRED_APP_IDS and aid not in cat:
+                if disposition(state["apps"][aid]) == "enabled":
+                    diags.append(("error", f"{aid}: platform.state.yaml enables it — {RETIRED_APP_IDS[aid]}"))
+                else:
+                    diags.append(("info", f"{aid}: {RETIRED_APP_IDS[aid]} — switched off here, its line can go"))
+            elif aid not in cat and aid not in parts:
                 diags.append(("info", f"{aid}: in state but not yet migrated to apps/ (legacy lane)"))
 
     provider = {}
@@ -1433,6 +1542,10 @@ def resolve(cat, state, roots=None):
     # Admin-chosen capability -> provider bindings (the durable half of the decision).
     bindings = {k: v.get("provider") if isinstance(v, dict) else v
                 for k, v in (state.get("bindings") or {}).items()}
+    for cap in sorted(bindings, key=str):
+        if isinstance(bindings[cap], str) and bindings[cap] in RETIRED_APP_IDS and bindings[cap] not in cat:
+            diags.append(("error", f"{cap}: platform.state.yaml binds '{bindings[cap]}' — "
+                                   f"{RETIRED_APP_IDS[bindings[cap]]}"))
     # ...and the product's, for a capability the office's state binds nothing for (default_bindings).
     product = default_bindings()
     # The walk starts from the SORTED seed, as the Go twin's does: `enabled` is a set, and a list made
@@ -1530,7 +1643,7 @@ def resolve(cat, state, roots=None):
     # NOT for a `roots` lane: `--for indox` is a question about the graph, and a lane brings up what
     # the graph says, not the edge's own answer. The Go twin is packaging/dgo resolve.go, in the same
     # words. This block was lost once, in a take of 2026-11-11 (cb33a827e), and Examplex's and Exampleu's
-    # offices, installed by `bbox run`, answered port 80 with no redirect; test_resolve.py now holds
+    # offices, installed by `dgo run`, answered port 80 with no redirect; test_resolve.py now holds
     # it (DGO-1984).
     if not roots and server_office() and "https-redirect" in cat and "https-redirect" not in want \
             and (_envfile_value("HTTPS_REDIRECT") or "").strip().lower() != "off":
@@ -1594,7 +1707,7 @@ def resolve(cat, state, roots=None):
 def write(path, text):
     r"""Write one generated file with LF endings, on every platform.
 
-    `write_text(..., encoding="utf-8")` uses the PLATFORM newline. So running `bbox reconcile` on
+    `write_text(..., encoding="utf-8")` uses the PLATFORM newline. So running `dgo reconcile` on
     Windows — which CLAUDE.md lists as one of the three supported environments — emitted CRLF into
     every file under .generated/. Those files are staged into the shipped artifact by
     packaging/stage-control.py, so a Windows-built artifact and a Linux-built one differ
@@ -1612,7 +1725,7 @@ def write(path, text):
 
     A FILE THAT ALREADY SAYS THIS IS LEFT ALONE. Everything written here is watched by something —
     the sign-in worker watches its blueprints, the edge its dynamic config, the console its tiles —
-    and a watcher cannot tell a rewrite from a change. Every render runs on every `bbox` verb and
+    and a watcher cannot tell a rewrite from a change. Every render runs on every `dgo` verb and
     every control-plane job, and each one made the sign-in worker re-apply its whole generated
     blueprint (forty providers, twice: a truncate and a write are two events), with nothing in it
     different. Measured on hp-laptop, 2026-10-05: eight renders in an hour, sixteen full applies.
@@ -1626,7 +1739,7 @@ def write(path, text):
     # A compiled file ANOTHER user wrote, in a directory this one owns, is replaced rather than refused. The
     # control plane compiles inside its container as root (app-management, for a linked office's apps).
     # Measured 2026-11-01 on the Dell (DGO-1080): the MacBook's apps arrived as root-owned
-    # `remote.macbook.*.json`, and the owner's next `bbox run` refused to start on «Permission denied».
+    # `remote.macbook.*.json`, and the owner's next `dgo run` refused to start on «Permission denied».
     # Only on that failure: a rename on every write would leave a single-file mount on the old inode.
     # The Go twin's `write` does the same. (Every writer goes through here — the edge's three files
     # wrote past it, every render, until DGO-628.)
@@ -1637,10 +1750,9 @@ def write(path, text):
         path.write_bytes(data)
 
 
-#: what the compiler writes OUTSIDE .generated/, into a committed directory: the sign-in's blueprint and the edge's two
-#: files (render_authentik, render_https_redirect, render_serve). The Go twin's handBackFiles is the same list.
-HAND_BACK_FILES = ("platform-base/authentik/blueprints/zz-generated-apps.yaml",
-                   "platform-base/traefik/config/zz-https.yaml",
+#: what the compiler writes OUTSIDE .generated/, into a committed directory: the edge's files (render_https_redirect,
+#: render_serve, the public routes). The Go twin's handBackFiles is the same list.
+HAND_BACK_FILES = ("platform-base/traefik/config/zz-https.yaml",
                    "platform-base/traefik/config/zz-serve.yaml",
                    "platform-base/traefik/config/zz-public.yaml")
 
@@ -1817,7 +1929,7 @@ def _shared_network_listed():
 
     Written at every call, like the CPU plan's effective file, because compose reads .env and the apps'
     files live while an overlay written only at render is a photograph: a .env edited with no render
-    after it, a `bbox rollback` to a generation from before the name, an app whose service was removed
+    after it, a `dgo rollback` to a generation from before the name, an app whose service was removed
     by a pull (the overlay would name a service that is not there, and compose then refuses the WHOLE
     project) or added (no label: the edge takes whichever of its addresses it meets first). Unchanged
     bytes are not rewritten.
@@ -1860,7 +1972,7 @@ def _shared_network_listed():
 
 
 def compose_files():
-    """Canonical -f order for every consumer (bbox, G1 gate, CI). Overlays come last."""
+    """Canonical -f order for every consumer (dgo, G1 gate, CI). Overlays come last."""
     files = [(GEN / "compose.yml").relative_to(REPO).as_posix()]
     # The shared network's name, for an office that is told one (_shared_network_listed). Right after the
     # compiled file: it is merged over every app's own file, and no generated overlay sets what it sets.
@@ -1874,7 +1986,7 @@ def compose_files():
     # namespace. Present only when some office is shown here, so an office with no linked peer keeps
     # a byte-identical -f list.
     if (GEN / "remote.override.yml").exists():
-        files.append((GEN / "remote.override.yml").relative_to(REPO).as_posix())
+        files.append(_aliases_with_a_host(GEN / "remote.override.yml").relative_to(REPO).as_posix())
     # The names a part this office does not run leaves to another app (parts_overlay, DGO-2542): network
     # aliases only, like the reverse plane's above. Present only where such a part is off.
     if (GEN / PARTS_OVERLAY_NAME).exists():
@@ -1890,11 +2002,6 @@ def compose_files():
     # so the two never disagree about what "last" means.
     if (GEN / "logging.override.yml").exists():
         files.append((GEN / "logging.override.yml").relative_to(REPO).as_posix())
-    # The SSO bootstrap follows its inputs: a label that changes with the blueprints it applies, so
-    # `dc up` recreates the container when they change (see _bootstrap_inputs_overlay).
-    bootstrap = _bootstrap_inputs_overlay()
-    if bootstrap is not None:
-        files.append(bootstrap.relative_to(REPO).as_posix())
     # The CPU plan (gate G65), rendered by scripts/perf-profile-apply. What compose is given of it
     # is only its `services:` — a cap this machine has too few cores to create, lowered to the
     # machine's (on an emulated CPU, every cap lifted: cpu-budget-lint.py) — LAST, because a later
@@ -1977,7 +2084,7 @@ def _services_without_logging():
             doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         except (OSError, yaml.YAMLError):
             # A compose another session is writing right now: leave it out rather than abort the
-            # render of the whole office. Its neighbour `_bootstrap_inputs_overlay` fails the same way.
+            # render of the whole office.
             continue
         for name, body in (doc.get("services") or {}).items():
             if not isinstance(body, dict) or not body.get("logging"):
@@ -2122,70 +2229,66 @@ def forever_warnings(cat, order):
     return out
 
 
-# Everything authentik-bootstrap runs, and every blueprint that only IT can be trusted to apply. A
-# change in any of these must recreate the container; nothing else about it should.
-BOOTSTRAP_INPUTS_DIR = "platform-base/authentik"
-BOOTSTRAP_INPUTS = ("bootstrap.sh", "outpost-ready.py")          # + the committed blueprints/*.yaml, sorted
-# The compiled blueprint — written by render_authentik, and deliberately NOT one of those inputs.
-GENERATED_BLUEPRINT = "zz-generated-apps.yaml"
-
-
-def _bootstrap_inputs_overlay():
-    """A label on authentik-bootstrap carrying the digest of everything it applies — so compose's
-    own config hash follows the inputs and `dc up -d` recreates the container exactly when they
-    changed. Returns the overlay path, or None when the compiled set has no bootstrap (an overlay
-    naming a service that does not exist makes the WHOLE project invalid — the cpu-budget lesson).
-
-    WHY (2026-09-30). The bootstrap applies its blueprints ONCE at start, then serves the readiness
-    healthcheck for ever. Its environment carries the host variables the committed blueprint
-    resolves (routing.override.yml), so a changed .env does recreate it — but nothing in its
-    compose config moves when the blueprint
-    CONTENT moves: a new `sso` slug in an app.json, a renamed display name, a fix in bootstrap.sh or
-    outpost-ready.py, an edit to deployment-apps.yaml / zzz-migrations.yaml. `dc up` then reports
-    the container up-to-date and the estate keeps running on providers compiled from an older
-    render, while the generated blueprint on disk says otherwise. Measured: a container from 09-22
-    that was `docker start`ed instead of recreated served no plane/git/forge providers for fifteen
-    hours (issue authentik-bootstrap-unhealthy-for-fifteen-hours-two-sso-hosts-unserved). This
-    label is the recreate trigger the container was missing; the first `dc up` after it lands
-    recreates the bootstrap once, and after that only a real input change does.
-
-    THE COMPILED BLUEPRINT IS NOT AN INPUT (2026-10-06). It was, and so every app switched on or
-    off re-created this container, which then re-applied EVERY custom blueprint — each one a full
-    authentik boot in a small container: four of the 4 min 22 s of an app's bring-up measured on
-    hp-laptop, spent after the worker had applied the file and the outpost had been serving the new
-    host for minutes. What made that trigger look necessary in the 09-22 measurement above was not
-    that nobody applied the file — the worker applies it within seconds of every change (4–5 s,
-    each time it was measured) — but that the outpost never loaded what was applied
-    (render_authentik, ONE PROVIDER PER HOST). That is fixed at its cause; and whether the hosts of
-    a render are in fact served is now ASKED (`hooks/refresh` → outpost-ready.py, which reads them
-    from that very file), with a re-apply by this container as the remedy when they are not,
-    instead of as the routine. Same install after: 30 s, and no sign-in container touched.
-    """
-    out = GEN / "authentik-bootstrap.override.yml"
+def _service_names_by_text() -> set:
+    """The service names the compiled set defines, read from the included files as TEXT (`^  name:` under
+    `services:`), which is what compose itself keys on — fast enough for the `dc` path. The same files
+    `_compiled_services()` reads: the includes AND the routing/connections overlays, which define services of
+    their own (a9b42eda7 left the overlays out, and a service only they define was dropped — DGO-636's `2`).
+    A name is text: callers ask it with `str(key)`, as a key PyYAML typed as a number is the same service."""
+    import re as _re
+    names, pat = set(), _re.compile(r"^  ([A-Za-z0-9][A-Za-z0-9._-]*):")
+    compiled = GEN / "compose.yml"
+    files = []
     try:
-        if "authentik-bootstrap" not in _compiled_services():
-            out.unlink(missing_ok=True)
-            return None
-        adir = REPO / BOOTSTRAP_INPUTS_DIR
-        files = [adir / f for f in BOOTSTRAP_INPUTS] + sorted(
-            f for f in (adir / "blueprints").glob("*.yaml") if f.name != GENERATED_BLUEPRINT)
-        h = hashlib.sha256()
-        for f in files:
-            if f.is_file():
-                h.update(f.relative_to(REPO).as_posix().encode("utf-8") + b"\0")
-                h.update(f.read_bytes().replace(b"\r\n", b"\n") + b"\0")   # CRLF checkouts hash alike
-        body = ("# GENERATED by reconcile.compose_files() — do not edit.\n"
-                "# The digest of what authentik-bootstrap runs and of the committed blueprints it applies\n"
-                "# (bootstrap.sh, outpost-ready.py, blueprints/*.yaml but the compiled one). It only exists\n"
-                "# so compose recreates the container when they change.\n"
-                "services:\n"
-                "  authentik-bootstrap:\n"
-                "    labels:\n"
-                f"      bbox.bootstrap-inputs: {h.hexdigest()[:16]}\n")
-        write(out, body)        # only on change, bytes against bytes: one that is not UTF-8 is written again (DGO-629)
-        return out
+        doc = yaml.safe_load(compiled.read_text(encoding="utf-8")) or {}
+        for inc in doc.get("include") or []:
+            files.append(REPO / (inc if isinstance(inc, str) else inc.get("path", "")))
     except Exception:
-        return out if out.exists() else None       # unreadable inputs / read-only .generated: the last good overlay
+        return names
+    files += [GEN / "routing.override.yml", GEN / "connections.override.yml"]
+    for p in files:
+        try:
+            for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+                m = pat.match(line)
+                if m:
+                    names.add(m.group(1))
+        except OSError:
+            continue
+    return names
+
+
+def _aliases_with_a_host(src):
+    """The reverse plane's alias overlay, WITHOUT any service the compiled set does not define.
+
+    The overlay puts a `<alias>.<office>` on the container that owns the tunnel (`dgo-net`, in
+    dgo-extend's compose). When that app is switched OFF — measured 2026-12-06 on the HP,
+    `dgo-extend: { enabled: false }` — nothing defines `dgo-net` and the overlay still names it, so
+    compose refuses the WHOLE project: «service "dgo-net" has neither an image nor a build context»,
+    and every `dc`/`dgo run`/`dgo update` in the office fails with it, whatever it was asked to do.
+    The aliases are meaningless without their host anyway: they are dropped together, and the file
+    written here is the one compose is given (the rendered overlay stays as serve.py wrote it)."""
+    out = GEN / "remote.override.with-host.yml"
+    try:
+        doc = yaml.safe_load(src.read_text(encoding="utf-8")) or {}
+        # A service name is asked of the INCLUDED FILES AS TEXT — `^  <name>:` — not of a full YAML parse of every one
+        # of them: `_compiled_services()` costs 4.2 s here and this runs on every `dc` call, which turned `./dgo status`
+        # (six `dc` calls) into 4 m 29 s (measured 2026-12-07). A text scan of the same files is ~40 ms.
+        have = _service_names_by_text()
+        services = doc.get("services") or {}
+        kept = {k: v for k, v in services.items() if str(k) in have}
+        if len(kept) == len(services):
+            return src
+    except Exception:
+        return src
+    body = ("# GENERATED by reconcile.compose_files() from remote.override.yml — do not edit.\n"
+            "# Dropped — the app that carries the tunnel is off, so these have no host: "
+            + ", ".join(sorted(set(services) - set(kept))) + "\n"
+            + yaml.safe_dump({"services": kept}, sort_keys=True, allow_unicode=True))
+    try:
+        write(out, body)
+    except OSError:
+        return src
+    return out
 
 
 def _effective_cpu_budget():
@@ -2205,9 +2308,12 @@ def _effective_cpu_budget():
     out = GEN / "cpu-budget.effective.yml"
     try:
         overlay = yaml.safe_load(src.read_text(encoding="utf-8")) or {}
-        have = _compiled_services()
+        # …by the same cheap text scan the alias overlay uses: `_compiled_services()` (a full YAML parse of every
+        # included file, 4.2 s) ran on EVERY `dc` call, and `./dgo status` makes six of them — 4 m 29 s, measured
+        # 2026-12-07. The names compose keys on are the same either way.
+        have = _service_names_by_text()
         services = overlay.get("services") or {}
-        kept = {k: v for k, v in services.items() if k in have}
+        kept = {k: v for k, v in services.items() if str(k) in have}
         dropped = sorted(set(services) - set(kept))
     except Exception:
         return src                                  # unreadable: the overlay as rendered, as before
@@ -2312,8 +2418,8 @@ def lane_services(cat, order, exclude=(), off=()):
 #   2. on, when a store of the part holds data: its folder has an entry, or cannot be listed (a database's
 #      folder is its server's own), or the app's data-move wait file names a service of the part (the store
 #      still runs from its old volume) — n8n's own Postgres runs while data/n8n/db holds n8n's database,
-#      whatever the state says, so no line and no `bbox apps disable` points n8n at an empty one;
-#   3. off, when the office chose it off — a line with `state:` or `by:`, what `bbox apps disable` writes;
+#      whatever the state says, so no line and no `dgo apps disable` points n8n at an empty one;
+#   3. off, when the office chose it off — a line with `state:` or `by:`, what `dgo apps disable` writes;
 #   4. on, when the office's previous compile ran it by its own line: the app compiled there (resolved.json's
 #      `migrated`), the part neither in parts.off nor in parts.served. A running office keeps what it runs
 #      against the product default's `{ enabled: false }`, which reaches it when its state is made again from
@@ -2324,7 +2430,7 @@ def lane_services(cat, order, exclude=(), off=()):
 # folder, no manifest, no data and no hooks of its own. Its services stay in the app's compose file, where every
 # gate keeps judging them; an app with a part off is compiled from a COPY of that file without the part's
 # services (cut_services, written under .generated/parts/), and an app with every part on is included as it
-# always was — so a running office's compiled files stay byte-identical. `bbox apps enable <part>` takes one
+# always was — so a running office's compiled files stay byte-identical. `dgo apps enable <part>` takes one
 # back. The Go twin (packaging/dgo/internal/compiler/parts.go) says all of this in the same words.
 #: under GEN, named here and joined at each use (GEN is a test's to move): the copies of the apps compiled without a
 #: part, the names an off part leaves to another app, the parts this office does not run, one id a line — what a
@@ -2373,6 +2479,70 @@ def previous_compile():
         except (OSError, ValueError):
             return set()
     return apps, ids(PARTS_OFF_NAME), ids(PARTS_SERVED_NAME)
+
+
+def shrink_reason(raw):
+    """The reason a person gave for a smaller office — `--allow-shrink "<why>"`, else DGO_ALLOW_SHRINK.
+
+    Either one is enough, and a blank flag never masks a real reason in the environment: the caller that
+    passes `--allow-shrink ""` said nothing, not "no shrink". None means nobody said it."""
+    said = (raw or "").strip() or (os.environ.get(SHRINK_ENV) or "").strip()
+    return said or None
+
+
+def _previous_order():
+    """The app order the previous generation compiled (resolved.json's `order`), or None.
+
+    None is "no previous generation" — a first render — and it is never a reason to refuse anything."""
+    try:
+        doc = json.loads((GEN / "resolved.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    order = doc.get("order") if isinstance(doc, dict) else None
+    if not isinstance(order, list):
+        return None
+    return [a for a in order if isinstance(a, str)]
+
+
+def refuse_shrink(order, allow=None):
+    """Stop a render that drops MORE THAN A THIRD of the previous generation's apps (DGO-3095).
+
+    MEASURED, hp 2026-12-07 05:20Z: platform.state.yaml carried the product default's apps block while the
+    checkout's git still held the office's own, and `render` compiled `23 app(s)` where the office runs 50 —
+    without a word. The registry of agent-token readers compiled to `{}` from that set, the vault refused the
+    group's relay its token, and the office lost a night. Nothing in that chain looked like a mistake: the
+    state file kept its `remote:` block, so it read as one the compiler had merely refreshed.
+
+    A render whose set collapses against the last one is never something a person meant. A deliberate trim is
+    a person's decision and can be SAID (`--allow-shrink "<reason>"`, printed once, here); a silent one is
+    that incident. The rule is the same one ensure_state() already holds for a missing state (never start an
+    office that has compiled before from the product default) — widened to a state that exists and has lost
+    most of its apps.
+
+    More than a third, so 16 of 50 may leave and 17 may not. A first render (no resolved.json) is never
+    refused, and neither is a generation that ordered nothing."""
+    prev = _previous_order()
+    if not prev:
+        return
+    have = set(order)
+    dropped = [a for a in prev if a not in have]
+    if len(dropped) * 3 <= len(prev):
+        return
+    if allow:
+        print(f"  info  shrink allowed: {len(dropped)} of the {len(prev)} app(s) the last generation "
+              f"compiled leave the set — {allow}")
+        return
+    sys.exit(
+        f"SHRINK REFUSED — this render would drop {len(dropped)} of the {len(prev)} app(s) the last "
+        f"generation compiled (more than a third):\n"
+        + "\n".join(f"  - {a}" for a in dropped)
+        + f"\nA render that loses most of the office's apps is never something a person meant — it is how "
+          f"{STATE.name} was replaced by {DEFAULT_STATE.name}'s app set on 2026-12-07, and the office "
+          f"compiled 23 apps where it runs 50.\n"
+          f"If this office really is smaller, say so on purpose, with the reason:\n"
+          f"  python3 platform/manager/reconcile.py render --allow-shrink \"<why>\"\n"
+          f"  (or {SHRINK_ENV}=\"<why>\" for a caller with no argv of its own)\n"
+          f"Nothing was written.")
 
 
 def store_holds_data(rel):
@@ -2611,108 +2781,6 @@ def en_name(v, fallback):
     return v or fallback
 
 
-COMMITTED_AUTHENTIK_BP = REPO / "platform-base/authentik/blueprints/deployment-apps.yaml"
-
-
-def committed_sso_estate():
-    """(host variables, provider slugs) the COMMITTED authentik blueprint already owns.
-
-    Two facts, both READ from that file instead of restated here:
-      * `!Env [<NAME>_BASE_URL, <default>]` — a host variable that blueprint hands to one of its own
-        providers, i.e. a host whose identity record is the base estate's to keep;
-      * `id: provider-<slug>` — a provider id that is already taken, so emitting a second entry with
-        that id would make the generated blueprint collide instead of extend it.
-    """
-    try:
-        txt = COMMITTED_AUTHENTIK_BP.read_text(encoding="utf-8")
-    except OSError:
-        return {}, set()
-    vars_ = {m.group(1): m.group(2).strip()
-             for m in re.finditer(r"!Env \[([A-Z0-9_]+_BASE_URL),\s*([^\]]+)\]", txt)}
-    return vars_, set(re.findall(r"^  - id: provider-(\S+)", txt, re.M))
-
-
-def published_hosts(cat, order):
-    """{host variable: routed host} for every ENABLED app that publishes a host behind SSO.
-
-    Separate from `sso_providers` because the question is different: that one asks "which provider
-    must this compiler emit" (skipping hosts the committed blueprint owns), while the authentik
-    container needs the variable of EVERY host here — including the ones the base blueprint resolves
-    itself, because its own default is the `.localhost` twin and this is the host traefik routes.
-    """
-    hosts = {}
-    for aid in order:
-        a = cat[aid]
-        for r in (a.get("routing") or []):
-            if r.get("auth", "sso") != "sso":     # the routers' own default (DGO-630): a gate gets its provider
-                continue
-            s = dict(r.get("sso") or {})
-            if a.get("layer") == 3 and not s:
-                continue
-            var = s.get("base_url_env") or r.get("url_env") or base_url_env(aid)
-            hosts[var] = f"{r.get('host') or aid}.${{DEPLOYMENT_DOMAIN:-localhost}}"
-    return hosts
-
-
-def sso_host_env(cat, order):
-    """{host variable: what it falls back to when this office's .env does not set it}.
-
-    (a) the COMMITTED blueprint's own — the base estate it owns (console, connections, machine,
-    traefik, apps, any-concurrency), each with the default that file states. (b) every host an
-    ENABLED app publishes behind SSO — from published_hosts(), which is the same rule the routers
-    are labelled from, so the host a provider is given and the host traefik routes cannot drift
-    apart. The routing-derived host wins over the blueprint's `.localhost` default: the host that is
-    actually routed is the one an identity must know.
-
-    Two renders ask. The sign-in containers' environment takes the variables of (a) from here —
-    the committed file resolves them with `!Env`, so they have to exist in the container that
-    applies it. And every provider's host on this machine is resolved from here (`_env_here`).
-    """
-    pairs = dict(committed_sso_estate()[0])
-    pairs.update(published_hosts(cat, order))
-    return pairs
-
-
-def _here(text):
-    """`text` with every `${NAME}` / `${NAME:-default}` in it resolved from this machine's .env."""
-    text = text or ""
-    for _ in range(20):                                  # bounded, like _envfile_value's own loop
-        m = _ENV_REF.search(text)
-        if not m:
-            break
-        text = text[:m.start()] + (_envfile_value(m.group(1)) or m.group(2) or "") + text[m.end():]
-    return text
-
-
-def _env_here(name, default, host_env):
-    """What a blueprint's `!Env [name, default]` IS in the container that applies it, on this machine:
-    this office's `.env`, else the fallback the compiler compiles onto that container
-    (`sso_host_env`), else the blueprint's own default — compose's `NAME=${NAME:-fallback}`."""
-    return _here(_envfile_value(name) or host_env.get(name) or default or "")
-
-
-def _host_of(url):
-    """`host[:port]` of a URL or of a bare host — the key authentik's outpost files a provider under."""
-    return str(url or "").split("//", 1)[-1].split("/", 1)[0].strip().lower()
-
-
-def sso_host_here(expr, host_env):
-    """The `host[:port]` a provider's `external_host` IS on this machine — "" when it cannot be told.
-
-    `expr` is the blueprint's own spelling with its tags stripped: a literal URL, or the
-    `[format, argument…]` of a `!Format` whose arguments are literals and the `[NAME, default]` of
-    an `!Env`. The scheme plays no part: the outpost files a provider under its host alone.
-    """
-    if isinstance(expr, list):
-        args = [_env_here(str(a[0]), str(a[1]) if len(a) > 1 else "", host_env)
-                if isinstance(a, list) and a else _here(str(a)) for a in expr[1:]]
-        try:
-            expr = str(expr[0]) % tuple(args) if expr else ""
-        except (TypeError, ValueError):       # a format this compiler does not know how to fill
-            return ""
-    return _host_of(expr) if "//" in str(expr or "") else ""
-
-
 def console_framed_host(cat, host):
     """`<host>.<console host>` — the address the shell DERIVES for an app it frames on its own host.
 
@@ -2803,7 +2871,7 @@ def framed_sso_entries(cat, order):
         # belongs to exactly one application. `ak apply_blueprint` fails, and bootstrap.sh treats that
         # as fatal (`|| exit 1`) — so the sentinel container crash-looped (measured 2026-10-05 on the
         # MacBook office: 262 restarts), never minted the probe token /tmp/outpost-token, and every
-        # `bbox run` then read "the host list cannot be determined" as "the outpost is stale",
+        # `dgo run` then read "the host list cannot be determined" as "the outpost is stale",
         # restarted authentik-server, waited four minutes and printed "EVERY gated surface is down"
         # over a working SSO. The local twin is disambiguated the same way, at the point it is
         # rendered (`display_name + " Local"`); this is that rule for the frame.
@@ -2832,47 +2900,6 @@ def frame_host_expr(host):
     return f'!Format ["%s://%s", !Env [AUTH_PROTOCOL, http], "{host}"]'
 
 
-def sso_providers(cat, order):
-    """[(app_id, sso block, routed host)] — every SSO provider THIS compiler has to emit.
-
-    A layer-3 app declares its provider in its own manifest (`routing[].sso`). A layer 1-2 app has no
-    such block, and its provider is normally committed in the base blueprint — but when the committed
-    file does not own that host, publishing it with `auth: sso` and no provider is precisely the
-    "traefik routes it, the identity layer 404s it" defect (measured on vps1, 2026-09-30: notifications'
-    `alerts-svc`, apitools' public host). So the compiler emits the same provider pair the blueprint
-    would have hand-written, and ownership is decided by reading that file — never by naming apps here.
-    """
-    owned_vars, owned_slugs = committed_sso_estate()
-    out = []
-    for aid in order:
-        a = cat[aid]
-        for r in (a.get("routing") or []):
-            if r.get("auth", "sso") != "sso":     # the routers' own default (DGO-630): a gate gets its provider
-                continue
-            s = dict(r.get("sso") or {})
-            layer3 = a.get("layer") == 3
-            if layer3 and not s:
-                continue            # a layer-3 host declared without a provider block: not ours to invent
-            host = r.get("host") or aid
-            var = s.get("base_url_env") or r.get("url_env") or base_url_env(aid)
-            slug = s.get("slug") or aid
-            if not layer3:
-                if var in owned_vars or slug in owned_slugs:
-                    continue        # the committed blueprint already registers this host
-                # A base app titles itself `{he, en}` (a layer-3 app's `sso.display_name` is one
-                # string), so normalize — the other providers here are English, and a name is not
-                # worth a branch in the emitter.
-                s = {"slug": slug,
-                     "display_name": s.get("display_name") or en_name(a.get("title"), slug),
-                     "base_url_env": var,
-                     "default_host": f"{host}.localhost",
-                     "local_twin": True, **s}
-            out.append((aid, s, host))
-    # …and the host an `external` app is FRAMED at, which is a host of its own (see the function).
-    out += framed_sso_entries(cat, order)
-    return out
-
-
 def server_office():
     """Is this a SERVER office — a public name AND a certificate to answer it with? (DGO-1595)
 
@@ -2899,14 +2926,15 @@ _SERVER_OFFICE = None
 _DOMAIN_NAME = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
 
 
-def former_domains():
+def former_domains(say=True):
     """The names this office HAD (`DGO_FORMER_DOMAINS`, comma-separated) — what zz-https.yaml sends on (DGO-2013).
 
     Only real domain names, never `localhost`, never the office's CURRENT name and never a name the current one
     sits under: the routers match every host under a former name, so `example.com` as the former name of
     `bina.example.com` would catch the office's own hosts too, and a host of the current name is redirected to
     itself — a loop (the second reader's probe: `drive.bina.example.com` → `https://drive.bina.example.com/`).
-    A value that is not a name is said and left out, so one typo never takes the others with it."""
+    A value that is not a name is said and left out, so one typo never takes the others with it — said once per
+    render: a second reader of the list (own_name_hosts) passes `say=False`."""
     current = (_envfile_value("DEPLOYMENT_DOMAIN") or "").strip().lower().strip(".")
     out = []
     for part in (_envfile_value("DGO_FORMER_DOMAINS") or "").split(","):
@@ -2914,8 +2942,9 @@ def former_domains():
         if not d or d in out:
             continue
         if d == current or current.endswith("." + d) or not _DOMAIN_NAME.match(d) or d.endswith(".localhost"):
-            print(f"  [https] DGO_FORMER_DOMAINS: '{d}' is not a former name of this office — left out",
-                  file=sys.stderr)    # the Go twin prints the same bytes (TestRenderMatchesPython reads stderr)
+            if say:
+                print(f"  [https] DGO_FORMER_DOMAINS: '{d}' is not a former name of this office — left out",
+                      file=sys.stderr)    # the Go twin prints the same bytes (TestRenderMatchesPython reads stderr)
             continue
         out.append(d)
     return out
@@ -2943,6 +2972,50 @@ def former_kept_hosts(former):
         host = re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://", "", (_envfile_value(kv[0]) or "").strip())
         host = host.split("/", 1)[0].split(":", 1)[0].strip().lower().rstrip(".")
         if _DOMAIN_NAME.match(host) and any(host == d or host.endswith("." + d) for d in former):
+            out.add(host)
+    return sorted(out)
+
+
+def port80_redirect(order):
+    """Does this office answer port 80 with the 308 (DGO-1595)? A server office, the answering app in the compiled
+    set, and the owner has not closed it (`HTTPS_REDIRECT=off`)."""
+    return server_office() and "https-redirect" in order \
+        and (_envfile_value("HTTPS_REDIRECT") or "").strip().lower() != "off"
+
+
+# Names under these are nobody's on the internet (RFC 6761, RFC 8375, ICANN's `.internal`): no certificate is
+# issued for one, so a 308 there would send the caller to an https nobody can answer.
+_PRIVATE_SUFFIXES = ("localhost", "local", "internal", "invalid", "test", "example", "home.arpa")
+
+
+def own_name_hosts(cat, order):
+    """The hosts an enabled app publishes on a name of ITS OWN — outside the office's DEPLOYMENT_DOMAIN and its
+    former names — which port 80 sends to https like the office's own (DGO-3211).
+
+    WHAT WAS WRONG. `dgo-port80` names the office's domain, so an app published on a domain of its own kept the
+    plain-http router every app gets, and nothing redirected it: measured 2026-12-10 on vps1, `http://knesset.cloud/`
+    and `http://www.knesset.cloud/` answered 200 with the whole site in cleartext while `http://console.<domain>/`
+    answered 308 (and the examplex office's `http://app.examplex.co.il/` 200 too). The owner's phone showed «Connection is
+    not secure».
+
+    Read from the routing entries the compiler writes routers for (not `emit_labels: false`), with the value each
+    one's `Host()` is rendered from on this machine (`url_env`, else `<APP>_BASE_URL`), as routing_labels() reads
+    it. An entry with no value routes `<host>.<domain>`, and a `publish: domain` entry is published only under the
+    office's name: `dgo-port80` covers both. Only real names: never an address, never one under a private suffix.
+    Exact hosts, sorted, each once: zz-https.yaml names them in a rule, and https-redirect's belt answers them."""
+    office = (_envfile_value("DEPLOYMENT_DOMAIN") or "").strip().lower().strip(".")
+    covered = ([office] if office else []) + former_domains(say=False) + list(_PRIVATE_SUFFIXES)
+    out = set()
+    for aid in order:
+        for r in ((cat.get(aid) or {}).get("routing") or []):
+            if not r.get("emit_labels", True) or r.get("publish") == "domain":
+                continue
+            host = (_envfile_value(r.get("url_env") or base_url_env(aid)) or "").strip().lower()
+            host = host.split("//", 1)[-1].split("/", 1)[0].split(":", 1)[0]
+            if not _DOMAIN_NAME.match(host) or host.rsplit(".", 1)[-1].isdigit():
+                continue                    # not a name, or an address
+            if any(host == d or host.endswith("." + d) for d in covered):
+                continue
             out.add(host)
     return sorted(out)
 
@@ -3317,21 +3390,24 @@ def render_broker(cat, order):
 
 
 # ── on demand (DGO-1270): a heavy app runs only while someone uses it ─────────────────────────────
-# A route that declares `on_demand: {idle: 2h}` gets two things. Its service carries ON_DEMAND_LABEL
-# (the window, in seconds) and ON_DEMAND_APP_LABEL (the app), which is what autoheal reads to stop it once
-# its network has been quiet that long — and only while a running container carries the app's wake route,
-# since the waker is recreated by a render + up, not when the app is switched on from the screen. And the
-# WAKER (app-management, which already starts apps and runs on every office) carries the
-# same routers again under `<name>-wake-<suffix>`, at priority 1, behind the same sign-in and then a
-# header naming the app: a stopped container takes its own routers with it, and without these its address
-# would answer a bare 404 and nothing could start it. While the app runs, its own routers win (traefik's
-# default priority is the rule's length); while it sleeps, the waker answers, starts it and shows a page
-# that reloads until it is up. No waker in the compiled set: no label either, so the app is never stopped.
+# A route that declares `on_demand: {idle: 2h}` carries ON_DEMAND_LABEL (the window, in seconds) and
+# ON_DEMAND_APP_LABEL (the app) on its service, which is what autoheal reads to stop it once its network
+# has been quiet that long — and only while a running container carries the app's wake route, since the
+# waker is recreated by a render + up, not when the app is switched on from the screen. No waker in the
+# compiled set: no label either, so the app is never stopped.
+# And EVERY route (DGO-3573; on-demand ones only before) has its routers again on the WAKER
+# (app-management, which already starts apps and runs on every office) under `<name>-wake-<suffix>`, at
+# priority 1, behind the same sign-in and then a header naming the app: a stopped container takes its own
+# routers with it, and without these its address would answer a bare 404 and nothing could start it —
+# whoever stopped it. While the app runs, its own routers win (traefik's default priority is the rule's
+# length); while it is stopped, the waker answers, starts it (unless it is switched off, or stopped by hand
+# for a while) and shows a page that reloads until it is up.
 ON_DEMAND_LABEL = "binaos.on-demand.idle"
 ON_DEMAND_APP_LABEL = "binaos.on-demand.app"
 WAKE_SERVICE = "dgo-wake"
 WAKE_HEADER = "X-Dgo-Wake"
 _IDLE = re.compile(r"([1-9][0-9]*)([smh])")
+_PRIORITY = re.compile(r"-?[0-9]{1,9}")
 
 
 def on_demand_waker(cat, order):
@@ -3357,7 +3433,14 @@ def on_demand_idle(app_id, r):
 
 def on_demand_labels(app_id, r, labels):
     """The waker's copy of every router `labels` declares for this route: same rule, entrypoints and TLS,
-    priority 1, the waker's service, and the route's middlewares followed by the one that names the app."""
+    priority 1, the waker's service, and the route's middlewares followed by the one that names the app.
+    A router that sets its own priority at 1 or below (0 is traefik's «the rule's length») gets no copy — the
+    copy would tie with it or win, and could answer while the app runs (drive's UI router sits at 1) — and a
+    copy never carries the original's priority beside its own. Of the route's middlewares a copy keeps only
+    a provider's (`@file`, `@internal`): one the app's own container declares (`x@docker`, or a bare name)
+    leaves with it, and traefik drops a router that names a middleware it cannot find — the copy with it,
+    just when it is needed (n8n's `n8n-embed@docker`, DGO-3573's second reader). Nothing at all when no
+    router is copied."""
     name = r.get("name") or app_id
     pre = f"traefik.http.routers.{name}-"
     routers = {}
@@ -3368,15 +3451,21 @@ def on_demand_labels(app_id, r, labels):
             routers.setdefault(suffix, []).append((field, value))
     out = []
     for suffix, fields in routers.items():
+        if any(field == "priority" and _PRIORITY.fullmatch(value.strip()) and int(value) <= 1 and int(value) != 0
+               for field, value in fields):
+            continue
         p = f"traefik.http.routers.{name}-wake-{suffix}"
         chain = []
         for field, value in fields:
             if field == "middlewares":
-                chain.append(value)
+                chain += [m for m in value.split(",") if "@" in m and not m.strip().endswith("@docker")]
                 continue
-            out.append(f"{p}.{field}={WAKE_SERVICE if field == 'service' else value}")
+            if field != "priority":
+                out.append(f"{p}.{field}={WAKE_SERVICE if field == 'service' else value}")
         out.append(f"{p}.priority=1")
         out.append(f"{p}.middlewares={','.join(chain + [name + '-wake'])}")
+    if not out:
+        return []
     out.append(f"traefik.http.middlewares.{name}-wake.headers.customrequestheaders.{WAKE_HEADER}={app_id}")
     return out
 
@@ -3417,12 +3506,16 @@ def render_routing(cat, order):
             labels = routing_labels(aid, r, framed, admins=app_admins(a))
             svcs.setdefault(svc, {}).setdefault("labels", []).extend(labels)
             # An app that runs only while it is used (DGO-1270): autoheal stops it after its idle
-            # window, and these routes on the waker keep its address answering while it sleeps.
+            # window. And EVERY app's routes have their copies on the waker (DGO-3573): a stopped
+            # container takes its routers with it, so its address answered a bare 404 and opening it
+            # started nothing — Examplex's «קלוד דסקטופ», stopped by hand, for two days (msg 5440). The
+            # waker's own routes have none: when it is down, so are its copies.
             idle = on_demand_idle(aid, r) if r.get("on_demand") else 0
             if idle and waker:
                 svcs[svc]["labels"] += [f"{ON_DEMAND_LABEL}={idle}", f"{ON_DEMAND_APP_LABEL}={aid}"]
-                svcs.setdefault(waker[0], {}).setdefault("labels", []).extend(
-                    on_demand_labels(aid, r, labels))
+            twins = on_demand_labels(aid, r, labels) if waker and svc != waker[0] else []
+            if twins:
+                svcs.setdefault(waker[0], {}).setdefault("labels", []).extend(twins)
                 woken = True
     if woken:
         svcs[waker[0]]["labels"].append(f"traefik.http.services.{WAKE_SERVICE}.loadbalancer.server.port={waker[1]}")
@@ -3456,36 +3549,6 @@ def render_routing(cat, order):
                 continue                       # a service of a part this office does not run (DGO-2542)
             tgt = svc_name or (cat[base_id].get("routing") or [{}])[0].get("service") or base_id
             svcs.setdefault(tgt, {}).setdefault("volumes", []).extend(vols)
-
-    # ── identity: the hosts the COMMITTED sign-in blueprint resolves ─────────────────────────────
-    # That file is the same on every machine, so it spells the host of each base app it owns as
-    # `!Env [<NAME>_BASE_URL, <default>]` — resolved WHEN THE BLUEPRINT IS APPLIED, from the
-    # environment of the authentik container that applies it, not from .env. So each such variable
-    # has to be IN those containers, falling back to the host that is routed here (sso_host_env)
-    # rather than to the file's own `.localhost` default.
-    #
-    # It used to be a hand-written list in platform-base/authentik/docker-compose.yml — three copies
-    # of it, one per service — and a name listed there is the same fact in a second place. Read
-    # from the blueprint instead: `!Env [NAME, default]` → `NAME=${NAME:-default}`. `*_BASE_URL`
-    # only: AUTH_EXTERNAL_URL/AUTH_PROTOCOL are authentik's OWN config and its compose gives them a
-    # smarter nested default than a blueprint can state. Gated on authentik being ENABLED: writing
-    # environment onto a service that this machine does not run would add a container with no image
-    # to the merged compose.
-    #
-    # ONLY those variables, and ONLY on the services that apply blueprints — the ones that mount
-    # them. An installable app's host is not resolved in a container at all: it is written into the
-    # generated blueprint as a literal (render_authentik says why). Compiling a variable for every
-    # app onto every service of the sign-in app made each app switched on or off a change to the
-    # configuration of the sign-in SERVER and of its DATABASE, which the next `bbox run` answered
-    # by re-creating both (measured on hp-laptop, 2026-10-05: the worker left holding connections
-    # to a database that had just been replaced).
-    if "authentik" in order and "authentik" in cat:
-        committed = committed_sso_estate()[0]
-        env = [f"{k}=${{{k}:-{v}}}" for k, v in sorted(sso_host_env(cat, order).items())
-               if k in committed]
-        for svc in compose_services(cat["authentik"], mounting="/blueprints/custom"):
-            if env:
-                svcs.setdefault(svc, {}).setdefault("environment", []).extend(env)
 
     # ── the CATALOGUE plane: declared engine profiles ─────────────────────────────────────────────
     # `engine.profiles` in app.json is where an identity on a private engine is DECLARED (see
@@ -3521,6 +3584,22 @@ def render_routing(cat, order):
         tgt = (cat["console"].get("routing") or [{}])[0].get("service") or "console"
         svcs.setdefault(tgt, {}).setdefault("environment", []).append(
             "PLATFORM_SERVICES=" + json.dumps(plat, sort_keys=True, separators=(",", ":")))
+
+    # The business's names for the console's home line (DGO-3330, msg 4689: a company's DGO is named by its business as
+    # «זהות» defines it). The app that serves brand.v1 already declares the interface and its endpoint; the console is
+    # told where that is, never which app it is (G9) — as PLATFORM_SERVICES above. The first one installed here.
+    brand = next((c["endpoint"] for aid in order for c in (cat[aid].get("capabilities") or [])
+                  if c.get("interface") == "brand.v1" and isinstance(c.get("endpoint"), str) and c["endpoint"]), "")
+    if brand and "console" in cat:
+        tgt = (cat["console"].get("routing") or [{}])[0].get("service") or "console"
+        svcs.setdefault(tgt, {}).setdefault("environment", []).append("BRAND_URL=" + brand)
+
+    # The hosts an app publishes on a domain of its own (DGO-3211): zz-https.yaml's `dgo-port80-own` sends them to
+    # https-redirect, whose belt answers only the office's own names — so it is told these, from the same list.
+    own = own_name_hosts(cat, order) if port80_redirect(order) else []
+    if own:
+        svcs.setdefault("https-redirect", {}).setdefault("environment", []).append(
+            "HTTPS_REDIRECT_HOSTS=" + ",".join(own))
 
     if not svcs:
         return None
@@ -3676,7 +3755,13 @@ def restore_generation(gid):
 
 
 
-def render(cat, order, state):
+def render(cat, order, state, allow_shrink=None):
+    # FIRST, before anything at all is written (not even .env, and while the previous generation's
+    # resolved.json is still in GEN): a set that lost more than a third of the apps the last generation
+    # compiled stops the render, unless a person said so on purpose (DGO-3095). This is the guard against
+    # "the office's state was replaced by the product default and the compiler compiled 23 apps over 50
+    # without a word" — the night the vault refused the group's relay.
+    refuse_shrink(order, allow_shrink)
     GEN.mkdir(exist_ok=True)
     # FIRST, before a single compose file is written: reconcile .env's derived identity with
     # BUSINESS_NAME. Everything rendered below emits `${DEPLOYMENT_DOMAIN:-localhost}`-shaped
@@ -3812,12 +3897,11 @@ def render(cat, order, state):
           json.dumps(agent_token_readers(cat, order), indent=2, ensure_ascii=False) + "\n")
     # which linked offices are the owner's own herd (DGO-1800): computers mounts registry/ read-only
     write(GEN / "registry" / "herd.offices.json", json.dumps(herd_offices(), indent=2, ensure_ascii=False) + "\n")
-    # every enabled app's operations, declared once (DGO-1244): bbox's help, and later the generic caller and its gate
+    # every enabled app's operations, declared once (DGO-1244): dgo's help, and later the generic caller and its gate
     write(GEN / "registry" / "ops.json", json.dumps(ops_registry(cat, order), indent=2, ensure_ascii=False) + "\n")
-    render_agent_context(cat, order)
+    render_agent_context(cat, order, served, state.get("apps") or {})
     render_vault(cat, order)
     render_host_devices(cat)
-    render_authentik(cat, order, served)
     for line in ceiling_warnings(cat, order) + forever_warnings(cat, order):
         print(line, file=sys.stderr)
 
@@ -3878,6 +3962,10 @@ def render_https_redirect(cat, order):
         dropped whole — traefik discards a router whose middleware it cannot resolve) and is
         REFERENCED only on a server office, where a certificate exists. `includeSubDomains` is on:
         every app of the office is a subdomain of one name.
+      * An app published on a domain of its own (`knesset.cloud`, DGO-3211) is outside that regex, so
+        `dgo-port80-own` names its hosts exactly (own_name_hosts), with the same answer, priority and
+        challenge exclusion — and the same hosts reach https-redirect (`HTTPS_REDIRECT_HOSTS`, from
+        render_routing), whose belt refuses any host it was not told is the office's.
 
     The office's FORMER names (DGO-2013) go through the same service. An office that moved to another domain
     declares the names it had (`DGO_FORMER_DOMAINS`), and every host under one is sent, 308, to the same host
@@ -3908,8 +3996,9 @@ def render_https_redirect(cat, order):
     """
     dest = REPO / "platform-base/traefik/config/zz-https.yaml"
     answering = server_office() and "https-redirect" in order
-    redirect = answering and (_envfile_value("HTTPS_REDIRECT") or "").strip().lower() != "off"
+    redirect = port80_redirect(order)
     former = former_domains() if answering else []
+    own = own_name_hosts(cat, order) if redirect else []
     head = [
         "# GENERATED by platform/manager/reconcile.py — DO NOT EDIT. Gitignored; see gate G9.",
         "#",
@@ -3944,6 +4033,19 @@ def render_https_redirect(cat, order):
         head += [
             "    dgo-port80:",
             f"      rule: HostRegexp(`^(?:.+\\.)?{domain}$`) && PathPrefix(`/`) && !PathPrefix(`/.well-known/acme-challenge/`)",
+            "      entryPoints:",
+            "      - web",
+            "      priority: 1000000",
+            "      middlewares:",
+            "      - port80-https",
+            "      service: dgo-port80",
+        ]
+    if own:
+        # an app's own domain (DGO-3211): the same answer, on the exact hosts the office routes there
+        hosts = " || ".join(f"Host(`{h}`)" for h in own)
+        head += [
+            "    dgo-port80-own:",
+            f"      rule: ({hosts}) && PathPrefix(`/`) && !PathPrefix(`/.well-known/acme-challenge/`)",
             "      entryPoints:",
             "      - web",
             "      priority: 1000000",
@@ -4137,6 +4239,10 @@ def _office_apps(cat, order) -> dict:
                 "icon": str(m.get("icon") or "external"),
                 "group": str(m.get("group") or "מרוחק"),
                 "desc": str(m.get("desc") or ""),
+                # …and the same row's ENGLISH description (DGO-3003), so a peer whose office reads
+                # English draws this app without falling back to Hebrew: `summary.en`, the same source
+                # the local tile's `desc_en` comes from (tile_en, below).
+                "desc_en": str((man.get("summary") or {}).get("en") or ""),
                 "order": m.get("order", 999),
                 "port": port,
                 # HOW A PEER MAY FRAME IT: under a path of its own console (`embedded`), or only on
@@ -4163,7 +4269,7 @@ def _office_apps(cat, order) -> dict:
                 row["agent_api_port"] = agent_port
                 # …and WHO answers it, when the app states that it is not the UI's service (DGO-1018):
                 # browser42's agent API is its task runner. A link that delivered the agent port to the
-                # UI's service reached nothing, so a far `bbox b42 task` answered 502 out of the box.
+                # UI's service reached nothing, so a far `dgo b42 task` answered 502 out of the box.
                 # Absent, the UI's service answers both (bina-ds), as every row said before.
                 agent_service = _agent_service(man)
                 if agent_service and agent_service != row["service"]:
@@ -4309,7 +4415,7 @@ def link_endpoints(cat, enabled, served, entries=None, notes=None) -> dict:
     capability's endpoint; `http://project-pln:80`, a tile's backend. In the office that runs that
     app the name resolves. In an office that does not, the app may run in a linked office that
     publishes it, and then the same call goes to `http://<alias>.<office>:<door>` (DGO-945: the
-    Meet workflow in the HP's n8n reaches the Dell's transcriber and vps1's recordings). `bbox n8n
+    Meet workflow in the HP's n8n reaches the Dell's transcriber and vps1's recordings). `dgo n8n
     push` rewrites the compiled workflows with this map, so a blueprint names an app once and the
     office that imports it says where it is. An app that runs here is never in the map — its own name
     wins — unless its entry names the office its link capabilities are used from (`linked_from`):
@@ -4421,6 +4527,7 @@ def remote_records(served) -> dict:
                 "icon": app["icon"],
                 "group": app["group"],
                 "desc": app["desc"],
+                "desc_en": app.get("desc_en") or app["desc"],
                 "order": app["order"],
                 "module": {"kind": "external", "host": tile, "path": app.get("module_path") or "/"},
                 "health": app.get("health") or "/healthz",
@@ -4441,7 +4548,10 @@ def remote_records(served) -> dict:
                          "user": (entry.get("identity") or {}).get("to") or ""},
                 "remote": {"office": entry["office"], "label": entry["label"],
                            "link": entry["link"], "address": entry["address"],
-                           "commit": entry["commit"]},
+                           "commit": entry["commit"],
+                           # The office's own language, when its declaration publishes one (DGO-3003):
+                           # the console frames this app in THAT language. "" = this office's own.
+                           "language": entry.get("language") or ""},
             }
     return current
 
@@ -4585,17 +4695,21 @@ def main():
     ap.add_argument("--exclude", action="append", metavar="SVC",
                     help="services: drop these compose services from the output (repeatable or "
                          "comma-separated). Trimming a lane stays possible, but stays VISIBLE.")
+    ap.add_argument("--allow-shrink", metavar="REASON", default=None,
+                    help="render/up/apply: this office really is smaller than its last generation — say why. "
+                         "Without it a render that drops more than a third of those apps is REFUSED (DGO-3095). "
+                         f"The environment variable {SHRINK_ENV} says the same thing.")
     ap.add_argument("--lang", metavar="CODE",
                     help="lang: the language to write into platform.state.yaml (he|en). Omit to print the "
                          "current one.")
     a = ap.parse_args()
 
     # compose-files: the ONE place that answers "which -f files are the stack?". Shell consumers
-    # (bbox's dc(), scripts/lib.sh dcx()) read it, so a bare `docker compose` at the repo root —
+    # (dgo's dc(), scripts/lib.sh dcx()) read it, so a bare `docker compose` at the repo root —
     # which now sees only the shared-network declaration and zero services — never happens again.
     # Deliberately does not validate or resolve: it must stay usable while a manifest is broken.
     # set-state: THE write path for desired state, for shell callers. Python callers import
-    # set_disposition() directly. Exists so bbox and packaging scripts stop carrying their own
+    # set_disposition() directly. Exists so dgo and packaging scripts stop carrying their own
     # regex copies of it — see the note on set_disposition().
     if a.verb == "set-state":
         if not a.app or not a.state:
@@ -4619,7 +4733,7 @@ def main():
         print(f"{a.app} -> {a.state} (by {a.by})")
         return 0
 
-    # lang (DGO-971): THE write path for the office's language — `bbox lang` and the control plane's
+    # lang (DGO-971): THE write path for the office's language — `dgo lang` and the control plane's
     # /api/language. Before validation, like set-state: switching a language must not be blocked by an
     # unrelated manifest error, and it touches no app entry. With no --lang it says what the office is in.
     # Answered by this file alone; packaging/dgo hands the verb here (args.go).
@@ -4856,7 +4970,7 @@ def main():
         return 0
 
     # link-endpoints: {address an app declares: the linked office's door to it}, for the apps that do
-    # not run here (link_endpoints). `bbox n8n push` rewrites the compiled workflows with it. "Runs
+    # not run here (link_endpoints). `dgo n8n push` rewrites the compiled workflows with it. "Runs
     # here" is the RESOLVED set — a provider another app pulls in runs although its own line says
     # disabled, and INDOX's calls to that office's n8n must stay in it. A remote plan that is refused
     # refuses this too: a push with the local names would import addresses that do not resolve.
@@ -4877,7 +4991,7 @@ def main():
     # enabled apps AND the providers they pull in (DGO-993). The clean install of the public copy
     # (2026-10-22) ran n8n only because bina-ds pulls it in, so the enabled set had no `workflow`
     # provider: app-management skipped the agent's blueprints as "presence undeterminable" and the
-    # agent came up with none of its workflows. Exists so layer 0 (bbox) can reach a
+    # agent came up with none of its workflows. Exists so layer 0 (dgo) can reach a
     # singleton service like the app-management control plane by the ROLE it plays (a capability
     # name — see platform-base/app-management/app.json's "control-plane" capability) instead of
     # hardcoding that app's id, which is exactly the app-specific knowledge G31 (layer0-lint) exists
@@ -4911,8 +5025,8 @@ def main():
         return 0
 
     # enabled-apps: "<root> <id>" per app the platform should be running, in resolve() order.
-    # The compiler already answers this for its own rendering; exposing it lets bbox run each app's
-    # own bring-up hook WITHOUT bbox knowing a single app id. That is what removed the
+    # The compiler already answers this for its own rendering; exposing it lets dgo run each app's
+    # own bring-up hook WITHOUT dgo knowing a single app id. That is what removed the
     # app-specific bootstrap functions (portainer's password file, traefik's acme.json, browser42's
     # digest warning) from the CLI: an app's tooling belongs in the app's folder, and the CLI's job
     # is to invoke it generically.
@@ -4967,7 +5081,7 @@ def main():
 
     if a.verb == "plan":
         # The apps THIS office shows — its own and its linked offices' — are the first thing the
-        # command answers, because that is the question it is asked (`bbox apps list`). The plan
+        # command answers, because that is the question it is asked (`dgo apps list`). The plan
         # (start order + the file `apply` consumes) is still written and still printed below.
         served, serrs = serve.plan(state, cat)
         rows = app_rows(cat, order, served)
@@ -5052,12 +5166,12 @@ def main():
                      f"what it says. Re-run `reconcile.py plan`.")
         if list(doc.get("start_order") or []) != list(order):
             sys.exit(f"FATAL plan {pid} resolves differently now — refusing to apply.")
-        migrated = render(cat, order, state)
+        migrated = render(cat, order, state, allow_shrink=shrink_reason(a.allow_shrink))
         print(f"applied plan {pid} — rendered {len(migrated)} app(s)")
         print("  compose files: " + " ".join(f"-f {p}" for p in compose_files()))
         return 0
 
-    migrated = render(cat, order, state)
+    migrated = render(cat, order, state, allow_shrink=shrink_reason(a.allow_shrink))
     print(f"rendered .generated/compose.yml — {len(migrated)} app(s) from apps/ + platform-base/")
     print("  compose files: " + " ".join(f"-f {p}" for p in compose_files()))
     if a.verb == "up":
@@ -5069,7 +5183,7 @@ def main():
     return 0
 
 
-def render_agent_context(cat, order):
+def render_agent_context(cat, order, served=None, entries=None):
     """Compile the ENABLED apps' briefs into the one file the office agent reads every session.
 
     The problem this solves: the agent's prompt used to name apps by hand — one paragraph about
@@ -5088,12 +5202,30 @@ def render_agent_context(cat, order):
 
     Reads (never writes) the app's own file, so the app remains the author. A brief that vanished
     between validate and render renders as a loud placeholder rather than silently dropping the app.
+
+    An app this office uses THROUGH a linked office is listed too (DGO-2822): its entry names the
+    office (`linked:`, linked_from) and that office publishes it in the served plan. Its title says
+    that office and its endpoint is the link door, `http://<alias>.<office>:<link_port>` as
+    link_endpoints builds it. Without it the HP's index had no mail (mail runs on vps1), and Azaria
+    searched the checkout before he sent one: 37.7 s and 9 commands, measured 2026-12-03.
     """
     reg = GEN / "registry"
     reg.mkdir(parents=True, exist_ok=True)
 
+    # {(office, app): that office's first door to it}, in the plan's order: its tiles, then its link doors
+    doors = {}
+    for e in served or []:
+        for app in list(e["apps"]) + list(e.get("services") or []):
+            doors.setdefault((e["office"], app["app"]),
+                             f"http://{app['alias']}.{e['office']}:{e.get('link_port') or app['port']}")
+    picks = [(aid, None) for aid in order]
+    for aid in sorted(cat):
+        office = linked_from((entries or {}).get(aid))
+        if aid not in order and (office, aid) in doors:
+            picks.append((aid, (office, doors[(office, aid)])))
+
     rows = []
-    for aid in order:
+    for aid, far in picks:
         a = cat[aid]
         rel = ((a.get("agent") or {}).get("context") or "").strip()
         if not rel:
@@ -5101,15 +5233,18 @@ def render_agent_context(cat, order):
         p = a["_dir"] / rel
         try:
             text = p.read_text(encoding="utf-8").strip()
+            if len(text.encode("utf-8")) > MAX_BRIEF_BYTES:   # validate() warned; the prompt pays the budget only
+                text = (text.encode("utf-8")[:MAX_BRIEF_BYTES].decode("utf-8", "ignore").rstrip()
+                        + f"\n\n[… cut at the {MAX_BRIEF_BYTES}-byte budget — the rest is in apps/{aid}/{rel}]")
         except OSError:
             text = (f"!!! This app declares agent.context '{rel}' but the file is unreadable. "
                     f"Run `python3 platform/manager/reconcile.py validate` before trusting anything "
                     f"here — the app is installed and the agent has NOT been told how to operate it.")
-        rows.append(((a.get("agent") or {}).get("order", 100), aid, a, rel, text))
+        rows.append(((a.get("agent") or {}).get("order", 100), aid, a, rel, text, far))
     rows.sort(key=lambda r: (r[0], r[1]))
 
     head = [
-        "# אפליקציות הלשכה — מה מותקן ואיך מתפעלים כל אחת",
+        "# יישומי הלשכה — מה מותקן ואיך מתפעלים כל אחד",
         "",
         "<!-- GENERATED by platform/manager/reconcile.py from every ENABLED app's `agent` block.",
         "     DO NOT EDIT — edit the app's own brief (apps/<id>/AGENT.md, named in its app.json).",
@@ -5119,6 +5254,10 @@ def render_agent_context(cat, order):
         "section per ENABLED app, written by the app itself. It is compiled from app.json +",
         "platform.state.yaml, so an app that is not listed here is NOT installed — do not invent it,",
         "and do not carry instructions for one from an earlier session.",
+        *([
+            "An app titled «(דרך <office>)» does NOT run here: it runs in that linked office of the company",
+            "(`linked:` in platform.state.yaml), and this office uses it through the door its section names.",
+        ] if any(r[5] for r in rows) else []),
         "",
         "How to use an app (the pattern every app follows):",
         "- Its capability is declared in app.json: name, interface (e.g. `drive.v1`), its in-network",
@@ -5141,26 +5280,34 @@ def render_agent_context(cat, order):
         "",
     ]
 
+    def titled(a, aid, far):
+        """The app's Hebrew title; one used through a linked office says that office."""
+        he = (a.get("title") or {}).get("he")
+        return f"{he or aid} (דרך {far[0]})" if far else he
+
     body = []
-    for _, aid, a, rel, text in rows:
-        title = (a.get("title") or {}).get("he") or aid
+    for _, aid, a, rel, text, far in rows:
+        title = titled(a, aid, far) or aid
         lines = ["", f"## {title} — `{aid}` (layer {a.get('layer')})"]
+        if far:
+            # its own addresses, UI and secrets are the serving office's: only its door is this office's
+            lines.append(f"- runs in the linked office `{far[0]}`, not here: its door from this office → `{far[1]}`")
         caps = a.get("capabilities") or []
         for c in caps:
             bits = [f"capability `{c.get('name')}`"]
             if c.get("type"):
                 bits.append(f"({c['type']}" + (f", {c['interface']}" if c.get("interface") else "") + ")")
-            if c.get("endpoint"):
+            if c.get("endpoint") and not far:
                 bits.append(f"→ `{c['endpoint']}`")
             ops = list(c.get("required_ops") or []) + [f"{o}?" for o in (c.get("optional_ops") or [])]
             if ops:
                 bits.append("ops: " + ", ".join(f"`{o}`" for o in ops))
             lines.append("- " + " · ".join(bits))
-        for r in (a.get("routing") or []):
+        for r in ([] if far else (a.get("routing") or [])):
             m = r.get("module") or {}
             if m.get("alias") and m.get("embed", True) is not False:
                 lines.append(f"- UI: `/a/{m['alias']}/` on the console host")
-        reqs = [c["id"] for c in (a.get("connections") or []) if c.get("id")]
+        reqs = [] if far else [c["id"] for c in (a.get("connections") or []) if c.get("id")]
         if reqs:
             lines.append("- secrets/connections it requires: " + ", ".join(f"`{c}`" for c in reqs))
         lines.append("")
@@ -5175,12 +5322,12 @@ def render_agent_context(cat, order):
     # agent). One compiler pass, two spellings of one fact.
     write(reg / "agent-context.json", json.dumps({
         "generated_by": "platform/manager/reconcile.py",
-        "apps": [{"id": aid, "title": (a.get("title") or {}).get("he"),
+        "apps": [{"id": aid, "title": titled(a, aid, far),
                   "layer": a.get("layer"), "file": rel,
                   "capabilities": a.get("capabilities") or [],
-                  "endpoint": next((c.get("endpoint") for c in (a.get("capabilities") or [])
-                                    if c.get("endpoint")), None),
-                  "brief": text} for _, aid, a, rel, text in rows],
+                  "endpoint": far[1] if far else next((c.get("endpoint") for c in (a.get("capabilities") or [])
+                                                       if c.get("endpoint")), None),
+                  "brief": text, **({"linked": far[0]} if far else {})} for _, aid, a, rel, text, far in rows],
     }, indent=2, ensure_ascii=False) + "\n")
     return len(rows)
 
@@ -5317,7 +5464,7 @@ def _vault_note_from_file(repo, rel):
         text = (f"# ⚠ המקור של הפתק הזה חסר\n\n"
                 f"הכספת מצהירה על `{rel}` (apps/obsidian/vault.yaml), והקובץ הזה אינו בריפו.\n\n"
                 f"אל תסתמך על הפתק הזה: הוא לא מעודכן. תקן את `{VAULT_MANIFEST}` או את הקובץ, "
-                f"והרץ `./bbox obsidian sync`.\n")
+                f"והרץ `./dgo obsidian sync`.\n")
         return (_vault_front_matter(rel, "missing") + text, rel, "missing")
     body = raw.decode("utf-8", errors="replace")
     sha = hashlib.sha256(raw).hexdigest()
@@ -5386,7 +5533,7 @@ def _vault_start_note(identity, herd, declared, app_rows, diagram_rows):
         + (f" (מזהה העדרי: `{identity['office_id']}`)" if identity["office_id"] else "")
         + ".",
         "",
-        "היא **נבנית מהריפו בכל `bbox run`** ואינה נכתבת ביד: כל פתק שכתוב בו `generated: true`"
+        "היא **נבנית מהריפו בכל `dgo run`** ואינה נכתבת ביד: כל פתק שכתוב בו `generated: true`"
         " בהתחלה מגיע מהמקור שכתוב בו, ומתעדכן מעצמו. אל תערוך פתקים כאלה — ערוך את המקור.",
         "",
         "## לאן כותבים אדם וסוכן",
@@ -5407,11 +5554,11 @@ def _vault_start_note(identity, herd, declared, app_rows, diagram_rows):
         lines += ["", "### העדר (המשרדים של העסק עצמו)", ""]
         for to, title in herd:
             lines.append(f"- [[{to}]] — {title}")
-    lines += ["", "## האפליקציות שמותקנות בלשכה הזו", ""]
+    lines += ["", "## היישומים שמותקנים בלשכה הזו", ""]
     for aid, title, *_ in app_rows:
         lines.append(f"- [[Apps/{aid}.md]] — {title}")
     if not app_rows:
-        lines.append("- (אין אפליקציה עם בריף בלשכה הזו)")
+        lines.append("- (אין יישום עם בריף בלשכה הזו)")
     if diagram_rows:
         lines += ["", "## הארכיטקטורה, כציור", "",
                   "הציורים החיים נפתחים בלשכה עצמה ב-`/a/archify/`; הפתקים כאן מפנים אליהם.", ""]
@@ -5421,7 +5568,7 @@ def _vault_start_note(identity, herd, declared, app_rows, diagram_rows):
         "",
         "## מה שהכספת הזו אינה מכילה",
         "",
-        "הרשימה המלאה היא `excluded:` ב-`apps/obsidian/vault.yaml`, ו-`./bbox obsidian sync` מדפיס"
+        "הרשימה המלאה היא `excluded:` ב-`apps/obsidian/vault.yaml`, ו-`./dgo obsidian sync` מדפיס"
         " אותה. העיקרון: זהו תיעוד-הכוונה של הלשכה, לא ארכיון שלה — מסמכי מחקר, דוחות תאריך,"
         "תוכניות ופתקי עבודה נשארים בריפו.",
         "",
@@ -5492,8 +5639,8 @@ def render_vault(cat, order):
     # 3. the inventory: what is installed, at a glance
     if "inventory" in (man.get("generated") or []):
         lines = ["# מה מותקן בלשכה הזו", "",
-                 f"נכון להרצת הקומפילציה האחרונה: **{len(app_rows)}** אפליקציות עם בריף.", "",
-                 "| אפליקציה | שם | שכבה | הכי גבוה | דלת |", "|---|---|---|---|---|"]
+                 f"נכון להרצת הקומפילציה האחרונה: **{len(app_rows)}** יישומים עם בריף.", "",
+                 "| יישום | שם | שכבה | הכי גבוה | דלת |", "|---|---|---|---|---|"]
         for aid, title, _text, _rel, _sha, a in app_rows:
             ep = next((c.get("endpoint") for c in (a.get("capabilities") or []) if c.get("endpoint")), "")
             alias = next((r["module"]["alias"] for r in (a.get("routing") or [])
@@ -5584,7 +5731,7 @@ OP_KEYS = ("id", "method", "path", "endpoint", "access", "verb", "ui", "summary"
 
 
 def ops_registry(cat, order):
-    """{app: [op…]} of every enabled app that declares `ops` (DGO-1244), in app-id order. bbox's help reads it,
+    """{app: [op…]} of every enabled app that declares `ops` (DGO-1244), in app-id order. dgo's help reads it,
     and so will DGO-1245's generic caller and DGO-1246's gate. Each op is as declared, in OP_KEYS order. Its
     `capability` is replaced by `endpoint`: the URL of the capability that serves it, or of the app's one capability
     with an endpoint. validate() has refused an op it could not place, so every op here has an endpoint."""
@@ -5663,6 +5810,26 @@ def agent_token_readers(cat, order):
     return {agent: sorted(rs) for agent, rs in sorted(readers.items()) if rs}
 
 
+def tile_en(cat, aid, m) -> dict:
+    """A tile's ENGLISH pair — `name_en` and `desc_en` — derived from the app's OWN manifest.
+
+    `context/dgo/platform-language.md` says a tile carries four strings and that none is declared
+    twice: `name` is the authored Hebrew of `routing[].module.name`, `name_en` is `title.en`,
+    `desc` is `module.desc`, `desc_en` is `summary.en`. The first pair was compiled and the English
+    one was not, so an office that declared `language: en` had nothing to show on any tile and fell
+    back to Hebrew — the whole shell stayed Hebrew while the language document said English.
+
+    An app that declares no English (`title.en`/`summary.en` absent) keeps its Hebrew: a tile with a
+    name is better than a blank row, and the fallback is the manifest's own word rather than a
+    translation table here. `name` is ALWAYS present on the tile, so the fallback needs no lookup.
+    """
+    man = (cat or {}).get(aid) or {}
+    title = man.get("title") if isinstance(man.get("title"), dict) else {}
+    summary = man.get("summary") if isinstance(man.get("summary"), dict) else {}
+    return {"name_en": str(title.get("en") or m["name"]).strip(),
+            "desc_en": str(summary.get("en") or "").strip()}
+
+
 def render_registries(cat, order, served=None, state=None):
     """Compile the registries a BASE app reads but must not author (and the office's language, from
     `state`).
@@ -5712,6 +5879,7 @@ def render_registries(cat, order, served=None, state=None):
                        # `/a/<alias>/` here, `<alias>.<office>` on a linked office. A link written
                        # with either name has to land on the same screen (app.js, module-ref.js).
                        "alias": alias}
+                ext.update(tile_en(cat, aid, m))   # …and its English pair, from its own manifest (DGO-3003)
                 # NO `url` is rendered, and that is deliberate. The address of a framed app is a
                 # function of the BROWSER: the office browser reaches this edge on loopback :80
                 # (browser42's localhost-forward.py, which serves port-less and nothing else) while
@@ -5741,6 +5909,10 @@ def render_registries(cat, order, served=None, state=None):
                     ext.update(serve.OWN_HOST)
                 if m.get("tab") is True or m.get("tab") == "center":
                     ext["tab"] = m["tab"]
+                if m.get("clipboard") == "read":    # its frame may read the clipboard (DGO-3149, the schema says why)
+                    ext["clipboard"] = "read"
+                if isinstance(m.get("frame"), dict):   # it draws its own window bar (DGO-3149, the schema says how)
+                    ext["frame"] = m["frame"]
                 handoffs = handoffs_address(aid, cat[aid], r)
                 if handoffs:
                     ext["handoffs"] = handoffs
@@ -5751,7 +5923,7 @@ def render_registries(cat, order, served=None, state=None):
             if not embedded:
                 # A module with no alias to embed and nothing external to point at is NOT a tile —
                 # whoever added `external` support dropped this `continue`, and the first machine to
-                # render with it died on `m["name"]` (KeyError) inside `bbox run`, because apitools
+                # render with it died on `m["name"]` (KeyError) inside `dgo run`, because apitools
                 # declares a routing entry for its LABELS and no module block at all. The failure
                 # surfaced as "reconcile render failed" with a traceback nobody reads as "a tile is
                 # missing a name".
@@ -5761,12 +5933,21 @@ def render_registries(cat, order, served=None, state=None):
                  "order": m.get("order", 999), "alias": m["alias"]}
             if m.get("service"):
                 e["service"] = m["service"]
+            e.update(tile_en(cat, aid, m))   # …and its English pair, from its own manifest (DGO-3003)
             # `tab: true` = the app asks for a place in the console's bar on a phone. The app declares it,
             # as it declares its name and icon: the console's layer-2 code naming four layer-3 apps
             # (app.js buildBottomNav) was a base app reaching above itself (DGO-1800, reading 02). `tab: "center"` is
             # the bar's raised middle button, the office's main action (DGO-1892) — carried as written, like `true`.
             if m.get("tab") is True or m.get("tab") == "center":
                 e["tab"] = m["tab"]
+            # a desktop app the office streams reads the person's paste through its frame (DGO-3149): only an app that
+            # declares it may ask (app.js frameAllow)
+            if m.get("clipboard") == "read":
+                e["clipboard"] = "read"
+            # …and an app that draws its own window bar says where its caption and its –▢✕ are: its desk window draws
+            # none of its own (static/own-frame.js)
+            if isinstance(m.get("frame"), dict):
+                e["frame"] = m["frame"]
             handoffs = handoffs_address(aid, cat[aid], r)
             if handoffs:
                 e["handoffs"] = handoffs
@@ -5857,243 +6038,8 @@ def render_registries(cat, order, served=None, state=None):
     return len(modules), len(consumers)
 
 
-def assert_unique_identities(body):
-    """Refuse to WRITE a blueprint whose entries collide on identity.
-
-    `identifiers.name` IS a proxy provider's identity in authentik's importer, and
-    `identifiers.slug` is an application's: an entry is resolved BY it, so two entries carrying the
-    same one collapse into a single row — and the second application is then rejected
-    ("Application with this provider already exists"), because a proxy provider belongs to exactly
-    one application. authentik validates the whole file against that and refuses the APPLY, so one
-    such pair silently blocks every later entry in the file from ever landing.
-
-    Measured 2026-10-05 on the MacBook office: the framed forge provider reused the app's own
-    display name, so `ak apply_blueprint … || exit 1` killed the bootstrap sentinel container in a
-    crash loop (262 restarts), its SSO readiness probe never minted its probe token, that probe then
-    could not determine the gated host list at all, and every `bbox run` read the silence as "the
-    outpost cache is stale", restarted authentik-server, waited four minutes and printed "EVERY
-    gated surface is down" — over an office whose SSO was working the entire time.
-
-    Raising here makes the render the gate: a blueprint authentik would reject is never written, and
-    the failure names the two colliding entries instead of surfacing three layers away as a 404.
-    """
-    ident_key = {"authentik_providers_proxy.proxyprovider": "name",
-                 "authentik_core.application": "slug"}
-    seen = {}
-    model = ident = entry = None
-    for line in body:
-        s = line.strip()
-        if s.startswith("- id: "):
-            model, ident, entry = None, None, s[len("- id: "):]
-            continue
-        if s.startswith("model: "):
-            model = s[len("model: "):]
-            ident = ident_key.get(model)
-            continue
-        if ident and s.startswith(ident + ":"):
-            value = s.split(":", 1)[1].strip().strip('"').strip("'")
-            key = (model, ident)
-            if value in seen.setdefault(key, {}):
-                raise SystemExit(
-                    "FATAL the generated authentik blueprint has two entries with the same "
-                    f"{ident} '{value}': {seen[key][value]} and {entry}. authentik resolves an entry "
-                    "by it, so the two collapse into one row and the WHOLE file is rejected — give "
-                    "one of them an identity of its own (see framed_sso_entries).")
-            seen[key][value] = entry
-            ident = None            # one identity line per entry
-    return
-
-
-def render_authentik(cat, order, served=None):
-    """Emit the authentik proxy provider + application for every app whose SSO host needs one.
-
-    authentik is layer 1. Its committed blueprint may describe the base estate it genuinely owns
-    (traefik dashboard, portainer, homepage...) but it must not name an installable app — remove
-    ollama and the blueprint would still publish an SSO application for it. Which base hosts it
-    already owns is READ from that file by sso_providers(); the rest is emitted here.
-
-    Written INTO the blueprints directory authentik already bind-mounts, so this needs no compose
-    change; the file is gitignored because it is compiled output. authentik applies blueprints in
-    filename order, hence the zz- prefix: base definitions first, generated apps last."""
-    out = [(aid, s) for aid, s, _host in sso_providers(cat, order)]
-    dest = REPO / BOOTSTRAP_INPUTS_DIR / "blueprints" / GENERATED_BLUEPRINT
-    # An office whose identity is forward-auth (authentik switched off, release 0.3.0) has nobody to
-    # apply a blueprint: none is written, and the last one is removed. The providers are still read
-    # above, so a broken `sso` block is refused the same on every office.
-    if not out or "authentik" not in order:
-        dest.unlink(missing_ok=True)
-        return 0
-    body = [
-        "# GENERATED by platform/manager/reconcile.py from each app's routing[].sso — the apps that",
-        "# declare one, plus the hosts a base app publishes that the committed blueprint does not own.",
-        "# DO NOT EDIT — edit the app's app.json. Gitignored; see gate G9.",
-        "version: 1", "metadata:", "  name: Deployment - Generated App Providers",
-        "  labels:", '    blueprints.goauthentik.io/instantiate: "true"',
-        # !Context resolves against THIS blueprint's own context block, not a sibling file's.
-        # Without this the outpost entry sent authentik_host=None and the whole blueprint failed
-        # validation — invisible on a warm database, fatal on a fresh one.
-        "context:",
-        '  authentik_external_host: !Format ["%s://%s/", !Env [AUTH_PROTOCOL, https], !Env [AUTH_EXTERNAL_URL, auth.localhost]]',
-        "entries:"]
-    def pair(slug, name, host_expr):
-        return [
-            f"  - id: provider-{slug}",
-            "    model: authentik_providers_proxy.proxyprovider",
-            "    state: present", "    identifiers:",
-            f"      name: {name} Provider",
-            "    attrs:",
-            "      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]",
-            "      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]",
-            "      mode: forward_single",
-            f"      external_host: {host_expr}",
-            "      access_token_validity: hours=24",
-            "      intercept_header_auth: true", "",
-            f"  - id: app-{slug}",
-            "    model: authentik_core.application",
-            "    state: present", "    identifiers:",
-            f"      slug: {slug}", "    attrs:",
-            f"      name: {name}",
-            f"      provider: !KeyOf provider-{slug}",
-            "      policy_engine_mode: any", ""]
-
-    host_env = sso_host_env(cat, order)
-    n = 0
-    for aid, s in out:
-        # A framed host (see framed_sso_entries) carries a LITERAL external_host: no variable in
-        # this office's .env names it, and inventing one would put the host in two places.
-        if s.get("host_expr"):
-            body += pair(s["slug"], s["display_name"], s["host_expr"])
-            n += 1
-            continue
-        # Domain flavour — only when the app names the env var that carries its public host.
-        # inbox is deliberately local-only, so it declares no base_url_env.
-        #
-        # The host is written as a LITERAL, resolved here from this office's .env — not as an
-        # `!Env` for whichever container applies the file to resolve. Three containers apply it
-        # (the worker on every change of the file, the sentinel, the server) and a NEW app's
-        # variable reached only the ones re-created since: measured on hp-laptop, 2026-10-05, the
-        # worker knew 13 host variables, the server 15 and the sentinel 16 — one blueprint, three
-        # answers. The worker is the first to apply, seconds after a render, and it gave a new
-        # app's provider the default: `<app>.localhost`. On an office with a domain or a port that
-        # is the wrong host — and the SAME host as the app's own -local twin, which is the second
-        # provider for one host that freezes the outpost (ONE PROVIDER PER HOST, below). The scheme
-        # stays authentik's own setting, which every one of its containers has from its first start.
-        own = ""
-        if s.get("base_url_env"):
-            own = _env_here(s["base_url_env"], s["default_host"], host_env)
-            body += pair(s["slug"], s["display_name"],
-                         '!Format ["%%s://%%s", !Env [AUTH_PROTOCOL, https], "%s"]' % own)
-            n += 1
-        # The -local twin: plain http on *.localhost, which is what a laptop deployment resolves.
-        # Not when the app's own host IS that host here — an office on `.localhost` whose edge is
-        # on :80, where the twin would be the second provider for one host.
-        if s.get("local_twin") and _host_of(own) != s["default_host"].lower():
-            body += pair(s["slug"] + "-local", s["display_name"] + " Local",
-                         "http://" + s["default_host"])
-            n += 1
-
-    # ── the reverse plane's hosts (DGO-30) ────────────────────────────────────────────────────────
-    # A router is not a served host until the IDENTITY layer knows it. Measured 2026-09-30 on this
-    # deployment: the emitted serve router matched and forwardAuth answered 404 with a 3.6 KB page —
-    # "the app is missing" — while the router itself was live and healthy-looking in the access log.
-    # So every `<alias>.console.<domain>` this office frames needs a proxy provider of its own, with
-    # the SAME host the router matches, or SSO turns the tile into a 404 nobody can explain.
-    #
-    # No `base_url_env`: nothing in this office's .env carries a remote office's host, and inventing
-    # a variable would put the host in two places. The compiler knows the domain already.
-    # ONE provider per host and never two: two providers for one host leave the outpost with an
-    # authority it cannot pick between — measured 2026-09-30, the served tile 404'd at the identity
-    # layer while both rows sat in the database. `serve.sso_hosts` owns WHICH hosts those are; this
-    # loop only turns them into blueprint entries.
-    for rec in serve.sso_hosts(served or [], cat,
-                               domain=_envfile_value("DEPLOYMENT_DOMAIN") or "localhost",
-                               console_port=_console_port()):
-        if rec.get("port_host"):
-            body += pair(rec["slug"] + "-port", rec["name"] + " (port)",
-                         frame_host_expr(rec["port_host"]))
-            n += 1
-        body += pair(rec["slug"], rec["name"], frame_host_expr(rec["host"]))
-        n += 1
-
-    # The embedded outpost has to list EVERY proxy provider by !KeyOf — base and installable
-    # alike — so it is the one entry that inherently knows the whole app set. Leaving it in the
-    # committed blueprint would force that file to name layer-3 providers again, and deleting
-    # those names without moving this entry is what broke the whole blueprint with
-    # "KeyOf: failed to find entry with `id` of `provider-ollama`". So compile it: base provider
-    # ids come from the committed file, generated ones from what we just emitted.
-    # !KeyOf only resolves entries within the SAME blueprint file, so the base providers defined
-    # in deployment-apps.yaml have to be referenced by DB lookup (!Find on their name) instead.
-    # This entry must also be applied AFTER those providers exist, which the zz- filename
-    # guarantees — authentik applies blueprints in filename order.
-    # Parse the YAML rather than regex it: the committed file mixes block and inline mapping
-    # styles (`identifiers:\n  name: X` and `identifiers: { name: X }`), and a regex that handles
-    # only one form silently found 18 of 29 providers — which would have dropped eleven base apps
-    # out of the outpost on a fresh deploy while this machine's stale rows masked it.
-    def providers_in(text):
-        """[(entry id, provider name, external_host as the blueprint spells it)], tags stripped."""
-        return [(e["id"], e["identifiers"]["name"], (e.get("attrs") or {}).get("external_host"))
-                for e in (yaml.safe_load(re.sub(r"!\w+", "", text)) or {}).get("entries", [])
-                if str(e.get("id", "")).startswith("provider-")
-                and isinstance(e.get("identifiers"), dict) and e["identifiers"].get("name")]
-
-    base = providers_in(COMMITTED_AUTHENTIK_BP.read_text(encoding="utf-8"))
-    gen_ids = re.findall(r"^  - id: (provider-\S+)", "\n".join(body), re.M)
-    gen_host = {pid: expr for pid, _name, expr in providers_in("\n".join(body))}
-    # ONE PROVIDER PER HOST ON THE OUTPOST — which is why a new app used to need a restart of the
-    # sign-in server, a minute in which every gated host of the office answered 404 or 5xx.
-    #
-    # The outpost files its applications under `host[:port]`. On a refresh it walks its providers and,
-    # for each, stops the application it previously held for that host (authentik 2024.12
-    # internal/outpost/proxyv2/refresh.go: `existing, ok := ps.apps[host]` … `existing.Stop()`).
-    # `Stop()` is one send on an unbuffered channel that the application's cache loop receives ONCE
-    # (ttlcache v3.3.0), so the second provider of a host stops an application that is already
-    # stopped — and waits for ever. The refresh never returns, the new table is never swapped in, and
-    # the loop that would refresh again is the one that is stuck. The first load, at start-up, has
-    # nothing to stop: which is why a restart "fixed" it every time.
-    #
-    # Measured on hp-laptop, 2026-10-06: 15 hosts carried two providers each — `<app>.localhost` from
-    # the app's own variable and `<app>.localhost` again from its -local twin — and across five
-    # starts of the server its outpost fetched its providers at start-up, once more five minutes
-    # later, and never again; a host declared after that was not served in 345 s, nor after re-saving
-    # the outpost, nor after sending it its update. So the list is compiled with one provider for a
-    # host, the first that names it: the app's own before its twin, in both blueprints. A host that
-    # cannot be told from here ("") is never dropped.
-    seen, bind = set(), []
-    for ref, expr in ([(f'!Find [authentik_providers_proxy.proxyprovider, [name, "{name.strip()}"]]', expr)
-                       for _id, name, expr in base]
-                      + [(f"!KeyOf {pid}", gen_host.get(pid)) for pid in gen_ids]):
-        host = sso_host_here(expr, host_env)
-        if host and host in seen:
-            continue
-        seen.add(host)
-        bind.append(ref)
-    # …and THE HOSTS THIS RENDER GATES are stated in the file that gates them: the set the outpost
-    # entry below binds, for the readiness probe to ask the outpost about (outpost-ready.py, which
-    # records what the two earlier sources of that list cost). In the blueprint's own `context`,
-    # where authentik keeps a blueprint's values and reads only the ones an entry asks for — so the
-    # list and the providers are one write, and cannot disagree for even a moment.
-    body.insert(body.index("context:") + 1,
-                "  gated_hosts: " + json.dumps(sorted(h for h in seen if h)))
-    body += [
-        "  - id: embedded-outpost",
-        "    model: authentik_outposts.outpost",
-        "    state: present", "    identifiers:",
-        "      managed: goauthentik.io/outposts/embedded",
-        "    attrs:",
-        "      name: authentik Embedded Outpost",
-        "      type: proxy", "      config:",
-        "        authentik_host: !Context authentik_external_host",
-        "      providers:"]
-    body += [f"        - {ref}" for ref in bind]
-    body.append("")
-
-    assert_unique_identities(body)
-    write(dest, "\n".join(body) + "\n")
-    return n
-
-
 if __name__ == "__main__":
-    # Run as the compiler itself (`bbox run`, `reconcile.py render`), this IS the office's own writer of
+    # Run as the compiler itself (`dgo run`, `reconcile.py render`), this IS the office's own writer of
     # the derived slug (sync_identity). The guard above refuses the repo's `.env` to an IMPORT — a test,
     # a loader — and was never meant to refuse the program: since 2026-10-15 every render whose `.env`
     # held a stale slug raised RuntimeError here, while the Go twin wrote the slug and went on

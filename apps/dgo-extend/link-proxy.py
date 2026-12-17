@@ -44,6 +44,8 @@ POLL_SECONDS = float(os.environ.get("DGO_LINK_PROXY_POLL", "5"))
 #: A connect attempt to the app behind a rule. Short: a delivery that takes longer than this is a
 #: broken app, and holding the client's TCP open would only hide it.
 CONNECT_TIMEOUT = float(os.environ.get("DGO_LINK_PROXY_CONNECT_TIMEOUT", "5"))
+#: This office's control plane, asked to start an app the door gives that does not answer (DGO-3573).
+APPMGMT_URL = os.environ.get("APPMGMT_URL", "http://app-management:8080").rstrip("/")
 
 # ── the door (DGO-32) ─────────────────────────────────────────────────────────────────────────────
 #: The app whose catalog IS the door's route table: which apps this office serves, under which
@@ -165,10 +167,15 @@ SIG_VERSION = "v1"
 #: worst, and a request that took longer than this to be delivered is not one this door is carrying.
 SIG_WINDOW = 300
 CONNECTIONS_URL = (os.environ.get("CONNECTIONS_URL") or "http://connections:8990").rstrip("/")
-#: `office -> (read_at, token)`. Read once per office per SIG_TTL: the vault is a service this door
-#: must not call per request, and a pair's secret does not rotate under a live link.
+#: `office -> (checked_at, token)`. The vault's list is asked once per office per SIG_TTL: the vault is a
+#: service this door must not call per request. The list is no grant, and it says when each link's secret
+#: last changed (`updated_at`, DGO-3549): the secret itself is read again only when that moved (`_HELD`,
+#: `iid -> (updated_at, token)`), so a re-paired link signs with its new secret within SIG_TTL and a link
+#: that did not change costs the vault nothing. At a flat 60 s re-read this door was 77 of the HP's 411
+#: grants in an hour (2026-12-16); a vault whose list has no `updated_at` is read as before.
 SIG_TTL = 60.0
 _LINK_SECRETS: dict = {}
+_HELD: dict = {}
 _LINK_SECRETS_LOCK = threading.Lock()
 
 
@@ -184,7 +191,7 @@ def signed_text(office: str, user: str, ts: int) -> str:
 def link_secret(office: str) -> str:
     """The secret this office shares with ONE linked office — the credential plane's own row.
 
-    Found by NAME, the same way `apps/dgo-extend/links.py` and `scripts/bbox_agent/client.py` find a
+    Found by NAME, the same way `apps/dgo-extend/links.py` and `scripts/dgo_agent/client.py` find a
     link's credentials: every `dgo_link` instance whose id names that office, first match wins. The id
     is derived from facts both ends see (`dgo_link-<peer>`, or `dgo_link-<office>-<peer>-<direction>`
     for a declared one), so the serving side and the app that verifies the signature look for the same
@@ -212,9 +219,18 @@ def link_secret(office: str) -> str:
                 continue
             if not names_office(row, office):
                 continue
-            with urllib.request.urlopen(
-                    f"{CONNECTIONS_URL}/api/instances/{iid}/secret", timeout=8) as r:
-                token = str((json.loads(r.read() or b"{}").get("secret") or {}).get("token") or "")
+            stamp = row.get("updated_at")
+            with _LINK_SECRETS_LOCK:
+                held = _HELD.get(iid)
+            if held and stamp is not None and held[0] == stamp:
+                token = held[1]                              # unchanged since it was read: no grant
+            else:
+                with urllib.request.urlopen(
+                        f"{CONNECTIONS_URL}/api/instances/{iid}/secret", timeout=8) as r:
+                    token = str((json.loads(r.read() or b"{}").get("secret") or {}).get("token") or "")
+                if stamp is not None and token:          # an empty secret is never held: asked again each check
+                    with _LINK_SECRETS_LOCK:
+                        _HELD[iid] = (stamp, token)
             if token:
                 break
     except (urllib.error.URLError, OSError, ValueError, TypeError) as e:
@@ -612,12 +628,17 @@ _WALL = _static_bytes("bina-wall.svg")
 _SAID = {
     "bad-head": (b"400 Bad Request", "הבקשה לא תקינה",
                  "בכותרות הבקשה יש מעבר שורה בתוך שורה — הדלת לא מעבירה בקשה שאפשר לקרוא בשתי דרכים."),
-    "no-app": (b"404 Not Found", "האפליקציה לא ניתנת כאן",
-               "הלשכה ענתה, אבל היא לא נותנת אפליקציה בשם הזה ללשכות מקושרות."),
-    "app-down": (b"502 Bad Gateway", "האפליקציה לא עונה",
-                 "הלשכה שמריצה את האפליקציה ענתה, אבל האפליקציה עצמה לא עונה כרגע — היא כבויה או מופעלת מחדש."),
+    "no-app": (b"404 Not Found", "היישום לא ניתן כאן",
+               "הלשכה ענתה, אבל היא לא נותנת יישום בשם הזה ללשכות מקושרות."),
+    "app-down": (b"502 Bad Gateway", "היישום לא עונה",
+                 "הלשכה שמריצה את היישום ענתה, אבל היישום עצמו לא עונה כרגע — הוא כבוי או מופעל מחדש."),
+    # the door asked this office's control plane to start it (DGO-3573, `_wake_here`)
+    "app-waking": (b"503 Service Unavailable", "מדליק…",
+                   "הלשכה שמריצה את היישום ענתה: הוא היה כבוי, ועכשיו הוא נדלק."),
+    "app-held": (b"503 Service Unavailable", "היישום נעצר ביד",
+                 "הלשכה שמריצה את היישום ענתה: הוא נעצר בה ביד, ויחזור לפעול כשהעצירה תיגמר."),
     "unreachable": (b"502 Bad Gateway", "הלשכה לא ענתה",
-                    "הלשכה שמריצה את האפליקציה לא ענתה דרך הקישור — היא כבויה, מנותקת מהרשת, או שהמנהרה נפלה."),
+                    "הלשכה שמריצה את היישום לא ענתה דרך הקישור — היא כבויה, מנותקת מהרשת, או שהמנהרה נפלה."),
 }
 
 
@@ -655,6 +676,22 @@ def _say(client: socket.socket, reason: str, head: bytes = b"") -> bool:
     except OSError:
         pass
     return False
+
+
+def _wake_here(service: str, office: str) -> str:
+    """Ask THIS office's control plane to start the app behind `service` (DGO-3573): a linked office opened
+    an app this door gives it, and it does not answer. The control plane starts it only when it is switched
+    on here and not stopped by hand — the same start its own tile gets — and this door asks from this
+    office, never with the asking office's headers (app-management refuses those). Its `state`, or ""."""
+    req = urllib.request.Request(f"{APPMGMT_URL}/api/apps/{service}/wake", method="POST",
+                                 data=json.dumps({"by": f"door:{office}"}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            doc = json.loads(r.read() or b"{}")
+    except (OSError, ValueError):
+        return ""
+    return str(doc.get("state") or "") if isinstance(doc, dict) else ""
 
 
 def _host_of(head: bytes) -> str:
@@ -1003,10 +1040,18 @@ class Door(threading.Thread):
             upstream.settimeout(None)
         except OSError as e:
             log(f"{host}: nothing answers at {name}:{port} ({e.strerror or e})")
-            if _say(client, "app-down", head):
+            # …and an app of this office's own is asked to start (DGO-3573): the linked office opened it, this
+            # door gives it to that office, and opening it is what starts it here too. A re-shared app's
+            # upstream is another office's door (`origin_host`), not a service of this one.
+            # (`running` and not answering is down, as before: «starting» is said only of what is starting)
+            said = "app-down" if origin_host else {"starting": "app-waking",
+                                                   "held": "app-held"}.get(_wake_here(name, office), "app-down")
+            if said != "app-down":
+                log(f"{host}: {name} asked to start for {office or 'the linked office'} — {said}")
+            if _say(client, said, head):
                 done(200, "the-wall")
             else:
-                done(502, "app-down")
+                done(int(_SAID[said][0].split(b" ", 1)[0]), said)
             return
         rest = head[head.index(b"\r\n\r\n") + 4:]
         up_m: dict = {"bytes": len(head)}

@@ -1,5 +1,5 @@
 %% DGO-357: the OS in one picture. The directory is the layer (gate G9, AGENTS.md "Layout"): what an office
-%% declares (in git, plus its own .env) is compiled by layer 0 into .generated/, and only bbox / scripts/dc run it.
+%% declares (in git, plus its own .env) is compiled by layer 0 into .generated/, and only dgo / scripts/dc run it.
 %% platform-base/ is read from each app.json's "layer" (1 or 2); n8n is a layer-3 app, apps/n8n.
 flowchart TB
     subgraph DECL["What an office declares"]
@@ -10,8 +10,8 @@ flowchart TB
     end
     REC["layer 0, the compiler<br/>platform/manager/reconcile.py (its Go twin: packaging/dgo)"]
     GEN[".generated/<br/>compose files, the registry and the other compiled outputs; never edited or committed by hand"]
-    CLI["bbox, dgo.cmd, scripts/dc<br/>the only way to run compose (a bare docker compose runs nothing, G7)"]
-    ENG["the project's own engine (Docker 28.x expected)<br/>a WSL distro, a Lima guest, systemd on Linux, or dockerd started by bbox in a cloud sandbox"]
+    CLI["dgo, dgo.cmd, scripts/dc<br/>the only way to run compose (a bare docker compose runs nothing, G7)"]
+    ENG["the project's own engine (Docker 28.x expected)<br/>a WSL distro, a Lima guest, systemd on Linux, or dockerd started by dgo in a cloud sandbox"]
     RUN["the running office<br/>containers on the shared network (compose.yml) and each app's own private networks"]
     GATES["the gates, scripts/refactor/GATES.md<br/>check the declarations and the compile before a commit lands"]
     APPJ --> REC

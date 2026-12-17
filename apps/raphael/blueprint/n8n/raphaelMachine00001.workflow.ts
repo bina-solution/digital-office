@@ -59,6 +59,8 @@ const NOTIFY = 'http://notifications:8977/api/notifications';
 // two lines live in each scan that names a count.
 const num = n => Number(n).toLocaleString('he-IL');
 const one = (n, single, many) => (Number(n) === 1 ? single : num(n) + ' ' + many);
+// the English twin's (DGO-3313): the notice carries title_en/body_en beside the Hebrew
+const oneEn = (n, single, many) => (Number(n) === 1 ? single : Number(n).toLocaleString('en-US') + ' ' + many);
 let ov;
 try {
   ov = await this.helpers.httpRequest({ method: 'GET', url: OV, json: true, timeout: 20000 });
@@ -77,7 +79,8 @@ if (bad.length) {
     await this.helpers.httpRequest({
       method: 'POST', url: NOTIFY, json: true, timeout: 20000,
       body: { source: 'raphael', source_id: 'scan-machine-unhealthy',
-        title: 'רפאל: ' + one(bad.length, 'קונטיינר אחד לא בריא', 'קונטיינרים לא בריאים'), body: bad.join(', '), level: 'warn' },
+        title: 'רפאל: ' + one(bad.length, 'קונטיינר אחד לא בריא', 'קונטיינרים לא בריאים'), body: bad.join(', '), level: 'warn',
+        title_en: 'Raphael: ' + oneEn(bad.length, 'one container is unhealthy', 'containers are unhealthy'), body_en: bad.join(', ') },
     });
   } catch (e) { /* the notice is best-effort; the finding is still returned */ }
 } else {

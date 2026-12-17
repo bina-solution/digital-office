@@ -14,11 +14,11 @@
 # this terminal hears only «sent to o...@example.com».
 #
 # It runs exactly the public README's steps and nothing else:
-#   git clone → (Linux) ./debian-install.sh → (Linux, named) BUSINESS_NAME in .env → ./bbox run.
-# With no name it is a LOCAL office (c0d5a2f33): `DGO_LOCAL=1 ./debian-install.sh` copies no .env, and `./bbox run`
+#   git clone → (Linux) ./debian-install.sh → (Linux, named) BUSINESS_NAME in .env → ./dgo run.
+# With no name it is a LOCAL office (c0d5a2f33): `DGO_LOCAL=1 ./debian-install.sh` copies no .env, and `./dgo run`
 # makes one — every app at <name>.localhost, the console at http://console.localhost (:8080 on a Mac) — and refuses,
 # with the reason, where this checkout's office already has containers or volumes.
-# Windows has no bash: it prints the guide's three commands for CMD/PowerShell instead.
+# Windows has no bash: it prints the guide's commands for CMD/PowerShell instead.
 # Everything is inside main(), called on the last line, so a download cut short runs nothing.
 #
 # Decided with the release line (2026-11-10): BUSINESS_NAME is written into .env only from DGO_BUSINESS_NAME (a
@@ -48,6 +48,25 @@ remember_owner() {
   done
 }
 
+# need_git — a fresh Debian or Ubuntu has no git (DGO-1984 line 10, DGO-1987): the installer installs it — as root, or
+# through sudo — instead of stopping a stranger at the first line. macOS, or Linux with neither root nor sudo, is told
+# the one command, as before
+need_git() {
+  local as=""
+  command -v git >/dev/null && return 0
+  if [ "$1" = Linux ] && command -v apt-get >/dev/null; then
+    [ "$(id -u)" = 0 ] || as="sudo"
+    if [ -z "$as" ] || command -v sudo >/dev/null; then
+      say "installing git (apt-get${as:+, through sudo — sudo may ask for your password})"
+      # a fresh Ubuntu's unattended-upgrades often holds apt's lock at first boot: wait for it, not fail on it
+      $as apt-get -o DPkg::Lock::Timeout=120 update -qq \
+        && $as env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y -qq git >/dev/null \
+        || stop "git could not be installed (sudo apt-get install -y git, then run this again)"
+    fi
+  fi
+  command -v git >/dev/null || stop "git is needed first (Debian/Ubuntu: sudo apt-get install -y git; macOS: xcode-select --install)"
+}
+
 main() {
   local dir="${DGO_DIR:-$HOME/digital-office}" ref="${DGO_REF:-}" os
   os="$(uname -s)"
@@ -56,12 +75,13 @@ main() {
     Darwin) ;;
     MINGW*|MSYS*|CYGWIN*)
       say "On Windows the office runs inside WSL. In CMD or PowerShell, in a folder on C:, run:"
-      printf '  git clone %s digital-office\n  cd digital-office\n  bbox.cmd install windows\n  bbox.cmd run\n' "$REPO"
+      printf '  git clone %s digital-office\n  cd digital-office\n  dgo.cmd install windows\n  dgo.cmd run\n  dgo.cmd home move\n' "$REPO"
       say "Before that, once per machine (as administrator): wsl --install -d Ubuntu, then restart."
+      say "The last command moves the office once onto WSL's own disk: on C: it is slower and its reads fail under load."
       exit 0 ;;
     *) stop "unsupported system: $os (Linux, macOS or Windows). See $REPO" ;;
   esac
-  command -v git >/dev/null || stop "git is needed first (Debian/Ubuntu: sudo apt-get install -y git; macOS: xcode-select --install)"
+  need_git "$os"
   local mail='[A-Za-z0-9._%+][A-Za-z0-9._%+-]*@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}'
   [ -z "${DGO_OWNER_EMAIL:-}" ] || [[ "$DGO_OWNER_EMAIL" =~ ^${mail}$ ]] || stop "DGO_OWNER_EMAIL: an email address"
   [ -z "${DGO_MANAGER_EMAIL:-}" ] || [[ "$DGO_MANAGER_EMAIL" =~ ^${mail}(,${mail})*$ ]] \
@@ -80,6 +100,9 @@ main() {
     git clone ${ref:+--branch "$ref"} "$REPO" "$dir"
   fi
   cd "$dir"
+  # the office's command: ./dgo since 0.4; a DGO_REF or a checkout from before it has only the alias (until cli-108)
+  local cli=./dgo
+  [ -f ./dgo ] || cli=./bbox
 
   if [ "$os" = Linux ]; then
     say "installing what the office needs (Docker 28, pinned) — sudo may ask for your password"
@@ -91,19 +114,19 @@ main() {
       say "BUSINESS_NAME=${DGO_BUSINESS_NAME} written to .env"
       remember_owner
     else
-      DGO_LOCAL=1 ./debian-install.sh      # no domain: no .env is copied, and ./bbox run makes a local office
+      DGO_LOCAL=1 ./debian-install.sh      # no domain: no .env is copied, and ./dgo run makes a local office
       # A checkout older than the local office (c0d5a2f33) ignores DGO_LOCAL and copies the template, whose name
       # was a real office's: never bring an office up on the template's own name — say what to do instead.
       if [ -f .env ] && grep -q '^BUSINESS_NAME=..*' .env \
          && [ "$(grep -m1 '^BUSINESS_NAME=' .env)" = "$(grep -m1 '^BUSINESS_NAME=' .env.ex)" ]; then
         say "this version of DGO has no local office yet, and .env holds the template's own name."
-        say "write your business's name on the BUSINESS_NAME line of $dir/.env, then run:  cd $dir && ${owner_env}./bbox run"
+        say "write your business's name on the BUSINESS_NAME line of $dir/.env, then run:  cd $dir && ${owner_env}${cli} run"
         exit 0
       fi
     fi
     if ! id -nG | grep -qw docker && getent group docker | grep -qw "$(id -un)"; then
       remember_owner
-      say "you were added to the 'docker' group: log out and back in, then run:  cd $dir && ${owner_env}./bbox run"
+      say "you were added to the 'docker' group: log out and back in, then run:  cd $dir && ${owner_env}${cli} run"
       exit 0
     fi
   fi
@@ -111,7 +134,7 @@ main() {
   say "bringing the office up (the first run builds images: 10–15 minutes on a small machine)"
   remember_owner
   local rc=0
-  ./bbox run || rc=$?
+  "${cli}" run || rc=$?
   remember_owner                  # kept for the next run whether or not this one finished
   [ "$rc" = 0 ] || exit "$rc"
   if [ -n "${owner_env}" ]; then

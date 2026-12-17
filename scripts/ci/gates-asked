@@ -63,10 +63,30 @@ if [ "${trailer:-}" != "run" ]; then
         for (j = start + 1; j <= i; j++) {
           if (line[j] !~ /^[A-Za-z][A-Za-z0-9-]*:[[:space:]]+[^[:space:]]/) { ok = 0; break }
           if (line[j] ~ /^[Gg]ates:/) {
-            g = line[j]; sub(/^[Gg]ates:[[:space:]]*/, "", g)
+            v = line[j]; sub(/^[Gg]ates:[[:space:]]*/, "", v)
+            # `Gates: run` asks; `Gates: run — fast lane 70/70 PASS` asks too, because that is how
+            # the office records the result here. The VALUE must still begin with `run` as a
+            # word: `Run`, `running` and `no` never ask.
+            g = (v ~ /^run([^A-Za-z0-9]|$)/) ? "run" : v
           }
         }
-        if (!ok) break
+        if (!ok) {
+          # …AND THE SHAPE THE LINE ITSELF WRITES ITS BATCHES IN (DGO-2145, measured 2026-12-06):
+          #     <the paragraphs of the batch message>
+          #     Gates: run — fast lane 70/70 PASS (+73 self-tests).
+          #
+          #     Co-Authored-By: …
+          # The marker is the LAST line of the body, above the sign-off, with its result after it —
+          # and because the paragraph above it is prose, the block is not a trailer block and the
+          # request was LOST. It was lost for every batch from 257 to 270: gates skipped, green
+          # skipped, refs/green frozen at batch 256, and no office could take a version for a day
+          # while every workflow run read «success» (skipped jobs do not fail a run). Only the LAST
+          # line of the block counts, only with the sign-off block below it — a marker inside prose,
+          # a fenced one, and a stray line AFTER it all still ask nothing.
+          v = line[i]; sub(/^[[:space:]]*/, "", v)
+          if (v ~ /^[Gg]ates:[[:space:]]+run([^A-Za-z0-9]|$)/) { found = "run" }
+          break
+        }
         if (g != "") { found = g; break }
         i = start
         while (i >= 1 && line[i] ~ /^[[:space:]]*$/) i--
@@ -101,4 +121,17 @@ if printf '%s' "${subject}" | grep -qE '\[gates\][[:space:]]*$'; then
 fi
 
 echo false
+# …AND A MARKER WRITTEN IN THE WRONG SHAPE IS SAID, not merely ignored. Measured (DGO-2918, msg 3314): the batches
+# pushed to dgo-stable ended their body with `Gates: run — fast lane 70/70 PASS (+73 self-tests).` glued under a prose
+# line, so this file answered `false` for every one of them, the gates never ran, `refs/green` stopped advancing and the
+# follow skipped cycle after cycle for three days with nothing naming the cause — not the writer, not the runner, not
+# him. That batch shape (the marker as the body's LAST line) asks now (DGO-2145, above). Any other look-alike — a
+# marker with prose after it — still answers `false` (a marker a paragraph can fire is the defect G101 removed), and
+# here the reason NAMES the line and its shape, which is the one thing whoever wrote it needs.
+# It is a REASON and never a non-zero exit: `gates-hosted.yml` reads this under `set -euo pipefail`.
+marker="$(printf '%s\n' "${msg}" | grep -nE '^[[:space:]]*[Gg]ates:' | head -1)"
+if [ -n "${marker}" ]; then
+  echo "reason=no 'Gates: run' trailer${branch:+ (branch ${branch})} — the message has a line that LOOKS like the marker (line ${marker%%:*}: «$(printf '%s' "${marker#*:}" | sed 's/^[[:space:]]*//')»), but git reads ONLY the trailer block at the end of a message, and there it sits under a line of prose. So the gates did NOT run: put 'Gates: run' on its own line in the last block, with a blank line above it and nothing but trailers around it (DGO-2918)" >&2
+  exit 0
+fi
 echo "reason=no 'Gates: run' trailer${branch:+ (branch ${branch})}" >&2

@@ -96,7 +96,7 @@ ALLOWED = [
     (r"^platform-base/bina-ui/theme-tokens\.css$", None, "the palette: where the colours are written"),
     (r"(^|/)favicon\.svg$", None, "the mark as an image: a file cannot name a token"),
     (r"^apps/examplex/static/office-mark\.svg$", None,
-     "the office's mark beside its name in Examplex (DGO-1846): a byte copy of brand/favicon.svg, kept so by G27 — a file "
+     "the office's mark beside its name in Examplex (DGO-1846): a byte copy of brand/mark-full.svg, kept so by G27 — a file "
      "cannot name a token"),
     (r"^platform-base/bina-ui/brand/.*\.svg$", None,
      "the office's mark as image files (the site's logo, the favicon): a file cannot name a token, "
@@ -153,6 +153,24 @@ ALLOWED = [
      "Examplex's own brand, decided in its meeting exx102: the navy and turquoise of its owners' concept, in one file of tokens"),
     (r"^apps/examplech-services/static/builder/", None,
      "the same shop's cap builder, served by the services app: its drawings, material colours and brand"),
+    # ── «ענן הכנסת» IS ITS OWN PRODUCT (KNST-14, 2026-12-09) ──────────────────────────────────────
+    # The network the owner launches at knesset.cloud, served by the office but not a screen OF the office: its mark's
+    # blue (#1747D9, chosen with him on KNST-2), its halls' colours, its own light/dark/high-contrast themes.
+    (r"^apps/knesset-cloud/site/", None,
+     "«ענן הכנסת», a product of its own (knesset.cloud): its brand blue, its halls' colours and its own themes"),
+    # ── EXF'S SCREEN IS DRESSED AS EXAMPLEX'S (2026-12-07, DGO-2991) ─────────────────────────────────
+    # The owner moved EXF to Examplex's style and colours. Same pattern as examplex-brand.css above and for the same
+    # reason: one file of tokens, loaded after the palette, that only re-points the roles — every screen of the
+    # app still names tokens only. The values it carries ARE Examplex's, by the item's word.
+    (r"^apps/examplech-services/static/brand\.css$", None,
+     "EXF's own look, declared as Examplex's (DGO-2991): one file of tokens that re-points the palette's roles to Examplex's navy and turquoise"),
+    # ── EXW'S LLC OFFICE IS A PRODUCT OF ITS OWN (2026-12-05, DGO-2866) ────────────────────────────
+    # llc.exwpq.com is WB Construction's own site for its own clients (the questionnaire, the card and pay pages,
+    # the tracker), carried off their box as it serves today: its pages are inline HTML strings in its Node
+    # sources, in EXW's colours, with no token block of ours. Repainting a client's product is its owner's
+    # design decision, not a lint fix — the cap builder's case above.
+    (r"^apps/llc-office/llc-office/app/", None,
+     "EXW's own LLC site for its clients (llc.exwpq.com), carried as it serves: its pages, in its own colours"),
     # Meet's web plugin is not a screen of ours: it is included INTO Jitsi's own page (index.html,
     # after config.js), which carries no token block of ours — the alert banner and the live captions
     # are drawn over another product's video, like the agent harness's plugins above.

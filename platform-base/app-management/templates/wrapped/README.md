@@ -38,7 +38,7 @@ Gate G108 (`scripts/refactor/wrapped-app-lint.py`) holds the result to the four 
 ## Why nothing here is an app
 
 The folder has no `app.json`, no `docker-compose.yml` and no `hooks/`. So:
-- the compiler, `bbox` (its app list and `dgo help`) and the gates that start from an app's app.json pass
+- the compiler, `dgo` (its app list and `dgo help`) and the gates that start from an app's app.json pass
   it by;
 - G31 checks the mode of `apps/*/hooks/*` only, and the hooks wait in `hooks.template/`.
 

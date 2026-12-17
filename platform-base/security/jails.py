@@ -31,13 +31,13 @@ PROBE_PATHS = re.compile(
 # `/shell` is a webshell's name, with a server-side extension (and what an upload filter is fooled with:
 # `.php.jpg`, `.php%00`, `.php;`) or none — never an office's own script: `/shell\b` also took the drive app's
 # `/a/drive/js/shell.js` (\b falls between «l» and «.»), and vps1's jail would have banned an Israeli person of the
-# office for opening drive (93.184.216.8, 2026-11-26; DGO-2619).
+# office for opening drive (93.184.216.18, 2026-11-26; DGO-2619).
 FAIL_STATUS = frozenset({400, 401, 403, 404, 405, 444})
 SCAN_KINDS = frozenset({"none", "public", "door"})
 #: A 404 on one of these is NOT a scan, and the list is deliberately this short (DGO-1597). A bare `/`
 #: and the favicon are what every browser, every uptime checker and every search engine asks for on a
 #: hostname it has never seen; nobody learned anything from the 404. Measured 2026-11-09 on Exampleu: four
-#: AWS Oregon addresses (34.220.21.72, 35.91.97.59, 54.212.25.33, 34.220.89.207) each collected 20-24
+#: AWS Oregon addresses (93.184.216.19, 93.184.216.20, 93.184.216.21, 93.184.216.22) each collected 20-24
 #: `GET /` 404s on a name nobody routes, and the scan jail (12 failures in 10 minutes) would have banned
 #: all four for asking a question the internet asks by itself. A 404 on any other path still counts: that
 #: is somebody reading the answers.
@@ -68,7 +68,7 @@ class Jails:
         self.allow = allow
         # the office's home (SECURITY_CLOSED_COUNTRIES): a 404 its people meet on a public site is an old link,
         # not a scan — vps1's jail would have banned two Israelis following the old site's Hebrew page links
-        # (93.184.216.9, 93.184.216.10; DGO-2619). Probe paths still count for them, as for anyone.
+        # (93.184.216.23, 93.184.216.24; DGO-2619). Probe paths still count for them, as for anyone.
         self.home = home
         self.rules = {k: dict(v) for k, v in (rules or DEFAULT_RULES).items()}
         self.enabled = {k: True for k in self.rules}
@@ -125,7 +125,7 @@ class Jails:
                 if len(fails) >= r["scan"]["fails"] or len(probes) >= r["scan"]["probes"]:
                     sample = ", ".join(sorted({p for _, p in probes})[:3])
                     out.append({"ip": ip, "jail": "scan", "count": max(len(fails), len(probes)),
-                                "reason": f"{len(fails)} failures, {len(probes)} probe paths" + (f": {sample}" if sample else "")})
+                                "reason": f"{len(fails)} כשלונות, {len(probes)} נתיבי בדיקה" + (f": {sample}" if sample else "")})
                     self._fails.pop(ip, None)
                     self._probes.pop(ip, None)
         for name, store in (("auth", self._auth), ("sshd", self._ssh)):
@@ -140,7 +140,7 @@ class Jails:
                 if len(recent) >= r[name]["fails"]:
                     users = sorted({u for _, u in recent if u})[:3]
                     out.append({"ip": ip, "jail": name, "count": len(recent),
-                                "reason": f"{len(recent)} failed sign-ins" + (f" as {', '.join(users)}" if users else "")})
+                                "reason": f"{len(recent)} ניסיונות כניסה שנכשלו" + (f" בשם {', '.join(users)}" if users else "")})
                     store.pop(ip, None)
         self._trim(now)
         return out

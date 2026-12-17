@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: set <path>=<value> … — change one choice, e.g. azaria.mode=addressed, reports.door-daily.at=07:30:  ./dgo azaria-group set azaria.on=true
+#: set <path>=<value> … — change one choice, e.g. azaria.model=opus, reports.door-daily.at=07:30:  ./dgo azaria-group set azaria.on=true
 # Pipes the app's own CLI (apps/azaria-group/cli.py) into its container: no address, no key, no rebuild (DGO-2504).
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

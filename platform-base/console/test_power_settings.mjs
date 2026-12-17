@@ -68,7 +68,8 @@ const when = (t) => String(t);
 const guardHe = (r) => String(r);
 
 /** Render the card against one payload, and let its own async load finish. */
-async function renderCard(payload, { status = 200 } = {}) {
+// `en`: the office reads English — shell-lang.js's `window.t` is there, as on such an office (DGO-3311)
+async function renderCard(payload, { status = 200, en = false } = {}) {
   const errors = [];
   const source = fs.readFileSync(SRC, "utf8");
   const host = element("div");
@@ -76,7 +77,7 @@ async function renderCard(payload, { status = 200 } = {}) {
     "window", "document", "fetch", "setInterval", "clearInterval", "navigator", "console",
     "esc", "ago", "when", "guardHe",
     source + "\nreturn window.BinaPower;");
-  const api = boot({}, documentShim, async () => ({ ok: status < 400, status, json: async () => payload }),
+  const api = boot(en ? { t: (he, e) => e || he } : {}, documentShim, async () => ({ ok: status < 400, status, json: async () => payload }),
     () => 0, () => {}, {}, { error: (...a) => errors.push(a), warn() {}, log() {} },
     esc, ago, when, guardHe);
   api.render(host);
@@ -144,6 +145,10 @@ const run = async () => {
       && !server.html.includes("callout bad"), server.html.slice(0, 300));
   check("…its subtitle says it is a server", server.sub === "הלשכה רצה כאן על שרת.", server.sub);
   check("…and nothing logged as a draw fault", server.errors.length === 0);
+  const enServer = await renderCard(SERVER, { en: true });
+  check("an English office's server card is English: its title, its subtitle and its callout, with no Hebrew (DGO-3311)",
+    enServer.cardHtml.includes("Power and sleep") && enServer.sub === "The DGO runs on a server here."
+      && enServer.html.includes("No sleep here") && !/[֐-׿]/.test(enServer.html + enServer.sub), enServer.html.slice(0, 200));
   // …and NEVER a computer that sleeps. A fresh MacBook: its engine's VM sees no battery, nothing on macOS writes a host
   // OS, and its agent has not written a status yet — exactly a server's three facts but the VM (the second reader)
   const freshMac = await renderCard({ ...SERVER, engine_vm: "engine" });

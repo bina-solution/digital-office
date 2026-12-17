@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: drop-legacy-chat — retire the seven tables of the old Postgres chat engine, after the move to the buzz relay (operator-run)
 #
 # Retire the seven tables the POSTGRES chat engine used, after the move to the buzz relay.
 #

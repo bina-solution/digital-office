@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#: send [-p <mailbox>] — one mail, {"to", "subject", "body"} on stdin, through the office that runs the mail:  ./dgo mail send <<'MAIL'
+# The app's one door (hooks/cli → apps/mail/cli.py): here, or the herd's office that runs the mail (scripts/herd_home.py).
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/cli"; exit 0 ;; esac
+exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/cli" send "$@"

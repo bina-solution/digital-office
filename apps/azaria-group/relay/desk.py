@@ -2,12 +2,20 @@
 #: desk — every request the owner makes in the group, as a record that moves until it is done:
 #:   ./dgo telegram desk list [--all] [--json]          the open requests, oldest first
 #:   ./dgo telegram desk show <msg>                      one request, with its items, answers and promises
-#:   ./dgo telegram desk take <msg> <DGO-n> [<DGO-m>…]   it is worked on, under those items        → ✍
+#:   ./dgo telegram desk take <msg> <DGO-n> [<DGO-m>…]   it is worked on: DGO-n holds it (done waits for it alone),
+#:                                                        the others are items it touches                → 👨‍💻
 #:   ./dgo telegram desk promise <msg> "<what>" [--hours 24]   a promise made in an answer, to be kept
-#:   ./dgo telegram desk done <msg> --proof "<what he opens or sees>"   live and seen          → 👌
+#:   ./dgo telegram desk keep <msg> --proof "<what he opens or sees>"   the promise owed now is kept, on its proof
+#:   ./dgo telegram desk done <msg> --proof "<what he opens or sees>"   live and seen, the item that holds it closed → 💯
 #:   ./dgo telegram desk close <msg>                     he has it                                → 🏆
-#:   ./dgo telegram desk reopen <msg> ["<why>"]          he says it does not work                 → ✍
-#:   ./dgo telegram desk drop <msg> "<why>"              not a request: a question answered, a thanks → 👌
+#:   ./dgo telegram desk reopen <msg> ["<why>"]          he says it does not work                 → 👨‍💻
+#:   ./dgo telegram desk note <msg> "<what>" [--kind research|progress|incident]   what the work found, went through
+#:                                                        or was blocked by — kept on the record AND on its item
+#:   ./dgo telegram desk drop <msg> "<why>"              not a request: a question answered, a thanks → 💯
+#:   ./dgo telegram desk drop <msg> "<why>" --answer <M>   a question taken under an item, answered by the bot's
+#:                                                        msg M (one of its answers): it ends, its items stay open → 💯
+#:   ./dgo telegram desk block <msg> "<what he must do>" --proof "<what shows it is his>"   his step: out of every
+#:                                                        sweep and lane until it moves (reopen, done, drop) — DGO-3246
 #:   ./dgo telegram desk answer <msg> <answer_msg>       a message of the bot answers it (the relay records
 #:                                                        this by itself for an answer sent with `say-group --for`)
 #
@@ -18,7 +26,7 @@
 # ✍ 👌 🏆 never came at all, because the answerer was never told a message's number. Of 45 items the thread named,
 # 8 were completed — while delivered work sat in backlog and «started» work had nobody on it.
 #
-# So a request is a RECORD here, not a reply. The relay writes it when the message arrives (👀); the answerer moves
+# So a request is a RECORD here, not a reply. The relay writes it when the message arrives (⚡); the answerer moves
 # it with the verbs above; the marks on the owner's message follow the record, set by the bot; and the relay's
 # sweep reads the records and hands the answerer what is still open — between his messages too, which is the part
 # that never happened before (an answerer that only wakes on a new message stops the moment it replies).
@@ -47,13 +55,17 @@
 #              TELEGRAM_BOT_LABEL («בוט טלגרם ראשי») · DESK_CHAT_ID (the group; else the one record that matches)
 #              DESK_TTL_SECONDS (2592000) · the stream's cap and TTL are the one publisher's (flowpub.py, DGO-1402),
 #              mounted at /opt/dgo/flowpub.py; its event follows the ledger's REDIS_HOST/REDIS_PORT (follow_redis)
-# Exit: 0 done · 2 bad usage · 3 redis, the vault or Telegram refused (its own words) · 4 no such request.
+# Exit: 0 done · 2 bad usage · 3 redis, the vault or Telegram refused (its own words) · 4 no such request · 6 the words
+#       are not in the DGO's language (kept_language.py, DGO-3486): nothing was stored or queued.
 import argparse
 import datetime
 import json
 import os
 import re
 import sys
+import time
+
+import kept_language
 
 REQUESTS = "dgo:desk:requests"
 ANSWERS = "dgo:desk:answers"
@@ -70,17 +82,60 @@ STREAM = "dgo:flow:telegram"           # written through flowpub (_event below),
 TTL = int(os.environ.get("DESK_TTL_SECONDS") or str(30 * 86400))
 KEEP_CLOSED_S = 14 * 86400   # a closed or dropped record is kept this long after its last change, then pruned
 MSGS_KEEP = 3000            # the group's messages remembered by number; the oldest beyond this are dropped
-TEXT_KEEP = 1200            # a request's own words are kept whole up to this; an answer's quote is shorter
+TEXT_KEEP = 4096            # a request's own words are kept whole: Telegram's own limit for one message (DGO-3354 —
+                            # at 1200, msg 4728 reached the desk and every lane cut mid-word). What arrives is cut first
+                            # by its source: the bot at botsource.TEXT_MAX (4000), the account at telegram's app.py (2000).
+                            # An answer's quote is shorter
 
 #: A request's states, in order, and the mark each one puts on the owner's message (the bot's reaction).
 #: The four marks are the ones the owner asked for (DGO-1316): received, working, finished, delivered and closed.
 #: `dropped` is a message that turned out not to be a request — a question answered, a thanks, an approval
-#: recorded on its item — finished (👌) without a proof, so it leaves the sweep instead of being nagged forever.
-STATES = ("received", "working", "done", "closed", "dropped")
-MARKS = {"received": "👀", "working": "✍", "done": "👌", "closed": "🏆", "dropped": "👌"}
+#: recorded on its item — finished (💯) without a proof, so it leaves the sweep instead of being nagged forever.
+#: `failed` is a request its model never answered — the model's door refused it, its session never opened or broke
+#: on the way, its provider refused it (402, 401, a cap): he was told so in one line and nothing took it (msg 4613).
+#: It ends there as `dropped` does, but under 💔, never the 💯 of a request finished (msg 4665, DGO-3316:
+#: «גם אם ההודעה נכשלה להגיע לסוכן אל תסמן 💯 זה באג ממש חמור אם כבר על כשל שיהיה 💔» — 4661 and 4663 were refused
+#: by the door and read 💯).
+#: The marks themselves are his choice from the group's reactions (msg 3828, DGO-3140: «תחליף את אייכון של העיניים,
+#: והידיים באלה שסימנתי» — 👀 ✍ 👌 became ⚡ 👨‍💻 💯). This table is their one place: the relay and commands read it.
+STATES = ("received", "working", "done", "closed", "dropped", "failed")
+MARKS = {"received": "⚡", "working": "👨‍💻", "done": "💯", "closed": "🏆", "dropped": "💯", "failed": "💔"}
+#: The state as a person reads it, in the office's language (DGO-3313, msg 4834): the stream's title names it —
+#: «msg 4675 · working» in English was read in a Hebrew office's telegram tile (the Hebrew direction's baseline).
+STATE_HE = {"received": "התקבלה", "working": "בעבודה", "done": "בוצעה", "closed": "נסגרה",
+            "dropped": "בוטלה", "failed": "נכשלה"}
+try:
+    import language    # the office's language, and the language a reply is written in (DGO-3486, msg 4834)
+except ImportError:
+    language = None
+
+
+def state_word(state: str) -> str:
+    """The state's word in the office's language — Hebrew on a Hebrew office, the state's own name elsewhere."""
+    if language is not None and language.office() == "he":
+        return STATE_HE.get(state, state)
+    return state
 OPEN = ("received", "working")
+ENDED = ("done", "closed", "dropped", "failed")
 #: What «proof he can see» looks like on the page: a link he opens, or a picture or file he looks at.
 PROOF = re.compile(r"https?://\S+|\S+\.(?:png|jpe?g|webp|gif|mp4|webm|pdf)\b", re.I)
+
+#: A NOTE is the session's own trail, kept where the request is rather than in one conversation: what a search
+#: found, what was tried and worked, and what got in the way. The owner, msg 3749 (2026-12-07): «אני מקווה שאתה
+#: מדווח כל דבר שאני אומר בפליין וכל מחקר והתקדמות במשימה הקיימת וכל תקלה וסיבוך שאתה נתקל כדי שהמידע לא יישאר
+#: רק בסשן. הקלוד כבר היה עושה את זה». Before it, a session's research and its complications died with the
+#: session: the next one read the same ground again and the owner was told nothing.
+#: THREE KINDS, because they are read differently: `research` (what was measured and where it came from),
+#: `progress` (what moved, and what is left), `incident` (a complication that cost a round — it also opens an
+#: `issues/` file, AGENTS.md rule 12, so the product's own bug is filed and not only narrated).
+NOTE_KINDS = ("research", "progress", "incident")
+NOTES_KEEP = 200            # one request's notes, recent ones — the item's comments are the long memory
+#: `reopen` with no words keeps this reason — in the DGO's language, as all the desk keeps (DGO-3486)
+REOPENED = {"he": "הבעלים אומר שזה לא עובד", "en": "the owner says it does not work"}
+#: Where the office's Plane writes wait when Plane is slow (`apps/project-pln/outbox.py`). A note is queued there,
+#: never sent inline: a note that waited two minutes on Plane would be a note nobody writes. Empty = no checkout
+#: beside this file (the relay's container), and then the note lives on the record alone, said in the output.
+OUTBOX_DIR = os.environ.get("DGO_OUTBOX_DIR", "")
 
 
 def now() -> str:
@@ -120,6 +175,7 @@ def move(rec: dict, state: str, by: str, note: str = "", at: str = "") -> dict:
     stamp = at or now()
     rec["state"] = state
     rec["updated"] = stamp
+    rec.pop("blocked", None)             # a state change is the move a block waits for (block, DGO-3246)
     entry = {"at": stamp, "state": state, "by": by}
     if note:
         entry["note"] = note[:500]
@@ -127,17 +183,121 @@ def move(rec: dict, state: str, by: str, note: str = "", at: str = "") -> dict:
     return rec
 
 
+def refs(values) -> list:
+    """Each item once, upper case — «DGO-1805,DGO-2118» is two. A record that kept the pair as ONE item queued its note
+    on «DGO-1805,DGO-2118,…», which Plane refuses at every replay, and the outbox holds every later write behind it
+    (msg 825, 2026-12-09: ten of the office's Plane writes stood still behind it)."""
+    out = []
+    for v in values or []:
+        for it in re.findall(r"[A-Z][A-Z0-9]*-\d+", str(v).upper()):     # «DGO-1805.» or «(DGO-1805)» is DGO-1805
+            if it not in out:
+                out.append(it)
+    return out
+
+
+def holders(rec: dict) -> list:
+    """The item(s) whose work this request IS (DGO-3363): its `holder` alone, and the rest of its items are items it
+    only touched, named and noted but never waited on. A record taken before the holder existed is held by every
+    item it carries, as it was (DGO-3116)."""
+    items = refs(rec.get("items"))
+    held = refs([rec.get("holder")])[:1] if rec.get("holder") else []
+    return held if held and held[0] in items else items
+
+
 def take(rec: dict, items: list, by: str = "answerer", at: str = "") -> dict:
-    if rec.get("state") in ("done", "closed", "dropped"):
+    """The request is worked on under these items: the FIRST one holds it (`holder`, which `done` waits for alone), and
+    the others are items it touches. A later take moves the holder to the first item it names, and the earlier holder
+    stays as an item it touched. Before, every take only appended, and `done` waited for every item: 10 of 50 open
+    requests carried more than one, usually the item that held them beside one they had only touched (DGO-3363)."""
+    if rec.get("state") in ENDED:
         raise ValueError("msg %s is %s — `desk reopen` it first, with why it is open again"
                          % (rec.get("message_id"), rec.get("state")))
-    for it in items:
-        it = it.strip().upper()
-        if it and it not in rec.setdefault("items", []):
+    was, named = rec.get("holder"), refs(items)
+    for it in named:
+        if it not in rec.setdefault("items", []):
             rec["items"].append(it)
+    if named:
+        rec["holder"] = named[0]
+    said = "holder: %s; items: %s" % (rec["holder"], ", ".join(rec["items"])) if named else \
+        "items: " + ", ".join(rec["items"])
     if rec.get("state") != "working":
-        move(rec, "working", by, "items: " + ", ".join(rec["items"]), at)
+        move(rec, "working", by, said, at)
+    if named and was and named[0] != was:
+        # the holder moved: kept apart from the history (whose «working» entries the reports count as a take), so
+        # every such move can be counted
+        rec.setdefault("holder_moves", []).append({"at": at or now(), "from": was, "to": named[0], "by": by})
+        rec["holder_moves"] = rec["holder_moves"][-NOTES_KEEP:]
     return rec
+
+
+def note(rec: dict, what: str, kind: str = "progress", by: str = "answerer", at: str = "") -> dict:
+    """What the work found, moved or was blocked by — ON the request, so it outlives the session that learned it.
+
+    Kept as a list on the record (read by `desk show`, and by every session the relay wakes) and, with the items
+    it carries, posted to each of them as a comment through the office's Plane outbox (`to_items`)."""
+    what = (what or "").strip()
+    if not what:
+        raise ValueError("note: what was found, moved or blocked — in the words it would be told")
+    if kind not in NOTE_KINDS:
+        raise ValueError("note: --kind is one of %s" % ", ".join(NOTE_KINDS))
+    stamp = at or now()
+    rec.setdefault("notes", []).append({"at": stamp, "kind": kind, "text": what[:4000], "by": by})
+    rec["notes"] = rec["notes"][-NOTES_KEEP:]
+    rec["updated"] = stamp
+    return rec
+
+
+def one_comment(rec: dict, note_row: dict, whole: str = "") -> str:
+    """A note as the item's comment says it: its kind and time first, so the item reads as a log. The request's cost
+    so far rides with it when the relay has attributed one (DGO-3507, msg 5002), and so does `whole`, what every
+    request its item holds has cost together (say_group.item_total) — the cumulative cost of the task he asked for."""
+    head = {"research": "מחקר", "progress": "התקדמות", "incident": "תקלה"}.get(note_row.get("kind"), "הערה")
+    cost = (rec.get("cost") or {}).get("text") or ""
+    item = str(rec.get("holder") or "")
+    whole = whole if item and whole != cost else ""
+    import say_group                       # the cost line's words, one table with the group's (G136)
+    lang = "en" if language is not None and language.office() == "en" else "he"
+    words, all_of = say_group.COST_WORDS[lang], say_group.ITEM_WORDS[lang].format(item=item)
+    said = ("\n\n" + words + cost + (" · " + all_of + whole if whole else "") if cost
+            else "\n\n" + words.rstrip(": ") + " " + all_of + whole if whole else "")
+    return "%s · %s UTC (הודעה %s)\n\n%s%s" % (head, str(note_row.get("at") or "")[:16].replace("T", " "),
+                                              rec.get("message_id"), note_row.get("text") or "", said)
+
+
+def _outbox():
+    """(the office's outbox module, its directory) — or (None, "") where this file has no checkout beside it."""
+    root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+    d = OUTBOX_DIR or os.path.join(root, ".state", "outbox", "project-pln")
+    path = os.path.join(root, "apps", "project-pln", "outbox.py")
+    if not os.path.isdir(d) or not os.path.isfile(path):
+        return None, ""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dgo_outbox", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod, d
+
+
+def to_items(rec: dict, note_row: dict, whole: str = "") -> list:
+    """(one line per item) — the note queued as a comment on each item the request names: the one that holds it and
+    those it touched (DGO-3363), each of which the work may have moved."""
+    items = refs(rec.get("items"))
+    if not items:
+        return []
+    mod, d = _outbox()
+    if mod is None:
+        return ["not on an item (no checkout here to queue the comment; the note is on msg %s)"
+                % rec.get("message_id")]
+    text = one_comment(rec, note_row, whole)
+    out = []
+    for ref in items:
+        try:
+            # the words as hooks/tasks keeps them, the verb first: a replay runs `tasks <args>` (DGO-3094)
+            waiting = mod.queue(d, "comment", ["comment", ref, "--comment", text], [])
+            out.append("%s: queued for Plane (%s waiting)" % (ref, waiting))
+        except Exception as e:                              # noqa: BLE001 — the note is kept either way, and said
+            out.append("%s: NOT queued (%s)" % (ref, str(e)[:120]))
+    return out
 
 
 def done(rec: dict, proof: str, by: str = "answerer", at: str = "") -> dict:
@@ -149,12 +309,151 @@ def done(rec: dict, proof: str, by: str = "answerer", at: str = "") -> dict:
     if not rec.get("items"):
         raise ValueError("done before take: name the item(s) this request was carried under first")
     rec["proof"] = proof[:500]
-    for p in rec.get("promises") or []:
-        p["kept"] = True
+    end_promises(rec, at)
     return move(rec, "done", by, proof, at)
 
 
-def promise(rec: dict, what: str, hours: float = 24.0, at: str = "") -> dict:
+def end_promises(rec: dict, at: str = "") -> None:
+    """A finished request owes no promise any more — but finishing it does not KEEP them: «kept» is a promise's own
+    proof (`keep`). Before, `done` wrote kept=True on every promise, so 206 of 338 «kept» (12-04 → 12-09, DGO-3094's
+    table) measured nothing but the done."""
+    stamp = at or now()
+    for p in rec.get("promises") or []:
+        if not p.get("kept") and not p.get("ended"):
+            p["ended"] = stamp
+
+
+#: a block lasts a week: nothing he does moves the record by itself (an edit writes only its own hash, a reply is a
+#: record of its own), so a block nobody lifted comes back to one sweep then, as the reminder (the second reader)
+BLOCK_S = 7 * 86400
+
+
+def waits_on_him(rec: dict, t: float = None) -> bool:
+    """Is this open request blocked on his step, and the block still in its week? Every sweep, lane, «stuck» count and
+    «something waits» line asks this one question (DGO-3246)."""
+    b = rec.get("blocked")
+    if not isinstance(b, dict) or rec.get("state") not in OPEN:
+        return False
+    t = time.time() if t is None else t
+    return t - parse_at(b.get("at")) < BLOCK_S
+
+
+def block(rec: dict, needs: str, proof: str, at: str = "") -> dict:
+    """The next step is HIS (a password, an upload, a decision only he makes): the request leaves every sweep and every
+    lane until it moves again — a reopen, a done, a drop (move() clears it). Before, the desk had no such state and the
+    same finding was measured again on every sweep (msg 1598, 18 days; his msg 4478: «תעביר למצב מחכה לאימות בעלים כדי
+    שלא תצטרך לחזור לזה שוב ושוב», DGO-3246). The promises still owed end: nobody carries it now."""
+    needs, proof = (needs or "").strip(), (proof or "").strip()
+    if rec.get("state") not in OPEN:
+        raise ValueError("block: msg %s is %s — only an open request waits on him" % (rec.get("message_id"),
+                                                                                    rec.get("state")))
+    if not needs:
+        raise ValueError("block: what he must do, in the words he would be told (one line)")
+    if not proof:
+        raise ValueError("block needs --proof: what was measured that shows the step is his")
+    stamp = at or now()
+    end_promises(rec, stamp)
+    rec["blocked"] = {"needs": needs[:300], "proof": proof[:500], "at": stamp}
+    rec.setdefault("history", []).append({"at": stamp, "state": rec.get("state"), "by": "answerer",
+                                          "note": ("waits on the owner: " + needs)[:500]})
+    return rec
+
+
+def keep(rec: dict, proof: str, at: str = "") -> dict:
+    """The promise owed now (the newest one, not superseded) is KEPT — on what he opens or sees, as `done` needs."""
+    proof = (proof or "").strip()
+    if not PROOF.search(proof):
+        raise ValueError("keep needs --proof: the link he opens or the screenshot he sees — a promise is kept when he "
+                         "can see what was promised, not when it is said again")
+    owed = [p for p in rec.get("promises") or [] if not p.get("kept") and not p.get("superseded")]
+    if not owed:
+        raise ValueError("keep: msg %s owes no promise (`desk show` lists them)" % rec.get("message_id"))
+    owed[-1].update({"kept": True, "kept_at": at or now(), "proof": proof[:500]})
+    return rec
+
+
+#: An item's state groups in Plane that are finished. DGO-3116 (the owner, 12-09 ~18:00, «unclosed tickets that were
+#: already completed»): «The desk marks a message done only when every item it carries is closed. A done on an open item
+#: is refused, with the reason.» Measured: 72 of 106 «done» (12-04 → 12-09) pointed at open items. STAGED (AGENTS
+#: non-negotiable 8): this step SAYS it and keeps it on the record (`open_items`, which the hour can count); the refusal
+#: comes once the callers — the answerer, the lanes (their briefs) — close the item first.
+#: «Every item it carries» is the item that HOLDS it since DGO-3363 (holders): an item it only touched never keeps a
+#: request open — 10 of 50 open requests waited on one that way.
+FINISHED = ("completed", "cancelled")
+_PLANE, _STATES = [], {}
+
+
+def _plane_item(ref: str) -> dict:
+    """One item by its key, `/work-items/<ref>/` — one request, as `tasks show` reads it — through the relay's own
+    Plane client (the office's key from the vault), its state as {id, name, group}. Measured on the HP 12-09: the route
+    gives the state as its id alone, so the project's states are read once (5 of them, 0.1 s) and kept."""
+    if not _PLANE:
+        from commands import Plane
+        _PLANE.append(Plane())
+    p = _PLANE[0]
+    it = p.call("/work-items/%s/" % ref, timeout=10)     # 0.1–0.4 s at rest, 3–7 s under load (tasks.py find)
+    st, pid = it.get("state"), it.get("project")
+    if isinstance(st, str) and pid:
+        if pid not in _STATES:
+            got = p.call("/projects/%s/states/" % pid, timeout=10)
+            rows = got.get("results", got) if isinstance(got, dict) else got
+            _STATES[pid] = {s["id"]: s for s in rows or [] if isinstance(s, dict) and s.get("id")}
+        it["state"] = _STATES[pid].get(st) or st
+    return it
+
+
+def item_groups(items: list, read=None) -> dict:
+    """{item: the group of its state in Plane} — "missing" when Plane says there is no such item, "" when it did not
+    say (no answer, a state given only by its id)."""
+    import urllib.error
+    read = read or _plane_item
+    out = {}
+    for ref in refs(items):
+        try:
+            st = (read(ref) or {}).get("state")
+            out[ref] = str(st.get("group") or "") if isinstance(st, dict) else ""
+        except urllib.error.HTTPError as e:
+            out[ref] = "missing" if e.code == 404 else ""
+        except Exception:                                   # noqa: BLE001 — unknown is said as unknown, never a close
+            out[ref] = ""
+    return out
+
+
+def open_items(rec: dict, read=None) -> str:
+    """The item a «done» leaves open, kept on the record (`open_items`: {item: group}) and said in one line; "" when the
+    item that holds it is finished (holders: an item it only touched is never waited on, DGO-3363)."""
+    left = {ref: g for ref, g in item_groups(holders(rec), read).items() if g not in FINISHED}
+    if left:
+        rec["open_items"] = left
+    else:
+        rec.pop("open_items", None)
+        return ""
+    said = ", ".join("%s (%s)" % (ref, {"": "Plane did not say", "missing": "no such item"}.get(g, g))
+                     for ref, g in left.items())
+    return ("desk done: still open in Plane — %s. A request is done when the item that holds it is closed (DGO-3116, "
+            "DGO-3363): "
+            "close each with its proof (`./dgo project-pln tasks done <DGO-n> --comment \"<what he sees, the link>\"`). "
+            "A message that only asked about the item is not done but dropped, on the answer it got (`./dgo telegram "
+            "desk drop`, DESK.md). Refused while Plane names an item open (since 2026-12-13); said when Plane did not "
+            "answer." % said)
+
+
+#: a link back into a Telegram chat — the group's own message, usually the answer that was just sent
+CHAT_LINK = re.compile(r"https?://t\.me/(?:c/)?[\w-]+/\d+\S*", re.I)
+
+
+def only_an_answer(proof: str) -> bool:
+    """True when every link and file in a proof is a message of a chat — the answer, not what he sees working. Measured
+    2026-12-09 (the 24h run DGO-3095, issue «the desk marks his message done on a link to its own reply»): 101 of his 170
+    «done» since 12-02 rested on such a link, and 132 named items still open. Said when it happens, not yet refused (AGENTS
+    non-negotiable 8: warn first, then refuse)."""
+    found = PROOF.findall(proof or "")
+    return bool(found) and all(CHAT_LINK.fullmatch(f) for f in found)
+
+
+def promise(rec: dict, what: str, hours: float = 24.0, at: str = "", by: str = "") -> dict:
+    """`by`: who made it (`lane-2`, `desk`, `worker <sid>`, an office) when the caller says — recorded, not yet read: a
+    promise of a lane or of the answerer must never re-arm the request it parks, one of anyone else will (DGO-2685)."""
     what = (what or "").strip()
     if not what:
         raise ValueError("promise: what was promised, in the words it was said")
@@ -165,8 +464,10 @@ def promise(rec: dict, what: str, hours: float = 24.0, at: str = "") -> dict:
     for p in rec.get("promises") or []:
         if not p.get("kept"):
             p["superseded"] = stamp
-    rec.setdefault("promises", []).append({"what": what[:300], "at": stamp,
-                                           "due": due.strftime("%Y-%m-%dT%H:%M:%SZ"), "kept": False})
+    made = {"what": what[:300], "at": stamp, "due": due.strftime("%Y-%m-%dT%H:%M:%SZ"), "kept": False}
+    if (by or "").strip():
+        made["by"] = by.strip()[:80]
+    rec.setdefault("promises", []).append(made)
     return rec
 
 
@@ -180,18 +481,61 @@ def answered(rec: dict, answer_id) -> dict:
     return rec
 
 
-def drop(rec: dict, why: str, by: str = "answerer", at: str = "") -> dict:
+def answers_said(rec: dict) -> str:
+    """Its answers as a refusal names them — or, with none recorded, the two ways one gets recorded."""
+    msg, answers = rec.get("message_id"), ", ".join(str(a) for a in rec.get("answers") or [])
+    if answers:
+        return "its answers: " + answers
+    return ("none is recorded yet: record the bot's message that answered it, `./dgo telegram desk answer %s <M>`, or "
+            "answer it, `./dgo telegram say-group --for %s \"<text>\"`" % (msg, msg))
+
+
+def answer_route(rec: dict) -> str:
+    """The one way out for a question taken under an item that carries more than it (DGO-3357, msg 4572 under
+    DGO-2366): `take` only adds items, and `done` is refused while Plane names one open. Said with its own numbers, to
+    be copied rather than composed — by drop's refusal only: done's refusal names the verb and never this ready
+    command, so a request refused at done is not handed a way around it (the second reader)."""
+    return ("`./dgo telegram desk drop %s \"<why>\" --answer <M>`, M the bot's message that answered it (%s); its "
+            "items stay open with the work" % (rec.get("message_id"), answers_said(rec)))
+
+
+def drop(rec: dict, why: str, by: str = "answerer", at: str = "", answer=None) -> dict:
     """Not a request after all — a question answered, a thanks, an approval recorded on its item. Finished
-    without a proof, and only with the reason, so «dropped» can be read back and argued with."""
+    without a proof, and only with the reason, so «dropped» can be read back and argued with.
+
+    A question already taken under an item ends here only with `answer`: one of the bot's messages recorded as its
+    answers, kept on the history entry so every such drop can be counted. Its items stay on it untouched — the item
+    is the work, and `done` keeps refusing a request whose item Plane names open (DGO-3116); this message only asked
+    about it (DGO-3357: msg 4572, answered in 4727, could never leave the desk)."""
     why = (why or "").strip()
     if not why:
         raise ValueError("drop: why this message is not a request (e.g. «a question, answered in msg N»)")
-    if rec.get("items"):
-        raise ValueError("drop: it is carried under %s — a request with an item ends in done, not drop"
-                         % ", ".join(rec["items"]))
-    for p in rec.get("promises") or []:
-        p["kept"] = True
-    return move(rec, "dropped", by, why, at)
+    a = None
+    if answer not in (None, ""):
+        a = int(answer) if str(answer).strip().isdecimal() else None
+        if a is None or a not in [int(x) for x in rec.get("answers") or [] if str(x).isdecimal()]:
+            raise ValueError("drop: --answer «%s» is not one of msg %s's answers (%s)"
+                             % (str(answer).strip(), rec.get("message_id"), answers_said(rec)))
+    if rec.get("items") and a is None:
+        raise ValueError("drop: it is carried under %s — a request whose work is that item ends in done once it is "
+                         "closed; a question about it that was answered ends with %s"
+                         % (", ".join(holders(rec)), answer_route(rec)))
+    end_promises(rec, at)
+    move(rec, "dropped", by, why, at)
+    if a is not None:
+        rec["history"][-1]["answer"] = a
+    return rec
+
+
+def fail(rec: dict, why: str, by: str = "route", at: str = "") -> dict:
+    """Its model never answered it — the door refused it, its session never opened or broke, its provider refused it —
+    and he was told so. It ends there like a drop, never handed to another model (msg 4613), but as a failure (💔),
+    never as a request finished (msg 4665, DGO-3316). Only with the reason, so it can be read back."""
+    why = (why or "").strip()
+    if not why:
+        raise ValueError("fail: why its model never answered it (e.g. «the agent door: HTTP 409 … (msg N)»)")
+    end_promises(rec, at)
+    return move(rec, "failed", by, why, at)
 
 
 def overdue(rec: dict, t: float) -> list:
@@ -199,7 +543,7 @@ def overdue(rec: dict, t: float) -> list:
     if rec.get("state") not in OPEN:
         return []
     return [p for p in rec.get("promises") or []
-            if not p.get("kept") and not p.get("superseded") and parse_at(p.get("due")) <= t]
+            if not p.get("kept") and not p.get("superseded") and not p.get("ended") and parse_at(p.get("due")) <= t]
 
 
 def carried(rec: dict, t: float) -> list:
@@ -207,16 +551,99 @@ def carried(rec: dict, t: float) -> list:
     if rec.get("state") not in OPEN:
         return []
     return [p for p in rec.get("promises") or []
-            if not p.get("kept") and not p.get("superseded") and parse_at(p.get("due")) > t]
+            if not p.get("kept") and not p.get("superseded") and not p.get("ended") and parse_at(p.get("due")) > t]
 
 
-def open_requests(records: list, t: float, stale_s: float = 1800.0) -> list:
+#: the session that made a promise, as `--by` declares it for a worker the desk started: «worker <sid>», or the id
+MAKER = re.compile(r"(?:worker\s+)?(local_[0-9a-f]{8}[0-9a-f-]*)", re.I)
+
+
+def maker(p: dict) -> str:
+    """The session of THIS office that made a promise, when its `by` names one; "" otherwise. Never read out of the
+    promise's words: «worker local_c54675c9 on the Dell …» (msg 4663) names a session of another office, which this
+    office's doors never held — read against the HP's list it looked gone, and it was alive on the Dell (DGO-3534)."""
+    m = MAKER.fullmatch(str(p.get("by") or "").strip()) if isinstance(p, dict) else None
+    return m.group(1).lower() if m else ""
+
+
+def _owed(rec: dict) -> list:
+    """The promises of an open record still owed: not kept, superseded or ended, due or not."""
+    if rec.get("state") not in OPEN:
+        return []
+    return [p for p in rec.get("promises") or []
+            if isinstance(p, dict) and not p.get("kept") and not p.get("superseded") and not p.get("ended")]
+
+
+def makers(rec: dict) -> set:
+    """The sessions that made the promises an open record still owes — the doors are asked only about these."""
+    return {maker(p) for p in _owed(rec)} - {""}
+
+
+#: one listing that misses a session is no death: the Claude door leaves out a session file it reads mid-write («read
+#: again next time»), and an account switch hides the other account's sessions — so a maker missing from every door is
+#: ended only when it is missing still this long after it was first missed (the second reader, DGO-3534)
+MISSING_S = 3600
+
+
+def end_gone(rec: dict, gone, at: str = "", wait_s: float = MISSING_S) -> list:
+    """The promises still owed whose maker session no longer exists end by themselves, each with its reason
+    (`ended_why`): the request is then one nobody carries, handed over when it idles, not «promise overdue» at the
+    head of every sweep for ever — the only way out was a new promise, the move the sweep forbids (DGO-3534).
+    `gone(sid)`: the reason when the office's doors answered and none holds that session, "" when one does — asked only
+    when every door answered: unknown is never a death. The first listing that misses it marks it (`missing_since`),
+    one `wait_s` later that misses it still ends it, and one that holds it clears the mark. Returns the promises it
+    ended."""
+    stamp, out = at or now(), []
+    for p in _owed(rec):
+        sid = maker(p)
+        if not sid:
+            continue
+        why = str(gone(sid) or "").strip()
+        if not why:
+            p.pop("missing_since", None)
+            continue
+        if parse_at(stamp) - parse_at(p.setdefault("missing_since", stamp)) >= wait_s:
+            p["ended"], p["ended_why"] = stamp, why[:300]
+            out.append(p)
+    return out
+
+
+def lane_key(rec: dict) -> str:
+    """A request as the lanes key it (lanes.py, dgo:desk:lanes): «chat:message»."""
+    return "%s:%s" % (rec.get("chat_id"), rec.get("message_id"))
+
+
+def by_lanes(records: list, held) -> set:
+    """The requests the desk's lanes carry, as lane_key: each one a lane holds (`held`, lanes.Lanes.keys_held — read
+    from dgo:desk:lanes) and the same item's other open requests (lanes.siblings): those its brief named, answered with
+    it, once — and one that joined the item later, which waits for that lane as lanes.candidates keeps it (one lane per
+    item); the answerer had it when it came."""
+    held = {str(k) for k in held or ()}
+    if not held:
+        return set()
+    import lanes                         # here, not at the top: lanes reads waits_on_him from this module
+    out = set(held)
+    for r in records:
+        if lane_key(r) in held:
+            out |= {lane_key(s) for s in lanes.siblings(r, records, OPEN)}
+    return out
+
+
+def open_requests(records: list, t: float, stale_s: float = 1800.0, held=()) -> list:
     """What the sweep hands the answerer: open requests idle for `stale_s` that nobody is carrying, and any
     record with a promise past due — oldest first, the ones nobody answered at all before everything else.
     A promise in force holds a request out of the sweep until it is due: that is how a request carried by a
-    worker, another session or another office is followed instead of being handed over again every 30 minutes."""
+    worker, another session or another office is followed instead of being handed over again every 30 minutes.
+    A request a lane carries (`held`), or carries through its item (by_lanes), is the lane's — never handed over,
+    overdue or not: msg 4663 headed every sweep on a dead promise while lane-2 carried its item DGO-3313 through msg
+    4658, its brief naming 4663 (DGO-3534)."""
+    lane = by_lanes(records, held)
     out = []
     for r in records:
+        if waits_on_him(r, t):               # his step: out of the sweep until it moves (block, DGO-3246)
+            continue
+        if lane_key(r) in lane:
+            continue
         late = overdue(r, t)
         idle = t - parse_at(r.get("updated") or r.get("at"))
         if late or (r.get("state") in OPEN and idle >= stale_s and not carried(r, t)):
@@ -245,6 +672,8 @@ def one_line(rec: dict, t: float, width: int = 110) -> str:
     late = overdue(rec, t)
     if late:
         bits.append("promise overdue: «%s»" % late[0]["what"][:60])
+    if waits_on_him(rec, t):
+        bits.append("WAITS ON HIM: «%s»" % str(rec["blocked"].get("needs") or "")[:60])
     return "  ".join(bits) + "  «" + text + "»"
 
 
@@ -260,7 +689,9 @@ def sweep_text(recs: list, t: float, limit: int = 8) -> str:
              "move it out of this list: a promise is not progress. Carry it to «done» with proof he can see on his "
              "phone; a reply is not progress. One request per sweep. Repair nothing by hand: nothing under .git, nothing "
              "another worker started (containers, tabs, files) — a broken tool is a blocker you write on the request, "
-             "then go on."]
+             "then go on. When the next step is only HIS (a password, an upload, his decision), say it in one line "
+             "and `./dgo telegram desk block <msg> \"<what he must do>\" --proof \"<what shows it>\"` — it leaves "
+             "every sweep until it moves, never measured again (DGO-3246)."]
     for r in recs[:limit]:
         lines.append("· " + one_line(r, t))
     if len(recs) > limit:
@@ -362,7 +793,8 @@ def _event(r, rec: dict) -> None:
     ledger's way (a refused event is counted by flowpub, not raised into the answerer's command)."""
     data = {k: rec.get(k) for k in ("chat_id", "message_id", "state", "items", "proof")}
     if _flowpub is not None:
-        _flowpub.emit("telegram", "desk.request", "msg %s · %s" % (rec.get("message_id"), rec.get("state")), data)
+        _flowpub.emit("telegram", "desk.request",
+                      "msg %s · %s" % (rec.get("message_id"), state_word(rec.get("state"))), data)
 
 
 def create(r, rec: dict) -> bool:
@@ -433,12 +865,12 @@ def all_records(r) -> list:
 
 
 def prune(r, t: float) -> int:
-    """Finished records (done, closed, dropped) leave 14 days after their last change; answers whose request is
+    """Finished records (done, closed, dropped, failed) leave 14 days after their last change; answers whose request is
     gone — a bot reply to a message that was never a request — leave with them. Returns how many records went."""
     gone, keep = 0, set()
     for rec in all_records(r):
         key = field(rec["chat_id"], rec["message_id"])
-        if rec.get("state") in ("done", "closed", "dropped") and t - parse_at(rec.get("updated")) > KEEP_CLOSED_S:
+        if rec.get("state") in ENDED and t - parse_at(rec.get("updated")) > KEEP_CLOSED_S:
             r.cmd("HDEL", REQUESTS, key)
             gone += 1
         else:
@@ -478,6 +910,40 @@ def recall(r, chat_id, message_id):
     return _json(r.cmd("HGET", MSGS % int(chat_id), str(int(message_id))))
 
 
+RECENT_BACK = 40                                 # how far back recent() looks, in message numbers
+
+
+def recent(r, chat_id, before, n: int = 6, bots=(), sender=None) -> list:
+    """The `n` messages the group kept just before `before` — [(message_id, sender, at, text)], oldest first, and the
+    bot's own left out (a session does not need to re-read what it said). DGO-3143, the owner's msg 4173: «המודל פשוט
+    מדבר שטויות ולא שם לב למה שאני אומר» — every plain message opens a session of its own (his rule, msg 4031), so a
+    model that is told only its own line cannot notice what he said a minute earlier. The context is carried with the
+    message, and the session still starts fresh.
+
+    `sender`: only that sender's messages — what HE said a moment ago; another member's text, kept for the feed only,
+    is never handed on (the second reader, DGO-3244). `bots`: the relay's own names, left out too (RELAY_BOT_USERNAME
+    is unset on the HP). Read by number, back from `before`, at most RECENT_BACK of them: never the whole ledger of
+    ~3,000 on every message. A redis error is raised: the caller knows a lost socket from a missing ledger."""
+    try:
+        chat, top = int(chat_id), int(before)
+    except (TypeError, ValueError):
+        return []
+    bot = (os.environ.get("RELAY_BOT_USERNAME") or "").lstrip("@").lower()
+    names = {str(b).strip().lstrip("@").lower() for b in bots or ()} | ({bot} if bot else set())
+    rows = []
+    for mid in range(top - 1, max(top - 1 - RECENT_BACK, 0), -1):
+        rec = _json(r.cmd("HGET", MSGS % chat, str(mid)))
+        if not rec or not (rec.get("text") or "").strip():
+            continue
+        who = str(rec.get("sender") or "").strip()
+        if who.lstrip("@").lower() in names or (sender is not None and who != str(sender).strip()):
+            continue
+        rows.append((mid, who, rec.get("at") or "", rec.get("text") or ""))
+        if len(rows) == n:
+            break
+    return rows[::-1]
+
+
 # ── the bot's mark ─────────────────────────────────────────────────────────────────────────────────────────
 def set_mark(token: str, chat_id, message_id, emoji: str) -> None:
     import urllib.request
@@ -514,6 +980,9 @@ def _chat_of(r, msg: str, chat: str):
 
 
 def _mark(rec: dict, bot: str) -> str:
+    held = os.environ.get("DESK_MARK_HELD", "")    # the hook read the office's clock (hooks/desk): in Shabbat, why
+    if held:
+        return "not marked (%s)" % held
     from relay_group import bot_token
     tok = ""
     try:
@@ -528,16 +997,38 @@ def _mark(rec: dict, bot: str) -> str:
 
 def main(argv) -> int:
     ap = argparse.ArgumentParser(prog="desk", add_help=True)
-    ap.add_argument("verb", choices=["list", "show", "take", "promise", "done", "close", "reopen", "drop", "answer"])
+    ap.add_argument("verb", choices=["list", "show", "take", "promise", "keep", "done", "close", "reopen", "drop",
+                                     "answer", "note", "block"])
+    # the words of `note`/`promise`/`drop` come last and read the same whether a flag stands before or after them
+    # (`desk note 3749 "…" --kind research` and `desk note 3749 --kind research "…"` are one call)
     ap.add_argument("msg", nargs="?", default="")
     ap.add_argument("rest", nargs="*")
     ap.add_argument("--chat", default="")
     ap.add_argument("--proof", default="")
     ap.add_argument("--hours", type=float, default=24.0)
+    ap.add_argument("--by", default="", help="promise: who made it — a lane writes lane-N and the answerer desk (neither "
+                                             "re-arms what it parks); a worker the desk started, worker <sid>; an office, "
+                                             "its name (DGO-2685)")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--bot", default=os.environ.get("TELEGRAM_BOT_LABEL", "בוט טלגרם ראשי"))
+    ap.add_argument("--kind", default="progress")
+    ap.add_argument("--answer", default="", help="drop: the bot's message that answered it, one of its answers — the "
+                                                 "way a question taken under an item ends, its items left open (DGO-3357)")
     a = ap.parse_args(argv[1:])
+    # What the desk keeps from a session — a note (queued onto its items), a promise, a proof, a reason — is in the DGO's
+    # language (the owner, msg 4834, DGO-3486), refused HERE, synchronously, before anything is stored or queued: the
+    # outbox replays a note after the session is gone, and a refusal there would reach nobody. Only the verbs' own words:
+    # the relay's calls of note()/drop()/fail() never pass this door.
+    words = " ".join(a.rest)
+    kept = {"note": [words], "promise": [words], "drop": [words], "reopen": [words], "block": [words, a.proof],
+            "keep": [a.proof], "done": [a.proof]}.get(a.verb, [])
+    lang = kept_language.declared()
+    for said in kept:                   # each on its own: a reason never carries a foreign proof in, nor the reverse
+        if kept_language.foreign(said, lang):
+            print("desk %s: %s" % (a.verb, kept_language.refusal(lang, "desk %s %s" % (a.verb, a.msg), said)),
+                  file=sys.stderr)
+            return kept_language.REFUSED
     try:
         r = _redis()
     except (ConnectionError, OSError) as e:
@@ -574,21 +1065,63 @@ def main(argv) -> int:
                 raise ValueError("take: the item(s) — DGO-n — this request is carried under")
             take(rec, a.rest)
         elif a.verb == "promise":
-            promise(rec, " ".join(a.rest), a.hours)
+            promise(rec, " ".join(a.rest), a.hours, by=a.by)
             store(r, rec)
             print("msg %s: promise recorded, due %s" % (a.msg, rec["promises"][-1]["due"]))
             return 0
+        elif a.verb == "note":
+            row = note(rec, " ".join(a.rest), a.kind)["notes"][-1]
+            store(r, rec)
+            print("msg %s: note kept (%s)" % (a.msg, a.kind))
+            whole = ""
+            try:                           # the item's total is extra: it never costs the note its comment
+                import say_group           # beside this file: the total as the answer's cost line says it
+                whole = say_group.item_total(all_records(r), str(rec.get("holder") or ""))
+            except Exception:              # noqa: BLE001
+                pass
+            for line in to_items(rec, row, whole):
+                print("  " + line)
+            return 0
+        elif a.verb == "block":
+            block(rec, " ".join(a.rest), a.proof)
+            store(r, rec)
+            print("msg %s: waits on the owner — out of every sweep and lane until it moves (reopen, done, drop)"
+                  % a.msg)
+            return 0
+        elif a.verb == "keep":
+            keep(rec, a.proof)
+            store(r, rec)
+            print("msg %s: promise kept, on %s" % (a.msg, a.proof.strip()[:120]))
+            return 0
         elif a.verb == "done":
+            # REFUSED now, not only said (DGO-3116's second stage): an item Plane NAMES as open keeps the request
+            # «working». Measured 2026-12-13: 228 of 524 «done» records carried open items after the warning stage
+            # (issues/the-desk-closes-a-request-done-while-its-item-stays-in-backlog-with-no-commit.yaml). An item
+            # Plane did not answer for ("") is not refused: an outage never holds the desk; nor one Plane says does not
+            # exist ("missing", a typo or a deleted item): no verb removes an item from a request, so a refusal there
+            # would hold it «working» for good (the second reader). Plane is read ONCE for both the check and the line,
+            # and only for the item that holds it: an item it only touched never keeps it open (DGO-3363)
+            groups = item_groups(holders(rec))
+            seen = lambda ref: {"state": {"group": groups.get(ref, "")}}                       # noqa: E731
+            if any(g not in FINISHED and g not in ("", "missing") for g in groups.values()):
+                raise ValueError(open_items(rec, seen).replace("desk done: ", "", 1))
             done(rec, a.proof)
+            if only_an_answer(a.proof):
+                print("desk done: the proof is only a message of the chat — an answer, not what he sees working. "
+                      "Add the link to the thing itself (the page, the shot, the measure) — DGO-3095's desk finding.",
+                      file=sys.stderr)
+            left = open_items(rec, seen)
+            if left:
+                print(left, file=sys.stderr)
         elif a.verb == "close":
             if rec.get("state") != "done":
                 raise ValueError("close comes after done: the proof he can see is recorded first")
             move(rec, "closed", "answerer")
         elif a.verb == "reopen":
-            move(rec, "working", "answerer", " ".join(a.rest) or "the owner says it does not work")
+            move(rec, "working", "answerer", " ".join(a.rest) or REOPENED.get(lang) or REOPENED["he"])
             rec["proof"] = ""
         elif a.verb == "drop":
-            drop(rec, " ".join(a.rest))
+            drop(rec, " ".join(a.rest), answer=a.answer or None)
         elif a.verb == "answer":
             if not a.rest or not a.rest[0].isdigit():
                 raise ValueError("answer: the number of the bot's message that answers it")

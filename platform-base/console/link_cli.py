@@ -18,7 +18,7 @@ sentence. The host is never internal: a `.localhost`, an address, a port or a ba
 phone `localhost` is the phone).
 
 Where: the herd's hub (apps/computers/herd.yaml `hub:`) is the console the owner works from away from home, so a
-link is built THERE. Run anywhere else, the verb runs on the hub through `dgo via` (once: BBOX_VIA stops a second
+link is built THERE. Run anywhere else, the verb runs on the hub through `dgo via` (once: DGO_VIA stops a second
 hop). The ledger is the hub console's own (its store data/console/links, app.py `links_record`): one line per link given and per
 check, never edited; the console opens every link given again every 15 minutes and writes a notice for a link that
 stopped opening (`links_recheck`).
@@ -189,7 +189,7 @@ def main(argv: list[str]) -> int:
         return 0 if argv else 2
     me = (env("DGO_OFFICE_ID") or "").lower()
     h = hub(me)
-    if h and me != h and not os.environ.get("BBOX_VIA"):
+    if h and me != h and not (os.environ.get("DGO_VIA") or os.environ.get("BBOX_VIA")):   # an office before cli-105e marks the hop so: until cli-108
         # built where the owner opens it: the herd's hub — the verb runs there, once
         p = subprocess.run([os.path.join(REPO, "dgo"), "via", h, "console", "link", *argv],
                            capture_output=True, text=True)

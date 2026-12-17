@@ -1,0 +1,54 @@
+{
+  "id": "attendance",
+  "title": { "he": "נוכחות", "en": "Attendance" },
+  "summary": {
+    "he": "שעון נוכחות הלשכה — שעות עבודה לכל ישות, לפי פרויקט, עם התחלה וסיום, יומן, לוח שנה ודוחות, וסטטוס שולם/לא שולם לכל שעה",
+    "en": "The office's time clock — work hours per person, by project: start/stop timer, day journal, month calendar, reports, and a paid/unpaid mark on every entry"
+  },
+  "layer": 3,
+  "kind": "service",
+  "page": "services",
+  "version": "0.1.0",
+  "compose": "docker-compose.yml",
+  "use": [
+    { "capability": "identity", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "accounts", "strength": "wants", "after": false, "dependency": "weak" }
+  ],
+  "routing": [
+    {
+      "host": "attendance",
+      "port": 9020,
+      "auth": "sso",
+      "on_demand": {"idle": "2h"},
+      "module": {
+        "group": "עבודה וקבצים",
+        "icon": "clock",
+        "embed": true,
+        "alias": "attendance",
+        "id": "attendance",
+        "name": "נוכחות",
+        "desc": "שעון נוכחות — שעות עבודה לפי פרויקט, יומן, לוח שנה ודוחות",
+        "order": 12,
+        "service": "attendance",
+        "url_env": "ATTENDANCE_URL",
+        "url": "http://attendance:9020"
+      },
+      "sso": {
+        "slug": "attendance",
+        "display_name": "Attendance",
+        "default_host": "attendance.localhost",
+        "base_url_env": "ATTENDANCE_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": { "structural": "auto", "probe": { "http": "http://attendance:9020/healthz", "interval": "30s" } },
+  "resources": { "cpus": "0.2", "memory": "128M" },
+  "data": {
+    "volumes": [],
+    "paths": ["data/attendance/state"],
+    "on_uninstall": "keep",
+    "note": "The office's hours: one SQLite file, attendance.db (entries, projects, the people cache)."
+  },
+  "agent": { "context": "AGENT.md", "order": 46 }
+}

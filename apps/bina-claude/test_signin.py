@@ -14,7 +14,10 @@ import io
 import json
 import os
 import re
+import stat
+import struct
 import subprocess
+import sys
 import tempfile
 import types
 import unittest
@@ -151,7 +154,7 @@ class OpenerTests(unittest.TestCase):
             app_log = Path(self.m.APP_LOGS[0])
             line = f"claude://login/google-auth?code={CODE}\n".encode()
             app_log.write_bytes(line)
-            with patch.object(self.m, "bbox", return_value=done("{}")), \
+            with patch.object(self.m, "dgo", return_value=done("{}")), \
                     patch.object(self.m.sys, "stdin", io.StringIO("https://docs.example/guide?page=2\n")):
                 self.assertEqual(self.m.main(["bina-claude-open-url", "--deliver"]), 0)
             self.assertEqual(app_log.read_bytes(), line, "a plain link's worker leaves the app's logs alone")
@@ -196,25 +199,25 @@ class OpenerTests(unittest.TestCase):
             self.assertNotIn("code=x", home.log())
 
     def script(self, answers):
-        """A fake `bbox` answering browser42 from a script; returns (bbox, calls)."""
+        """A fake `dgo` answering browser42 from a script; returns (dgo, calls)."""
         calls = []
 
-        def bbox(*args, timeout=300, stdin=None):
+        def dgo(*args, timeout=300, stdin=None):
             calls.append((args, stdin))
             for match, answer in answers:
                 if args[:len(match)] == match:
                     return answer(args) if callable(answer) else answer
             return done("{}")
 
-        return bbox, calls
+        return dgo, calls
 
     def test_the_hand_off_is_opened_verified_and_watched_with_its_episode(self):
-        bbox, calls = self.script([
+        dgo, calls = self.script([
             (("b42", "open"), done(json.dumps({"ok": True, "slug": "claude-signin", "handoff": {"state": "needed", "id": "e1"}}))),
             (("b42", "await"), done(json.dumps({"ok": True, "state": "met",
                                                 "url": f"https://accounts.google.com/o/oauth2/v2/auth?state={STATE}"})))])
         hops = []
-        with Home(self.m) as home, patch.object(self.m, "bbox", side_effect=bbox), \
+        with Home(self.m) as home, patch.object(self.m, "dgo", side_effect=dgo), \
                 patch.object(self.m, "hop", side_effect=lambda nonce, episode: hops.append((nonce, episode))), \
                 patch.object(self.m.secrets, "token_hex", return_value="e1"), patch.object(self.m.time, "sleep"):
             self.assertEqual(self.m.deliver(SIGNIN), 0)
@@ -228,9 +231,9 @@ class OpenerTests(unittest.TestCase):
                 self.assertNotIn(secret, home.log())
 
     def test_a_browser_that_never_opens_it_is_a_failed_hand_off_for_its_own_episode(self):
-        bbox, calls = self.script([(("b42", "open"), done(json.dumps({
+        dgo, calls = self.script([(("b42", "open"), done(json.dumps({
             "ok": False, "episode": "e1", "error": {"code": "browser_not_awake", "message": f"woke on {CALLBACK}"}}), 2))])
-        with Home(self.m) as home, patch.object(self.m, "bbox", side_effect=bbox), \
+        with Home(self.m) as home, patch.object(self.m, "dgo", side_effect=dgo), \
                 patch.object(self.m, "hop", side_effect=AssertionError("no hop for a sign-in that never opened")), \
                 patch.object(self.m.secrets, "token_hex", return_value="e1"), patch.object(self.m.time, "sleep"):
             self.assertEqual(self.m.deliver(SIGNIN), 1)
@@ -242,8 +245,8 @@ class OpenerTests(unittest.TestCase):
 
     def test_a_newer_press_retires_this_worker_without_a_word(self):
         # 1. superseded before the first open: nothing is opened, nothing is ended
-        bbox, calls = self.script([])
-        with Home(self.m) as home, patch.object(self.m, "bbox", side_effect=bbox), patch.object(self.m.time, "sleep"):
+        dgo, calls = self.script([])
+        with Home(self.m) as home, patch.object(self.m, "dgo", side_effect=dgo), patch.object(self.m.time, "sleep"):
             Path(self.m.CURRENT).write_text(self.m.fingerprint("a-newer-nonce"))
             self.assertEqual(self.m.deliver(SIGNIN), 0)
             self.assertIn("a newer sign-in started", home.log())
@@ -255,35 +258,35 @@ class OpenerTests(unittest.TestCase):
             Path(self.m.CURRENT).write_text(self.m.fingerprint("a-newer-nonce"))
             return superseded
 
-        bbox, calls = self.script([(("b42", "open"), newer_meanwhile)])
-        with Home(self.m), patch.object(self.m, "bbox", side_effect=bbox), patch.object(self.m.time, "sleep"), \
+        dgo, calls = self.script([(("b42", "open"), newer_meanwhile)])
+        with Home(self.m), patch.object(self.m, "dgo", side_effect=dgo), patch.object(self.m.time, "sleep"), \
                 patch.object(self.m, "hop", side_effect=AssertionError("no hop for a superseded attempt")):
             self.assertEqual(self.m.deliver(SIGNIN), 0)
         self.assertEqual([a[:2] for a, _ in calls], [("b42", "open")])
         # 2b. …while this press is still the newest, browser42's «superseded» is an older press that wrote after
         #     it (a slower exec): this press asks again, and its sign-in goes on (the second reader of DGO-1336)
         answers = [superseded, done(json.dumps({"ok": True, "handoff": {"id": "e1"}}))]
-        bbox, calls = self.script([
+        dgo, calls = self.script([
             (("b42", "open"), lambda args: answers.pop(0)),
             (("b42", "await"), done(json.dumps({"ok": True, "state": "met",
                                                 "url": f"https://accounts.google.com/o/oauth2/v2/auth?state={STATE}"})))])
         hops = []
-        with Home(self.m) as home, patch.object(self.m, "bbox", side_effect=bbox), patch.object(self.m.time, "sleep"), \
+        with Home(self.m) as home, patch.object(self.m, "dgo", side_effect=dgo), patch.object(self.m.time, "sleep"), \
                 patch.object(self.m, "hop", side_effect=lambda nonce, episode: hops.append(nonce)):
             Path(self.m.CURRENT).write_text(self.m.fingerprint(NONCE))
             self.assertEqual(self.m.deliver(SIGNIN), 0)
             self.assertIn("an older press wrote after this one — asking again", home.log())
         self.assertEqual(hops, [NONCE])
         # 3. superseded while its tab was being checked: no hop
-        bbox, calls = self.script([(("b42", "open"), done(json.dumps({"ok": True, "handoff": {"id": "e1"}})))])
-        with Home(self.m), patch.object(self.m, "bbox", side_effect=bbox), \
+        dgo, calls = self.script([(("b42", "open"), done(json.dumps({"ok": True, "handoff": {"id": "e1"}})))])
+        with Home(self.m), patch.object(self.m, "dgo", side_effect=dgo), \
                 patch.object(self.m.time, "sleep", side_effect=lambda s: Path(self.m.CURRENT).write_text("someone-else")), \
                 patch.object(self.m, "hop", side_effect=AssertionError("no hop for a superseded attempt")):
             self.assertEqual(self.m.deliver(SIGNIN), 0)
 
     def test_a_plain_link_opens_in_its_own_group_and_is_no_hand_off(self):
-        bbox, calls = self.script([])
-        with Home(self.m) as home, patch.object(self.m, "bbox", side_effect=bbox), \
+        dgo, calls = self.script([])
+        with Home(self.m) as home, patch.object(self.m, "dgo", side_effect=dgo), \
                 patch.object(self.m, "hop", side_effect=AssertionError("nothing watches a link")):
             self.assertEqual(self.m.deliver("https://docs.example/guide?page=2"), 0)
             self.assertIn("link opened in the office browser (group claude-links): docs.example/guide (+1 query fields)", home.log())
@@ -291,10 +294,10 @@ class OpenerTests(unittest.TestCase):
                          "its own group, no hand-off, and the address on stdin too")
 
     def test_a_command_that_does_not_answer_is_an_answer_not_a_crash(self):
-        with patch.object(self.m.subprocess, "run", side_effect=subprocess.TimeoutExpired(["bbox"], 300)):
-            self.assertEqual(self.m.bbox("b42", "open").returncode, 124)
-        with patch.object(self.m.subprocess, "run", side_effect=FileNotFoundError("bbox")):
-            self.assertEqual(self.m.bbox("b42", "open").returncode, 124)
+        with patch.object(self.m.subprocess, "run", side_effect=subprocess.TimeoutExpired(["dgo"], 300)):
+            self.assertEqual(self.m.dgo("b42", "open").returncode, 124)
+        with patch.object(self.m.subprocess, "run", side_effect=FileNotFoundError("dgo")):
+            self.assertEqual(self.m.dgo("b42", "open").returncode, 124)
 
     def test_only_a_hop_is_stopped_and_the_log_says_what_happened(self):
         with Home(self.m) as home:
@@ -336,7 +339,7 @@ class HopTests(unittest.TestCase):
         if current is not None:
             Path(self.m.CURRENT).write_text(current)
 
-        def bbox(*args, timeout=600):
+        def dgo(*args, timeout=600):
             calls.append(args)
             if newer_at is not None and len(calls) >= newer_at:
                 Path(self.m.CURRENT).write_text("someone-else")
@@ -352,7 +355,7 @@ class HopTests(unittest.TestCase):
             return done("{}")
 
         lines = iter([NONCE + "\n", "e1\n"])
-        with patch.object(self.m, "bbox", side_effect=bbox), patch.object(self.m, "window", return_value="0x1"), \
+        with patch.object(self.m, "dgo", side_effect=dgo), patch.object(self.m, "window", return_value="0x1"), \
                 patch.object(self.m, "session_mark", side_effect=lambda: made.pop(0) if len(made) > 1 else made[0]), \
                 patch.object(self.m.subprocess, "run",
                              side_effect=lambda argv, **kw: done("", scrub_exit if argv[-1:] == ["--scrub"] else 0)) as app, \
@@ -469,11 +472,11 @@ class HopTests(unittest.TestCase):
     def test_a_watcher_that_breaks_says_so_on_the_screen(self):
         with Home(self.m) as home, patch.object(self.m, "watch", side_effect=KeyError("boom")), \
                 patch.object(self.m.subprocess, "run", return_value=done()), \
-                patch.object(self.m, "bbox", return_value=done("{}")) as bbox, \
+                patch.object(self.m, "dgo", return_value=done("{}")) as dgo, \
                 patch.object(self.m.sys, "stdin", types.SimpleNamespace(readline=iter([NONCE + "\n", "e1\n"]).__next__)):
             self.assertEqual(self.m.main(["hop", "-"]), 1)
             self.assertIn("this watcher stopped on an error (KeyError)", home.log())
-        self.assertEqual([c.args for c in bbox.call_args_list],
+        self.assertEqual([c.args for c in dgo.call_args_list],
                          [("b42", "handoff", "claude-signin", "--failed", self.m.BROKE, "--episode", "e1"), self.CLOSE])
 
     def test_the_app_is_launched_with_its_own_start_flags(self):
@@ -488,6 +491,73 @@ class HopTests(unittest.TestCase):
         self.assertIn("- ./desktop/hop:/usr/local/bin/bina-claude-hop:ro", compose)
         for name in ("open-url", "hop"):
             self.assertTrue(os.access(HERE / "desktop" / name, os.X_OK), f"desktop/{name} is executable")
+
+    def test_a_checkout_under_root_is_reached_by_the_apps_ordinary_user(self):
+        """DGO-2608/DGO-2844: the image's runner starts only an executable /custom-cont-init.d script (it logs «is not
+        an executable file» and skips the rest), so 40-root-traverse is bound beside its own and kept executable."""
+        compose = (HERE / "docker-compose.yml").read_text(encoding="utf-8")
+        self.assertIn("source: ./desktop/40-root-traverse", compose)
+        self.assertIn("target: /custom-cont-init.d/40-root-traverse", compose)
+        script = HERE / "desktop" / "40-root-traverse"
+        self.assertTrue(os.access(script, os.X_OK), "desktop/40-root-traverse is executable")
+        self.assertIn("chmod 711 /root", script.read_text(encoding="utf-8"))
+
+    def test_a_root_checkout_is_the_apps_users_to_write_and_its_private_files_stay_private(self):
+        """DGO-2844 (msg 3085): reading was not enough — `./dgo` needs .env and writes .state/. The user gets what the
+        owner has on what everyone may read, and on .env; data/ and private files and folders are never touched (an
+        ACL there makes 600 read 660: ssh, postgres and traefik refuse it); a file created 600 later is still 600."""
+        script = (HERE / "desktop" / "40-root-traverse").read_text(encoding="utf-8")
+        grant = script.split("<<'PY'", 1)[1].split("\n", 1)[1].rsplit("\nPY\n", 1)[0]
+        ANY = 0xFFFFFFFF
+
+        def acl(path, name="system.posix_acl_access"):
+            try:
+                raw = os.getxattr(path, name)
+            except OSError:
+                return {}
+            return {(t, i): p for t, p, i in struct.iter_unpack("<HHI", raw[4:])}
+
+        with tempfile.TemporaryDirectory() as d:
+            try:
+                os.setxattr(d, "system.posix_acl_access", struct.pack("<IHHIHHIHHI", 2, 1, 7, ANY, 4, 5, ANY, 0x20, 5, ANY))
+            except OSError as e:
+                self.skipTest(f"no ACLs on this filesystem ({e})")
+            tree = {"apps/x/app.py": 0o644, "apps/x/run.sh": 0o755, ".env": 0o600, ".state/outbox/q": 0o644,
+                    "data/computers/key": 0o644, "platform-base/traefik/config/acme.json": 0o600,
+                    "private/inner.txt": 0o644}
+            for rel, mode in tree.items():
+                path = os.path.join(d, rel)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                Path(path).write_text("x")
+                os.chmod(path, mode)
+            os.chmod(os.path.join(d, "private"), 0o700)
+            os.symlink("../../data/computers/key", os.path.join(d, "apps/x/key-link"))
+
+            def run():
+                out = subprocess.run([sys.executable, "-", d, "4242"], input=grant, capture_output=True, text=True)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                return out.stdout
+
+            self.assertRegex(run(), r"ACLs written, 0 refused$")
+            for rel, perm in (("apps/x/app.py", 6), ("apps/x/run.sh", 7), (".env", 6), (".state/outbox/q", 6)):
+                self.assertEqual(acl(os.path.join(d, rel)).get((2, 4242)), perm, rel)
+            self.assertEqual(stat.S_IMODE(os.stat(os.path.join(d, ".env")).st_mode), 0o660)
+            self.assertEqual(acl(os.path.join(d, "apps/x"), "system.posix_acl_default").get((2, 4242)), 7)
+            for rel, mode in (("data/computers/key", 0o644), ("platform-base/traefik/config/acme.json", 0o600),
+                              ("private/inner.txt", 0o644)):
+                self.assertEqual(acl(os.path.join(d, rel)), {}, f"{rel} was given an ACL")
+                self.assertEqual(stat.S_IMODE(os.stat(os.path.join(d, rel)).st_mode), mode, rel)
+            self.assertEqual(acl(os.path.join(d, "data")), {}, "data/ itself was given an ACL")
+            self.assertEqual(acl(d, "system.posix_acl_default"), {}, "the checkout's own folder takes no default ACL")
+
+            key = os.path.join(d, "apps/x/new.key")
+            os.close(os.open(key, os.O_WRONLY | os.O_CREAT, 0o600))
+            self.assertEqual(stat.S_IMODE(os.stat(key).st_mode), 0o600, "a file created 600 stays 600")
+            made = os.path.join(d, "apps/x/made.py")
+            os.close(os.open(made, os.O_WRONLY | os.O_CREAT, 0o666))
+            self.assertEqual(acl(made).get((2, 4242), 0) & acl(made).get((0x10, ANY), 0), 6,
+                             "a file created later is the user's to write too")
+            self.assertIn("— 0 ACLs written", run(), "a second start writes nothing")
 
 
 if __name__ == "__main__":

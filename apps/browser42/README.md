@@ -26,6 +26,7 @@ when it exits, and every loop starts with `set +e`)
 | websockify | noVNC — the live view — on `:6080` |
 | `localhost-forward.py` ×2 | `*.localhost` on loopback → Traefik; and CDP, broker, noVNC, hand-off → browser42's own network |
 | `browser42-broker.py` | the bridge between `group-manager.py` and the tab-group extension (`:8765`) |
+| `browser42-exec-guard.py` | ends an agent's `docker exec` that runs grep/find/du/tail… past `BROWSER42_EXEC_MAX_S` (120 s) — docker never ends one when its caller goes away (msg 2975); the product's own execs (python3) are never touched |
 | `handoff.py serve` | Caddy's gate and the hand-off link (`:8767`) |
 | cloakserve | launches Chromium on the persistent profile and serves CDP on `:9222`; patched only by `patch-cloakserve.py` |
 | loop: Xvnc watchdog | Xvnc gone → the container restarts (nothing can draw without it) |

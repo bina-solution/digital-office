@@ -1,9 +1,9 @@
 // Package store is the app store's signed static index — step 9 of context/dgo/dgo-architecture-2026.md
 // (Plane DGO-599): `dgo index build`, `dgo index verify` and `dgo index install --dry-run`.
 //
-// ONE TOP-LEVEL WORD. Everything here hangs under `index`, which no app id, cli.alias or bbox verb
-// uses. Not `install`: `bbox install debian|windows|macos` provisions a host and `dgo install …`
-// reaches it today through the hand-off to bbox — a store verb by that name would take it away.
+// ONE TOP-LEVEL WORD. Everything here hangs under `index`, which no app id, cli.alias or dgo verb
+// uses. Not `install`: `dgo install debian|windows|macos` provisions a host, reached through the hand-off to
+// the bash dispatcher — a store verb by that name would take it away.
 //
 // WHAT AN INDEX IS. Static files, served by any CDN, any mirror or a USB stick — no compute on the
 // install path, the one firm conclusion of context/private/docs/research/package-registry.md:
@@ -32,7 +32,7 @@
 // type dgo-app-index, signed by a key a root's keys.json lists for that type, for this store's site,
 // under this machine's floor. One key format (PKCS#8 PEM), one signer (`relsign index` signs the same
 // document into the same file, byte for byte), one verifier. catalog.py's envelope and keyring stay
-// what `bbox catalog` uses.
+// what `dgo catalog` uses.
 //
 // ON PURPOSE UNLIKE catalog.py: no `generated` clock — the same tree, flags and key give the same
 // bytes, signature included, whatever the builder's git config; the index names its own `version`
@@ -53,7 +53,7 @@ import (
 
 // Verbs are the store's top-level words. Every OS answers them in-process (nothing here needs the
 // engine, so on Windows they stay on the host like the compiler's verbs), and they have no Python
-// twin to roll back to: `bbox catalog` and `bbox app install` stay the Python store, untouched.
+// twin to roll back to: `dgo catalog` and `dgo app install` stay the Python store, untouched.
 var Verbs = map[string]func(root string, args []string, stdout, stderr io.Writer) int{
 	"index": indexVerb,
 }
@@ -126,10 +126,10 @@ func indexVerb(root string, args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		if !*dry {
-			// Placing an app is still platform/manager/appinstall.py's (`bbox app install`): it validates
+			// Placing an app is still platform/manager/appinstall.py's (`dgo app install`): it validates
 			// the unpacked manifest against the office's own catalog and enables it through the
 			// lifecycle. This verb plans; it does not pretend to install.
-			fmt.Fprintln(stderr, "dgo index install: only --dry-run is native so far — installing is `bbox app install`")
+			fmt.Fprintln(stderr, "dgo index install: only --dry-run is native so far — installing is `dgo app install`")
 			return 2
 		}
 		if *dir == "" {

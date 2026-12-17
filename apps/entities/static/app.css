@@ -44,6 +44,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -278,14 +280,38 @@ button.pg-live{cursor:pointer}
   .pg-actions{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-width:100%}
   .pg-actions::-webkit-scrollbar{display:none}
   .pg-actions .btn,.pg-actions button,.pg-actions a.btn,.pg-actions select{white-space:nowrap}
-  /* …and the row's own status line ellipsises instead of stacking: `span.live` («2 אתרים · הכל עונה»)
-     was 59px WIDE and 83px TALL — the row's height was one line of text wrapping letter by letter. */
-  .pg-actions .live{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  /* …and the row's own status line (`span.live` or `.pg-live`, «4 אתרים · הכל עונה») is a line of its OWN, whole, under the
+     heading. In the row it was 59px wide and 83px tall (a line wrapping letter by letter), then ellipsised to «4…»
+     at 384px (the owner's phone, msg 2803; DGO-2693): the row scrolls and gives it no room. It leaves the row by
+     position — its containing block is the heading, not the row, so the row's overflow does not clip it — and
+     spans the heading's width, in the room the heading keeps for it below (msg 2804: under the title, not gone). */
+  .pg-head:has(.pg-actions :is(.live,.pg-live)){position:relative;padding-bottom:36px}
+  .pg-actions :is(.live,.pg-live){position:absolute;inset-inline:0;bottom:4px;justify-content:flex-start;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   /* …and a line that reports (`data-live`) shares that line with them, as far as it fits */
   .pg-head:has(.pg-sub[data-live]){flex-wrap:nowrap}
   .pg-head>:first-child:has(.pg-sub[data-live]){flex:1 1 0;min-width:0}
   .pg-sub[data-live]{margin-top:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .pg-head:has(.pg-sub[data-live]) .pg-actions{flex:none;flex-wrap:nowrap}
+}
+/* …but A PHONE IS NOT THE SMALLEST WINDOW. Every rule above describes a window in desktop mode, held
+   380 × 224 by a mouse. A phone in portrait is ≤430 wide and — once the address bar has taken its part
+   of the screen — ≤699 tall, so it fell into the same block: its title and its row of actions were
+   held on ONE line, the row was given `overflow-x:auto` with the bar hidden, and what did not fit was
+   cut mid-word with nothing to show that it scrolls. The owner photographed it on the computers screen
+   (2026-12-07, msg 3677): the active tab «משאבים» was half a word, its other half behind the title.
+   A coarse pointer wraps instead — the title on its own line, then the actions, the segmented control
+   taking the line whole in four even cells — which costs a line of a screen that is 700 tall, not 224. */
+@media (max-height:699px) and (max-width:430px) and (pointer:coarse){
+  /* …and `:has(...)` above outranks a bare `.pg-head`, so the reporting-line rules are undone by
+     name too — a screen that later puts a live line beside tabs keeps its title on its own line. */
+  .pg-head,.pg-head:has(.pg-sub[data-live]){flex-wrap:wrap}
+  .pg-head:has(.pg-sub[data-live]) .pg-actions{flex:1 1 auto;flex-wrap:wrap}
+  .pg-head>:first-child,.pg-head>:first-child:has(.pg-sub[data-live]){flex:1 1 100%;min-width:0}
+  .pg-actions{flex-wrap:wrap;overflow-x:visible;width:100%;max-width:100%;justify-content:flex-end}
+  .pg-actions .seg{flex:1 1 100%;display:flex;min-width:0;max-width:100%}
+  .pg-actions .seg button{flex:1 1 0;min-width:0;padding-inline:8px;white-space:nowrap;
+                          overflow:hidden;text-overflow:ellipsis}
 }
 /* …and there, and at a phone's width, the leading numbers are one STRIP rather than tiles: a
    hairline grid, key over value, in the columns the screen declares (`--pg-kpi-cols`). Four tiles

@@ -1,0 +1,306 @@
+"""prune — the declared disk cleanup: what nothing uses goes, each app's newest rollback tag stays (DGO-2874).
+
+    ./dgo machine prune            what it would remove and what it keeps, and why — nothing is removed
+    ./dgo machine prune --apply    remove it: stopped containers left behind (never a compose service's), then every
+                                   image no container uses except each app's newest rollback tag, then the build cache;
+                                   the disk's free space before and after
+    … --json                       the report as the API answers it
+
+The owner's standing yes covers exactly this, on every office (DGO-2737, msg 3125: «unused images (each app's newest
+rollback tag kept), build cache and stopped containers»), so it is on by default: `-docker_prune_keep_rollback` in
+MACHINE_CLEANUP_ALLOWED_ACTIONS is how an office turns it off. `docker_image_prune_all` is `prune -a`: it takes the
+rollback tags with the rest, so a lane that needed room improvised and asked him again (msg 3113).
+
+The same file is the API's action (app.py: POST /api/cleanup/docker_prune_keep_rollback[?dry_run=1]) and the verb:
+the hook pipes it into the machine container (`python - [--apply]`), so it runs from the checkout with no rebuild, on
+any office whose machine image has the docker SDK.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import sys
+import time
+from pathlib import Path
+
+ACTION = "docker_prune_keep_rollback"
+
+#: A ROLLBACK TAG. `previous` is the office's own: app-update.sh and bina-ds's self-update name the image they replace
+#: `<repo>:previous`, and put it back by it. The rest are the herd's hand-made ones, measured 2026-12-17: the HP's
+#: `pre-dgo2994` and `rollback-dgo3549`, EXW's `rollback-20261014T043214Z` (its move runbook). Upstream release tags
+#: are not ours: EXF's `stable-11248` is Jitsi's own (ghcr.io/jitsi/web:stable-11248), as are `stable-alpine` and the like.
+ROLLBACK_TAG = re.compile(r"^(previous|rollback(-.+)?|pre-dgo.+)$")
+
+#: Not running (a paused one counts as running).
+STOPPED = {"exited", "created", "dead"}
+
+#: A stopped container of a compose SERVICE is the office's own state, never debris: autoheal puts an on-demand app to
+#: sleep with a plain stop (binaos.on-demand.idle), a hold stops an app by hand, a one-shot job ends exited — and the
+#: waker only STARTS containers (app-management `_wake`: «Nothing is CREATED here»), so a removed one is an app that
+#: answers «missing» (the second reader, DGO-2874). What goes is what nobody starts again: a container no compose project
+#: made (a `docker run` left behind) and a `compose run` one-off.
+COMPOSE_PROJECT, COMPOSE_ONEOFF, IDLE = "com.docker.compose.project", "com.docker.compose.oneoff", "binaos.on-demand.idle"
+#: …and a container someone declared to keep, autoheal's own word for it (a client's `docker run -d`, a CI runner)
+KEEP = "binaos.keep"
+
+#: An image built in the last hour may be a build's whose container is not made yet: `dgo update` builds, tags, and
+#: only then recreates, and holds the heavy-work slot for each step but not between them (scripts/app-update.sh).
+FRESH_S = 3600
+
+
+def leftover(c: dict) -> bool:
+    """A stopped container nobody starts again (COMPOSE_PROJECT above)."""
+    labels = c.get("Labels") or {}
+    if c.get("State") not in STOPPED or IDLE in labels or str(labels.get(KEEP, "")).lower() == "true":
+        return False
+    return COMPOSE_PROJECT not in labels or labels.get(COMPOSE_ONEOFF) == "True"
+
+
+class Busy(Exception):
+    """The heavy-work slot is held: a build or a recreate may be between its new image and its container."""
+
+
+def allowed_actions(declared: str, default=(ACTION,)) -> set[str]:
+    """MACHINE_CLEANUP_ALLOWED_ACTIONS read with this action on by default: `a,b` adds, `-a` takes away."""
+    said = [a.strip() for a in (declared or "").split(",") if a.strip()]
+    off = {a[1:] for a in said if a.startswith("-")}
+    return ({a for a in said if not a.startswith("-")} | set(default)) - off
+
+
+def _refs(im: dict) -> list[tuple[str, str]]:
+    """(repository, tag) of each of the image's tags; a dangling image has none."""
+    out = []
+    for ref in im.get("RepoTags") or []:
+        repo, _, tag = ref.rpartition(":")        # rpartition: a registry's port is a colon too (host:5000/app:tag)
+        if repo and tag and ref != "<none>:<none>":
+            out.append((repo, tag))
+    return out
+
+
+def _name(c: dict) -> str:
+    return ((c.get("Names") or ["?"])[0]).lstrip("/")
+
+
+def plan(images: list[dict], containers: list[dict], now: float | None = None) -> tuple[list[dict], list[dict]]:
+    """(remove, keep), each entry {"id", "tags", "digests", "why"}. `containers` are the ones that stay: the images
+    they hold are in use. Of the images that carry a rollback tag, the newest per repository (by its Created; on a tie
+    `previous`, the office's own) is kept, and so is an image built in the last FRESH_S."""
+    now = time.time() if now is None else now
+    users: dict[str, list[str]] = {}
+    for c in containers:
+        users.setdefault(c.get("ImageID") or "", []).append(_name(c))
+    newest: dict[str, tuple[tuple, str, str]] = {}        # repository → ((Created, is previous), image id, tag)
+    for im in images:
+        for repo, tag in _refs(im):
+            key = (im.get("Created", 0), tag == "previous")
+            if ROLLBACK_TAG.match(tag) and (repo not in newest or key > newest[repo][0]):
+                newest[repo] = (key, im["Id"], tag)
+    remove, keep = [], []
+    for im in images:
+        entry = {"id": im["Id"], "tags": [f"{r}:{t}" for r, t in _refs(im)],
+                 "digests": [d for d in im.get("RepoDigests") or [] if not d.startswith("<none>")]}
+        rollback = [(r, t) for r, t in _refs(im) if ROLLBACK_TAG.match(t)]
+        if im["Id"] in users:
+            names = users[im["Id"]]
+            keep.append({**entry, "why": "in use by " + ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")})
+        elif any(newest[r][1] == im["Id"] for r, _ in rollback):
+            r, t = next((r, t) for r, t in rollback if newest[r][1] == im["Id"])
+            keep.append({**entry, "why": f"the newest rollback tag of {r} ({t})"})
+        elif now - im.get("Created", 0) < FRESH_S:
+            keep.append({**entry, "why": f"built {int((now - im.get('Created', 0)) // 60)} min ago: a build or an "
+                                         "update may not have its container yet"})
+        else:
+            why = "no container uses it"
+            if rollback:
+                r, _ = rollback[0]
+                why += f"; an older rollback of {r} — {r}:{newest[r][2]} is kept"
+            remove.append({**entry, "why": why})
+    return remove, keep
+
+
+def _df(api, kind: str) -> dict:
+    """`system df` for one kind only (`image`, `build-cache`): the whole of it also measures every volume, which takes
+    minutes on a big disk. {} when the engine does not say — then nothing is estimated."""
+    try:
+        return api._result(api._get(api._url("/system/df"), params={"type": kind}), True) or {}
+    except Exception:  # an estimate never stops the cleanup
+        return {}
+
+
+def _remove(api, im: dict) -> list:
+    """Never forced: the engine itself refuses an image a container holds, whatever the plan said. An image under two
+    names is refused by its id without force («referenced in multiple repositories»), so each name goes in turn — its
+    tags, then its digests (an image pinned by digest under two names has no tag at all)."""
+    try:
+        return api.remove_image(im["id"]) or []
+    except Exception as e:
+        if "referenced in multiple repositories" not in str(e):
+            raise
+    out: list = []
+    for ref in im["tags"] + im["digests"]:
+        try:
+            out += api.remove_image(ref) or []
+        except Exception as e:
+            # the last tag of a repository takes its digest with it, so that digest is gone by the time it is named
+            if "No such image" not in str(e) and getattr(getattr(e, "response", None), "status_code", None) != 404:
+                raise
+        if any("Deleted" in x for x in out if isinstance(x, dict)):
+            break
+    return out
+
+
+def free_path(api, host_root: Path) -> Path:
+    """The filesystem the engine writes to, as this container sees the host (`/` is mounted at HOST_ROOT)."""
+    try:
+        root = (api.info() or {}).get("DockerRootDir") or "/var/lib/docker"
+    except Exception:
+        root = "/var/lib/docker"
+    for p in (host_root / root.lstrip("/"), host_root, Path("/")):
+        if p.exists():
+            return p
+    return Path("/")
+
+
+def _free(path) -> int | None:
+    try:
+        return shutil.disk_usage(path).free if path else None
+    except OSError:
+        return None
+
+
+def run(api, dry_run: bool = True, heavy: dict | None = None, path=None) -> dict:
+    """The cleanup on the low-level docker API, and its report: what was (or would be) removed, what is kept and why."""
+    heavy = heavy or {}
+    if not dry_run and heavy.get("held"):
+        raise Busy(f"the heavy-work slot is held ({heavy.get('holder') or 'a build or a recreate'}): an image it just "
+                   "made may not have its container yet — run it again when the slot is free")
+    # unknown is not free: only an office that never had a slot (desk.heavy_slot's own words) has nothing to wait for
+    if not dry_run and heavy.get("held") is None and "no heavy-work slot" not in str(heavy.get("why")):
+        raise Busy(f"the heavy-work slot cannot be read ({heavy.get('why') or 'no answer'}), so a build in progress "
+                   "cannot be ruled out")
+    before = _free(path)
+    every = api.containers(all=True) or []
+    gone = [c for c in every if leftover(c)]
+    said_c = [{"name": _name(c), "image": c.get("Image"), "status": c.get("Status")} for c in gone]
+    containers: dict = {"remove": said_c, "refused": [],
+                        "keep_stopped": sum(1 for c in every if c.get("State") in STOPPED and not leftover(c))}
+    gone_ids = {c["Id"] for c in gone}
+    if not dry_run:
+        for s, c in zip(said_c, gone):
+            try:
+                api.remove_container(c["Id"])          # not forced, and its volumes stay
+            except Exception as e:  # one the engine refuses never stops the rest
+                containers["refused"].append({**s, "why": str(e)[:300]})
+                gone_ids.discard(c["Id"])
+        containers["remove"] = [s for s, c in zip(said_c, gone) if c["Id"] in gone_ids]
+    stay = [c for c in (every if dry_run else api.containers(all=True) or []) if c["Id"] not in gone_ids]
+    unique = {i.get("Id"): max(0, int(i.get("Size") or 0) - max(0, int(i.get("SharedSize") or 0)))
+              for i in _df(api, "image").get("Images") or []}
+    remove, keep = plan(api.images() or [], stay)
+    for r in remove:
+        r["unique_bytes"] = unique.get(r["id"])
+    refused, untagged = [], []
+    if not dry_run:
+        done = []
+        for r in remove:
+            try:
+                said = _remove(api, r)
+            except Exception as e:  # one image the engine refuses never stops the rest
+                refused.append({**r, "why": str(e)[:300]})
+                continue
+            # a name taken away while the image stays under another is not a removal: said apart, never counted
+            (done if any("Deleted" in x for x in said if isinstance(x, dict)) else untagged).append(r)
+        remove = done
+    records = _df(api, "build-cache").get("BuildCache") or []
+    cache: dict = {"records": len(records), "bytes": sum(int(b.get("Size") or 0) for b in records)}
+    if not dry_run:
+        res = api.prune_builds(all=True) or {}
+        cache = {"records": len(res.get("CachesDeleted") or []), "space_reclaimed": res.get("SpaceReclaimed")}
+    return {
+        "action": ACTION, "dry_run": dry_run, "heavy": heavy,
+        "containers": containers,
+        "images": {"remove": remove, "refused": refused, "untagged_only": untagged,
+                   "keep_rollback": [k for k in keep if k["why"].startswith("the newest rollback")],
+                   "keep_fresh": [k for k in keep if k["why"].startswith("built ")],
+                   "keep_in_use": [k for k in keep if k["why"].startswith("in use")],
+                   # the engine's own Size − SharedSize, an estimate and not a floor: on Docker 29's containerd store
+                   # EXW's said 4.07 GB and its disk gained 3.30 GB (2026-12-17). The measure is the disk's free space
+                   "unique_bytes_estimate": sum(r.get("unique_bytes") or 0 for r in remove)},
+        "build_cache": cache,
+        "disk_free_before": before, "disk_free_after": None if dry_run else _free(path),
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+
+
+def _gb(n) -> str:
+    return "?" if n is None else (f"{n / 1e9:.2f} GB" if n >= 1e8 else f"{n / 1e6:.0f} MB")
+
+
+def text(rep: dict) -> str:
+    dry, im = rep["dry_run"], rep["images"]
+    verb = "would remove" if dry else "removed"
+    out = [f"machine prune — {'dry run: nothing was removed (--apply removes what is listed)' if dry else 'applied'}"]
+    hv = rep["heavy"]
+    if hv.get("held"):
+        out.append(f"  the heavy-work slot is held now ({hv.get('holder')}): --apply waits for it")
+    elif hv.get("held") is None:
+        out.append(f"  the heavy-work slot: {hv.get('why') or 'not read'}")
+    ct = rep["containers"]
+    out.append(f"stopped containers: {verb} {len(ct['remove'])} left behind; kept {ct['keep_stopped']} that are started "
+               "again or declared kept (a compose service asleep on demand, held, or a finished one-shot; binaos.keep)")
+    out += [f"  {x['name']}  {x['image']}  {x['status']}" for x in ct["remove"]]
+    out += [f"  refused: {x['name']}  {x['why']}" for x in ct["refused"]]
+    name = lambda r: ", ".join(r["tags"]) or ", ".join(r["digests"]) or r["id"][7:19]  # noqa: E731
+    out.append(f"images: {verb} {len(im['remove'])}, about {_gb(im['unique_bytes_estimate'])} of their own layers by "
+               "the engine's estimate")
+    out += [f"  {name(r)}  {_gb(r.get('unique_bytes'))}  {r['why']}" for r in im["remove"]]
+    if im["untagged_only"]:
+        out.append(f"images only untagged (still on disk under another name): {len(im['untagged_only'])}")
+        out += [f"  {name(r)}" for r in im["untagged_only"]]
+    if im["refused"]:
+        out.append(f"images the engine refused: {len(im['refused'])}")
+        out += [f"  {name(r)}  {r['why']}" for r in im["refused"]]
+    out.append(f"kept as rollback: {len(im['keep_rollback'])}")
+    out += [f"  {', '.join(k['tags'])}  {k['why']}" for k in im["keep_rollback"]]
+    if im["keep_fresh"]:
+        out.append(f"kept as built in the last hour: {len(im['keep_fresh'])}")
+        out += [f"  {name(k)}  {k['why']}" for k in im["keep_fresh"]]
+    out.append(f"kept in use: {len(im['keep_in_use'])} images a container holds")
+    b = rep["build_cache"]
+    out.append(f"build cache: {_gb(b.get('bytes'))} in {b['records']} records — would remove all of it" if dry
+               else f"build cache: removed {b['records']} records, {_gb(b.get('space_reclaimed'))}")
+    a, b = rep["disk_free_before"], rep["disk_free_after"]
+    out.append(f"disk free: {_gb(a)}" + ("" if dry else f" → {_gb(b)}"
+                                         + (f" ({_gb(b - a)} measured)" if a is not None and b is not None else "")))
+    return "\n".join(out)
+
+
+def main(argv: list[str]) -> None:
+    flags = set(argv)
+    if flags - {"--apply", "--json"}:
+        sys.exit(__doc__)
+    apply = "--apply" in flags
+    if apply and ACTION not in allowed_actions(os.getenv("MACHINE_CLEANUP_ALLOWED_ACTIONS", "")):
+        sys.exit(f"machine prune: this office turned it off (-{ACTION} in MACHINE_CLEANUP_ALLOWED_ACTIONS) — "
+                 "nothing was removed")
+    import docker
+    host = Path(os.getenv("HOST_ROOT", "/host/root"))
+    try:
+        import desk                      # the image's own, beside this file in /app (the hook runs `python -` there)
+        heavy = desk.heavy_slot(Path(os.getenv("LOCKS_DIR", "/data/locks")), host / "proc" / "locks")
+    except Exception:
+        heavy = {"held": None, "why": "the heavy-work slot is not readable here"}
+    client = docker.from_env(timeout=540)
+    try:
+        rep = run(client.api, dry_run=not apply, heavy=heavy, path=free_path(client.api, host))
+    except Busy as e:
+        sys.exit(f"machine prune: {e} — nothing was removed")
+    finally:
+        client.close()
+    print(json.dumps(rep, ensure_ascii=False, indent=1) if "--json" in flags else text(rep))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

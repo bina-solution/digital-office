@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#: campaign — send to several numbers, scheduled or bulk, after a preview; list and cancel:  ./dgo 019sms campaign list|preview|send|cancel
+#: preview/send: --phones "05…,05…" | --lists 1,2  with --text "…",  or --bulk - (JSON [{"phone","text"}] on stdin); [--at YYYY-MM-DDTHH:MM] [--name N] [--unsubscribe link|reply] [--test] [--json]
+#: send: also --confirm <count> (what preview said; at most 500) and [--key K]. An OUTWARD action: an agent runs it only on the owner's word.
+#: cancel <id | 019's campaign number> --confirm --reason R
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+sms_cli_in campaign "$@"

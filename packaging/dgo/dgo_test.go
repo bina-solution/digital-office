@@ -28,6 +28,7 @@ func checkout(t *testing.T) string {
 	must(os.MkdirAll(filepath.Join(root, "platform", "manager"), 0o755))
 	must(os.WriteFile(filepath.Join(root, "platform", "manager", "reconcile.py"), []byte("# the compiler\n"), 0o644))
 	must(os.WriteFile(filepath.Join(root, "dgo"), []byte("#!/usr/bin/env bash\n"), 0o755))
+	must(os.WriteFile(filepath.Join(root, "dgo.cmd"), []byte("@echo off\r\n"), 0o755))
 	hooks := filepath.Join(root, "apps", "indox", "hooks")
 	must(os.MkdirAll(filepath.Join(hooks, "__pycache__"), 0o755))
 	for _, f := range []string{"test", "doc-trace.py", "accept.mjs", "seed.sh", "test.py"} {
@@ -61,6 +62,17 @@ func TestTheCheckoutIsFoundFromAnywhereBelowIt(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(half, "bbox"), []byte("#!/usr/bin/env bash\n"), 0o755)
 	if got, err := findRoot(filepath.Join(half, "platform")); err != nil || got != half {
 		t.Fatalf("a checkout with the compiler and bbox (older code) is one: findRoot = %q, %v; want %q", got, err, half)
+	}
+	// and what is not native goes to ITS dispatcher: the alias there, dgo wherever dgo is (cli-104)
+	for _, c := range []struct{ goos, file, want string }{{"linux", "", "bbox"}, {"windows", "", "bbox.cmd"},
+		{"linux", "dgo", "dgo"}, {"windows", "dgo.cmd", "dgo.cmd"}} {
+		if c.file != "" {
+			_ = os.WriteFile(filepath.Join(half, c.file), []byte(""), 0o755)
+		}
+		inv, err := plan(half, []string{"status"}, c.goos)
+		if err != nil || len(inv.argv) < 2 || filepath.Base(inv.argv[len(inv.argv)-2]) != c.want {
+			t.Fatalf("%s, a checkout with %v: `status` = %+v, %v; want it handed to %s", c.goos, c.file, inv, err, c.want)
+		}
 	}
 }
 
@@ -136,7 +148,7 @@ func TestBeChildFindsAnOfficeRootWhereThereIsNoCheckout(t *testing.T) {
 		t.Cleanup(cancel)
 		cmd := exec.CommandContext(ctx, exe, "be-child", "control", "--listen", "127.0.0.1:0", "--container", "http://127.0.0.1:9")
 		cmd.Dir = t.TempDir()
-		cmd.Env = append(os.Environ(), "DGO_TEST_MAIN=1", "BBOX_CONTROL_PLANE=", "DGO_OFFICE_ROOT="+root)
+		cmd.Env = append(os.Environ(), "DGO_TEST_MAIN=1", "DGO_CONTROL_PLANE=", "DGO_OFFICE_ROOT="+root)
 		return cmd
 	}
 	root := ownTempDir(t)
@@ -173,7 +185,7 @@ func TestBeChildFindsAnOfficeRootWhereThereIsNoCheckout(t *testing.T) {
 	}
 }
 
-func TestAnAppsVerbsAreTheBaseNamesOfItsHooksLikeBboxLists(t *testing.T) {
+func TestAnAppsVerbsAreTheBaseNamesOfItsHooksLikeDgoLists(t *testing.T) {
 	root := checkout(t)
 	got := appVerbs(filepath.Join(root, "apps", "indox"))
 	want := []string{"accept", "doc-trace", "seed", "test"} // test + test.py are ONE verb; __pycache__ is nothing
@@ -239,7 +251,7 @@ func TestAnAppVerbRunsItsHookByIdOrByAliasAndPassesTheRest(t *testing.T) {
 	}
 }
 
-func TestAWordThatIsNotAHookGoesToTheAppsDeclaredFallbackAsInBbox(t *testing.T) {
+func TestAWordThatIsNotAHookGoesToTheAppsDeclaredFallbackAsInDgo(t *testing.T) {
 	root := checkout(t)
 	dir := filepath.Join(root, "apps", "drive")
 	must := func(err error) {
@@ -270,13 +282,13 @@ func TestAWordThatIsNotAHookGoesToTheAppsDeclaredFallbackAsInBbox(t *testing.T) 
 	}
 }
 
-func TestAnythingElseIsHandedToBbox(t *testing.T) {
+func TestAnythingElseIsHandedToTheBashDispatcher(t *testing.T) {
 	root := checkout(t)
 	inv, err := plan(root, []string{"run", "--fast"}, "linux")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if inv.argv[0] != "bash" || filepath.Base(inv.argv[1]) != "bbox" || inv.argv[2] != "run" || inv.argv[3] != "--fast" {
+	if inv.argv[0] != "bash" || filepath.Base(inv.argv[1]) != "dgo" || inv.argv[2] != "run" || inv.argv[3] != "--fast" {
 		t.Fatalf("plan(run) = %v", inv.argv)
 	}
 }
@@ -288,7 +300,7 @@ func TestOnWindowsEverythingButTheCompilerGoesThroughTheWSLHandOff(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if inv.argv[0] != "cmd" || inv.argv[1] != "/c" || filepath.Base(inv.argv[2]) != "bbox.cmd" || strings.Join(inv.argv[3:], " ") != strings.Join(args, " ") {
+		if inv.argv[0] != "cmd" || inv.argv[1] != "/c" || filepath.Base(inv.argv[2]) != "dgo.cmd" || strings.Join(inv.argv[3:], " ") != strings.Join(args, " ") {
 			t.Fatalf("plan(windows, %v) = %v", args, inv.argv)
 		}
 	}
@@ -354,7 +366,7 @@ func noPython(t *testing.T, err error) {
 
 // TestBeChildRunsTheConsoleServerAndShadowsNoApp: the console's server is `dgo be-child console`,
 // decided before the WSL hand-off on every OS; `dgo console <verb>` stays the console APP's, resolved
-// exactly as before — to bbox while the app has no hooks (as today), to its hook once it has one.
+// exactly as before — to dgo while the app has no hooks (as today), to its hook once it has one.
 func TestBeChildRunsTheConsoleServerAndShadowsNoApp(t *testing.T) {
 	root := checkout(t)
 	app := filepath.Join(root, "platform-base", "console")
@@ -362,8 +374,8 @@ func TestBeChildRunsTheConsoleServerAndShadowsNoApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	inv, err := plan(root, []string{"console", "test"}, "linux")
-	if err != nil || inv.native != nil || inv.argv[0] != "bash" || filepath.Base(inv.argv[1]) != "bbox" || strings.Join(inv.argv[2:], " ") != "console test" {
-		t.Fatalf("plan(console test) without hooks = %+v, %v; want bbox, as before", inv, err)
+	if err != nil || inv.native != nil || inv.argv[0] != "bash" || filepath.Base(inv.argv[1]) != "dgo" || strings.Join(inv.argv[2:], " ") != "console test" {
+		t.Fatalf("plan(console test) without hooks = %+v, %v; want the bash dispatcher, as before", inv, err)
 	}
 	if err := os.MkdirAll(filepath.Join(app, "hooks"), 0o755); err != nil {
 		t.Fatal(err)
@@ -376,8 +388,8 @@ func TestBeChildRunsTheConsoleServerAndShadowsNoApp(t *testing.T) {
 		t.Fatalf("plan(console test --fast) = %+v, %v; want the console app's hook", inv, err)
 	}
 	inv, err = plan(root, []string{"console", "test"}, "windows")
-	if err != nil || filepath.Base(inv.argv[2]) != "bbox.cmd" || strings.Join(inv.argv[3:], " ") != "console test" {
-		t.Fatalf("plan(windows, console test) = %+v, %v; want the bbox.cmd hand-off, as before", inv, err)
+	if err != nil || filepath.Base(inv.argv[2]) != "dgo.cmd" || strings.Join(inv.argv[3:], " ") != "console test" {
+		t.Fatalf("plan(windows, console test) = %+v, %v; want the dgo.cmd hand-off, as before", inv, err)
 	}
 	// the console's server is resolved by child(), which main() calls before it looks for a checkout
 	// or plans anything — so on no OS is it handed to bbox, and outside a checkout root is ""
@@ -502,7 +514,7 @@ func TestHelpIsGeneratedFromTheTree(t *testing.T) {
 
 // The office's own processes run natively on every OS — `be-child` is decided before the WSL hand-off —
 // and an app's verbs dispatch exactly as they did before the word existed: by id and by alias, to the
-// hook on Linux and macOS, through bbox.cmd on Windows.
+// hook on Linux and macOS, through dgo.cmd on Windows.
 func TestBeChildIsNativeEverywhereAndAppVerbsDispatchAsBefore(t *testing.T) {
 	root := checkout(t)
 	for _, goos := range []string{"linux", "darwin", "windows"} {
@@ -517,7 +529,7 @@ func TestBeChildIsNativeEverywhereAndAppVerbsDispatchAsBefore(t *testing.T) {
 			}
 			want := []string{"python3", filepath.Join(root, "apps", "indox", "hooks", "doc-trace.py"), "--id", "7"}
 			if goos == "windows" {
-				want = []string{"cmd", "/c", filepath.Join(root, "bbox.cmd"), tok, "doc-trace", "--id", "7"}
+				want = []string{"cmd", "/c", filepath.Join(root, "dgo.cmd"), tok, "doc-trace", "--id", "7"}
 			}
 			if strings.Join(inv.argv, "|") != strings.Join(want, "|") || inv.native != nil {
 				t.Errorf("%s: %s doc-trace = %v, want %v", goos, tok, inv.argv, want)
@@ -533,7 +545,7 @@ func TestBeChildIsNativeEverywhereAndAppVerbsDispatchAsBefore(t *testing.T) {
 
 // `be-child` is decided before any app, so it must be nobody's name: no app's id or cli.alias in this
 // checkout, and no verb of bbox's — the tree is read, so the day one is added, this fails.
-func TestBeChildShadowsNoAppAndNoBboxVerb(t *testing.T) {
+func TestBeChildShadowsNoAppAndNoDgoVerb(t *testing.T) {
 	root, err := findRoot(mustCwd())
 	if err != nil {
 		t.Skip("not inside a checkout")

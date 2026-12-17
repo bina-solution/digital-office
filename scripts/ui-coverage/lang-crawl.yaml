@@ -1,0 +1,15 @@
+# lang-crawl allowlist — tokens of the other script a person may see in an office of this language.
+#
+# Read by scripts/ui-coverage/lang-crawl.py: a string is allowed when nothing of the other script is left
+# after every pattern of its language is removed. Keep it short and say why each line is here — the crawl
+# is the owner's rule (msg 4658: no Hebrew for an American client, no English for an Israeli one), and an
+# allowlist is where that rule leaks. Never add a UI word here: translate it.
+allow:
+  en:
+    - "עברית"                        # a language's own name in a language switcher (the convention everywhere)
+  he:
+    - "\\bEnglish\\b"                # a language's own name in a language switcher
+    - "https?://\\S+"                # an address
+    - "[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+"  # an email address
+    - "\\b[\\w-]+(\\.[\\w-]+)*\\.(com|co\\.il|org|net|io|dev|local|localhost|il)\\b"   # a domain
+    - "\\b(DGO|WhatsApp|Google|Gmail|Telegram|n8n|Plane|Claude|DeepSeek|GitHub|Hostinger|PDF|OCR|API|SSH|DNS|URL)\\b"   # names, not words

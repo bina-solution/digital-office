@@ -17,18 +17,19 @@ For a coding agent (or a person) working inside a folder of the digital office. 
 
 ## What to do
 
-1. **Run the office only through `bbox` or `./scripts/dc`.** The services are built from the declarations into `.generated/`.
+1. **Run the office only through `dgo` or `./scripts/dc`.** The services are built from the declarations into `.generated/`.
 
 2. **Change a declaration, not an output.** What runs is set in `apps/*/app.json` and in `platform.state.yaml`. `.generated/` is not edited by hand.
 
 3. **Turn apps on and off with the office's command:**
 
    ```bash
+   ./dgo apps up <app>        # a new app: one step, done only when it is live where the owner looks
    ./dgo apps enable <app>
    ./dgo apps disable <app>
    ```
 
-   The command only writes the decision. For it to run:
+   `enable` and `disable` only write the decision. For it to run:
 
    ```bash
    ./dgo run

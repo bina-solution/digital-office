@@ -29,6 +29,10 @@ services:
     # app.json) and merged in via .generated/routing.override.yml — see gate G9.
     - SENTRY_DSN=${ANY_CONCURRENCY_SENTRY_DSN:-}
     - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+    # «גרסאות» (DGO-2612, versions.py): which office this is and the line it follows, as the office declares them
+    - DGO_OFFICE_ID=${DGO_OFFICE_ID:-}
+    - DGO_BRANCH=${DGO_BRANCH:-}
+    - DGO_FOLLOW=${DGO_FOLLOW:-dgo-stable}
     - PG_HOST=n8n-postgres
     - PG_PORT=5432
     - PG_USER=${POSTGRES_USER:-root}
@@ -88,6 +92,10 @@ services:
     # the compiled registries, READ-ONLY: every app's own name (office.apps.json), so a lane or a row the
     # screen holds no word for is named by its app, never by its raw id (app_names.py, DGO-1885)
     - ../../.generated/registry:/registry:ro
+    # «גרסאות» (DGO-2612), READ-ONLY both: the checkout's git, which versions.py reads with --no-optional-locks and
+    # never fetches or writes; and the follow's state folder (scripts/follow.sh), for its last cycle and why
+    - ../../.git:/repo.git:ro
+    - ../../data/follow:/follow:ro
     healthcheck:
       test:
       - CMD-SHELL

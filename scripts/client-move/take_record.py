@@ -10,14 +10,14 @@ c1–c19 probes, context/private/notes/exf-king/). This tool makes one record, t
 difference between two of them. Nothing printed means nothing changed.
 
 WHAT A RECORD HOLDS. Each field comes from one probe, and every probe only reads:
-  checkout         the compose working directory of the machine's containers (the one that holds a ./bbox), with its
+  checkout         the compose working directory of the machine's containers (the one that holds a ./dgo), with its
                    commit, branch, commit date and `git describe` against the public tags (v*)
   local            `git status --porcelain`: modified files (with git's XY) and untracked ones, by name, with counts
   excluded         what a take can overwrite that git status does not show: .git/info/exclude's lines, and files
                    marked skip-worktree or assume-unchanged
   containers       every container on the machine: name, image, state, health and compose project, with counts
-  follow           the lines of `./bbox follow status`. It is called only when the office's follow.sh has that arm,
-                   because a bare `bbox follow` runs a cycle
+  follow           the lines of `./dgo follow status`. It is called only when the office's follow.sh has that arm,
+                   because a bare `dgo follow` runs a cycle
   room             free room on / (df)
   backups          how many archives /var/backups/bbox holds, and the newest one's name, time, age and size
   data_management  when data-management runs: its targets' names and when each one's last good backup finished
@@ -27,14 +27,14 @@ probe was read, 1 when one was not, and 2 when the office could not be asked at 
 stderr.
 
 HOW THE OFFICE IS REACHED. Only through the office's own doors, never a hand SSH:
-  an office the HP links   ./bbox computers exec computer_local-local.<office> -- <probe>
-  one the Mac links        ./bbox via macbook via <office> computers exec computer_local-local -- <probe>
+  an office the HP links   ./dgo computers exec computer_local-local.<office> -- <probe>
+  one the Mac links        ./dgo via macbook via <office> computers exec computer_local-local -- <probe>
 The probe is one bash text sent as one argument (`bash -c '…'`). Every hop shell-quotes it, so it arrives exactly
 as written here.
 
 WHAT READ-ONLY MEANS HERE. git runs with GIT_OPTIONAL_LOCKS=0, so `status` writes no refreshed index. docker is only
 asked: `ps`, and an `exec` of python3 that reads data-management's state files. No container is started or stopped,
-and the probe writes no file. Two things outside the probe's own text write as they always do: `./bbox follow status`
+and the probe writes no file. Two things outside the probe's own text write as they always do: `./dgo follow status`
 runs follow.sh from a private copy in /tmp that it removes when it ends, and the door logs the call (the Computers
 app's log of every exec).
 
@@ -79,12 +79,14 @@ p() {
   [ -z "$out" ] || printf '%s\n' "$out" | sed 's/^/@@err /'
   printf '@@rc %s\n' "$rc"
 }
-# the checkout: the compose working directory that the most containers name and that holds a ./bbox
+# the checkout: the compose working directory that the most containers name and that holds the office's command —
+# ./dgo, or on a release from before 0.4 only its alias (until cli-108): a client's office may be on any release
 W=$(timeout 30 docker ps -a --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null \
   | awk 'NF' | sort | uniq -c | sort -rn \
-  | while read -r n d; do [ -x "$d/bbox" ] && { printf '%s\n' "$d"; break; }; done)
+  | while read -r n d; do { [ -x "$d/dgo" ] || [ -x "$d/bbox" ]; } && { printf '%s\n' "$d"; break; }; done)
+C=./dgo; [ -n "$W" ] && [ ! -x "$W/dgo" ] && C=./bbox
 g() { git -c safe.directory="$W" -c core.quotepath=off -C "$W" "$@"; }
-need_w() { [ -n "$W" ] || { echo "no container's compose working directory holds a ./bbox" >&2; return 3; }; }
+need_w() { [ -n "$W" ] || { echo "no container's compose working directory holds the office's command" >&2; return 3; }; }
 DM_PY='
 import json, os, pathlib
 d = pathlib.Path(os.environ.get("DATA_STATE_DIR") or "/state")
@@ -131,7 +133,7 @@ pr_follow() {
   need_w || return 3
   grep -qE '^[[:space:]]*status\)[[:space:]]*status' "$W/scripts/follow.sh" 2>/dev/null \
     || { echo "scripts/follow.sh has no status arm here: not called (a bare follow runs a cycle)" >&2; return 3; }
-  ( cd "$W" && timeout 90 ./bbox follow status )
+  ( cd "$W" && timeout 90 "$C" follow status )
 }
 pr_room() { df -P -B1 /; }
 pr_backups() {
@@ -160,21 +162,21 @@ FIELDS = ("checkout", "local", "excluded", "containers", "follow", "room", "back
 
 # ── reaching the office ─────────────────────────────────────────────────────────────────────────────────────────────
 def door_argv(office: str, via: str | None, computer: str | None, timeout: int) -> list[str]:
-    """The ./bbox command that runs the probe on `office`, through the HP's link or through `via`'s."""
-    bbox = ["bash", os.path.join(REPO, "bbox")]
+    """The ./dgo command that runs the probe on `office`, through the HP's link or through `via`'s."""
+    dgo = ["bash", os.path.join(REPO, "dgo")]
     cmd = "bash -c " + shlex.quote(PROBE)
     t = max(1, min(600, int(timeout)))
     if via:
-        return bbox + ["via", via, "--timeout", str(min(600, t + 90)),
+        return dgo + ["via", via, "--timeout", str(min(600, t + 90)),
                        "via", office, "--timeout", str(min(600, t + 45)),
                        "computers", "exec", computer or "computer_local-local", "--timeout", str(t), "--", cmd]
-    return bbox + ["computers", "exec", computer or f"computer_local-local.{office}", "--timeout", str(t), "--", cmd]
+    return dgo + ["computers", "exec", computer or f"computer_local-local.{office}", "--timeout", str(t), "--", cmd]
 
 
 def door_name(office: str, via: str | None, computer: str | None) -> str:
     if via:
-        return f"bbox via {via} via {office} computers exec {computer or 'computer_local-local'}"
-    return f"bbox computers exec {computer or 'computer_local-local.' + office}"
+        return f"dgo via {via} via {office} computers exec {computer or 'computer_local-local'}"
+    return f"dgo computers exec {computer or 'computer_local-local.' + office}"
 
 
 def ask(argv: list[str], timeout: int) -> tuple[int, str, str]:

@@ -230,6 +230,10 @@ verify the claim about the build:
 `docker exec project-pln-local grep -o 'lang="en"' /app/admin/index.html`.
 
 
+### English the bundle still draws — `patches/hebrew-screen.py` + `.tsv`  (2026-11-29)
+
+What upstream still DRAWS in English, after `hebrew-strings`, is translated by `patches/hebrew-screen.py` + `.tsv`: on the screen, by whole text. New English that reaches the owner goes in that table.
+
 ## Working the items from the CLI — `dgo project-pln tasks`  (DGO-8)
 
 `plan` writes a plan INTO Plane; `tasks` reads and moves the result. It is the one implementation:

@@ -25,7 +25,7 @@ import (
 
 // Verbs are the compiler's twenty-two verbs in the order reconcile.py declares them as `verb`'s
 // choices — the contract the plan's §6 measured. dgo routes exactly these to the compiler.
-// `link-endpoints` (DGO-945) is answered by reconcile.py alone: the map `bbox n8n push` applies.
+// `link-endpoints` (DGO-945) is answered by reconcile.py alone: the map `dgo n8n push` applies.
 // `lang` (DGO-971) is native since DGO-1238's first step (LangCmd, language.go).
 var Verbs = []string{"plan", "render", "up", "validate", "compose-files", "services", "required-by",
 	"compose-services", "blueprints", "generations", "rollback", "apply", "enabled-apps",
@@ -38,6 +38,8 @@ type Args struct {
 	Create, JSON                     bool
 	LangGiven                        bool     // --lang was given: Python's None (omitted: say the language) is not ""
 	Roots, Exclude                   []string // --for (dest `roots`) and --exclude: one entry per use
+	AllowShrink                      string   // --allow-shrink: the reason a person gave for a smaller office
+	AllowShrinkGiven                 bool     // …given at all: Python's None (nobody said it) is not ""
 }
 
 // option is one of main()'s optional arguments as add_argument declares it. An empty metavar is an
@@ -74,6 +76,10 @@ var options = []option{
 	{names: []string{"--exclude"}, metavar: "SVC", help: "services: drop these compose services from the output " +
 		"(repeatable or comma-separated). Trimming a lane stays possible, but stays VISIBLE.",
 		store: func(a *Args, v string) { a.Exclude = append(a.Exclude, v) }},
+	{names: []string{"--allow-shrink"}, metavar: "REASON", help: "render/up/apply: this office really is smaller than " +
+		"its last generation — say why. Without it a render that drops more than a third of those apps is REFUSED " +
+		"(DGO-3095). The environment variable DGO_ALLOW_SHRINK says the same thing.",
+		store: func(a *Args, v string) { a.AllowShrink, a.AllowShrinkGiven = v, true }},
 	{names: []string{"--lang"}, metavar: "CODE", help: "lang: the language to write into platform.state.yaml " +
 		"(he|en). Omit to print the current one.",
 		store: func(a *Args, v string) { a.Lang, a.LangGiven = v, true }},
@@ -425,12 +431,14 @@ func invocation(o option) string {
 	return strings.Join(parts, ", ")
 }
 
-// wrap is textwrap.wrap(text, width) with its defaults, for ASCII text (the help texts are) and a
-// width above 0 (textwrap refuses less): the chunks filled greedily, a chunk wider than a whole line
-// broken at the width — after its last hyphen when one is in reach — and no line starting (but the
-// first) or ending with a space.
+// wrap is textwrap.wrap(text, width) with its defaults, for a width above 0 (textwrap refuses less):
+// the chunks filled greedily, a chunk wider than a whole line broken at the width — after its last
+// hyphen when one is in reach — and no line starting (but the first) or ending with a space. Widths and
+// cuts count characters, as Python's len() does: the help texts were ASCII until d1de0ad72's «—», which
+// a cut by bytes split into three (DGO-2511).
 func wrap(text string, width int) []string {
 	chunks := textChunks(text)
+	size := utf8.RuneCountInString
 	var lines []string
 	for len(chunks) > 0 {
 		if len(lines) > 0 && strings.TrimSpace(chunks[0]) == "" {
@@ -438,15 +446,15 @@ func wrap(text string, width int) []string {
 		}
 		var line []string
 		n := 0
-		for len(chunks) > 0 && n+len(chunks[0]) <= width {
-			line, n, chunks = append(line, chunks[0]), n+len(chunks[0]), chunks[1:]
+		for len(chunks) > 0 && n+size(chunks[0]) <= width {
+			line, n, chunks = append(line, chunks[0]), n+size(chunks[0]), chunks[1:]
 		}
-		if len(chunks) > 0 && len(chunks[0]) > width {
-			c, end := chunks[0], width-n
-			if h := strings.LastIndexByte(c[:end], '-'); h > 0 && strings.Trim(c[:h], "-") != "" {
+		if len(chunks) > 0 && size(chunks[0]) > width {
+			c, end := []rune(chunks[0]), width-n
+			if h := lastRune(c[:end], '-'); h > 0 && strings.Trim(string(c[:h]), "-") != "" {
 				end = h + 1
 			}
-			line, chunks[0] = append(line, c[:end]), c[end:]
+			line, chunks[0] = append(line, string(c[:end])), string(c[end:])
 		}
 		if len(line) > 0 && strings.TrimSpace(line[len(line)-1]) == "" {
 			line = line[:len(line)-1]
@@ -458,21 +466,34 @@ func wrap(text string, width int) []string {
 	return lines
 }
 
-// textChunks is TextWrapper.wordsep_re.split (break_on_hyphens) for ASCII text: runs of whitespace,
-// an em-dash ("--" between a word and a word character), and words — each cut at the first place
-// the regex lets it end: after a hyphen with two letters (or letter-hyphen-letter) before it and a
-// letter, an optional hyphen and a letter after it; before an em-dash; or at the word's end.
-func textChunks(s string) []string {
-	at := func(i int) byte {
+// lastRune is strings.LastIndexByte for a slice of characters: the index of the last r in rs, or -1.
+func lastRune(rs []rune, r rune) int {
+	for i := len(rs) - 1; i >= 0; i-- {
+		if rs[i] == r {
+			return i
+		}
+	}
+	return -1
+}
+
+// textChunks is TextWrapper.wordsep_re.split (break_on_hyphens): runs of whitespace, an em-dash ("--"
+// between a word and a word character), and words — each cut at the first place the regex lets it end:
+// after a hyphen with two letters (or letter-hyphen-letter) before it and a letter, an optional hyphen
+// and a letter after it; before an em-dash; or at the word's end. Read by characters, with the regex's
+// own classes: a letter is [^\d\W] and a word character \w, in Unicode, as Python's re reads them; the
+// whitespace is textwrap's ASCII six.
+func textChunks(text string) []string {
+	s := []rune(text)
+	at := func(i int) rune {
 		if i < 0 || i >= len(s) {
 			return 0
 		}
 		return s[i]
 	}
-	letter := func(c byte) bool { return c == '_' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }
-	word := func(c byte) bool { return letter(c) || '0' <= c && c <= '9' }
-	punct := func(c byte) bool { return word(c) || c != 0 && strings.IndexByte(`!"'&.,?`, c) >= 0 }
-	space := func(c byte) bool { return c != 0 && strings.IndexByte("\t\n\v\f\r ", c) >= 0 }
+	word := func(c rune) bool { return c == '_' || unicode.IsLetter(c) || unicode.IsNumber(c) }
+	letter := func(c rune) bool { return word(c) && !unicode.Is(unicode.Nd, c) }
+	punct := func(c rune) bool { return word(c) || c != 0 && strings.ContainsRune(`!"'&.,?`, c) }
+	space := func(c rune) bool { return c != 0 && strings.ContainsRune("\t\n\v\f\r ", c) }
 	emDash := func(j int) int { // the end of an em-dash starting at j, or -1
 		k := j
 		for k < len(s) && s[k] == '-' {
@@ -505,7 +526,7 @@ func textChunks(s string) []string {
 				}
 			}
 		}
-		out = append(out, s[i:j])
+		out = append(out, string(s[i:j]))
 		i = j
 	}
 	return out

@@ -3,9 +3,15 @@
 Agent-facing context for digital-office. Entry point is [../../AGENTS.md](../../AGENTS.md), the one entry file every agent loads;
 this folder holds the deeper material. Each fact has **one home** (no duplication).
 
+**Where a row's file is.** A name is relative to this folder when the file is here (`context/dgo/`, in every clone).
+Measured 2026-12-10 (DGO-3095 cell 6.6): of the 184 names below, 35 are here and **136 are the office's private half,
+`context/private/docs/<name>`** (moved by DGO-2906; not in a clone). A name found in neither place is marked where it
+stands. A row never means a file is here only because it is listed.
+
 ## Baseline & reference
 | File | What |
 |---|---|
+| `the-idea.md` | **The idea on one page** (DGO-3541): what the digital office is, in the owner's words, in eleven concepts — the one source every door (README, public README, site, store, installer, phone, `dgo help`) quotes, and what each door says today against it. |
 | `business-domains.md` | **The business domains** (DGO-2048, DGO-2101): «זהות» (us — `digital-assets`, brand.v1), «ישויות» (everyone else — people and organizations with roles customer / supplier / company / salesperson / contact, entities.v1) and «מסמכים» (documents only: parties by id + a snapshot at issue). One home per fact, both core apps on in every office, the patterns, the contract, what moves and in what order. |
 | `provider-apps.md` | **How DGO implements an outside service** (DGO-1473): a generic app per domain of work + one provider app per service (`<generic>-<service>`, found by name), `external` vs `engine`, the access ladder (official API → the web app's own API → the browser), the four channels, sign-in by itself, consent. Worked example: `apps/domain-internic`. |
 | `dgo-net.md` | **DGO net — the public front** (DGO-1757): the owner's goal of 2026-11-10 in his words (one app on Bina's server serving ten public services: accounts, apps, news, operative collective, domains, compute, public-route, llm, dgo cloud, payments; each a generic DGO app, organised by DGO net), what the office already has for each and what is missing, and where the research lives. Research only: nothing built. The id `dgo-net` is taken by the WireGuard container. |
@@ -19,7 +25,7 @@ this folder holds the deeper material. Each fact has **one home** (no duplicatio
 | `digital-office-owner-guide.md` | The owner's guide, in Hebrew: how the Digital Office works today, how to run it, and what is left before everything runs from it. |
 | `digital-office-story.md` | The Digital Office in the owner's words (DGO-1307): the source for every sentence the sites, the business plan and the deck say. |
 
-## Operate & build (bbox CLI + IaC)
+## Operate & build (dgo CLI + IaC)
 | File | What |
 |---|---|
 | `../../dgo` (CLI) | **The** deployment entry point — `run/stop/reset/status/verify`, `n8n pull/push/status/verify`, `b42`, `install`, `onboarding`. Thin dispatcher over `scripts/*` (shared helpers in `scripts/lib.sh`). |
@@ -27,9 +33,11 @@ this folder holds the deeper material. Each fact has **one home** (no duplicatio
 | `app-instances.md` | **App instances («מופעים»)** (DGO-1920): more than one copy of an app on one office (three Claude Desktops, each its own account) — the model, `dgo apps instance` and the apps screen's «מופע נוסף», the generated `instances/` root both compilers read, which apps can be copied and why, the research behind it, the limits. |
 | `wrapped-official-app.md` | **A wrapped official app** (DGO-1259): the vendor's own Linux client as the screen (Selkies), its headless side behind a contract, one volume for the sign-in; the four channels, the `wraps` declaration and gate G108, the check before a wrap enters the catalogue. Starting files: `platform-base/app-management/templates/wrapped/`. |
 | `app-cli-api-standard.md` | **The app CLI and API standard** (DGO-1243): what the screen does, the API and the CLI do. The grammar `dgo <app> <noun> <verb>`, `--json` on every verb, exit codes 0/1/2/3, help, secrets, writes, canonical ops. What holds today and what comes with cli-202…206. |
+| `desktop-app-adapter.md` | **The desktop app adapter** (DGO-3299, msg 4630): a CLI and an API for an app that only has a window — the rule, the ladder of doors into an app, what an adapter never does, the recon recipe and what it delivers; Claude Desktop first. |
 | `automation-iac.md` | The blueprint dev loop (pull→edit→push→verify), the 3 credential classes, push hardening (non-destructive + native tag import), and gotchas. |
 | `n8n-estate-move-to-vps1.md` | Moving the 92-workflow n8n estate to the remote office: what a credential blob is, the `N8N_ENCRYPTION_KEY` drift and its fix (both halves — `.env` and the container's settings file), the import runbook, and the dump alternative (DGO-64/65). |
-| `bbox-verification-loops.md` | 27 runnable end-to-end verification loops (terminal/browser42/agentic) across state combos; regression suite for the infra. |
+| `dgo-verification-loops.md` | 27 runnable end-to-end verification loops (terminal/browser42/agentic) across state combos; regression suite for the infra. **In the private half under its old name**, `bbox-verification-loops.md` (the rename in c9e0630e0 never reached that copy; corrected 2026-12-12 — the line here said «not on the HP's disk»). |
+| `GO-LIVE.md` | The go-live runbook of «המרכז»: bring the whole platform up on your own machine or a VPS and finish onboarding from the web, no public HTTPS needed — prerequisites, the one command, the credential plane; its §8 is the mail onboarding runbook, which defers to `mail-multi-tenant.md` for the why. Private half. |
 | `archive/indox-pre-2026-09/workflow-state-sync.md` | active vs published vs draft (`activeVersionId`) — why push publishes. |
 | `healthy-baseline.md` | `./dgo baseline`: the one-command from-scratch proof that the platform comes up and every surface works. |
 | `low-memory-mode.md` | Low-memory mode: what to stop to free engine RAM when DNS and the Docker API go flaky under memory pressure. |
@@ -59,7 +67,7 @@ Windows dev bring-up lives in [running-the-stack.md](running-the-stack.md) (the 
 is [platform-os-consolidation.md](platform-os-consolidation.md).
 
 The old `setup-project-development-on-windows.md` was retired: it described a manual
-`docker compose` / Docker Desktop / `production/` setup that `bbox` has since made obsolete. Its
+`docker compose` / Docker Desktop / `production/` setup that `dgo` has since made obsolete. Its
 still-live n8n sync content moved into [n8n-cli.md](../private/docs/n8n-cli.md).
 
 | File | What |
@@ -123,6 +131,7 @@ still-live n8n sync content moved into [n8n-cli.md](../private/docs/n8n-cli.md).
 ## Plans / notes
 | File | What |
 |---|---|
+| `research/android-path.md` | DGO on Android: the research of 2026-10-14 (the Go binary's Android build measured — PIE, 64 KB-aligned, passes Play's 16 KB check — and that day's verdict, «layer 0 only»), then the decisions of 2026-11-01 that replaced the verdict: the office's core runs natively in the app (DGO-1090: forward-auth and dgo as its libraries, no machine) and its container apps in a machine on demand (`packaging/android/engine/guest.sh`, dgo-office.service; DGO-1071). |
 | `dgo-herd-design.md` | **The herd in the final product** (the owner, 2026-11-05: «a solid mature stable secure ready to market solution» for every topology): one vocabulary (hub, centre, control point, gateway, grant, guest herd); his requirements as service levels; every mechanism that connects offices today, by layer, with its state; the morning's outage measured (vps1's host nft against the security sensor's, the relay nobody switched on, images older than their code, a pair that gave the public hub the vault); the design — the owner's three secrets as root, hub authority and member certificates, one join, a signed herd file, one embedded mesh (tsnet + Headscale, gated on six hard cases; NetBird the fallback), one gateway per office with verified identity and grants, herd services; every situation; security; how it sits in `dgo` and one «העדר» app; the migration and the decisions. Plan `herd-release` (DGO-1354…1379). |
 | `herd-from-anywhere.md` | **Every office reaches every office, wherever the laptop is** (the owner, 2026-11-01, from a coffee shop): what held and what died off the home LAN; step 1, landed (`hub: vps1`, `dgo via`, project-pln's fallback through the hub); the lasting design — the hub's door splices ciphertext of declared pairs (phase 5, end-to-end WireGuard, no routing at vps1), path selection and the upgrade back to direct, the roaming fix, an outbox, herd-wide compute, regional relays at scale. Plan `herd-anywhere` (DGO-1094…1103). |
 | `digital-office-network-plan.md` | **The** plan for the `network` app, rev 2 (2026-09-29): a remote office behind NAT reachable at a public edge host, gateway-issued QR enrollment, per-office app sets declared through the existing `offices` app, and the `sites` → `site-runtime` split. §16 is the open-decisions table for the owner. Partially supersedes `NETWORK-APP-AND-NATIVE-SCALING-PLAN.md`. |
@@ -144,6 +153,7 @@ still-live n8n sync content moved into [n8n-cli.md](../private/docs/n8n-cli.md).
 ## The herd: links, remote apps and security
 | File | What |
 |---|---|
+| `offices-on-one-server.md` | **Two offices — or N — on one server** (DGO-3588, msg 5520): Kol Barama's office beside Examplen's; an edge scoped to its own office, a front that passes a neighbour's names. |
 | `kadima.md` | **«קדימה» — the procedure** (DGO-1820): when the owner says it, six stages with an owner and a clock each (gather, sweep, cut, prove, distribute, show), four lanes at full pace, «waiting for X» is not an end state, the idle sweep, the board with six office rows. «קדימה <word>» is a meeting first (DGO-1847). |
 | `kadima-meeting-to-product.md` | **«קדימה» from a meeting to a live product** (DGO-1847): the word resolved to a meeting; a product the meeting decided gets its own Plane project, `product.json` and `requirements.json`; sources, research, a reference app mapped live, reuse, own accounts and the way in, domain and mail through the registrar app, the site in the sites app, the beauty gate. `./dgo meet kadima <word> --live` lists what is missing. Born from the eleven directions «קדימה exx» needed. |
 | `dgo-herd.md` | The herd as one business (DGO-911): the MacBook the interface, the HP the centre, the Dell heavy work, vps1 the public door; where each app runs. |
@@ -173,6 +183,7 @@ still-live n8n sync content moved into [n8n-cli.md](../private/docs/n8n-cli.md).
 | `app-engine-pattern.md` | The engine/profile/binding pattern every backend-facing app implements: private and remote engines, five slots. |
 | `profiles-and-engines.md` | Engines, profiles and profile-connections: the cross-app contract and its vocabulary, with each app's gaps. |
 | `identity-and-people.md` | People and private-engine users: the shared user/person model for app engines; its framing superseded by `profiles-and-engines.md`. |
+| `office-accounts.md` | Office accounts in every app with profiles (msg 4823): one contract, so every new DGO and every new account gets its accounts in each app with no hand step (the accounts app, «חשבונות»). |
 | `agent-contract.md` | `agent.v1`: the one office-agent interface (bina-ds first), loopback reach, auth, and the `dgo agent` client. |
 | `browser-session-connection.md` | `browser_session.v1`: how an app acts inside a service with no API, through the owner's signed-in office browser. |
 | `web-engine.md` | The web engine: a slow, human-gated web UI as a backend (cache, jobs, a change feed); in production for `apps/domains`. |
@@ -187,7 +198,7 @@ still-live n8n sync content moved into [n8n-cli.md](../private/docs/n8n-cli.md).
 | `chat-service-plan.md` | chat from one WhatsApp bot to a chat service: local and remote backends behind connections, one adapter API (mail's pattern). |
 | `chat-buzz-engine-plan.md` | chat's local engine replaced by a block/buzz relay (2026-09-02); it reverses only §3 of `chat-service-plan.md`. |
 | `chat-backend-research.md` | Chat backend, adopt or build (2026-07-29): BUILD, Mattermost the runner-up; superseded by the buzz plan, still cited by plans. |
-| `mail-multi-tenant.md` | One deployment per company: how mail is addressed and its DNS; the authority `.env.ex` and GO-LIVE.md §9 point to. |
+| `mail-multi-tenant.md` | One deployment per company: how mail is addressed and its DNS; the authority `.env.ex` and context/private/docs/GO-LIVE.md §8 point to. |
 | `mail-organizer-refactor.md` | The mail label engine moved into the mail app as the organizer (done 2026-08-05, closed 09-03); cited by mailapi and mailview. |
 | `mail-labels-and-rules.md` | Mail labels and rules, the two «label engines»; superseded on 2026-09-03 by the organizer as the one rules store. |
 | `plane-selfhost-research.md` | Plane self-hosted (2026-09-28): what runs, in Hebrew, on the office's engine, and what project-pln should be. |
@@ -216,11 +227,16 @@ still-live n8n sync content moved into [n8n-cli.md](../private/docs/n8n-cli.md).
 ## Leading the work, and the agents' context (2026-10-15)
 | File | What |
 |---|---|
+| `vps-to-dgo.md` | **An existing server becomes an office** (the owner, 2026-12-04, DGO-2866): «אתה מקבל שרת קיים עם מלא דברים וצריך להגיע למצב שהכל רץ בתוך הלשכה בצורה מאורגנת» — what moves into an app, in what order, and what the office must be able to do to a machine it did not install. |
+| `connections-waits-for-absent-services-2026-11-24.md` | **The connections screen waited 8 seconds for a service the office does not run** (0.3.3, `52340d5`): the finding, the local mitigation, and what it teaches about a screen asking a neighbour that is not there. |
 | `official-apps-bar.md` | The bar each official app is held to against its market leader (DGO-1507): mail vs Gmail, drive vs Google Drive, meet, chat, tasks, the console, Bina, INDOX. It sets the shell's eight rules and measured phone and desktop targets. |
 | `v040-one-plan.md` | **Version 0.4 as one plan** (DGO-2484): every request of the owner's 24–25 November session and where it lives, the three plan files (v040, v040b, v040c), milestones M0–M5 with the proof that closes each, the parallel lanes and their rules, how «100%» is counted (`plan --progress`), the owner's queue, and the rename to `dgo`. |
-| `shabbat-protocol.md` | **The Shabbat protocol** (the owner, 2026-11-27, DGO-2623): every Shabbat, from candle lighting to three stars, the office works alone in ten phases of ~2.5 h (each cut into ten slices) and releases the next version; nobody is asked anything, one report after; the manager session and its backup task, the release route, and what client offices may take. `scripts/shabbat.py` prints the window. |
+| `shabbat-protocol.md` | **The Shabbat protocol** (the owner, 2026-11-27, DGO-2623): every Shabbat, from candle lighting to three stars, the office works alone in ten phases of ~2.5 h (each cut into ten slices) and releases the next version; nobody is asked anything, one report after; the manager session and the scheduled task that starts each week's prep by itself and stands in for a dead manager (DGO-2855), the release route, and what client offices may take. `scripts/shabbat.py` prints the window and the run's duty. |
 | `take-the-lead.md` | The plan from A to Z for whoever takes the lead (DGO-635). It covers the state, the safety rules, the recipes, the 12 steps, the workstreams, the backlog and the owner's decisions. §J says Azaria executes, Claude directs, and what the DeepSeek budget is. |
 | `azaria-context-architecture.md` | How an agent's context is built (DGO-646): 12 proven principles with their sources, Azaria's measured context, the five layers with their budgets, and the measures. |
+| `azaria.md` | **Azaria — the one plan** (the owner, msgs 4728, 4729 and 4732; DGO-3345). Every front talks only to Azaria (`bina-ds` → `azaria`), which routes each turn to an API provider (its own harness) or an app provider (the app's harness: Claude Desktop now, OpenAI's desktop app next); models as `<provider>/<model>` with a default provider each; one setting, «הגדר מודל»; where the seconds go and how they come back; the release of the whole DGO. The owner's copy is the Hebrew document in the drive. |
+| `office-harness-plan-2026-12.md` | *Superseded by `azaria.md`.* **The office harness as one plan** (the owner, msg 4720, DGO-3339). Azaria, Azaria in the group and every provider: one contract (`agent.v1`), three doors (the harness, Claude Desktop, OpenAI desktop), one registry of models, and one choice that is his, with no automatic switch. It covers the 132 harness issues of the office and the lessons of the leading harnesses, messaging gateways and provider gateways, and lays out six stages with their items and measured acceptance. |
+| `agent-harness-comparison-2026-12.md` | Why Azaria's API sessions trail Claude Desktop, measured on real sessions (DGO-3281): reasoning off on half the steps, provider refusals with no chain, the group's days-long window. Also the five leading open-source harnesses and their issue trackers, one provider layer with owner-declared failover chains for sessions and the group, and the staged plan. |
 | `running-the-stack.md` | `dgo run`, the three environments, Docker and traefik (ask the daemon, not its version), cloud sandboxes and `digital-office/`. These are the operating sections of the former `CLAUDE.md`. |
 | `agent-context-cost-2026-10-13.md` | What one Azaria session cost, and why: ≈23K tokens before the first word, 650K at the end, ₪3.78. |
 | `session-timeline-2026-10-14.md` | The 10-14/15 session as a worked example (DGO-644): every owner message, the direction taken at each, the behaviours worth copying, and the mistakes with the rule each one left. |
@@ -240,3 +256,11 @@ still-live n8n sync content moved into [n8n-cli.md](../private/docs/n8n-cli.md).
 | `exampleu/assets-model.md` · `exampleu/examplem-io-model.md` · `exampleu/loans-model.md` | The research and model map of each of Exampleu's three systems (DGO-1497/1498/1499): what the meeting exu101 said, checked at its full transcript; how mature systems model the domain; the Israeli rules with their sources; entities, an ER diagram, states, flows, reports, permissions, what stays open until their Drive is connected, and the first build order. Plans: `apps/project-pln/plans/exampleu-{assets,examplem-io,loans}.yaml`. |
 | `exampleu/research/*-sources.md` | The three outside researches behind them, every claim marked verified / secondary / unverified with its URL; the loans one holds the worked test vectors. |
 | `exampleu/archify/*.architecture.json` | The three model maps drawn as archify diagrams (DGO-1629). They are served by archify on Exampleu's office ONLY: copied into its checkout's `apps/archify/diagrams/`, untracked there, never into this repo's `apps/archify/diagrams/` (every office would show them). After an edit here: copy them over and run `./dgo archify validate` there. Change them with the model maps (v2 after their Drive). |
+
+## The desk, naming, the site's style and the skills (named here 2026-12-10, cell 6.6: they were in no row)
+| File | What |
+|---|---|
+| `desk-on-the-agent-contract.md` | The desk rides on `agent.v1`, never on a provider: how the group's desk reaches any agent door. |
+| `herd-naming.md` | The herds' names (in Hebrew): what is called what, where, and the proposed standard. |
+| `seo/style-guide.md` | The style guide of DGO's content (seo-006, DGO-665), in Hebrew. |
+| `skills/<name>/SKILL.md` | The product's skills, ONE copy each (G126 (d)): content-angles, dgo-implement, dgo-tutorial, platform-ui-ux, reels-production, shabbat, vps-to-dgo. `.claude/skills/<name>/SKILL.md` is only a pointer here, and Azaria reads the same file. |

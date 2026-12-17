@@ -1,4 +1,4 @@
-"""`bbox <app> api` (DGO-1245): remote.py's office `.` (this office) — where an app answers, read from its manifest.
+"""`dgo <app> api` (DGO-1245): remote.py's office `.` (this office) — where an app answers, read from its manifest.
 
     python3 scripts/test_remote_local.py      (or: python -m pytest scripts/test_remote_local.py -q)
 
@@ -102,6 +102,59 @@ def test_a_call_to_this_office_is_always_made_inside_the_network():
     assert handed[0][0][:3] == [".", "one", "/api/tags"], handed
 
 
+def test_an_app_the_state_says_is_off_is_named_so_and_a_name_nobody_answers_is_said():
+    # 5.8 (2026-12-16): `dgo ollama api GET /api/tags` on the HP ended in «URLError: Name does not resolve»
+    saved = (remote.agentcli._state, remote._delegate, remote.http, remote._in_network)
+    handed = []
+    remote._delegate = lambda argv, resolved, timeout: handed.append(argv) or 0
+    remote.agentcli._state = lambda: {"apps": {"one": {"enabled": False, "linked": "dell"},
+                                               "two": {"state": "disabled", "by": "user"},
+                                               "three": {"state": "enabled"}}}
+    try:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = remote.main([".", "one", "/api/tags"])
+        assert rc == remote.EXIT_USAGE and handed == [], (rc, handed)
+        assert "«one» is off" in err.getvalue() and "enabled: false" in err.getvalue() and "dell's" in err.getvalue()
+        assert "«two» is off" in remote.local_off("two") and remote.local_off("three") == ""
+        assert remote.local_off("absent") == ""                 # no line: a core app can be on without one
+        remote._in_network = lambda: True
+        remote.agentcli._state = lambda: {}                      # not listed: the call goes out, and nobody answers
+        remote.http = lambda *a, **k: (_ for _ in ()).throw(
+            remote.RemoteError("GET http://one:1/x: URLError: <urlopen error [Errno -2] Name does not resolve>"))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = remote.main([".", "one", "/x"])
+        assert rc == remote.EXIT_UNREACHABLE and "does not run here" in err.getvalue(), (rc, err.getvalue())
+    finally:
+        remote.agentcli._state, remote._delegate, remote.http, remote._in_network = saved
+
+
+def test_a_json_body_is_sent_as_json_and_any_other_keeps_the_form():
+    """`dgo telegram api POST /status -d '{}'` answered 422: urllib labelled the body a form, and FastAPI read it as the
+    string "{}" (2026-12-05). A JSON body is labelled JSON; another body, or a Content-Type the caller names, is not
+    touched."""
+    sent = []
+    saved = (remote._in_network, remote.http)
+    remote._in_network = lambda: True
+    remote.http = lambda method, url, data=None, headers=None, timeout=None: sent.append(dict(headers or {})) or (200, {}, b"")
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert remote.main([".", "one", "/api/x", "-d", "{}"]) == 0
+            assert remote.main([".", "one", "/api/x", "-d", "a=1&b=2"]) == 0
+            assert remote.main([".", "one", "/api/x", "-d", "{}", "-H", "content-type: text/plain"]) == 0
+            assert remote.main([".", "one", "/api/x"]) == 0
+            assert remote.main([".", "one", "/api/x", "-d", "5"]) == 0           # a scalar is not an API's body
+            assert remote.main([".", "one", "/api/x", "-d", "[" * 200000]) == 0  # too deep to read: sent as it is
+    finally:
+        remote._in_network, remote.http = saved
+    assert sent[0].get("Content-Type") == "application/json", sent
+    assert not any(k.lower() == "content-type" for k in sent[1]), sent
+    assert sent[2] == {"content-type": "text/plain"}, sent
+    assert sent[3] == {}, sent
+    assert sent[4] == {} and sent[5] == {}, sent
+
+
 def test_one_door_is_the_call_and_several_are_named_by_capability():
     r = remote.resolve_local("uno")
     assert (r["office"], r["alias"], r["url"], r["api"], r["instances"]) == (".", "one", "http://one:1", False, [])
@@ -128,7 +181,7 @@ def test_the_app_without_a_path_lists_its_doors_and_its_ops():
 def test_the_module_runs_with_only_what_a_delegated_run_carries():
     """A delegated run executes remote.py's source in a container with `_module_sources()` beside it and nothing
     else — no checkout. A module-level import of anything more (DGO-2368's network reader, at first) kills every
-    `dgo via` / `bbox <app> api` that is delegated, on import."""
+    `dgo via` / `dgo <app> api` that is delegated, on import."""
     import subprocess
     d = pathlib.Path(tempfile.mkdtemp())
     atexit.register(shutil.rmtree, d, True)

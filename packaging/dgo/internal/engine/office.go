@@ -6,9 +6,9 @@ import (
 	"strings"
 )
 
-// The office a checkout is, as `bbox run` guards it before it brings one up (DGO-1782, DGO-1802): lib.sh's
+// The office a checkout is, as `dgo run` guards it before it brings one up (DGO-1782, DGO-1802): lib.sh's
 // office_project, office_holds_data and office_unnamed, and the .env reading they stand on (_env_raw, read_env,
-// read_env_value) — so `dgo engine doctor` and `plan` say the run bbox does: with no .env, a local office made
+// read_env_value) — so `dgo engine doctor` and `plan` say the run dgo does: with no .env, a local office made
 // on ANY host, refused over a checkout whose office already has data; with one, refused while it names no office.
 
 // envRaw is lib.sh's _env_raw: the first line of .env that begins `key=`, all after its first «=», every \r out.
@@ -110,9 +110,9 @@ func officeProject(composeProject, physicalRoot string) string {
 	return pn
 }
 
-// holds is what the look knows of bbox run's question «does this checkout's office already hold data»: not
+// holds is what the look knows of dgo run's question «does this checkout's office already hold data»: not
 // asked (the zero value: a .env is there, or the engine does not answer yet but will), asked and answered
-// (office_holds_data's 0, 1 and 2), or never reached — bbox run stops at need_docker first (no docker, nothing
+// (office_holds_data's 0, 1 and 2), or never reached — dgo run stops at need_docker first (no docker, nothing
 // it can start).
 const (
 	holdsUnasked = iota
@@ -124,7 +124,7 @@ const (
 
 // officeHoldsData is office_holds_data, its exit code: 0 the project has containers or volumes, or a store that
 // moved to the checkout's data/ holds data (DGO-2019), 1 none, 2 the engine or a manifest did not say — the engine
-// bbox exported (need_docker) asked, its containers, then its volumes, then the checkout at root its stores
+// dgo exported (need_docker) asked, its containers, then its volumes, then the checkout at root its stores
 // (movedData). A failed query is «did not say»: never an empty office.
 func officeHoldsData(s System, h host, dockerHost, pn, root string) int {
 	label := "label=com.docker.compose.project=" + pn

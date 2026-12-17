@@ -46,6 +46,54 @@ update_system() {
   echo "Package lists updated successfully."
 }
 
+# --- Step 1b: Swap (DGO-1991, DGO-1984 line 14) ---
+# A fresh server comes with no swap: an 8 GB office then waits on memory (the bring-up's admission) or is killed by the
+# kernel at its first peak. One swap file, half the memory up to 4 GB (DGO_SWAP_GB=N to choose, 0 for none), kept in
+# fstab. Never under WSL (Windows gives its VM swap), in a container (its host decides), on ZFS (no swap files), where
+# swap is already on, or into the disk's last 2 GB. And never a reason to stop: whatever fails is said, the file it
+# made is taken back, and the install goes on (the second reader — a refused swapon used to end it before Docker).
+ensure_swap() {
+  local file="${DGO_SWAP_FILE:-/swapfile}" fstab="${DGO_SWAP_FSTAB:-/etc/fstab}" gb="${DGO_SWAP_GB:-}" mem_kb free_kb fs
+  if grep -qi microsoft "${DGO_PROC_VERSION:-/proc/version}" 2>/dev/null; then
+    echo "WSL: its swap is Windows' (.wslconfig) — none made here."; return 0
+  fi
+  if command -v systemd-detect-virt >/dev/null && systemd-detect-virt -cq; then
+    echo "A container: its host decides swap — none made here."; return 0
+  fi
+  if [ -n "$(swapon --show --noheadings 2>/dev/null)" ]; then echo "Swap is already on."; return 0; fi
+  if [ -n "$gb" ] && ! [[ "$gb" =~ ^[0-9]+$ ]]; then
+    echo "Warning: DGO_SWAP_GB=$gb is not a whole number of GB — no swap made." >&2; return 0
+  fi
+  if [ -z "$gb" ]; then
+    mem_kb=$(awk '/^MemTotal:/{print $2}' "${DGO_MEMINFO:-/proc/meminfo}" 2>/dev/null)
+    [[ "$mem_kb" =~ ^[0-9]+$ ]] || { echo "Warning: the memory could not be read — no swap made." >&2; return 0; }
+    gb=$(( (mem_kb + 1048575) / 1048576 / 2 )); [ "$gb" -ge 1 ] || gb=1; [ "$gb" -le 4 ] || gb=4
+  fi
+  [ "$gb" -gt 0 ] || { echo "DGO_SWAP_GB=0: no swap made."; return 0; }
+  free_kb=$(df -Pk "$(dirname "$file")" 2>/dev/null | awk 'NR==2{print $4}')
+  [[ "$free_kb" =~ ^[0-9]+$ ]] || { echo "Warning: the disk's free space could not be read — no swap made." >&2; return 0; }
+  if [ $(( free_kb / 1048576 )) -lt $(( gb + 2 )) ]; then
+    echo "Only $(( free_kb / 1048576 )) GB free: no ${gb} GB swap file made (it would take the disk's last 2 GB)."
+    return 0
+  fi
+  fs=$(stat -f -c %T "$(dirname "$file")" 2>/dev/null || true)
+  [ "$fs" != zfs ] || { echo "ZFS holds no swap file — none made here."; return 0; }
+  [ ! -e "$file" ] || { echo "Warning: ${file} is already there, and not on — left as it is, no swap made." >&2; return 0; }
+  log "Making ${gb} GB of swap at ${file}"
+  if ! { $SUDO touch "$file" && { [ "$fs" != btrfs ] || $SUDO chattr +C "$file"; } \
+         && { $SUDO fallocate -l "${gb}G" "$file" || $SUDO dd if=/dev/zero of="$file" bs=1M count=$(( gb * 1024 )) status=none; } \
+         && $SUDO chmod 600 "$file" && $SUDO mkswap "$file" >/dev/null && $SUDO swapon "$file"; }; then
+    $SUDO swapoff "$file" 2>/dev/null || true
+    $SUDO rm -f "$file"
+    echo "Warning: swap could not be turned on here — none made; the install goes on." >&2
+    return 0
+  fi
+  grep -qsE "^[[:space:]]*${file}[[:space:]]" "$fstab" \
+    || echo "${file} none swap sw 0 0" | $SUDO tee -a "$fstab" >/dev/null \
+    || echo "Warning: ${fstab} could not be written — swap is on until the next boot." >&2
+  echo "Swap on: ${gb} GB (${file}, kept in ${fstab})."
+}
+
 # --- Step 2: Install Git ---
 install_git() {
   log "Checking for Git"
@@ -83,7 +131,7 @@ DOCKER_KEY_FPR=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 #   live-restore: containers keep running across a dockerd restart/upgrade. Measured 2026-09-29 on a
 #     customer laptop (WSL2): without it one `systemctl restart docker` = ~6 min of the whole office
 #     down (stop timed out after 3m22s, start took 2m41s) and one container never came back.
-#     `bbox` itself restarts the daemon when it provisions the project socket, so this is the one
+#     `dgo` itself restarts the daemon when it provisions the project socket, so this is the one
 #     setting that turns that into a non-event.
 #   log-opts: a bounded json-file log per container, so a chatty service cannot fill the disk.
 configure_docker_daemon() {
@@ -108,8 +156,8 @@ install_docker() {
     [ -n "${have}" ] || have="$(docker --version | sed -E 's/[^0-9]*([0-9.]+).*/\1/')"
     if [ "${have%%.*}" != "${DOCKER_MAJOR}" ]; then
       echo "Error: Docker ${have} is installed; this platform needs Docker ${DOCKER_MAJOR}.x." >&2
-      echo "       Re-run with BBOX_REPLACE_DOCKER=1 to replace it (containers stop; volumes are kept)." >&2
-      [ "${BBOX_REPLACE_DOCKER:-0}" = 1 ] || exit 3
+      echo "       Re-run with DGO_REPLACE_DOCKER=1 to replace it (containers stop; volumes are kept)." >&2
+      [ "${DGO_REPLACE_DOCKER:-${BBOX_REPLACE_DOCKER:-0}}" = 1 ] || exit 3   # no lib.sh here: a former name, until cli-108
     elif docker compose version &> /dev/null; then
       echo "Docker ${have} and the Compose plugin are installed."
       return
@@ -124,7 +172,8 @@ install_docker() {
   # The distro decides the repository path AND the package suffix (debian vs ubuntu).
   local distro codename
   distro="$(. /etc/os-release && echo "$ID")"
-  codename="${BBOX_DOCKER_CODENAME:-$(. /etc/os-release && echo "$VERSION_CODENAME")}"
+  # this file does not source lib.sh: a person's former name is read here too (cli-105d)
+  codename="${DGO_DOCKER_CODENAME:-${BBOX_DOCKER_CODENAME:-$(. /etc/os-release && echo "$VERSION_CODENAME")}}"   # until cli-108
   case "$distro" in debian|ubuntu) ;; *) echo "Error: unsupported distro '$distro' (debian or ubuntu)" >&2; exit 1 ;; esac
 
   # The key apt will trust for this repository, read before it is trusted: exactly one primary key, Docker's
@@ -149,7 +198,7 @@ install_docker() {
   # this platform cannot run on (see CLAUDE.md, "Docker 29 does not work, and fails silently").
   # A fresh WSL install today gives you 26.04. So when the pinned version is missing for this
   # codename, fall back to the previous LTS channel, whose packages install and run unchanged
-  # (same arch, same libc family). BBOX_DOCKER_CODENAME overrides the choice outright.
+  # (same arch, same libc family). DGO_DOCKER_CODENAME overrides the choice outright.
   local fallback=""
   case "$distro" in ubuntu) fallback=noble ;; debian) fallback=bookworm ;; esac
   local v c d x try
@@ -201,29 +250,22 @@ install_docker() {
   $SUDO apt-mark hold docker-ce docker-ce-cli docker-compose-plugin containerd.io docker-buildx-plugin
   $SUDO systemctl enable --now docker >/dev/null 2>&1 || true
   echo "Docker ${v}, containerd ${d}, buildx ${x} and Compose ${c} installed and held."
-}
 
-# --- Step 3b: the person who runs this (with sudo) is in the docker group ---
-# Whether Docker was just installed or was already there. It was a step of the install alone, so on a machine that
-# came with Docker 28 (GitHub's ubuntu-24.04) nobody was added; and it named ${SUDO_USER:-$USER}, which for a person
-# who runs this with their own sudo is whoever ran the sudo AROUND them (`runner` on ubuntu-26.04). Both times the
-# first `dgo run` found no engine it may reach, and install.sh, seeing no one added, did not say «log out and back
-# in» (fresh-install on v0.3.8, DGO-2737). The group counts from the person's NEXT login: install.sh says so and stops.
-# A run as root adds nobody, as before.
-ensure_docker_group() {
-  local who
-  [ -n "$SUDO" ] || return 0
-  who="$(id -un)"
-  if id -nG "$who" | grep -qw docker; then
-    return 0
+  # --- Post-installation steps for Docker ---
+  # Add the current user to the docker group to avoid using sudo
+  if [ -n "$SUDO" ]; then
+    log "Adding current user to the docker group..."
+    # Get the original user who invoked sudo
+    ORIGINAL_USER=${SUDO_USER:-$USER}
+    $SUDO usermod -aG docker "$ORIGINAL_USER"
+    log "User $ORIGINAL_USER added to the docker group."
+    log "You will need to log out and log back in for this to take effect."
+    # The 'newgrp' command is tricky to use in scripts as it replaces the shell process.
+    # We will not run it here, and the user should log out and back in.
   fi
-  getent group docker >/dev/null || $SUDO groupadd docker
-  log "Adding $who to the docker group..."
-  $SUDO usermod -aG docker "$who"
-  log "User $who added to the docker group: it counts from $who's next login."
 }
 
-# --- Step 4: Install Gemini CLI (opt-in: BBOX_WITH_GEMINI=1) ---
+# --- Step 4: Install Gemini CLI (opt-in: DGO_WITH_GEMINI=1) ---
 # Nothing here runs a script fetched at install time, and every file it fetches is checked (DGO-2540). Node.js is
 # the official release tarball of one pinned version, checked against the SHA-256 the Node.js release team signs
 # (v22.23.5's SHASUMS256.txt, its signature verified 2026-11-25) and unpacked into /usr/local as the official
@@ -330,7 +372,7 @@ setup_env_variables() {
   ENV_FILE=".env"
   ENV_EX_FILE=".env.ex"
   # DGO_LOCAL=1: an office with no domain (a laptop, a try-out). No .env is copied, and `./dgo run` then makes a
-  # local one by itself — every app at <name>.localhost (bbox, `run`, DGO-1782)
+  # local one by itself — every app at <name>.localhost (dgo, `run`, DGO-1782)
   if [ -n "${DGO_LOCAL:-}" ] && [ ! -f "$ENV_FILE" ]; then
     log "DGO_LOCAL: no .env copied — ./dgo run makes a local office (http://console.localhost)"
     return 0
@@ -370,12 +412,12 @@ main() {
   echo "===================================================================="
   
   update_system
+  ensure_swap
   install_git
   install_docker
-  ensure_docker_group
   # The Gemini CLI is a personal operator tool, not part of the platform — opt in. A remote office
   # provisioned by apps/dgo-extend does not want Node.js + a global npm package on its machine.
-  [ "${BBOX_WITH_GEMINI:-0}" = 1 ] && install_gemini_cli
+  [ "${DGO_WITH_GEMINI:-${BBOX_WITH_GEMINI:-0}}" = 1 ] && install_gemini_cli   # the former name too, until cli-108
   setup_docker_network
   setup_portainer_password
   setup_env_variables
@@ -388,7 +430,7 @@ main() {
   echo
   echo "Next Steps:"
   echo "1. Git: Configure your user with 'git config --global user.name \"Your Name\"' and 'git config --global user.email \"you@example.com\"'."
-  echo "2. Docker: run with sudo, your user is now in the 'docker' group (step 3b), from your next login."
+  echo "2. Docker: To run Docker commands without 'sudo', add your user to the 'docker' group with '$SUDO usermod -aG \$USER'. You will need to log out and log back in for this to take effect."
   echo "3. Gemini CLI: Run 'gemini' to start the tool. It may prompt you to log in with your Google account."
   if [ -n "${DGO_LOCAL:-}" ] && [ ! -f "$ENV_FILE" ]; then
     echo "4. The office itself: './dgo run' — with no .env it makes a LOCAL office (every app at <name>.localhost;"

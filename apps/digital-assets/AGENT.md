@@ -38,7 +38,16 @@ curl -s -X POST http://digital-assets:8985/api/slots/identity.description.short/
   -H 'content-type: application/json' -d '{"text":"…","activate":true}'
 curl -s -X POST http://digital-assets:8985/api/slots/identity.description.short/publish -d '{}' -H 'content-type: application/json'
 curl -s http://digital-assets:8985/api/brand        # the identity as products read it
+
+# how Google shows each website of the business (the screen «תוצאת חיפוש», DGO-3314): the slots of the result —
+# named by the website blueprint's `search:` block — the live home page as Google reads it, and every disagreement
+curl -s http://digital-assets:8985/api/search-result
 ```
+
+A website reads its texts from here by `data-da*` attributes (`site_kit.py`, lifted into `sites`); its structured
+data by `data-da-json="WebSite.name=identity.product.name; …"`. A text reaches only pages of its own language: a
+slot whose `lang` is set goes to pages of that `<html lang>`, and a text in Hebrew never reaches a page in another
+language.
 
 Canonical ops: `POST /<op>` for listSlots, getSlot, addAsset, addMedia, setActive, plan, publish,
 listMedia, createPost, getBrand, getBundle, listBlueprints, applyBlueprint, listChannels, bindChannel.

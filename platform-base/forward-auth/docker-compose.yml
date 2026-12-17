@@ -59,6 +59,9 @@ services:
       # harvested from Exampleu's office): comma-separated sign-in names, enrolled at their next sign-in, kept in
       # /etc/forward-auth/second. Empty — the default — is off: the sign-in exactly as before.
       - FORWARD_AUTH_SECOND_STEP=${FORWARD_AUTH_SECOND_STEP:-}
+      # Signing in with a code on Telegram (code.go, DGO-2632): the telegram app contributes its sender
+      # (FORWARD_AUTH_CODE_TELEGRAM); the road opens only where this says `on`. Empty — the default — is off.
+      - FORWARD_AUTH_CODE_TELEGRAM_ON=${FORWARD_AUTH_CODE_TELEGRAM_ON:-}
       # THE MIGRATION PAIR, both-or-neither, and EMPTY IS OFF (the binary's own rule): the first
       # verifies authentik's cookie, the second names which of its sessions are still live. The
       # window sets both in .env for the length of the migration and recreates this one container.
@@ -71,12 +74,31 @@ services:
       # trusted intermediaries in front of the edge (v040-113), only proxies that append their peer: the client is
       # the right-most X-Forwarded-For hop that is not one of them. Empty — the default — trusts none: the last hop.
       - FORWARD_AUTH_TRUSTED_PROXIES=${EDGE_TRUSTED_PROXIES:-}
+      # The local-key door (localkey.go, DGO-2793): the app on the office's own computer proves a key it holds and
+      # gets the ordinary session, with no password. A second listener inside the container, published below on
+      # THIS MACHINE'S LOOPBACK ONLY and never routed by the edge. With no key enrolled (`dgo forward-auth
+      # local-key add`, on the office's machine) it signs nobody in. An office that wants no such door declares
+      # FORWARD_AUTH_LOCAL_LISTEN= (empty) in .env — hence `-`, not `:-`: empty is «off», unset is the door.
+      - FORWARD_AUTH_LOCAL_LISTEN=${FORWARD_AUTH_LOCAL_LISTEN-:9079}
+      # the office's language, as the compiler wrote it for every app (lang.go, DGO-3313): its pages speak it
+      - FORWARD_AUTH_LOCALE_FILE=/registry/locale.json
+    ports:
+      # The local-key door, for a program on this machine and nobody else — never 0.0.0.0: a key copied off the
+      # computer opens nothing, because its door is not on the network (gate G84 R1 allows a loopback publish only).
+      # NO FIXED HOST PORT: with the port left empty Docker picks a free one (dgo-extend's carry port, the same
+      # form). A fixed one that happened to be taken — another program, a second office on the machine — would stop
+      # THIS container from starting, and with it the whole office's sign-in (the second reader). Whoever needs the
+      # address asks for it: `dgo forward-auth local-key door`. FORWARD_AUTH_LOCAL_PORT fixes it where one is wanted.
+      - "127.0.0.1:${FORWARD_AUTH_LOCAL_PORT:-}:9079"
     volumes:
       # The service's state (see the header): the DGO folder's git-ignored data/, never the tracked tree,
       # never /tmp — measured 2026-10-10, a wiped /tmp took the users file and the service crash-looped.
       - ../../data/forward-auth/state:/etc/forward-auth
       # the security app's access list, read-only: that folder is security's to write (G118 H3)
       - ../../data/security/edge:/etc/forward-auth-access:ro
+      # the compiled registries, read-only, for locale.json: a directory and not the one file, because the compiler
+      # replaces the file and a file mount would keep the old one (no secret is in it: names, never values)
+      - ../../.generated/registry:/registry:ro
     networks:
       - traefik-network
     healthcheck:

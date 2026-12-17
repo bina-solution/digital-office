@@ -71,7 +71,7 @@ key is one entry there, plus the connection in `apps/bina-ds/app.json`.
 |---|---|---|
 | `vaultUrl` | `http://connections:8990` | the credential plane on the office network |
 | `service` | `bina-ds` | this app's compose service — the broker's cross-check |
-| `cacheSeconds` | `30` | how long one connection's lease is reused |
+| `cacheSeconds` | `30` | how long one connection's lease is reused; one that was read is renewed in the background at half its life, one nobody read is not (at rest the vault is not asked, DGO-3549) |
 | `timeoutMs` | `4000` | one lease's whole timeout |
 
 ## Tests

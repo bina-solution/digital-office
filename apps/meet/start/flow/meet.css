@@ -66,7 +66,7 @@ mark { background: var(--lime-soft); color: inherit; border-radius: 3px; box-sha
 .mf-chip.quiet { color: var(--muted); border-style: dashed; }
 .mf-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); flex-wrap: wrap; }
 .mf-seg button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-.mf-seg button[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+.mf-seg button[aria-selected="true"], .mf-seg button[aria-checked="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
 .mf-seg button:disabled { opacity: .45; cursor: default; }
 .mf-seg .n, .mf-tabs .n, .mf-h2 .n, .mf-fold .n { font-size: 11px; font-weight: 700; min-width: 16px; height: 17px; padding: 0 4px; border-radius: 999px; background: var(--bg); color: var(--muted); display: inline-flex; align-items: center; justify-content: center; }
 .n.wait { background: var(--plum-soft); color: var(--violet); box-shadow: inset 0 0 0 1px var(--plum-line); }
@@ -668,3 +668,16 @@ button.mf-who .ic { width: 12px; height: 12px; opacity: .7; }
   .mf-bigsearch { height: 48px; }
   .mf-item-meta a, .mf-facts a { display: inline-flex; align-items: center; min-height: 44px; }
 }
+
+/* ---------- «הגדרות» (settings.js): the transcription languages ---------- */
+.mf-settings .pg-card { max-width: 760px; }
+.mf-set-row { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--line); }
+.mf-set-row:first-of-type { border-top: 0; }
+.mf-set-l { flex: 0 0 120px; font-size: 13px; font-weight: 700; color: var(--ink); }
+.mf-set-order { list-style: none; margin: 12px 0 6px; padding: 10px 12px; display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.mf-set-order li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mf-set-order .n { min-width: 20px; height: 20px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+.mf-set-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.mf-set-foot output { margin-inline-start: auto; }
+.mf-set .btn[disabled] { opacity: .5; cursor: default; }
+@media (max-width: 560px) { .mf-set-l { flex-basis: 100%; } }

@@ -234,7 +234,7 @@ public class EngineService extends Service {
             boolean qemuHere = hasQemu(this);
             boolean hardware = behind && choice.hardware && (!kvm || !qemuHere);
             engine(hardware ? "avf" : kvm ? "kvm" : "tcg", hardware ? choice.why
-                    : kvm ? "הטלפון פותח /dev/kvm לאפליקציה: QEMU רץ בהאצת חומרה"
+                    : kvm ? "הטלפון פותח /dev/kvm ליישום: QEMU רץ בהאצת חומרה"
                     : behind ? choice.why : "המשרד של המכונה עצמה (לא מאחורי הליבה) רץ ב-QEMU", choice);
             Avf a = null;
             if (hardware) {
@@ -296,7 +296,7 @@ public class EngineService extends Service {
                     engine("tcg", "AVF לא העלה את המכונה (" + failed + ") — QEMU מעלה אותה", choice);
                     say(this, "[the app] AVF did not bring the machine up: " + failed + " — QEMU boots it");
                 } else {
-                    engine("none", "AVF לא העלה את המכונה (" + failed + "), ובאפליקציה הזו אין QEMU", choice);
+                    engine("none", "AVF לא העלה את המכונה (" + failed + "), וביישום הזה אין QEMU", choice);
                     say(this, "[the app] AVF did not bring the machine up: " + failed + " — and this APK carries no QEMU");
                     return;   // nothing launched: finally ends this start
                 }
@@ -304,8 +304,8 @@ public class EngineService extends Service {
             if (!qemuHere) {
                 // no QEMU in this APK, and AVF was not this start's engine: behind the core, the first check that is
                 // not green says why; the machine's own office (no core in front of it) runs under QEMU alone
-                String why = behind ? "באפליקציה הזו אין QEMU, ו-AVF עוד לא יכול להריץ את המכונה: " + choice.why
-                        : "באפליקציה הזו אין QEMU, והמשרד של המכונה עצמה (לא מאחורי הליבה) רץ רק ב-QEMU";
+                String why = behind ? "ביישום הזה אין QEMU, ו-AVF עוד לא יכול להריץ את המכונה: " + choice.why
+                        : "ביישום הזה אין QEMU, והמשרד של המכונה עצמה (לא מאחורי הליבה) רץ רק ב-QEMU";
                 engine("none", why, choice);
                 say(this, "[the app] this APK carries no QEMU and AVF is not this start's engine: " + why);
                 return;

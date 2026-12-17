@@ -1,0 +1,20 @@
+#!/bin/sh
+# /usr/local/bin/telegram-desktop-health [--json] — is this desktop's Telegram usable (msg 2184, DGO-2690). It is the
+# container's own healthcheck (docker-compose.yml), which is what the console's «ready» reads, and what
+# `./dgo telegram-desktop status` asks. Exit 0 well, 1 not. POSIX sh.
+#   door     the front door answers on :3000 (asked from inside, where it admits the loopback; from outside it admits
+#            only the edge and the console, so a probe by URL would read its 403 as «down»)
+#   client   Telegram Desktop's process runs
+#   signed   an account is signed in and kept in the volume: Telegram writes the account's `maps` into its folder
+#            of tdata at the sign-in (before it, the folder holds only `configs`; measured on the Dell, 11-30). Said,
+#            not judged — signing in is the owner's, on the screen
+door=false; client=false; signed=false
+curl -sf -m 5 -o /dev/null http://127.0.0.1:3000/ && door=true
+ps -eo args= | grep -E '^/opt/Telegram/Telegram( |$)' | grep -q . && client=true
+ls /config/telegram/tdata/D877F783D5D3EF8C/maps >/dev/null 2>&1 && signed=true
+if [ "${1:-}" = "--json" ]; then
+  printf '{"door": %s, "client": %s, "signed_in_kept": %s}\n' "$door" "$client" "$signed"
+else
+  printf 'door: %s · client: %s · a sign-in kept: %s\n' "$door" "$client" "$signed"
+fi
+[ "$door" = true ] && [ "$client" = true ]

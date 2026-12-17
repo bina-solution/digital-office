@@ -220,8 +220,10 @@ def test_the_link_is_the_hubs_console_tile_for_an_office_whose_console_is_local(
     saved = {k: os.environ.get(k) for k in env}
     try:
         os.environ.update(env)
+        # the tile is the app that owns the paste page: «console-home» is no tile, its /go/ link answered 404
+        # (a677e8c44, DGO-2753 — that commit changed the code and left this expectation behind)
         assert app._pickup_links("T" * 43) == {
-            "path": "/pickup/" + "T" * 43, "link": "https://console.hub.example/go/console-home.hp-laptop/pickup/" + "T" * 43}
+            "path": "/pickup/" + "T" * 43, "link": "https://console.hub.example/go/connections.hp-laptop/pickup/" + "T" * 43}
         os.environ["CONSOLE_BASE_URL"] = "console.office.example"          # an office with a public console of its own
         assert app._pickup_links("T" * 43)["link"] == "https://console.office.example/pickup/" + "T" * 43
     finally:

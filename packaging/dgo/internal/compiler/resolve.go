@@ -92,7 +92,19 @@ func Resolve(repo string, cat *Catalog, st *State, roots []string) ([]string, []
 		for _, aid := range st.Apps.Keys() {
 			key := st.Apps.TypedKey(aid) // `on:` is True to Python: never in the catalog, and said as "True" (DGO-612)
 			_, isText := key.(string)
-			if _, ok := cat.Apps[aid]; (!ok && !parts[aid]) || !isText {
+			_, inCat := cat.Apps[aid]
+			if why, retired := retiredAppIDs[aid]; retired && isText && !inCat {
+				e, _ := st.Apps.Get(aid)
+				d, err := Disposition(e)
+				if err != nil {
+					return nil, nil, err
+				}
+				if d == "enabled" {
+					diags = append(diags, Diag{"error", fmt.Sprintf("%s: platform.state.yaml enables it — %s", aid, why)})
+				} else {
+					diags = append(diags, Diag{"info", fmt.Sprintf("%s: %s — switched off here, its line can go", aid, why)})
+				}
+			} else if (!inCat && !parts[aid]) || !isText {
 				diags = append(diags, Diag{"info", fmt.Sprintf("%s: in state but not yet migrated to apps/ (legacy lane)", pyval.Str(key))})
 			}
 		}
@@ -145,6 +157,13 @@ func Resolve(repo string, cat *Catalog, st *State, roots []string) ([]string, []
 			v, _ = m.Get("provider")
 		}
 		bindings[k] = v
+	}
+	for _, k := range sortedKeys(bindings) { // a binding to a retired app: an office that still runs it (RETIRED_APP_IDS)
+		if b, ok := bindings[k].(string); ok {
+			if why, retired := retiredAppIDs[b]; retired && cat.Apps[b] == nil {
+				diags = append(diags, Diag{"error", fmt.Sprintf("%s: platform.state.yaml binds '%s' — %s", k, b, why)})
+			}
+		}
 	}
 	// ...and the product's, for a capability the office's state binds nothing for (default_bindings)
 	product := defaultBindings(repo)

@@ -33,6 +33,12 @@
       "strength": "requires",
       "after": false,
       "dependency": "strong"
+    },
+    {
+      "capability": "host-metrics",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
     }
   ],
   "connections": [],

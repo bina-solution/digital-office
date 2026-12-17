@@ -11,9 +11,9 @@ timeline's lane `bina_claude` (flow). Its sessions are office data on one volume
 - Every Claude session of the app: `./dgo bina-claude sessions`; one conversation: `./dgo bina-claude show
   <id>` (`--json` on both).
 - Ask Claude and wait for the answer: `./dgo bina-claude ask "<text>"`
-  (= `./dgo agent --app bina-claude new -F "<text>"`).
-- Its sessions: `./dgo agent --app bina-claude list|show <id>|send <id> "<text>"|follow <id>|log <id>|cancel <id>`.
-  Another office's: `./dgo agent --office <office> --app bina-claude …` (over its link, or over this office's
+  (= `./dgo azaria --app bina-claude new -F "<text>"`).
+- Its sessions: `./dgo azaria --app bina-claude list|show <id>|send <id> "<text>"|follow <id>|log <id>|cancel <id>`.
+  Another office's: `./dgo azaria --office <office> --app bina-claude …` (over its link, or over this office's
   Computers app while there is none).
 - Is it signed in, and if not why: `./dgo bina-claude signed-in` (exit 3 = signed out, 1 = unknown).
   `./dgo bina-claude status` is the adapter's view. A lost sign-in rings a notice by itself (adapter/signin-watch.mjs).
@@ -26,12 +26,21 @@ timeline's lane `bina_claude` (flow). Its sessions are office data on one volume
   `bina-claude-2` (or `-work`) — its own desktop, volume, tile «קלוד דסקטופ 2» and sign-in. Every verb above takes
   the copy's id in place of `bina-claude` (`./dgo bina-claude-2 signed-in`, `--app bina-claude-2`).
   `./dgo apps instance list|remove`; context/private/docs/app-instances.md.
-- **At most 4 turns at once** (`BINA_CLAUDE_MAX_TURNS` in the office's .env; 0 = no cap; DGO-2126 — the HP
-  starved on ten). A turn asked for beyond it waits in the adapter's line (adapter/turn-queue.mjs): the answer is
-  202 `queued` with its place and `qid`, and it goes by itself when a turn ends. `show` counts what waits; what the
-  line gave up on is in the session's `line_failed`, by `qid`. Turns started on the app's own screen are counted,
-  never held.
+- **At most 4 WORKERS' turns at once** (`BINA_CLAUDE_MAX_TURNS` in the office's .env; 0 = no cap; DGO-2126 — the HP
+  starved on ten). A worker's turn asked for beyond it waits in the adapter's line (adapter/turn-queue.mjs): the
+  answer is 202 `queued` with its place and `qid`, and it goes by itself when a turn ends. `show` counts what waits;
+  what the line gave up on is in the session's `line_failed`, by `qid`. Turns started on the app's own screen are
+  counted, never held. THE OWNER'S never wait and are not counted (DGO-3169, msg 4004): agent.v1 `lane: "owner"` (the
+  console's Claude chat) and `lane: "group"` (his group's answerer). Below `BINA_CLAUDE_MIN_MB` (500) free, a worker's
+  turn waits, and once his has started one worker's turn yields (cancelled, a resume waits in the line). A busy turn
+  with no step for `BINA_CLAUDE_HUNG_MIN` (20) is hung — in `/v1/health` `hung[]` and `agent list` with its last tool
+  call, not counted — and gets Esc at `BINA_CLAUDE_HUNG_CANCEL_MIN` (60), the session kept.
+- **A session the account's usage limit cut goes on by itself** (DGO-2887): every 5 minutes the adapter runs
+  `wake-cut.py`, which sends each cut («You've hit your session limit · resets …») one message a minute after its
+  reset, once, at most 3 in 10 minutes — never a stopped, archived or scheduled-task session, never a cut left over
+  2 h. `./dgo bina-claude wake-cut` shows what it would wake and why the rest are left; the log is the adapter's
+  `/data/bina-claude/wake-cut.log`; `BINA_CLAUDE_WAKE_CUT=off` stops it.
 - The app's sessions run with full access to the checkout and the engine, like Azaria, and reach Azaria with
-  `./dgo agent …`.
+  `./dgo azaria …`.
 - Never restart bina-claude-desktop from a session it is running, and back up its `/config` (the volume's
   `desktop` folder) before any recreate.

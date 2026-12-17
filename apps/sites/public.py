@@ -45,13 +45,14 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote
 
 import requests
 
 import machines
 import runtime
 import store
+from checks import sessions
 import indexnow  # it imports this module back, and reads nothing of it at import time
 
 log = logging.getLogger("sites.public")
@@ -60,11 +61,17 @@ PUBLIC_DIR = Path(os.environ.get("SITES_PUBLIC_DIR", "/data/public"))
 MAX_SYNC_BYTES = int(os.environ.get("SITES_PUBLIC_MAX_BYTES", str(256 * 1024 * 1024)))
 EDGE_FILE = "sites-public.yaml"
 SELF_URL = os.environ.get("SITES_SELF_URL", "http://sites:8979").rstrip("/")
-#: The `digital-assets` service, wherever it runs. Same office by default; a peer office reaches it
-#: through the link's door, which routes by Host — hence the second variable, which is empty when
-#: the app is a plain local service.
-ASSETS_URL = os.environ.get("DIGITAL_ASSETS_URL", "http://digital-assets:8985").rstrip("/")
+#: The `digital-assets` service («זהות»), wherever it runs: `assets_url()`. DIGITAL_ASSETS_URL, when set,
+#: is the address; otherwise the compiled registry says where (as the domains app finds its providers):
+#: this office's own app, or the door of the linked office that gives it. «זהות» is one per herd and
+#: lives on the HP (herd.yaml), so vps1, which serves the public sites, asked a `digital-assets` it does
+#: not run, and no slot reached digital-office.co.il or bina-solutions.co.il (`"assets": false`, DGO-3314).
+#: DIGITAL_ASSETS_HOST is the Host a door that routes by it needs; empty for a plain service.
+ASSETS_URL = os.environ.get("DIGITAL_ASSETS_URL", "").strip().rstrip("/")
 ASSETS_HOST = os.environ.get("DIGITAL_ASSETS_HOST", "").strip()
+ASSETS_DEFAULT = "http://digital-assets:8985"
+REGISTRY_DIR = os.environ.get("SITES_REGISTRY_DIR", "/registry")
+_assets_where: dict = {"at": 0.0, "url": ""}
 BUNDLE_TTL = int(os.environ.get("SITES_PUBLIC_BUNDLE_TTL", "60"))
 SYNC_SECONDS = int(os.environ.get("SITES_PUBLIC_SYNC_SECONDS", "300"))
 
@@ -189,7 +196,7 @@ def domains_list(ttl: int = 120) -> dict:
         err = ""
     except (requests.RequestException, ValueError) as e:
         log.warning("domains_list: %r", e)
-        out, err = _domains_cache["rows"], "אפליקציית הדומיינים אינה זמינה"
+        out, err = _domains_cache["rows"], "יישום הדומיינים אינו זמין"
     _domains_cache.update({"at": now, "rows": out, "error": err})
     return {"domains": out, "error": err}
 
@@ -443,6 +450,27 @@ def content_type(p: Path) -> str:
     return guess or "application/octet-stream"
 
 
+#: How long a visitor's browser keeps a file of a site the office serves (msg 3071: PageSpeed's «Use efficient cache
+#: lifetimes» on digital-office.co.il, 115 KiB, every file at five minutes). A page keeps five minutes: it changes under
+#: its one address. A file asked for with its version in the address (`?v=…`, as the office's own pages write their
+#: stylesheet, script, pictures and fonts) never changes under that address: a year, `immutable` — a new version is a
+#: new address. Only `v`: WordPress writes `?ver=<theme or core version>`, which stays the same when the file is edited
+#: (the second reader). Any other file — a font without a version too — keeps five minutes, so a file replaced in place
+#: is seen within them, and an error is never kept long.
+CACHE_SHORT = "public, max-age=300"
+CACHE_FOREVER = "public, max-age=31536000, immutable"
+
+
+def cache_control(ctype: str, asked: str = "", status: int = 200) -> str:
+    """The Cache-Control of one public answer (the note above). `asked` is the address as the visitor asked for it,
+    query included (`asked_address`)."""
+    if status != 200 or ctype.startswith("text/html"):
+        return CACHE_SHORT
+    if parse_qs((asked or "").partition("?")[2]).get("v"):
+        return CACHE_FOREVER
+    return CACHE_SHORT
+
+
 def https_address(site: dict, host: str, scheme: str, asked: str) -> str:
     """Where a PLAIN-http request for a public site is sent on to, or "" when it is served as it is.
 
@@ -554,10 +582,15 @@ def serve(site: dict, path: str, host: str = "", count: bool = True, prefix: str
         log.warning("serve: %r", e)
         return {"status": 500, "headers": {"Content-Type": "text/plain; charset=utf-8"},
                 "body": "קריאת הקובץ נכשלה".encode("utf-8")}
-    headers = {"Content-Type": ctype, "Cache-Control": "public, max-age=300",
+    headers = {"Content-Type": ctype, "Cache-Control": cache_control(ctype, asked, status),
                "X-Served-By": "sites-app"}
     if ctype.startswith("text/html"):
-        applied, report = apply_assets(body.decode("utf-8", "replace"), path or "")
+        # the address the visitor asked for, the entry's prefix included (`ex.co.il/site/about/`), on its own scheme
+        base = ""
+        if on_public_domain(site, host):
+            where = (asked or asked_address(site, host, path)).split("?")[0]
+            base = f"{scheme or 'https'}://{host}{where if where.startswith('/') else '/' + where}"
+        applied, report = apply_assets(body.decode("utf-8", "replace"), path or "", base)
         if under_mount(site, prefix, host):
             applied = with_base(applied)
             headers.update({"Cache-Control": "private, no-cache", "Vary": "X-Forwarded-Prefix"})
@@ -668,16 +701,22 @@ def _count_visit(sid: str, path: str, status: int, nbytes: int, ua: str = "", ip
     every minute, the scans): `checks.visits.OWN_UA`, left out of the log-based count the same way.
     Uniques were 1 per request — every picture a new visitor; an address is now counted once an hour
     (hashed, held for this hour and the last, at most `SEEN_CAP` of them — past it a flood of fresh
-    addresses adds hits, not visitors; a restart may count one twice within the hour)."""
+    addresses adds hits, not visitors; a restart may count one twice within the hour).
+
+    The STAY is what this function adds to that count (DGO-2753): every human request is handed to
+    `scheduler.track_visit`, which keeps the open stay of that address and records it when it ends —
+    so «זמן באתר» and «מבקרים ייחודיים» exist for a site the office serves, with no script in the
+    page and no third party. A bot is a hit and nothing else: it has no stay and no visitor-day."""
     try:
         from checks.visits import BOT_UA, OWN_UA
         if (ua or "").startswith(OWN_UA):
             return
         bot = bool(BOT_UA.search(ua or ""))
-        hour = int(time.time() // 3600) * 3600
+        ts = int(time.time())
+        hour = ts - (ts % 3600)
         unique = 0
         if not bot:
-            key = hashlib.sha256(f"{sid}\0{ip or ''}".encode()).hexdigest()[:16]
+            key = sessions.key_for(sid, ip or "")
             with _seen_lock:
                 for k in [k for k in _seen if k[1] < hour - 3600]:
                     _seen.pop(k, None)
@@ -687,13 +726,90 @@ def _count_visit(sid: str, path: str, status: int, nbytes: int, ua: str = "", ip
                     unique = 1
         store.add_visit_hour(sid, hour, 1, unique, 1 if bot else 0, 1 if status >= 400 else 0, nbytes,
                              {} if bot else {path[:200]: 1}, {})
+        if not bot:
+            try:
+                import scheduler                                # local: scheduler imports this module
+                scheduler.track_visit(sid, ip or "", ts)
+            except Exception as e:                             # noqa: BLE001
+                log.debug("session tracking failed for %s: %s", sid, type(e).__name__)
     except Exception as e:                                      # noqa: BLE001 — never fail a request
         log.debug("visit counting failed for %s: %s", sid, type(e).__name__)
 
 
 # ── digital assets: every text and picture comes from the slot that owns it ──────────────────────
-_bundle_cache: dict = {"at": 0.0, "bundle": None, "error": ""}
+_bundle_cache: dict = {"at": 0.0, "bundle": None, "error": "", "tried": 0.0, "busy": False}
 _bundle_lock = threading.Lock()
+
+
+def _registry(name: str) -> dict:
+    try:
+        return json.loads((Path(REGISTRY_DIR) / name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _herd() -> set:
+    """The owner's own offices, by every name the compiled herd gives them (`herd.offices.json`): «זהות» is the
+    business itself, so a page is never written from a client office's identity."""
+    names = set()
+    for name, o in ((_registry("herd.offices.json").get("offices") or {}).items()):
+        names |= {name, *((o or {}).get("aliases") or [])}
+    return names
+
+
+def assets_url() -> str:
+    """Where «זהות» answers: DIGITAL_ASSETS_URL; else this office's own `digital-assets`; else the door of the ONE
+    office of the herd that gives it over a link (`remote.<office>.digital-assets.json`: its door.base, or
+    module.host + link_port). The HP's registry alone holds the doors of five offices, four of them clients'
+    (2026-12-13): a door is never chosen from a client office, and two doors of the herd are not guessed between.
+    Else the plain local name. Read again every minute, so a link that comes up is used without a restart."""
+    if ASSETS_URL:
+        return ASSETS_URL
+    now = time.time()
+    if _assets_where["url"] and now - _assets_where["at"] < 60:
+        return _assets_where["url"]
+    url = ""
+    for entry in _registry("office.apps.json").get("apps") or []:
+        if entry.get("app") == "digital-assets" and entry.get("port"):
+            url = f"http://{entry.get('service') or 'digital-assets'}:{entry['port']}"
+    if not url:
+        herd, doors = _herd(), []
+        for p in sorted(Path(REGISTRY_DIR).glob("remote.*.digital-assets.json")):
+            entry = _registry(p.name)
+            office = (entry.get("remote") or {}).get("office") or ""
+            host, port = (entry.get("module") or {}).get("host"), entry.get("link_port") or entry.get("port")
+            base = ((entry.get("door") or {}).get("base") or (f"http://{host}:{port}" if host and port else "")).rstrip("/")
+            if entry.get("app") == "digital-assets" and base and office in herd:
+                doors.append(base)
+        if len(doors) == 1:
+            url = doors[0]
+        elif doors:
+            log.warning("digital-assets: %d offices of the herd give it (%s) — set DIGITAL_ASSETS_URL", len(doors),
+                        ", ".join(doors))
+    _assets_where.update(at=now, url=url or ASSETS_DEFAULT)
+    return _assets_where["url"]
+
+
+def _fetch_bundle(background: bool = False) -> dict | None:
+    """One ask of the asset service. The cache keeps a success; a failure leaves the last bundle as it was."""
+    headers = {"Host": ASSETS_HOST} if ASSETS_HOST else {}
+    data = None
+    try:
+        r = requests.get(f"{assets_url()}/api/bundle", timeout=12, headers=headers)
+        r.raise_for_status()
+        data = r.json() or {}
+    except (requests.RequestException, ValueError) as e:
+        with _bundle_lock:
+            _bundle_cache["error"] = f"{type(e).__name__}"
+    finally:
+        # Whatever happened, the next ask is allowed again — an error nobody expected must not leave the
+        # bundle frozen with `busy` set. Only the background ask owns `busy`; a forced one leaves it alone.
+        with _bundle_lock:
+            if data is not None:
+                _bundle_cache.update({"at": time.time(), "bundle": data, "error": ""})
+            if background:
+                _bundle_cache["busy"] = False
+    return data
 
 
 def bundle(force: bool = False) -> dict | None:
@@ -702,37 +818,43 @@ def bundle(force: bool = False) -> dict | None:
     None means "not reachable right now" and is a normal answer: the office keeps serving the last
     applied content (the files already carry the values — a push wrote them), because a website that
     goes down when an asset service naps is worse than a website one edit behind.
+
+    A visitor never waits on the asset service: a stale or missing bundle is asked for beside the
+    request, at most once per `BUNDLE_TTL`, and the page goes out with what is here now. A failure was
+    never remembered, so an office without the asset app (Examplek, 2026-12-04) waited 8–15 s on every
+    page for the name `digital-assets` to fail to resolve. `force` still asks, and waits for the answer.
     """
+    if force:
+        return _fetch_bundle()
     now = time.time()
     with _bundle_lock:
-        if not force and _bundle_cache["bundle"] is not None and now - _bundle_cache["at"] < BUNDLE_TTL:
-            return _bundle_cache["bundle"]
-    headers = {"Host": ASSETS_HOST} if ASSETS_HOST else {}
+        cached = _bundle_cache["bundle"]
+        if cached is not None and now - _bundle_cache["at"] < BUNDLE_TTL:
+            return cached
+        if _bundle_cache["busy"] or now - _bundle_cache["tried"] < BUNDLE_TTL:
+            return cached
+        _bundle_cache.update({"tried": now, "busy": True})
     try:
-        r = requests.get(f"{ASSETS_URL}/api/bundle", timeout=12, headers=headers)
-        r.raise_for_status()
-        data = r.json() or {}
-    except (requests.RequestException, ValueError) as e:
+        threading.Thread(target=_fetch_bundle, args=(True,), name="sites-bundle", daemon=True).start()
+    except RuntimeError:                    # no thread to be had: the next TTL asks again, the page goes out as is
         with _bundle_lock:
-            _bundle_cache["error"] = f"{type(e).__name__}"
-        return _bundle_cache["bundle"] if not force else None
-    with _bundle_lock:
-        _bundle_cache.update({"at": now, "bundle": data, "error": ""})
-    return data
+            _bundle_cache["busy"] = False
+    return cached
 
 
-def apply_assets(html: str, page: str = "") -> tuple[str, dict]:
+def apply_assets(html: str, page: str = "", base_url: str = "") -> tuple[str, dict]:
     """Rewrite every `data-da*` value in a page from the active bundle. Never raises: a page that
     cannot be rewritten is served as it is, and the report says the bundle was missing.
 
     `page` is where the document is inside the site, as the browser asked for it (`""` for the root,
-    `projects/x/` for a page in a directory): a file slot's URL is written relative to it."""
+    `projects/x/` for a page in a directory): a file slot's URL is written relative to it. `base_url` is
+    the page's public address, when it is asked for on its domain: structured data gets full URLs."""
     b = bundle()
     if not b:
         return html, {"assets": 0, "reason": "bundle unavailable"}
     try:
         import site_kit
-        out, report = site_kit.apply(html, b, file_url=lambda entry: _asset_url(entry, page))
+        out, report = site_kit.apply(html, b, file_url=lambda entry: _asset_url(entry, page), base_url=base_url)
         edits = report.get("changed") or []
         return out, {"assets": len(edits), "missing": report.get("missing") or [],
                      "report": {k: v for k, v in (report or {}).items() if k != "changed"}}
@@ -779,7 +901,7 @@ def _serve_asset(site: dict, rel: str) -> dict:
                 "body": b"Not Found"}
     headers = {"Host": ASSETS_HOST} if ASSETS_HOST else {}
     try:
-        r = requests.get(f"{ASSETS_URL}/files/{name}", timeout=20, headers=headers)
+        r = requests.get(f"{assets_url()}/files/{name}", timeout=20, headers=headers)
     except requests.RequestException as e:
         log.warning("asset fetch: %r", e)
         return {"status": 503, "headers": {"Content-Type": "text/plain; charset=utf-8"},

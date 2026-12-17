@@ -79,6 +79,9 @@ const nav = (u) => {
 };
 const sandbox = {
   URL,
+  // the page's language runtime (bina-lang.js, inlined first in index.html — DGO-3313) as it answers in a Hebrew
+  // office: the checks below read the Hebrew words
+  L: (he) => he,
   document: { getElementById: el, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], hidden: false,
               baseURI: 'http://localhost/a/computers/' },
   location: loc,
@@ -216,7 +219,7 @@ vm.runInContext(`${readFileSync(join(here, '..', 'static', 'host.js'), 'utf8')}\
 const H = sandbox.__h;
 H.open('nas', 'res');          // a computer nothing above has read: no figure from before to fall back on
 await H.tick();
-ok(html('hNotice').includes('<b>שירות המכונה</b>: ') && html('hNotice').includes('<b>אפליקציית האבטחה</b>: '),
+ok(html('hNotice').includes('<b>שירות המכונה</b>: ') && html('hNotice').includes('<b>יישום האבטחה</b>: '),
    "no source answering: the computer's page names each source that did not give figures");
 ok(['hCpu', 'hMem', 'hDisk', 'hNet', 'hCont', 'hInfo', 'hSvc'].every((id) => html(id).includes('לא נמדד')),
    '…and each figure and card reads «לא נמדד» — the skeleton was a loader that never ended');
@@ -227,7 +230,7 @@ ANSWERS['api/hosts/hp/security/api/host/overview'] = [502, { error: 'השירו�
 H.open('hp', 'res');
 await H.tick();
 ok(html('hNotice').includes('<b>שירות המכונה</b>: השירות במחשב ענה בשגיאה')
-   && html('hNotice').includes('<b>אפליקציית האבטחה</b>: השירות לא מותקן במחשב הזה'),
+   && html('hNotice').includes('<b>יישום האבטחה</b>: השירות לא מותקן במחשב הזה'),
    "…a source that answered with an error is said in the server's own words");
 ok(html('hCpu').includes('לא נמדד'), '…and its figures read «לא נמדד» too');
 H.close();

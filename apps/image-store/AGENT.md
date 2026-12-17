@@ -24,7 +24,7 @@ curl -s http://127.0.0.1:5055/v2/<service>/tags/list
 ```
 - A take pulls `127.0.0.1:5055/<service>@sha256:<digest>` for each digest the line's proof named
   (`refs/images/dgo-stable`), and tags it under the name the compose file gives the service. Then it runs
-  `BBOX_PREBUILT=1 dgo run`. Whatever it could not pull, it builds, as before.
+  `DGO_PREBUILT=1 dgo run`. Whatever it could not pull, it builds, as before.
 - On the origin, space is given back by deleting digests older than the last green versions, then the registry's
   garbage collection. Never delete on a mirror: what it holds, it fetches again.
 

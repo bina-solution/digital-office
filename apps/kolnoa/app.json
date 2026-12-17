@@ -1,0 +1,67 @@
+{
+  "id": "kolnoa",
+  "title": {
+    "he": "קולנוע",
+    "en": "Kolnoa"
+  },
+  "layer": 3,
+  "people": "admins",
+  "kind": "service",
+  "page": "ai",
+  "version": "0.1.0",
+  "summary": {
+    "he": "אולפן הסרטים של הלשכה: הקלטת מסך, אנימציה, כתוביות ורינדור (OpenMontage), ופרויקט לכל סרט — סטוריבורד, קול, מוזיקה ומאסטר ב-‎−16 LUFS. בחינם על המחשב; כל מנוע בתשלום כבוי עד שתאשר",
+    "en": "The office's film studio: screen capture, motion graphics, captions and rendering (OpenMontage), and one project per film — storyboard, voice, music and a master at -16 LUFS. Free on the machine; every paid engine off until approved"
+  },
+  "capabilities": [
+    { "name": "video-studio", "type": "protocol", "endpoint": "http://kolnoa:8770", "required_ops": ["state", "renders"] }
+  ],
+  "ops": [
+    {"id": "state", "method": "GET", "path": "/api/state", "access": "read", "verb": "status",
+     "summary": {"he": "מה הסטודיו יכול עכשיו: גרסה, אחסון, תהליכים, וכל מנוע ומצבו", "en": "what the studio can do now: version, store, pipelines, every engine and its state"}},
+    {"id": "renders", "method": "GET", "path": "/api/renders", "access": "read", "verb": "renders",
+     "summary": {"he": "הסרטונים שהופקו, עם המדידות שלהם", "en": "the videos made, with their measures"}}
+  ],
+  "use": [
+    { "capability": "kv", "strength": "wants", "after": false, "dependency": "weak" }
+  ],
+  "connections": [],
+  "compose": "docker-compose.yml",
+  "agent": { "context": "AGENT.md", "order": 60 },
+  "routing": [
+    {
+      "host": "kolnoa",
+      "port": 8770,
+      "auth": "sso",
+      "module": {
+        "group": "בינה מלאכותית",
+        "icon": "video",
+        "embed": true,
+        "alias": "kolnoa",
+        "id": "kolnoa",
+        "name": "קולנוע",
+        "desc": "אולפן הסרטים של הלשכה — הסוכן מפיק כאן סרטונים: הקלטת הקונסולה, אנימציה, כתוביות ורינדור. חינם על המחשב; מנוע בתשלום רק באישורך",
+        "order": 40,
+        "service": "kolnoa",
+        "url_env": "KOLNOA_URL",
+        "url": "http://kolnoa:8770",
+        "passthrough": [{ "path": "/", "match": "prefix", "transport": "http", "strip_mount_prefix": true }]
+      },
+      "sso": {
+        "slug": "kolnoa",
+        "display_name": "Kolnoa",
+        "default_host": "kolnoa.localhost",
+        "base_url_env": "KOLNOA_BASE_URL",
+        "local_twin": true
+      },
+      "external": true
+    }
+  ],
+  "health": { "structural": "auto", "probe": { "http": "http://kolnoa:8770/healthz", "interval": "60s" } },
+  "progress_deadline_seconds": 900,
+  "data": {
+    "paths": ["data/kolnoa/projects", "data/kolnoa/models", "data/kolnoa/work"],
+    "on_uninstall": "keep"
+  },
+  "resources": { "cpus": "3", "memory": "4g" }
+}

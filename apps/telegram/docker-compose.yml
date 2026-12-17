@@ -23,6 +23,9 @@ services:
       - TG_DEFAULT_API_ID=${TV_DEFAULT_API_ID:-0}
       - TG_DEFAULT_API_HASH=${TV_DEFAULT_API_HASH:-00000000000000000000000000000000}
       - LOG_LEVEL=${TELEGRAM_LOG_LEVEL:-INFO}
+      # a sign-in code to a person's Telegram (signin_code.py, DGO-2632): the bot that writes it is the vault's only
+      # one, or the one named here (an instance id)
+      - TELEGRAM_SIGNIN_BOT=${TELEGRAM_SIGNIN_BOT:-}
     volumes:
       # which account is active, and which chats are listened to. Losing it loses two choices, not the login. In the
       # DGO folder's data/telegram/state (DGO-2019; a named store, so the relay's own can sit beside it); it was the

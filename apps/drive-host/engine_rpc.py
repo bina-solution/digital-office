@@ -1,3 +1,4 @@
+# Lifted from apps/drive-local/engine_rpc.py — keep the copies in step (G110).
 """engine_rpc — the engine side of `drive-engine.v1`, the one protocol between «קבצים» (the generic
 `drive` app) and every drive engine (apps/drive/ENGINES.md, DGO-1500).
 

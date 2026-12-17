@@ -37,6 +37,10 @@ REGISTRY = os.environ.get("DRIVE_REGISTRY_DIR", "/registry")
 PREFIX = "drive-"
 TIMEOUT = float(os.environ.get("DRIVE_ENGINE_TIMEOUT", "60"))
 STREAM_TIMEOUT = (10, float(os.environ.get("DRIVE_ENGINE_STREAM_TIMEOUT", "600")))
+# A READ the engine failed for a moment is asked once more before a person sees an error: on 2026-12-10 11:51 the
+# owner's phone opened a shared film and got a 502, because the engine's storage answered 544 «the connection to the
+# database timed out» (6.8 s, the HP's swap full) — the same link played three minutes later (DGO-3095, his msg 4033).
+RETRY_READ_PAUSE_S = float(os.environ.get("DRIVE_ENGINE_RETRY_PAUSE", "1.5"))
 ERROR_HEADER = "X-Drive-Engine-Error"
 PROFILE_KEY_HEADER = "X-Drive-Profile-Key"
 _TTL = 30
@@ -313,22 +317,37 @@ def post(eid, path, body, key=None, timeout=None):
 
 
 def _stream(eid, method, path, key=None, **kw):
-    """A byte answer: (status, headers, chunks). An error is the engine's JSON, marked by its header."""
-    try:
-        r = requests.request(method, url(eid) + path, headers=_headers(key, kw.pop("headers", None)),
-                             stream=True, timeout=STREAM_TIMEOUT, **kw)
-    except requests.RequestException as e:
-        raise _unreachable(eid, e)
-    if r.headers.get(ERROR_HEADER):
+    """A byte answer: (status, headers, chunks). An error is the engine's JSON, marked by its header.
+    A GET that the engine could not answer for a moment (no connection, or its error with a 5xx status) is asked once
+    more after RETRY_READ_PAUSE_S; a write, and a 4xx (a fact about the request), are never asked twice."""
+    extra = kw.pop("headers", None)
+    for attempt in (1, 2):
+        again = attempt == 1 and method == "GET"
         try:
-            doc = r.json()
-        except ValueError:
-            doc = {}
-        finally:
-            r.close()
-        _raise(doc, r.status_code, eid)
-    hdrs = {k: v for k, v in r.headers.items() if k.lower() not in HOP_RESPONSE}
-    return r.status_code, hdrs, _raw(r)
+            r = requests.request(method, url(eid) + path, headers=_headers(key, extra),
+                                 stream=True, timeout=STREAM_TIMEOUT, **kw)
+        except requests.RequestException as e:
+            # a connection that never opened (ConnectionError, ConnectTimeout among them) is asked again; a read that
+            # timed out is not: it has already cost STREAM_TIMEOUT's 600 s (the second reader)
+            if again and isinstance(e, requests.ConnectionError):
+                log.warning("drive engine %s: %s on a read, asked once more", eid, type(e).__name__)
+                time.sleep(RETRY_READ_PAUSE_S)
+                continue
+            raise _unreachable(eid, e)
+        if r.headers.get(ERROR_HEADER):
+            try:
+                doc = r.json()
+            except ValueError:
+                doc = {}
+            finally:
+                r.close()
+            if again and r.status_code >= 500:
+                log.warning("drive engine %s: HTTP %s on a read, asked once more", eid, r.status_code)
+                time.sleep(RETRY_READ_PAUSE_S)
+                continue
+            _raise(doc, r.status_code, eid)
+        hdrs = {k: v for k, v in r.headers.items() if k.lower() not in HOP_RESPONSE}
+        return r.status_code, hdrs, _raw(r)
 
 
 class Sized:

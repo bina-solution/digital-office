@@ -43,8 +43,10 @@ before its own work, and one replayed attach that never ended held every Plane w
 - one flush starts no entry after FLUSH_S; what is left waits in line.
 What is NOT closed: while the head waits for its retry, or after a send that failed, a run's own write goes out live
 ahead of it (the hooks' `flush || true`, as before for a failure) — a queued `start` may land after a live `done`. A
-write kept behind a busy queue that Plane then refuses for good (a wrong ref) stops the queue at its head, as a kept
-offline write always could (issues/a-queued-attach-replays-a-staged-path-…: `held/`). `tasks batch` is not counted a
+send that fails for another reason, one that may pass (exit 1), still stops the queue at its head. A write Plane
+refuses for good (the item it names does not exist: exit ANSWERED_REFUSED), or whose words are no command, no longer
+does: it is set aside in `held/`, kept and said (DGO-3094). An entry another user wrote is sent only by a run that can
+also take it out of the queue — never from here, to be sent again by its owner's. `tasks batch` is not counted a
 write by hooks/tasks, so it is never kept. A flush of the code before `replay.lock` holds `lock` while it sends: this
 lands on an office when none runs there.
 """
@@ -54,6 +56,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -68,6 +71,10 @@ WRITE_VERBS = ("start", "done", "comment", "take", "attach", "label", "unlabel",
 #: The exit of a write Plane ANSWERED and refused part of (tasks.py `attach`: a file it takes no such type of —
 #: the others landed). Sent and said; never sent again. The same number is tasks.py's ANSWERED_REFUSED.
 ANSWERED_REFUSED = 4
+#: The exit of a write refused for its LANGUAGE (tasks.py's LANGUAGE_REFUSED, kept_language.py's REFUSED, DGO-3486). This
+#: office's own replay only warns, but a replay sent through the hub is refused there — the hub does not know it is one
+#: (the second reader) — and so is one where the rule or the language differs: never sendable, set aside like the above.
+LANGUAGE_REFUSED = 6
 #: flush's exit when another run is sending the queue right now: the hooks keep a write behind it (above)
 BUSY = 5
 
@@ -97,7 +104,7 @@ def now() -> str:
 
 @contextlib.contextmanager
 def locked(d: str, name: str = "lock", wait: float | None = None):
-    """One holder at a time, across processes and across two `bbox` runs typed at once. Yields True once held; with
+    """One holder at a time, across processes and across two `dgo` runs typed at once. Yields True once held; with
     `wait`, gives up after that many seconds and yields False instead (another run holds it)."""
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, name), "w") as fh:
@@ -136,6 +143,10 @@ def count(d: str) -> int:
 def queue(d: str, verb: str, args: list, copies: list) -> int:
     """Keep one write: its verb, its arguments, and a copy of every file it carried (the plan file of
     `plan`, the documents of `attach`). Returns the number waiting — what the reply says."""
+    if not well_formed(verb, args):
+        # refused HERE, where its caller still hears it: kept, it could never be sent (DGO-3094: desk.to_items
+        # queued `[<ref>, --comment, …]`, and its replay ran `tasks <ref> --comment …`)
+        raise ValueError("a tasks write is kept with its verb first — %s %s" % (verb, " ".join(map(str, args[:2]))))
     with locked(d):
         p = os.path.join(d, "pending")
         # one past the LAST that waits — never a gap a partial flush left at the head, which sorts before what is older
@@ -169,6 +180,9 @@ def queue(d: str, verb: str, args: list, copies: list) -> int:
             json.dump({"seq": seq, "created": now(), "verb": verb, "args": new_args, "files": files},
                       fh, ensure_ascii=False)
         os.makedirs(p, exist_ok=True)
+        # root's write is the owner's to send and take out too — and so is what root kept here before this line
+        _own(os.path.join(d, "building"), d)
+        _own(p, d)
         for attempt in range(5):
             try:
                 os.rename(work, entry)
@@ -180,7 +194,7 @@ def queue(d: str, verb: str, args: list, copies: list) -> int:
         return len(pending(d))
 
 
-def bbox() -> str:
+def dgo() -> str:
     return os.environ.get("PLN_BBOX") or os.path.join(REPO, "dgo")
 
 
@@ -214,7 +228,7 @@ def _group_alive(pgid: int) -> bool:
 
 
 def _end(pgid: int, p: subprocess.Popen | None = None) -> bool:
-    """End a replay's whole process group — the bbox, its python, its docker client: TERM, then KILL what stayed.
+    """End a replay's whole process group — the dgo, its python, its docker client: TERM, then KILL what stayed.
     True when the group is gone; False when it is not this user's to end."""
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
@@ -347,6 +361,65 @@ def _removed(entry: str) -> bool:
     return True
 
 
+def well_formed(verb: str, args: list) -> bool:
+    """A replay runs `tasks <args>` (or `plan <args>`), so a tasks write's words begin with its own verb — what
+    hooks/tasks queues, `"${PASSTHRU[@]}"` with VERB its first."""
+    return verb == "plan" or bool(args) and args[0] == verb
+
+
+def _removable(entry: str) -> bool:
+    """Can THIS run take the entry out of the queue once it is sent? An entry another user wrote (the HP's root in
+    bina-ds shares this outbox) cannot be removed by a run of abc: sent from here, it would stay first in line and
+    its owner's next run would send it again — a comment written twice. Such an entry waits for a run that can."""
+    for top, _dirs, _files in os.walk(entry):
+        if not os.access(top, os.W_OK | os.X_OK):
+            return False
+    return os.access(os.path.dirname(entry), os.W_OK | os.X_OK)
+
+
+def _own(path: str, d: str) -> None:
+    """What root keeps here belongs to the outbox's owner. Azaria writes as root (bina-ds) into the checkout's outbox,
+    which its owner's runs flush too: a root-owned entry is one they can neither take out once sent nor set aside, so
+    it waited for a root run with a path to Plane — 15 writes from 2026-12-07 14:02 to 12-09 (DGO-3094). Nothing on
+    a system without uids, or when the owner is root itself."""
+    if getattr(os, "geteuid", lambda: -1)() != 0:
+        return
+    try:
+        st = os.stat(d)
+    except OSError:
+        return
+    if st.st_uid == 0:
+        return
+    for top, _dirs, files in os.walk(path):
+        for p in [top] + [os.path.join(top, f) for f in files]:
+            with contextlib.suppress(OSError):
+                os.chown(p, st.st_uid, st.st_gid)
+
+
+def _set_aside(d: str, entry: str, e: dict, why: str) -> bool:
+    """A write that no replay can ever send — Plane answered that its item does not exist, or its words are not a
+    command — leaves the line KEPT, in `held/<seq>-<verb>-<ref>`, and is said: first in line it would hold every later
+    write of this office for good (DGO-3094, 2026-12-07: 21 writes behind one comment on a ref that never existed;
+    the same on vps1, 2026-11-09 — issues/a-queued-attach-replays-a-staged-path-…, its last open task)."""
+    args = [str(a) for a in e.get("args") or []]
+    ref = next((a for a in args if re.fullmatch(r"[A-Z][A-Z0-9]*-\d+", a)), "")
+    name = "-".join(x for x in (os.path.basename(entry), e.get("verb") or "", ref) if x)
+    # a queue that emptied numbers from 000001 again: the same name may be held already, and a rename onto it fails —
+    # which would hold the line exactly as the entry did (the second reader, DGO-3094)
+    if os.path.exists(os.path.join(d, "held", name)):
+        name += time.strftime("-%Y%m%d-%H%M%S")
+    dst = os.path.join(d, "held", name)
+    try:
+        os.makedirs(os.path.join(d, "held"), exist_ok=True)
+        _own(os.path.join(d, "held"), d)
+        os.rename(entry, dst)
+    except OSError as err:
+        log("%s: %s — ואי אפשר להעביר אותו ל-held/ (%s); נעצר, %d ממתין" % (os.path.basename(entry), why, err, count(d)))
+        return False
+    log("%s: %s — נשמר ב-held/%s ולא יישלח שוב; %d ממתין" % (os.path.basename(entry), why, name, count(d)))
+    return True
+
+
 def _postpone(entry: str, e: dict | None = None) -> None:
     """The entry's replay was cut: it may still land (its `docker exec` goes on in the container), so it is not sent
     again before RETRY_S."""
@@ -416,7 +489,15 @@ def flush(d: str, quiet: bool = False) -> int:
                     % (time.strftime("%H:%M", time.localtime(again)), len(names)))
                 return 3
             verb = e.get("verb") or ""
-            cmd = [bbox(), "project-pln", "plan" if verb == "plan" else "tasks"] + list(e.get("args") or [])
+            if not _removable(entry):
+                log("%s: נכתב על ידי משתמש אחר — יישלח בריצה שלו, שיכולה גם להוציא אותו מהתור; %d ממתין"
+                    % (name, len(names)))
+                return 3
+            if not well_formed(verb, e.get("args") or []):
+                if not _set_aside(d, entry, e, "אינו פקודה (המילים לא מתחילות ב-%s)" % (verb or "פועל")):
+                    return 3
+                continue
+            cmd = [dgo(), "project-pln", "plan" if verb == "plan" else "tasks"] + list(e.get("args") or [])
             log("בתור — נשלח עכשיו: %s" % " ".join(cmd[1:]))
             env = dict(os.environ)
             env["PLN_OUTBOX_REPLAY"] = "1"          # never queue again from inside a replay
@@ -433,13 +514,19 @@ def flush(d: str, quiet: bool = False) -> int:
                 log("לא נשלח תוך %d ש׳ — הופסק; נשאר ראשון בתור וינוסה שוב בעוד %d דק׳, %d ממתין"
                     % (REPLAY_S, RETRY_S // 60, count(d)))
                 return 3
-            if rc == ANSWERED_REFUSED and verb == "attach":   # only attach says it; any other 4 keeps its entry
-                # Plane answered and refused part of it (a file it takes no such type of): the rest landed, and
-                # sending it again cannot change the answer. It is said and leaves the queue — kept, it would
-                # stop every later write of this office behind it for good (DGO-1628's second reader).
-                log("נשלח — Plane דחה חלק ממנו (נאמר למעלה), ולא יישלח שוב")
-                sent += 1
-                if not _removed(entry):
+            if rc == ANSWERED_REFUSED:
+                # Plane ANSWERED and refused: the item it names does not exist (tasks.py `find`, any verb), or — an
+                # attach — part of its files (a type it takes not) while the rest landed. Sending it again cannot
+                # change the answer, and kept first in line it would stop every later write of this office behind it
+                # for good (DGO-1628's second reader). Which of the two the replay said is in the lines above, so the
+                # entry leaves the line KEPT in held/, never deleted: an attach on a missing item landed nothing, and
+                # its copies are the only ones (the second reader, DGO-3094).
+                why = "Plane ענה וסירב (נאמר למעלה)" if verb == "attach" else "Plane ענה שאין פריט כזה (נאמר למעלה)"
+                if not _set_aside(d, entry, e, why):
+                    return 3
+                continue
+            if rc == LANGUAGE_REFUSED:
+                if not _set_aside(d, entry, e, "נדחה: הטקסט אינו בשפת הלשכה (נאמר למעלה, DGO-3486)"):
                     return 3
                 continue
             if rc != 0:
@@ -495,7 +582,11 @@ def main(argv: list) -> int:
         if not want or want not in WRITE_VERBS or not args:
             sys.stderr.write("usage: outbox.py queue --verb <verb> [--copy FILE]… -- <args…>\n")
             return 2
-        print(queue(d, want, args, copies))
+        try:
+            print(queue(d, want, args, copies))
+        except ValueError as err:
+            sys.stderr.write("outbox.py queue: %s\n" % err)
+            return 2
         return 0
     if verb == "flush":
         return flush(d, quiet="--quiet" in rest)

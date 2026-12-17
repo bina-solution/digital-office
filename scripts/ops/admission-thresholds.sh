@@ -36,14 +36,27 @@
 
 # Minimum MemAvailable to START heavy work, MiB. At the 03:49 slide the VM had 192 MiB free while
 # swap still had 4.3 GiB spare — a swap-only gate would have admitted the job. This is the number
-# that catches it.
-: "${ADMISSION_MIN_AVAIL_MIB:=1536}"
+# that catches it. It is a share of THIS machine's memory: 15.5 %, the 1536 MiB measured on that
+# 9.7 GiB VM — a fixed number was right for that one machine only (the owner, msg 3130: «הכל חייב
+# להיות דינמי ברמת המוצר ולא מה שקבוע במקרה שלנו», DGO-2857). Read from the /proc heavy-ready.sh
+# reads (HEAVY_PROC); a meminfo that cannot be read keeps 1536.
+_at_share=""
+if [ -z "${ADMISSION_MIN_AVAIL_MIB:-}" ]; then
+  _at_share=1
+  ADMISSION_MIN_AVAIL_MIB="$(awk '/^MemTotal:/ {printf "%d", $2 / 1024 * 0.155}' "${HEAVY_PROC:-/proc}/meminfo" 2>/dev/null)" || :
+  case "${ADMISSION_MIN_AVAIL_MIB}" in ''|0|*[!0-9]*) ADMISSION_MIN_AVAIL_MIB=1536 ;; esac
+fi
 
 # Minimum MemAvailable to run a full 33-container stack bring-up, MiB. Higher than the figure
 # above because bringing the stack UP is the heaviest thing this machine does; the runner's door
 # (apps/ci-runner/prejob.sh, a `stack` class job) is gating exactly that. Kept as GiB-granularity
 # because its historical env var is GiB.
 : "${ADMISSION_STACK_MIN_AVAIL_GB:=6}"
+# a light job never needs more than the whole stack's bring-up: above ~40 GB the share would pass it (second reader)
+if [ -n "${_at_share}" ] && [ "${ADMISSION_MIN_AVAIL_MIB}" -gt $(( ${ADMISSION_STACK_MIN_AVAIL_GB%%[!0-9]*} * 1024 )) ] 2>/dev/null; then
+  ADMISSION_MIN_AVAIL_MIB=$(( ${ADMISSION_STACK_MIN_AVAIL_GB%%[!0-9]*} * 1024 ))
+fi
+unset _at_share
 
 # Swap utilisation above which nothing heavy should start, percent. The documented precondition at
 # the 03:31 teardown was 5.6 GiB of 6.0 GiB consumed.

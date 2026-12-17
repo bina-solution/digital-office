@@ -158,14 +158,14 @@ class Door(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise core.Refused("גוף הבקשה צריך להיות אובייקט JSON, למשל {\"provider\": \"indox\"}", 400)
                 return self._ok("sync", run_sync(body.get("provider"), body.get("accept_shrink") is True))
-            return self._send(404, {"ok": False, "detail": "אין דרך כזו באפליקציית המסמכים"})
+            return self._send(404, {"ok": False, "detail": "אין דרך כזו ביישום המסמכים"})
         except core.Refused as e:
             return self._send(e.code, {"ok": False, "detail": e.detail})
         except ValueError as e:                           # a bad number or a body that is not JSON: the caller's
             return self._send(400, {"ok": False, "detail": f"בקשה לא תקינה: {e}"})
         except Exception as e:                            # noqa: BLE001 — ours: an answer, never an empty reply
             sys.stderr.write(f"documents: {method} {path}: {type(e).__name__}: {e}\n")
-            return self._send(500, {"ok": False, "detail": "תקלה פנימית באפליקציית המסמכים — הפרטים ביומן שלה"})
+            return self._send(500, {"ok": False, "detail": "תקלה פנימית ביישום המסמכים — הפרטים ביומן שלו"})
 
     def _get(self, doc_id: str):
         row = INDEX.get(doc_id)

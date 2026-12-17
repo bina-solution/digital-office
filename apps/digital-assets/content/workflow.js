@@ -59,7 +59,7 @@ For each piece, in order:
 3. Write the whole piece in natural, dense Hebrew, in the brief's voice: the answer first, no filler, honest trade-offs, fair to competitors, an «לשכה» (never «משרד») for an installation, media placeholders with alt text, the :::dgo box where the brief requires it, FAQ in front matter, at least 3 internal dgo:// links, and every source in front matter and inline.
 4. Save it to its FILE (create the folder if needed). Run every check of the brief's checklist — the banned-phrase/emoji/exclamation grep, the word count, the ruby front-matter parse — fix until all pass, then fill words and reading_minutes.
 
-Rules: write only your job's files; do not commit; do not run bbox, docker or anything that changes the machine; never invent a person, a quote, a statistic, a price or a source — a fact about DGO you need and FACTS.md lacks becomes [[fact: …]].
+Rules: write only your job's files; do not commit; do not run dgo, docker or anything that changes the machine; never invent a person, a quote, a statistic, a price or a source — a fact about DGO you need and FACTS.md lacks becomes [[fact: …]].
 
 Return the structured result for every piece.`
 

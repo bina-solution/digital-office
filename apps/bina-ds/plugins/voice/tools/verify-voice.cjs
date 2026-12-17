@@ -13,13 +13,15 @@
  *   docker exec voice-verify sh -c 'cd /tmp && npm i playwright-core@1.49.1'
  *   docker cp this-file voice-verify:/verify-voice.cjs
  *   docker cp note16k.wav voice-verify:/tmp/note16k.wav        # 16 kHz mono PCM WAV, the "microphone"
- *   TOKEN=$(./scripts/dc logs bina-ds | grep -o "dsh web: http://127.0.0.1:3080/?token=[A-Za-z0-9_-]*" | tail -1 | sed 's/.*token=//')
- *   docker exec -e BASE_URL=http://bina.localhost:3080 -e TOKEN=$TOKEN \
+ *   docker exec -e BASE_URL=http://bina.localhost:3080 -e ORIGIN=console \
  *     -e HOST_MAP="bina.localhost $(getent hosts bina-ds | awk '{print $1}')" \
  *     voice-verify node /verify-voice.cjs
  *
- * The token is the harness's LAUNCH token (printed at boot), not the agent API token; the harness
- * refuses any Host it was not told about, hence HOST_MAP + `--host-resolver-rules`.
+ * ORIGIN=console signs the browser in the way the office's edge does — its identity header, which
+ * customize.sh trusts (DSH_TRUST_PROXY_AUTH_HEADER): an office's harness no longer prints its LAUNCH
+ * token into its log (cordis.patch.yml, DGO-3095). TOKEN=… still works for a harness started with
+ * DSH_PRINT_URL=1, which does (accept.sh's throwaway). The harness refuses any Host it was not told
+ * about, hence HOST_MAP + `--host-resolver-rules`.
  */
 const { chromium } = require("/tmp/node_modules/playwright-core");
 

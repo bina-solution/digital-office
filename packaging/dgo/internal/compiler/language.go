@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"regexp"
 	"runtime"
 	"sort"
@@ -51,6 +52,22 @@ func declaredLanguage(doc *yamlish.Map) string {
 		return ""
 	}
 	return pyLower(pyval.Strip(pyval.Str(v)))
+}
+
+// machineLanguage is machine_language() (DGO-3007, «ברירת מחדל לפי המכונה»): the locale's language part, asked as
+// POSIX asks it — LC_ALL, then LC_MESSAGES, then LANG, the first that is set — when a dictionary has it, else "".
+func machineLanguage() string {
+	for _, name := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if raw := os.Getenv(name); raw != "" {
+			code := strings.Split(strings.Split(strings.Split(raw, ".")[0], "@")[0], "_")[0]
+			code = pyLower(pyval.Strip(code))
+			if _, ok := languageOf(code); ok {
+				return code
+			}
+			return ""
+		}
+	}
+	return ""
 }
 
 // stateLanguage is state_language(state): the declared code when a dictionary has it, else the default.

@@ -506,14 +506,14 @@ type secondForm struct {
 
 var secondPages = template.Must(template.Must(pages.Clone()).Parse(`
 {{define "second"}}{{template "top" (head "שלב שני" "")}}
-<h1>{{if .Enrol}}שלב שני לכניסה{{else}}הקוד מהאפליקציה{{end}}</h1>
+<h1>{{if .Enrol}}שלב שני לכניסה{{else}}הקוד מהיישום{{end}}</h1>
 {{if .Enrol}}
 <div class="xn-sub">החשבון הזה פותח את כל הלשכה, ולכן הכניסה אליו צריכה גם קוד מהטלפון. פעם אחת:</div>
-<p>1. <a class="btn" href="{{.Link}}">הוספה לאפליקציית האימות</a></p>
-<p><small>או מקלידים באפליקציה (Google Authenticator, Microsoft Authenticator, 1Password…) את המפתח:</small><br><code dir="ltr" style="user-select:all;word-break:break-all">{{.KeySpace}}</code></p>
-<p>2. מקלידים כאן את 6 הספרות שהאפליקציה מציגה.</p>
+<p>1. <a class="btn" href="{{.Link}}">הוספה ליישום האימות</a></p>
+<p><small>או מקלידים ביישום (Google Authenticator, Microsoft Authenticator, 1Password…) את המפתח:</small><br><code dir="ltr" style="user-select:all;word-break:break-all">{{.KeySpace}}</code></p>
+<p>2. מקלידים כאן את 6 הספרות שהיישום מציג.</p>
 {{else}}
-<div class="xn-sub">פתחו את אפליקציית האימות והקלידו את 6 הספרות של «{{.Name}}». אין טלפון בהישג יד? אחד מקודי הגיבוי.</div>
+<div class="xn-sub">פתחו את יישום האימות והקלידו את 6 הספרות של «{{.Name}}». אין טלפון בהישג יד? אחד מקודי הגיבוי.</div>
 {{end}}
 {{if .Error}}<p class="xn-alert" role="alert">{{.Error}}</p>{{end}}
 <form class="xn-form" method="post" action="/second">
@@ -536,7 +536,7 @@ func renderSecond(w http.ResponseWriter, status int, name string, data any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(status)
-	_ = secondPages.ExecuteTemplate(w, name, data)
+	writePage(w, secondPages, name, data)
 }
 
 func secondUnavailable(w http.ResponseWriter, err error) {
@@ -640,13 +640,20 @@ func (s *server) passwordThenStep(w http.ResponseWriter, r *http.Request, book *
 		s.renderLogin(w, http.StatusUnauthorized, loginForm{ReturnTo: rd, State: st, Error: "שם המשתמש או הסיסמה שגויים."})
 		return
 	}
+	s.stepAfter(w, r, book, u, rd, st, now, "password accepted")
+}
+
+// stepAfter is what follows a first step that proved the account — its password, or a code to its own address or
+// Telegram (code.go, DGO-2632): never a session, but a step cookie and the second step's card (enrolment first while
+// the account has no key yet). `what` names the first step in the log.
+func (s *server) stepAfter(w http.ResponseWriter, r *http.Request, book *secondBook, u *user, rd, st string, now time.Time, what string) {
 	on, err := book.enrolled(u.Name)
 	if err != nil {
 		secondUnavailable(w, err)
 		return
 	}
 	nonce := randomToken(16)
-	log.Printf("forward-auth: password accepted, second step next: user=%q ip=%q enrolled=%t", u.Name, clientIP(r), on)
+	log.Printf("forward-auth: %s, second step next: user=%q ip=%q enrolled=%t", what, u.Name, clientIP(r), on)
 	if !on {
 		// The SAME browser coming back (a reload, a resubmit after leaving for the authenticator app)
 		// keeps its key — the phone already holds it; any other browser gets a new one.
@@ -682,7 +689,7 @@ func (s *server) secondHandler(w http.ResponseWriter, r *http.Request, book *sec
 		s.clearStep(w)
 		log.Printf("forward-auth: second step closed after wrong codes: user=%q ip=%q", name, clientIP(r))
 		renderProblem(w, http.StatusTooManyRequests, problem{Title: "יותר מדי קודים שגויים", Sub: "שלב שני",
-			Text:   "הכניסה הזאת נסגרה. נכנסים מחדש מדף הכניסה, עם הסיסמה ואחריה קוד חדש מהאפליקציה.",
+			Text:   "הכניסה הזאת נסגרה. נכנסים מחדש מדף הכניסה, עם הסיסמה ואחריה קוד חדש מהיישום.",
 			Action: "/login", ActionText: "לדף הכניסה"})
 	}
 	if !book.open(stp.Nonce) {
@@ -717,7 +724,7 @@ func (s *server) secondHandler(w http.ResponseWriter, r *http.Request, book *sec
 				return
 			}
 			f := s.enrolForm(name, key)
-			f.Error = "הקוד לא מתאים. הקלידו את 6 הספרות שמוצגות עכשיו באפליקציה."
+			f.Error = "הקוד לא מתאים. הקלידו את 6 הספרות שמוצגות עכשיו ביישום."
 			renderSecond(w, http.StatusBadRequest, "second", f)
 			return
 		}

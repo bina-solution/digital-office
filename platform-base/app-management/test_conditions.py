@@ -1,7 +1,7 @@
 """Unit tests for the condition machinery in app.py.
 
 Conditions are the platform's answer to "what is actually wrong", and every consumer — the store
-UI, `bbox`, and eventually an alerting rule — branches on `reason`. That makes the reason strings a
+UI, `dgo`, and eventually an alerting rule — branches on `reason`. That makes the reason strings a
 contract, not an implementation detail, so they get tested here rather than eyeballed on a running
 stack. Every case below is one a live stack cannot be made to demonstrate on demand: an expired
 OAuth grant, a docker socket that vanished, a deployment that never converged.

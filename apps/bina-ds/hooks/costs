@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: costs — what each conversation of the office agent spent between two times, by the cost meter's own fold: ./dgo bina costs --since 2026-12-15T13:47Z [--until …] [--top 12] [--json]
+# DGO-3507 (the owner, msg 5002): one central calculation of where the money went. The meter folds a conversation's
+# whole life; this folds the same events, only the window's (apps/bina-ds/plugins/cost-meter/tools/window.mjs), run in
+# the agent's container, where the plugin and the conversations are. Read-only.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help|"") sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; [ -n "${1:-}" ]; exit $(( $? ? 2 : 0 )) ;; esac
+dcx exec -T bina-ds node --input-type=module - "$@" < "$(npath "${REPO_ROOT}/apps/bina-ds/plugins/cost-meter/tools/window.mjs")"

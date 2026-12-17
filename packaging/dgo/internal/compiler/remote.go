@@ -42,7 +42,8 @@ type remoteApp struct {
 	port                             int64
 	apiPort                          any // its agent's second door, an int64 — nil when it publishes none
 	name, nameEn, icon, group, desc  string
-	order                            any // a number: the block's, or 900 (tileOrder)
+	descEn                           string // the peer's English description (DGO-3003); "" when it publishes none
+	order                            any    // a number: the block's, or 900 (tileOrder)
 	host, health                     string
 	moduleKind, modulePath, moduleID string
 	identity                         *yamlish.Map // `to` and `from`, each only where set
@@ -81,6 +82,7 @@ type remoteEntry struct {
 	linkPort        int64
 	label           *yamlish.Map // {he, en}: one object, shared by every tile of the office as in Python
 	link, commit    string
+	language        string       // the office's own language (DGO-3003); "" = this office's
 	mark            *yamlish.Map // the office's colour and animal; nil without dgo-extend's vocabulary
 	identTo         any          // the link's one `to`, or nil
 	identFrom       []string
@@ -151,7 +153,7 @@ func planRemote(repo, name string, block []any) ([]remoteEntry, []string, error)
 		// capability and no screen at all.
 		apps, ok := get(entry, "apps").([]any)
 		if !ok || (len(apps) == 0 && len(doorList) == 0) {
-			refuse("%s.apps חייב להיות רשימה של אפליקציות שהלשכה הזו מציגה", where)
+			refuse("%s.apps חייב להיות רשימה של יישומים שהלשכה הזו מציגה", where)
 			continue
 		}
 		var clean []remoteApp
@@ -165,7 +167,7 @@ func planRemote(repo, name string, block []any) ([]remoteEntry, []string, error)
 			field := func(k string) any { v, _ := app.Get(k); return v }
 			aid := pyLower(pyval.Strip(pyval.Str(orEmpty(field("app")))))
 			if !labelRE.MatchString(aid) {
-				refuse("%s.app %s אינו מזהה אפליקציה תקין", at, pyval.Repr(field("app")))
+				refuse("%s.app %s אינו מזהה יישום תקין", at, pyval.Repr(field("app")))
 				continue
 			}
 			alias := field("alias")
@@ -178,13 +180,13 @@ func planRemote(repo, name string, block []any) ([]remoteEntry, []string, error)
 				continue
 			}
 			if owner, taken := seenLabel[oid+"."+label]; taken {
-				refuse("%s.alias '%s' כבר נתפס על ידי %s — שתי אפליקציות של אותה לשכה לא יכולות לחלוק מארח", at, label, owner)
+				refuse("%s.alias '%s' כבר נתפס על ידי %s — שני יישומים של אותה לשכה לא יכולים לחלוק מארח", at, label, owner)
 				continue
 			}
 			port, err := pyInt(field("port"))
 			if err != nil {
 				if errors.Is(err, errNotInt) {
-					refuse("%s.port חייב להיות מספר — הפורט שהאפליקציה מאזינה עליו בלשכה שמגישה אותה", at)
+					refuse("%s.port חייב להיות מספר — הפורט שהיישום מאזין עליו בלשכה שמגישה אותו", at)
 					continue
 				}
 				return nil, nil, raisedAt(at+".port", err)
@@ -246,7 +248,7 @@ func planRemote(repo, name string, block []any) ([]remoteEntry, []string, error)
 			seenLabel[oid+"."+label] = oid + ":" + aid
 			host := pyLower(pyval.Strip(pyval.Str(orEmpty(field("host")))))
 			if host != "" && !authorityRE.MatchString(host) {
-				refuse("%s.host %s אינו שם מארח תקין — זה השם שהאפליקציה של הלשכה האחרת מצפה לקבל בכותרת Host", at, pyval.Repr(field("host")))
+				refuse("%s.host %s אינו שם מארח תקין — זה השם שהיישום של הלשכה האחרת מצפה לקבל בכותרת Host", at, pyval.Repr(field("host")))
 				continue
 			}
 			title, _ := field("title").(*yamlish.Map) // `app.get("title") or {}`, and {} unless a dict
@@ -269,7 +271,8 @@ func planRemote(repo, name string, block []any) ([]remoteEntry, []string, error)
 				nameEn:     pyval.Str(either(either(field("name_en"), get(title, "en")), nameHe)),
 				icon:       pyval.Str(either(field("icon"), "external")),
 				group:      pyval.Str(either(field("group"), "מרוחק")),
-				desc:       pyval.Str(either(field("desc"), "אפליקציה של הלשכה "+oid)),
+				desc:       pyval.Str(either(field("desc"), "יישום של הלשכה "+oid)),
+				descEn:     pyval.Str(either(either(field("desc_en"), field("summary_en")), "")), // the peer's ENGLISH description (DGO-3003), as plan() reads it
 				order:      tileOrder(get(app, "order")),
 				host:       host,
 				health:     pyval.Str(either(field("health"), "/healthz")),
@@ -365,10 +368,23 @@ func planRemote(repo, name string, block []any) ([]remoteEntry, []string, error)
 			}
 			door = p
 		}
+		// THE OFFICE'S LANGUAGE (DGO-3003), as plan(): optional, declared beside the office it describes,
+		// and refused by name when no dictionary has it — a typo must not render a frame nobody can
+		// translate. Unsaid, the app is shown in THIS office's language.
+		lang := pyLower(pyval.Strip(pyval.Str(either(get(entry, "language"), ""))))
+		if lang != "" {
+			if _, ok := languageOf(lang); !ok {
+				refuse("%s.language %s is not a language this platform has a dictionary for "+
+					"(expected one of %s); omitted, the office reads this office's own language",
+					where, pyval.Repr(get(entry, "language")), strings.Join(languageCodes(), ", "))
+				continue
+			}
+		}
 		e := remoteEntry{office: oid, address: addr, apps: clean, doors: doors, linkPort: door.N,
 			label:     officeLabel(get(entry, "label"), oid, where, refuse),
 			link:      pyval.Str(either(get(entry, "link"), oid)),
 			commit:    pyval.Str(either(get(entry, "commit"), "")),
+			language:  lang,
 			mark:      officeMark(repo, get(entry, "mark"), oid),
 			identFrom: from}
 		if len(users) == 1 {

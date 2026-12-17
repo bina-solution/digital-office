@@ -261,7 +261,9 @@ func setDisposition(txt, aid, dispo, by string, create bool) (string, bool, erro
 	if last < 0 {
 		return "", false, errors.New("platform.state.yaml has no apps: block to extend")
 	}
-	lines = slices.Insert(lines, last+1, pyLjust("  "+aid+":", 20)+repl+"   # added by "+by)
+	// the space after the colon is the key's, not the padding's: an id of 17 characters or more was written
+	// `bina-claude-willi:{ …`, which no YAML reader parses — set_disposition()'s own line (DGO-2868)
+	lines = slices.Insert(lines, last+1, pyLjust("  "+aid+": ", 20)+repl+"   # added by "+by)
 	return strings.Join(lines, "\n") + "\n", true, nil
 }
 
@@ -552,6 +554,43 @@ const maxNesting = 100
 // (`fetched` — when a catalog was read — is a reading, not a declaration), else the old `remote:` (and
 // a legacy `serve:`) cut out and the new block appended. A block that nests too deep, or that the next
 // native read would not read back as written, is refused instead — the sentence why, nothing written.
+// keptLanguage is reconcile.py's _kept_language(): the per-office declarations that survive a re-project of
+// the `remote:` block, carried by office id. The block is rebuilt from a linked office's catalog, and a
+// catalog says nothing about what is declared HERE about that office — its language (DGO-3003) is one. An
+// incoming entry that brings its own word keeps its own.
+func keptLanguage(have []any, block []any) []any {
+	kept := map[string]any{}
+	for _, e := range have {
+		m, ok := e.(*yamlish.Map)
+		if !ok {
+			continue
+		}
+		office := pyLower(pyval.Strip(pyval.Str(orEmpty(get(m, "office")))))
+		if office != "" && truthy(get(m, "language")) {
+			kept[office] = get(m, "language")
+		}
+	}
+	out := make([]any, len(block))
+	for i, e := range block {
+		out[i] = e
+		m, ok := e.(*yamlish.Map)
+		if !ok || truthy(get(m, "language")) {
+			continue
+		}
+		office := pyLower(pyval.Strip(pyval.Str(orEmpty(get(m, "office")))))
+		if was, has := kept[office]; has {
+			c := yamlish.NewMap()
+			for _, k := range m.Keys() {
+				v, _ := m.Get(k)
+				c.Set(k, v)
+			}
+			c.Set("language", was)
+			out[i] = c
+		}
+	}
+	return out
+}
+
 func writeRemote(repo string, block []any, stderr io.Writer) (changed bool, refused string, err error) {
 	lock := lockState(repo)
 	defer lock.release()
@@ -569,6 +608,7 @@ func writeRemote(repo string, block []any, stderr io.Writer) (changed bool, refu
 	}
 	cur, _ := doc.Get("remote")
 	have, _ := cur.([]any)
+	block = keptLanguage(have, block) // what was declared HERE survives the re-project (DGO-3003)
 	was, err := declared(have)
 	if err != nil {
 		return false, "", err
@@ -708,7 +748,7 @@ func failed(err error, stderr io.Writer) int {
 }
 
 // stateLock is the advisory lock every native writer of platform.state.yaml holds from its read to its
-// replace: data/.locks/platform.state, beside the heavy-job lock bbox keeps in the same directory
+// replace: data/.locks/platform.state, beside the heavy-job lock dgo keeps in the same directory
 // (scripts/lib.sh heavy_admit); the kernel releases it when this process ends, crashes included.
 // reconcile.py takes the same lock (DGO-616, _state_lock). One that cannot be taken stops nothing on
 // either side: as heavy_admit does, the writer goes on without it — and this side says so when, and

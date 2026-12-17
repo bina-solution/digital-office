@@ -459,6 +459,11 @@ function refreshRecipes() {
     }
   }
   try { seen.push(`ops.py:${fs.statSync(OPS).mtimeMs}`); } catch { /* no matcher */ }
+  // where a recipe runs is the herd's choice (ops.py → scripts/herd_home.py): a change of the herd or of what the
+  // linked offices publish is a new recipe too (DGO-2822)
+  for (const f of [path.join("apps", "computers", "herd.yaml"), path.join("scripts", "herd_home.py"), path.join(".generated", "registry")]) {
+    try { seen.push(`${f}:${fs.statSync(path.join(OFFICE, f)).mtimeMs}`); } catch { /* not on this office */ }
+  }
   const now = seen.sort().join("|");
   if (now !== recipesFrom) { recipes.clear(); recipesFrom = now; }
 }
@@ -484,13 +489,31 @@ function textOf(m) {
   return typeof m.content === "string" ? m.content
     : Array.isArray(m.content) ? m.content.map((p) => (p && typeof p.text === "string" ? p.text : "")).join("") : "";
 }
+// The group relay's message (apps/azaria-group/relay) is a long text around the person's few words: his message is
+// the one line `TG: <who> <time> msg <n> [@<model>] <his words>` (DESK.md, «Every TG: message»), its own following
+// lines with it, and the rest is the relay's brief. A long text is never matched (ops.py: a long message is no errand
+// by two common words), so the recipe is matched on his words alone. Measured 2026-12-03 (DGO-2822): on the «@ds»
+// route the mail recipe never reached Azaria — at 12:00 he searched the checkout for 6 min 41 s, and at 20:24 he
+// answered «שולח את המייל עכשיו» and sent nothing. Two TG lines are two messages: the whole text, as before.
+const TG_LINE = /^TG: .*? msg \d+ (?:@\S+\s+)?(.+)$/;
+function requestOf(text) {
+  const lines = text.split("\n").map((l) => l.trim());
+  const at = lines.flatMap((l, i) => (TG_LINE.test(l) ? [i] : []));
+  if (at.length !== 1) return text;
+  const words = [TG_LINE.exec(lines[at[0]])[1]];
+  for (const l of lines.slice(at[0] + 1)) {
+    if (!l || /^(↩|desk:|route:|file:|\d+\.\s)/.test(l)) break;     // a blank line or the relay's own: his words end
+    words.push(l);
+  }
+  return words.join(" ").trim();
+}
 function withRecipes(j, find = recipesFor) {
   if (!j || !Array.isArray(j.messages) || !Array.isArray(j.tools) || !j.tools.length) return false;
   // the person's messages; the harness's own runtime-context note is no request
   const asks = j.messages.filter((m) => m && m.role === "user").map((m) => [m, textOf(m).trim()])
     .filter(([, text]) => text && !text.startsWith("Current runtime context") && !text.includes(RECIPE_MARK));
   if (!asks.length) return false;
-  const found = find(asks.map(([, text]) => text));
+  const found = find(asks.map(([, text]) => requestOf(text)));
   let changed = false;
   asks.forEach(([m], i) => {
     if (!found[i]) return;

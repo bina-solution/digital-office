@@ -43,8 +43,8 @@ except ImportError:                                     # pragma: no cover - hos
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 HERE = pathlib.Path(__file__).resolve().parent
-LOADING = "טוען את רשימת האפליקציות…"
-TRUTHFUL = "רשימת האפליקציות לא נטענה"
+LOADING = "טוען את רשימת היישומים…"            # the defective header, in today's words (msg 2827: יישום): it must not come back
+TRUTHFUL = "רשימת היישומים לא נטענה"
 #: what the console's 502 looks like to this screen — the sentence the owner saw in the card.
 REASON = "אין תשובה מהשירות (502)"
 

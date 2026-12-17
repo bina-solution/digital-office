@@ -30,7 +30,7 @@ is off: all media goes through this bridge. Names and chat but no video = the me
   three bad ticks → «⚠️ ההקלטה מאבדת קול/תמונה» in the room and a warning notification;
   `<room>_<time>.capture.json` beside each video. `mod_meet_silent_mic.lua` and the page's red banner:
   no microphone, never heard, or gone silent → told within 10–20 s. `mod_meet_share_notice.lua` tells
-  the sharer.
+  the sharer; no picture while recording → an amber banner (EXF-641, README).
 - Live captions: each person's own browser captions that person's voice (Web Speech API on Jitsi's
   microphone track; in Chrome that is Google's speech service), shows it to the room over the video,
   and `mod_meet_captions.lua` writes it down per meeting (`/var/lib/prosody/meet-captions`, door
@@ -39,7 +39,8 @@ is off: all media goes through this bridge. Names and chat but no video = the me
 
 ## Transcripts → Plane (DGO-834)
 `blueprint/n8n/meetRecordings01`, run one at a time by meet-start (`MEET_WORKFLOW_HOOK`): audio →
-`speech` twice (ivrit/he and whisper/auto, untranslated, DGO-955) → one MEET item per recording.
+`speech` in the office's passes (README: Settings, `MEET_TRANSCRIPTION`), untranslated (DGO-955) → one
+MEET item per recording, first pass first.
 
 ## «קדימה» after a meeting
 The meeting's page stays «עיבוד ראשון» until `tools/flow/` writes its flow folder; tasks live only in
@@ -49,8 +50,8 @@ meeting decided is built in the same run to its `apps/<app>/product.json`; this 
 (context/private/docs/kadima-meeting-to-product.md).
 
 ## Doors
-- `./dgo meet new` — a room, the host's link (a signed-in person opening it is the host) and the
-  guests' link; give the owner both. `./dgo meet recordings [N]`, `./dgo meet meetings [N]` — the
+- `./dgo meet new` — a room, the host's link (a signed-in opener is the host) and the guests' link;
+  any office, via the link to the herd home; give both. `./dgo meet recordings [N]`, `./dgo meet meetings [N]` — the
   newest recordings and meet-flow meetings, read from the volume.
 - `./dgo meet import <file> --room <name> --when <YYYY-MM-DDTHH:MM> [--source zoom --source-id <id>]` — a
   recording made elsewhere becomes a meeting here; the same one twice is «already»; never beside a live

@@ -54,6 +54,9 @@ FIXTURE = {
     # platform.state.yaml of throwaway repos it makes under mktemp, which is what a merge of that file is
     # tested against. No office's own file is opened there.
     "scripts/test_follow.sh",
+    # the MCP bridge's test (DGO-3062): an office that RUNS mcp is told by its own declaration, so the test writes the
+    # state file of a repo it makes with tempfile.mkdtemp and points the bridge at it — never the office's.
+    "apps/mcp/tests/test_bridge.py",
 }
 
 #: A state file a fixture MADE ITSELF: a bare relative path (after its own `cd` into its temp repo) or

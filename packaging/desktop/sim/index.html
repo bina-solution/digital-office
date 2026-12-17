@@ -2,8 +2,10 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8"/>
-<title>הלשכה הדיגיטלית · הדמיית האפליקציה למחשב</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>הלשכה הדיגיטלית · הדמיית היישום למחשב</title>
 <link rel="stylesheet" href="../src/ui/shell.css"/>
+<link rel="stylesheet" href="setup.css"/>
 <!--
   THE DESKTOP APP, SIMULATED (DGO-1972; the owner's rule: a display change comes back as an interactive simulation and
   its screenshots). The app's own screens are the REAL files of src/ui/ — the first run and the office rail — loaded
@@ -14,15 +16,28 @@
 
   Serve the repository's root and open this page (frames of one origin):
       python3 -m http.server 8197 --bind 127.0.0.1   →   http://127.0.0.1:8197/packaging/desktop/sim/
-  ?scene=first|connect|offices|tray|local       the scene to start in (the buttons on top switch it too)
+  ?scene=first|connect|offices|tray|off|away|lost|which|whichAway|usage|whichKey|whichKeyAgain|slow|winFirst|winUbuntu|winRestart|winResume|winDone|winFile|winSetupBefore|winSetup|winSetupCompare
+                                                the scene to start in (the buttons on top switch it too);
+                                                off / lost / away: an office already in the window that does not
+                                                answer — this computer's (recorded: «Start»; not recorded: «Try
+                                                again») and another's, on a Windows computer;
+                                                which / whichAway: an office at its sign-in page, named by the app;
+                                                usage: what the office here uses — the tray's line and its window
+                                                (&fail=usage: a measurement that does not finish)
+                                                winFirst…winDone: installing on Windows, WSL asked first (DGO-3530;
+                                                &wsl=none|noDistro|theirs|silent, &onedrive=1)
+                                                winFile…winSetupCompare: before the app — the downloaded file, the
+                                                Windows installer as v0.4.0 builds it and as it is now (sim/setup.js;
+                                                DGO-3530, msg 5207), both page by page; &lang=en: the new one on an
+                                                English Windows; &page=N: start at its page N
   &office=<url>&office-wide=<url>&signin=<url>  pictures of a real office's screen (a console signed in, at
                                                 1216×768 beside the rail and 1280×768 alone; its sign-in page) —
                                                 none are kept in the repository: an office's screen is a client's data
 -->
 <style>
   body{margin:0;width:1440px;height:900px;overflow:hidden;background:var(--desk);position:relative}
-  .scenes{position:absolute;top:10px;inset-inline-end:10px;display:flex;gap:6px;z-index:5}
-  .scenes button{padding:5px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);cursor:pointer;font-size:13px}
+  .scenes{position:absolute;top:10px;inset-inline-end:10px;display:flex;gap:4px;z-index:5}
+  .scenes button{padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:var(--surface);cursor:pointer;font-size:12px;white-space:nowrap}
   .scenes button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
   .win{position:absolute;left:80px;top:46px;width:1280px;height:800px;border-radius:8px;overflow:hidden;box-shadow:var(--shadow-lg);background:var(--bg);border:1px solid var(--line)}
   .bar{height:32px;display:flex;align-items:center;gap:8px;padding:0 0 0 10px;background:var(--surface-2);border-bottom:1px solid var(--line);direction:ltr;font-size:12px}
@@ -33,6 +48,7 @@
   .content iframe{position:absolute;top:0;border:0;height:768px}
   #welcome{left:0;width:1280px;z-index:2}
   #rail{right:0;width:64px}
+  #strip{left:0;height:34px;z-index:1}           /* main.js STRIP: the line above an office's sign-in page */
   .office{position:absolute;top:0;left:0;height:768px;overflow:hidden;background:var(--surface)}
   .office img{width:100%;height:100%;object-fit:cover;object-position:top right;display:block}
   .office .placeholder{height:100%;display:grid;place-items:center;color:var(--muted);font-size:18px;text-align:center}
@@ -51,6 +67,9 @@
   .menu div.on::before{content:"●";position:absolute;right:10px;font-size:9px;top:9px}
   .menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
   .menu .key{float:left;color:var(--muted);direction:ltr}
+  /* the window «the office's resources» opens from the tray's menu (main.js openUsage: 460×640) */
+  .uwin{position:absolute;right:330px;bottom:70px;width:460px;height:640px;border-radius:8px;overflow:hidden;box-shadow:var(--shadow-lg);background:var(--bg);border:1px solid var(--line);z-index:3}
+  .uwin iframe{border:0;width:460px;height:608px;display:block}
 </style>
 </head>
 <body>
@@ -60,6 +79,7 @@
   <div class="content" id="content">
     <div class="office" id="office"></div>
     <iframe id="rail" title="rail" src="about:blank"></iframe>
+    <iframe id="strip" title="strip" src="about:blank"></iframe>
     <iframe id="welcome" title="welcome" src="about:blank"></iframe>
   </div>
 </div>
@@ -68,11 +88,16 @@
   <div class="tray"><button id="trayBtn" type="button" title="הלשכה הדיגיטלית"><span class="logo" id="trayMark"></span><span class="count" id="trayCount" hidden></span></button><span id="clock">10:24</span></div>
 </div>
 <div class="menu" id="menu" hidden></div>
+<div class="uwin" id="uwin" hidden>
+  <div class="bar"><span class="logo" id="uwinMark"></span><span class="title" id="uwinTitle"></span><span class="ctl">—</span><span class="ctl">▢</span><span class="ctl">✕</span></div>
+  <iframe id="usage" title="usage" src="about:blank"></iframe>
+</div>
 
 <script>window.module = { exports: {} };          // offices.js is the main process's module: borrow its exports</script>
 <script src="../src/offices.js"></script>
 <script>window.officeRules = window.module.exports; delete window.module;   // …and let i18n.js define dgoWords</script>
 <script src="../src/ui/i18n.js"></script>
+<script src="setup.js"></script>
 <script>
 'use strict';
 const O = window.officeRules;
@@ -83,20 +108,40 @@ const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ── the app's state, as main.js keeps it ─────────────────────────────────────────────────────────────────────────
-const sim = { offices: [], current: null, adding: false, badges: {}, signedIn: new Set(), local: { running: false, installed: true, starting: false } };
+const sim = { offices: [], current: null, adding: false, badges: {}, signedIn: new Set(), local: { running: false, installed: true, starting: false },
+  down: new Set(), os: 'mac',     // down: the offices whose console did not load (main.js `down`); os: the computer drawn
+  key: null, slow: new Set(),     // key: the app entering this computer's office by itself (main.js keyState); slow: pages slow to come
+  use: { reading: null, measuring: false, error: '', measuredAt: 0 } };   // what the office here uses (main.js `use`)
 const listeners = {};
 const emit = (ev, data) => (listeners[ev] || []).forEach((cb) => cb(data));
 
+// main.js welcomeMode(): what the app's own screen is on for, or '' when the office itself is on screen
+function welcomeMode() {
+  if (!sim.offices.length) return 'first';       // no office yet: the first run, whatever was pressed
+  if (sim.adding) return 'add';
+  if (!sim.current) return '';
+  if (sim.current === here() && !sim.local.running) return 'local';
+  return sim.down.has(sim.current) ? 'down' : '';
+}
+// main.js welcomeKey(): the mode, and for «does not answer» the office it names
+const welcomeKey = () => { const m = welcomeMode(); return m === 'down' ? `down ${sim.current}` : m; };
+let shownKey = '';
+
 function officesOut() {
-  return { current: sim.current, offices: sim.offices.map((origin) => {
+  return { current: sim.current, mode: welcomeMode(), offices: sim.offices.map((origin) => {
     const { local, label } = O.labelOf(origin);
-    return { origin, label, local, running: local && sim.local.running, badge: sim.badges[origin] || 0 };
+    return { origin, label, local, here: origin === here(), where: O.whereOf(origin), running: local && sim.local.running, badge: sim.badges[origin] || 0,
+      key: origin === here() ? sim.key : null, slow: sim.slow.has(origin) };
   }) };
 }
+// main.js officeName() / titleOf(): which office the window is on, said after the page's own title
+const officeName = (origin) => (origin === here() ? t.officeHere : O.whereOf(origin));
+const titleOf = (origin, page) => `${page} — ${officeName(origin)}`;
 
 // ── the bridge the app's screens talk to (src/preload-shell.js), answered here ───────────────────────────────────
 window.dgoSim = {
-  locale: q.get('lang') || 'he', version: '0.3.7',
+  locale: q.get('lang') || 'he', version: '0.4.0',
+  get platform() { return sim.os === 'win' ? 'win32' : 'darwin'; },   // preload-shell.js: hello.platform
   offices: async () => officesOut(),
   async probe(address) {
     let tries;
@@ -111,11 +156,35 @@ window.dgoSim = {
   async open(origin) { open(origin); },
   async addOffice() { sim.adding = true; loadWelcome(); render(); },
   async back() { sim.adding = false; render(); },
+  // «Try again»: the simulation's office stays away, unless ?back=1 says it answers now
+  async retry() {
+    await sleep(900);
+    if (!q.get('back')) return false;
+    if (sim.current === here()) sim.local.running = true; else sim.down.delete(sim.current);
+    render(); return true;
+  },
   local: {
-    status: async () => localOut(),
+    // on Windows WSL is asked as the first screen asks (main.js refreshWsl): «checking» first, its answer a moment later
+    status: async () => {
+      if (sim.os === 'win' && sim.wslShown === 'checking') {
+        setTimeout(() => { sim.wslShown = sim.wsl; emit('local-state', localOut()); }, Number(q.get('pace') || 700) * 2);
+      }
+      return localOut();
+    },
     async start() { return run('start'); },
     async install() { return run('install'); },
-    async open() { return window.dgoSim.connect(HERE); },
+    async open() { return window.dgoSim.connect(here()); },
+    async openFolder() { return null; },
+    // what the office here uses (main.js usageOut / measure): the simulation's office answers after two seconds
+    usage: async () => usageOut(),
+    async measure() {
+      Object.assign(sim.use, { measuring: true, error: '' }); emit('local-usage', usageOut());
+      await sleep(Number(q.get('pace') || 700) * 3);
+      Object.assign(sim.use, q.get('fail') === 'usage' ? { measuring: false, error: 'late' }
+        : { measuring: false, reading: USAGE, measuredAt: Date.now() });
+      emit('local-usage', usageOut()); drawMenu();
+      return usageOut();
+    },
   },
   on(ev, cb) { (listeners[ev] = listeners[ev] || []).push(cb); },
 };
@@ -134,10 +203,37 @@ const PHASES = {
   ],
 };
 PHASES.start = PHASES.install.slice(2, 3).concat([['office', ['[dgo] starting the services…']], PHASES.install[4]]);
+// AN INSTALL ON WINDOWS (DGO-3530): WSL and Ubuntu as the check found them, the version's tag cloned with git (a folder
+// with its .git, as a clone the person makes), the office's own `dgo.cmd install windows` and `dgo.cmd run`. The lines
+// are local.js's own words; the numbers are the HP's (2026-12-16) standing in for the computer's.
+const WIN_DIR = String.raw`C:\Users\shlomi\DigitalOffice`;
+const wslCheckLines = () => ({
+  none: ['WSL: not installed · the distro Ubuntu: not there', 'asking Windows to install WSL and Ubuntu — an administrator prompt; it can take several minutes',
+    'the install ended (0) · WSL: not installed · Ubuntu: not there', '… Windows installed WSL and needs a restart: restart the computer, then open the app — the installation continues from here'],
+  noDistro: ['WSL: installed · the distro Ubuntu: not there', 'installing Ubuntu in WSL — it can take several minutes', 'Installing: Ubuntu', 'Ubuntu has been installed.',
+    'the install ended (0) · WSL: installed · Ubuntu: registered'],
+}[sim.wsl] || ['WSL: installed · the distro Ubuntu: registered']);
+PHASES.installWin = () => [
+  ['check', ['the computer: Windows · Intel(R) Core(TM) i7-1165G7 · 24 GB memory · 851 GB free', ...wslCheckLines()]],
+  ['files', ['cloning the office 0.4.0: git clone --depth 1 --branch v0.4.0 https://github.com/bina-solution/digital-office',
+    'Receiving objects: 100% (8012/8012), 24.61 MiB | 9.80 MiB/s, done.', `cloned into ${WIN_DIR} — the tag v0.4.0, with its .git`]],
+  ['engine', ['[dgo] install windows: WSL metadata on C: — enabled', '[dgo] the engine: Docker CE 28.5.2 in Ubuntu (/run/dgo-docker.sock)',
+    '[dgo] the keepalive task and the firewall rule for :80 — in place']],
+  ['office', ['[dgo] no .env: a local office (every app at <name>.localhost)', '[dgo] compiled: 37 services from apps/*/app.json',
+    '[dgo] pulling images… 21/37', '[dgo] pulling images… 37/37', '[dgo] starting the services…']],
+  ['start', ['[dgo] waiting for the console…', '[dgo] the console answers — ready']],
+];
+// a start on Windows: dgo.cmd's own steps (the keepalive, the firewall, the hand-off into the WSL distro), then the run
+PHASES.startWin = [
+  ['engine', ['[dgo] the engine: Docker in the WSL distro Ubuntu (/run/dgo-docker.sock)', '[dgo] docker 28.5.2 answers']],
+  ['office', ['[dgo] compiled: 84 services from apps/*/app.json', '[dgo] starting the services…', ' Container console-hp  Started']],
+  PHASES.install[4],
+];
 async function run(kind) {
   const failAt = q.get('fail');
   Object.assign(sim.local, { installing: kind === 'install', starting: kind === 'start', failed: null, startedAt: Date.now(), pct: 0 });
-  const steps = PHASES[kind];
+  const win = sim.os === 'win';
+  const steps = win ? (kind === 'start' ? PHASES.startWin : PHASES.installWin()) : PHASES[kind];
   const total = steps.reduce((n, [, lines]) => n + lines.length, 0);
   let done = 0;
   for (const [phase, lines] of steps) {
@@ -146,6 +242,13 @@ async function run(kind) {
       await sleep(Number(q.get('pace') || 700));
       emit('local-line', line); done += 1;
       sim.local.pct = Math.round((done / total) * 100); emit('local-state', localOut());
+      // no WSL: Windows installs it with its administrator's yes and wants a restart — the install waits for it
+      // (local.js install(): {restart: true}); after it, WSL is there and «Continue» installs Ubuntu without one
+      if (win && kind === 'install' && sim.wsl === 'none' && phase === 'check' && line === lines[lines.length - 1]) {
+        sim.wsl = 'noDistro'; sim.wslShown = 'noDistro'; sim.resume = true;   // main.js state.resumeInstall
+        Object.assign(sim.local, { installing: false, failed: { phase, during: kind, restart: true } });
+        emit('local-state', localOut()); return localOut();
+      }
       if (phase === failAt && line === lines[lines.length - 1]) {
         emit('local-line', 'error: the step did not finish (simulated)');
         Object.assign(sim.local, { installing: false, starting: false, failed: { phase, during: kind } });
@@ -154,13 +257,34 @@ async function run(kind) {
     }
   }
   Object.assign(sim.local, { installing: false, starting: false, installed: true, running: true, phase: '' });
+  if (kind === 'install') sim.resume = false;
   emit('local-state', localOut()); render();
   return localOut();
 }
+// WHAT THE OFFICE USES, SIMULATED (DGO-2799): the shape local.js readUsage() gives, with the figures measured on the
+// HP on 2026-12-03 standing in for an office's own; `vm` is the WSL machine as Windows counts it (Windows only).
+const GB = 2 ** 30, MB = 2 ** 20;
+const USAGE = { at: '2026-12-03T12:56:40+00:00', memory: { used: 9.6 * GB, total: 11.7 * GB }, swap: { used: 5.2 * GB, total: 6 * GB },
+  cpu: 43, services: 78,
+  apps: [['bina-claude-desktop', 3304], ['browser42-browser', 815], ['bina-ds', 480], ['project-pln', 434], ['n8n', 216],
+    ['any-concurrency', 182], ['plane-db', 178], ['browser42-task-runner', 170]].map(([name, mb]) => ({ name, memory: mb * MB })) };
+const usageOut = () => ({ ...sim.use, vm: sim.os === 'win' && sim.local.running ? 9.4 * GB : null, running: sim.local.running, platform: sim.os === 'win' ? 'win32' : 'darwin' });
 const HERE = O.candidates('localhost:8080')[0]; // this computer's office on the simulated Mac (local.js originFor('darwin'))
+const HERE_WIN = O.candidates('localhost')[0];  // …and on the simulated Windows computer: the edge is on port 80
+const here = () => (sim.os === 'win' ? HERE_WIN : HERE);
 const CHECKS = { folder: { value: '~/DigitalOffice' }, disk: { ok: true, value: '212 GB' }, memory: { ok: true, value: '8 GB' },
   system: { ok: true, value: 'macOS 15.1 · Apple M2' } };
-const localOut = () => ({ ...sim.local, origin: HERE, checks: CHECKS, canInstall: true });
+// a Windows computer (local.js checks() on win32): the folder in full — the app's own, or the one the office's record
+// names (a folder its owner cloned) — and WSL as the first screen found it (DGO-3530); ?onedrive=1: a folder the app
+// may not install into
+const winChecks = () => ({
+  folder: q.get('onedrive') ? { value: String.raw`C:\Users\shlomi\OneDrive\DigitalOffice`, ok: false, why: 'oneDrive' } : { value: sim.winFolder },
+  disk: { ok: true, value: '851 GB' }, memory: { ok: true, value: '24 GB' },
+  system: { ok: true, value: 'Windows · Intel(R) Core(TM) i7-1165G7' }, wsl: { state: sim.wslShown } });
+const localOut = () => {
+  const checks = sim.os === 'win' ? winChecks() : CHECKS;
+  return { ...sim.local, origin: here(), checks, canInstall: checks.folder.ok !== false, resume: !!sim.resume };
+};
 
 function open(origin) {
   sim.current = origin; sim.adding = false; render();
@@ -168,21 +292,37 @@ function open(origin) {
 
 // ── drawing the window as main.js's layout() does ────────────────────────────────────────────────────────────────
 function officeScreen(origin, wide) {
+  if (sim.slow.has(origin)) return '';           // the page has not come yet: the view is blank, and the line above says why
   const pic = sim.signedIn.has(origin) ? (wide ? pics.wide : pics.office) : pics.signin;
   if (pic) return `<img alt="" src="${pic}">`;
   return `<div class="placeholder">${sim.signedIn.has(origin) ? 'מסך הלשכה' : 'דף הכניסה של הלשכה'}<br>${origin}</div>`;
 }
 
 function render() {
-  const welcome = sim.adding || !sim.offices.length;
-  const railOn = !welcome && sim.offices.length >= 2;
+  const mode = welcomeMode();
+  const welcome = !!mode;
+  // beside an office that is off or away the rail stays (main.js layout())
+  const railOn = sim.offices.length >= 2 && (!welcome || mode === 'local' || mode === 'down');
+  if (welcome && welcomeKey() !== shownKey) loadWelcome();                // the page reads its mode once, as it loads
   $('welcome').style.display = welcome ? '' : 'none';
+  $('welcome').style.width = `${railOn ? 1216 : 1280}px`;
   $('rail').style.display = railOn ? '' : 'none';
   const office = $('office');
   office.style.display = welcome ? 'none' : '';
   office.style.width = `${railOn ? 1216 : 1280}px`;
+  // an office that is not signed in stands at its sign-in page: the line above it says which office it is
+  // (main.js atSignIn / layout()), and the page keeps the rest of the height
+  // …and above a page that is slow to come it says the office is on its way (main.js `slow`)
+  const stripOn = !welcome && !!sim.current && (!sim.signedIn.has(sim.current) || sim.slow.has(sim.current));
+  $('strip').style.display = stripOn ? '' : 'none';
+  $('strip').style.width = office.style.width;
+  office.style.top = `${stripOn ? 34 : 0}px`;
+  office.style.height = `${stripOn ? 734 : 768}px`;
   if (!welcome) office.innerHTML = officeScreen(sim.current, !railOn);
-  $('winTitle').textContent = welcome ? t.title : sim.signedIn.has(sim.current) ? 'הלשכה הדיגיטלית · ניהול תהליכים עסקיים' : 'כניסה · הלשכה הדיגיטלית';
+  // (a page that has not come has no title of its own yet: the window says its address, as a browser's tab does)
+  $('winTitle').textContent = welcome ? t.title
+    : titleOf(sim.current, sim.slow.has(sim.current) ? new URL(sim.current).host
+      : sim.signedIn.has(sim.current) ? 'הלשכה הדיגיטלית · ניהול תהליכים עסקיים' : 'כניסה');
   emit('offices', officesOut());
   const total = Object.values(sim.badges).reduce((a, b) => a + b, 0);
   $('trayCount').hidden = !total; $('trayCount').textContent = total;
@@ -196,11 +336,21 @@ function drawMenu() {
     ...(out.offices.length ? ['<hr>'] : []),
     `<div class="off">${t.thisComputer}: ${sim.local.running ? t.trayOn : t.trayOff}</div>`,
     ...(!sim.local.running && sim.local.installed ? [`<div class="item">${t.start}</div>`] : []),
+    // main.js refreshTray(): the office's resources — Windows' own figure for its machine where there is one
+    // (only where the app knows the office's place, main.js whereOffice(): an office it installed, recorded or found)
+    ...(sim.local.running && sim.local.installed ? [`<div class="item" id="menuUsage">${t.usageMenu}${usageOut().vm ? ` · <bdi dir="ltr">WSL ${(usageOut().vm / GB).toFixed(1)} GB</bdi>` : '…'}</div>`] : []),
     `<div class="item">${t.addOffice}…</div>`, '<hr>', `<div class="item">${t.quit}</div>`];
   $('menu').innerHTML = rows.join('');
+  if ($('menuUsage')) $('menuUsage').onclick = openUsage;
+}
+// main.js openUsage(): the window with the office's account; the page itself asks for a measurement when it opens
+function openUsage() {
+  $('uwinTitle').textContent = t.usageTitle;
+  $('uwin').hidden = false;
+  $('usage').src = '../src/ui/usage.html';
 }
 
-function loadWelcome() { $('welcome').src = '../src/ui/welcome.html'; }
+function loadWelcome() { shownKey = welcomeKey(); $('welcome').src = '../src/ui/welcome.html'; }
 
 // ── the scenes ───────────────────────────────────────────────────────────────────────────────────────────────────
 const welcomeLoaded = async () => {
@@ -229,15 +379,107 @@ const SCENES = {
   } },
   offices: { label: '6 · שלוש לשכות', run() { reset(); threeOffices(); render(); } },
   tray: { label: '7 · המגש', run() { reset(); threeOffices(); render(); $('menu').hidden = false; } },
+  // AN OFFICE ALREADY IN THE WINDOW THAT DOES NOT ANSWER (v04b-003) — the window used to stay blank. On a Windows
+  // computer: its own office, which its record names («Start» brings it up and the console comes back by itself);
+  // its own office with nothing that says where it is; and another office, with the rail still beside it.
+  off: { label: '8 · כבויה', run() {
+    reset(); sim.os = 'win'; sim.offices = [HERE_WIN]; sim.current = HERE_WIN; sim.signedIn = new Set([HERE_WIN]);
+    sim.local.installed = true; render();
+  } },
+  lost: { label: '9 · לא נמצאה', run() {
+    reset(); sim.os = 'win'; sim.offices = [HERE_WIN]; sim.current = HERE_WIN; render();
+  } },
+  away: { label: '10 · לא עונה', run() {
+    reset(); sim.os = 'win'; threeOffices(); sim.current = sim.offices[1]; sim.down.add(sim.current); render();
+  } },
+  // WHICH OFFICE (DGO-2791): an office's sign-in page names no office, so the app does — the line above the page and
+  // the window's title. On a Windows computer whose own office runs; and, among three offices, one of the others.
+  which: { label: '11 · איזו לשכה', run() {
+    reset(); sim.os = 'win'; sim.offices = [HERE_WIN]; sim.current = HERE_WIN; sim.local.installed = true; sim.local.running = true; render();
+  } },
+  whichAway: { label: '12 · לשכה אחרת', run() {
+    reset(); sim.os = 'win'; threeOffices(); sim.current = sim.offices[1]; render();
+  } },
+  // WHAT THE OFFICE USES (DGO-2799): on a Windows computer whose office runs, the tray's menu says what Windows gives
+  // the office's machine, and its line opens the window with the office's own account by app (the real usage.html).
+  usage: { label: '13 · משאבים', run() {
+    reset(); sim.os = 'win'; sim.offices = [HERE_WIN]; sim.current = HERE_WIN; sim.signedIn = new Set([HERE_WIN]);
+    sim.local.installed = true; sim.local.running = true; render(); $('menu').hidden = false; openUsage();
+  } },
+  // WHAT THE APP IS DOING FOR THE PERSON (DGO-2842): on the computer the office runs on, the app enters by itself
+  // with this computer's key (DGO-2793) — the form is on screen meanwhile, and the line above it says so. 14 walks the
+  // whole way as it went on the HP: entering → the office's page slow to come → the console (&pace=<ms> a step, 2600).
+  // 15: the office did not answer and the app tries again. 16: a page that is slow to come, on its own.
+  whichKey: { label: '14 · נכנסים לבד', run() {
+    const mine = hereOffice(); sim.key = { state: 'trying', n: 0, of: 10 }; render();
+    const pace = Number(q.get('pace') || 2600);
+    walk(mine, pace, () => { sim.key = null; sim.signedIn.add(HERE_WIN); sim.slow.add(HERE_WIN); render(); });
+    walk(mine, pace * 2, () => { sim.slow.delete(HERE_WIN); render(); });
+  } },
+  whichKeyAgain: { label: '15 · מנסים שוב', run() {
+    hereOffice(); sim.key = { state: 'again', n: 2, of: 10 }; render();
+  } },
+  slow: { label: '16 · עונה לאט', run() {
+    hereOffice(); sim.signedIn.add(HERE_WIN); sim.slow.add(HERE_WIN); render();
+  } },
+  // INSTALLING ON WINDOWS (DGO-3530, the owner's msg 5209 and his report, msg 5220): the first screen asks WSL before
+  // «Install» and says what the install will do — an administrator and a restart only where WSL is missing. 17: no WSL
+  // (&wsl=noDistro|theirs|silent: the other answers; &onedrive=1: a folder inside OneDrive) — «Install» walks to the
+  // restart. 18: WSL and the app's Ubuntu there, the whole install. 19: the restart's own page — nothing to press
+  // before the restart; 19b: after it, the first screen's «Continue», and from there to the end. 20: installed — the
+  // folder in full, and «Open the office folder».
+  winFirst: { label: '17 · Windows: אין WSL', run() { winInstall(q.get('wsl') || 'none'); } },
+  winUbuntu: { label: '18 · Windows: יש Ubuntu', run() { winInstall('ours'); } },
+  winRestart: { label: '19 · הפעלה מחדש', run() {
+    winInstall('noDistro', { failed: { phase: 'check', during: 'install', restart: true } }); sim.resume = true;
+  } },
+  // …and after the restart: WSL is there, Ubuntu not yet — the first screen's button is «Continue the installation»
+  winResume: { label: '19b · אחרי ההפעלה מחדש', run() { winInstall('noDistro'); sim.resume = true; } },
+  winDone: { label: '20 · Windows: מוכנה', run() { winInstall('ours', { installed: true, running: true }); } },
+  // THE INSTALLER (DGO-3530, the owner's msg 5207: it asks first, and «בסגנון של אפליקציות רשמיות»): the walk on a
+  // Windows computer begins before the app — 21: the file from the site, in the downloads; a double click opens 23.
+  // 22: the installer as v0.4.0 builds it (four pages, English). 23: the new one (three pages, the computer's
+  // language); «Finish» with its box ticked opens the app's first screen, 17. 24: both, page by page.
+  winFile: { label: '21 · הקובץ', run() { setup('file'); } },
+  winSetupBefore: { label: '22 · מתקין: לפני', run() { setup('before'); } },
+  winSetup: { label: '23 · מתקין: אחרי', run() { setup('after'); } },
+  winSetupCompare: { label: '24 · לפני ואחרי', run() { setup('compare'); } },
 };
+function setup(kind) {
+  reset(); sim.os = 'win';
+  const go = (key) => document.querySelector(`[data-scene="${key}"]`).click();
+  window.dgoSetup.show(kind, {
+    open: () => go('winSetup'),
+    openApp: () => go('winFirst'),
+    closed: () => { window.dgoSetup.hide(); document.querySelector('.win').hidden = true; },
+  });
+}
+function winInstall(wsl, localState = {}) {
+  reset(); Object.assign(sim, { os: 'win', wsl, wslShown: localState.failed || localState.running ? wsl : 'checking', winFolder: WIN_DIR });
+  Object.assign(sim.local, localState);
+  loadWelcome();
+}
+// this computer's office, running, on a Windows computer — and a mark of the scene now on screen: a step of a walk
+// that comes due after another scene was chosen does nothing
+let sceneNow = 0;
+function hereOffice() {
+  reset(); sim.os = 'win'; sim.offices = [HERE_WIN]; sim.current = HERE_WIN; sim.local.installed = true; sim.local.running = true;
+  return sceneNow;
+}
+function walk(mine, ms, step) { setTimeout(() => { if (mine === sceneNow) step(); }, ms); }
 function reset() {
-  Object.assign(sim, { offices: [], current: null, adding: false, badges: {}, signedIn: new Set() });
-  sim.local = { running: false, installed: false, starting: false, installing: false, failed: null };
-  $('menu').hidden = true;
+  Object.assign(sim, { offices: [], current: null, adding: false, badges: {}, signedIn: new Set(), down: new Set(), os: 'mac',
+    key: null, slow: new Set(), wsl: 'ours', wslShown: 'ours', winFolder: String.raw`C:\Users\shlomi\MyDGO`, resume: false });
+  sceneNow += 1;                                 // a step of an earlier scene's walk that comes due now does nothing
+  window.dgoSetup.hide();                        // the installer's scenes draw over the desktop (sim/setup.js)
+  shownKey = 'first';                            // an empty window is the first run: its scenes load the page themselves
+  sim.local ={ running: false, installed: false, starting: false, installing: false, failed: null };
+  sim.use = { reading: null, measuring: false, error: '', measuredAt: 0 };
+  $('menu').hidden = true; $('uwin').hidden = true; $('usage').src = 'about:blank';
   render();
 }
 function threeOffices() {
-  sim.offices = [HERE, 'https://console.staging.digital-office.co.il', 'https://console.exampleu.example.co.il'];
+  sim.offices = [here(), 'https://console.staging.digital-office.co.il', 'https://console.exampleu.example.co.il'];
   sim.current = sim.offices[0];
   sim.local.running = true;
   sim.signedIn = new Set(sim.offices.slice(0, 1));
@@ -254,10 +496,11 @@ $('trayBtn').onclick = () => { $('menu').hidden = !$('menu').hidden; };
 document.addEventListener('click', (e) => {
   if (![$('menu'), $('trayBtn'), $('scenes')].some((el) => el.contains(e.target))) $('menu').hidden = true;
 });
-for (const id of ['barMark', 'taskMark', 'trayMark']) {
+for (const id of ['barMark', 'taskMark', 'trayMark', 'uwinMark']) {
   $(id).innerHTML = '<img alt="" src="../build/icons/icon-192.png" style="width:100%;height:100%">';
 }
 $('rail').src = '../src/ui/rail.html';        // only now: the rail asks dgoSim as it loads
+$('strip').src = '../src/ui/strip.html';
 const start = SCENES[q.get('scene')] ? q.get('scene') : 'first';
 document.querySelector(`[data-scene="${start}"]`).click();
 </script>

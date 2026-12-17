@@ -32,7 +32,7 @@
 set -uo pipefail
 export PYTHONIOENCODING=utf-8   # its words carry «» (G10: a Windows console on an ANSI codepage)
 
-IMAGE="${BBOX_AS_ROOT_IMAGE:-alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc}"
+IMAGE="${DGO_AS_ROOT_IMAGE:-${BBOX_AS_ROOT_IMAGE:-alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc}}"   # no lib.sh here: the former name too, until cli-108
 T="${AS_ROOT_TIMEOUT:-20}"
 BOOT_ID="${AS_ROOT_BOOT_ID:-/proc/sys/kernel/random/boot_id}"   # the kernel's boot (a test gives its own file)
 [ $# -gt 0 ] || { echo "usage: $0 <command…>" >&2; exit 2; }

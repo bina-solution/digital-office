@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>קדימה</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230e9f6e'/%3E%3Cpath d='M7 22l6-7 5 4 7-9' stroke='%23eafaf3' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="kadima.css">
+</head>
+<body>
+<div class="wrap">
+
+  <div class="top">
+    <div>
+      <h1>קדימה</h1>
+      <p class="sub">כמה הלשכה מתקדמת, מה המכונה נותנת, ואיפה הגבול</p>
+    </div>
+    <div class="spacer"></div>
+    <span class="chip" id="facts-chip"><span class="dot" id="facts-dot"></span><span id="facts-text">טוען…</span></span>
+    <button class="btn ghost" id="refresh" type="button" title="רענון">רענון</button>
+  </div>
+
+  <!-- ── the verdict: the one sentence he asked for ─────────────────────────────── -->
+  <div class="verdict" id="verdict">
+    <span class="badge v-unknown" id="v-badge">—</span>
+    <p id="v-text">טוען…</p>
+  </div>
+  <p class="note" id="v-sub"></p>
+
+  <!-- ── the figures ─────────────────────────────────────────────────────────────── -->
+  <div class="grid">
+    <div class="card">
+      <h2>קצב עכשיו</h2>
+      <div class="big" id="f-rate">—<small>פריטים/שעה</small></div>
+      <div class="bar"><i id="bar-rate" style="width:0%"></i></div>
+      <p class="note" id="f-rate-note">—</p>
+    </div>
+    <div class="card">
+      <h2>התקרה של המכונה הזו</h2>
+      <div class="big" id="f-best">—<small>פריטים/שעה</small></div>
+      <p class="note" id="f-best-note">—</p>
+    </div>
+    <div class="card">
+      <h2>העבודה הפתוחה</h2>
+      <div class="big" id="f-items">—<small>פריטים</small></div>
+      <p class="note" id="f-eta">—</p>
+    </div>
+    <div class="card">
+      <h2>הצוואר</h2>
+      <div class="big" id="f-bind">—</div>
+      <p class="note" id="f-bind-note">—</p>
+    </div>
+  </div>
+
+  <!-- ── intensity ──────────────────────────────────────────────────────────────── -->
+  <div class="card">
+    <h2>עצימות — כמה הלשכה מושכת עכשיו</h2>
+    <div class="presets" id="presets"></div>
+    <p class="note" id="preset-note">—</p>
+    <div class="msg" id="preset-msg"></div>
+  </div>
+
+  <!-- ── limits ─────────────────────────────────────────────────────────────────── -->
+  <div class="grid">
+    <div class="card">
+      <h2>גבולות המכונה</h2>
+      <table>
+        <thead><tr><th>משאב</th><th>מותר</th><th>בפועל</th></tr></thead>
+        <tbody id="limits-machine"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>מכסה יומית לכל שירות</h2>
+      <table>
+        <thead><tr><th>שירות</th><th>נוצל</th><th>מהמכסה</th></tr></thead>
+        <tbody id="limits-daily"></tbody>
+      </table>
+      <p class="note">המכסה נבדקת לפני שהעבודה מתחילה — לא אחרי שהיא בוזבזה.</p>
+    </div>
+  </div>
+
+  <!-- ── planning ───────────────────────────────────────────────────────────────── -->
+  <div class="card">
+    <h2>תכנון התקדמות מרבית — מה צריך כדי לגמור את הפתוח בזמן שתקבע</h2>
+    <div class="row">
+      <div>
+        <label class="field" for="p-items">פריטים פתוחים</label>
+        <input type="number" id="p-items" min="0" step="1" value="2958">
+      </div>
+      <div>
+        <label class="field" for="p-hours">שעות עד היעד</label>
+        <input type="number" id="p-hours" min="1" step="1" value="36">
+      </div>
+      <div>
+        <label class="field" for="p-cycle">דקות למחזור</label>
+        <input type="number" id="p-cycle" min="15" step="1" value="16">
+      </div>
+      <div><button class="btn" id="p-save" type="button">שמור את התכנון</button></div>
+    </div>
+    <div class="grid" style="margin-top:16px">
+      <div class="card" style="background:var(--surface-2)">
+        <h2>קצב שנדרש ליעד</h2>
+        <div class="big" id="p-need">—<small>פריטים/שעה</small></div>
+      </div>
+      <div class="card" style="background:var(--surface-2)">
+        <h2>מכונות כמוה כדי לעמוד ביעד</h2>
+        <div class="big" id="p-machines">—</div>
+      </div>
+      <div class="card" style="background:var(--surface-2)">
+        <h2>מתי נגמר בקצב הזה</h2>
+        <div class="big" id="p-eta">—</div>
+      </div>
+    </div>
+    <p class="msg" id="p-msg"></p>
+    <p class="note">המכונות נספרות עם מקדם התייחסות: שתי מכונות על אותו דמון ואותו חשבון מודל אינן שני קצבים.</p>
+  </div>
+
+  <!-- ── the fleet ──────────────────────────────────────────────────────────────── -->
+  <div class="card">
+    <h2>המכונות — מה כל אחת נותנת</h2>
+    <table>
+      <thead><tr><th>מכונה</th><th>ליבות</th><th>עומס</th><th>זיכרון פנוי</th><th>פריטים במקביל</th><th>פריטים/שעה</th><th>הצוואר</th></tr></thead>
+      <tbody id="fleet"></tbody>
+    </table>
+    <p class="note" id="fleet-note">—</p>
+  </div>
+
+  <!-- ── the ledger ─────────────────────────────────────────────────────────────── -->
+  <div class="card">
+    <h2>ספר העבודה — מה שנרשם בפועל</h2>
+    <table>
+      <thead><tr><th>מתי</th><th>פריט</th><th>דקות</th></tr></thead>
+      <tbody id="ledger"></tbody>
+    </table>
+    <p class="note" id="ledger-note">—</p>
+  </div>
+
+</div>
+<script src="kadima.js"></script>
+</body>
+</html>

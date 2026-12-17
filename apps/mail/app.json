@@ -5,9 +5,15 @@
     "en": "Mail"
   },
   "layer": 3,
+  "accounts": {
+    "users": "bridge",
+    "bridge": "mailview/office_identity.py",
+    "test": "mailview/test_office_identity.py"
+  },
   "kind": "service",
   "page": "mail",
   "version": "1.0.0",
+  "agent_api_port": 8970,
   "summary": {
     "he": "שירות המייל המלא — תיבה מקומית, מתאמי ספקים חיצוניים, API אחיד וממשק",
     "en": "The whole mail capability — local mailbox, external-provider adapters, one abstraction API, and a UI"
@@ -60,6 +66,13 @@
       "capability": "secrets",
       "strength": "requires",
       "after": true
+    },
+    {
+      "capability": "identity",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak",
+      "reason": "mailview/office_identity.py asks the office's provider who a browser is and reads the X-authentik-* family from its answer, to open the main account or the person's own mailbox (DGO-3561, msg 4823). Weak and unordered: mailview's start never waits for a provider, and a browser it cannot ask about is refused, never opened as the main account."
     }
   ],
   "connections": [
@@ -91,7 +104,7 @@
       },
       {
         "id": "examplex",
-        "display_name": "Examplex",
+        "display_name": "רשת דוגמה",
         "domain": "examplex.co.il"
       }
     ]

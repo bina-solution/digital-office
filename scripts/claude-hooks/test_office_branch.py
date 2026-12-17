@@ -77,7 +77,33 @@ def main() -> int:
     check("…nor `&>` or `>&2`", verdict("git push origin mac-dgo &>/dev/null; git status >&2", repo), "allow")
     check("the office's own push is allowed", verdict("git push origin mac-dgo", repo), "allow")
     check("a merge of dgo-stable is allowed", verdict("git merge origin/dgo-stable", repo), "allow")
+    # DGO-2371, DGO-3178: with -l/--list the words are PATTERNS — a read, refused as a write (the HP, 2026-12-11 21:45)
+    check("`git branch -r --list origin/*` lists", verdict("git branch -r --list 'origin/*'", repo), "allow")
+    check("`git tag -l 'v*'` lists", verdict("git tag -l 'v*'", repo), "allow")
+    check("…and `git tag --list v0.4*`", verdict("git tag --list v0.4*", repo), "allow")
+    check("a tag with a name is still a write", verdict("git tag v9.9", repo), "deny", "tag")
+    check("…and -d with --list beside it is still a delete", verdict("git tag -l -d v0.1", repo), "deny", "tag")
+    check("a branch with a name is still a creation", verdict("git branch feature-x", repo), "deny", "creates")
+    # the second reader: -l where an option takes its VALUE is no list — git creates the ref (git 2.47, measured)
+    check("`git branch --format -l nb1` creates", verdict("git branch --format -l nb1", repo), "deny")
+    check("`git branch --sort -l nb2` creates", verdict("git branch --sort -l nb2", repo), "deny")
+    check("`git tag --format -l t1` writes", verdict("git tag --format -l t1", repo), "deny")
+    check("`git tag --message -l t3` writes", verdict("git tag --message -l t3", repo), "deny")
+    check("`git tag --trailer -l t5` writes", verdict("git tag --trailer -l t5", repo), "deny")
+    check("`git tag --message=x t6` writes (the long form)", verdict("git tag --message=x t6", repo), "deny")
+    check("`git tag --sort=-v:refname -l 'v*'` still lists", verdict("git tag --sort=-v:refname -l 'v*'", repo), "allow")
     check("a merge of another office's branch is refused", verdict("git merge origin/hp-dgo", repo), "deny")
+    # the HP, 2026-12-17: a merge's message goes as one word (--file=), its words are still read as sources
+    check("a merge of dgo-stable with its message in a file is allowed",
+          verdict("git merge --no-ff --file=msg.txt origin/dgo-stable", repo), "allow")
+    check("a message that names dgo-stable does not let another branch in",
+          verdict('git merge -m dgo-stable origin/hp-dgo', repo), "deny")
+    # the second reader: an option's value that reads as --abort, and a `--`
+    check("a message the shell still expands is judged as words", verdict("git merge -m $M", repo), "deny")
+    check("`-m --abort` is a message, not an abort", verdict("git merge -m --abort origin/hp-dgo", repo), "deny")
+    check("…nor `--into-name --quit`", verdict("git merge --into-name --quit origin/hp-dgo", repo), "deny")
+    check("git merge merges what follows a `--`", verdict("git merge -- origin/hp-dgo", repo), "deny")
+    check("a real abort still passes", verdict("git merge --abort", repo), "allow")
 
     for f in FAIL:
         print("FAIL:", f)

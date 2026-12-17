@@ -22,7 +22,14 @@
   };
   const gi = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[n] || P.file}"/></svg>`;
   const FICON = { logos: 'award', designs: 'pen', mockups: 'phone', images: 'image', icons: 'star', '3d': 'box', pdf: 'file', html: 'code' };
-  const KIND = { image: 'תמונה', svg: 'SVG', pdf: 'PDF', html: 'HTML', model: 'תלת־ממד', video: 'וידאו', file: 'קובץ' };
+  const KIND = { image: L('תמונה', 'Image'), svg: 'SVG', pdf: 'PDF', html: 'HTML', model: L('תלת־ממד', '3D'), video: L('וידאו', 'Video'), file: L('קובץ', 'File') };
+  // a folder's name as a person reads it: Drive's own folder name in Hebrew, by its id in English (the folders
+  // themselves are named by gallery.py and stay as they are — renaming them would move a client's files)
+  const FOLDER_EN = { logos: 'Logos', designs: 'Designs', mockups: 'Mockups', images: 'Images', icons: 'Icons', '3d': '3D models', pdf: 'PDF', html: 'HTML' };
+  const fname = (f) => L(f.name, FOLDER_EN[f.id] || f.name);
+  // the arrows of a right-to-left page point the other way: «next» is to the left there, to the right in English
+  const RTL = () => document.documentElement.getAttribute('dir') !== 'ltr';
+  const arrow = (which) => gi(RTL() ? which : (which === 'next' ? 'prev' : 'next'));
   const G = { meta: null, folder: '', items: [], at: -1, back: null };
   const u = (id, what) => `api/gallery/file/${encodeURIComponent(id)}/${what}`;
 
@@ -48,33 +55,36 @@
       const r = await api(u(el.dataset.model, 'model'));
       if (!r.ok) continue;
       const b = r.body;
-      el.outerHTML = `<svg class="gx-3d" viewBox="-2 -2 ${b.w + 4} ${b.h + 4}" role="img" aria-label="מודל תלת־ממד">${b.polys.map((p) =>
+      el.outerHTML = `<svg class="gx-3d" viewBox="-2 -2 ${b.w + 4} ${b.h + 4}" role="img" aria-label="${L('מודל תלת־ממד', '3D model')}">${b.polys.map((p) =>
         `<path d="M${p[0]} ${p[1]}L${p[2]} ${p[3]}L${p[4]} ${p[5]}Z" fill-opacity="${p[6]}"/>`).join('')}</svg>`;
     }
   }
 
   async function pageGallery() {
     const q = S.query || {};
-    header('גלריה', 'כל מה שהעסק נראה בו — לוגו, עיצובים, הדמיות, מודלים ו‑PDF. הקבצים עצמם שמורים ב«קבצים».',
-      `<button class="btn sm ghost" id="gx-refresh" title="טעינה מחדש">${ic('refresh')}רענון</button>`);
+    header(L('גלריה', 'Gallery'), L('כל מה שהעסק נראה בו — לוגו, עיצובים, הדמיות, מודלים ו‑PDF. הקבצים עצמם שמורים ב«קבצים».',
+      'Everything the business looks like — logos, designs, mockups, models and PDF. The files themselves are kept in “Files”.'),
+      `<button class="btn sm ghost" id="gx-refresh" title="${L('טעינה מחדש', 'Reload')}">${ic('refresh')}${L('רענון', 'Refresh')}</button>`);
     $('gx-refresh').onclick = () => route();
     const view = $('view');
     const r = await api('api/gallery');
-    if (!r.ok) { view.innerHTML = stateBox('bad', 'off', 'הגלריה לא נטענה', errText(r.body)); return; }
+    if (!r.ok) { view.innerHTML = stateBox('bad', 'off', L('הגלריה לא נטענה', 'The gallery did not load'), errText(r.body)); return; }
     G.meta = r.body;
     if (!r.body.drive.ok) {
-      view.innerHTML = stateBox('bad', 'off', 'הגלריה לא זמינה כרגע', `${r.body.drive.reason}. הגלריה שמורה שם, ולכן אין מה להציג עד שהוא חוזר — שאר הנכסים הדיגיטליים עובדים כרגיל.`,
-        `<button class="gx-ib" id="gx-retry">${ic('refresh')}לנסות שוב</button>`);
+      view.innerHTML = stateBox('bad', 'off', L('הגלריה לא זמינה כרגע', 'The gallery is not available now'), L(`${r.body.drive.reason}. הגלריה שמורה שם, ולכן אין מה להציג עד שהוא חוזר — שאר הנכסים הדיגיטליים עובדים כרגיל.`,
+        `${r.body.drive.reason}. The gallery is kept there, so there is nothing to show until it is back — the rest of the digital assets work as usual.`),
+        `<button class="gx-ib" id="gx-retry">${ic('refresh')}${L('לנסות שוב', 'Try again')}</button>`);
       $('gx-retry').onclick = () => route();
       return;
     }
     if (!r.body.exists) {
-      view.innerHTML = stateBox('', 'folder', 'לגלריה עוד אין תיקיות', `התיקיות נוצרות ב«קבצים» תחת ${r.body.root}: ${r.body.folders.map((f) => f.name).join(' · ')}.`,
-        `<button class="gx-ib primary" id="gx-setup">${gi('folder')}יצירת התיקיות</button>`);
+      view.innerHTML = stateBox('', 'folder', L('לגלריה עוד אין תיקיות', 'The gallery has no folders yet'), L(`התיקיות נוצרות ב«קבצים» תחת ${r.body.root}: ${r.body.folders.map(fname).join(' · ')}.`,
+        `Folders for ${r.body.folders.map(fname).join(' · ')} are created in “Files” under ${r.body.root}.`),
+        `<button class="gx-ib primary" id="gx-setup">${gi('folder')}${L('יצירת התיקיות', 'Create the folders')}</button>`);
       $('gx-setup').onclick = async (e) => {
         const s = await busy(e.currentTarget, () => post('api/gallery/setup'));
         if (!s.ok) { binaTell(errText(s.body), 'bad'); return; }
-        binaTell('התיקיות נוצרו ב«קבצים»'); route();
+        binaTell(L('התיקיות נוצרו ב«קבצים»', 'The folders were created in “Files”')); route();
       };
       return;
     }
@@ -82,20 +92,22 @@
     const cur = fs.find((f) => f.id === q.f) || fs.find((f) => f.count) || fs[0];
     G.folder = cur.id;
     const pickFor = q.pick ? ((S.slotCache.identity || []).find((s) => s.key === q.pick) || { key: q.pick }) : null;
-    view.innerHTML = `${pickFor ? `<div class="gx-pickbar" role="status">${gi('slot')}<b>בוחרים פריט עבור «${esc(lbl(pickFor.label) || pickFor.key)}» — לחצו על פריט ואז «שיבוץ כאן», והוא יהפוך לגרסה הפעילה</b>
-        <button class="gx-ib" id="gx-unpick">ביטול</button></div>` : ''}
-      <div class="gx-folders" role="toolbar" aria-label="תיקיות הגלריה">${fs.map((f) => `<button class="gx-folder" data-f="${esc(f.id)}" aria-pressed="${f.id === cur.id}">
-        ${gi(FICON[f.id])}<span>${esc(f.name)}</span><span class="n">${num(f.count)}</span></button>`).join('')}</div>
+    view.innerHTML = `${pickFor ? `<div class="gx-pickbar" role="status">${gi('slot')}<b>${L(`בוחרים פריט עבור «${esc(lbl(pickFor.label) || pickFor.key)}» — לחצו על פריט ואז «שיבוץ כאן», והוא יהפוך לגרסה הפעילה`,
+        `Choosing an item for “${esc(lbl(pickFor.label) || pickFor.key)}” — click an item and then “Place here”, and it becomes the active version`)}</b>
+        <button class="gx-ib" id="gx-unpick">${L('ביטול', 'Cancel')}</button></div>` : ''}
+      <div class="gx-folders" role="toolbar" aria-label="${L('תיקיות הגלריה', 'Gallery folders')}">${fs.map((f) => `<button class="gx-folder" data-f="${esc(f.id)}" aria-pressed="${f.id === cur.id}">
+        ${gi(FICON[f.id])}<span>${esc(fname(f))}</span><span class="n">${num(f.count)}</span></button>`).join('')}</div>
       <div id="gx-body"><div class="skel"></div></div>`;
     view.querySelectorAll('.gx-folder').forEach((b) => { b.onclick = () => withQuery({ f: b.dataset.f }); });
     if ($('gx-unpick')) $('gx-unpick').onclick = () => { location.hash = q.back || '/gallery'; };  /* back to where the pick began */
     const fr = await api(`api/gallery/folder/${encodeURIComponent(cur.id)}`);
     const body = $('gx-body');
     if (!body) return;
-    if (!fr.ok || !fr.body.drive.ok) { body.innerHTML = stateBox('bad', 'off', 'התיקייה לא נקראה', fr.ok ? fr.body.drive.reason : errText(fr.body)); return; }
+    if (!fr.ok || !fr.body.drive.ok) { body.innerHTML = stateBox('bad', 'off', L('התיקייה לא נקראה', 'The folder was not read'), fr.ok ? fr.body.drive.reason : errText(fr.body)); return; }
     G.items = fr.body.items;
     if (!G.items.length) {
-      body.innerHTML = stateBox('', FICON[cur.id], `התיקייה «${cur.name}» ריקה`, `מה שנשמר ב«קבצים» בתיקייה ${cur.path} מופיע כאן מיד.`);
+      body.innerHTML = stateBox('', FICON[cur.id], L(`התיקייה «${cur.name}» ריקה`, `The “${fname(cur)}” folder is empty`),
+        L(`מה שנשמר ב«קבצים» בתיקייה ${cur.path} מופיע כאן מיד.`, `What is saved in “Files” in the folder ${cur.path} appears here at once.`));
       return;
     }
     body.innerHTML = `<div class="gx-grid">${G.items.map((it, i) => `<button class="gx-tile" data-i="${i}" title="${esc(it.name)}">
@@ -118,15 +130,15 @@
     const pickFor = (S.query || {}).pick;
     return `<div class="gx-lb" role="dialog" aria-modal="true" aria-label="${esc(it.name)}">
       <div class="gx-lb-top"><span class="ttl" dir="auto" title="${esc(it.name)}">${esc(it.name.replace(/\.[^.]+$/, ''))}</span><span class="gx-tag">${esc(KIND[it.kind] || it.ext)}</span>
-        <button class="gx-ib" id="gx-close" aria-label="סגירה" title="סגירה (Esc)">${gi('x')}</button></div>
+        <button class="gx-ib" id="gx-close" aria-label="${L('סגירה', 'Close')}" title="${L('סגירה (Esc)', 'Close (Esc)')}">${gi('x')}</button></div>
       <div class="gx-lb-stage" id="gx-stage">${stage(it)}</div>
       <div class="gx-lb-foot">
-        <button class="gx-ib" id="gx-prev" aria-label="הקודם" ${G.at ? '' : 'disabled'}>${gi('prev')}</button>
+        <button class="gx-ib" id="gx-prev" aria-label="${L('הקודם', 'Previous')}" ${G.at ? '' : 'disabled'}>${arrow('prev')}</button>
         <span class="note" style="font-variant-numeric:tabular-nums">${num(G.at + 1)} / ${num(G.items.length)}</span>
-        <button class="gx-ib" id="gx-next" aria-label="הבא" ${G.at < G.items.length - 1 ? '' : 'disabled'}>${gi('next')}</button>
+        <button class="gx-ib" id="gx-next" aria-label="${L('הבא', 'Next')}" ${G.at < G.items.length - 1 ? '' : 'disabled'}>${arrow('next')}</button>
         <span class="sp"></span>
-        <a class="gx-ib" href="${u(it.id, 'content')}" target="_blank" rel="noopener">${gi('ext')}פתיחה בלשונית</a>
-        <button class="gx-ib primary" id="gx-pick">${gi('slot')}${pickFor ? 'שיבוץ כאן' : 'שיבוץ במשבצת'}</button>
+        <a class="gx-ib" href="${u(it.id, 'content')}" target="_blank" rel="noopener">${gi('ext')}${L('פתיחה בלשונית', 'Open in a tab')}</a>
+        <button class="gx-ib primary" id="gx-pick">${gi('slot')}${pickFor ? L('שיבוץ כאן', 'Place here') : L('שיבוץ במשבצת', 'Place in a slot')}</button>
       </div></div>`;
   }
   function openLB(i, from) {
@@ -151,8 +163,8 @@
   document.addEventListener('keydown', (e) => {
     if (G.at < 0 || !$('gx-lb-root') || !$('gx-lb-root').innerHTML) return;
     if (e.key === 'Escape') { e.stopPropagation(); closeLB(); }
-    else if (e.key === 'ArrowLeft' && G.at < G.items.length - 1) openLB(G.at + 1);
-    else if (e.key === 'ArrowRight' && G.at > 0) openLB(G.at - 1);
+    else if (e.key === (RTL() ? 'ArrowLeft' : 'ArrowRight') && G.at < G.items.length - 1) openLB(G.at + 1);
+    else if (e.key === (RTL() ? 'ArrowRight' : 'ArrowLeft') && G.at > 0) openLB(G.at - 1);
   }, true);
 
   async function chooseSlot() {
@@ -161,10 +173,10 @@
     const lists = await Promise.all(['identity', 'content', 'media'].map((s) => api(`api/slots?section=${s}`)));
     const slots = lists.filter((r) => r.ok).flatMap((r) => r.body.slots || []).filter((s) => FILE_KINDS.has(s.kind));
     if (!slots.length) {
-      st.innerHTML = stateBox('', 'slot', 'אין עדיין משבצות לקבצים', 'משבצות נוצרות מתבנית לפי סוג העסק (בעמוד «תבניות»).', `<a class="gx-ib primary" href="#/blueprints">${ic('layers')}לתבניות</a>`);
+      st.innerHTML = stateBox('', 'slot', L('אין עדיין משבצות לקבצים', 'No file slots yet'), L('משבצות נוצרות מתבנית לפי סוג העסק (בעמוד «תבניות»).', 'Slots are created from a blueprint for the kind of business (on the “Blueprints” page).'), `<a class="gx-ib primary" href="#/blueprints">${ic('layers')}${L('לתבניות', 'To the blueprints')}</a>`);
       return;
     }
-    st.innerHTML = `<div style="width:min(100%,560px)"><b>לאיזו משבצת להוסיף את הפריט?</b> <span class="note">הוא נוסף כגרסה — הפעילה לא משתנה.</span>
+    st.innerHTML = `<div style="width:min(100%,560px)"><b>${L('לאיזו משבצת להוסיף את הפריט?', 'Which slot should the item be added to?')}</b> <span class="note">${L('הוא נוסף כגרסה — הפעילה לא משתנה.', 'It is added as a version — the active one does not change.')}</span>
       <div class="gx-pick">${slots.map((s) => `<button data-k="${esc(s.key)}">${esc(lbl(s.label) || s.key)}<span class="s" dir="ltr">${esc(s.key)}</span></button>`).join('')}</div></div>`;
     st.querySelectorAll('[data-k]').forEach((b) => { b.onclick = () => doPick(b.dataset.k, b); });
   }
@@ -177,7 +189,7 @@
     const q = S.query || {};
     await busy(b, async () => {
       const res = await fetch(u(it.id, 'content')).catch(() => null);
-      if (!res || !res.ok) { binaTell('הקובץ לא נקרא מ«קבצים»', 'bad'); return; }
+      if (!res || !res.ok) { binaTell(L('הקובץ לא נקרא מ«קבצים»', 'The file was not read from “Files”'), 'bad'); return; }
       const fd = new FormData();
       fd.append('file', new File([await res.blob()], it.name, { type: it.mime || res.headers.get('content-type') || 'application/octet-stream' }));
       fd.append('title', it.name.replace(/\.[^.]+$/, ''));
@@ -188,10 +200,10 @@
       S.slotCache = {};
       S.ov = null;  /* the menu's counts follow on the next route */
       if (activate) {
-        binaTell('שובץ — זו עכשיו הגרסה הפעילה. זו תכנית הפרסום');
+        binaTell(L('שובץ — זו עכשיו הגרסה הפעילה. זו תכנית הפרסום', 'Placed — it is the active version now. This is the publishing plan'));
         go(String(q.back || '/').split('?')[0] || '/', { slot: key, plan: r.body.asset.id });
       } else {
-        binaTell('הפריט נוסף כגרסה במשבצת — בחרו בה אם להפוך אותו לפעיל');
+        binaTell(L('הפריט נוסף כגרסה במשבצת — בחרו בה אם להפוך אותו לפעיל', 'The item was added as a version in the slot — choose it there to make it active'));
         go('/', { slot: key });
       }
     });
@@ -215,15 +227,15 @@
       const by = Object.fromEntries(((r.ok && r.body.slots) || []).map((s) => [s.key, s]));
       const lg = ['identity.logo.square', 'identity.logo.primary'].map((k) => by[k] && by[k].active).find((a) => a && a.thumb);
       const nm = ['identity.name.brand-he', 'identity.name.brand-en'].map((k) => by[k] && by[k].active).find(Boolean);
-      host.innerHTML = `<div class="st">${lg ? `<img alt="לוגו" src="${esc(lg.thumb)}">` : stateBox('', 'award', 'אין עדיין לוגו', '')}</div>
-        <div class="bar"><span class="nm">${esc(nm ? nm.text : 'זהות')}</span></div>`;
+      host.innerHTML = `<div class="st">${lg ? `<img alt="${L('לוגו', 'Logo')}" src="${esc(lg.thumb)}">` : stateBox('', 'award', L('אין עדיין לוגו', 'No logo yet'), '')}</div>
+        <div class="bar"><span class="nm">${esc(nm ? nm.text : L('זהות', 'Identity'))}</span></div>`;
       return;
     }
     const it = T.items[T.at % T.items.length];
     host.innerHTML = `<div class="st" id="gx-t-open" title="${esc(it.name)}">${it.kind === 'html' || it.kind === 'model' ? pic(it, 600) : stage(it)}</div>
-      <div class="bar"><button class="gx-ib" id="gx-t-prev" aria-label="הקודם">${gi('prev')}</button>
+      <div class="bar"><button class="gx-ib" id="gx-t-prev" aria-label="${L('הקודם', 'Previous')}">${arrow('prev')}</button>
         <span class="nm" dir="auto">${esc(it.name.replace(/\.[^.]+$/, ''))}</span><span class="ct">${num(T.at % T.items.length + 1)}/${num(T.items.length)}</span>
-        <button class="gx-ib" id="gx-t-next" aria-label="הבא">${gi('next')}</button></div>`;
+        <button class="gx-ib" id="gx-t-next" aria-label="${L('הבא', 'Next')}">${arrow('next')}</button></div>`;
     drawModels(host);
     $('gx-t-prev').onclick = () => { T.at = (T.at - 1 + T.items.length) % T.items.length; tinyFill(); };
     $('gx-t-next').onclick = () => { T.at = (T.at + 1) % T.items.length; tinyFill(); };
@@ -240,4 +252,5 @@
   window.gxPic = pic;
   window.gxState = stateBox;
   window.gxDrawModels = drawModels;
+  window.gxFolderName = fname;  /* a folder's name in the office's language (the map's gallery row) */
 })();

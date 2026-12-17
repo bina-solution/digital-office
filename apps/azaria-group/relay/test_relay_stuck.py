@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tests_offline  # noqa: E402,F401 — first: no test reaches a real door, vault or settings file (DGO-3338)
 import relay_group     # noqa: E402
 
 NOT_SENT = ('the agent door did not take the message: HTTP 409 {"error":"the app shows another page than this '
@@ -101,6 +102,19 @@ class NoticeTests(unittest.TestCase):
         for english in ("HTTP", "409", "error", "door", "session", "nothing was sent"):
             self.assertNotIn(english, text)
         self.assertNotIn("לפי הסדר", text, "no promise the capped stream cannot keep")
+
+    def test_an_english_dgo_reads_the_notices_in_english(self):
+        # the owner, msg 4834 (DGO-3486): what the DGO says is in its language — Examplef's is English
+        tests_offline.speak(self, "en")
+        text = relay_group.stuck_text(1_763_536_000)
+        self.assertTrue(text.startswith("⚠️ The group's agent has not been able to take messages since "), text)
+        for word in ("HTTP", "409", "error", "door"):
+            self.assertNotIn(word, text)
+        self.assertNotRegex(text, "[א-ת]")
+        limit = relay_group.limit_of("You've hit your weekly limit · resets Dec 15, 4pm (Asia/Jerusalem)")
+        self.assertEqual(limit, "⛔ The provider's usage cap for this period is reached, resets: Dec 15, 4pm "
+                                "(Asia/Jerusalem) — it renews by itself.")
+        self.assertTrue(relay_group.renewed_text(limit).startswith(limit + " ♻️ The group's agent moved to a new"))
 
     def test_the_notice_is_its_own_message_not_a_reply(self):
         sent = {}

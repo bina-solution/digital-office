@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""appinstall — `bbox app install <ref>`: install an app that is not a folder in this repo.
+"""appinstall — `dgo app install <ref>`: install an app that is not a folder in this repo.
 
 A ref is one of three things, and the difference that matters is WHAT PROVES THE BYTES:
 
@@ -115,7 +115,7 @@ def match_known_hash(sha, index_ref=None):
 def stage(ref, index_ref=None, expect_sha=None, allow_unverified=False, workdir=None,
           insecure_index=False):
     """Fetch + verify + unpack. Returns (app_dir, provenance dict). Mutates nothing outside tmp."""
-    work = pathlib.Path(workdir or tempfile.mkdtemp(prefix="bbox-install-"))
+    work = pathlib.Path(workdir or tempfile.mkdtemp(prefix="dgo-install-"))
     prov = {"ref": ref, "verified": False, "how": None, "index": None, "entry": None}
 
     # (a) a local directory an author is iterating on
@@ -272,7 +272,7 @@ def place(app_dir, aid, enable=True):
 
 
 def start_services(services):
-    """Bring the app up with the canonical compose invocation (scripts/dc) — the same one `bbox
+    """Bring the app up with the canonical compose invocation (scripts/dc) — the same one `dgo
     run` uses, so an installed app is started exactly like every other app."""
     if not services:
         return {"started": [], "note": "app owns no containers (kind: blueprint/library)"}
@@ -305,7 +305,7 @@ def install_ref(ref, index_ref=None, expect_sha=None, allow_unverified=False, en
 # ── CLI ───────────────────────────────────────────────────────────────────────
 def main(argv=None):
     import argparse
-    ap = argparse.ArgumentParser(prog="bbox app install",
+    ap = argparse.ArgumentParser(prog="dgo app install",
                                  description="install an app from a catalog id, a URL or a file")
     ap.add_argument("ref", help="catalog entry id | http(s) URL to a zip/tarball | local path")
     ap.add_argument("--index", help="catalog index (path or URL). Default: the local built catalog")

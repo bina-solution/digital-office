@@ -278,7 +278,7 @@ return [{ json: {
   "decideId": "indoxV2Decide01",
   "captureFlagKey": "n8n.indox.test_capture",
   "cacheTable": "ai_extraction_cache",
-  "link": "https://drive.localhost/file/d/1REDACTEDdrivexxxxxxxxxxxxxxx0006/view?usp=drivesdk",
+  "link": "https://drive.localhost/file/d/1REDACTEDdrivexxxxxxxxxxxxxxx0007/view?usp=drivesdk",
   "badLink": "https://drive.localhost/file/d/GDOC_GARBAGE_XYZ/view",
   "cacheFixture": {
     "success": true,

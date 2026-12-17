@@ -32,27 +32,36 @@ Rules it keeps (the second reader's findings on the first cut are why most of th
   new session opens in the folder the app has selected for new sessions: the office, once chosen there.
 """
 import calendar
+import contextlib
 import fcntl
 import glob
 import json
 import os
 import re
+import socket
+import struct
 import subprocess
 import sys
 import time
 import unicodedata
 import urllib.parse
+import zlib
 
 HOME = os.environ.get("HOME") or "/config"
+OFFICE = os.environ.get("BBOX_REPO_HOST") or "/workspace/office"   # the checkout, read once (G127)
 APPDIR = os.path.join(HOME, ".config", "Claude")
-RECORDS = os.path.join(APPDIR, "claude-code-sessions", "*", "*", "local_*.json")
+RECORDS = os.path.join(APPDIR, "claude-code-sessions", "*", "*", "local_*.json")   # <account>/<org>/local_*.json
+CONFIG = os.path.join(APPDIR, "config.json")   # lastKnownAccountUuid: the account the app is signed in to
 PROJECTS = os.path.join(HOME, ".claude", "projects")
 LIVE = os.path.join(HOME, ".claude", "sessions", "*.json")
 MAIN_LOG = os.path.join(APPDIR, "logs", "main.log")
+SINGLETON = os.path.join(APPDIR, "SingletonSocket")
 LOCK = os.path.join(HOME, ".bina-claude-drive.lock")
+LEFT = os.path.join(HOME, ".bina-claude-drive.left")   # the text this driver pasted and did not send (see left_text)
 Q_MAX = 14336     # the app's own cap on ?q=, compared with the ENCODED query (Hebrew grows ~6×)
 DROP_WINDOW = 12  # the app waits ≤10 s for its view before it drops a link; a drop is logged by then
 DEADLINE = 150    # the whole call, lock included; the adapter gives it 200 s
+LANDED = 60       # how long an idle session with a transcript nobody wrote in shows that Return sent nothing (not_landed)
 COPY_PATIENCE = 4 # how long a composer that should hold the text is asked for it again (a stalled app, DGO-2037)
 SENTINEL = "⁣drive-nothing-selected⁣"
 started = time.monotonic()
@@ -86,9 +95,56 @@ APP_ENV = ("DBUS_SESSION_BUS_ADDRESS", "GNOME_KEYRING_CONTROL", "XDG_RUNTIME_DIR
 APP_DIR = b"/usr/lib/claude-desktop/"
 
 
+def environ_of(p):
+    with open(os.path.join(p, "environ"), "rb") as f:
+        return dict(kv.split(b"=", 1) for kv in f.read().split(b"\0") if b"=" in kv)
+
+
+def stat_of(p):
+    """(parent pid, start time) from /proc/<pid>/stat."""
+    with open(os.path.join(p, "stat"), encoding="utf-8") as f:
+        fields = f.read().rsplit(")", 1)[1].split()
+    return fields[1], int(fields[19])
+
+
+def launcher_env(proc, p):
+    """The session of an app process that may not be read, taken from its launcher: the nearest ancestor that is
+    not the app (desktop/autostart, which ran it). MEASURED on the Dell 2026-12-10: the host's own claude-desktop
+    package installs an AppArmor profile that attaches by path to /usr/lib/claude-desktop/claude-desktop, the
+    container's app included; the app then runs as «claude-desktop//&docker-default», and docker-default's ptrace
+    rule (peer=docker-default) refuses every read of its environment, by its own user too. The launcher's own
+    environment carries the bus (the openbox session's: it makes one only when there is none, and then this is
+    None). The keyring it exports itself, as gnome-keyring-daemon prints it: the daemon's control socket in
+    $XDG_RUNTIME_DIR/keyring, taken only when that socket is there. And XDG_CURRENT_DESKTOP as it exports it."""
+    for _ in range(8):
+        try:
+            parent = stat_of(p)[0]
+        except (OSError, IndexError, ValueError):
+            return None
+        if parent in ("0", "1"):
+            return None
+        p = os.path.join(proc, parent)
+        try:
+            with open(os.path.join(p, "cmdline"), "rb") as f:
+                if f.read().startswith(APP_DIR):
+                    continue
+            env = environ_of(p)
+        except OSError:
+            return None
+        run_dir = env.get(b"XDG_RUNTIME_DIR")
+        if b"GNOME_KEYRING_CONTROL" not in env and run_dir:
+            keyring = os.path.join(run_dir, b"keyring")
+            if os.path.exists(os.path.join(keyring, b"control")):
+                env[b"GNOME_KEYRING_CONTROL"] = keyring
+        env.setdefault(b"XDG_CURRENT_DESKTOP", b"GNOME")
+        return env
+    return None
+
+
 def app_env(proc="/proc"):
     """The session variables the running app was started with, read from one of its own processes (the
-    main one may hide its environment; its helpers carry the same one). Both the bus and the keyring, from the
+    main one may hide its environment; its helpers carry the same one), or from its launcher where the app's
+    processes may not be read at all (launcher_env says when). Both the bus and the keyring, from the
     NEWEST such process whose bus socket is still there — a helper of an earlier session can outlive it. None
     when there is none."""
     best, newest = None, -1
@@ -97,9 +153,15 @@ def app_env(proc="/proc"):
             with open(os.path.join(p, "cmdline"), "rb") as f:
                 if not f.read().startswith(APP_DIR):
                     continue
-            with open(os.path.join(p, "environ"), "rb") as f:
-                env = dict(kv.split(b"=", 1) for kv in f.read().split(b"\0") if b"=" in kv)
         except OSError:
+            continue
+        try:
+            env = environ_of(p)
+        except PermissionError:
+            env = launcher_env(proc, p)
+        except OSError:
+            continue
+        if env is None:
             continue
         got = {k: env[k.encode()].decode("utf-8", "replace") for k in APP_ENV if k.encode() in env}
         if "DBUS_SESSION_BUS_ADDRESS" not in got or "GNOME_KEYRING_CONTROL" not in got:
@@ -108,8 +170,7 @@ def app_env(proc="/proc"):
         if bus and not os.path.exists(bus.group(1)):
             continue
         try:
-            with open(os.path.join(p, "stat"), encoding="utf-8") as f:
-                started = int(f.read().rsplit(")", 1)[1].split()[19])
+            started = stat_of(p)[1]
         except (OSError, IndexError, ValueError):
             started = 0
         if started > newest:
@@ -117,11 +178,34 @@ def app_env(proc="/proc"):
     return best
 
 
+def handed(url, path=None, timeout=5):
+    """The URL into the app's single-instance socket (REVERSE-MAP.md): no second instance to start (DGO-2597). False
+    only if the app did not take it; once all of it is in, no answer in time counts (a second one would repeat it)."""
+    argv, sent, answer = [APP_DIR + b"claude-desktop", url.encode()], False, b""
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(timeout)
+            s.connect(os.path.realpath(path or SINGLETON))
+            s.sendall(b"\0".join([b"START", b"/", b"%d" % len(argv), *argv]))
+            s.shutdown(socket.SHUT_WR)
+            sent = True
+            while chunk := s.recv(64):
+                answer += chunk
+    except TimeoutError:
+        return sent and (not answer or answer.startswith(b"ACK"))
+    except OSError:
+        return False
+    return answer.startswith(b"ACK")
+
+
 def link(url):
     """Hand a claude:// URL to the running app — what the OS does when one is clicked. Only to a running
     one: without its window, `claude-desktop <url>` would BECOME the app, under docker exec's environment
-    (no bus, no keyring). And only in the app's own session (APP_ENV says why)."""
+    (no bus, no keyring). Into its socket first (handed); not taken, through a second instance, and only in the
+    app's own session (APP_ENV says why)."""
     window()
+    if handed(url):
+        return
     env = app_env()
     if not env:
         sys.exit(out(False, code="no-app-session", error="the running app's own session (its bus and keyring) was not "
@@ -149,17 +233,175 @@ def dropped_since(pos):
         return False
 
 
-def delivered_link(url):
-    """Send the link; True once the window in which the app could still drop it has passed quietly.
+PAGE_SETTLE = 0.45  # the main column the same picture this long: the page is drawn (DGO-3302)
+PAGE_POLL = 0.12
+_cols = None        # ((window width, height), (left, right)): the main column, measured once a call (page_picture)
 
-    The whole window is waited out on purpose (DGO-2037, the HP, 2026-11-19): returning as soon as the app logged
-    the page (`setFocusedSession`, ~1 s after the hand-off) put the click on a page still being drawn, and the
-    text did not stay in its composer — a send that waited the window out went through. A faster return needs a
-    sign that the composer is ready, not that the page was chosen."""
+
+def page_of(url):
+    """The page a claude:// link opens, as the app's log names it: the session's id, «null» for the New page."""
+    u = urllib.parse.urlparse(url)
+    return (urllib.parse.parse_qs(u.query).get("session") or [None])[0] if u.path.endswith("/continue") else "null"
+
+
+PROMPT_DRAWN = b"(BesidePrompt site:beside-prompt)"   # the app's line once a session's prompt surroundings render
+
+
+def prompt_ready(sid, pos=None):
+    """The app's own word that THIS session's page is shown WITH ITS PROMPT DRAWN: the last setFocusedSession names it,
+    and after that line the app logged the prompt's surroundings rendered for it (`ui_render … for <sid> (BesidePrompt
+    site:beside-prompt)`). On the Dell's log (2026-12-14) that line followed all 27 focuses of a session, 0–7 s after a
+    switch to a going one and 8–43 s for a new one; a click 0.5 s after the focus alone found no composer («the click
+    did not land in it», DGO-2037's case). `pos`: a hand-off's byte — what the log said up to it is read once (a link to
+    the page already shown logs no new focus), then only what follows; else the log's last 4 MB."""
+    key = sid.encode()
+    try:
+        with open(MAIN_LOG, "rb") as f:
+            if pos is None:
+                f.seek(max(0, os.path.getsize(MAIN_LOG) - (4 << 20)))
+                return all(_focus_state(f.read(), key))
+            if (sid, pos) not in _at_hand_off:
+                f.seek(max(0, pos - (4 << 20)))
+                _at_hand_off[(sid, pos)] = _focus_state(f.read(pos - f.tell()), key)
+            f.seek(pos)
+            return all(_focus_state(f.read(), key, *_at_hand_off[(sid, pos)]))
+    except OSError:
+        return False
+
+
+_at_hand_off = {}   # (session, hand-off byte) → (shown, drawn) as the log said before the hand-off
+
+
+def _focus_state(data, key, shown=False, drawn=False):
+    """(shown, drawn) for the session `key` after the log lines in `data`, from the state before them."""
+    mark = b"setFocusedSession: sessionId="
+    for line in data.splitlines():
+        i = line.find(mark)
+        if i >= 0:
+            shown, drawn = line[i + len(mark):].strip().split(b",")[0] == key, False
+        elif VIEW_LOADED in line:                  # the view reloaded: what it shows is said again (second reader)
+            shown = drawn = False
+        elif shown and PROMPT_DRAWN in line and key in line:
+            drawn = True
+    return shown, drawn
+
+
+def page_picture():
+    """The main column above the composer, as a digest: the transcript a session page draws (the sidebar's spinners
+    and the composer's caret are left out — they move on a drawn page too)."""
+    global _cols
+    width, height, rows = frame()
+    if not _cols or _cols[0] != (width, height):
+        _cols = ((width, height), column(width, height, rows))
+    left_x, right_x = _cols[1]
+    return zlib.crc32(b"".join(r[left_x * 3:right_x * 3] for r in rows[60:max(61, height - 160)]))
+
+
+def page_ready(pos, page, until):
+    """The POSITIVE sign that the page a link opened is drawn and its composer may be clicked, polled — never slept
+    (DGO-3302; DGO-2037 measured why the page's mere choice is not enough: a click on a page still being drawn lost
+    the text). (1) The app's log, after the hand-off, names THIS session as shown with its prompt drawn
+    (prompt_ready); then (2) the main column gives the same picture for PAGE_SETTLE. The New page logs no such line:
+    it gets no sign, and the old window. True on the sign; False when `until` comes first, the link was dropped, or the
+    window cannot be read — the caller then waits the old window out. THE PLACE FOR A BETTER SIGN: once the app's
+    accessibility tree is on (DGO-3300), «the composer element exists and is editable» is read from it instead."""
+    if page in (None, "null"):
+        return False
+    last = since = None
+    while time.monotonic() < until and left() > 30:
+        if dropped_since(pos):
+            return False
+        if prompt_ready(page, pos):
+            try:
+                pic = page_picture()
+            except Exception:                     # noqa: BLE001 — a window that cannot be read gives no sign
+                return False
+            now = time.monotonic()
+            if pic != last:
+                last, since = pic, now
+            elif now - since >= PAGE_SETTLE:
+                return True
+        else:
+            last = since = None                   # the sign went: the picture counts again from its return
+        if _cols is None:
+            try:
+                page_picture()                    # the column's measure (~0.7 s) while the app is still choosing
+            except Exception:                     # noqa: BLE001
+                pass
+        time.sleep(PAGE_POLL)
+    return False
+
+
+_tree = False   # desktop/tree, the app's accessibility tree read and pressed by name (DGO-3301): main() turns it on
+
+
+def tree(op, **kw):
+    """desktop/tree's answer, or None when the tree is not here (an office whose app has none open, a checkout the app's
+    user cannot read): then every caller goes the pixel and clipboard way, as before. Asked once more per call at most."""
+    global _tree
+    if _tree is None:
+        try:
+            import importlib.machinery, importlib.util   # noqa: E401
+            ld = importlib.machinery.SourceFileLoader("tree", os.path.join(OFFICE, "apps", "bina-claude", "desktop", "tree"))
+            _tree = importlib.util.module_from_spec(importlib.util.spec_from_loader("tree", ld))
+            ld.exec_module(_tree)
+        except Exception:                         # noqa: BLE001
+            _tree = False
+    if _frame and op != "ping":                   # a pop-out's call: every question in ITS window (DGO-3303)
+        kw.setdefault("frame", _frame)
+        kw.setdefault("title", _title)
+    a = _tree.ask(op, **kw) if _tree else None
+    if a is None or a.get("why") in ("bus", "app"):
+        _tree = False
+        return None
+    global _tree_answered
+    _tree_answered = True                         # this call's tree is here: its silence later is never «no tree»
+    if op in ("state", "focus") and a.get("buttons"):   # a composer read: what it shows of the plan (DGO-3091)
+        note_usage(a)
+    return a
+
+
+_tree_answered = False   # the tree answered in this call (DGO-3491): covered_by then fails CLOSED when it goes silent
+
+
+def pid_of(sid):
+    """The tree's name for a page: a session's id (its page's URI ends in it), or "new" for the New page."""
+    return sid if sid not in (None, "null") else "new"
+
+
+def tree_ready(page, pos, until, want=None):
+    """DGO-3301's sign after a hand-off: the tree shows a composer on THIS page (its URI) — and on the New page the
+    composer holds the link's `want`. None: the tree is not here."""
+    while time.monotonic() < until and left() > 30 and not dropped_since(pos):
+        t = (tree("wait", text=want, page="new", timeout=max(0.1, min(2.0, until - time.monotonic())))
+             if page == "null" else tree("state", page=page)) if page != "null" or want else None
+        if t is None or t.get("ok") and t.get("page_ok"):
+            return t and True
+        time.sleep(PAGE_POLL)
+    return False
+
+
+def delivered_link(url, want=None):
+    """Send the link; True once the app shows its page drawn, or once the window in which it could still drop it has
+    passed quietly.
+
+    Two ways faster than the whole window, both on the app's own word (DGO-3302): a session the app's log ALREADY
+    shows gets no link at all (it would change nothing, and the app logs nothing for it: measured on the Dell
+    2026-12-14, five sends in a row into one session, a hand-off each, not one setFocusedSession between); after a
+    hand-off, page_ready()'s sign ends the wait. Without the sign the window is waited out as before (DGO-2037: the
+    page's mere choice, ~1 s after the hand-off, put the click on a page still being drawn)."""
+    page = page_of(url)
+    t = tree("state", page=page) if page not in (None, "null") else None
+    if page not in (None, "null") and (prompt_ready(page) or (t and t.get("page_ok") and focused(page) is not False)):
+        return True                               # the tree shows this very page and its composer (DGO-3301)
     while left() > DROP_WINDOW + 30:
         pos = log_end()
+        until = time.monotonic() + DROP_WINDOW
         link(url)
-        time.sleep(DROP_WINDOW)
+        r = tree_ready(page, pos, until, want)
+        if r or (r is None and page_ready(pos, page, until)):
+            return True
+        time.sleep(max(0.0, until - time.monotonic()))
         if not dropped_since(pos):
             return True
     return False
@@ -242,38 +484,234 @@ def heal_view(since, now=None, kill=os.kill):
     return "the app is being restarted (pid %d)" % pid
 
 
+APP_CLASS = "com.anthropic.claude"   # the main window's WM_CLASS (lower-cased), WM_WINDOW_ROLE «browser-window»
+
+
+def app_window(patience=3.0, viewable=True):
+    """The app's main window as (id, x, y, width, height), id in decimal as xdotool prints ids; None when it is not on
+    the display. `viewable=False` takes a minimized one too: a key's windowactivate brings it back (pixels need it shown).
+
+    Read from the window manager's own list (_NET_CLIENT_LIST: one property of the root), never `xdotool search`: that
+    walks every window of the display and gives up on one that vanishes under it — and every claude:// hand-off starts
+    a second app instance whose windows live for a moment. Sampled every 0.1 s on the HP (2026-12-04, DGO-2869): the
+    search answered NOTHING for 0.3 s while the window stayed mapped and named «Claude», and the driver refused two
+    starts of the group's lane «the Claude window is not on the display» with the text resting in the composer (the
+    owner's photo, msg 3189). By what the window IS (its class and role); of several, the one titled «Claude» (the main
+    window's title), then the largest."""
+    end = time.monotonic() + patience
+    while True:
+        best = None
+        for wid in re.findall(r"0x[0-9a-fA-F]+", run("xprop", "-root", "_NET_CLIENT_LIST").stdout.decode()):
+            props = run("xprop", "-id", wid, "WM_CLASS", "WM_WINDOW_ROLE", "WM_STATE", "_NET_WM_NAME").stdout.decode()
+            if APP_CLASS not in props.lower() or '"browser-window"' not in props:
+                continue
+            info = run("xwininfo", "-id", wid).stdout.decode()
+            geo = dict(re.findall(r"^\s*(Absolute upper-left [XY]|Width|Height):\s*(-?\d+)", info, re.M))
+            shown = "IsViewable" in info or (not viewable and "window state: Iconic" in props)
+            if not shown or len(geo) < 4:
+                continue
+            main = bool(re.search(r'_NET_WM_NAME\(UTF8_STRING\) = "Claude"$', props, re.M))
+            cand = (main, int(geo["Width"]) * int(geo["Height"]), (str(int(wid, 16)), int(geo["Absolute upper-left X"]),
+                    int(geo["Absolute upper-left Y"]), int(geo["Width"]), int(geo["Height"])))
+            if best is None or cand[:2] > best[:2]:
+                best = cand
+        if best is not None or time.monotonic() >= end:
+            return best[2] if best else None
+        time.sleep(0.3)
+
+
 def window():
     crashed = view_crashed()
     if crashed is not None:
         # nothing is pressed on a crash page: the click would land on blank space and the send would read «not-sent»
         sys.exit(out(False, code="view-crashed", error="the Claude app shows its crash page since %s; nothing was "
                      "sent — %s" % (time.strftime("%H:%M", time.localtime(crashed)), heal_view(crashed))))
-    ids = run("xdotool", "search", "--name", "^Claude$").stdout.decode().split()
-    if not ids:
+    found = app_window(viewable=False)
+    if found is None:
         sys.exit(out(False, code="no-window", error="the Claude window is not on the display"))
-    return ids[0]
+    return found[0]
 
 
-def press(*keys):
-    run("xdotool", "windowactivate", "--sync", window(), "key", *keys)
-    time.sleep(0.3)
+def press(*keys, settle=0.3):
+    """Keys, in order (the app takes them in the order sent); then `settle` for what reads the app's answer OUTSIDE its
+    key queue — the clipboard. A read that re-asks with patience may settle shorter (DGO-3302)."""
+    run("xdotool", "windowactivate", "--sync", _win or window(), "key", *keys)   # a pop-out's own window (DGO-3303)
+    time.sleep(settle)
 
 
-def enter():
-    """Return: the one key that sends. Nothing is pressed again after it."""
+_sending = None   # the message this call is about to send (new, send, send_popout): enter's press checks the box holds it
+
+
+def enter(sid=None):
+    """Send: the composer's own «Send» pressed by name on this very page (DGO-3301), else Return. Nothing is pressed
+    again after it — nor after a press whose answer was lost («unknown»: said() decides). A string: the tree saw
+    ANOTHER page, or a composer that does not hold exactly the message being sent (`_sending`) — nothing was pressed
+    (DGO-3303: two windows titled alike, or one read while the tree still lagged the window manager, never get another
+    session's box sent)."""
     global pressed
+    text = _sending
+    t = tree("press", name="Send", page=pid_of(sid), **({"text": text} if text is not None else {})) if _tree else None
+    if t and t.get("why") in ("page", "window"):  # another page — or, for a pop-out, not its window (DGO-3303)
+        return "the app shows another page than this session; nothing was sent — try again"
+    if t and t.get("why") == "text":
+        return "the composer does not hold this message as it was typed; nothing was sent — try again"
+    if not (t and (t.get("ok") or t.get("why") == "unknown")):
+        # Return lands on whatever has the focus — a menu's item, a dialog's default button: only where nothing can be
+        # up (no tree at all: the old way), or where the tree merely did not find «Send» and reads nothing up over the
+        # app. A tree busy, silent or blind to the composer refuses (DGO-3491, the third reader).
+        why = None if t is None and not _tree_answered else str((t or {}).get("why") or "the tree stopped answering")
+        if why is not None:
+            ok_return = why.startswith("no button") and covered_by() is None
+            if ok_return and _closed_menu:        # a menu closed by its button holds the focus: Return would reopen it —
+                f = tree("focus", page=pid_of(sid))   # the box focused by name and read first (the fourth reader)
+                ok_return = bool(f and f.get("ok") and f.get("focused"))
+            if not ok_return:
+                return f"«Send» could not be pressed by name ({why[:120]}); nothing was sent — try again"
+        pressed = True
+        forget_left()
+        press("Return")
+        return None
     pressed = True
-    press("Return")
+    forget_left()
+    return None
+
+
+_middle = None    # ((window, width, height), x): the main column's middle, measured once a call for that window
+
+
+class Covered(Exception):
+    """A click on a place of the screen refused: something is up over it (DGO-3491)."""
+
+
+# THE APP'S MODE CONFIRMATION (the conductor, DGO-3347's 3+1 trial 22:05–22:07Z; read from the app's own code,
+# ion-dist.asar, claude-desktop 4.4212.0): choosing «Bypass permissions» (or «Auto») passes the app's consent guard,
+# which asks «Bypass all permissions?» unless THIS ACCOUNT has said yes for THIS WORKSPACE folder — the yes is kept as
+# «<folder>:bypassPermissions» in the account's preference `epitaxy-perm-mode-acks-v2`, and a session with «No folder»
+# (`scratch:`) is never remembered: asked every time. That yes is a person's decision: nothing here ever confirms it,
+# nor changes the app's permission settings — the dialog is left by its own way out, and the open refused at once.
+MODE_CONFIRM = ("Bypass all permissions?", "Enable auto mode?")
+# THE MODE'S KEY ON THE APP'S SCREEN OF 2026-12-15 03:06Z (the conductor: «never an unknown mode»). The drive sets a mode
+# by Ctrl+Shift+M and a digit; the screen loaded at that recreate (claude.ai/epitaxy, a new web build — the app's own
+# binary unchanged) has no «Permission mode: …» menu any more («Switch to Auto», a plain button), and its code binds no
+# Ctrl+Shift+M (read in the app's cached pages: its shortcut registry `Me0` has no permission-mode key; «alt+shift+m» is
+# voice mute). Pressed to find out, the key might change the mode itself — a permission change, never ours. So until the
+# mode can be set and read back by name, a start (or `drive mode`) that ASKS a mode is refused at once, nothing typed;
+# one that asks none goes on, in the page's own mode — which its answer says (as_set).
+MODE_SETTABLE = False
+MODE_OFF = ("choosing a permission mode isn't available on this version of the app's screen (its mode menu and key are "
+            "gone since 2026-12-15 03:06Z), and the page's own mode may allow more than this one — nothing was sent")
+MODE_OF_DIALOG = {"Bypass all permissions?": "bypassPermissions", "Enable auto mode?": "auto"}   # each asks for its own
+MODE_STEP = ("only its person can say yes, once, on his own screen: in Claude Desktop, a new Code session, its «Folder: …» "
+             "button → the office's folder (or «Open a folder» → the office's checkout); when the app asks «Bypass all "
+             "permissions?» for that folder, its own yes in that dialog (the app keeps it for the account and the folder; "
+             "with «Start from scratch» it asks every time)")
+
+
+class ModeUnconfirmed(Covered):
+    """The app asked its person to confirm a permission mode for this workspace (MODE_CONFIRM): refused, never pressed."""
+
+
+def covered_by():
+    """Why no click may go to a place on the screen now, or None — read through the tree BEFORE every pixel click
+    (DGO-3491, issues/the-drives-pixel-click-into-the-composer-…-opened-a-purchase-dialog.yaml): 2026-12-14 15:3xZ the
+    model menu was left up over the composer's place, the click landed on its «Enable fast mode · Buy credits», and the
+    app's purchase dialog opened, «Pay $95.94 now» under the next click. A menu up is closed by the one button that
+    opened it and read closed; a dialog up refuses the click; a tree that is here but cannot read the screen refuses it
+    too (the bus timing out under load began that very path). No tree here at all: the old way, nothing read. A tree that
+    answered in this call and is silent now (a set_model still running holds it; the second reader) refuses."""
+    global _closed_menu
+    # a whole-app read takes its time under load: its socket waits 6 s + 4 (the reader: the default 4 s read as silence)
+    o = tree("overlay", timeout=6)
+    if o is None:
+        return "the screen could not be read: the tree stopped answering — nothing clicked" if _tree_answered else None
+    if not o.get("ok"):
+        return f"the screen could not be read ({o.get('why')}) — nothing clicked"
+    if o.get("dialog"):
+        return "a dialog is up over the app («" + "», «".join(o["dialog"]) + "») — nothing clicked"
+    if o.get("menu"):
+        c = tree("close_menu", timeout=4)
+        if not (c and c.get("ok")):
+            return f"a menu is up over the app and did not close ({(c or {}).get('why') or 'no tree'}) — nothing clicked"
+        _closed_menu = True                       # its button now holds the focus: a Send that follows focuses the box
+    return None
+
+
+_closed_menu = False     # covered_by closed a menu in this call (DGO-3491): the focus is on that menu's button
+_was = None              # the model the New page showed before this call changed it (DGO-3491): on every answer
+_set_unknown = False     # a set_model of this call was sent and not answered: no inline restore after it
 
 
 def click_composer():
-    """The composer sits at the window's bottom centre on the new-session page and on a session page
-    alike, with the right panel open or closed (measured at 1504×936)."""
+    """The composer sits at the bottom centre of the window's MAIN column, on the new-session page and on a session
+    page alike (measured at 1504×936). The column is the window's own, between the sidebar's line and the panel's
+    (column()); the window's middle is the composer's only while neither is open. Measured on the HP 2026-12-09
+    (DGO-3119): on the 920×816 window with the sidebar open, the window's middle is the composer's «+». The click
+    focused nothing, select-all took the transcript, and every send to the Telegram group's session was refused
+    «the composer is not empty» from 16:46Z, while the app's «Not every message was copied» stood over the box.
+    The window is raised before it is measured (its pixels are the screen's: a window over it would be measured). A
+    window that cannot be read is clicked in its middle, as before, and measured again at the next click: a miss is
+    never kept (the second reader). Nothing is clicked while a menu or a dialog is up over it (covered_by)."""
+    global _middle
+    why = covered_by()
+    if why:
+        raise Covered(why)
     w = window()
     geo = dict(kv.split("=", 1) for kv in run("xdotool", "getwindowgeometry", "--shell", w).stdout.decode().split())
+    key = (w, geo.get("WIDTH"), geo.get("HEIGHT"))
+    x = _middle[1] if _middle and _middle[0] == key else None
+    if x is None:
+        try:
+            run("xdotool", "windowactivate", "--sync", w)
+            width, height, rows = frame()
+            left, right = column(width, height, rows)
+            x = (left + right) // 2
+            _middle = (key, x)
+        except Exception as e:  # noqa: BLE001 — a click is never lost to its measure
+            x = int(geo["WIDTH"]) // 2
+            print("drive: the composer's column was not measured (%s); clicked the window's middle" % str(e)[:120],
+                  file=sys.stderr)
     run("xdotool", "windowactivate", "--sync", w, "mousemove", "--window", w,
-        str(int(geo["WIDTH"]) // 2), str(int(geo["HEIGHT"]) - 62), "click", "1")
-    time.sleep(0.3)
+        str(x), str(int(geo["HEIGHT"]) - 62), "click", "1")
+    time.sleep(0.1)          # the keys that follow are queued after the click (X's own order); no clipboard waits on it
+
+
+# The app's toasts stand over the composer's right half, each with its own «×» at its first line, 40 px from the main
+# column's right edge (the composer part's). Measured on the HP 2026-12-14 (DGO-1878): four «Scheduled task “…” was missed today at … · View ×» stood
+# stacked there, the composer's click landed on them, and every send to the group's session was refused «the composer
+# is not empty» from 21:40Z — read as an owner's draft. Closing them by their «×» left the box clear.
+TOAST_WORDS = ("Scheduled task",)
+
+
+def toasts_closed(most=8):
+    """Close the app's toasts over the composer, one by one; how many were closed. Only a line of TOAST_WORDS in the
+    composer's part is a toast's; a draft that names those words gets a click that only moves its caret, and the caller
+    still leaves it as it is. A window that cannot be read, a click that closed nothing (the same words stay) and the
+    driver's own deadline each end it."""
+    closed, before = 0, None
+    for _ in range(most):
+        if left() < 30:
+            break
+        try:
+            seen = look()
+        except Exception:                         # noqa: BLE001 — nothing read, nothing clicked
+            break
+        box = seen["areas"].get("composer")
+        words_here = [e.get("name", "") for e in seen["elements"] if e.get("area") == "composer"]
+        line = next((e for e in seen["elements"] if e.get("area") == "composer" and e.get("kind") == "text"
+                     and any(t in e.get("name", "") for t in TOAST_WORDS)), None)
+        if not box or not line or words_here == before:
+            break
+        before = words_here
+        if covered_by():                          # a menu or a dialog over it: nothing clicked (DGO-3491)
+            break
+        w = window()
+        run("xdotool", "windowactivate", "--sync", w, "mousemove", "--window", w,
+            str(box[2] - 40), str(line["box"][1] + line["box"][3] // 2), "click", "1")
+        time.sleep(0.5)
+        closed += 1
+    if closed:
+        print("drive: closed %d toast(s) of the app over the composer" % closed, file=sys.stderr)
+    return closed
 
 
 def clip_set(data: bytes):
@@ -301,8 +739,7 @@ def selection(want=None, patience=None):
     end = time.monotonic() + ((COPY_PATIENCE if patience is None else patience) if want is not None else 0)
     while True:
         clip_set(SENTINEL.encode())
-        press("ctrl+a")
-        press("ctrl+c")
+        press("ctrl+a", "ctrl+c")                 # one call, the full settle: a read that may not ask again
         got = clip_get().decode("utf-8", "replace")
         got = "" if got == SENTINEL else got
         if want is None or words(got) == words(want) or time.monotonic() >= end or left() <= 0:
@@ -313,8 +750,12 @@ def selection(want=None, patience=None):
 def words(s):
     """The text as the composer gives it back: its words, in Unicode's compatibility form — the app's editor
     writes «…» as «...» and «²» as «2» (measured on Exampleu 2026-11-09, DGO-1684), and a brief with either was
-    refused although the composer held all of it. The words themselves are still compared, each one."""
-    return " ".join(unicodedata.normalize("NFKC", str(s or "")).split())
+    refused although the composer held all of it. The words themselves are still compared, each one. Without the bidi
+    marks: the composer gives a message back without its U+200E (DGO-3349: the pool's brief, 10:25Z, refused and left)."""
+    return " ".join(unicodedata.normalize("NFKC", str(s or "")).translate(BIDI).split())
+
+
+BIDI = dict.fromkeys(map(ord, "؜‎‏‪‫‬‭‮⁦⁧⁨⁩"))   # not ZWJ/ZWNJ: content
 
 
 _restore = None   # the owner's clipboard, put back again once the call's keys are done (clipboard_again)
@@ -330,39 +771,333 @@ def clipboard_again():
         clip_set(_restore)
 
 
-def fill(text, prefilled):
+_hand = None      # the driver's lock while this call holds the hand (main, new and send); let go by hand_free
+NEW_LEAVE_S = 3.0  # a start keeps the hand until the app leaves the New page for its session, at most this long
+OPEN_WINDOW_S = 20  # the tree's open_window: its socket waits this and 4 s more, past its own ~17 s (DGO-3303)
+
+
+def hand_free():
+    """Return is pressed: this call's keys are done (DGO-3303). The owner's clipboard goes back NOW and is forgotten — a
+    call that takes the hand next sets its own, and a restore after that would paste his clipboard into ITS message —
+    then the lock is let go and the door told (`{"hand": "free"}`, a line before the answer): another session's message
+    may take the hand while this one waits for its line in the transcript, a reading only. Once a call; nothing after
+    it presses a key."""
+    global _hand, _restore
+    if _hand is None:
+        return
+    clipboard_again()
+    _restore = None
+    fcntl.flock(_hand, fcntl.LOCK_UN)
+    _hand = None
+    print(json.dumps({"hand": "free"}), flush=True)
+
+
+#: THE NEW PAGE IS A PLACE OF ITS OWN in LEFT (DGO-3214): a start has no session yet, and the record was by session
+#: alone — so a start the app left unsent in the New page's composer read as a draft of the owner's, and the starts
+#: after it failed behind it (2026-12-10 11:10Z, two in 31 s; the owner's new messages each start one, msg 4031). Each
+#: place keeps its own leftover, so a send to another session no longer erases the New page's; the newest LEFT_KEEP.
+NEW_PAGE = "new"
+LEFT_KEEP = 50
+_place = None     # the place this call's text was noted for (note_left): Return forgets that place, and only it
+_before = {}      # place → the leftover this call's note_left replaced: it may still rest in the composer
+
+
+def _left_places():
+    """{place: the text this driver pasted there and did not send} — also read from the one-record form before
+    DGO-3214 ({"id", "text"}, a start's id null)."""
+    try:
+        with open(LEFT, encoding="utf-8") as f:
+            j = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(j, dict):
+        return {}
+    if isinstance(j.get("places"), dict):
+        return {str(k): v for k, v in j["places"].items() if isinstance(v, str)}
+    return {str(j.get("id") or NEW_PAGE): str(j.get("text") or "")} if "text" in j else {}
+
+
+def _left_keep(places):
+    # written aside and renamed: a call killed mid-write never leaves a file that loses every place at once (the reader)
+    tmp = "%s.%d" % (LEFT, os.getpid())
+    try:
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            json.dump({"places": dict(list(places.items())[-LEFT_KEEP:])}, f, ensure_ascii=False)
+        os.replace(tmp, LEFT)
+    except OSError:
+        pass                                      # only the recovery is lost: the next call refuses, as before
+
+
+@contextlib.contextmanager
+def _left_locked():
+    """LEFT is read, changed and written back by a call that holds the hand AND by one waiting for its line outside it
+    (not_landed, DGO-3303: the hand is let go once Return is pressed): one change at a time, on a lock file of its own.
+    Never nested — each of the three writers takes it once."""
+    try:
+        f = open(LEFT + ".lock", "a")
+    except OSError:                               # only the guard is lost, never the call's answer (the reader)
+        yield
+        return
+    with f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def drop_left(sid):
+    """What was noted for this place is no longer in its composer (taken back, or never pasted): forgotten, so a later
+    call does not wait on a text that is not there (the reader)."""
+    with _left_locked():
+        places = _left_places()
+        if places.pop(sid or NEW_PAGE, None) is not None:
+            _left_keep(places)
+
+
+def left_text(sid):
+    """The text an earlier call pasted into this session's composer — or, for a start (`sid` None), the New page's —
+    and ended before Return ('' when none). Without it the driver took its own leftover for a draft of the owner's and
+    refused every message after it: 2026-11-25, one paste whose read-back failed kept the Telegram group's agent deaf
+    for two hours."""
+    return _left_places().get(sid or NEW_PAGE, "")
+
+
+def note_left(sid, text):
+    """Remember what is about to be pasted into this place (a session's composer, or the New page's for `sid` None);
+    forgotten once Return is pressed (from there on it is never replaced)."""
+    global _place, _before
+    _place = sid or NEW_PAGE
+    with _left_locked():
+        places = _left_places()
+        old = places.pop(_place, None)            # written last: the newest place is the one the trim keeps
+        # what may still REST there is the one THIS note replaced: fill() reads it, not this call's own text (noted
+        # before the link, it hid the earlier leftover — the reader); only this note's, never an older call's
+        _before = {_place: old} if old and old != text else {}
+        places[_place] = text
+        _left_keep(places)
+
+
+def resting_text(sid):
+    """What an earlier call left unsent in this place's composer — the one noted before this call's own, else the
+    record's."""
+    return _before.get(sid or NEW_PAGE) or left_text(sid)
+
+
+def forget_left():
+    """Return went in: what was noted for THIS call's place is sent; every other place keeps its own."""
+    global _place
+    if _place is None:
+        return
+    with _left_locked():
+        places = _left_places()
+        if places.pop(_place, None) is not None:
+            if places:
+                _left_keep(places)
+            else:
+                try:
+                    os.unlink(LEFT)
+                except OSError:
+                    pass
+    _place = None
+
+
+def read_back(want=None, patience=None):
+    """(text, answered): what select-all + copy gives back, and whether the app answered the copy at all.
+
+    `selection` cannot tell an empty composer from an app that never answered — both read "" — and that difference
+    decides whether a message that did not land may be sent again: an app that answered an empty box sent nothing and
+    can be sent to again, while an app that answered nothing may still paste late (DGO-2853)."""
+    end = time.monotonic() + ((COPY_PATIENCE if patience is None else patience) if want is not None else 0)
+    while True:
+        clip_set(SENTINEL.encode())
+        # one call; with `want` a copy not answered yet is asked again (below), so it settles shorter (DGO-3302)
+        press("ctrl+a", "ctrl+c", settle=0.15 if want is not None else 0.3)
+        raw = clip_get().decode("utf-8", "replace")
+        if raw != SENTINEL:
+            if want is None or words(raw) == words(want) or time.monotonic() >= end or left() <= 0:
+                return raw, True
+        elif time.monotonic() >= end or left() <= 0:
+            return "", False
+        time.sleep(0.4)
+
+
+def fill(text, prefilled, sid=None):
     """Leave the composer holding exactly `text`, focused; or say why not. The clipboard is put back."""
     global _restore, typed
     old = clip_get()
     _restore = old
     try:
+        got = tree_fill(text, prefilled, sid)
+        if got is not False:
+            return got
         if not prefilled:
             click_composer()
-            here = selection()
-            if here:
+            left_here = resting_text(sid)
+            here = selection(want=left_here or None)
+            # exactly this text, or exactly what an earlier call pasted here and did not send: ours, never his
+            ours = ours_here(here, text, left_here)
+            if here and not ours and toasts_closed():   # the click landed on a toast of the app: once more, on the box
+                click_composer()
+                here = selection(want=left_here or None)
+                ours = ours_here(here, text, left_here)
+            if here and not ours:
                 press("End")                      # leave his draft as it was: not selected, not replaced
                 return "the composer is not empty (a draft of the owner's, or the click did not land in it)"
             clip_set(text.encode())
             # collapse what select-all selected first: if a stalled app answered the copy late, a draft of the
             # owner's read as «empty», and a paste over its selection would have replaced it (second reader)
-            press("End")
-            typed = True                          # from the paste on, a refusal may leave the text in the composer
-            press("ctrl+v")
+            # (what was read and IS ours stays selected: the paste replaces it, never adds to it)
+            note_left(sid, text)
+            press("ctrl+a" if ours else "End", "ctrl+v")   # one call: the app takes them in this order (DGO-3302)
             # the paste is served before the read-back puts its marker on the clipboard: a stalled app that pasted
             # LATE would paste the marker (second reader) — the margin a stall measured on the HP needed
             time.sleep(0.6)
-        if words(selection(want=text)) != words(text):
-            return ("the composer the link filled did not give the text back (the app did not answer the copy, or the "
-                    "text is not in it)" if prefilled else "the text is not in the composer (the click did not land in it)")
-        press("End")                              # collapse the selection: Return then sends
+        got, answered = read_back(want=text, patience=COPY_PATIENCE / 2 if prefilled else None)
+        if prefilled and words(got) != words(text):
+            # The link fills the box but gives it no focus of its own: with the focus outside it, Ctrl+A takes the PAGE,
+            # whose copy holds the text and the sidebar around it, and a Delete there does nothing (measured on the HP
+            # 2026-12-04, DGO-2869). Six lane starts in a row were refused «did not give the text back» (12:30–13:06Z)
+            # and the last one's text rested on the owner's screen, unsent (his photo, msg 3189). A click inside the
+            # box changes nothing in it; the two reads share the one patience.
+            click_composer()
+            got, answered = read_back(want=text, patience=COPY_PATIENCE / 2)
+            resting = resting_text(sid)
+            if words(got) != words(text) and resting and words(got) == words(resting) and take_back(resting):
+                # A draft the driver ITSELF left here, resting from an earlier refused start, is what a link cannot
+                # pass: the app fills an empty composer, so every later send read the OLD text back and refused.
+                # The owner's msg 4403 (2026-12-11): the same draft came back as 4768 / 4156 / 4003 characters and
+                # @opus / @sonnet were deaf for four messages in a row. Only a text this driver noted as pasted is
+                # taken back — never a draft of anyone else's. Then the text goes in by paste, which the link's own
+                # chance cannot repeat.
+                print("drive: took back the driver's own draft (%d characters) that the link could not pass"
+                      % len(resting), file=sys.stderr)
+                _before.pop(sid or NEW_PAGE, None)    # taken back: it rests there no more
+                click_composer()
+                clip_set(text.encode())
+                press("ctrl+a")
+                note_left(sid, text)
+                press("ctrl+v")
+                time.sleep(0.6)
+                got, answered = read_back(want=text, patience=COPY_PATIENCE / 2)
+        if words(got) != words(text):
+            # `typed` is what tells the caller the text may REST in the composer and must never be sent again blind
+            # (DGO-2126). A paste that did not land leaves the composer empty, and saying otherwise kept the Telegram
+            # group's agent deaf for as long as it stayed so: msg 3138 was refused «left in the composer» for six
+            # minutes while the composer measured empty (2026-12-04, DGO-2853). So a message is `left` only on
+            # evidence it may be there: the app answered the copy and shows text. An app that did not answer at all
+            # answered nothing — it may still have pasted late, so it stays `left` too.
+            typed = (not answered) or bool(words(got))
+            return (f"the composer the link filled did not give the text back — {gave(got, answered, text)}" if prefilled
+                    else "the text is not in the composer (the click did not land in it)")
+        typed = True                              # the text IS there: from here a refusal may leave it, unsent
+        press("End", settle=0.1)                  # collapse the selection: Return then sends (after it, in key order)
         return None
     finally:
         clip_set(old)
 
 
+def tree_fill(text, prefilled, sid):
+    """fill() through the tree (DGO-3301): the box focused and read by name, the text pasted, and its arrival read
+    from the box itself (its words, and Send shown) — no click by measure, no clipboard read-back, no marker, no
+    paste margin. None or a refusal, as fill answers; False: the tree is not here or did not see the text arrive
+    within the patience — fill's own way then decides (it finds a text it pasted as its own, never a second copy).
+    ANOTHER page shown is a refusal, never the pixel way onto it (second reader)."""
+    global typed
+    page, gone = pid_of(sid), "the app shows another page than this session; nothing was sent — try again"
+    if not prefilled:
+        t = tree("focus", page=page)
+        if not (t and t.get("ok") and t.get("focused")):
+            return gone if t and t.get("why") == "page" else False
+        here, left_here = t["text"], resting_text(sid)
+        if words(here) and not ours_here(here, text, left_here):
+            return "the composer is not empty (a draft of the owner's, or the click did not land in it)"
+        clip_set(text.encode())
+        note_left(sid, text)
+        press("ctrl+a" if words(here) else "End", "ctrl+v", settle=0)
+        typed = True                              # pasted: from here it may rest in that box, never pasted blind again
+    t = tree("wait", text=text, page=page, timeout=COPY_PATIENCE)
+    if not (t and t.get("ok")):
+        return gone if t and t.get("why") == "page" else False
+    typed = True
+    return None
+
+
+def ours_here(here, text, left_here):
+    """Is what the composer holds this driver's own — this text, or what an earlier call pasted and did not send? The
+    read-back's own marker counts as ours too, and only with nothing else or exactly that text beside it: a paste the
+    app took late, after the marker was put on the clipboard, left «⁣drive-nothing-selected⁣DGO-3302 …» in a box on the
+    Dell (2026-12-14 03:0xZ), and every send after it was refused «not empty» (DGO-3302). No person types the marker."""
+    if not here:
+        return False
+    mine = (words(text), words(left_here))
+    return words(here) in mine or (SENTINEL in here and words(here.replace(SENTINEL, "")) in mine + ("",))
+
+
+def gave(got, answered, text):
+    """What the copy gave instead of the text, in words that tell the causes apart — never the words themselves (they
+    may be a draft of the owner's, and this answer goes to logs)."""
+    if not answered:
+        return "the copy gave nothing back (an empty box gives nothing, and so does an app that did not answer)"
+    if words(text) and words(text) in words(got):
+        return f"the copy took the page around the box ({len(got)} characters): the focus was outside it"
+    return f"the box gave {len(got)} characters of other text"
+
+
+def take_back(text, sid=None):
+    """A refused start's own text out of the New page's box (or a refused send's out of `sid`'s), so that nothing rests
+    there unsent: the owner's photo (msg 3189) is a lane's brief left in the box for ten minutes after the driver refused
+    it. Only a box that gives back exactly this text is cleared — ours; a draft of anyone else's never equals it. True
+    when the box is then empty. A key that cannot reach the window (a file chooser left open holds it) answers False:
+    the refusal's own reason stands.
+    Through the tree first (DGO-3538): that page's box focused and read by name, emptied, and read empty — another page
+    shown is never touched. Where the tree is not here, or reads the box otherwise than the text (a mark the app draws
+    for a line, a «•»), the clipboard's way, which clears an exact copy only. That way's copy of a box that holds a list
+    (the app's «1. …» after an empty line) is not the text as typed, so msg 5235's brief rested on the New page."""
+    try:
+        page = pid_of(sid)
+        t = tree("focus", page=page)
+        if t and t.get("why") in ("page", "window"):
+            return False                          # another page shown: nothing on it is touched
+        if t and t.get("ok") and t.get("focused") and words(t.get("text")) == words(text):
+            press("ctrl+a")
+            time.sleep(0.4)
+            press("BackSpace")
+            t = tree("wait", text="", page=page, timeout=2)
+            return bool(t and t.get("ok"))
+        click_composer()
+        got, answered = read_back(want=text, patience=2)
+        if not answered or words(got) != words(text):
+            press("End")
+            return False
+        press("ctrl+a")
+        time.sleep(0.4)
+        press("BackSpace")
+        time.sleep(0.8)
+        click_composer()
+        got, answered = read_back()
+        press("End")
+        return not words(got)
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def account():
+    """The account the app is signed in to, None when its config does not say (then every store counts)."""
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            v = json.load(f).get("lastKnownAccountUuid")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return v if isinstance(v, str) and v else None   # anything else would hide every session: count them all
+
+
 def records():
-    found = {}
+    """The sessions the app can open: its signed-in account's store only. Another account's sessions stay on disk
+    after a switch of account, but the app cannot open them — 2026-12-04 the HP's app moved to another account and the
+    group's answerer was one of them: every message to it was refused «another page» (which never renews it) instead
+    of «no session» (which does)."""
+    found, signed_in = {}, account()
     for p in glob.glob(RECORDS):
+        if signed_in and os.path.basename(os.path.dirname(os.path.dirname(p))) != signed_in:
+            continue
         try:
             with open(p, encoding="utf-8") as f:
                 found[os.path.basename(p)[:-len(".json")]] = json.load(f)
@@ -404,10 +1139,11 @@ def status(sid):
     return None, None
 
 
-def not_idle(sid, left_behind=""):
-    """Why a key may not go into this session now, or None: only idle (or no process) takes one."""
+def not_idle(sid, left_behind="", steer=False):
+    """Why a key may not go into this session now, or None: only idle (or no process) takes one — and a busy one a
+    message that steers into its turn (DGO-3301). One that waits on the owner never: its keys are his buttons."""
     st, why = status(sid)
-    if st in (None, "idle"):
+    if st in (None, "idle") or (steer and st == "busy"):
         return None
     if st == "waiting":
         return out(False, code="waiting", id=sid, error="the session waits on the owner"
@@ -421,12 +1157,12 @@ def transcript(rec):
 
 
 def text_of(r):
-    if r.get("type") == "queue-operation":
-        return r.get("content")
-    c = (r.get("message") or {}).get("content")
+    c = r.get("content") if r.get("type") == "queue-operation" else (r.get("message") or {}).get("content")
     if not isinstance(c, str):
         c = " ".join(x.get("text", "") for x in c or [] if isinstance(x, dict) and x.get("type") == "text")
-    return re.sub(r"<system-reminder>[\s\S]*?</system-reminder>", "", c)
+    c = re.sub(r"<system-reminder>[\s\S]*?</system-reminder>", "", c)
+    # the app wraps some pastes in a tag of its own: a message that arrived was reported «not-confirmed», 150 s late
+    return re.sub(r"</?pasted_content\b[^<>]*>", "", c)
 
 
 def stamp(ts):
@@ -458,6 +1194,303 @@ def said(path, text, since_ms):
     return False
 
 
+# ── the account's plan, as the app itself shows it (DGO-3091) ─────────────────────────────────────────────────────────
+# Measured on the Dell 2026-12-14 17:5xZ: the composer's row ends in the button «Usage: Weekly · all models: 36%, Resets
+# Wed 6:00 AM» (on the New page and on a session's), in the zone of the app's machine (its container: Etc/UTC); the
+# 5-hour window shows only as a banner in the strip above the composer («Approaching 5-hour limit», «Over 90% of your
+# 5-hour limit used · Resets …», the drive's STATES) — read with the tree's `dock`; plan-usage-history.json never had
+# the 5-hour figure on this account (0 of 77 samples). Every composer read notes what it saw, and when, for the door's
+# health `plan` (the conductor 17:3xZ: a 5-hour figure that is absent counts as «not limited» only on a fresh read that
+# saw no banner).
+USAGE_NOTE = os.path.join(HOME, ".bina-claude-usage.json")
+USAGE_BUTTON = re.compile(r"^Usage:\s*(?P<kind>[^·:]+?)\s*·\s*(?P<scope>[^:]*):\s*(?P<pct>\d{1,3})\s*%(?:\s*,\s*Resets\s+(?P<when>.+?))?\s*$", re.I)
+WHEN = re.compile(r"^(?:(?P<wd>mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?\s+)?(?P<h>\d{1,2})(?::(?P<m>\d{2}))?\s*(?P<ap>am|pm)?$", re.I)
+WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+FIVE_HOUR = re.compile(r"5-hour limit", re.I)
+FIVE_PCT = re.compile(r"(\d{1,3})\s*%\s*of your 5-hour limit", re.I)
+FIVE_HIT = re.compile(r"(?:hit|reached) your 5-hour limit|5-hour limit reached", re.I)
+LIMIT_TEXT = re.compile(r"hit your .{0,40}limit|usage limit", re.I)
+LIMIT_HIT = re.compile(r"(?:hit|reached) your .{0,40}limit|limit reached", re.I)
+WEEK_TEXT = re.compile(r"weekly limit|week'?s? limit", re.I)
+MODEL_NAMED = re.compile(r"\b(?:opus|sonnet|haiku|fable)\b", re.I)    # one model's limit: the account's others answer
+FIVE_HOURS_MS = 5 * 3600 * 1000
+LIMIT_WAIT_S = 6.0      # after a send near the limit: how long its refusal is looked for (the CLI answers it at once)
+
+
+def reset_of(when, now=None):
+    """«Wed 6:00 AM», «7:10 PM», «18:00» — the app's own words for a window's reset, in the zone of the app's machine →
+    epoch ms of the first such moment after `now`; None for words it cannot read (never a guess)."""
+    import datetime as dt
+    m = WHEN.match(str(when or "").strip())
+    if not m:
+        return None
+    h, mi, ap = int(m.group("h")), int(m.group("m") or 0), (m.group("ap") or "").lower()
+    if ap:                                        # the 12-hour clock: 12 AM is midnight, 12 PM noon
+        if not 1 <= h <= 12:
+            return None
+        h = h % 12 + (12 if ap == "pm" else 0)
+    elif h > 23 or m.group("m") is None:          # a 24-hour clock has its minutes; a bare «6» is no clock
+        return None
+    if mi > 59:
+        return None
+    now = now or dt.datetime.now().astimezone()
+    at = now.replace(hour=h, minute=mi, second=0, microsecond=0)
+    if m.group("wd"):
+        at += dt.timedelta(days=(WEEKDAYS.index(m.group("wd")[:3].lower()) - now.weekday()) % 7)
+        if at <= now:
+            at += dt.timedelta(days=7)
+    elif at <= now:
+        at += dt.timedelta(days=1)
+    return int(at.timestamp() * 1000)
+
+
+REFUSED_NOTE = os.path.join(HOME, ".bina-claude-refused.json")   # a refusal of the limit seen, apart (no lost write)
+
+
+def usage_of(buttons, dock, now=None):
+    """What one composer read shows of the account's plan: the week's % and its reset (the «Usage: Weekly …» button),
+    and the 5-hour BANNER — seen or not, its % when it says one, its words. `dock` None: the strip was not read, so the
+    5-hour part is None — never «no banner» (the second reader). A refusal of a send is read from the CLI's record
+    (refused_after); the strip's banners by their kind (the third reader: a week's or one model's banner is never the
+    5-hour window at 100 %)."""
+    u = {"week_pct": None, "resets_ms": None, "week_text": None,
+         "five_hour": None if dock is None else {"pct": None, "banner_seen": False}}
+    # the week of ALL models — never one model's («Usage: Weekly · Opus: 100%», the fourth reader)
+    for b in (str(x).strip() for x in buttons or [] if str(x).startswith("Usage:")):
+        m = USAGE_BUTTON.match(b)
+        if m and re.match(r"week", m.group("kind").strip(), re.I) and re.fullmatch(r"all models", m.group("scope").strip(), re.I):
+            u["week_pct"], u["week_text"] = int(m.group("pct")), b
+            u["resets_ms"] = reset_of(m.group("when"), now) if m.group("when") else None
+            break
+    now_ms = int(now.timestamp() * 1000) if now else int(time.time() * 1000)
+    # the strip comes NEAREST the box first (measured: DGO-3091-note-try.json, «Chat mode» first, the transcript's «You
+    # said:» last): each kind keeps the first banner it meets — the one right above the box (the fourth reader)
+    for t in dock or []:
+        # the strip as the tree read it — its transcript lines that speak of a limit already dropped (tree _dock): ANY
+        # 5-hour or limit words here are the app's banner, the one at the limit too (the second reader, round 2: its
+        # wording at the limit was never measured, so it is never filtered out) — counted by its KIND (the third reader)
+        t = str(t)
+        five = FIVE_HOUR.search(t) or FIVE_HIT.search(t)
+        if not (five or LIMIT_TEXT.search(t) or WEEK_TEXT.search(t)):
+            continue
+        if MODEL_NAMED.search(t):
+            # one model's limit («You've hit your Opus limit»): the account's other models still answer — its words,
+            # never a figure (as the door: a per-model week changes no figure)
+            u.setdefault("model_banner", t[:160])
+            continue
+        if not five and WEEK_TEXT.search(t):
+            # the all-models week: at its limit only when the banner says so, its reset then the week's
+            u.setdefault("week_banner", t[:160])
+            if LIMIT_HIT.search(t):
+                u["week_pct"] = 100
+                r = reset_in(t, now)
+                if r:
+                    u["resets_ms"] = r
+            continue
+        # the 5-hour window — or a limit the banner does not name: seen, and no figure it does not say (never a guess)
+        u["five_hour"]["banner_seen"] = True
+        p = FIVE_PCT.search(t)
+        pct = 100 if FIVE_HIT.search(t) or (five and LIMIT_HIT.search(t)) else (int(p.group(1)) if p else None)
+        if pct is not None:
+            u["five_hour"]["pct"] = max(pct, u["five_hour"]["pct"] or 0)
+        u["five_hour"].setdefault("banner", t[:160])   # «Approaching …» says no figure: its words, for its reader to judge
+        r = reset_in(t, now) if five else None   # a limit the banner does not name: no reset filed as the 5 hours'
+        # a 5-hour window resets within 5 hours: a time further off is a banner left from a window already reset, read
+        # as tomorrow's — no reset (the third reader)
+        if r and r - now_ms <= FIVE_HOURS_MS + 60000:
+            u["five_hour"].setdefault("resets_ms", r)
+    return u
+
+
+RESETS_IN = re.compile(r"resets?\s+(?P<when>[^()·]+?)\s*(?:\((?P<tz>[^)]+)\))?\s*(?:·|$)", re.I)
+
+
+def reset_in(text, now=None):
+    """«… · Resets 7:10 PM», «resets 7:10pm (Asia/Jerusalem)» — a reset said in words, in the zone named (else the app
+    machine's) → epoch ms, or None (as wake-cut.py parse_reset, which needs the zone)."""
+    import datetime as dt
+    m = RESETS_IN.search(str(text or ""))
+    if not m:
+        return None
+    if m.group("tz"):
+        try:
+            from zoneinfo import ZoneInfo
+            now = (now or dt.datetime.now(dt.timezone.utc)).astimezone(ZoneInfo(m.group("tz").strip()))
+        except Exception:                         # noqa: BLE001 — a zone it cannot read: no reset, never a guess
+            return None
+    return reset_of(m.group("when"), now)
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            v = json.load(f)
+        return v if isinstance(v, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def read_usage():
+    return read_json(USAGE_NOTE)
+
+
+def write_json(path, v):
+    tmp = f"{path}.{os.getpid()}.tmp"           # each call its own: two writing at once never leave half a file
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(v, f, ensure_ascii=False)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def write_usage(u):
+    write_json(USAGE_NOTE, u)
+
+
+_usage_noted = (None, 0.0)
+
+
+def note_usage(a):
+    """A composer read's plan, noted for the door (at most once a minute while it says the same). The 5-hour part with
+    its OWN read time, only when the strip was read; else the last strip read stands, with its time."""
+    global _usage_noted
+    try:
+        u = usage_of(a.get("buttons"), a.get("dock"))
+        key = json.dumps({k: u.get(k) for k in ("week_pct", "resets_ms", "five_hour", "week_banner", "model_banner")},
+                         sort_keys=True)
+        if key == _usage_noted[0] and time.monotonic() - _usage_noted[1] < 60:
+            return
+        now_ms = int(time.time() * 1000)
+        u["read_ms"] = now_ms
+        last = read_usage()
+        # a fresher read of another call written meanwhile: it stands — by EITHER part's time (the week's top read_ms may
+        # be a carried, older one; the reader)
+        if max(last.get("read_ms") or 0, (last.get("five_hour") or {}).get("read_ms") or 0) > now_ms:
+            return
+        if u["five_hour"] is None:                # not read now: the last one, said with ITS time
+            u["five_hour"] = last.get("five_hour")
+            for k in ("week_banner", "model_banner"):   # the strip's other banners, as it was last read
+                if last.get(k):
+                    u[k] = last[k]
+        else:
+            u["five_hour"]["read_ms"] = now_ms
+        week_read = u.get("week_pct") is not None or u.get("resets_ms") is not None   # the button, or a week's banner
+        if not week_read and last.get("read_ms") and \
+                not any(str(b).startswith("Usage:") for b in (a.get("buttons") or [])):
+            # no «Usage: …» button in this read — the New page of the app's screen since 2026-12-15 03:06Z has none
+            # (measured) — so the week is not read now: the last one, said with ITS time, never «unknown» stamped now
+            # (near_limit then stopped looking for the limit's refusal after every cold start)
+            for k in ("week_pct", "resets_ms"):
+                u[k] = last.get(k)
+            u["read_ms"] = last["read_ms"]
+        write_usage(u)
+        _usage_noted = (key, time.monotonic())
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass                                      # not noted: the door says the plan as it last knew it
+
+
+def near_limit():
+    """The plan, as last read, near a window's limit — or a refusal of it whose reset has not come: only then is a send's
+    answer looked at for the app's refusal (every other send pays nothing)."""
+    now = time.time() * 1000
+    fresh = lambda t: isinstance(t, (int, float)) and 0 <= now - t <= 3600000   # noqa: E731 — an hour, as the door's
+    note = read_usage()
+    # each part by ITS read time (the reader, 2026-12-15): the note's top read_ms is the week's — carried with its own
+    # time when a read had no «Usage: …» button — and an old week never hides a 5-hour strip read just now
+    u = note if fresh(note.get("read_ms")) else {}   # an old week says nothing of now (the second reader, round 2)
+    fh = note.get("five_hour") or {}
+    fh = fh if fresh(fh.get("read_ms")) else {}
+    refused = read_json(REFUSED_NOTE).get("resets_ms") or 0
+    # …a week's or one model's limit banner too: a send on that model is refused by the CLI (the third reader) — while
+    # the strip read that saw it is fresh (its time is the 5-hour part's: carried together, never a fresh stamp on an
+    # old banner — the fourth reader)
+    return ((u.get("week_pct") or 0) >= 95 or (fh.get("pct") or 0) >= 90 or bool(fh.get("banner_seen"))
+            or bool(fh and (note.get("week_banner") or note.get("model_banner"))) or refused > now)
+
+
+def refused_after(path, since_ms, said_text=None):
+    """After THIS send's own user line (`said_text`, as said() matched it — never the previous turn's last answer, the
+    second reader round 2), the first answer in this transcript: the CLI's refusal for the account's limit (apiError
+    «usage_limit_reached», its rate_limit_info.resetsAt in epoch seconds, else the reset its words say — as wake-cut.py
+    cut_of reads it) → that; an ordinary answer → {"normal": True}; none yet → None. Its tail only (256 KB)."""
+    if not path:
+        return None
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - (256 << 10)))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return None
+    want = words(said_text) if said_text else None
+    seen = want is None                           # no text given: by time alone, as before
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(r, dict) or stamp(r.get("timestamp")) < since_ms - 2000:
+            continue
+        if not seen:                              # the answer looked at is the one AFTER this send's own line
+            if r.get("type") in ("user", "queue-operation") and not r.get("isMeta") and words(text_of(r)) == want:
+                seen = True
+            continue
+        if r.get("type") != "assistant":
+            continue
+        text = text_of(r).strip()
+        if r.get("apiError") != "usage_limit_reached" and not (r.get("isApiErrorMessage") and LIMIT_TEXT.search(text)):
+            return {"normal": True}
+        params = r.get("apiErrorParams") if isinstance(r.get("apiErrorParams"), dict) else {}
+        info = params.get("rate_limit_info") or r.get("quotaLimits") or {}
+        info = info if isinstance(info, dict) else {}
+        at = info.get("resetsAt")
+        if isinstance(at, (int, float)) and at > 1e9:
+            resets = int(at * 1000)
+        else:
+            # «resets 7:10pm» is the next 7:10 after the refusal was WRITTEN, never after the moment it is read: read a
+            # day later, it was a day off (test_drive_plan, the night the date rolled to 12-15)
+            import datetime as dt
+            when = stamp(r.get("timestamp"))
+            try:
+                written = dt.datetime.fromtimestamp(when / 1000).astimezone() if when else None
+            except (OverflowError, OSError, ValueError):   # a stamp no clock holds (the reader): read as now, as before
+                written = None
+            resets = reset_in(text, written)
+        return {"resets_ms": resets, "kind": info.get("rateLimitType"), "text": text[:200]}
+    return None
+
+
+def limit_answer(sid, rec, t0, said_text=None, **extra):
+    """None — or the answer of a message the app took and then refused for the account's limit (DGO-3091, the conductor:
+    a limited copy ends in one line): `usage-limit`, with when the window resets. Looked for only near the limit, and
+    only until its first answer (an ordinary one ends the look).
+
+    Only to a door that says it knows the code (BINA_CLAUDE_DOOR_KNOWS, set by the door that maps it to 402): the
+    driver is read on every call, live on save, and a door not restarted since answers a code it does not know 502 —
+    which the group's relay sends again, into the session that already holds the message (the conductor, 18:5xZ).
+    Any other door gets the send's answer as before, and nothing is looked for."""
+    if "usage-limit" not in os.environ.get("BINA_CLAUDE_DOOR_KNOWS", "").split(","):
+        return None
+    if not near_limit():
+        return None
+    end = time.monotonic() + LIMIT_WAIT_S
+    while time.monotonic() < end and left() > 0:
+        r = refused_after(transcript(rec), t0, said_text)
+        if r and r.get("normal"):
+            return None
+        if r:
+            try:
+                write_json(REFUSED_NOTE, {"at_ms": int(time.time() * 1000), "resets_ms": r["resets_ms"], "kind": r["kind"]})
+            except OSError:
+                pass
+            import datetime as dt
+            until = (f" until {dt.datetime.fromtimestamp(r['resets_ms'] / 1000, dt.timezone.utc):%Y-%m-%d %H:%M} UTC"
+                     if r["resets_ms"] else "")
+            return out(False, code="usage-limit", id=sid, resets_ms=r["resets_ms"], kind=r["kind"],
+                       error=f"the account's usage limit: the app took the message and refused it{until}", **extra)
+        time.sleep(0.5)
+    return None
+
+
 def mode_first(want, ours):
     """The New page's MODE, set while its composer is EMPTY, so a key that missed the menu can only be a digit of ours in
     an empty box — cleared here. The composer may hold `ours` (the text the link just put there, read back whole): that
@@ -469,11 +1502,20 @@ def mode_first(want, ours):
     text back», DGO-2622). The answer still says the mode the session really started with (as_set)."""
     click_composer()
     here = selection()
+    if here and words(here) != words(ours) and toasts_closed():   # a toast of the app took the click (DGO-1878)
+        click_composer()
+        here = selection()
     if here and words(here) != words(ours):
         press("End")
         return "the composer is not empty (a draft of the owner's, or the click did not land in it)"
     if here:
         press("Delete")                           # exactly our own text, selected by the read-back's select-all
+        # nothing of ours is in the box now (fill() pastes it again after the mode): a refusal from here on is never
+        # «left in the composer» — which the door reads before its code, so a mode confirmation was never held (the
+        # reader). Only after a Delete: an EMPTY read may be a copy the app did not answer, our text still there — kept.
+        global typed
+        typed = False
+        drop_left(None)
     menu_keys(want)
     press("Escape"); time.sleep(0.3)              # a menu or its confirmation still open (measured: «Bypass all p…»)
     click_composer()
@@ -507,62 +1549,698 @@ def ready_to_send(text, meta, mode_set=False):
     return None
 
 
+SET_FOLDER_S = 16        # set_folder's own wait (FOLDER_DEADLINE 12 s in the tree) and a margin
+
+
+def start_folder(meta):
+    """The folder a new session starts in, chosen on the New page by its PATH (the conductor, 2026-12-15: «Every cold
+    start the office's door makes goes to the OFFICE folder … A start that explicitly asks for another folder keeps
+    it»): the start's own `folder` (an absolute path) when it names one, else the office's checkout. The app session
+    reads the office's project instructions (AGENTS.md) only there (design §4.5), and a permission mode's yes is kept
+    per folder — a scratch one is asked every time. → the tree's answer ({ok, folder, pressed, already, why}). One that
+    could not be set: the start goes on where the app put it, and its answer says so — never a `folder=` link, whose
+    «Trust this workspace?» is its person's."""
+    s = meta.get("set") if isinstance(meta.get("set"), dict) else meta   # where a start's settings are (choose_model's)
+    own = s.get("folder") if isinstance(s.get("folder"), str) and s["folder"].startswith("/") else None
+    want = own or OFFICE
+    if left() < SET_FOLDER_S + 30:                # the rest of the start needs its time (the reader): not asked
+        t = {"ok": False, "why": "too little time left in this call to set it"}
+    else:
+        t = tree("set_folder", path=os.path.realpath(want), page="new", timeout=SET_FOLDER_S)
+        t = t if t is not None else {"ok": False, "why": "no tree"}
+        if t.get("why") == "unknown":             # asked, its answer lost: it may have opened its menu and pressed the
+            t = {**t, "pressed": want, "opened": True}   # item — read as both (the reader, round 2)
+    if not t.get("ok"):
+        print(f"[drive] the New page's folder was not set to {want}: {t.get('why')}", file=sys.stderr)
+    return {**t, "asked": own}
+
+
 def new(text, meta=None):
-    global typed
+    global typed, _sending
     meta = meta or {}
     before = set(records())
     t0 = int(time.time() * 1000)
     q = urllib.parse.quote(text)
     mode = {k: v for k, v in want_of(meta).items() if k == "mode"}
+    asked_mode = mode.get("mode")
+    if asked_mode and not MODE_SETTABLE:
+        # no mode key on this screen, and never pressed to find out. The page starts a session in ITS own mode — measured
+        # 2026-12-15 after the recreate: bypassPermissions for both sessions started with none asked. So a start asking
+        # that mode goes on with NO key, and the mode it got is read back below (asked and not got: said); one asking any
+        # other is refused at once, nothing typed — the page's mode could allow more than it asked (never an unknown,
+        # never a wider mode; the conductor). Every lane start asks bypassPermissions (azaria's server.mjs; the reader)
+        if asked_mode != "bypassPermissions":
+            return out(False, code="mode-unconfirmed", error=MODE_OFF)
+        mode = {}                                 # nothing pressed for it: the page's own mode, checked after the start
     prefilled = len(q) <= Q_MAX
     # No `folder=`: the app asks «Trust this workspace?» for EVERY folder a link hands it, trusted or not
-    # (measured on Exampleu 2026-11-09, DGO-1684). The session opens in the folder the app itself has selected
-    # for new sessions — the office, once it was chosen there (the folder chip of the New page).
-    if not delivered_link("claude://code/new" + (f"?q={q}" if prefilled else "")):
+    # (measured on Exampleu 2026-11-09, DGO-1684). Nor does the New page keep a folder: the app clears it at every
+    # mount and shows «Start from scratch» (read in its code, 2026-12-15) — 120 of the app's 125 sessions here had
+    # started in a scratch folder. So the folder is chosen on the page itself, by its path (start_folder), below.
+    if prefilled:                                 # the link writes it there: ours if it stays unsent (DGO-3214)
+        note_left(None, text)
+    if not delivered_link("claude://code/new" + (f"?q={q}" if prefilled else ""), want=text if prefilled else None):
+        if prefilled:                             # noted, never pasted: nothing of this call rests there (the reader)
+            drop_left(None)
         return out(False, code="dropped", error=f"the app kept dropping the link (its view was loading; {MAIN_LOG})")
-    typed = typed or prefilled                    # the link it followed put the text in the New page's composer
+    typed = typed or prefilled                   # the link it followed put the text in the New page's composer
+    folder = start_folder(meta)                   # the office's folder (or the start's own), before the text is read
+    global _closed_menu
+    if folder.get("opened"):                      # its menu was up: the box is focused again by name before Send
+        _closed_menu = True
+    unconfirmed = False
+    why = None
+    fd = folder.get("dialog") if isinstance(folder.get("dialog"), str) else None   # a dialog's name, said by set_folder
+    if folder.get("asked") and not folder.get("ok"):   # a folder the start NAMED is kept, or nothing is sent (the reader)
+        why = f"the folder this start asked for, {folder['asked']}, could not be set ({folder.get('why')})"
+    elif fd and folder.get("dialog_up"):
+        # a dialog that came with the folder and is STILL UP after its own Cancel (said so by the tree, never guessed from
+        # a not-ok answer — one cancelled and gone may have undone the choice; the reader, round 3): nothing pressed
+        why = f"choosing the folder made the app ask «{fd}», and it is still up after its own «Cancel»"
+    elif fd in MODE_OF_DIALOG and MODE_OF_DIALOG[fd] == asked_mode:
+        # `asked_mode`, not `mode`: on a screen with no mode key a bypass start goes on with `mode` emptied (756c9a07f)
+        # the app keeps a mode per folder, and choosing this one asked its person to confirm THE mode this start asks
+        # for: refused as such a start is (DGO-3347's trial), its dialog left by its own Cancel (the reader, rounds 1–2)
+        why, unconfirmed = f"choosing the office folder made the app ask «{fd}» for this workspace — " \
+                           f"cancelled by its own «Cancel»; {MODE_STEP}", True
+    if not why and not folder.get("ok"):
+        # nothing pasted under a dialog or a menu a folder step that did not end cleanly may have left — an answer lost,
+        # an error after its press, a dialog up before it (the reader, round 4): the screen read first, as before every
+        # click. A clean answer is read back by the tree itself, its menu read closed.
+        why = covered_by()
     # the link's text replaces whatever an earlier start left on the New page; a mode asked for is then set on the
-    # EMPTY composer (mode_first) and the text pasted again — never a mode key over the text
-    why = fill(text, prefilled)
+    # EMPTY composer (mode_first) and the text pasted again — never a mode key over the text. A folder chosen just now
+    # may have redrawn the box: the text is then read as any other (pasted again unless it reads back whole)
+    why = why or fill(text, prefilled and not folder.get("pressed"))
     if not why and mode:
-        why = mode_first(mode, text) or fill(text, False)
-    why = why or ready_to_send(text, meta, mode_set=bool(mode))
+        try:
+            why = mode_first(mode, text) or fill(text, False)
+        except ModeUnconfirmed as e:              # the app asks its person to confirm the mode here: a code of its own,
+            why, unconfirmed = str(e), True       # so the door refuses the next such open at once (DGO-3347's trial)
+        except Covered as e:                      # its click refused: said as the refusal it is (the sixth reader)
+            why = str(e)
+    # `mode_set` also when the mode is the page's own (no key on this screen): ready_to_send would read the asked mode
+    # from `meta` again and press its key (caught by its test)
+    why = why or ready_to_send(text, meta, mode_set=bool(mode) or bool(asked_mode))
+    # the model asked, as asked — never through want_of, which drops one its catalog read (mid-write) does not list and
+    # would start the session on the app's default, the very switch DGO-3491 ends (the reader)
+    s = meta.get("set") if isinstance(meta.get("set"), dict) else meta
+    asked = s.get("model") if isinstance(s.get("model"), str) and s.get("model") else None
+    global _was
+    was = None
+    if not why and asked:                         # its model, chosen by name and read back BEFORE Send (DGO-3491)
+        why, was = choose_model(asked)
+    _was = was                                    # on every answer of this call from here, the failed ones too
+    if not why:                                   # right before Send: nothing up over the app (the reader, DGO-3491)
+        why = covered_by()
+    if not why and _closed_menu:                  # it closed a menu: the focus back in the box by name, and read
+        # asked again for a while: on the app's screen of 2026-12-15 a menu's close settles ~1 s late, and the focus read
+        # in that time said «not focused» — 1 s later, focused (measured; the 03:07:46Z priming refused on it). Taking
+        # the focus by name presses nothing
+        f = None
+        for n in range(5):
+            f = tree("focus", page="new")
+            if not (f and f.get("ok")) or f.get("focused") or n == 4 or left() < 30:   # never past the call's time
+                break
+            time.sleep(0.4)
+        if not (f and f.get("ok") and f.get("focused")):
+            why = f"a menu was closed and the box could not be focused again by name ({(f or {}).get('why') or 'not focused'})"
     if why:
-        return out(False, code="not-sent", error=f"nothing was sent: {why}")
-    enter()
+        # a refused start leaves the New page as found — here, unless set_model answered «unknown»: then its server may
+        # still be at it, and the door puts it back later by a call of its own (the fifth reader)
+        restored = restore_model(was, here=True) if was and not _set_unknown else None
+        try:
+            back = typed and take_back(text)
+        except Covered:                           # its click refused: the first reason stands, the text said «left»
+            back = False
+        if back:
+            typed = False                         # the box is empty again: nothing waits there for anyone
+            drop_left(None)                       # …so its record goes too: no later call waits on it (the reader)
+        return out(False, code="mode-unconfirmed" if unconfirmed else "not-sent", error=f"nothing was sent: {why}"
+                   + ("; the text was taken back out of the New page's composer" if back else ""), **put_back(restored, was))
+    _sending = text
+    why = enter()
+    if why:                                       # another page shown, or a box that is not the text: nothing pressed
+        restored = restore_model(was, here=True) if was and not _set_unknown else None
+        # …and its text taken back, as every refusal above: it rested on the New page, unsent, and the door could only
+        # say «may wait in the app's composer» (msg 5235, DGO-3538). take_back never touches another page's box
+        try:
+            back = typed and take_back(text)
+        except Covered:
+            back = False
+        if back:
+            typed = False
+            drop_left(None)
+        return out(False, code="not-sent", error=why.replace("this session", "the New page")
+                   + ("; the text was taken back out of the New page's composer" if back else ""), **put_back(restored, was))
+    # the app leaves the New page for the new session first (≤ NEW_LEAVE_S, reading only): a call that takes the hand
+    # sooner could paste while the page still switches (the second reader, DGO-3303)
+    for _ in range(int(NEW_LEAVE_S / 0.2)):
+        if left() <= 0 or shown_session() != "null":   # gone from the New page — or its log says nothing to wait on
+            break
+        time.sleep(0.2)
+    hand_free()                                   # the app starts the session; waiting for it is a reading (DGO-3303)
+    # what the New page showed before this changed it: the door puts it back by `drive restore` once this answers —
+    # never here, after Return (the third reader: its link's own exits would read a sent start as «not sent», and the
+    # door would start a second; and the hand would be held 20–45 s more)
+    extra = {"was": was} if was else {}
+    # which folder it started in, as the page's button read it — or why it was not set (the start went on there)
+    extra.update({"folder": folder.get("folder")} if folder.get("ok") else {"folder_not_set": folder.get("why") or "?"})
+    if fd:                                        # it came with the folder, and was left by its own Cancel (the reader)
+        extra["folder_dialog"] = fd
+    if meta.get("nowait"):                        # the warm pool (DGO-3349): the door finds it by its words
+        return out(True, started=True, **extra)
     while left() > 0:                             # the app writes the record when the session starts
         time.sleep(1)
         for sid, rec in records().items():
             if sid not in before and said(transcript(rec), text, t0):
-                return out(True, id=sid, **as_set(rec))
-    return out(False, code="not-confirmed", error="Return pressed, but no new session shows the text yet — look at the app's screen")
+                refused = limit_answer(sid, rec, t0, text, **extra)   # started, then refused for the limit (DGO-3091)
+                if refused is not None:
+                    return refused
+                got = as_set(rec)
+                if asked and got.get("model") and bare(got["model"]) != asked:   # the app recorded another (DGO-3491)
+                    return out(True, id=sid, **got, mismatch={"asked": asked, "got": got["model"]}, **extra)
+                # the mode the session really started in, read back as its model is (the conductor, 2026-12-15): a mode
+                # asked and not got is said in the answer, never passed off as set
+                if asked_mode and got.get("mode") != asked_mode:
+                    return out(True, id=sid, **got, mode_mismatch={"asked": asked_mode, "got": got.get("mode")}, **extra)
+                return out(True, id=sid, **got, **extra)
+    return out(False, code="not-confirmed", error="Return pressed, but no new session shows the text yet — look at the app's screen",
+               **extra)
 
 
 def send(sid, text, meta=None):
-    meta = {"files": (meta or {}).get("files")}   # a going session's settings are `drive model|mode`, never a message's
+    global typed, _sending
+    # a going session's settings are `drive model|mode`, never a message's; `steer` (DGO-3301): a busy session takes it
+    # into its running turn — typed and sent as the owner does mid-turn (measured: Return steers; Ctrl+Return queues)
+    steer = (meta or {}).get("steer") is True
+    meta = {"files": (meta or {}).get("files")}
     rec = records().get(sid)
     if not rec:
         return out(False, code="no-session", error=f"the app has no session {sid}")
-    refused = not_idle(sid)
+    refused = not_idle(sid, steer=steer)
     if refused is not None:
         return refused
     t0 = int(time.time() * 1000)
+    # its own window (DGO-3303): no link, no page — strictly by name through the tree. A message with files keeps the
+    # main window's way (its «add files» is driven there).
+    # `_tree` is None until the first question loads the client (main): only False means no tree (the reader: `not _tree`
+    # made this path dead in every real call)
+    pop = None if meta.get("files") or _tree is False else popout_of(sid, rec)
+    if pop:
+        sent = send_popout(sid, rec, text, steer, pop, t0)
+        if sent is not None:                      # None: its own window could not be used — on the main window's way
+            return sent
     if not delivered_link("claude://code/continue?" + urllib.parse.urlencode({"session": sid})):
         return out(False, code="dropped", error=f"the app kept dropping the link (its view was loading; {MAIN_LOG})")
-    refused = not_idle(sid) or not_shown(sid, "sent")   # a turn begun meanwhile, or another page up
+    refused = not_idle(sid, steer=steer) or not_shown(sid, "sent")   # a turn begun meanwhile, or another page up
     if refused is not None:
         return refused
-    why = fill(text, False) or ready_to_send(text, meta)
+    why = fill(text, False, sid) or ready_to_send(text, meta)
     if why:
-        return out(False, code="not-sent", id=sid, error=f"nothing was sent: {why}")
-    refused = not_idle(sid, " (the text stays in its composer, unsent)") or not_shown(sid, "sent")
+        # as new() does: a text THIS call pasted and could not send is taken back out of the session's composer —
+        # never left resting where the owner sees it and the next message meets it (DGO-3244, queue C2)
+        back = typed and take_back(text, sid)
+        if back:
+            typed = False
+            drop_left(sid)
+        return out(False, code="not-sent", id=sid, error=f"nothing was sent: {why}"
+                   + ("; the text was taken back out of the session's composer" if back else ""))
+    refused = not_idle(sid, " (the text stays in its composer, unsent)", steer) or not_shown(sid, "sent")
     if refused is not None:
         return refused
-    enter()
+    was = size(transcript(rec))
+    _sending = text
+    why = enter(sid)
+    if why:
+        return out(False, code="not-focused", id=sid, error=why)
+    hand_free()                                   # its line in the transcript is waited for with the hand free (DGO-3303)
+    return confirm(sid, rec, text, t0, was)
+
+
+# ── pop-out session windows (DGO-3303) ──────────────────────────────────────────────────────────────────────────
+# The app's «Open in» → «New window» gives a session a window of its own (measured on the Dell 2026-12-14): a browser
+# window titled by the session's title, its document about:blank, its own composer; activated by its X window, its
+# frame is the ACTIVE one in the tree. A message into it needs no link and no page: that window activated, its composer
+# focused and read by name in THAT window only (the tree checks it is a pop-out titled as the session), the text pasted
+# and read back, «Send» pressed by name — strictly through the tree, never a click by measure onto a window that is not
+# the main one. The windows the drive opened are kept on record by session (their X id).
+POPOUTS = os.path.join(HOME, ".bina-claude-popouts.json")
+_win = None       # the X window this call's keys go to (a pop-out's); None: the main window
+_frame = None     # the tree's scope for this call: a pop-out's frame path (or "active" for one recorded without), _title its title
+_title = None
+
+
+def popouts():
+    try:
+        with open(POPOUTS, encoding="utf-8") as f:
+            j = json.load(f)
+        return j if isinstance(j, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def popouts_keep(j):
+    tmp = "%s.%d" % (POPOUTS, os.getpid())
+    try:
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            json.dump(j, f)
+        os.replace(tmp, POPOUTS)
+    except OSError:
+        pass
+
+
+def app_windows():
+    """[(X id in decimal, title)] of every browser window of the app on the display — the window manager's own list."""
+    found, env = [], {**os.environ, "LC_ALL": "C.UTF-8"}   # a title in Hebrew as it is, never escaped (the reader)
+    for wid in re.findall(r"0x[0-9a-fA-F]+", run("xprop", "-root", "_NET_CLIENT_LIST").stdout.decode()):
+        props = run("xprop", "-id", wid, "WM_CLASS", "WM_WINDOW_ROLE", "_NET_WM_NAME", env=env).stdout.decode("utf-8", "replace")
+        if APP_CLASS in props.lower() and '"browser-window"' in props:
+            m = re.search(r'_NET_WM_NAME\(UTF8_STRING\) = "(.*)"$', props, re.M)
+            found.append((str(int(wid, 16)), m.group(1) if m else ""))
+    return found
+
+
+def adopt_frame(sid, title, xid, wins=None):
+    """The path of `sid`'s own window's frame, learned AFTER it was opened — only when its session's title is its OWN:
+    exactly one X window titled so (`xid`, its record's), and exactly one frame of the app titled so (a pop-out) among
+    those that were NOT titled so when the window was opened (its record's `titled_before`). Then the pairing is
+    positive, as a path recorded at the opening is; it is recorded. «Ready» like others — or a frame not read — never:
+    None, and the window stays pathless (the main window's way). A frame already titled so at the opening is never its
+    own: a closed pop-out's frame still read under the same title would pair a reopened window whose own frame is late,
+    for good (the reader). A frame merely THERE at the opening may be: the app's new screen makes the next pop-out's frame
+    in advance (measured 05:2xZ: 9d0b8942's window opened at 05:28:06, its frame …/6631 already listed before «New
+    window» was pressed, then titled as the session) — so the paths there before are not what is excluded, only the ones
+    titled so. A record with `before` (every frame there; written by 88bffc028 from 04:2xZ until this change) adopts
+    nothing, as one with neither: such a window stays pathless until it is closed by hand or the app restarts.
+    The X windows (`wins`, when the caller has them) are asked before the tree: a title not its own costs no read of the
+    frames (the reader). Measured 2026-12-15 04:0xZ: a pop-out opened at 04:07:02 got no path; 5 s later its frame read
+    «Office-folder check», a pop-out, the only one so titled."""
+    t = words(title or "")
+    if not t:
+        return None
+    p = popouts().get(sid) or {}
+    before = p.get("titled_before")
+    if p.get("xid") != xid or not isinstance(before, list):
+        return None
+    if [w for w, wt in (app_windows() if wins is None else wins) if words(wt) == t] != [xid]:
+        return None
+    f = tree("frames")
+    if not (f and f.get("ok")):
+        return None
+    same = [x for x in f["frames"] if words(x.get("title")) == t and x.get("path") not in before]
+    if len(same) != 1 or not same[0].get("pop") or not same[0].get("path"):
+        return None
+    # X again, the frames read: a window retitled so in between (X changes before the tree does) is never taken for its
+    # own (the reader, round 2) — xprop only, and only once a frame is found
+    if [w for w, wt in app_windows() if words(wt) == t] != [xid]:
+        return None
+    j = popouts()
+    if sid not in j or j[sid].get("xid") != xid:
+        return None
+    j[sid]["frame"] = same[0]["path"]
+    j[sid].pop("titled_before", None)
+    popouts_keep(j)
+    print(f"[drive] {sid}: its own window's frame learned by its title ({same[0]['path']})", file=sys.stderr)
+    return same[0]["path"]
+
+
+def popout_of(sid, rec):
+    """`sid`'s own window (its X id), or None: on record since the drive opened it, still on the display, still titled
+    as the session. One that is not any more is forgotten (its session goes the main window's way)."""
+    p = popouts().get(sid)
+    if not p:
+        return None
+    wins = app_windows()
+    titles = dict(wins)
+    if p.get("xid") not in titles:               # gone from the display: forgotten (an unusable one too — the reader)
+        j = popouts()
+        j.pop(sid, None)
+        popouts_keep(j)
+        return None
+    u = p.get("unusable")
+    if u:
+        # one the tree could not read as its own goes the main window's way — for UNUSABLE_MS, then it is tried again: a
+        # mark from one slow read is never for good (the reader)
+        if int(time.time() * 1000) - int(u.get("at") or 0) < UNUSABLE_MS:
+            return None
+        j = popouts()
+        if sid in j:
+            j[sid].pop("unusable", None)
+            popouts_keep(j)
+    if not p.get("frame") and not adopt_frame(sid, rec.get("title"), p["xid"], wins):
+        # no path on record, and none adopted (its title is not its own — «Ready» like others): nothing tells it from
+        # another «Ready» window (all at one place, measured) — kept on record, counted, and its messages go the main
+        # window's way
+        return None
+    # still on the display: kept on record (counted, and closed by `unpop`) — but used only while titled as its session
+    # (a retitle in passing sends this message the main window's way; the reader)
+    return p["xid"] if words(titles[p["xid"]]) == words(rec.get("title") or "") else None
+
+
+def popout_take_back(sid, text):
+    """This call's own text out of the pop-out's composer, read by name before and after: ours only (ours_here)."""
+    global typed
+    t = tree("state", page=sid)
+    if not (t and t.get("ok")) or not ours_here(t.get("text"), text, text):
+        return False
+    press("ctrl+a")
+    time.sleep(0.4)
+    press("BackSpace")
+    time.sleep(0.6)
+    t = tree("state", page=sid)
+    if t and t.get("ok") and not words(t.get("text")):
+        typed = False
+        drop_left(sid)
+        return True
+    return False
+
+
+UNUSABLE_MS = 10 * 60 * 1000
+
+
+ACTIVE_TRIES = 30        # × 0.1 s: the tree reads ACTIVE up to ~2 s after X does (measured 14:4xZ) — with room (the reader)
+
+
+def popout_unusable(sid, why):
+    """The session's own window cannot be used now: nothing was typed yet, so it is marked unusable on its record for a
+    while (UNUSABLE_MS — still counted, still closed by `unpop`) and the message goes the main window's way, as a
+    retitled one's does (popout_of). Returns None, send()'s word for «the main window's way»."""
+    global _win, _frame, _title
+    j = popouts()
+    if sid in j:
+        j[sid]["unusable"] = {"at": int(time.time() * 1000), "why": why}
+        popouts_keep(j)
+    _win = _frame = _title = None
+    print(f"[drive] {sid}: its own window could not be used ({why}) — the main window's way", file=sys.stderr)
+    return None
+
+
+def send_popout(sid, rec, text, steer, xid, t0):
+    global typed, _win, _frame, _title, _restore, _sending
+    # every question in ITS frame, by the frame's own path (recorded when it was opened; popout_of hands out no window
+    # without one): every pop-out is titled «Ready» and sits at the same place, and the tree reads ACTIVE ~2 s after X
+    # does — a read still on the LAST pop-out used is another path, «window», asked again; never taken for this one,
+    # with the owner's draft there read while the paste went here (the reader, rounds 1–3)
+    fp = (popouts().get(sid) or {}).get("frame")
+    if not fp:                                    # no path on record (popout_of checked it; the record re-read): main way
+        return None
+    _win, _frame, _title = xid, fp, rec.get("title") or ""
+    run("xdotool", "windowactivate", "--sync", xid)
+    # the tree reads the window ACTIVE a moment after X does (measured 14:4xZ: the first call right after it opened was
+    # refused «window», the next one 2 s later went in) — asked again for a short while, only while it says «window»
+    t = None
+    for _ in range(ACTIVE_TRIES):
+        t = tree("focus", page=sid)
+        if not t or t.get("ok") or t.get("why") != "window":
+            break
+        time.sleep(0.1)
+    if not (t and t.get("ok") and t.get("focused")):
+        # the session's own window cannot be used (DGO-3347's rerun, 23:03–23:43Z: 44 sends to an IDLE session refused
+        # «window», the app having renamed the pop-out's button) — never a session left unsendable. Any refusal before
+        # the paste (the reader: «not focused», «no composer», «no tree» would have made the same storm)
+        return popout_unusable(sid, (t or {}).get("why") or ("not focused" if t else "no tree"))
+    here = t["text"]
+    if words(here) and not ours_here(here, text, resting_text(sid)):
+        return out(False, code="not-sent", id=sid, error="nothing was sent: the composer is not empty (a draft of the owner's)")
+    _restore = clip_get()                         # his clipboard, put back by hand_free (or at the call's end)
+    clip_set(text.encode())
+    note_left(sid, text)
+    press("ctrl+a" if words(here) else "End", "ctrl+v", settle=0)
+    typed = True
+    t = tree("wait", text=text, page=sid, timeout=COPY_PATIENCE)
+    if not (t and t.get("ok")):
+        back = popout_take_back(sid, text)
+        return out(False, code="not-sent", id=sid, error="nothing was sent: the text did not arrive in the session's own "
+                   "window as it was sent" + ("; it was taken back out" if back else ""))
+    refused = not_idle(sid, " (the text stays in its composer, unsent)", steer)
+    if refused is not None:
+        return refused
+    was = size(transcript(rec))
+    _sending = text
+    why = enter(sid)
+    if why:
+        return out(False, code="not-focused", id=sid, error=why)
+    hand_free()
+    return confirm(sid, rec, text, t0, was)
+
+
+def new_frame(paths_before, title, end, tries=50):
+    """The path of THE one pop-out frame the tree did not have before «New window», titled as the session — looked for
+    ~5 s, the tree reading a window a moment after X, and never past `end` (popout's own look) or the call's deadline;
+    None when it was not read, or more than one came (never a guess): that window's messages then go the main window's
+    way (popout_of). A frame whose title bar has not loaded yet is no pop-out yet: read again. A frame the app made IN
+    ADVANCE (its new screen: measured 05:2xZ, …/6631 listed before «New window», then titled as the session) is never
+    found here — popout() asks adopt_frame right after, which reads X before and after the frames (the reader: a check of
+    X once, before up to 25 s of reads, could pair a window that took the title meanwhile)."""
+    if paths_before is None:
+        return None
+    for _ in range(tries):
+        if time.monotonic() > end or left() < 30:
+            return None
+        f = tree("frames")
+        if f and f.get("ok"):
+            new = [x.get("path") for x in f["frames"]
+                   if x.get("pop") and x.get("path") and x["path"] not in paths_before and words(x.get("title")) == title]
+            if len(new) == 1:
+                return new[0]
+            if len(new) > 1:
+                return None
+        time.sleep(0.1)
+    return None
+
+
+APP_POPOUTS = os.path.join(APPDIR, "session-popouts.json")
+
+
+def app_popouts():
+    """{sessionId: title} of the sessions the APP keeps in windows of their own — its own popout-restore list. Measured
+    2026-12-15: written at a pop-out's close, read at launch to restore them; at 07:2xZ it named, beside the four this
+    drive records, the three «Ready» windows the app restored at its 03:06Z relaunch that no record of ours knew. None
+    when it cannot be read: then nothing is said by it."""
+    try:
+        with open(APP_POPOUTS, encoding="utf-8") as f:
+            j = json.load(f)
+        return {p["sessionId"]: p.get("title") or "" for p in j.get("popouts", [])
+                if isinstance(p, dict) and isinstance(p.get("sessionId"), str)}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+
+
+def adopt_window(sid, rec, wins):
+    """(X id, frame path) of a window of `sid`'s that is already up and on NO record — one that came after an earlier
+    call's look (measured 2026-12-15 06:35Z under load: «New window» pressed, the window up after popout's 20 s, so
+    answered «not-opened» and recorded nowhere; every later «New window» for that session only focuses it, DGO-3303).
+    Only on a positive pairing:
+    - the session's title its own: never «Ready», never the main window's «Claude», and no OTHER session of the app
+      titled so (the reader: 139 sessions, 66 titles here — renewed lanes share their brief's title; another's window
+      taken for this one would get this session's messages);
+    - exactly one X window so titled, on no record;
+    - adopt_frame pairing its frame (one pop-out frame so titled, X read before and after);
+    - and that frame read ACTIVE by the tree once that X window is raised (the reader: a stale frame of the same title
+      listed alone is no pairing) — as send_popout asks it.
+    None when it refused at a look (nothing recorded); False when it recorded, looked further and took it back — no record
+    left behind either way: popout goes on as before."""
+    global _win, _frame, _title
+    title = words(rec.get("title") or "")
+    if not title or title in (words("Ready"), words("Claude")):
+        return None
+    if any(s != sid and words(r.get("title") or "") == title for s, r in records().items()):
+        return None
+    mine = [w for w, wt in wins if words(wt) == title]
+    if len(mine) != 1 or mine[0] in {(p or {}).get("xid") for p in popouts().values()}:
+        return None
+    j = popouts()
+    j[sid] = {"xid": mine[0], "at": int(time.time() * 1000), "titled_before": []}
+    popouts_keep(j)
+    fp, ok = None, False
+    try:
+        fp = adopt_frame(sid, rec.get("title"), mine[0])
+        if fp:
+            _win, _frame, _title = mine[0], fp, rec.get("title") or ""
+            run("xdotool", "windowactivate", "--sync", mine[0])
+            t = None
+            for _ in range(ACTIVE_TRIES):         # the tree reads it ACTIVE ~2 s after X does (as send_popout)
+                t = tree("state", page=sid)
+                if not t or t.get("ok") or t.get("why") != "window":
+                    break
+                time.sleep(0.1)
+            ok = bool(t and t.get("ok"))
+    finally:
+        _win = _frame = _title = None
+        if not ok:
+            # taken back on every way out, an exception's too (an xdotool or xprop past its 20 s — the reader)
+            j = popouts()
+            if (j.get(sid) or {}).get("xid") == mine[0]:
+                j.pop(sid, None)
+                popouts_keep(j)
+    if not ok:
+        return False                              # looked further and took it back: popout reads X again
+    print(f"[drive] {sid}: its window {mine[0]} was up on no record — recorded, its frame {fp}", file=sys.stderr)
+    return mine[0], fp
+
+
+def popout(sid):
+    """`drive popout SID`: the session in a window of its own — its page in the main window, its title bar's «Open in» →
+    «New window» pressed by name, the X window that appears kept on record. One already open: answered so."""
+    rec = records().get(sid)
+    if not rec:
+        return out(False, code="no-session", error=f"the app has no session {sid}")
+    have = popout_of(sid, rec)
+    if have or popouts().get(sid):                # on record and still listed (even retitled): not a second one
+        return out(True, id=sid, window=have or popouts()[sid]["xid"], kept=True)
+    wins0 = app_windows()
+    found = adopt_window(sid, rec, wins0)
+    if found:
+        return out(True, id=sid, window=found[0], frame=found[1], adopted=True)
+    # the app keeps this session in a window of its own already — one IT restored at its launch, on no record here (its
+    # own list names it, and an app window no record knows is up; adoption could not pair it, «Ready» like others):
+    # «New window» would only focus that window and the look find nothing new — 20 s of the hand for «not-opened».
+    # Said at once, nothing pressed. Only while the windows on no record could hold every session the app lists that no
+    # record knows (the reader: a stale entry beside the OTHER restored windows must not refuse this one for good; a
+    # close takes a session off the app's list — measured: dd01274f's, at the round's close 06:5xZ). Else popout goes on
+    # only records whose window is UP count as known — after the app's relaunch every record's X id is dead, and its
+    # session's window came back under a new one (the reader, round 2)
+    up = {w for w, _t in wins0}
+    live_pops = {s: p for s, p in popouts().items() if (p or {}).get("xid") in up}
+    recorded = {p.get("xid") for p in live_pops.values()}
+    shown = app_popouts()
+    if shown is not None and sid in shown:
+        unknown = [w for w, wt in wins0 if w not in recorded and wt not in ("", "Claude")]
+        if unknown and len(unknown) >= len([s for s in shown if s not in live_pops]):
+            return out(False, code="restored", id=sid, error="the app's own list says it keeps this session in a window "
+                       "of its own, and windows no record here knows are up: nothing was pressed — its messages go the "
+                       "main window's way")
+    # by X id only: a window retitled meanwhile is not new (the reader). Read again when adopt_window looked further
+    # (seconds: a window that came meanwhile is no new one of this press — the reader); else the same one read
+    before = {w for w, _t in (app_windows() if found is False else wins0)}
+    fb = tree("frames")                           # and the frames the tree has, by their own paths (round 3)
+    # those already titled as the session: never its own window's (a closed one's, still read). Any other may be — the
+    # app's new screen makes the next pop-out's frame in advance (new_frame)
+    want = words(rec.get("title") or "")
+    paths_before = {f.get("path") for f in fb["frames"]} if fb and fb.get("ok") else None
+    titled_before = ({f.get("path") for f in fb["frames"] if f.get("path") and words(f.get("title")) == want}
+                     if fb and fb.get("ok") else None)
+    if not delivered_link("claude://code/continue?" + urllib.parse.urlencode({"session": sid})):
+        return out(False, code="dropped", error=f"the app kept dropping the link (its view was loading; {MAIN_LOG})")
+    t = None
+    for _ in range(50):
+        t = tree("state", page=sid)
+        if t and t.get("ok") and t.get("page_ok"):
+            break
+        time.sleep(0.2)
+    # its own waits reach ~17 s (the title bar ≤ 5, «Open in» ≤ 6, «New window» ≤ 6): the socket waits past them. An answer
+    # lost on the way («unknown»: sent, not answered) may still open the window — looked for, never left unrecorded:
+    # measured 17:4xZ, a «busy» here left a window open that no record knew, and every later «New window» for that
+    # session only focused it («no window appeared» ×4; DGO-3303)
+    t = tree("open_window", page=sid, timeout=OPEN_WINDOW_S)
+    lost = bool(t) and t.get("why") == "unknown"
+    if not (t and (t.get("ok") or lost)):
+        return out(False, code="not-opened", id=sid, error=f"no window opened: {(t or {}).get('why') or 'no tree'}")
+    title = words(rec.get("title") or "")
+    # by the clock too, not loops alone: each look runs xprop (the reader). 20 s after a press: measured 18:0xZ, a window
+    # came later than 8 s under load
+    look = 28.0 if lost else 20.0
+    end = time.monotonic() + look
+    for _ in range(int(look / 0.1)):
+        if time.monotonic() > end:
+            break
+        # a NEW X id titled as the session — never a window of the link's hand-off, nor another session's
+        new = [w for w in app_windows() if w[0] not in before and words(w[1]) == title]
+        if new:
+            # the X id on record FIRST — a call ended while the path is looked for never leaves a window unrecorded
+            # (DGO-3303); its path only when exactly ONE new window came, and within this call's own look (the reader,
+            # round 3): two at once could pair one's X id with the other's frame
+            j = popouts()
+            j[sid] = {"xid": new[0][0], "at": int(time.time() * 1000)}
+            if len(new) == 1 and titled_before is not None:
+                # the frames titled as the session before it opened: none of them is ever its own (adopt_frame)
+                j[sid]["titled_before"] = sorted(titled_before)
+            popouts_keep(j)
+            # 5 s past the look: a window X showed late still gets the tree's ~2 s to read it (the reader, round 4)
+            fp = new_frame(paths_before, title, end + 5.0) if len(new) == 1 else None
+            # not read within the look (its title bar late), or a frame the app made in advance (its new screen): its
+            # title, when its own on the display, pairs it — X read before and after the frames (adopt_frame)
+            fp = fp or (adopt_frame(sid, rec.get("title"), new[0][0]) if len(new) == 1 else None)
+            if fp:
+                j = popouts()
+                if sid in j and j[sid].get("xid") == new[0][0]:
+                    j[sid]["frame"] = fp
+                    j[sid].pop("titled_before", None)
+                    popouts_keep(j)
+            # no path: kept on record (counted), its messages the main window's way (popout_of)
+            return out(True, id=sid, window=new[0][0], frame=fp)
+        time.sleep(0.1)
+    return out(False, code="not-opened", id=sid, error=f"«New window» was pressed, and no window appeared in {look:g} s")
+
+
+def unpop(sid):
+    """`drive unpop SID`: its window closed by its own «Close», pressed by name — never a signal; the session stays."""
+    global _win, _frame, _title
+    p = popouts().get(sid)
+    wins = app_windows()
+    titles = dict(wins)
+    if not p or p.get("xid") not in titles:      # none on record, or gone already: nothing to close
+        if p:
+            j = popouts()
+            j.pop(sid, None)
+            popouts_keep(j)
+        return out(True, id=sid, closed=False)
+    xid = p["xid"]
+    fp = p.get("frame") or adopt_frame(sid, titles[xid], xid, wins)   # a title of its own: its path learned now
+    if not fp:
+        # opened before its frame's path was recorded: «the active window titled Ready» may be a stale read of ANOTHER
+        # session's — its «Close» would be pressed (the reader, round 3). Nothing pressed: kept on record, and gone with
+        # the app's next restart (a window gone from the display is forgotten). Its `at` renewed: the door's round
+        # closes a window idle WINDOW_IDLE_MS by `at`, so it asks again in 15 min, not every 30 s (the reader, round
+        # 4). Never forgotten here: a record dropped with its window still up would have the round open a «new» one
+        # for that session, which only focuses the old — a 20 s look refused every round (DGO-3303)
+        j = popouts()
+        if sid in j:
+            j[sid]["at"] = int(time.time() * 1000)
+            popouts_keep(j)
+        return out(False, code="not-closed", id=sid, error="its window was opened before its frame was recorded, and "
+                   "cannot be told from another «Ready» window: not closed (the app's next restart closes it)")
+    # by its own title as the display has it now (a retitled one is still closed — the reader), and by its frame's own
+    # path: a stale read of another «Ready» window never has its «Close» pressed (round 3)
+    _win, _frame, _title = xid, fp, titles[xid]
+    run("xdotool", "windowactivate", "--sync", xid)
+    t = None
+    for _ in range(ACTIVE_TRIES):                 # the tree reads it ACTIVE ~2 s after X does (as send_popout)
+        t = tree("close_window", page=sid)
+        if not t or t.get("ok") or t.get("why") != "window":
+            break
+        time.sleep(0.1)
+    if not (t and t.get("ok")):
+        return out(False, code="not-closed", id=sid, error=f"its window was not closed: {(t or {}).get('why') or 'no tree'}")
+    for _ in range(50):
+        if xid not in dict(app_windows()):
+            break
+        time.sleep(0.1)
+    else:                                        # still on the display (a «Close» that was another's): kept on record
+        return out(False, code="not-closed", id=sid, error="«Close» was pressed, and its window is still on the display")
+    j = popouts()
+    j.pop(sid, None)
+    popouts_keep(j)
+    return out(True, id=sid, closed=True)
+
+
+def confirm(sid, rec, text, t0, was):
+    """After Return, the hand free: its line in the transcript, read — or its absence judged (not_landed)."""
+    sent_at, quiet = time.monotonic(), status(sid)[0] == "idle"
+    judged = sent_at
     while left() > 0:
-        time.sleep(1)
+        time.sleep(0.25)                          # the app writes the line ~0.5 s after Return (DGO-3302)
         if said(transcript(rec), text, t0):
-            return out(True, id=sid)
+            refused = limit_answer(sid, rec, t0, text)  # taken, then refused for the account's limit (DGO-3091)
+            if refused is not None:
+                return refused
+            return out(True, id=sid, **({"window": _win} if _win else {}))   # through its own window: said (DGO-3303)
+        if time.monotonic() - judged >= 1:        # «quiet» judged once a second, as before (second reader)
+            judged = time.monotonic()
+            quiet = quiet and status(sid)[0] == "idle" and size(transcript(rec)) == was is not None
+            if quiet and time.monotonic() - sent_at >= LANDED:   # judged on a fresh reading, never a stale one
+                return not_landed(sid, text)
     return out(False, code="not-confirmed", id=sid, error="Return pressed, but the transcript does not show the text yet — look at the app's screen")
 
 
@@ -592,8 +2270,8 @@ def unwrap(raw):
     return text.strip(), (meta if isinstance(meta, dict) else {})
 
 
-def catalog():
-    """The model picker's two lists, in its order: its main models (keys 1–4) and «More models»."""
+def catalog_models():
+    """The models the app's picker offers here, from its newest catalog that reads: [{id, name, section…}]."""
     def mtime(f):
         try:
             return os.path.getmtime(f)
@@ -606,13 +2284,141 @@ def catalog():
                 models = json.load(fh)["catalog"]["config"]["models"]
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        mine = [m for m in models if "first_party" in (m.get("offered_on") or ["first_party"])]
-        return [m["id"] for m in mine if m.get("section") == "main"], [m["id"] for m in mine if m.get("section") != "main"]
-    return [], []
+        return [m for m in models if isinstance(m, dict) and "first_party" in (m.get("offered_on") or ["first_party"])]
+    return []
+
+
+def catalog():
+    """The model picker's two lists, in its order: its main models (keys 1–4) and «More models»."""
+    mine = catalog_models()
+    return [m["id"] for m in mine if m.get("section") == "main"], [m["id"] for m in mine if m.get("section") != "main"]
+
+
+def model_name(mid):
+    """The name the app's model menu shows for a catalog id («claude-haiku-5-5» → «Haiku 5.5»), or None."""
+    return next((m["name"] for m in catalog_models() if m.get("id") == mid and m.get("name")), None)
+
+
+def bare(mid):
+    """A model id without its context window: «claude-opus-5-5[1m]» is claude-opus-5-5 (as Azaria reads it, DGO-3491)."""
+    return re.sub(r"\[1m\]$", "", str(mid or ""), flags=re.I)
+
+
+def choose_model(mid):
+    """A new session's model (DGO-3491), or why not: the New page's composer set to `mid` BY NAME through the tree and
+    read back from its own «Model: …» button, before Send. Found 2026-12-14: every session asked for haiku (5 of 5)
+    was recorded on claude-opus-5-5, the composer's default — the drive never set it, and «היי הייקו» answered on Opus,
+    a switch the owner forbade (msg 4613). A model not set is refused here: nothing is sent, never answered.
+    → (why or None, the name of the model the New page showed BEFORE, when this changed it — for restore_model)."""
+    name = model_name(mid)
+    if not name:                                  # the catalog caught mid-write reads as none: once more
+        time.sleep(0.5)
+        name = model_name(mid)
+    if not name:
+        return f"the model {mid} is not in the app's catalog — nothing was sent on another", None
+    main, _more = catalog()
+    # what the New page shows BEFORE anything is pressed: a set_model answered «unknown» (it may still set the model,
+    # late) says no `was` — this one is put back all the same (the fourth reader)
+    st = tree("state", page="new") or {}
+    before = model_on(next((b for b in st.get("buttons") or [] if str(b).startswith("Model:")), None))
+    before = before if before and before != name else None
+    was = None
+    for attempt in (0, 1):
+        t = tree("set_model", name=name, more=mid not in main, page="new", timeout=SET_MODEL_S)
+        if t is None:
+            return f"the model {name} could not be set: the app's tree is not here — nothing was sent on another", before
+        was = was or model_on(t.get("was"))
+        if not t.get("ok"):
+            was = was or before                   # not set, but perhaps pressed: put back what the page showed
+        if t.get("ok"):
+            # the focus back in the box BY NAME (never a click), and read: never on the model button at Send (the reader)
+            f = tree("focus", page="new")
+            if not (f and f.get("ok") and f.get("focused")):
+                return (f"the model {name} was set, but the box could not be focused by name "
+                        f"({(f or {}).get('why') or 'not focused'}) — nothing was sent"), was
+            return None, was
+        why = str(t.get("why") or "not read back")
+        # an error on the way (the bus timing out under load) is asked once more: a model already set presses nothing.
+        # Never after «unknown» (sent, not answered: it may still be pressing) nor a definite absence («no …»)
+        if why == "unknown":
+            global _set_unknown
+            _set_unknown = True                   # its server may still be at it: nothing more asked of it in this call
+        if attempt or why == "unknown" or why.startswith("no ") or why.startswith("a dialog") or why in ("page", "composer"):
+            break
+        time.sleep(1.0)
+    return f"the model {name} could not be set ({why}) — nothing was sent on another", was
+
+
+def model_on(button):
+    """The catalog name a «Model: …» button names: «Model: Opus 5.5 Extra» → «Opus 5.5» — the longest name that is the
+    whole text or is followed by its effort word («Opus 5» is not «Opus 5.5»). None when none is."""
+    text = str(button or "").strip()
+    text = text[len("Model:"):].strip() if text.startswith("Model:") else ""
+    names = sorted((m["name"] for m in catalog_models() if m.get("name")), key=len, reverse=True)
+    return next((n for n in names if text == n or text.startswith(n + " ")), None)
+
+
+RESTORE_STILL_S = 4.0   # a New page already shown is set only if it is still the New page, its box empty, this later
+# set_model's own waits reach ~23 s, but it presses nothing after tree's SET_MODEL_DEADLINE (15 s) and then only closes
+# its own menu: the socket waits this and 4 s more, past it (the reader: at 4 s a slow menu read as «tree not here»)
+SET_MODEL_S = 20
+
+
+def put_back(restored, was):
+    """What a refused start says of the New page it changed: the inline restore's outcome, and `was` again when that did
+    not put it back — so the door asks it once more (the fourth reader)."""
+    if not restored:                              # none tried here (after an «unknown»): the door puts it back
+        return {"was": was} if was else {}
+    return {"restored": restored, **({} if restored.get("ok") else {"was": was})}
+
+
+def restore_model(name, here=False):
+    """The New page put back as the drive found it (DGO-3491, the conductor 15:57Z: «the drive leaves the app as it found
+    it»): the app carries the model chosen for a new session to its NEXT new session, so after a haiku ask the owner's
+    own new sessions and the warm pool's priming would start on Haiku. `here`: a refused start, still on the New page,
+    in the same call. Else `drive restore NAME`, a call of its own that the door asks once the start answered `was`
+    (never inside the start after Return — the third reader): on a session's page the New page by its bare link, its own
+    exits and lines kept inside this restore; on the New page already, only once it is STILL the New page with an empty
+    box RESTORE_STILL_S later (a start sent there leaves it within NEW_LEAVE_S). Then set_model(name) by name, read
+    back — same rules, no click. → {model, ok, why?}"""
+    if not here:
+        # a call of its own, perhaps a minute later, when the owner may be at the app: a menu or a dialog up is HIS —
+        # never closed, never pressed through; the put-back waits for another try (the sixth reader)
+        over = tree("overlay", timeout=6)
+        if over is None or not over.get("ok") or over.get("menu") or over.get("dialog"):
+            return {"model": name, "ok": False, "why": "something is up over the app, or it cannot be read — left as it is"}
+        st = tree("state", page="new")
+        if st is None:
+            return {"model": name, "ok": False, "why": "the app's tree is not here"}
+        if not st.get("ok"):                      # busy, no composer read…: never «another page» — the link and a
+            # press could land over a draft of the owner's on the New page (the fourth reader)
+            return {"model": name, "ok": False, "why": f"the screen could not be read ({st.get('why')}) — left as it is"}
+        if st.get("page_ok"):
+            time.sleep(RESTORE_STILL_S)
+            st = tree("state", page="new")
+            if not (st and st.get("ok") and st.get("page_ok") and not words(st.get("text")) and not st.get("stop")):
+                return {"model": name, "ok": False, "why": "the New page was not still, with an empty box — left as it is"}
+        else:
+            try:
+                with contextlib.redirect_stdout(sys.stderr):   # its link's refusal is this restore's, never an answer
+                    shown = delivered_link("claude://code/new")
+            except SystemExit:
+                shown = False
+            if not shown:
+                return {"model": name, "ok": False, "why": "the New page did not show"}
+    main = [m["name"] for m in catalog_models() if m.get("section") == "main"]
+    t = tree("set_model", name=name, more=name not in main, page="new", timeout=SET_MODEL_S)
+    if not (t and t.get("ok")):
+        return {"model": name, "ok": False, "why": (t or {}).get("why") or "the tree is not here"}
+    return {"model": name, "ok": True, "reads": t.get("model")}
 
 
 def menu_keys(want):
     """The keys that make the composer's menus say `want` ({model, effort, mode}); the text box has the focus."""
+    if (want.get("mode") or want.get("model") or want.get("effort")) and not MODE_SETTABLE:
+        # the last guard, BEFORE any key: none counted on the earlier screen (Tab ×3 may reach the mode control on this
+        # one), and the mode's key never, while they are not known (the readers)
+        raise Covered(MODE_OFF)
     main, more = catalog()
     # the model menu first, the mode last: Tab ×3 is a measured count, not a check — had it landed on the mode button,
     # the mode's own key (Ctrl+Shift+M, a sure path) sets the mode asked for over it (second reader, DGO-2575)
@@ -631,11 +2437,57 @@ def menu_keys(want):
             press(*(["Down"] * len(main)), "Right"); time.sleep(0.6)
             press("Home", *(["Down"] * EFFORTS.index(want["effort"])), "space")
         time.sleep(0.7)
+        raised_by_keys()
         click_composer()                          # a menu still open closes on a click outside it; the box has the focus
     if want.get("mode"):
         press("ctrl+shift+m"); time.sleep(0.7)
         press(MODE_KEYS[want["mode"]]); time.sleep(0.7)
+        raised_by_keys()
+        # a confirmation can come AFTER that one read (22:07:47Z: «Bypass all permissions?» was met by the next click's
+        # guard instead, where nothing closes it, and every later open refused behind it — the reader): looked for
+        # ~2 s more, in steps, and handled the same way when it comes — only for the modes that can ask, and never
+        # past a tree that does not answer or a call running out of its time (the reader)
+        if want["mode"] in ("bypassPermissions", "auto"):
+            for _ in range(8):
+                if left() < 30:
+                    break
+                o = tree("overlay", timeout=3)
+                if not (o and o.get("ok")):
+                    break
+                if o.get("dialog"):
+                    raised_by_keys()
+                    break
+                time.sleep(0.25)
         click_composer()
+
+
+def raised_by_keys():
+    """A dialog these keys raised — a going session's «Switch model?», a mode's confirmation: never confirmed, never
+    left up for every later call to refuse on (the fifth reader). Its own «Cancel» by name (the tree's cancel_dialog),
+    read gone; then Covered, said in one line. No tree: nothing read (the old way)."""
+    d = tree("cancel_dialog")
+    if d and d.get("dialog"):
+        gone = bool(d.get("gone"))
+        mode_dialog = any(t in d["dialog"] for t in MODE_CONFIRM)
+        if not gone and mode_dialog:
+            # its own «Cancel» was not found or did not close it: Escape, the dialog's own way out — it cancels, it never
+            # confirms. ONLY for the mode's confirmation (the reader: another dialog, or one with no «Cancel», is never
+            # keyed at; and a late close must not leave an Escape on a page). Then read gone for ~2 s.
+            press("Escape")
+            for _ in range(8):
+                time.sleep(0.25)
+                o = tree("overlay", timeout=3)
+                if not (o and o.get("ok")):               # a tree that does not answer: not read gone, and no wait
+                    break
+                gone = not o.get("dialog")
+                if gone or left() < 30:
+                    break
+        left_as = ("cancelled by its own «Cancel»: nothing changed" if d.get("gone")
+                   else "closed by Escape, its own way out: nothing changed" if gone
+                   else "it is still up: nothing more pressed")
+        if mode_dialog:
+            raise ModeUnconfirmed(f"the app asked «{d['dialog']}» for this workspace — {left_as}; {MODE_STEP}")
+        raise Covered(f"the app asked «{d['dialog']}» — {left_as}")
 
 
 def want_of(meta):
@@ -707,6 +2559,8 @@ def settings(sid, want):
         return out(False, code="no-session", error=f"the app has no session {sid}")
     if not want:
         return out(False, code="bad-setting", error="nothing the app's menus offer was asked for")
+    if "mode" in want and not MODE_SETTABLE:      # never an unknown mode: refused at once, nothing pressed
+        return out(False, code="mode-unconfirmed", id=sid, error=MODE_OFF)
     refused = not_idle(sid)
     if refused is not None:
         return refused
@@ -715,6 +2569,11 @@ def settings(sid, want):
     refused = not_idle(sid) or not_shown(sid, "changed")
     if refused is not None:
         return refused
+    # a model or an effort only through the app's tree: never a blind walk of the model menu, whose last item buys
+    # usage credits (DGO-3491, issues/…-opened-a-purchase-dialog.yaml; the fourth reader)
+    if ("model" in want or "effort" in want) and tree("ping") is None:
+        return out(False, code="no-tree", id=sid, error="nothing was changed: a model or an effort is chosen only through "
+                                                        "the app's accessibility tree, and it is not here")
     global _restore
     _restore = clip_get()
     was = as_set(rec)
@@ -722,11 +2581,45 @@ def settings(sid, want):
     if selection():
         press("End")
         return out(False, code="not-sent", id=sid, error="nothing was changed: the composer is not empty (a draft of the owner's)")
-    menu_keys(want)
+    keys = dict(want)
+    if "model" in want:                           # by name, read back — no Tab, no Down count (DGO-3491)
+        name, (main, _more) = model_name(want["model"]), catalog()
+        t = tree("set_model", name=name, more=want["model"] not in main, page=sid, timeout=SET_MODEL_S) if name else None
+        if not (t and t.get("ok")):               # no End: in a menu still up it would light its last item, the one
+            # that buys credits (the fifth reader) — the box was read empty, nothing waits to be put at its end
+            return out(False, code="not-sent", id=sid, error=f"nothing was changed: the model {name or want['model']} "
+                                                             f"could not be set ({(t or {}).get('why') or 'not in the catalog'})")
+        keys.pop("model")
+    if "effort" in keys and not MODE_SETTABLE:
+        # the effort is set by Tab ×3 and Space, counted on the app's earlier screen; on this one they may reach its mode
+        # control («Switch to Auto») — never an unknown mode (the second reader): nothing more pressed
+        return out(False, code="not-confirmed" if "model" in want else "not-sent", id=sid,
+                   error="nothing more was changed: the effort is set by keys counted on the app's earlier screen, and on "
+                         "this version they may reach its permission-mode control")
+    if "effort" in keys:
+        if not catalog()[0]:                      # its Down count is the catalog's: none read, no walk (the fifth reader)
+            return out(False, code="not-sent", id=sid, error="nothing more was changed: the app's catalog could not be read for the effort's menu")
+        f = tree("focus", page=sid)               # the effort's keys count their Tabs from the box: focused BY NAME
+        if not (f and f.get("ok") and f.get("focused")):
+            return out(False, code="not-sent" if "model" not in want else "not-confirmed", id=sid,
+                       error="the box could not be focused by name for the effort — nothing more pressed")
+    if keys:
+        try:
+            menu_keys(keys)
+        except Covered as e:                      # a dialog its keys raised, cancelled by its own «Cancel»; or a menu up
+            # the model may be set already by name: not-confirmed then, as the effort's own refusal (the seventh reader)
+            return out(False, code="not-confirmed" if "model" in want else "not-sent", id=sid, error=f"nothing more was changed: {e}")
     # a mode nobody asked for is put back with the mode's own key (Tab ×3 that missed the model button lands on it)
     now = as_set(records().get(sid) or {})
+    if "mode" not in want and was.get("mode") in MODE_KEYS and now.get("mode") != was["mode"] and not MODE_SETTABLE:
+        # no mode key on this screen (MODE_SETTABLE): never pressed to put one back — said instead (the reader)
+        return out(False, code="not-confirmed", id=sid, error=f"its mode moved from {was['mode']} to {now.get('mode')} "
+                   f"and cannot be put back on this version of the app's screen — look at the app")
     if "mode" not in want and was.get("mode") in MODE_KEYS and now.get("mode") != was["mode"]:
-        menu_keys({"mode": was["mode"]})
+        try:
+            menu_keys({"mode": was["mode"]})
+        except Covered as e:                      # said as what it is, after what did change (the sixth reader)
+            return out(False, code="not-confirmed", id=sid, error=f"its mode could not be put back: {e}")
     # a key that missed its menu may be a letter in the box: NEVER erased here (a stalled copy can read a draft as
     # empty, second reader) — said, and left for the owner to see
     stray = selection(want="", patience=2)
@@ -741,11 +2634,35 @@ def settings(sid, want):
     return out(False, code="not-confirmed", id=sid, error=f"{why}the app's record says {as_set(records().get(sid) or {})}, not {want}")
 
 
+def size(path):
+    """The transcript's length, None when there is none to judge by."""
+    try:
+        return os.path.getsize(path) if path else None
+    except OSError:
+        return None
+
+
+def not_landed(sid, text):
+    """Return went into a composer that no longer held the text: 2026-11-25 a person cleared it between the read-back
+    and the key, the call ended «not-confirmed», the Telegram relay took that as delivered, and msg 3862 was lost. A
+    message that arrives starts a turn and is written down; a session idle all that time, its transcript not a byte
+    longer, got nothing. So it may be sent again — and what may still stand in the composer is known as ours."""
+    note_left(sid, text)
+    return out(False, code="not-sent", id=sid, error=f"nothing was sent: the session stayed idle and nothing was written in it "
+               f"for {LANDED} s after the key (its composer may have been cleared meanwhile)")
+
+
 def focused(sid):
     """Is `sid` the session the app shows? The app logs every change of it (`LocalSessions.setFocusedSession:
     sessionId=…`, null on the New page). A refusal when it is ANOTHER page: measured on Exampleu 2026-11-09
     (DGO-1684), a continue link the app did not follow left the New page up, and Return there started a new
     session with the text — while the owner was working in the app. None when the log says nothing."""
+    last = shown_session()
+    return None if last is None else last == sid
+
+
+def shown_session():
+    """The page the app shows, by its log: a session's id, «null» on the New page, None when the log says nothing."""
     try:
         with open(MAIN_LOG, "rb") as f:
             f.seek(max(0, os.path.getsize(MAIN_LOG) - (4 << 20)))
@@ -756,7 +2673,7 @@ def focused(sid):
                     last = line[i + len(b"setFocusedSession: sessionId="):].strip().split(b",")[0].decode("utf-8", "replace")
     except OSError:
         return None
-    return None if last is None else last == sid
+    return last
 
 
 def not_shown(sid, what):
@@ -820,10 +2737,6 @@ def cancel(sid):
                    + "; nothing was pressed — it is answered (or stopped) on its screen")
     if st != "busy":
         return out(True, id=sid, cancelled=False, note="no turn was running; nothing was pressed")
-    other = busy_elsewhere(sid)
-    if other:
-        return out(False, code="busy", id=sid, error=f"another session ({other}) is mid-turn too, and Esc goes to whichever "
-                   "page is on screen; nothing was pressed — stop it on its screen")
     t0 = int(time.time() * 1000)
     if not delivered_link("claude://code/continue?" + urllib.parse.urlencode({"session": sid})):
         return out(False, code="dropped", error=f"the app kept dropping the link (its view was loading; {MAIN_LOG})")
@@ -833,9 +2746,13 @@ def cancel(sid):
                    + "; nothing was pressed — it is answered (or stopped) on its screen")
     if st != "busy":                              # it ended while the link went in
         return out(True, id=sid, cancelled=False, note=f"the turn ended by itself ({st or 'no process'}); nothing was pressed")
+    # Another session mid-turn: Esc goes to the page on screen, so it goes only when the app's own log says, after the
+    # link, that the page is this session's. Before DGO-3169 it was refused outright — and the HP always runs several
+    # turns, so no turn could be cancelled at all: one hung 9 h in a tool call held its slot of the door's cap.
     other = busy_elsewhere(sid)
-    if other:                                     # another began while the link went in
-        return out(False, code="busy", id=sid, error=f"another session ({other}) began a turn meanwhile; nothing was pressed")
+    if other and focused(sid) is not True:
+        return out(False, code="busy", id=sid, error=f"another session ({other}) is mid-turn too, and the app's log does not "
+                   "say this session's page is the one on screen; nothing was pressed — stop it on its screen")
     refused = not_shown(sid, "pressed")
     if refused is not None:
         return refused
@@ -982,7 +2899,7 @@ def kept():
         return set()
 
 
-def reap(most, proc="/proc", now=None, kill=os.kill):
+def reap(most, proc="/proc", now=None, kill=os.kill, refused=None):
     """At most `most` sessions keep a Claude Code process (the owner, 2026-11-27: «תדאג שיש גג x סשנים בקלוד בזמן נתון»).
     The app's own governor never ends one here: Remote Control is on for every session and the app does not pause a
     session whose link is up («evicted 0 of 0 idle session(s)» ×300 in its log; 42 processes, 2.9 GB on the HP before
@@ -1017,17 +2934,782 @@ def reap(most, proc="/proc", now=None, kill=os.kill):
             continue
         try:
             kill(int(j["pid"]), 15)
-        except OSError:
+        except OSError as e:
+            # REFUSED — the app's AppArmor refuses every signal to its children (DGO-3349): said and counted in
+            # `refused`, the process left running; never ended another way around that boundary (the conductor's D32)
+            if refused is not None:
+                refused.append({"session": j.get("hostSessionId"), "pid": j["pid"], "error": e.strerror or str(e)})
             continue
         ended.append({"session": j.get("hostSessionId"), "pid": j["pid"], "idle_s": int(idle_for(j))})
     return ended
 
 
+# ── the eyes, and a hand on what they see (DGO-2869) ───────────────────────────────────────────────────────────────
+# The owner, msg 3189: «אתה חייב למפות הכל ולבנות את זה בצורה הכי דינמית». The app has no API for its screen, and its
+# view opens no debugging port and no accessibility tree to a program while it runs (measured on the HP 2026-12-04:
+# the accessibility bus's IsEnabled/ScreenReaderEnabled set at runtime registered nothing; --remote-debugging-port works
+# only from the app's start — which ends every running turn — and the app counts it among its «dangerous switches»,
+# turning Claude in Chrome's pairing off for that launch). So the driver reads the window as the owner sees it: its
+# pixels, the words OCR finds in them (tesseract, Hebrew and English, in this app's image), the icons by their own
+# shape — and finds what it acts on by the name the window shows, never by a coordinate written here. Every act looks
+# before and after and says what changed: the proof is the window, not the key. DISPLAY-MAP.md is what it found.
+EYES = os.path.join(HOME, ".bina-claude-eyes")   # the shots an answer points at (the newest SHOTS_KEPT)
+SHOTS_KEPT = 60
+OCR_SCALE = 2          # read at 2×: at 1× OCR lost «Projects», «Artifacts», «On-call» and the folder chip (measured)
+OCR_LANGS = "eng+heb"
+SETTLE = 0.9           # after a click, before the window is read again: the app's menus and panes draw in ~0.5 s
+
+
+class Blind(Exception):
+    """The window could not be read: the answer says why, and nothing was pressed."""
+
+
+def xwd_rows(data):
+    """(width, height, rows of RGB bytes) from an `xwd` dump (ZPixmap, 32 or 24 bits a pixel, either byte order). The
+    display is 32 bits a pixel; one dump of the HP's answered 24 (2026-12-04: the stream resizes the display to its
+    viewer), so both are read."""
+    if len(data) < 100:
+        raise Blind("the display gave no picture (xwd answered nothing)")
+    head = struct.unpack(">25I", data[:100])
+    size, width, height, order, bpp, line, ncolors = head[0], head[4], head[5], head[7], head[11], head[12], head[19]
+    if bpp not in (24, 32):
+        raise Blind(f"the display gives {bpp} bits a pixel; the eyes read 24 or 32")
+    step = bpp // 8
+    # LSBFirst: B G R (x) · MSBFirst: (x) R G B
+    r, g, b = (2, 1, 0) if order == 0 else ((1, 2, 3) if step == 4 else (0, 1, 2))
+    px, rows = data[size + ncolors * 12:], []
+    if len(px) < line * height:
+        raise Blind("the display's picture came short (resized while it was read?)")
+    for y in range(height):
+        row = px[y * line:y * line + width * step]
+        rgb = bytearray(width * 3)
+        rgb[0::3], rgb[1::3], rgb[2::3] = row[r::step], row[g::step], row[b::step]
+        rows.append(bytes(rgb))
+    return width, height, rows
+
+
+def frame():
+    """The app's window as the owner sees it: (width, height, rows). The SCREEN's pixels inside the window's frame, so
+    a menu or a dialog the app opened as a window of its own is in it too."""
+    found = app_window()
+    if found is None:
+        raise Blind("the Claude window is not on the display")
+    _, wx, wy, ww, wh = found
+    sw, sh, rows = xwd_rows(run("xwd", "-root", "-silent", timeout=15).stdout)
+    x0, y0, x1, y1 = max(0, wx), max(0, wy), min(sw, wx + ww), min(sh, wy + wh)
+    return x1 - x0, y1 - y0, [r[3 * x0:3 * x1] for r in rows[y0:y1]]
+
+
+def png(width, height, rows):
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + r for r in rows), 3)) + chunk(b"IEND", b""))
+
+
+def keep_shot(name, width, height, rows):
+    """The window saved as EYES/<name>.png; its path. Only the newest SHOTS_KEPT stay."""
+    os.makedirs(EYES, mode=0o700, exist_ok=True)
+    path = os.path.join(EYES, re.sub(r"[^\w.-]", "_", name) + ".png")
+    with open(path, "wb") as f:
+        f.write(png(width, height, rows))
+    for old in sorted(glob.glob(os.path.join(EYES, "*.png")), key=os.path.getmtime)[:-SHOTS_KEPT]:
+        try:
+            os.unlink(old)
+        except OSError:
+            pass
+    return path
+
+
+def ocr(width, height, rows):
+    """The words in the window: [{"t", "x", "y", "w", "h", "c"}] in window pixels (c: tesseract's confidence)."""
+    big = []
+    for r in rows:
+        b = bytearray(len(r) * OCR_SCALE)
+        for k in range(OCR_SCALE):
+            for c in range(3):
+                b[3 * k + c::3 * OCR_SCALE] = r[c::3]
+        big.extend([bytes(b)] * OCR_SCALE)
+    try:
+        # one thread: on the loaded HP one read took 3.4 s on one, 5.5 s on two and 19 s on four (measured 2026-12-04)
+        p = subprocess.run(["tesseract", "stdin", "stdout", "-l", OCR_LANGS, "--psm", "11", "tsv"],
+                           input=png(width * OCR_SCALE, height * OCR_SCALE, big), capture_output=True, timeout=60,
+                           env={**os.environ, "OMP_THREAD_LIMIT": "1"})
+    except FileNotFoundError:
+        raise Blind("tesseract is not in this container (Dockerfile.desktop installs it: tesseract-ocr, -heb, -eng)")
+    except subprocess.TimeoutExpired:
+        raise Blind("OCR did not answer in 60 s")
+    words = []
+    for line in p.stdout.decode("utf-8", "replace").splitlines()[1:]:
+        f = line.split("\t")
+        if len(f) != 12 or f[0] != "5" or not f[11].strip() or float(f[10]) < 30:
+            continue
+        x, y, w, h = (int(v) // OCR_SCALE for v in f[6:10])
+        words.append({"t": f[11].strip(), "x": x, "y": y, "w": max(1, w), "h": max(1, h), "c": int(float(f[10]))})
+    return words
+
+
+OCR_CACHE = os.path.join(EYES, "words.json")
+OCR_CACHE_KEPT = 48
+
+
+def read_parts(width, height, rows, parts):
+    """The window's words, OCR'd only where its pixels changed: a part (the sidebar, the panel, the header…) whose
+    pixels are those of an earlier look gives that look's words again, and the parts that changed are read together,
+    in ONE read of a frame where the others are blank. A look in a session at work changes its transcript only."""
+    try:
+        with open(OCR_CACHE, encoding="utf-8") as f:
+            cache = json.load(f)
+        if not isinstance(cache, dict):
+            cache = {}
+    except (OSError, ValueError):
+        cache = {}
+    words, todo = [], []
+    for name, (x0, y0, x1, y1) in parts.items():
+        if x1 <= x0 or y1 <= y0:
+            continue
+        key = "%dx%d:%08x" % (x1 - x0, y1 - y0, zlib.crc32(b"".join(r[3 * x0:3 * x1] for r in rows[y0:y1])))
+        hit = cache.pop(key, None)
+        if isinstance(hit, list):
+            cache[key] = hit                      # read again: it is the newest now
+            words += [dict(w, x=w["x"] + x0, y=w["y"] + y0) for w in hit]
+        else:
+            todo.append((key, x0, y0, x1, y1))
+    if todo:
+        blank = b"\xff" * (3 * width)
+        canvas = [bytearray(blank) for _ in range(height)]
+        for _, x0, y0, x1, y1 in todo:
+            for y in range(y0, y1):
+                canvas[y][3 * x0:3 * x1] = rows[y][3 * x0:3 * x1]
+        got = ocr(width, height, [bytes(r) for r in canvas])
+        for key, x0, y0, x1, y1 in todo:
+            mine = [w for w in got if x0 <= w["x"] + w["w"] / 2 < x1 and y0 <= w["y"] + w["h"] / 2 < y1]
+            words += mine
+            cache[key] = [dict(w, x=w["x"] - x0, y=w["y"] - y0) for w in mine]
+    try:
+        os.makedirs(EYES, mode=0o700, exist_ok=True)
+        keep = dict(list(cache.items())[-OCR_CACHE_KEPT:])   # the newest: a key read again moves to the end
+        tmp = "%s.%d.tmp" % (OCR_CACHE, os.getpid())         # two looks at once (they take no lock) never share it
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(keep, f, ensure_ascii=False)
+        os.replace(tmp, OCR_CACHE)
+    except OSError:
+        pass                                      # only the next look's speed is lost
+    return words
+
+
+def real_word(w):
+    """A word OCR read with confidence: two letters or digits at least, or a number read surely (the panel's «8%»); an
+    icon read as «oO», «<p>» or «₪» is not one."""
+    n = sum(ch.isalnum() for ch in w["t"])
+    return w["c"] >= 55 and (n >= 2 or (n == 1 and any(ch.isdigit() for ch in w["t"]) and w["c"] >= 85))
+
+
+def inked(rows, width):
+    """Per row, 1 where the pixel is ink: dark on the light theme (light on the dark one), or strongly coloured (a
+    toggle, a dot, a badge) on either."""
+    sample = rows[len(rows) // 2]
+    dark = sum(sample[0::3][:width:7]) / max(1, len(sample[0::3][:width:7])) < 110
+    out_ = []
+    for r in rows:
+        m = bytearray(width)
+        R, G, B = r[0::3], r[1::3], r[2::3]
+        for x in range(width):
+            a, b, c = R[x], G[x], B[x]
+            if (a + b + c > 330 if dark else a + b + c < 560) or max(a, b, c) - min(a, b, c) > 60:
+                m[x] = 1
+        out_.append(m)
+    return out_
+
+
+def components(ink, width, height):
+    """Connected ink, 8 neighbours: [[x0, y0, x1, y1, pixels, seed x, seed y]] (inclusive; the seed is its first pixel)."""
+    seen = [bytearray(width) for _ in range(height)]
+    found = []
+    for y in range(height):
+        row, done = ink[y], seen[y]
+        x = row.find(1)
+        while x >= 0:
+            if not done[x]:
+                done[x] = 1
+                stack, box, n = [(x, y)], [x, y, x, y], 0
+                while stack:
+                    cx, cy = stack.pop()
+                    n += 1
+                    box[0], box[1], box[2], box[3] = min(box[0], cx), min(box[1], cy), max(box[2], cx), max(box[3], cy)
+                    for ny in (cy - 1, cy, cy + 1):
+                        if 0 <= ny < height:
+                            irow, drow = ink[ny], seen[ny]
+                            for nx in (cx - 1, cx, cx + 1):
+                                if 0 <= nx < width and irow[nx] and not drow[nx]:
+                                    drow[nx] = 1
+                                    stack.append((nx, ny))
+                found.append(box + [n, x, y])
+            x = row.find(1, x + 1)
+    return found
+
+
+GLYPH_GAP, GLYPH_MAX, SIG = 5, 30, 12   # the menu's three bars stand 5 px apart (measured)
+
+
+def glyphs(comps, words, rows=None):
+    """The ink no word explains, gathered into icon-sized shapes: [{"x", "y", "w", "h", "ink"}]. A shape of several
+    parts (the menu's three bars, the «…» dots) is one glyph; a word OCR read is not one. With `rows`, a coloured part
+    never joins a dark one: Chat's «code» switch wears an orange badge at its corner, and the two read as one shape
+    that matched nothing — the walk of 2026-12-04 lost its way back to Code there."""
+    real = [w for w in words if real_word(w)]
+
+    def in_word(b):
+        cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+        return any(w["x"] - 1 <= cx <= w["x"] + w["w"] + 1 and w["y"] - 1 <= cy <= w["y"] + w["h"] + 1 for w in real)
+
+    def tinted(b):
+        if rows is None or len(b) < 7:
+            return False
+        p = rows[b[6]][3 * b[5]:3 * b[5] + 3]
+        return max(p) - min(p) > 60
+    loose = sorted((list(b[:5]) + [tinted(b)] for b in comps
+                    if b[2] - b[0] < GLYPH_MAX and b[3] - b[1] < GLYPH_MAX and not in_word(b)), key=lambda b: b[0])
+    merged = True
+    while merged:
+        merged = False
+        for i, a in enumerate(loose):
+            if a is None:
+                continue
+            for j in range(i + 1, len(loose)):
+                b = loose[j]
+                if b is None:
+                    continue
+                if b[0] > a[2] + GLYPH_GAP:
+                    break
+                if (b[1] <= a[3] + GLYPH_GAP and a[1] <= b[3] + GLYPH_GAP and a[5] == b[5]
+                        and max(a[2], b[2]) - min(a[0], b[0]) < GLYPH_MAX and max(a[3], b[3]) - min(a[1], b[1]) < GLYPH_MAX):
+                    a[:] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]), a[4] + b[4], a[5]]
+                    loose[j], merged = None, True
+        loose = sorted((b for b in loose if b is not None), key=lambda b: b[0])
+    return [{"x": b[0], "y": b[1], "w": b[2] - b[0] + 1, "h": b[3] - b[1] + 1, "ink": b[4]}
+            for b in loose if max(b[2] - b[0], b[3] - b[1]) >= 4 and b[4] >= 6]
+
+
+def signature(ink, rows, g):
+    """A glyph's shape as SIG×SIG cells (hex: a cell is 1 when any of its pixels is ink), and its ink's tone."""
+    bits, tot, n = 0, [0, 0, 0], 0
+    for gy in range(SIG):
+        y0 = g["y"] + gy * g["h"] // SIG
+        y1 = max(y0 + 1, g["y"] + (gy + 1) * g["h"] // SIG)
+        for gx in range(SIG):
+            x0 = g["x"] + gx * g["w"] // SIG
+            x1 = max(x0 + 1, g["x"] + (gx + 1) * g["w"] // SIG)
+            bits = bits << 1 | any(ink[y].find(1, x0, x1) >= 0 for y in range(y0, y1))
+    for y in range(g["y"], g["y"] + g["h"]):
+        for x in range(g["x"], g["x"] + g["w"]):
+            if ink[y][x]:
+                p = rows[y][3 * x:3 * x + 3]
+                tot[0] += p[0]; tot[1] += p[1]; tot[2] += p[2]; n += 1
+    r, gr, b = (v / max(1, n) for v in tot)
+    tone = ("blue" if b - r > 50 else "red" if r - gr > 60 and r - b > 60 else "orange" if r - b > 70
+            else "green" if gr - r > 40 else "ink")
+    return "%0*x" % (SIG * SIG // 4, bits), tone
+
+
+# The icons the app draws, by shape: (name, width, height, cells). Measured from the HP's own window (DISPLAY-MAP.md):
+# learn one with `drive glyphs` (every glyph with no name, its box and its cells), then name it here. A name is the
+# word an act asks for («drive click terminal»); a shape with several looks (hovered, chosen) has several rows.
+GLYPHS = (
+    ("add", 13, 13, "0300300300300307fffff030030030030030"),
+    ("arrow-right", 12, 9, "03003001800cffeffefff00600c00c018030"),
+    ("artifacts", 16, 16, "07f07f0417e1c31c31c31c31c1fc1ec107f0"),
+    ("back", 6, 12, "00300f03c0f03c0f00f003c00f003c00f003"),
+    ("branch", 14, 14, "707d8d889d8d7073fe3fc200700d80880f80"),
+    ("browser", 16, 16, "0f83fc6df489d89ffffffd89c896db2de3fc"),
+    ("browser", 17, 16, "0f01fc3d669b499ffffffc9969b2963d63fc"),
+    ("chat", 16, 15, "3e03f8618c08c00c1ec3fe61661f61fe103f"),
+    ("check", 12, 10, "00100100300600c808c18c186303601c00c0"),
+    ("chevron-down", 7, 4, "f01f01f013c73c73c70fe0fe0fe038038038"),
+    ("chevron-down", 7, 4, "c01c01c013c63c63c60f80f80f8020020020"),
+    ("chevron-down", 9, 6, "c01c01e03e0330f30f1de1de0fc0fc030030"),
+    ("chevron-right", 4, 7, "e00e00fc0fc01f81f803f0380381c01c0e00"),
+    ("close", 8, 8, "e07e07f8f3fe3fe1f81f81f83fef8ff8fe07"),
+    ("code", 15, 14, "010010010116316e33c31633326126060060"),
+    ("code", 16, 14, "03303103032c36ee67e6366736e34c040040"),   # unpressed: seen from Chat
+    ("computer", 14, 11, "3fe3fe306202202202202ffffff801c017ff"),
+    ("computer", 16, 13, "3fc206202202202202202202ffffff801fff"),
+    ("context", 14, 14, "07807e00f007003c03c01e03e037077df3fe"),
+    ("customize", 16, 14, "1f81881087ffe03c01801801801801801fff"),
+    ("diff", 15, 14, "fff8018018618619f18618218019f1801fff"),
+    ("diff", 16, 14, "7ffc01c01c41c41cf9c41c41c01cf9c01fff"),
+    ("diff", 16, 16, "3fc7ffc41c61c61df9c61c41df9cf1c01fff"),   # pressed: its pane shown
+    ("dot", 6, 6, "3fc3fcffffffffffffffffffffffff3fc3fc"),
+    ("folder", 14, 11, "fc0fc0c6083f801801801801801801c01fff"),
+    ("folder", 16, 13, "7c0c6083081f801801801801801801801fff"),
+    ("folder", 17, 13, "7e0c70c30c1fc01c01c01c01c01c01c01fff"),
+    ("forward", 6, 11, "f00f003c00f003c00f00f03c0f03c0f00c00"),
+    ("maximize", 6, 6, "fffffffffffff0ff0ff0ff0fffffffffffff"),
+    ("menu", 14, 12, "fff000000000000ffffff000000000000fc0"),
+    ("mic", 14, 16, "0700f818c104104d8ddddcf97671fc0f0060"),
+    ("minimize", 8, 2, "ffffffffffffffffffffffffffffffffffff"),
+    ("more", 12, 2, "c67c67c67c67c67c67e67e67e67e67e67e67"),
+    ("more", 12, 3, "ee7ee7ee7ee7ee7ee7ee7ee7442442442442"),
+    ("more", 13, 2, "673673673673673673e73e73e73e73e73e73"),
+    ("on-call", 16, 16, "0f81f830c204206206206607e03fff1880f8"),
+    ("projects", 14, 16, "1fc0007ff000000fffc01c01c01c014017ff"),
+    ("remote", 16, 14, "7ffc01801801801801801801c017ff0880f8"),
+    ("scheduled", 16, 16, "1f83fc64e463c61c61c71c19c0360620e3fc"),
+    ("search", 14, 14, "1f03f860cc06c06c02c02c0660c31e1f7003"),
+    ("send", 14, 12, "001001001181381701e01fff600300180080"),
+    ("share", 15, 14, "0600f01f017816c060060060c21c01c01fff"),
+    ("sidebar", 16, 13, "7ffe01c01801b01b01b01b01b01901801fff"),
+    ("stop", 12, 12, "ffeffffffffffffffffffffffffffffffffe"),
+    ("tasks", 15, 13, "67fe7f40000000067fe7f40000000067fe7f"),
+    ("terminal", 12, 10, "c00c00e007003801c01c01c0380700e00c3f"),
+    ("toggle", 29, 16, "3fc7feff7fe3fe1fe1fe1fe1fe3ff37f77fe"),
+    ("warning", 14, 12, "0600700d818c164366202603c61801c017ff"),
+)
+# cells of 144 that may differ (a hover's shade, a pixel of antialiasing): two shapes of different names in the
+# library differ by 27 at least (measured), so a shape is never as near as this to two of them
+GLYPH_NEAR = 18
+# A shape that is nearly all ink (a block, a bar, a dot) is told from a dash or a bullet of the text by where it stands
+# and by a closer match: «minimize» is an 8×2 bar, like every «—» the transcript holds (second reader, DGO-2869).
+SOLID, SOLID_NEAR = 130, 8
+GLYPH_PARTS = {"close": ("header",), "minimize": ("header",), "maximize": ("header",), "stop": ("composer", "panel"),
+               "dot": ("sidebar", "panel")}
+# Icons an act presses only when asked with --force: what they do cannot be taken back by the next act.
+DANGER = {"close": "closes the app's window", "minimize": "hides the app's window",
+          "stop": "stops the running turn of the session on screen"}
+# …and words: a control that holds one of these does what no later act takes back.
+DANGER_WORDS = {"Update available": "installs the app's update and restarts it: every running turn ends",
+                "Restart": "restarts the app: every running turn ends", "Quit": "quits the app: every running turn ends",
+                "Delete": "deletes it for good", "Archive": "archives the session",
+                "Sign out": "signs the office's one account out", "Log out": "signs the office's one account out",
+                "Sign in": "starts a sign-in, which is the owner's, from the desktop tile (DGO-2610)"}
+
+
+def glyph_name(g, area=None):
+    """The library's name for the glyph standing in `area` (a part of the window), None when no shape is near enough."""
+    best = None
+    for name, w, h, cells in GLYPHS:
+        if abs(w - g["w"]) > 3 or abs(h - g["h"]) > 3 or (area and area not in GLYPH_PARTS.get(name, (area,))):
+            continue
+        d = bin(int(cells, 16) ^ int(g["cells"], 16)).count("1")
+        limit = SOLID_NEAR if bin(int(cells, 16)).count("1") >= SOLID else GLYPH_NEAR
+        if d <= limit and (best is None or d < best[1]):
+            best = (name, d)
+    return best[0] if best else None
+
+
+def hebrew(s):
+    letters = [ch for ch in s if ch.isalpha()]
+    return bool(letters) and sum("֐" <= ch <= "׿" for ch in letters) * 2 > len(letters)
+
+
+def phrases(words):
+    """Words that read together — one line, close to each other — as one element: [{"name", "x", "y", "w", "h"}].
+    A Hebrew phrase is named in reading order (right to left). A word joins the phrase whose last word it overlaps in
+    height by half and follows within about a letter's width: a line is never one row of the window (a footer's «Opus
+    5.5 Extra» stands 5 px lower than the account beside it, and a row taken by its first word split it, measured)."""
+    chains = []
+    for w in sorted(words, key=lambda w: w["x"]):
+        best = None
+        for c in chains:
+            last = c[-1]
+            gap = w["x"] - (last["x"] + last["w"])
+            overlap = min(last["y"] + last["h"], w["y"] + w["h"]) - max(last["y"], w["y"])
+            if (-3 <= gap <= max(10, 0.9 * max(last["h"], w["h"])) and overlap >= 0.5 * min(last["h"], w["h"])
+                    and (best is None or gap < best[0])):
+                best = (gap, c)
+        if best:
+            best[1].append(w)
+        else:
+            chains.append([w])
+    found = []
+    for run_ in chains:
+        # OCR's reading of an icon beside a label («Context >», «+ Type / for commands») is the icon's, not the label's
+        while len(run_) > 1 and not any(ch.isalnum() for ch in run_[-1]["t"]):
+            run_ = run_[:-1]
+        while len(run_) > 1 and not any(ch.isalnum() for ch in run_[0]["t"]):
+            run_ = run_[1:]
+        text = [x["t"] for x in run_]
+        name = " ".join(reversed(text) if hebrew(" ".join(text)) else text)
+        x0, y0 = min(x["x"] for x in run_), min(x["y"] for x in run_)
+        x1, y1 = max(x["x"] + x["w"] for x in run_), max(x["y"] + x["h"] for x in run_)
+        found.append({"name": name, "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0, "words": run_})
+    return found
+
+
+def line_at(p, a, b):
+    """A 1-px line's pixel: unlike both sides, and not far from them in shade."""
+    return p != a and p != b and abs(sum(p) - sum(a)) < 120 and abs(sum(p) - sum(b)) < 120
+
+
+def column(width, height, rows):
+    """The main column's edges (left, right), from the window's own full-height lines: the sidebar's (the first left of
+    the window's middle) and the panel's (the next one, 300 px on); 0 and the width where the window shows neither."""
+    def px(x, y):
+        return rows[y][3 * x:3 * x + 3]
+
+    def share(x, ys):
+        return sum(line_at(px(x, y), px(x - 1, y), px(x + 1, y)) for y in ys) / max(1, len(ys))
+    # every 40th row first, a lower bar, then the dense test on what passed: a full-height line passes both, and the
+    # whole window is no longer read at every 4th row (1.6 s of a 6 s send on the Dell, DGO-3302)
+    ys, sparse = range(60, height - 10, 4), range(60, height - 10, 40)
+    cols = [x for x in range(40, width - 40) if share(x, sparse) > 0.4 and share(x, ys) > 0.6]
+    left = next((x for x in cols if x < width / 2), 0)
+    return left, next((x for x in cols if x > left + 300), width)
+
+
+def areas(width, height, rows, comps):
+    """The window's parts, from its own lines: {name: [x0, y0, x1, y1]}, tiling it — the sidebar (left of the first
+    full-height line), the header (above the main column's first line, or below its top row of ink, to the window's
+    right edge), the panel (right of a second full-height line), the composer (the main column's last box, from its
+    top line down), and main (the rest)."""
+    def px(x, y):
+        return rows[y][3 * x:3 * x + 3]
+    left, right = column(width, height, rows)
+    xs = range(left + 2, right - 2, 4)
+    hlines, last = [], -10
+    for y in range(1, height - 1):
+        if sum(line_at(px(x, y), px(x, y - 1), px(x, y + 1)) for x in xs) > 0.5 * len(xs):
+            if y - last > 5:                      # a box's border and the rows of its shadow are one line
+                hlines.append(y)
+            last = y
+    top = next((y for y in hlines if y < 90), None)
+    if top is None:                               # the New page draws no line under its header
+        tops = [c[3] for c in comps if c[1] < 30 and c[3] < 60 and left <= c[0]]
+        top = (max(tops) + 7) if tops else 0
+    low = [y for y in hlines if y > height * 0.4]
+    box_top = low[-2] if len(low) >= 2 else (low[-1] if low else height)
+    parts = {"header": [left, 0, width, top], "composer": [left, box_top, right, height], "main": [left, top, right, box_top]}
+    if left:
+        parts["sidebar"] = [0, 0, left, height]
+    if right < width:
+        parts["panel"] = [right, top, width, height]
+    return parts
+
+
+def area_of(e, parts):
+    cx, cy = e["box"][0] + e["box"][2] / 2, e["box"][1] + e["box"][3] / 2
+    for name in ("sidebar", "panel", "header", "composer", "main"):
+        a = parts.get(name)
+        if a and a[0] <= cx < a[2] and a[1] <= cy < a[3]:
+            return name
+    return "main"
+
+
+# What the window is in, by the app's own words and icons on it (measured on the HP's app, DISPLAY-MAP.md): (state,
+# what shows it, the parts it shows in — None: any —, the page kind it shows on — None: any). A phrase is ONE line of
+# the window: a state is on when one element there holds all its words. Never «main» on a session page alone: the
+# transcript there may quote any of these words (this session's own did, 2026-12-04); «dock» is the strip of main just
+# above the composer, where the app puts its banners. OCR reads the composer's grey hint «Ctrl+Enter to queue» as
+# «to queue».
+STATES = (
+    ("caution", "Use caution before running this prompt", ("main",), "new"),
+    ("turn-running", "icon:stop", ("composer",), None),
+    ("turn-running", "to queue", ("composer",), None),
+    ("new-page", "Describe a task or ask a question", ("composer",), None),
+    ("session-waiting", "Waiting", ("main",), "new"),      # the New page's card «Waiting <a session's title>»
+    ("usage-limit", "Approaching 5-hour limit", ("dock",), None),
+    ("usage-limit", "of your 5-hour limit used", ("dock",), None),   # «Over 90% of your 5-hour limit used · Resets…»
+    ("waiting-stream", "Waiting for stream", ("composer", "dock"), None),
+    ("couldnt-start", "Couldn't start", ("composer", "dock"), None),
+    ("permission", "Allow once", ("composer", "dock"), None),
+    ("trust", "Trust this workspace", None, None),
+    ("crash", "Claude keeps crashing", None, None),
+    ("signed-out", "Continue with Google", None, None),
+    ("reverify", "Sign in again to verify your device", None, None),   # the Dell's app, 2026-12-05: Not now · Sign in
+    # the composer gives way to «… You can keep working in Claude Code on your computer, or start a new session · New session»
+    ("disconnected", "Your computer is no longer connected", ("composer", "dock"), None),
+    ("update", "Update available", ("sidebar",), None),
+)
+DOCK = 64   # px of main above the composer's box: the usage banner stands there (measured 2026-12-04, 45 px tall)
+
+
+def state_of(els, page_kind, parts=None):
+    """The states on, in STATES' order. `icon:<name>`: shown by that icon; else by a phrase."""
+    on = []
+    box = (parts or {}).get("composer")
+    for state, what, where, page in STATES:
+        if state in on or (page and page != page_kind):
+            continue
+        kind, what = ("icon", what[5:]) if what.startswith("icon:") else ("text", what)
+
+        def placed(e):
+            if where is None or e["area"] in where:
+                return True
+            cy = e["box"][1] + e["box"][3] / 2
+            return "dock" in where and e["area"] == "main" and bool(box) and box[1] - DOCK <= cy < box[1]
+        if any(holds(e, what) for e in els if e["kind"] == kind and placed(e)):
+            on.append(state)
+    return on
+
+
+def norm_words(s):
+    return [w for w in re.split(r"[^\w./@+'’-]+", unicodedata.normalize("NFKC", s or "").lower()) if w]
+
+
+def near(a, b):
+    """A word of the window against one asked for: equal, or one letter off in a word of 5 or more (OCR's «Pescribe»)."""
+    if a == b:
+        return True
+    if len(b) < 5 or abs(len(a) - len(b)) > 1:
+        return False
+    i = 0
+    while i < min(len(a), len(b)) and a[i] == b[i]:
+        i += 1
+    return a[i + 1:] == b[i + 1:] or a[i:] == b[i + 1:] or a[i + 1:] == b[i:]
+
+
+def holds(e, query):
+    """Does the element hold every word asked for? (an icon: by its name) A hyphen parts words on both sides alike:
+    «chevron-down» is asked as «chevron down» too, and «5-hour» is «5 hour» in the window and in the question."""
+    have = norm_words(e["name"].replace("-", " "))
+    want = norm_words(query.replace("-", " "))
+    return bool(want) and all(any(near(h, w) for h in have) for w in want)
+
+
+def look(keep=None, unknown=False):
+    """What the window shows now: its size, its parts, its state, and every element — words and named icons — with its
+    box and the part it is in. `keep`: save the shot under that name. `unknown`: list the glyphs with no name too."""
+    width, height, rows = frame()
+    ink = inked(rows, width)
+    comps = components(ink, width, height)
+    parts = areas(width, height, rows, comps)
+    words = read_parts(width, height, rows, parts)
+    # a phrase is a word read with confidence and what reads with it; OCR's guesses at an icon alone are the icon's
+    els = [{"kind": "text", "name": p["name"], "box": [p["x"], p["y"], p["w"], p["h"]]}
+           for p in phrases(words) if any(real_word(w) for w in p["words"])]
+    strange = []
+    for g in glyphs(comps, words, rows):
+        g["cells"], tone = signature(ink, rows, g)
+        box = [g["x"], g["y"], g["w"], g["h"]]
+        part = area_of({"box": box}, parts)
+        name = glyph_name(g, part)
+        if name:
+            els.append({"kind": "icon", "name": name, "tone": tone, "box": box})
+        elif unknown:
+            strange.append({"box": box, "tone": tone, "cells": g["cells"], "area": part})
+    for e in els:
+        e["area"] = area_of(e, parts)
+    head = sorted((e for e in els if e["area"] == "header" and e["kind"] == "text"), key=lambda e: e["box"][0])
+    new_page = any(holds(e, "New session") for e in head[:1]) or any(
+        holds(e, "Describe a task or ask a question") for e in els if e["area"] == "composer")
+    # Chat's page: its greeting hint is grey (OCR loses it, as it loses «Ctrl+Enter»), its sidebar's «Meetings» is Chat's alone
+    chat = any(holds(e, "How can I help you today") for e in els if e["area"] in ("main", "composer")) or any(
+        holds(e, "Meetings") for e in els if e["area"] == "sidebar")
+    page = {"kind": "new" if new_page else "chat" if chat else "session", "title": head[0]["name"] if head else ""}
+    states = state_of(els, page["kind"], parts)
+    seen = {"size": [width, height], "page": page, "states": states, "areas": parts, "elements": els}
+    if unknown:
+        seen["unknown"] = strange
+    if keep:
+        seen["shot"] = keep_shot(keep, width, height, rows)
+    return seen
+
+
+def find(seen, query, area=None, kind=None):
+    """The elements that hold every word asked for, the closest match first (the fewest other words, then top to bottom,
+    left to right)."""
+    hits = [e for e in seen["elements"] if (not area or e["area"] == area) and (not kind or e["kind"] == kind)
+            and holds(e, query)]
+    return sorted(hits, key=lambda e: (len(norm_words(e["name"])), e["box"][1], e["box"][0]))
+
+
+def changed(before, after):
+    """What an act did, as the window shows it: the words that came and went, and the states."""
+    was = {e["name"] for e in before["elements"]}
+    now = {e["name"] for e in after["elements"]}
+    return {"appeared": sorted(now - was)[:40], "gone": sorted(was - now)[:40],
+            "states": after["states"], "page": after["page"]}
+
+
+def stamp_now():
+    return time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+
+
+def act(verb, query, area=None, nth=1, force=False, amount=3):
+    """click | double | right | hover | scroll-up | scroll-down on the element the window names `query`."""
+    global pressed
+    try:
+        before = look()
+    except Blind as e:
+        return out(False, code="blind", error=f"nothing was pressed: {e}")
+    hits = find(before, query, area)
+    if len(hits) < nth:
+        names = sorted({e["name"] for e in before["elements"] if not area or e["area"] == area})
+        return out(False, code="not-found", error=f"«{query}» is not on the window" + (f" ({area})" if area else "")
+                   + "; nothing was pressed", page=before["page"], states=before["states"], seen=names[:120])
+    el = hits[nth - 1]
+    why = (DANGER.get(el["name"]) if el["kind"] == "icon" else
+           next((w for words, w in DANGER_WORDS.items() if holds(el, words)), None))
+    if why and verb not in ("hover", "scroll-up", "scroll-down") and not force:
+        return out(False, code="danger", error=f"«{el['name']}» {why}; nothing was pressed (--force asks for it)", target=el)
+    x, y = el["box"][0] + el["box"][2] // 2, el["box"][1] + el["box"][3] // 2
+    w = window()
+    moves = ["windowactivate", "--sync", w, "mousemove", "--window", w, str(x), str(y)]
+    if verb == "click":
+        run("xdotool", *moves, "click", "1")
+    elif verb == "double":
+        run("xdotool", *moves, "click", "--repeat", "2", "--delay", "120", "1")
+    elif verb == "right":
+        run("xdotool", *moves, "click", "3")
+    elif verb == "hover":
+        run("xdotool", *moves)
+    elif verb in ("scroll-up", "scroll-down"):
+        run("xdotool", *moves, "click", "--repeat", str(max(1, amount)), "--delay", "60", "4" if verb == "scroll-up" else "5")
+    pressed = verb != "hover" or pressed
+    time.sleep(SETTLE)
+    return looked_again(f"{stamp_now()}-{verb}-{query}", before, did=verb, target=el, at=[x, y])
+
+
+def looked_again(name, before, **done):
+    """The answer of an act that was done: what the window shows now — or, when it cannot be read any more (a window
+    closed with --force), that the act was done and nothing more."""
+    try:
+        after = look(keep=name)
+    except Exception as e:                        # the act stands: never a traceback in place of its answer
+        return out(True, **done, note=f"done; the window could not be read again ({e})")
+    return out(True, **done, shot=after["shot"], **changed(before, after))
+
+
+# Keys that close or quit the app: every running turn would end with it (second reader, DGO-2869).
+QUIT_KEYS = ("ctrl+q", "alt+f4", "ctrl+w", "ctrl+shift+w", "ctrl+shift+q")
+
+
+def keys(names, force=False):
+    """Keys pressed into the app as they are, after a look: Esc only when no turn runs on the page shown (it would
+    stop it), Return only with --force (it sends what the composer holds: `drive new|send` do that, with their checks),
+    and no key that closes or quits the app without it."""
+    try:
+        before = look()
+    except Blind as e:
+        return out(False, code="blind", error=f"nothing was pressed: {e}")
+    low = [k.lower() for k in names]
+    if any(k.split("+")[-1] in ("escape", "esc") for k in low) and "turn-running" in before["states"] and not force:
+        return out(False, code="danger", error="a turn runs on the page shown, and Esc stops it; nothing was pressed")
+    if any(k.split("+")[-1] in ("return", "enter", "kp_enter") for k in low) and not force:
+        return out(False, code="danger", error="Return sends what the composer holds (drive new|send do that, with their "
+                   "checks); nothing was pressed (--force asks for it)")
+    if any(k in QUIT_KEYS for k in low) and not force:
+        return out(False, code="danger", error="that key closes or quits the app, and every running turn with it; nothing "
+                   "was pressed (--force asks for it)")
+    global pressed
+    pressed = True
+    press(*names)
+    time.sleep(SETTLE)
+    return looked_again(f"{stamp_now()}-key-{'-'.join(names)}", before, did="key", keys=names)
+
+
+def write(text):
+    """The text into the element that has the focus, through the clipboard (Hebrew-safe; never `xdotool type`), the
+    clipboard put back after. Nothing is sent: no Return. On a session's page the text is noted as the driver's own
+    (note_left): written into that session's composer, it would otherwise read as a draft of the owner's and refuse
+    every `drive send` to the session after it (second reader); noted, the next send's paste replaces it."""
+    try:
+        before = look()
+    except Blind as e:
+        return out(False, code="blind", error=f"nothing was typed: {e}")
+    shown = shown_session()
+    if shown and shown.startswith("local_"):
+        note_left(shown, text)
+    global pressed
+    pressed = True
+    old = clip_get()
+    try:
+        clip_set(text.encode())
+        press("ctrl+v")
+        time.sleep(0.6)
+    finally:
+        clip_set(old)
+    return looked_again(f"{stamp_now()}-write", before, did="write")
+
+
+def wait_for(query, gone=False, area=None, patience=30.0):
+    """Look until the window shows `query` (or, with gone, no longer shows it)."""
+    end = time.monotonic() + min(patience, max(1.0, left() - 5))
+    while True:
+        try:
+            seen = look()
+        except Blind as e:
+            return out(False, code="blind", error=str(e))
+        there = bool(find(seen, query, area))
+        if there != gone:
+            return out(True, did="wait", query=query, gone=gone, page=seen["page"], states=seen["states"])
+        if time.monotonic() >= end:
+            return out(False, code="timeout", error=f"«{query}» {'still' if gone else 'never'} on the window after "
+                       f"{patience:.0f} s", page=seen["page"], states=seen["states"])
+        time.sleep(0.5)
+
+
+EYE_VERBS = ("look", "glyphs", "shot", "click", "double", "right", "hover", "scroll-up", "scroll-down", "key", "write", "wait")
+
+
+def eyes(argv):
+    """`drive look | glyphs | shot <name> | click|double|right|hover|scroll-up|scroll-down <words> [--in <part>] [--nth N]
+    [--force] | key <keys…> [--force] | write (text on stdin) | wait <words> [--gone] [--in <part>] [--for S]`."""
+    verb, rest, opt = argv[0], [], {"in": None, "nth": "1", "for": "30", "force": False, "gone": False, "by": "3"}
+    it = iter(argv[1:])
+    for a in it:
+        if a in ("--force", "--gone"):
+            opt[a[2:]] = True
+        elif a in ("--in", "--nth", "--for", "--by"):
+            opt[a[2:]] = next(it, "")
+        else:
+            rest.append(a)
+    query = " ".join(rest)
+    try:
+        if verb == "look":
+            return out(True, **look(keep=f"{stamp_now()}-look"))
+        if verb == "glyphs":
+            seen = look(keep=f"{stamp_now()}-glyphs", unknown=True)
+            return out(True, shot=seen["shot"], icons=[e for e in seen["elements"] if e["kind"] == "icon"],
+                       unknown=seen["unknown"])
+        if verb == "shot":
+            width, height, rows = frame()
+            return out(True, shot=keep_shot(query or f"{stamp_now()}-shot", width, height, rows), size=[width, height])
+    except Blind as e:
+        return out(False, code="blind", error=str(e))
+    if verb == "key":
+        return keys(rest, force=opt["force"])
+    if verb == "write":
+        text = sys.stdin.read()
+        return write(text) if text else out(False, code="no-text", error="the text comes on stdin, and it is empty")
+    if not query:
+        return out(False, code="no-target", error=f"drive {verb} <the words the window shows>")
+    if verb == "wait":
+        patience = float(opt["for"]) if re.fullmatch(r"\d+(\.\d+)?", str(opt["for"])) else 30.0
+        return wait_for(query, gone=opt["gone"], area=opt["in"], patience=patience)
+    nth = int(opt["nth"]) if str(opt["nth"]).isdigit() and int(opt["nth"]) > 0 else 1
+    amount = int(opt["by"]) if str(opt["by"]).isdigit() else 3
+    return act(verb, query, area=opt["in"], nth=nth, force=opt["force"], amount=amount)
+
+
 def main(argv):
     if argv and argv[0] == "live":                # reads /proc only: no key, no lock, no display
-        return out(True, dead=dead_live())
+        return out(True, dead=dead_live(), session=app_env() is not None)
     if argv and argv[0] == "reap":                # ends idle processes beyond the cap: no key, no lock, no display
-        return out(True, ended=reap(int(argv[1]) if len(argv) > 1 and argv[1].isdigit() else 8))
+        no = []                                   # signals the app's AppArmor refused: said, never gone around
+        return out(True, ended=reap(int(argv[1]) if len(argv) > 1 and argv[1].isdigit() else 8, refused=no), refused=no)
+    if argv and argv[0] in EYE_VERBS:
+        os.environ.setdefault("DISPLAY", ":1")
+        try:
+            if argv[0] in ("look", "glyphs", "shot", "wait"):   # reads the window only: no key, no lock
+                return eyes(argv)
+            with open(LOCK, "w") as lk:           # a hand on the window: one call at a time, as every key here
+                while True:
+                    try:
+                        fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        if left() < 60:
+                            return out(False, code="locked", error="another call is driving the app; nothing was pressed")
+                        time.sleep(1)
+                try:
+                    return eyes(argv)
+                finally:
+                    clipboard_again()
+        except Exception as e:                    # an answer, never a bare traceback: was anything pressed?
+            if pressed:
+                return out(False, code="not-confirmed", error=f"a key or a click went in, then the driver failed ({e!r})")
+            return out(False, code="blind", error=f"nothing was pressed: the driver failed ({e!r})")
     if argv and argv[0] == "home":
         os.environ.setdefault("DISPLAY", ":1")
         with open(LOCK, "w") as lk:
@@ -1035,13 +3717,13 @@ def main(argv):
                 fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return out(False, code="locked", error="another call is driving the app; nothing was sent")
-            return home(argv[1] if len(argv) > 1 else os.environ.get("BBOX_REPO_HOST") or "/workspace/office")
-    if not argv or argv[0] not in ("new", "send", "cancel", "model", "mode") or (argv[0] != "new" and len(argv) < 2):
+            return home(argv[1] if len(argv) > 1 else OFFICE)
+    if not argv or argv[0] not in ("new", "send", "cancel", "model", "mode", "popout", "unpop", "restore") or (argv[0] != "new" and len(argv) < 2):
         print("usage: drive new | drive send local_<id>   (the text on stdin) | drive cancel local_<id> | drive home [<folder>]"
-              " | drive model|mode local_<id>   ({model, effort} | {mode} as JSON on stdin) | drive live",
-              file=sys.stderr)
+              " | drive model|mode local_<id>   ({model, effort} | {mode} as JSON on stdin) | drive restore <model name>"
+              " | drive live", file=sys.stderr)
         return 2
-    raw = "" if argv[0] == "cancel" else sys.stdin.read().strip()
+    raw = "" if argv[0] in ("cancel", "popout", "unpop", "restore") else sys.stdin.read().strip()
     if argv[0] in ("model", "mode"):
         try:
             meta = json.loads(raw or "{}")
@@ -1051,7 +3733,7 @@ def main(argv):
         text = ""
     else:
         text, meta = unwrap(raw)
-    if argv[0] in ("new", "send") and not text:
+    if argv[0] in ("new", "send") and not words(text):   # marks alone are no text (the second reader, DGO-3349)
         return out(False, code="no-text", error="the text comes on stdin, and it is empty")
     os.environ.setdefault("DISPLAY", ":1")
     with open(LOCK, "w") as lk:
@@ -1064,15 +3746,27 @@ def main(argv):
                     return out(False, code="locked", error="another call is driving the app; nothing was sent")
                 time.sleep(1)
         try:
+            global _tree, _hand
             if argv[0] == "cancel":
                 return cancel(argv[1])
+            # the tree is asked (DGO-3301) by every verb that may click: covered_by reads the screen before each click —
+            # a going session's model|mode too, whose menus are walked by keys and closed by a click (DGO-3491, the third
+            # reader). Tests call parts, never this
+            _tree = None
             if argv[0] in ("model", "mode"):
                 return settings(argv[1], want)
+            if argv[0] == "restore":              # the New page put back as found, asked by the door (DGO-3491)
+                r = restore_model(argv[1])
+                return out(r["ok"], restored=r, **({} if r["ok"] else {"code": "not-restored", "error": r.get("why")}))
+            if argv[0] in ("popout", "unpop"):    # a session's own window opened or closed (DGO-3303)
+                return popout(argv[1]) if argv[0] == "popout" else unpop(argv[1])
+            _hand = lk                            # let go once Return is pressed (hand_free, DGO-3303)
             return new(text, meta) if argv[0] == "new" else send(argv[1], text, meta)
         except Exception as e:                    # an answer, never a bare traceback: was it sent or not?
+            extra = {"was": _was} if _was else {}   # a New page it changed is put back all the same (DGO-3491)
             if pressed:
-                return out(False, code="not-confirmed", error=f"a key was pressed, then the driver failed ({e!r}) — look at the app's screen")
-            return out(False, code="not-sent", error=f"nothing was sent: the driver failed ({e!r})")
+                return out(False, code="not-confirmed", error=f"a key was pressed, then the driver failed ({e!r}) — look at the app's screen", **extra)
+            return out(False, code="not-sent", error=f"nothing was sent: the driver failed ({e!r})", **extra)
         finally:
             clipboard_again()                     # after every key of the call, Return included (the answer is out)
 

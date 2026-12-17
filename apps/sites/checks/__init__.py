@@ -19,23 +19,27 @@ from . import beauty, security, seo, uptime, visits
 #: name → (module, human name, what it answers, how often it is worth running by itself)
 CATALOG: dict[str, dict] = {
     "security": {
-        "module": security, "title": "אבטחת האתר",
+        "module": security, "title": "אבטחת האתר", "title_en": "Site security",
         "question": "האם האתר עצמו מאובטח — TLS, כותרות, נתיבים חשופים",
+        "question_en": "Is the site itself secure — TLS, headers, exposed paths",
         "kind": "scan", "default_hours": 24,
     },
     "seo": {
-        "module": seo, "title": "SEO",
+        "module": seo, "title": "SEO", "title_en": "SEO",
         "question": "האם מנוע חיפוש יכול למצוא את האתר ולהציג אותו נכון",
+        "question_en": "Can a search engine find the site and show it properly",
         "kind": "scan", "default_hours": 24 * 7,
     },
     "beauty": {
-        "module": beauty, "title": "ציון יופי",
+        "module": beauty, "title": "ציון יופי", "title_en": "Beauty score",
         "question": "מה הציון של beautiful-score בכל אחד משלושת הגדלים",
+        "question_en": "What beautiful-score gives at each of the three sizes",
         "kind": "scan", "default_hours": 24 * 7,
     },
     "visits": {
-        "module": visits, "title": "ביקורים",
+        "module": visits, "title": "ביקורים", "title_en": "Visits",
         "question": "מי נכנס, לאן, ומאיפה — מתוך לוג השרת של האתר",
+        "question_en": "Who comes, from where and to where — from the site server's log",
         "kind": "collect", "default_hours": 0,
     },
 }
@@ -48,8 +52,10 @@ def modules() -> dict:
 
 
 def catalog() -> list[dict]:
-    return [{"name": k, "title": v["title"], "question": v["question"], "kind": v["kind"],
-             "default_hours": v["default_hours"]} for k, v in CATALOG.items()]
+    from .lang import pick
+    return [{"name": k, "title": pick(v["title"], v.get("title_en") or v["title"]),
+             "question": pick(v["question"], v.get("question_en") or v["question"]),
+             "kind": v["kind"], "default_hours": v["default_hours"]} for k, v in CATALOG.items()]
 
 
 def run(name: str, site: dict, **opts) -> dict:

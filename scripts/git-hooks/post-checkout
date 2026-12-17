@@ -2,6 +2,12 @@
 # post-checkout <prev> <new> <branch-flag> — the files a branch checkout wrote go back to the checkout's owner when root
 # ran it (scripts/checkout-owner.sh, DGO-1324). A file checkout (flag 0) names no paths here, and a clone (prev = 0…)
 # is the owner's own.
+# First, whoever ran it: the version this DGO is on after a checkout or a switch (scripts/version_fact.py, DGO-3510).
+# reference-transaction writes it on every move, but a git before 2.46 runs that hook for no change of HEAD's branch —
+# `switch -c side` on the same commit wrote «main» on the proof's runner (git 2.43, run 49992164603). Never this hook's
+# exit status: git makes it the checkout's.
+v="$(git rev-parse --show-toplevel 2>/dev/null)/scripts/version_fact.py"
+[ -f "${v}" ] && python3 "${v}" write </dev/null >/dev/null || true
 [ "$(id -u)" = 0 ] || exit 0
 [ "${3:-0}" = 1 ] && [ "${1:-}" != "${2:-}" ] || exit 0
 case "${1:-}" in *[!0]*) ;; *) exit 0 ;; esac

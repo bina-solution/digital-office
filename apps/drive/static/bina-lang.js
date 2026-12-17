@@ -90,7 +90,12 @@
     var out = pick(he || en, en || he);
     var attr = el.getAttribute("data-lang-attr");
     if (attr) {
-      if (el.getAttribute(attr) !== out) el.setAttribute(attr, out);
+      /* one or more attributes, space-separated: a control whose `title` and `aria-label` say the same
+         words carries one pair for both (DGO-3313) */
+      var names = attr.split(/\s+/);
+      for (var n = 0; n < names.length; n++) {
+        if (names[n] && el.getAttribute(names[n]) !== out) el.setAttribute(names[n], out);
+      }
     } else if (el.textContent !== out) {
       el.textContent = out;
     }

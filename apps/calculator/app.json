@@ -19,6 +19,7 @@
       "host": "calculator",
       "port": 8997,
       "auth": "sso",
+      "on_demand": {"idle": "2h"},
       "module": {
         "group": "עבודה וקבצים",
         "icon": "grid",

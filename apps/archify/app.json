@@ -9,7 +9,7 @@
   "page": "documents",
   "version": "0.1.0",
   "summary": {
-    "he": "התרשימים של הלשכה ושל האפליקציות שלה — נוצרים מקובצי מקור שבמאגר",
+    "he": "התרשימים של הלשכה ושל היישומים שלה — נוצרים מקובצי מקור שבמאגר",
     "en": "The office's diagrams — architecture, sequences and lifecycles rendered from sources kept in the repository"
   },
   "capabilities": [],
@@ -21,6 +21,7 @@
       "host": "archify",
       "port": 8080,
       "auth": "sso",
+      "on_demand": {"idle": "2h"},
       "module": {
         "group": "פיתוח ואוטומציות",
         "icon": "layers",
@@ -28,7 +29,7 @@
         "alias": "archify",
         "id": "archify",
         "name": "ארכיטקטורה",
-        "desc": "תרשימי הלשכה והאפליקציות",
+        "desc": "תרשימי הלשכה והיישומים",
         "order": 12,
         "url": "http://archify:8080",
         "url_env": "ARCHIFY_URL"

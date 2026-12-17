@@ -116,10 +116,15 @@ def read(hdir: Path, since: float) -> list[dict[str, Any]]:
 
 def week(hdir: Path, days: float = 7, now: float | None = None) -> dict[str, Any]:
     """The record's summary: the minutes it holds, the load and CPU per hour, the top consumers by CPU-hours (the
-    eight a minute names, summed), and the hours the 15-minute load stood over 2× the cores."""
+    eight a minute names, summed), and the hours the 15-minute load stood over 2× the cores; the hour's hottest minute
+    of the CPU package (`pkg_c_max`) where the machine has that sensor; and where the office runs in a VM, the hour's
+    lowest free memory of the host around it (`host_free_min_mb`, from the minute's `host_free_mb`; DGO-3095: the HP
+    froze twice with Windows under 800 MB free while the VM's own memory read fine)."""
     now = now or time.time()
     rows = read(Path(hdir) / "history" if Path(hdir).name != "history" else Path(hdir), now - days * 86400)
     hours: dict[int, dict[str, Any]] = {}
+    peak: dict[int, int] = {}
+    low: dict[int, int] = {}
     by_name: dict[str, float] = {}
     hot = 0
     for r in rows:
@@ -128,11 +133,17 @@ def week(hdir: Path, days: float = 7, now: float | None = None) -> dict[str, Any
         b["n"] += 1
         for k in ("load15", "cpu", "mem", "swap_gb"):
             b[k] += float(r.get(k) or 0)
+        if isinstance(r.get("pkg_c"), int):
+            peak[h] = max(peak.get(h, r["pkg_c"]), r["pkg_c"])
+        if isinstance(r.get("host_free_mb"), int):
+            low[h] = min(low.get(h, r["host_free_mb"]), r["host_free_mb"])
         for name, cores in r.get("top") or []:
             by_name[name] = by_name.get(name, 0.0) + float(cores) / 60.0      # a minute's cores → core-hours
         if r.get("cores") and float(r.get("load15") or 0) >= 2 * float(r["cores"]):
             hot += 1
-    per_hour = [{"hour": h, **{k: round(v / b["n"], 2) for k, v in b.items() if k != "n"}, "minutes": b["n"]}
+    per_hour = [{"hour": h, **{k: round(v / b["n"], 2) for k, v in b.items() if k != "n"}, "minutes": b["n"],
+                 **({"pkg_c_max": peak[h]} if h in peak else {}),
+                 **({"host_free_min_mb": low[h]} if h in low else {})}
                 for h, b in sorted(hours.items())]
     top = sorted(by_name.items(), key=lambda kv: -kv[1])[:10]
     return {"days": days, "minutes": len(rows), "first": rows[0]["t"] if rows else None,

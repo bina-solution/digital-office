@@ -24,7 +24,7 @@ The compiler turns the declarations and the office's state into the `.generated/
 
 What happens from the moment you run `git clone` and `./dgo run` until the office works:
 
-1. `bbox` loads `scripts/lib.sh`. On macOS every command passes into the engine (Lima), and on Windows `dgo.cmd` passes it into WSL.
+1. `dgo` loads `scripts/lib.sh`. On macOS every command passes into the engine (Lima), and on Windows `dgo.cmd` passes it into WSL.
 2. Admission: the office's branch, the engine, one place for heavy work (a lock and a memory floor), and disk.
 3. The `.env` file and the secrets are ready, and then `platform/manager/reconcile.py render` compiles.
 4. The compiler loads every `app.json`, loads the state, checks, **resolves** (which apps are on, which app gives each capability another needs, and in what order) and **writes** `.generated/`: one compose file that includes every app's compose in order, the routing labels, the connections, the lists the centre reads, the agents' context, and the plan for the apps that move between linked offices.
@@ -42,7 +42,7 @@ The schema: `platform/schema/app.schema.json`.
 | `use[]` | What it **needs**: a capability, how strongly (`requires` pulls in a provider, `wants` does not), and in what order |
 | `routing[]` | The addresses, the ports and the sign-in (`sso`, unless said otherwise), and `module`: its tile in the centre |
 | `compose`, `connections[]`, `data`, `health`, `agent.context` | The services; the secrets it registers; the volumes; the check; its brief for the agent (`AGENT.md`) |
-| `hooks/<verb>` (files, not a field) | Its command line: `bbox <app> <verb>` runs `apps/<id>/hooks/<verb>` |
+| `hooks/<verb>` (files, not a field) | Its command line: `dgo <app> <verb>` runs `apps/<id>/hooks/<verb>` |
 
 ### The state
 

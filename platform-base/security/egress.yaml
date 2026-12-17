@@ -102,6 +102,17 @@ apps:
     - www.googleapis.com
   bina-ds:
     - api.deepseek.com                        # the office agent's model
+  # ── measured on the HP's outbound map, 2026-12-09 (DGO-3014), each confirmed in the app's own code ──
+  azaria-group:                               # the group's agent: Telegram's bot API and its model (server/server.py)
+    - api.telegram.org
+    - api.deepseek.com
+  azaria-group-relay:                         # the groups' messages (relay/desk.py, commands.py) and the quick
+    - api.telegram.org                        #   answers' model (relay/quick.py)
+    - api.deepseek.com
+  dashboard-group:                            # the group's dashboard bot (apps/dashboard/group.py)
+    - api.telegram.org
+  techglob:                                   # its declared model (apps/techglob/app.json)
+    - api.deepseek.com
   telegram:
     - api.telegram.org
   chat:

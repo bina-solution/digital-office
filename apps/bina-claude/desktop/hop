@@ -69,8 +69,8 @@ DROP_WINDOW = 12          # the app waits ≤10 s for its view before it drops a
 #: --password-store=gnome-libsecret Chromium falls back to basic_text and keeps no sign-in (DGO-1335).
 APP_FLAGS = ["--no-sandbox", "--disable-gpu", "--password-store=gnome-libsecret"]
 #: What the person reads when it did not work, on the screen he is looking at (the hand-off).
-NO_ANSWER = "לא התקבלה תשובה מ-Google בתוך 25 דקות — לחצו שוב «Continue with Google» באפליקציה."
-NO_APP = "אפליקציית Claude לא הייתה פתוחה כש-Google ענה — לחצו שוב «Continue with Google» כשהיא פתוחה."
+NO_ANSWER = "לא התקבלה תשובה מ-Google בתוך 25 דקות — לחצו שוב «Continue with Google» ביישום."
+NO_APP = "יישום Claude לא היה פתוח כש-Google ענה — לחצו שוב «Continue with Google» כשהוא פתוח."
 NOT_SIGNED_IN = "Google ענה, אבל Claude לא התחבר עם התשובה — לחצו שוב «Continue with Google»."
 BROKE = "הכניסה נעצרה באמצע בגלל תקלה בלשכה — לחצו שוב «Continue with Google»."
 
@@ -112,7 +112,7 @@ def repo_root():
     return os.environ.get("BBOX_REPO_HOST") or "/workspace/office"
 
 
-def bbox(*args, timeout=600):
+def dgo(*args, timeout=600):
     """One office command; a timeout or a missing program is an answer (exit 124), never an exception."""
     root = repo_root()
     try:
@@ -142,14 +142,14 @@ def end(ours, episode, state, sentence=""):
             raise Ended("superseded")
         args = ["b42", "handoff", GROUP, f"--{state}"] + ([sentence] if state == "failed" else [])
         args += ["--episode", episode] if episode else []
-        result = bbox(*args, timeout=60)
+        result = dgo(*args, timeout=60)
         if result.returncode == 3:
             log("the hand-off belongs to a newer attempt — not ended by this watcher")
             raise Ended("superseded")                        # …and its tab is that attempt's, not ours to close
         if result.returncode != 0:
             log(f"the hand-off could not be marked {state} (exit {result.returncode})")
         elif episode:
-            bbox("b42", "close", GROUP, "--episode", episode, timeout=90)
+            dgo("b42", "close", GROUP, "--episode", episode, timeout=90)
         raise Ended(state)
     finally:
         scrub()
@@ -170,7 +170,7 @@ def scrub():
 
 def signed_in():
     """The app's own answer (hooks/signed-in, DGO-1347): exit 0 = a claude.ai session in its store."""
-    return bbox("bina-claude", "signed-in", timeout=60).returncode == 0
+    return dgo("bina-claude", "signed-in", timeout=60).returncode == 0
 
 
 def session_mark():
@@ -285,7 +285,7 @@ def watch(ours, episode):
             log("a newer sign-in started — this watcher leaves; that one owns the hand-off")
             raise Ended("superseded")
         left = TOTAL - (time.monotonic() - started)
-        done = bbox("b42", "await", GROUP, f"url:{MARKER}", str(int(max(1, min(WINDOW, left)))))
+        done = dgo("b42", "await", GROUP, f"url:{MARKER}", str(int(max(1, min(WINDOW, left)))))
         try:
             payload = json.loads(done.stdout)
         except ValueError:

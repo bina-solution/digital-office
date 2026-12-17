@@ -37,7 +37,7 @@ const (
 	draftName      = "index.sig.unsigned.json" // build-binaries.sh's rule: an unsigned draft has a name no release has
 	keysName       = "keys.json"               // the root-signed key list that names the signing key
 	artifactsDir   = "artifacts"
-	indexFormat    = "bina.catalog/v1" // catalog.py's INDEX_FORMAT, so `bbox catalog list|verify --insecure` read this index too
+	indexFormat    = "bina.catalog/v1" // catalog.py's INDEX_FORMAT, so `dgo catalog list|verify --insecure` read this index too
 	defaultBaseURL = "https://apps.net.digital-office.co.il/v1"
 	defaultName    = "bina-platform app catalog" // catalog.py's name with DEPLOYMENT_NAME unset: a flag, not the environment, changes it
 	defaultVersion = "0.0.0-dev"
@@ -294,7 +294,7 @@ func swap(tmp, out string) error {
 	return os.RemoveAll(old)
 }
 
-// report prints what was built, in catalog.py's `bbox catalog build` words.
+// report prints what was built, in catalog.py's `dgo catalog build` words.
 func (b *Built) report(w io.Writer) {
 	ids := make([]string, len(b.Entries))
 	for i, e := range b.Entries {

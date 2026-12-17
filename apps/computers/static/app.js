@@ -11,6 +11,8 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
+// numbers and times in the office's locale (context/dgo/platform-language.md)
+const LOC = L("he-IL", "en-US");
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
   (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -19,15 +21,19 @@ const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
 const S = { computers: [], key: null, local: null, execId: null, authId: null, busy: false, at: 0,
             herd: [], hd: {}, office: "", herdErr: "", sshOf: {}, matched: new Set(), view: "fleet", where: "", tab: "res" };
 
+// `he` is the word a person reads, in the office's language (L, bina-lang.js — loaded first by index.html)
 const STATE = {
-  ok: { cls: "ok", he: "מחובר" },
-  needs_action: { cls: "need", he: "ממתין לאישור" },   // waits for a PERSON: violet, as its figure above is
-  error: { cls: "bad", he: "שגיאה" },
-  no_ssh: { cls: "unset", he: "ללא SSH" },        // the office's own machine, by the office's choice
-  missing: { cls: "bad", he: "לא זמין" },
-  unknown: { cls: "unset", he: "לא נבדק" },
+  ok: { cls: "ok", he: L("מחובר", "Connected") },
+  needs_action: { cls: "need", he: L("ממתין לאישור", "Awaiting approval") },   // waits for a PERSON: violet, as its figure above is
+  error: { cls: "bad", he: L("שגיאה", "Error") },
+  no_ssh: { cls: "unset", he: L("ללא SSH", "No SSH") },        // the office's own machine, by the office's choice
+  missing: { cls: "bad", he: L("לא זמין", "Unavailable") },
+  unknown: { cls: "unset", he: L("לא נבדק", "Not checked") },
 };
 const stateOf = (c) => STATE[c.state] || (c.ok ? STATE.ok : STATE.unknown);
+// the SSH table's columns: each cell repeats its column's name for the phone's stacked rows (data-th)
+const TH = { state: L("מצב", "State"), computer: L("מחשב", "Computer"), system: L("מערכת", "System"), load: L("עומס", "Load"),
+             memory: L("זיכרון", "Memory"), disk: L("דיסק", "Disk"), actions: L("פעולות", "Actions") };
 // A machine is read by its NAME; where it is reached (user@address:port) and what it calls itself are one
 // hover away (UI law 3, DGO-387). A machine added without a name was labelled `user@address`: its own
 // hostname reads better, once it has answered.
@@ -36,7 +42,7 @@ const nameOf = (c) => (bareLabel(c) && c.hostname ? c.hostname : c.label || c.ho
 // …and the built-in machine has no address to give: its `host` is the engine network's gateway, which
 // local_computer() (app.py) keeps out of what a person reads
 const whereTip = (c) => [c.builtin ? "" : `${c.user}@${c.host}:${c.port}`,
-  c.hostname && c.hostname !== nameOf(c) ? "שם במחשב: " + c.hostname : ""].filter(Boolean).join(" · ");
+  c.hostname && c.hostname !== nameOf(c) ? L("שם במחשב: ", "Name on the computer: ") + c.hostname : ""].filter(Boolean).join(" · ");
 
 function bytes(n) {
   if (n == null) return "—";
@@ -46,7 +52,7 @@ function bytes(n) {
 }
 const pct = (n) => (n == null ? "" : Number(n).toFixed(0) + "%");
 // (one is said as one: a machine of one core read «1 ליבות»)
-const cores = (n) => (Number(n) === 1 ? "ליבה אחת" : `<bdi>${n}</bdi> ליבות`);
+const cores = (n) => (Number(n) === 1 ? L("ליבה אחת", "one core") : `<bdi>${n}</bdi> ${L("ליבות", "cores")}`);
 function bar(percent) {
   if (percent == null) return "";
   const cls = percent >= 90 ? "bad" : percent >= 75 ? "warn" : "";
@@ -65,8 +71,11 @@ function bar(percent) {
  * turns "1 ש׳ 20 דק׳" into a reordered jumble. Isolation per pair keeps every number intact and the
  * reading order Hebrew.
  */
-const HE_UNITS = [[/^years?/, "שנים"], [/^months?/, "חוד׳"], [/^weeks?/, "שב׳"], [/^days?/, "ימ׳"],
-                  [/^hours?/, "שע׳"], [/^minutes?/, "דק׳"], [/^mins?/, "דק׳"], [/^seconds?/, "שנ׳"]];
+// (in an English office the same short units, in English: the parse is the point, not the language)
+const U = { y: L("שנים", "y"), mo: L("חוד׳", "mo"), w: L("שב׳", "w"), d: L("ימ׳", "d"), h: L("שע׳", "h"),
+            m: L("דק׳", "min"), s: L("שנ׳", "s") };
+const HE_UNITS = [[/^years?/, U.y], [/^months?/, U.mo], [/^weeks?/, U.w], [/^days?/, U.d],
+                  [/^hours?/, U.h], [/^minutes?/, U.m], [/^mins?/, U.m], [/^seconds?/, U.s]];
 const hePart = (n, unit) => `<bdi>${n} ${unit}</bdi>`;
 function uptimeHe(raw) {
   const s = (raw == null ? "" : String(raw)).trim();
@@ -81,8 +90,8 @@ function uptimeHe(raw) {
   if (/^\d+$/.test(n)) {                        // bare seconds: the /proc/uptime fallback
     const secs = +n, d = Math.floor(secs / 86400), h = Math.floor((secs % 86400) / 3600),
           mi = Math.floor((secs % 3600) / 60);
-    if (d) return `${hePart(d, "ימ׳")} ${hePart(h, "שע׳")}`;
-    return h ? `${hePart(h, "שע׳")} ${hePart(mi, "דק׳")}` : hePart(mi, "דק׳");
+    if (d) return `${hePart(d, U.d)} ${hePart(h, U.h)}`;
+    return h ? `${hePart(h, U.h)} ${hePart(mi, U.m)}` : hePart(mi, U.m);
   }
   const parts = [];
   // A unit can arrive with punctuation welded to it ("days,") — match letters only. Matching the
@@ -94,7 +103,7 @@ function uptimeHe(raw) {
     if (unit) parts.push(hePart(m[1], unit[1]));
   }
   const hm = n.match(/(\d+):(\d{2})/);          // "19:47" — hours and minutes in one token
-  if (hm) parts.push(hePart(+hm[1], "שע׳"), hePart(+hm[2], "דק׳"));
+  if (hm) parts.push(hePart(+hm[1], U.h), hePart(+hm[2], U.m));
   return parts.length ? parts.slice(0, 2).join(" ") : esc(s);      // the two leading units say it
 }
 const shortLoad = (l) => (l == null || l === "" ? "—" : String(l).trim().split(/\s+/).slice(0, 3).join(" · "));
@@ -105,12 +114,16 @@ function alertBox(kind, html) {
 }
 
 /* @bina-said:start */
-var binaSaid = (status) => (!status ? "אין תשובה מהשירות"
-  : status < 300 ? "התשובה אינה מה שהמסך ציפה לו — רענן את הדף"
-  : status === 401 ? "הכניסה פגה — רענן את הדף" : status === 403 ? "אין הרשאה לפעולה הזאת"
-  : status === 404 ? "השירות לא מכיר את הבקשה הזאת"
-  : status > 501 && status < 505 ? "השירות אינו זמין כרגע" : status >= 500 ? "השירות נתקל בשגיאה"
-  : "הבקשה נדחתה");
+// (in the office's language: the page's `L` from the bina-lang runtime when it has one, else the Hebrew — DGO-3313)
+var binaSaid = (status) => ((L) => (!status ? L("אין תשובה מהשירות", "The service did not answer")
+  : status < 300 ? L("התשובה אינה מה שהמסך ציפה לו — רענן את הדף", "The response wasn't what this page expected — refresh the page")
+  : status === 401 ? L("הכניסה פגה — רענן את הדף", "Your sign-in expired — refresh the page")
+  : status === 403 ? L("אין הרשאה לפעולה הזאת", "You don't have permission to do this")
+  : status === 404 ? L("השירות לא מכיר את הבקשה הזאת", "The service doesn't recognize this request")
+  : status > 501 && status < 505 ? L("השירות אינו זמין כרגע", "The service is not available right now")
+  : status >= 500 ? L("השירות נתקל בשגיאה", "The service ran into an error")
+  : L("הבקשה נדחתה", "The request was refused")))(
+    (typeof window !== "undefined" && typeof window.L === "function") ? window.L : (he) => he);
 // a request that could not even be sent answers like one that was refused, with status 0
 var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: async () => "" });
 /* @bina-said:end */
@@ -118,6 +131,8 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
 var binaAsk, binaTell;
 (function () {
   var doc = document;
+  // the office's language (DGO-3313): the page's `L` from the bina-lang runtime when it has one, else the Hebrew
+  function L(he, en) { try { return typeof window.L === "function" ? window.L(he, en) : he; } catch (e) { return he; } }
   var CSS = ".bask{position:fixed;inset:0;z-index:2147483000;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:16px;background:var(--scrim)}"
     + ".bask-card{display:flex;flex-direction:column;width:min(440px,100%);max-height:100%;overflow:auto;box-sizing:border-box;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow-lg);font:14px/1.5 var(--font,system-ui,sans-serif);text-align:start;outline:0}"
     + ".bask-card h2{margin:0 0 8px;font-size:16px;font-weight:800;line-height:1.35}"
@@ -127,6 +142,7 @@ var binaAsk, binaTell;
     + ".bask-facts{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0 0;padding:10px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:9px}"
     + ".bask-facts dt{color:var(--muted);font-size:11px;font-weight:600;line-height:1.7}"
     + ".bask-facts dd{margin:0;font-size:12.5px;font-weight:600;overflow-wrap:anywhere;unicode-bidi:plaintext;text-align:right}"
+    + ".bask-card[dir=ltr] .bask-facts dd{text-align:left}"   // an English office's card (not `start`: with plaintext each value would pick its own side)
     + ".bask-field{display:grid;gap:5px;margin-top:10px;font-size:12px;font-weight:600;color:var(--muted)}"
     + ".bask-field input{font:inherit;font-size:13px;font-weight:400;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink)}"
     + ".bask-said{margin-top:10px;padding:8px 12px;border-radius:9px;border-inline-start:4px solid var(--red);background:color-mix(in srgb,var(--red) 14%,var(--surface));font-size:12.5px;overflow-wrap:anywhere}"
@@ -166,7 +182,7 @@ var binaAsk, binaTell;
       var scrim = el("div", "bask"), card = el("div", "bask-card"), read = el("div", "bask-read"), said = el("div", "bask-said");
       card.setAttribute("role", "alertdialog");
       card.setAttribute("aria-modal", "true");
-      card.setAttribute("dir", "rtl");
+      card.setAttribute("dir", (doc.documentElement && doc.documentElement.getAttribute("dir")) || "rtl");   // the page's
       card.setAttribute("tabindex", "-1");
       said.setAttribute("role", "alert");
       card.appendChild(el("h2", "", q.title));
@@ -185,8 +201,8 @@ var binaAsk, binaTell;
         lab.appendChild(field);
         card.appendChild(lab);
       }
-      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || "ביטול"),
-          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || "אישור");
+      var acts = el("div", "bask-acts"), no = el("button", "bask-btn", q.cancel || L("ביטול", "Cancel")),
+          yes = el("button", "bask-btn " + (q.danger ? "danger" : "primary"), q.ok || L("אישור", "OK"));
       no.setAttribute("type", "button");
       yes.setAttribute("type", "button");
       acts.appendChild(no);
@@ -196,7 +212,9 @@ var binaAsk, binaTell;
       scrim.appendChild(card);
       doc.body.appendChild(scrim);
 
-      function fit() { if (must) yes.disabled = field.value.trim() !== must; }
+      // (without case: a phone writes «Delete all» where the label shows «delete all»; Hebrew has none — a caller
+      // whose service compares exactly sends its own word, not the typed one)
+      function fit() { if (must) yes.disabled = field.value.trim().toLowerCase() !== String(must).toLowerCase(); }
       function home() { (field || (q.danger ? no : yes)).focus(); }
       function done(v) {
         doc.removeEventListener("keydown", key, true);
@@ -210,14 +228,14 @@ var binaAsk, binaTell;
         var v = field ? field.value : true;
         if (!q.run) return done(v);
         yes.disabled = no.disabled = true;                // in flight: busy, and there is nothing left to cancel
-        yes.textContent = "מבצע…";
+        yes.textContent = L("מבצע…", "Working…");
         said.textContent = "";
         card.focus();
         Promise.resolve(v).then(q.run).then(function () { done(v); }, function (e) {
-          yes.textContent = q.ok || "אישור";
+          yes.textContent = q.ok || L("אישור", "OK");
           yes.disabled = no.disabled = false;
           fit();
-          said.textContent = (e && e.message) || "הפעולה נכשלה";
+          said.textContent = (e && e.message) || L("הפעולה נכשלה", "The action failed");
           home();
         });
       }
@@ -324,20 +342,23 @@ const postJson = (path, body) => api(path,
 // What a row can do. The FIRST action of a row's state is worded and the rest are icon buttons
 // whose title says what will happen: four worded buttons stood in three lines beside one-line cells.
 const ACTS = {
-  exec: { he: "הרצת פקודה", tip: "הרצת פקודה במחשב הזה ב־SSH" },
+  exec: { he: L("הרצת פקודה", "Run a command"), tip: L("הרצת פקודה במחשב הזה ב־SSH", "Run a command on this computer over SSH") },
   // the terminal screen, served by this app (DGO-1800): a live shell on this machine, as the person who opened it
-  term: { he: "טרמינל", tip: "שורת פקודה חיה על המחשב הזה — נפתחת במסך הטרמינל", d: "M4 6l5 6-5 6M12 18h7" },
-  auth: { he: "אישור המפתח", tip: "הפקודה שמאשרת את מפתח הלשכה במחשב הזה",
+  term: { he: L("טרמינל", "Terminal"), tip: L("שורת פקודה חיה על המחשב הזה — נפתחת במסך הטרמינל", "A live command line on this computer — opens in the terminal screen"), d: "M4 6l5 6-5 6M12 18h7" },
+  auth: { he: L("אישור המפתח", "Approve the key"), tip: L("הפקודה שמאשרת את מפתח הלשכה במחשב הזה", "The command that approves the office's key on this computer"),
           d: "M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" },
-  audit: { he: "אבטחה", tip: "בדיקת האבטחה של המחשב עצמו: SSH, חומת אש, עדכונים ופורטים פתוחים",
+  audit: { he: L("אבטחה", "Security"), tip: L("בדיקת האבטחה של המחשב עצמו: SSH, חומת אש, עדכונים ופורטים פתוחים", "A security check of the computer itself: SSH, firewall, updates and open ports"),
            d: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" },
-  probe: { he: "בדיקה", tip: "קריאה מחודשת של מצב המחשב הזה עכשיו", d: "M21 12a9 9 0 1 1-3-6.7M21 4v4h-4" },
-  del: { he: "מחיקה", tip: "הסרת המחשב מהרשימה — המחשב עצמו לא נגע", cls: "danger",
+  probe: { he: L("בדיקה", "Check"), tip: L("קריאה מחודשת של מצב המחשב הזה עכשיו", "Read this computer's state again now"), d: "M21 12a9 9 0 1 1-3-6.7M21 4v4h-4" },
+  del: { he: L("מחיקה", "Remove"), tip: L("הסרת המחשב מהרשימה — המחשב עצמו לא נגע", "Remove the computer from the list — the computer itself is not touched"), cls: "danger",
          d: "M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6" },
 };
 
 // ── the herd: one row per computer ──────────────────────────────────────────────────────────────
 const herdComputer = (where) => (S.herd || []).find((c) => c.where === where) || null;
+// a herd computer's name as a person reads it: `label` is the data (an SSH machine is matched by it), `label_en` the
+// office's English name beside it (herd.py)
+const herdName = (c) => (c ? L(c.label, c.label_en) : "");
 const sshOf = (where) => (S.sshOf || {})[where] || null;
 const norm = (s) => String(s == null ? "" : s).trim().toLowerCase();
 
@@ -368,7 +389,7 @@ async function loadHerd() {
     S.herdErr = "";
   } else {
     S.herdErr = (r.d && r.d.error) || binaSaid(r.status);
-    if (!S.herd.length) S.herd = [{ where: "local", office: "", label: "המחשב הזה", local: true, gives: {} }];
+    if (!S.herd.length) S.herd = [{ where: "local", office: "", label: L("המחשב הזה", "This computer"), local: true, gives: {} }];
   }
   match();
   renderNav();
@@ -380,7 +401,10 @@ async function loadHerd() {
 /** Every herd computer's figures (machine, or security's reading) and its network numbers, at once. */
 async function pulse() {
   if (typeof Host === "undefined" || !(S.herd || []).length) return;
-  await Promise.all(S.herd.map(async (c) => {
+  // on a computer's own page its own tick reads it whole: a brief read here, newer, would replace that answer with
+  // the brief one — no services, no disk (the second reader, DGO-2886: the herd now starts with the page)
+  const own = S.view === "fleet" ? "" : S.where;
+  await Promise.all(S.herd.filter((c) => c.where !== own).map(async (c) => {
     await Host.overview(c.where, true);
     if (!c.gives || c.gives.security) await Host.summary(c.where);
   }));
@@ -400,33 +424,33 @@ function herdRow(c) {
   const swap = d && d.memory && d.memory.swap_total ? Math.round(d.memory.swap_used * 100 / d.memory.swap_total) : null;
   const dk = (d && d.docker) || {};
   const k = h.sum && h.sum.kpi;
-  const net = !k ? `<div class="v muted" title="${esc(h.sumErr || "")}">${c.gives && c.gives.security === false ? "אין אבטחה" : "—"}</div>`
-    : `<div class="v"><span class="num">${Number(k.requests || 0).toLocaleString("he-IL")}</span> <span class="small muted">נכנסו</span></div>` +
-      `<div class="small muted nw"><span class="num">${Number(k.out_dests || 0).toLocaleString("he-IL")}</span> יעדים יוצאים` +
-      `${(k.bans || 0) + (k.would_ban || 0) ? ` · <span class="num">${(k.bans || 0) + (k.would_ban || 0)}</span> חסימות` : ""}</div>`;
+  const net = !k ? `<div class="v muted" title="${esc(h.sumErr || "")}">${c.gives && c.gives.security === false ? L("אין אבטחה", "No security") : "—"}</div>`
+    : `<div class="v"><span class="num">${Number(k.requests || 0).toLocaleString(LOC)}</span> <span class="small muted">${L("נכנסו", "came in")}</span></div>` +
+      `<div class="small muted nw"><span class="num">${Number(k.out_dests || 0).toLocaleString(LOC)}</span> ${L("יעדים יוצאים", "outbound destinations")}` +
+      `${(k.bans || 0) + (k.would_ban || 0) ? ` · <span class="num">${(k.bans || 0) + (k.would_ban || 0)}</span> ${L("חסימות", "blocks")}` : ""}</div>`;
   const st = ssh ? stateOf(ssh) : null;
-  const state = answering ? '<span class="pill ok">עונה</span>' : h.at || h.err
-    ? `<span class="pill bad" title="${esc(h.err || "")}">לא עונה</span>` : '<span class="pill unset">בודק…</span>';
-  return `<a class="hrow" href="c/${encodeURIComponent(c.where)}" data-where="${esc(c.where)}" title="פתיחת המחשב: משאבים, רשת, אחסון${ssh ? " וגישה" : ""}">
-    <div class="hname"><div class="ht"><b>${esc(c.label)}</b>${c.local ? '<span class="pill ok">הלשכה הזאת</span>' : `<span class="pill unset" title="לשכה ${esc(c.office)}">לשכה מקושרת</span>`}${state}</div>
-      <div class="small muted"${d ? ` title="${esc(d.host.hostname)} · ${esc(d.host.os)}"` : ""}>${c.local ? "המחשב שמריץ את הלשכה" : `לשכה ${esc(c.office)}`}</div></div>
-    ${meter("מעבד", d ? d.cpu.percent : null, d && d.cpu.cores ? `<span class="num">${d.cpu.cores}</span> ליבות` : "")}
-    ${meter("זיכרון", d ? d.memory.percent : null, d ? `<span class="num">${bytes(d.memory.total)}</span>` : "",
-      swap == null ? "" : `<div class="small nw ${swap >= 90 ? "bad-t" : swap >= 75 ? "warn-t" : "muted"}">swap <span class="num">${swap}%</span></div>`)}
-    ${meter(disk && disk.label ? `דיסק ${esc(disk.label)}` : "דיסק", disk ? disk.percent : null, disk ? `<span class="num">${bytes(disk.free)}</span> פנוי` : "")}
-    <div class="hcell"><div class="k">מכולות</div>${answering ? `<div class="v"><span class="num">${dk.containers_running || 0}/${dk.containers_total || 0}</span></div>` +
-      `<div class="small ${dk.containers_unhealthy ? "bad-t" : "muted"} nw">${dk.containers_unhealthy ? `${dk.containers_unhealthy} לא תקינות` : "כולן תקינות"}</div>` : '<div class="v muted">—</div>'}</div>
-    <div class="hcell"><div class="k">רשת · יממה</div>${net}</div>
-    <div class="hcell"><div class="k">SSH</div><div class="v">${st ? `<span class="pill ${st.cls}">${esc(st.he)}</span>` : '<span class="small muted">אין</span>'}</div></div>
+  const state = answering ? `<span class="pill ok">${L("עונה", "Answering")}</span>` : h.at || h.err
+    ? `<span class="pill bad" title="${esc(h.err || "")}">${L("לא עונה", "Not answering")}</span>` : `<span class="pill unset">${L("בודק…", "Checking…")}</span>`;
+  return `<a class="hrow" href="c/${encodeURIComponent(c.where)}" data-where="${esc(c.where)}" title="${ssh ? L("פתיחת המחשב: משאבים, רשת, אחסון וגישה", "Open the computer: resources, network, storage and access") : L("פתיחת המחשב: משאבים, רשת, אחסון", "Open the computer: resources, network, storage")}">
+    <div class="hname"><div class="ht"><b>${esc(herdName(c))}</b>${c.local ? `<span class="pill ok">${L("הלשכה הזאת", "This office")}</span>` : `<span class="pill unset" title="${L("לשכה", "Office")} ${esc(c.office)}">${L("לשכה מקושרת", "Linked office")}</span>`}${state}</div>
+      <div class="small muted"${d ? ` title="${esc(d.host.hostname)} · ${esc(d.host.os)}"` : ""}>${c.local ? L("המחשב שמריץ את הלשכה", "The computer that runs the office") : `${L("לשכה", "Office")} ${esc(c.office)}`}</div></div>
+    ${meter(L("מעבד", "CPU"), d ? d.cpu.percent : null, d && d.cpu.cores ? `<span class="num">${d.cpu.cores}</span> ${L("ליבות", "cores")}` : "")}
+    ${meter(L("זיכרון", "Memory"), d ? d.memory.percent : null, d ? `<span class="num">${bytes(d.memory.total)}</span>` : "",
+      swap == null ? "" : `<div class="small nw ${swap >= 90 ? "bad-t" : swap >= 75 ? "warn-t" : "muted"}">${L("זיכרון החלפה", "swap")} <span class="num">${swap}%</span></div>`)}
+    ${meter(disk && disk.label ? `${L("דיסק", "Disk")} ${esc(disk.label)}` : L("דיסק", "Disk"), disk ? disk.percent : null, disk ? `<span class="num">${bytes(disk.free)}</span> ${L("פנוי", "free")}` : "")}
+    <div class="hcell"><div class="k">${L("מכולות", "Containers")}</div>${answering ? `<div class="v"><span class="num">${dk.containers_running || 0}/${dk.containers_total || 0}</span></div>` +
+      `<div class="small ${dk.containers_unhealthy ? "bad-t" : "muted"} nw">${dk.containers_unhealthy ? `${dk.containers_unhealthy} ${L("לא תקינות", "unhealthy")}` : L("כולן תקינות", "all healthy")}</div>` : '<div class="v muted">—</div>'}</div>
+    <div class="hcell"><div class="k">${L("רשת · יממה", "Network · 24 h")}</div>${net}</div>
+    <div class="hcell"><div class="k">SSH</div><div class="v">${st ? `<span class="pill ${st.cls}">${esc(st.he)}</span>` : `<span class="small muted">${L("אין", "None")}</span>`}</div></div>
   </a>`;
 }
 
 function renderHerd() {
   const mount = $("herdMount");
   const herd = S.herd || [];
-  $("herdHint").textContent = herd.length > 1 ? `${herd.length} מחשבים · המחשב הזה ו־${herd.length - 1} לשכות מקושרות` : herd.length ? "המחשב הזה" : "";
-  if (!herd.length) { mount.innerHTML = `<div class="spin">${esc(S.herdErr || "טוען את מחשבי הלשכות…")}</div>`; return; }
-  mount.innerHTML = (S.herdErr ? alertBox("warn", "<b>רשימת הלשכות לא נקראה.</b> " + esc(S.herdErr)) : "") +
+  $("herdHint").textContent = herd.length > 1 ? L(`${herd.length} מחשבים · המחשב הזה ו${herd.length === 2 ? "לשכה מקושרת אחת" : `־${herd.length - 1} לשכות מקושרות`}`,`${herd.length} computers · this one and ${herd.length - 1} linked office${herd.length === 2 ? "" : "s"}`) : herd.length ? L("המחשב הזה", "This computer") : "";
+  if (!herd.length) { mount.innerHTML = `<div class="spin">${esc(S.herdErr || L("טוען את מחשבי הלשכות…", "Loading the offices' computers…"))}</div>`; return; }
+  mount.innerHTML = (S.herdErr ? alertBox("warn", L("<b>רשימת הלשכות לא נקראה.</b> ", "<b>The list of offices was not read.</b> ") + esc(S.herdErr)) : "") +
     `<div class="herd">${herd.map(herdRow).join("")}</div>`;
 }
 
@@ -438,8 +462,8 @@ function renderNav() {
   const others = (S.computers || []).filter((x) => !S.matched.has(x.id)).length;
   const items = (S.herd || []).map((c) => {
     const h = S.hd[c.where] || {};
-    return { id: "c:" + c.where, label: c.label, icon: c.local ? "monitor" : "server", href: "c/" + encodeURIComponent(c.where),
-             title: c.local ? "המחשב שמריץ את הלשכה" : "המחשב של לשכה " + c.office, badge: h.err ? "!" : "" };
+    return { id: "c:" + c.where, label: herdName(c), icon: c.local ? "monitor" : "server", href: "c/" + encodeURIComponent(c.where),
+             title: c.local ? L("המחשב שמריץ את הלשכה", "The computer that runs the office") : L("המחשב של לשכה ", "The computer of office ") + c.office, badge: h.err ? "!" : "" };
   });
   const sig = JSON.stringify([S.office, others, items]);
   if (sig !== navSig) {
@@ -448,10 +472,10 @@ function renderNav() {
     host.classList.remove("bnv");
     NAV = BinaNav.mount(host, {
       id: "computers",
-      brand: { name: "מחשבים", sub: S.office ? "לשכה " + S.office : "", avatar: "מ", href: "./" },
-      sections: [{ items: [{ id: "all", label: "כל המחשבים", icon: "grid", href: "./" }] },
-                 { title: "מחשבי הלשכות", items }],
-      footer: { text: others ? `ועוד ${others} ${others === 1 ? "שרת" : "שרתים"} ב־SSH` : "" },
+      brand: { name: L("מחשבים", "Computers"), sub: S.office ? L("לשכה ", "Office ") + S.office : "", avatar: L("מ", "C"), href: "./" },
+      sections: [{ items: [{ id: "all", label: L("כל המחשבים", "All computers"), icon: "grid", href: "./" }] },
+                 { title: L("מחשבי הלשכות", "The offices' computers"), items }],
+      footer: { text: others ? L(`ועוד ${others} ${others === 1 ? "שרת" : "שרתים"} ב־SSH`, `and ${others} more ${others === 1 ? "server" : "servers"} over SSH`) : "" },
     });
     const t = $("navToggle");
     if (t && !t.innerHTML.trim()) t.innerHTML = BinaNav.svg("menu");
@@ -460,7 +484,8 @@ function renderNav() {
 }
 
 // ── where we are: the fleet (`/`) or one computer (`/c/<where>/<tab>`), in the path ───────────────────
-const FLEET_SUB = "כל מחשבי הלשכות — המחשב הזה ומחשבי הלשכות המקושרות, עם המשאבים והרשת שלהם בזמן אמת; ושרתים נוספים ב־SSH.";
+const FLEET_SUB = L("כל מחשבי הלשכות — המחשב הזה ומחשבי הלשכות המקושרות, עם המשאבים והרשת שלהם בזמן אמת; ושרתים נוספים ב־SSH.",
+                    "Every computer of the offices — this one and the linked offices' computers, with their resources and network in real time; and more servers over SSH.");
 function paintView() {
   const parts = routeOf().split("/");
   const isHost = parts[0] === "c" && Boolean(parts[1]);
@@ -480,7 +505,7 @@ function paintView() {
     if (typeof Host !== "undefined") Host.open(S.where, S.tab, { win, detail });
   } else {
     if (typeof Host !== "undefined") Host.close();
-    $("viewTitle").textContent = "מחשבים";
+    $("viewTitle").textContent = L("מחשבים", "Computers");
     $("viewSub").textContent = FLEET_SUB;
     $("viewSub").title = "";   // a computer's page left its hostname here
     render();
@@ -490,12 +515,12 @@ function paintView() {
 }
 function paintHeader() {
   // a deep link can paint before the herd answered: this office's computer has its name already
-  const c = herdComputer(S.where) || (S.where === "local" ? { label: "המחשב הזה", local: true, office: S.office }
+  const c = herdComputer(S.where) || (S.where === "local" ? { label: L("המחשב הזה", "This computer"), local: true, office: S.office }
                                                           : { label: S.where, office: S.where });
   const h = S.hd[S.where] || {}, d = h.ov;
-  $("viewTitle").textContent = c.label;
+  $("viewTitle").textContent = herdName(c);
   // whose computer it is, in words; what it calls itself and its system are the line's hover (UI law 3, DGO-387)
-  $("viewSub").textContent = c.local ? "הלשכה הזאת" : "לשכה " + c.office;
+  $("viewSub").textContent = c.local ? L("הלשכה הזאת", "This office") : L("לשכה ", "Office ") + c.office;
   $("viewSub").title = [d && d.host.hostname, d && d.host.os].filter(Boolean).join(" · ");
   document.querySelectorAll("#tabs [data-tab]").forEach((b) => {
     b.setAttribute("aria-selected", b.dataset.tab === S.tab ? "true" : "false");
@@ -511,7 +536,7 @@ function onHostPainted(where) {
   const at = S.tab === "net" ? h.nsumAt : h.at, err = S.tab === "net" ? h.nsumErr : h.err;
   const el = $("live");
   el.dataset.stale = at && !err && Date.now() - at < 75000 ? "0" : "1";
-  $("liveText").textContent = at ? (err ? "לא ענה · " : "עודכן ") + new Date(at).toLocaleTimeString("he-IL") : (err ? "לא ענה" : "אין תשובה מהמחשב");
+  $("liveText").textContent = at ? (err ? L("לא ענה · ", "No answer · ") : L("עודכן ", "Updated ")) + new Date(at).toLocaleTimeString(LOC) : (err ? L("לא ענה", "No answer") : L("אין תשובה מהמחשב", "No answer from the computer"));
 }
 
 // ── the table ───────────────────────────────────────────────────────────────────
@@ -535,34 +560,34 @@ function render() {
   figure("kOk", ready, "done");
   figure("kWait", (S.computers || []).filter((c) => c.state === "needs_action").length, "person");
   figure("kErr", herd.filter((c) => (S.hd[c.where] || {}).err).length + list.filter((c) => c.state === "error" || c.state === "missing").length, "failed");
-  $("kRes").innerHTML = ready ? `${cores(cpu)} · <bdi>${bytes(ram)}</bdi>` : `<span class="none">אין מחשב שעונה</span>`;
-  $("tblHint").textContent = list.length === 1 ? "שרת אחד" : list.length ? `${list.length} שרתים` : "";
+  $("kRes").innerHTML = ready ? `${cores(cpu)} · <bdi>${bytes(ram)}</bdi>` : `<span class="none">${L("אין מחשב שעונה", "No computer answers")}</span>`;
+  $("tblHint").textContent = list.length === 1 ? L("שרת אחד", "one server") : list.length ? `${list.length} ${L("שרתים", "servers")}` : "";
   renderHerd();
 
   const alerts = [];
   if (S.key && !S.key.public_key) {
-    alerts.push(alertBox("warn", "<b>מפתח הלשכה עדיין לא נוצר.</b> " +
-      "הוא נוצר עם עליית השירות — רענן את הדף בעוד רגע."));
+    alerts.push(alertBox("warn", L("<b>מפתח הלשכה עדיין לא נוצר.</b> הוא נוצר עם עליית השירות — רענן את הדף בעוד רגע.",
+      "<b>The office's key has not been made yet.</b> It is made when the service starts — refresh the page in a moment.")));
   }
   if (S.vaultError) {
-    alerts.push(alertBox("bad", "<b>כספת החיבורים אינה זמינה.</b> " + esc(S.vaultError) +
-      " — רשימת המחשבים נשמרת שם, ולכן היא לא תוצג עד שהשירות יחזור."));
+    alerts.push(alertBox("bad", L("<b>כספת החיבורים אינה זמינה.</b> ", "<b>The connections vault is unavailable.</b> ") + esc(S.vaultError) +
+      L(" — רשימת המחשבים נשמרת שם, ולכן היא לא תוצג עד שהשירות יחזור.", " — the list of computers is kept there, so it is not shown until the service is back.")));
   }
   if (list.some((c) => c.state === "needs_action")) {
-    alerts.push(alertBox("warn", "<b>יש מחשב שממתין לאישור המפתח.</b> " +
-      "לחץ על „אישור המפתח” בשורה שלו — תוצג הפקודה המדויקת שמריצים בתוך המחשב."));
+    alerts.push(alertBox("warn", L("<b>יש מחשב שממתין לאישור המפתח.</b> לחץ על „אישור המפתח” בשורה שלו — תוצג הפקודה המדויקת שמריצים בתוך המחשב.",
+      "<b>A computer is waiting for the key to be approved.</b> Press “Approve the key” on its row — the exact command to run inside the computer is shown.")));
   }
   const folded = Object.entries(S.sshOf || {}).filter(([, c]) => c.state === "needs_action");
   if (folded.length) {
     const c = herdComputer(folded[0][0]);
-    alerts.push(alertBox("warn", `<b>${esc((c && c.label) || folded[0][1].label)} ממתין לאישור מפתח ה־SSH של הלשכה.</b> ` +
-      "פתח אותו ובחר „גישה” — שם הפקודה המדויקת שמריצים בתוך המחשב."));
+    alerts.push(alertBox("warn", `<b>${esc(herdName(c) || folded[0][1].label)} ${L("ממתין לאישור מפתח ה־SSH של הלשכה.", "is waiting to approve the office's SSH key.")}</b> ` +
+      L("פתח אותו ובחר „גישה” — שם הפקודה המדויקת שמריצים בתוך המחשב.", "Open it and choose “Access” — the exact command to run inside the computer is there.")));
   }
   $("alerts").innerHTML = alerts.join("");
 
   const mount = $("tableMount");
   if (!list.length && !S.vaultError) {
-    mount.innerHTML = `<div class="spin">אין שרתים נוספים. מחשב שמחובר ב־SSH ואינו לשכה מקושרת יופיע כאן.</div>`;
+    mount.innerHTML = `<div class="spin">${L("אין שרתים נוספים. מחשב שמחובר ב־SSH ואינו לשכה מקושרת יופיע כאן.", "No more servers. A computer connected over SSH that is not a linked office shows here.")}</div>`;
     return;
   }
   const rows = list.map((c) => {
@@ -584,21 +609,21 @@ function render() {
       ? `<span class="num">${pct(m.used_percent)}</span><div class="small muted nw"><span class="num">${bytes(m.used)} / ${bytes(m.total)}</span></div>${bar(m.used_percent)}`
       : "—");
     return `<tr data-id="${esc(c.id)}">
-      <td data-th="מצב"><div class="cell"><span class="pill ${st.cls}">${esc(st.he)}</span></div></td>
-      <td data-th="מחשב"><div class="cell"><span class="name" title="${esc(whereTip(c))}"><bdi>${esc(nameOf(c))}</bdi></span>
+      <td data-th="${TH.state}"><div class="cell"><span class="pill ${st.cls}">${esc(st.he)}</span></div></td>
+      <td data-th="${TH.computer}"><div class="cell"><span class="name" title="${esc(whereTip(c))}"><bdi>${esc(nameOf(c))}</bdi></span>
         ${c.builtin && c.note ? `<div class="small muted">${esc(c.note)}</div>` : ""}</div></td>
-      <td data-th="מערכת"><div class="cell">${c.ok && c.os ? `<bdi>${esc(c.os)}</bdi>` : "—"}
-        ${c.ok ? `<div class="small muted">פועל ${uptime}</div>` : ""}</div></td>
-      <td data-th="עומס"><div class="cell"><span class="num nw">${cpuCell}</span>
+      <td data-th="${TH.system}"><div class="cell">${c.ok && c.os ? `<bdi>${esc(c.os)}</bdi>` : "—"}
+        ${c.ok ? `<div class="small muted">${L("פועל", "up")} ${uptime}</div>` : ""}</div></td>
+      <td data-th="${TH.load}"><div class="cell"><span class="num nw">${cpuCell}</span>
         ${c.ok && c.ncpu ? `<div class="small muted">${cores(c.ncpu)}</div>` : ""}</div></td>
-      <td data-th="זיכרון"><div class="cell">${use(mem)}</div></td>
-      <td data-th="דיסק"><div class="cell">${use(disk)}</div></td>
-      <td data-th="פעולות"><div class="cell rowacts">${acts.join("")}</div></td>
+      <td data-th="${TH.memory}"><div class="cell">${use(mem)}</div></td>
+      <td data-th="${TH.disk}"><div class="cell">${use(disk)}</div></td>
+      <td data-th="${TH.actions}"><div class="cell rowacts">${acts.join("")}</div></td>
     </tr>`;
   }).join("");
   mount.innerHTML = `<table class="table"><thead><tr>
-      <th>מצב</th><th>מחשב</th><th>מערכת</th><th>עומס</th>
-      <th>זיכרון</th><th>דיסק</th><th>פעולות</th>
+      <th>${TH.state}</th><th>${TH.computer}</th><th>${TH.system}</th><th>${TH.load}</th>
+      <th>${TH.memory}</th><th>${TH.disk}</th><th>${TH.actions}</th>
     </tr></thead><tbody>${rows}</tbody></table>`;
 
   // a machine that is not ok carries its own explanation and its own next step — never a raw error
@@ -608,7 +633,7 @@ function render() {
       alertBox(c.state === "no_ssh" ? "" : c.state === "needs_action" ? "warn" : "bad",
         `<b title="${esc(whereTip(c))}">${esc(nameOf(c))}:</b> ${esc(c.reason)}` +
         (c.action ? `<div class="small">${esc(c.action)}</div>` : "") +
-        (c.stderr ? `<details class="raw"><summary>הפלט של SSH</summary><pre class="out err">${esc(c.stderr)}</pre></details>` : ""))).join(""));
+        (c.stderr ? `<details class="raw"><summary>${L("הפלט של SSH", "SSH's output")}</summary><pre class="out err">${esc(c.stderr)}</pre></details>` : ""))).join(""));
   }
 }
 
@@ -618,17 +643,17 @@ function renderKey() {
   // the fingerprint is how a person checks the key on the other side: not body text, but one move away — a hover
   // on the key and on its copy button, and a disclosure a touch screen can open
   $("keyFp").innerHTML = k.fingerprint
-    ? `<details><summary>טביעת אצבע</summary><span class="mono">${esc(k.fingerprint)}</span></details>` : "";
-  $("pubKey").title = k.fingerprint ? "טביעת אצבע: " + k.fingerprint : "";
-  $("btnCopyKey").title = k.fingerprint ? "מעתיק את המפתח הציבורי · טביעת אצבע: " + k.fingerprint : "";
+    ? `<details><summary>${L("טביעת אצבע", "Fingerprint")}</summary><span class="mono">${esc(k.fingerprint)}</span></details>` : "";
+  $("pubKey").title = k.fingerprint ? L("טביעת אצבע: ", "Fingerprint: ") + k.fingerprint : "";
+  $("btnCopyKey").title = k.fingerprint ? L("מעתיק את המפתח הציבורי · טביעת אצבע: ", "Copies the public key · fingerprint: ") + k.fingerprint : "";
   $("btnCopyKey").disabled = !k.public_key;
-  $("keyState").textContent = k.public_key ? "מוכן" : "טרם נוצר";
+  $("keyState").textContent = k.public_key ? L("מוכן", "Ready") : L("טרם נוצר", "Not made yet");
 }
 
 async function load(probe) {
   const r = await api("api/computers" + (probe ? "" : "?probe=0"));
   if (!r.ok) {
-    S.vaultError = (r.d && r.d.error) || "שגיאה בקריאת רשימת המחשבים";
+    S.vaultError = (r.d && r.d.error) || L("שגיאה בקריאת רשימת המחשבים", "The list of computers could not be read");
     if (!S.computers.length) $("tableMount").innerHTML = `<div class="spin">${esc(S.vaultError)}</div>`;
     render();
     setLive(false);
@@ -640,6 +665,8 @@ async function load(probe) {
   S.at = Date.now();
   match();
   render();
+  renderNav();                        // the herd may have drawn first: the nav's SSH count is the SSH list's (DGO-2886)
+  if (S.view !== "fleet") paintHeader();   // …and a computer's page shows its «גישה» tab once its SSH machine is known
   renderKey();
   if (S.view === "fleet") setLive(true);
 }
@@ -649,8 +676,8 @@ function setLive(fresh) {
   // the shared page-chrome chip reads `data-stale`, not a class: one attribute an app can set
   // without knowing any of the component's CSS (see platform-base/bina-ui/bina-page.css)
   el.dataset.stale = fresh ? "0" : "1";
-  const t = S.at ? new Date(S.at).toLocaleTimeString("he-IL") : "";
-  $("liveText").textContent = fresh ? "עודכן " + t : "אין תשובה מהשרת";
+  const t = S.at ? new Date(S.at).toLocaleTimeString(LOC) : "";
+  $("liveText").textContent = fresh ? L("עודכן ", "Updated ") + t : L("אין תשובה מהשרת", "No answer from the server");
 }
 
 // ── actions ─────────────────────────────────────────────────────────────────────
@@ -670,11 +697,12 @@ async function probeOne(id) {
 
 async function del(id) {
   const c = findComputer(id) || {};
-  if (!await binaAsk({ title: "להסיר את המחשב מהרשימה?", ok: "הסרה", danger: true,
-                       body: "המחשב עצמו לא נגע — רק הרשומה נמחקת מכספת החיבורים. אפשר להוסיף אותו שוב בכל רגע.",
-                       facts: [["מחשב", nameOf(c) || id], ["כתובת", c.host || "—"]] })) return;
+  if (!await binaAsk({ title: L("להסיר את המחשב מהרשימה?", "Remove the computer from the list?"), ok: L("הסרה", "Remove"), danger: true,
+                       body: L("המחשב עצמו לא נגע — רק הרשומה נמחקת מכספת החיבורים. אפשר להוסיף אותו שוב בכל רגע.",
+                               "The computer itself is not touched — only its record is removed from the connections vault. It can be added again at any time."),
+                       facts: [[L("מחשב", "Computer"), nameOf(c) || id], [L("כתובת", "Address"), c.host || "—"]] })) return;
   const r = await api("api/computers/" + encodeURIComponent(id), { method: "DELETE" });
-  if (!r.ok) { binaTell((r.d && r.d.error) || "המחיקה נכשלה", "bad"); return; }
+  if (!r.ok) { binaTell((r.d && r.d.error) || L("המחיקה נכשלה", "The removal failed"), "bad"); return; }
   await load(true);
 }
 
@@ -743,7 +771,7 @@ document.addEventListener("click", (e) => {
   else if (act.dataset.act === "probe") {
     const worded = !act.querySelector("svg");
     act.disabled = true; act.classList.add("busy");
-    if (worded) act.textContent = "בודק…";
+    if (worded) act.textContent = L("בודק…", "Checking…");
     probeOne(id).finally(() => {             // a row that answered was redrawn; one that did not gets its button back
       act.disabled = false; act.classList.remove("busy");
       if (worded) act.textContent = ACTS.probe.he;
@@ -760,10 +788,10 @@ document.addEventListener("keydown", (e) => {
 async function copyText(text, label, el) {
   try {
     await navigator.clipboard.writeText(text);
-    const old = el.textContent; el.textContent = "הועתק";
+    const old = el.textContent; el.textContent = L("הועתק", "Copied");
     setTimeout(() => { el.textContent = old; }, 1600);
   } catch (err) {
-    binaTell("ההעתקה האוטומטית נחסמה בדפדפן — סמן את הטקסט והעתק ידנית.", "warn");
+    binaTell(L("ההעתקה האוטומטית נחסמה בדפדפן — סמן את הטקסט והעתק ידנית.", "The browser blocked the automatic copy — select the text and copy it by hand."), "warn");
   }
 }
 
@@ -771,7 +799,7 @@ async function copyText(text, label, el) {
 function openExec(id) {
   const c = findComputer(id) || {};
   S.execId = id;
-  $("execTitle").textContent = "הרצת פקודה ב־" + nameOf(c);
+  $("execTitle").textContent = L("הרצת פקודה ב־", "Run a command on ") + nameOf(c);
   $("execStatus").textContent = "";
   $("execResult").innerHTML = "";
   $("fCmd").value = "";
@@ -783,10 +811,10 @@ function openExec(id) {
 async function run() {
   if (S.busy) return;
   const cmd = $("fCmd").value;
-  if (!cmd.trim()) { $("execStatus").textContent = "צריך לכתוב פקודה."; return; }
+  if (!cmd.trim()) { $("execStatus").textContent = L("צריך לכתוב פקודה.", "Write a command first."); return; }
   S.busy = true;
   $("btnRun").disabled = true;
-  $("execStatus").textContent = "מריץ…";
+  $("execStatus").textContent = L("מריץ…", "Running…");
   $("execResult").innerHTML = "";
   const timeout = parseInt($("fTimeout").value, 10) || 60;
   const r = await postJson("api/computers/" + encodeURIComponent(S.execId) + "/exec",
@@ -796,15 +824,15 @@ async function run() {
   const d = r.d || {};
   if (!r.ok) {
     $("execStatus").textContent = "";
-    $("execResult").innerHTML = alertBox("bad", esc(d.error || "ההרצה נכשלה"));
+    $("execResult").innerHTML = alertBox("bad", esc(d.error || L("ההרצה נכשלה", "The run failed")));
     return;
   }
   const code = d.code == null ? "—" : d.code;
-  $("execStatus").textContent = `קוד יציאה ${code}` + (d.elapsed != null ? ` · ${d.elapsed}s` : "");
+  $("execStatus").textContent = `${L("קוד יציאה", "Exit code")} ${code}` + (d.elapsed != null ? ` · ${d.elapsed}s` : "");
   const body = [];
   if (d.reason) body.push(alertBox(d.state === "needs_action" ? "warn" : "bad", esc(d.reason) +
     (d.action ? `<div class="small">${esc(d.action)}</div>` : "")));
-  body.push(`<div class="small muted">stdout</div><pre class="out">${esc(d.stdout || "(ריק)")}</pre>`);
+  body.push(`<div class="small muted">stdout</div><pre class="out">${esc(d.stdout || L("(ריק)", "(empty)"))}</pre>`);
   if (d.stderr) body.push(`<div class="small muted" style="margin-top:10px">stderr</div><pre class="out err">${esc(d.stderr)}</pre>`);
   $("execResult").innerHTML = body.join("");
   // the command may have changed the machine (a reboot, a service restart) — re-probe it
@@ -815,16 +843,16 @@ async function run() {
 async function openAuth(id) {
   const c = findComputer(id) || {};
   S.authId = id;
-  $("authTitle").textContent = "אישור המפתח ב־" + nameOf(c);
+  $("authTitle").textContent = L("אישור המפתח ב־", "Approve the key on ") + nameOf(c);
   $("authStatus").textContent = "";
-  $("authKey").textContent = "טוען…";
+  $("authKey").textContent = L("טוען…", "Loading…");
   $("authCmd").textContent = "";
   openModal("authModal");
   if (S.view === "fleet") showRoute(String(id));
   const r = await postJson("api/computers/" + encodeURIComponent(id) + "/authorize-command");
   if (!r.ok) {
     $("authKey").textContent = "—";
-    $("authCmd").textContent = (r.d && r.d.error) || "לא ניתן להפיק את הפקודה";
+    $("authCmd").textContent = (r.d && r.d.error) || L("לא ניתן להפיק את הפקודה", "The command could not be made");
     return;
   }
   $("authKey").textContent = r.d.public_key || "—";
@@ -835,10 +863,10 @@ async function openAuth(id) {
 async function add() {
   if (S.busy) return;
   const host = $("fHost").value.trim();
-  if (!host) { $("addErr").innerHTML = alertBox("bad", "צריך כתובת."); return; }
+  if (!host) { $("addErr").innerHTML = alertBox("bad", L("צריך כתובת.", "An address is needed.")); return; }
   S.busy = true;
   $("btnAddGo").disabled = true;
-  $("addStatus").textContent = "מוסיף ובודק…";
+  $("addStatus").textContent = L("מוסיף ובודק…", "Adding and checking…");
   $("addErr").innerHTML = "";
   const r = await postJson("api/computers", {
     host: host,
@@ -851,7 +879,7 @@ async function add() {
   $("btnAddGo").disabled = false;
   $("addStatus").textContent = "";
   if (!r.ok) {
-    $("addErr").innerHTML = alertBox("bad", esc((r.d && r.d.error) || "ההוספה נכשלה"));
+    $("addErr").innerHTML = alertBox("bad", esc((r.d && r.d.error) || L("ההוספה נכשלה", "Adding it failed")));
     return;
   }
   const id = r.d.id;
@@ -878,17 +906,20 @@ $("btnRun").onclick = run;
 $("btnCopyKey").onclick = (e) => copyText(S.key && S.key.public_key || "", "key", e.target);
 $("btnCopyAuth").onclick = (e) => copyText($("authCmd").textContent || "", "cmd", e.target);
 $("btnAuthProbe").onclick = async () => {
-  $("authStatus").textContent = "בודק…";
+  $("authStatus").textContent = L("בודק…", "Checking…");
   const r = await probeOne(S.authId);
   const ok = r.d && r.d.ok;
-  $("authStatus").textContent = ok ? "המחשב מחובר" : ((r.d && r.d.reason) || "עדיין לא");
+  $("authStatus").textContent = ok ? L("המחשב מחובר", "The computer is connected") : ((r.d && r.d.reason) || L("עדיין לא", "Not yet"));
   if (ok) setTimeout(() => closeModal("authModal"), 1200);
 };
 $("fCmd").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); }
 });
 
-load(true).then(() => { loadHerd(); applyDialog(); });
+// the herd's figures do not wait for the SSH list: its probes took 4.4 s on the HP, and every figure of the herd waited
+// behind them (DGO-2886). load() and loadHerd() each match the two lists when their own arrives.
+load(true).then(() => applyDialog());
+loadHerd();
 // the fleet is polled, not watched: one SSH round trip per machine per cycle (the server caches it
 // for 20s), and NOTHING while the tab is hidden — a background dashboard must not keep waking
 // remote machines. The herd's figures move faster (machine samples every ten seconds), and only
@@ -910,37 +941,37 @@ document.addEventListener("DOMContentLoaded", paintView);
  */
 async function openAudit(id) {
   const c = (S.computers || []).find((x) => x.id === id) || {};
-  $("auditTitle").textContent = "אבטחת המחשב — " + (nameOf(c) || id);
-  $("auditBody").innerHTML = '<div class="spin">בודק את המחשב… (סריקה של הגדרות, חומת אש, עדכונים ופורטים)</div>';
+  $("auditTitle").textContent = L("אבטחת המחשב — ", "The computer's security — ") + (nameOf(c) || id);
+  $("auditBody").innerHTML = `<div class="spin">${L("בודק את המחשב… (סריקה של הגדרות, חומת אש, עדכונים ופורטים)", "Checking the computer… (its settings, firewall, updates and ports)")}</div>`;
   openModal("auditModal");
   const r = await api("api/computers/" + encodeURIComponent(id) + "/audit");
   if (!r.ok) {
-    $("auditBody").innerHTML = alertBox("bad", "<b>הבדיקה לא רצה.</b> " +
+    $("auditBody").innerHTML = alertBox("bad", L("<b>הבדיקה לא רצה.</b> ", "<b>The check did not run.</b> ") +
       esc((r.d && (r.d.error || r.d.reason)) || binaSaid(r.status)) +
-      (r.d && r.d.stderr ? `<details class="raw"><summary>הפלט של SSH</summary><pre class="out err">${esc(r.d.stderr)}</pre></details>` : ""));
+      (r.d && r.d.stderr ? `<details class="raw"><summary>${L("הפלט של SSH", "SSH's output")}</summary><pre class="out err">${esc(r.d.stderr)}</pre></details>` : ""));
     return;
   }
   const d = r.d;
   const order = { error: 0, warn: 1, info: 2, ok: 3 };
-  const he = { error: "שגיאה", warn: "אזהרה", info: "מידע", ok: "תקין" };
+  const he = { error: L("שגיאה", "Error"), warn: L("אזהרה", "Warning"), info: L("מידע", "Info"), ok: L("תקין", "OK") };
   const cls = { error: "bad", warn: "warn", info: "unset", ok: "ok" };
   const rows = (d.findings || []).slice().sort((a, b) => order[a.severity] - order[b.severity])
     .map((f) => `<div class="audit-row ${esc(f.severity)}">
       <div class="audit-top"><span class="pill ${cls[f.severity]}">${esc(he[f.severity] || f.severity)}</span>
         <b>${esc(f.title)}</b></div>
       ${f.detail ? `<div class="small muted">${esc(f.detail)}</div>` : ""}
-      ${f.fix ? `<div class="small fix">מה עושים: ${esc(f.fix)}</div>` : ""}
+      ${f.fix ? `<div class="small fix">${L("מה עושים:", "What to do:")} ${esc(f.fix)}</div>` : ""}
     </div>`).join("");
   const facts = Object.entries(d.facts || {}).map(([k, v]) =>
     `<tr><td class="mono small">${esc(k)}</td><td class="mono small">${esc(v)}</td></tr>`).join("");
   $("auditBody").innerHTML = `
     <div class="callout ${d.state === "ok" ? "" : d.state === "warn" ? "warn" : "bad"}">
-      <b>${esc(d.label || d.host)}</b> — ${[["error", "שגיאה אחת", "שגיאות"], ["warn", "אזהרה אחת", "אזהרות"],
-        ["info", "הערה אחת", "הערות"]].map(([k, one, many]) => (d.counts[k] === 1 ? one : `${d.counts[k]} ${many}`)).join(", ")}.
-      ${d.cached ? "תוצאה מהבדיקה האחרונה (עד 5 דקות)." : ""}
+      <b>${esc(d.label || d.host)}</b> — ${[["error", L("שגיאה אחת", "one error"), L("שגיאות", "errors")], ["warn", L("אזהרה אחת", "one warning"), L("אזהרות", "warnings")],
+        ["info", L("הערה אחת", "one note"), L("הערות", "notes")]].map(([k, one, many]) => (d.counts[k] === 1 ? one : `${d.counts[k]} ${many}`)).join(", ")}.
+      ${d.cached ? L("תוצאה מהבדיקה האחרונה (עד 5 דקות).", "The result of the last check (up to 5 minutes old).") : ""}
     </div>
     ${rows}
-    <details><summary>הנתונים הגולמיים מהמחשב</summary>
+    <details><summary>${L("הנתונים הגולמיים מהמחשב", "The raw facts from the computer")}</summary>
       <table class="table small"><tbody>${facts}</tbody></table></details>`;
 }
 

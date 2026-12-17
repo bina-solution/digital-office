@@ -12,7 +12,9 @@ import os, base64, hashlib, json, re, secrets, time, calendar, datetime
 import urllib.parse
 import requests
 from email.utils import parsedate_to_datetime
-from flask import Flask, request, jsonify, send_from_directory, Response, has_request_context
+from flask import Flask, request, jsonify, send_from_directory, Response, has_request_context, g
+
+import office_identity
 
 # ── Sentry/GlitchTip error reporting (platform standard) ──────────────────────────
 # Wired declaratively: glitchtip-push mints this service's project + deterministic DSN into
@@ -38,6 +40,36 @@ GI = os.environ.get("GMAIL_IMAP_URL", "http://mailapi:8970")
 # down a TCP connection per call, and this proxy fronts EVERY read the SPA makes — a message open is
 # three upstream calls on its own. requests.Session is thread-safe for plain requests like these.
 _HTTP = requests.Session()
+
+
+# ── who this browser is (office_identity.py, DGO-3561) ───────────────────────────────────────────
+# The office's sign-in answers, for this browser's own cookie, whether it opens the MAIN account (the
+# shared pointer and the whole account bar, as before) or its OWN mailbox, made on its first open. An
+# own mailbox is pinned below (`_requested_cid`, `_selected`, the account list) and kept out of the
+# office's mail management (office_identity.OWN_ROUTES).
+DOOR = office_identity.Door(mailapi=GI)
+
+
+@app.before_request
+def _office_identity():
+    if not request.path.startswith(("/api/", "/oauth/")):
+        return None
+    g.who = DOOR.who(request.headers.get("Cookie", ""),
+                     request.headers.get("X-Forwarded-Host") or request.host,
+                     request.headers.get("X-Forwarded-Proto") or request.scheme,
+                     # read only to refuse a request no office cookie vouches for (office_identity.py)
+                     claimed={k: request.headers.get("X-authentik-" + k) for k in office_identity.CLAIMED})
+    stop = office_identity.gate(g.who, request.method, request.path)
+    if stop:
+        return jsonify(stop[1]), stop[0]
+    return None
+
+
+def _who():
+    """This request's answer; the main account outside a request or before the gate ran (a non-/api/ path)."""
+    if not has_request_context():
+        return office_identity.main()
+    return getattr(g, "who", None) or office_identity.main()
 
 
 # ── the explicit-connection contract (mailapi service.py `_explicit_connection_required`) ──────
@@ -107,7 +139,10 @@ def _requested_cid():
     cid = _clean(request.args.get("connection_id"))
     if not cid and request.method != "GET":
         cid = _clean((request.get_json(silent=True) or {}).get("connection_id"))
-    return cid
+    own, refusal = office_identity.pinned(_who(), cid)
+    if refusal:
+        raise Upstream(403, refusal, path=request.path)
+    return own or cid
 
 
 def _selected():
@@ -126,6 +161,9 @@ def _selected():
     and a per-op round trip would double this UI's request count. Failures are never cached.
     """
     import time
+    own, _refusal = office_identity.pinned(_who(), None)
+    if own:
+        return own                     # an own mailbox never acts on the shared pointer
     now = time.time()
     if _SEL["id"] and (now - _SEL["at"]) < _SEL_TTL:
         return _SEL["id"]
@@ -163,6 +201,13 @@ def gi(path, method="GET", body=None, timeout=60):
     implicitly — the shape behind the original incident. Here the id is either stated or the request
     raises before a single byte reaches a mailbox.
     """
+    own, _refusal = office_identity.pinned(_who(), None)
+    if own and "connection_id=" in path:
+        # an own mailbox never acts on a connection a path names, unless it is its own (a message id
+        # is quoted into its path, but the pin does not rest on every caller remembering that)
+        named = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query).get("connection_id")
+        if named != [own]:
+            raise Upstream(403, office_identity.not_yours(_who()), path=path.split("?")[0])
     if any(path.startswith(p) for p in _OPS) and "connection_id=" not in path:
         cid = _requested_cid()
         if cid is None:
@@ -245,12 +290,13 @@ def _active_conn():
     ~10s PER IMAP COMMAND on this deployment's account) that put a 10-20s upstream stall inside
     /api/account on every SPA boot and inside whichever /api/messages call refreshed the mode cache.
     The catalog answers the same two questions from the vault listing without touching IMAP at all."""
+    named = _requested_cid()          # outside the try: an own mailbox naming another's is a 403, not an absence
     try:
         r = _HTTP.get(GI + "/connections", timeout=10)
         r.raise_for_status()
         d = r.json() or {}
         # the mailbox this call names (a window shows the one it chose — DGO-1390), else the active one
-        act = _requested_cid() or d.get("active")
+        act = named or d.get("active")
         return next((c for c in (d.get("connections") or []) if c.get("id") == act), None) or {}
     except Exception:
         return {}
@@ -258,6 +304,10 @@ def _active_conn():
 
 @app.get("/api/account")
 def account():
+    who = _who()
+    if who["kind"] == "own":          # its own address, never the unpinned /healthz fallback below
+        _requested_cid()
+        return jsonify({"user": who["address"], "mode": "local"})
     inst = _active_conn()
     user = (inst.get("account_hint") or "").strip()
     if user:
@@ -288,8 +338,14 @@ def labels_create():
 def connections():
     """The mail connection catalog (id, label, protocol, account_hint, active) — served through
     this embedded UI so a sibling app in the console shell (INDOX's sync editor) can list mailboxes
-    same-origin, without a network edge of its own into the mail service."""
-    return jsonify(gi("/connections"))
+    same-origin, without a network edge of its own into the mail service.
+
+    An own mailbox sees itself alone, as the active one: the office's other mailboxes are not its to list."""
+    d = gi("/connections")
+    own, _refusal = office_identity.pinned(_who(), None)
+    if own:
+        d = {"active": own, "connections": [c for c in (d.get("connections") or []) if c.get("id") == own]}
+    return jsonify(d)
 
 
 @app.get("/api/label-map")
@@ -497,13 +553,13 @@ def message(mid):
     """Message for reading: meta mode = headers + text/html parts + attachment LIST only.
     On the real-Gmail backend this avoids downloading multi-MB attachment bytes per open
     (bytes stream on demand via /api/attachment)."""
-    return jsonify(gi(f"/message/0?id={mid}&meta=true&attachments=false"))
+    return jsonify(gi(f"/message/0?id={urllib.parse.quote(mid, safe='')}&meta=true&attachments=false"))
 
 
 @app.get("/api/attachment/<mid>/<int:idx>")
 def attachment(mid, idx):
     """Stream one attachment's bytes (for inline preview / download)."""
-    d = gi(f"/message/0?id={mid}&attachments=true", timeout=120)
+    d = gi(f"/message/0?id={urllib.parse.quote(mid, safe='')}&attachments=true", timeout=120)
     atts = d.get("attachments", [])
     if idx >= len(atts) or "data_base64" not in atts[idx]:
         return jsonify({"error": "not found"}), 404
@@ -525,7 +581,12 @@ def doc_context(mid):
     Two different answers used to collapse into one: "this message is not a document" and "the
     document system could not be asked" both came back as `{found: 0}`, so an n8n outage looked
     like a mailbox full of personal mail. A failure now says so (`unavailable` + the reason) and
-    the reader shows it as a failure, not as an absence."""
+    the reader shows it as a failure, not as an absence.
+
+    An own mailbox's messages are not the office's documents: its ids are asked about nothing (an id of
+    its mailbox would otherwise answer with the main mailbox's document of the same id)."""
+    if _who()["kind"] == "own":
+        return jsonify({"found": 0, "docs": []})
     try:
         r = _HTTP.get(N8N + "/webhook/mail-api/doc-context",
                       params={"source_id": mid}, timeout=30)
@@ -654,7 +715,7 @@ def thread(mid):
     """
     bodies = (request.args.get("bodies") or "").strip().lower()
     q = "?bodies=false" if bodies == "false" else ""
-    return jsonify(gi(f"/thread/{mid}{q}"))
+    return jsonify(gi(f"/thread/{urllib.parse.quote(mid, safe='')}{q}"))
 
 
 # ── the mailbox's own settings (N12: the second mail client's three screens, moved here) ────────

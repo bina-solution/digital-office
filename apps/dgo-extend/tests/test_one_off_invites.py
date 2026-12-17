@@ -299,6 +299,25 @@ def c_a_reborn_office_replaces_its_own() -> list[str]:
     return []
 
 
+def c_its_notices_carry_their_english_twin() -> list[str]:
+    """A join by invite and a request to join each ring the bell with its English twin beside the Hebrew (DGO-3313)."""
+    _host, hub, _text, _pin = minted_pair()
+    rung = []
+    hub.notify = lambda sid, title, body, level, en=None: rung.append((sid, title, en)) or True
+    once = hub.invite_create("", "both")
+    joiner_of(ports("lab-1", "Lab"), hub, {"DGO_JOIN": once["text"]}).step()
+    joiner_of(ports("lab-2", "Lab Two", slot=2), hub, {"DGO_JOIN": f"https://{LINK}"}).step()
+    hebrew = lambda s: any("֐" <= ch <= "׿" for ch in s)  # noqa: E731
+    if [r[0].split("-")[:3] for r in rung] != [["dgo", "join", "lab"], ["dgo", "join", "request"]]:
+        return [f"the two notices were not both rung: {rung}"]
+    for sid, title, en in rung:
+        if not (hebrew(title) and en and en[0] and en[1] and not hebrew(en[0] + en[1])):
+            return [f"{sid} has no English twin, or Hebrew in it: {en}"]
+    if not (rung[0][2][0].endswith("joined with an invite") and rung[1][2][0].endswith("asks to join")):
+        return [f"the twins do not say what the Hebrew says: {[r[2] for r in rung]}"]
+    return []
+
+
 def c_its_own_selftest_is_green() -> list[str]:
     """Everything else this module refuses, run exactly as it is written."""
     return [f"the module's own selftest: {p}" for p in join_api.selftest()]
@@ -319,6 +338,7 @@ CLAIMS = [
     ("invite.reusable-counts-and-stays-live", c_reusable_counts_and_stays_live),
     ("invite.a-join-never-replaces-a-paired-record", c_a_join_never_replaces_a_paired_record),
     ("invite.a-reborn-office-replaces-its-own", c_a_reborn_office_replaces_its_own),
+    ("invite.its-notices-carry-their-english-twin", c_its_notices_carry_their_english_twin),
     ("invite.its-own-selftest-is-green", c_its_own_selftest_is_green),
 ]
 

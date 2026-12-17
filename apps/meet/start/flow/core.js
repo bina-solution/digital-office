@@ -252,8 +252,9 @@
     if (current && current.destroy) { try { current.destroy(); } catch (e) { console.error(e); } }
     current = null;
     window.scrollTo(0, 0);
-    app.className = "mf " + (w.room ? "mf-is-meeting" : "mf-is-home");
-    current = w.room ? MF.Meeting(app, w) : MF.Home(app, w);
+    app.className = "mf " + (w.room ? "mf-is-meeting" : w.view === "settings" ? "mf-is-home mf-is-settings" : "mf-is-home");
+    // …/flow/?v=settings: the meetings' settings (settings.js); a room is never «settings», its page is …/flow/<room>/
+    current = w.room ? MF.Meeting(app, w) : w.view === "settings" && MF.Settings ? MF.Settings(app, w) : MF.Home(app, w);
   };
   // links inside the app move without reloading it (a click with a modifier still opens a new tab)
   document.addEventListener("click", (e) => {

@@ -1,0 +1,25 @@
+; techglob.co.il — the zone, served by the office's own name server on vps1 (DGO-2820, 2026-12-04).
+; Why here and not at InterNIC: the registrar's zone editor answers «ה-ZONE של מתחם זה אינו מכיל רשומות או אינו
+; מנוהל אצלינו» for every domain of the account since ~2026-12-01, and the office has no other DNS provider.
+; The name servers are names that already point at vps1 (*.staging.digital-office.co.il); no glue is needed.
+; A change here: raise the serial (YYYYMMDDnn), then `./dgo techglob dns deploy` — the server re-reads it within 30 s.
+$ORIGIN techglob.co.il.
+$TTL 300
+@       IN SOA  ns1.staging.digital-office.co.il. hostmaster.digital-office.co.il. (
+                2026120401 ; serial
+                3600       ; refresh
+                900        ; retry
+                1209600    ; expire
+                300 )      ; negative answers
+@       IN NS   ns1.staging.digital-office.co.il.
+@       IN NS   ns2.staging.digital-office.co.il.
+
+; the site: vps1's edge (traefik + the sites app); no AAAA — vps1 answers the web on IPv4 only
+@       IN A    93.184.216.2
+www     IN A    93.184.216.2
+@       IN CAA  0 issue "letsencrypt.org"
+
+; the domain sends no mail: say so, so nobody can send in its name
+@       IN MX   0 .
+@       IN TXT  "v=spf1 -all"
+_dmarc  IN TXT  "v=DMARC1; p=reject"

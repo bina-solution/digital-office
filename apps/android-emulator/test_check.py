@@ -286,8 +286,14 @@ class DeviceAgainstTheDoor(unittest.TestCase):
         self.clock = Clock()
         self.door = device.Door(f"http://127.0.0.1:{self.http.server_address[1]}", sleep=self.clock.sleep,
                                 clock=self.clock, say=lambda s: None)
+        # the machine's own free disk is not what these tests are about: the door keeps no APK that would leave under
+        # ROOM_LEFT (1 GiB) free, and the Dell's runner had less than that during a proof — «the door keeps no src.apk
+        # (507)» there (219's proof, 2026-12-03). A fixed figure: the test of that rule raises ROOM_LEFT past it.
+        self._disk_usage, free = self.srv.shutil.disk_usage, self.srv.ROOM_LEFT + (1 << 40)
+        self.srv.shutil.disk_usage = lambda p: type("U", (), {"free": free})()
 
     def tearDown(self):
+        self.srv.shutil.disk_usage = self._disk_usage
         self.http.shutdown()
         self.tmp.cleanup()
 

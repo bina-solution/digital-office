@@ -6,6 +6,7 @@
   },
   "layer": 2,
   "people": "admins",
+  "accounts": { "users": "bridge", "bridge": "office-identity/middleware.py", "test": "test_office_identity.py" },
   "kind": "service",
   "page": "base",
   "share": {
@@ -36,6 +37,13 @@
       "strength": "requires",
       "own_instance": true,
       "reason": "glitchtip ships its own valkey for its Celery broker. It was running undeclared - the graph did not know this app used a key-value store at all. Declared here so it is visible; removed when glitchtip moves to the gallery."
+    },
+    {
+      "capability": "identity",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak",
+      "reason": "office-identity/middleware.py asks the office's provider who a browser is and reads the X-authentik-* family from its answer, to open GlitchTip signed in as the main account (DGO-3333, msg 4696). Weak and unordered: without a provider GlitchTip's own sign-in stands, and its start never waits for one."
     }
   ],
   "connections": [

@@ -3,7 +3,7 @@
 
 Adding a mailbox is one line in `postfix-accounts.cf`:
 
-    person38@example.com|{SHA512-CRYPT}$6$…
+    person47@example.com|{SHA512-CRYPT}$6$…
 
 and that is the whole of "a new person in this company gets an address" — no DNS, no certificate,
 no restart, because the company's domain records already exist (context/private/docs/mail-multi-tenant.md).
@@ -436,6 +436,13 @@ def create_mailbox(body):
             # from "reset that person's password", and a create endpoint must not be a password
             # reset that anyone who can guess an address can call.
             return {"error": "התיבה כבר קיימת", "address": addr}, 409
+        if body.get("fresh_only") and os.path.isdir(_maildir(addr)):
+            # An office account's own mailbox (mailapi profiles.office_profile, DGO-3561) is made only where no
+            # mail is kept: a removed mailbox leaves its maildir here (delete_mailbox), and an account made again
+            # at that address would open the previous owner's mail. Asked HERE because this is the one process
+            # that sees the maildirs — whoever removed the mailbox, and whenever.
+            return {"error": "לכתובת %s נשמר דואר של תיבה קודמת, ולכן היא לא נוצרת מחדש לחשבון אחר" % addr,
+                    "address": addr, "maildir_kept": True}, 409
         try:
             h = _hash(pw)
         except Exception as e:

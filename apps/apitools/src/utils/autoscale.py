@@ -157,11 +157,25 @@ _MEM_PER_WORKER_GB = 0.32
 # of retuning this formula fixes a host-wide 3.37x declared-memory overcommit (measured:
 # ~33.5 GiB declared against a 9.95 GiB physical host, one container — `chat`, outside
 # this app — declared with NO limit at all). What this formula CAN do is stop apitools
-# from being the container that grows fastest into that shared shortfall. A fixed 2 GiB
-# worker-memory budget (rather than a fraction of apitools's OWN 6G, which the host
-# cannot actually spare regardless of what's nominally allotted) keeps that contribution
-# bounded independent of whatever APITOOLS_MEM happens to be set to.
-_WORKER_MEM_BUDGET_GB = 2.0
+# from being the container that grows fastest into that shared shortfall. A worker-memory
+# budget of its own (rather than a fraction of apitools's OWN 6G, which the host cannot
+# actually spare regardless of what's nominally allotted) keeps that contribution bounded
+# independent of whatever APITOOLS_MEM happens to be set to. The budget is a share of the
+# HOST's memory (/proc/meminfo, which a container reads as the host's): 20 %, the 2 GiB chosen on
+# that 9.95 GiB host, so a 32 GB server runs the workers its CPUs allow and a smaller machine fewer
+# (the owner, msg 3130: «הכל חייב להיות דינמי ברמת המוצר ולא מה שקבוע במקרה שלנו», DGO-2857).
+def _host_mem_gb():
+    try:
+        with open('/proc/meminfo') as fh:
+            for line in fh:
+                if line.startswith('MemTotal:'):
+                    return int(line.split()[1]) / 1048576.0
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+_WORKER_MEM_BUDGET_GB = 0.2 * (_host_mem_gb() or 10.0)
 
 
 def gunicorn_workers_default() -> int:

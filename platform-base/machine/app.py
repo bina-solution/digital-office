@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import platform
+import re
 import socket
 import subprocess
 import threading
@@ -17,10 +18,11 @@ from typing import Any
 import docker
 import desk
 import history
+import prune
 import requests  # the docker SDK's own transport (its dependency): a cleanup's read timeout is its exception
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 # ── Sentry/GlitchTip error reporting (platform standard) ──────────────────────────
@@ -47,11 +49,8 @@ STATIC_DIR = APP_ROOT / "static"
 HOST_ROOT = Path(os.getenv("HOST_ROOT", "/host/root"))
 DEPLOYMENT_PATH = Path(os.getenv("DEPLOYMENT_PATH", "/host/root/root/digital-office"))
 POLL_TIMEOUT_S = float(os.getenv("MACHINE_DU_TIMEOUT_S", "20"))
-CLEANUP_ALLOWED_ACTIONS = {
-    action.strip()
-    for action in os.getenv("MACHINE_CLEANUP_ALLOWED_ACTIONS", "").split(",")
-    if action.strip()
-}
+# the declared cleanup (prune.py) is on without being listed — the owner's standing yes (DGO-2874); `-<id>` turns it off
+CLEANUP_ALLOWED_ACTIONS = prune.allowed_actions(os.getenv("MACHINE_CLEANUP_ALLOWED_ACTIONS", ""))
 DEPLOYMENT_NAME = os.getenv("DEPLOYMENT_NAME", "bina-deployment")
 MAX_STAT_WORKERS = int(os.getenv("MACHINE_STAT_WORKERS", "8"))
 OVERVIEW_CACHE_TTL_S = float(os.getenv("MACHINE_OVERVIEW_CACHE_TTL_S", "8"))
@@ -65,6 +64,12 @@ STORAGE_HEAVY_TTL_S = float(os.getenv("MACHINE_STORAGE_HEAVY_TTL_S", "900"))
 # request within ACTIVE_WINDOW_S), then relax to an idle heartbeat — light + optimised.
 REFRESH_INTERVAL_S = float(os.getenv("MACHINE_REFRESH_INTERVAL_S", "10"))
 ACTIVE_WINDOW_S = float(os.getenv("MACHINE_ACTIVE_WINDOW_S", "90"))
+# …and nobody watching, the snapshot is still kept younger than this, so no request ever waits for a build (DGO-2886,
+# the owner: «זה אמור להראות את הנתון בשבריר שנייה»). A cold request waited for one: inspects of every container
+# (0.8 s) and two readings a second apart — 5.3 s, and a 30 s timeout, on the HP at 02:0xZ 2026-12-05. A build costs
+# ~0.25 s of CPU since b0d8f5d9e, so one every second tick (20 s) idle is ~1% of a core. 1.5 intervals, not 2: the
+# tick that sees it due comes up to one interval later, and the snapshot must stay under 3 × REFRESH_INTERVAL_S.
+KEEP_WARM_S = min(float(os.getenv("MACHINE_KEEP_WARM_S", str(1.5 * REFRESH_INTERVAL_S))), 1.5 * REFRESH_INTERVAL_S)
 # Rolling metrics history for the resource chart (points × interval = window;
 # 180 × 10s ≈ 30 min). Recorded by the collector so the chart is populated the
 # instant the page loads — not built up client-side from empty.
@@ -211,23 +216,34 @@ NOTIFY_URL = (os.environ.get("MACHINE_NOTIFY_URL") or "http://notifications:8977
 _disk_alarm_state: dict[str, Any] = {"over": False}
 
 
-def disk_alarm(percent: float, free: int) -> dict[str, Any] | None:
+def disk_alarm(percent: float, free: int, drive: str = "") -> dict[str, Any] | None:
     """The sentence a given reading deserves — None while the machine is fine.
 
     Pure, so the proof does not have to fill a disk: `/api/disk/probe` runs THIS function on a
     reading somebody hands it and, when told to, posts the result through the same call the loop
-    makes.
+    makes. `drive` names the Windows drive under the VM (disk_watch) instead of the engine's disk.
     """
     gb = free / (1 << 30)
+    what = _t(f"כונן {drive} של Windows" if drive else "הדיסק של המנוע",
+              f"Windows drive {drive}" if drive else "The engine's disk")
+    # on the drive under the VM, a file deleted inside gives back only part of its size at once (about 55 %, measured
+    # on the HP 2026-12-10); the rest comes back when the .vhdx is compacted
+    under = _t((" דיסק ה-WSL הוא קובץ על הכונן הזה, ומבפנים הוא נראה פנוי. מחיקה בתוכו מחזירה לכונן רק כמחצית מיד;"
+                " השאר חוזר בדחיסת ה-vhdx."),
+               (" The WSL disk is a file on this drive, and from inside it looks free. Deleting inside gives the drive"
+                " back only about half at once; the rest comes back when the .vhdx is compacted.")) if drive else ""
     if percent >= DISK_ERROR_PCT:
         return {"id": "machine-disk", "level": "error",
-                "title": f"הדיסק של המנוע כמעט מלא — {percent:.0f}%",
-                "body": f"נשארו {gb:.1f} GB פנויים. כל בנייה, כל גיבוי וכל ייבוא נכשלים מכאן והלאה."}
+                "title": _t(f"{what} כמעט מלא — {percent:.0f}%", f"{what} almost full — {percent:.0f}%"),
+                "body": _t(f"נשארו {gb:.1f} GB פנויים. כל בנייה, כל גיבוי וכל ייבוא נכשלים מכאן והלאה.{under}",
+                           f"{gb:.1f} GB free. Every build, every backup and every import fails from here on.{under}")}
     if percent >= DISK_WARN_PCT:
         return {"id": "machine-disk", "level": "warn",
-                "title": f"הדיסק של המנוע מתמלא — {percent:.0f}%",
-                "body": f"נשארו {gb:.1f} GB פנויים (הסף {DISK_WARN_PCT:.0f}%). "
-                        f"מה שמתפנה לבד: images שאינן בשימוש ומטמון בנייה (dgo status מראה כמה)."}
+                "title": _t(f"{what} מתמלא — {percent:.0f}%", f"{what} is filling up — {percent:.0f}%"),
+                "body": _t(f"נשארו {gb:.1f} GB פנויים (הסף {DISK_WARN_PCT:.0f}%)."
+                           + (under if drive else " מה שמתפנה לבד: images שאינן בשימוש ומטמון בנייה (dgo status מראה כמה)."),
+                           f"{gb:.1f} GB free (threshold {DISK_WARN_PCT:.0f}%)."
+                           + (under if drive else " What frees itself: unused images and the build cache (dgo status shows how much)."))}
     return None
 
 
@@ -277,6 +293,22 @@ def disk_watch() -> None:
     except Exception:                       # noqa: BLE001 — an unreadable root is not a disk alarm
         return
     alarm = disk_alarm(usage["percent"], usage["free"])
+    # the drive the VM's disk is a file on (_host_facts' c_free): on the HP, 2026-12-10 07:10, the VM read 811 GB free
+    # while C: had 9.9 GB of 511 (98 %), and this watch said nothing. The emptier of the two is said, as lib.sh's floor
+    # counts it (wsl_volume) — under the same notice id, so one notice opens and one recovery closes it.
+    fact = _host_facts()
+    host, said_c = fact or {}, False
+    # C:'s notice open and no fresh host fact at all (a keepalive that missed its runs, as Windows starves): unknown is
+    # not a recovery — closed now, it would open again with the next fact. A FRESH fact without C:'s figures (the .vhdx
+    # on another drive) is no longer C:'s case, and closes it (the second reader, twice)
+    held_c = fact is None and bool(_disk_alarm_state.get("c"))
+    if host.get("c_total"):
+        c_pct = 100.0 * (host["c_total"] - host["c_free"]) / host["c_total"]
+        c_alarm = disk_alarm(c_pct, host["c_free"], drive="C:") if c_pct > usage["percent"] else None
+        if c_alarm:
+            alarm, said_c = c_alarm, True
+    elif held_c and alarm is None:
+        return
     over = alarm is not None
     if over and not _disk_alarm_state["over"]:
         _notify("POST", NOTIFY_URL, {"source": "machine", "source_id": alarm["id"],
@@ -291,6 +323,7 @@ def disk_watch() -> None:
             if row.get("source_id") == "machine-disk" and not row.get("is_read"):
                 _notify("POST", f"{NOTIFY_URL}/{row.get('id')}/read")
     _disk_alarm_state["over"] = over
+    _disk_alarm_state["c"] = over and (said_c or held_c)
 
 
 # ── memory, watched the same way (DGO-2111 root 25) ───────────────────────────────────────────────
@@ -311,18 +344,26 @@ _mem_alarm_state: dict[str, Any] = {"over": False, "low_ticks": 0}
 def mem_alarm(available_pct: float, available: int, swap_used: int, swap_total: int) -> dict[str, Any] | None:
     """The sentence a given memory reading deserves — None while the machine is fine. Pure, like disk_alarm."""
     mb = available / (1 << 20)
-    swap = (f" ה-swap בשימוש {swap_used / (1 << 30):.1f} מתוך {swap_total / (1 << 30):.1f} GB."
-            if swap_total else " אין למכונה swap.")
+    swap = _t(f" ה-swap בשימוש {swap_used / (1 << 30):.1f} מתוך {swap_total / (1 << 30):.1f} GB."
+              if swap_total else " אין למכונה swap.",
+              f" Swap in use: {swap_used / (1 << 30):.1f} of {swap_total / (1 << 30):.1f} GB."
+              if swap_total else " This machine has no swap.")
     if available_pct < MEM_ERROR_AVAIL_PCT:
         return {"id": "machine-memory", "level": "error",
-                "title": f"הזיכרון של המכונה כמעט נגמר — נשארו {mb:.0f} MB",
-                "body": f"{available_pct:.1f}% מהזיכרון פנוי, כבר דקה.{swap} "
-                        f"מכאן שירותים נתקעים, ומה שגדל עוד נהרג (OOM)."}
+                "title": _t(f"הזיכרון של המכונה כמעט נגמר — נשארו {mb:.0f} MB",
+                            f"Machine memory almost gone — {mb:.0f} MB left"),
+                "body": _t(f"{available_pct:.1f}% מהזיכרון פנוי, כבר דקה.{swap} "
+                           f"מכאן שירותים נתקעים, ומה שגדל עוד נהרג (OOM).",
+                           f"{available_pct:.1f}% of memory free, for a minute now.{swap} "
+                           f"From here services hang, and whatever grows more is killed (OOM).")}
     if available_pct < MEM_WARN_AVAIL_PCT:
         return {"id": "machine-memory", "level": "warn",
-                "title": f"הזיכרון של המכונה אוזל — {available_pct:.0f}% פנוי",
-                "body": f"נשארו {mb:.0f} MB פנויים (הסף {MEM_WARN_AVAIL_PCT:.0f}%), כבר דקה.{swap} "
-                        f"מי צורך הכי הרבה: עמודת הזיכרון במסך המכונה."}
+                "title": _t(f"הזיכרון של המכונה אוזל — {available_pct:.0f}% פנוי",
+                            f"Machine memory running low — {available_pct:.0f}% free"),
+                "body": _t(f"נשארו {mb:.0f} MB פנויים (הסף {MEM_WARN_AVAIL_PCT:.0f}%), כבר דקה.{swap} "
+                           f"מי צורך הכי הרבה: עמודת הזיכרון במסך המכונה.",
+                           f"{mb:.0f} MB free (threshold {MEM_WARN_AVAIL_PCT:.0f}%), for a minute now.{swap} "
+                           f"Who uses the most: the memory column on the machine screen.")}
     return None
 
 
@@ -351,6 +392,25 @@ def mem_watch(mem: dict[str, Any] | None = None) -> None:
         st["over"] = False
 
 
+# ── the office's language (DGO-3313): the notices this app writes follow it ─────────────────────────
+def _office_lang() -> str:
+    """«he» or «en» — the office's language from the compiled registry's locale.json (OFFICE_LOCALE_FILE or
+    MACHINE_REGISTRY_DIR/locale.json, mounted read-only by docker-compose.yml); «he» when there is none."""
+    path = os.environ.get("OFFICE_LOCALE_FILE") or os.path.join(
+        os.environ.get("MACHINE_REGISTRY_DIR") or "/registry", "locale.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return "he"
+    code = str(doc.get("active") or "") if isinstance(doc, dict) else ""
+    return code if code in ("he", "en") else "he"
+
+
+def _t(he: str, en: str) -> str:
+    return en if _office_lang() == "en" else he
+
+
 # ── the machine's load (DGO-2231): no office was told when its computer was saturated ───────────────────────────
 # Measured 2026-11-24/25: the HP at load 22–80 on 6 cores for hours (its links' door stopped answering, Plane's
 # workers timed out), vps1 at 2.5–3 on 2 cores — and no notice anywhere. The 15-minute load average over
@@ -370,14 +430,20 @@ def load_alarm(load15: float, cores: int) -> dict[str, Any] | None:
     per = load15 / cores
     if per >= LOAD_ERROR_PER_CORE:
         return {"id": "machine-load", "level": "error",
-                "title": f"המחשב חנוק — עומס {load15:.0f} על {cores} ליבות",
-                "body": f"העומס הממוצע של רבע השעה האחרונה הוא פי {per:.1f} ממספר הליבות, כבר חמש דקות. "
-                        f"בעומס כזה שירותים לא עונים בזמן והקישורים נופלים. מי צורך: עמודת המעבד במסך המכונה."}
+                "title": _t(f"המחשב חנוק — עומס {load15:.0f} על {cores} ליבות",
+                            f"The computer is choked — load {load15:.0f} on {cores} cores"),
+                "body": _t(f"העומס הממוצע של רבע השעה האחרונה הוא פי {per:.1f} ממספר הליבות, כבר חמש דקות. "
+                           f"בעומס כזה שירותים לא עונים בזמן והקישורים נופלים. מי צורך: עמודת המעבד במסך המכונה.",
+                           f"The 15-minute load average is {per:.1f} times the number of cores, for five minutes now. "
+                           f"Under that load services do not answer in time and the links drop. Who uses it: the CPU column on the machine screen.")}
     if per >= LOAD_WARN_PER_CORE:
         return {"id": "machine-load", "level": "warn",
-                "title": f"המחשב עמוס — עומס {load15:.1f} על {cores} ליבות",
-                "body": f"העומס הממוצע של רבע השעה האחרונה הוא פי {per:.1f} ממספר הליבות, כבר חמש דקות. "
-                        f"מי צורך: עמודת המעבד במסך המכונה."}
+                "title": _t(f"המחשב עמוס — עומס {load15:.1f} על {cores} ליבות",
+                            f"The computer is busy — load {load15:.1f} on {cores} cores"),
+                "body": _t(f"העומס הממוצע של רבע השעה האחרונה הוא פי {per:.1f} ממספר הליבות, כבר חמש דקות. "
+                           f"מי צורך: עמודת המעבד במסך המכונה.",
+                           f"The 15-minute load average is {per:.1f} times the number of cores, for five minutes now. "
+                           f"Who uses it: the CPU column on the machine screen.")}
     return None
 
 
@@ -407,6 +473,134 @@ def load_watch(load15: float | None = None, cores: int | None = None) -> None:
         st["over"] = False
 
 
+# ── a container that never rests (DGO-3180): an office at rest should use next to nothing ───────────────────────────
+# telegram-desktop burned a flat 0.31 cores for at least 11 hours (until 2026-12-09 13:22) and nothing said it: load_watch
+# speaks of the machine, never of one container. Here each REST minute — the 15-minute load under IDLE_REST_PER_CORE ×
+# the cores, the computer not in use (desk.json), the heavy-work slot free — keeps that minute's record line's containers
+# (history.py: the eight largest; one absent used less, and counts 0). Every IDLE_WINDOW_MIN rest minutes each container
+# is judged against its own rest: its median over twice its base AND its 10th percentile over the base — a flat burn, not
+# a burst — where the base is its median over the record's rest minutes of the last IDLE_BASE_DAYS days, never under
+# IDLE_FLOOR_CORES and never over IDLE_BASE_MAX_CORES. Judged so IDLE_SUSTAIN_WINDOWS windows in a row → one notice for
+# that container; its first window at rest closes it. While its notice is open a container is judged against the base it
+# was said on (a burn that fills half the week's record would otherwise become its own base and close its own notice), and
+# after a restart the open notices are taken back from the notices service, so none is left open with nobody to close it
+# (the second reader, 2026-12-10). Replayed over the HP's record (11-25 → 12-09, 2026-12-10): 14 notices in 15 days — every flat burner of the
+# record among them (telegram-desktop 0.31, browser42-task-watchdog 0.06 twice, supabase-meta 0.05, any-concurrency
+# 0.04), 2 on the record's first day before any base, and 7 an agent's container at work while the load stayed low
+# (bina-claude-desktop 4, browser42-browser 2, bina-claude 1): «no agent at work» is this watch's next condition.
+IDLE_WINDOW_MIN = int(os.environ.get("MACHINE_IDLE_WINDOW_MIN", "30"))
+IDLE_SUSTAIN_WINDOWS = int(os.environ.get("MACHINE_IDLE_SUSTAIN_WINDOWS", "2"))
+IDLE_REST_PER_CORE = float(os.environ.get("MACHINE_IDLE_REST_PER_CORE", "0.5"))
+IDLE_FLOOR_CORES = float(os.environ.get("MACHINE_IDLE_FLOOR_CORES", "0.02"))
+IDLE_BASE_MAX_CORES = float(os.environ.get("MACHINE_IDLE_BASE_MAX_CORES", "0.1"))
+IDLE_BASE_DAYS = 7
+_idle_state: dict[str, Any] = {"win": [], "held": {}, "over": set(), "said_on": {}, "synced": False,
+                               "base": {}, "base_at": 0.0}
+
+
+def idle_alarm(name: str, cores: list[float], base: float) -> dict[str, Any] | None:
+    """The sentence one container's window of rest minutes deserves — None while it rests. Pure, like load_alarm."""
+    if not cores:
+        return None
+    v = sorted(cores)
+    med, p10 = v[len(v) // 2], v[len(v) // 10]
+    b = min(max(base, IDLE_FLOOR_CORES), IDLE_BASE_MAX_CORES)
+    if med <= 2 * b or p10 <= b:
+        return None
+    return {"id": f"machine-idle-{name}", "level": "warn",
+            "title": _t(f"{name} לא נח — {med:.2f} ליבות כשהמחשב במנוחה",
+                        f"{name} does not rest — {med:.2f} cores while the computer is idle"),
+            "body": _t(f"ב-{len(v)} דקות של מנוחה (עומס נמוך, המחשב לא בשימוש ואין עבודה כבדה) {name} השתמש בחציון "
+                       f"{med:.2f} ליבות, ובדקות השקטות שלו לא פחות מ-{p10:.2f} — יותר מפי שניים מהרגיל שלו במנוחה "
+                       f"({b:.2f}). מכולה כזאת לוקחת מהמחשב בלי הפסקה. מי צורך: עמודת המעבד במסך המכונה.",
+                       f"In {len(v)} minutes of rest (low load, the computer not in use, no heavy work) {name} used a median "
+                       f"of {med:.2f} cores, and in its quietest minutes no less than {p10:.2f} — more than twice its usual at rest "
+                       f"({b:.2f}). A container like that takes from the computer without stopping. Who uses it: the CPU column on the machine screen.")}
+
+
+def _idle_base(now: float) -> dict[str, float]:
+    """Each container's median cores over the rest minutes (by load) of the record's last IDLE_BASE_DAYS days, a
+    minute it is not named in counting 0; read once an hour, and empty while the record holds under a day of rest."""
+    st = _idle_state
+    if now - st["base_at"] < 3600:
+        return st["base"]
+    st["base_at"] = now
+    try:
+        rows = history.read(POWER_DIR / "history", now - IDLE_BASE_DAYS * 86400)
+    except (TypeError, ValueError):         # a line whose time is not a number: the last hour's base stands
+        return st["base"]
+    named: dict[str, list[float]] = {}
+    n, first, last = 0, None, None
+    for r in rows:
+        try:                                # a line the record cannot vouch for is left out, not the hour's base
+            if not float(r["load15"]) < IDLE_REST_PER_CORE * float(r["cores"]):
+                continue
+            minute = [(str(entry[0]), float(entry[1])) for entry in r.get("top") or []]
+            t = float(r["t"])
+        except (KeyError, TypeError, ValueError, IndexError):
+            continue
+        for name, cores in minute:
+            named.setdefault(name, []).append(cores)
+        n, first, last = n + 1, first if first is not None else t, t
+    base: dict[str, float] = {}
+    if n >= 60 and last - first >= 86400:
+        for name, v in named.items():
+            base[name] = ([0.0] * (n - len(v)) + sorted(v))[n // 2]
+    st["base"] = base
+    return base
+
+
+def _idle_quiet() -> bool:
+    """Nobody at the computer and no heavy job running: what «at rest» needs beyond a low load."""
+    d = _desk_now()
+    if d and d.get("in_use"):
+        return False
+    return not desk.heavy_slot(LOCKS_DIR, HOST_ROOT / "proc" / "locks").get("held")
+
+
+def idle_watch(top: list | None, load15: float | None, cores: int | None, now: float | None = None,
+               quiet: bool | None = None) -> None:
+    """One recorded minute: kept when the machine rests; every IDLE_WINDOW_MIN kept minutes each container is judged."""
+    if not top or load15 is None or not cores or load15 >= IDLE_REST_PER_CORE * cores:
+        return
+    if not (_idle_quiet() if quiet is None else quiet):
+        return
+    st = _idle_state
+    st["win"].append({str(entry[0]): float(entry[1]) for entry in top})
+    if len(st["win"]) < IDLE_WINDOW_MIN:
+        return
+    win, st["win"] = st["win"], []
+    base = _idle_base(now if now is not None else time.time())
+    if not st["synced"]:                    # the first window since a start: the notices still open are ours to close
+        listing = _get_json(NOTIFY_URL + "?limit=60")
+        if listing is not None:
+            for row in (listing.get("notifications") or []):
+                sid = str(row.get("source_id") or "")
+                if sid.startswith("machine-idle-") and not row.get("is_read"):
+                    st["over"].add(sid[len("machine-idle-"):])
+            st["synced"] = True
+    for name in sorted({n for m in win for n in m} | set(st["held"]) | st["over"]):
+        alarm = idle_alarm(name, [m.get(name, 0.0) for m in win], st["said_on"].get(name, base.get(name, 0.0)))
+        if not alarm:
+            st["held"].pop(name, None)
+            if name in st["over"]:
+                listing = _get_json(NOTIFY_URL + "?limit=60") or {}
+                for row in (listing.get("notifications") or []):
+                    if row.get("source_id") == f"machine-idle-{name}" and not row.get("is_read"):
+                        _notify("POST", f"{NOTIFY_URL}/{row.get('id')}/read")
+                st["over"].discard(name)
+                st["said_on"].pop(name, None)
+            continue
+        st["held"][name] = st["held"].get(name, 0) + 1
+        if name not in st["over"] and st["held"][name] >= IDLE_SUSTAIN_WINDOWS:
+            if _notify("POST", NOTIFY_URL, {"source": "machine", "source_id": alarm["id"], "title": alarm["title"],
+                                            "body": alarm["body"], "level": alarm["level"], "link": "/#/m/machine"}):
+                st["over"].add(name)
+                st["said_on"][name] = base.get(name, 0.0)
+            else:
+                st["held"][name] = 0        # as mem_watch: a post that failed is not said; try again after the sustain
+
+
 def _disk_usage(path: Path) -> dict[str, Any]:
     st = os.statvfs(path)
     total = st.f_frsize * st.f_blocks
@@ -431,7 +625,7 @@ def _du_bytes(path: Path) -> int | None:
 _storage_measuring = False
 
 
-def _storage_overview() -> dict[str, Any]:
+def _storage_overview(measure: bool = True) -> dict[str, Any]:
     """Disk use as it is now, with the last heavy measurement beside it.
 
     The heavy half — seven `du` walks and `docker system df` — takes tens of seconds on a busy
@@ -439,13 +633,23 @@ def _storage_overview() -> dict[str, Any]:
     sixth collection of the whole screen waited for it, and so did the first request after a pause
     (22.6 s, measured 2026-10-06). It is measured behind the answer now: the answer carries the
     last measurement and its time, and an empty one — `generated_at: null` — until the first exists.
+    `measure=False` (a build nobody watches, kept warm — DGO-2886) carries the last one and starts none: the walk
+    of /var/lib/docker and `system df` (over 60 s on the HP) are not a thing to run every 15 minutes all night.
     """
     global _storage_measuring
-    if not _storage_measuring and (not _storage_cache or time.time() - _storage_cache[0] >= STORAGE_HEAVY_TTL_S):
+    if measure and not _storage_measuring and (not _storage_cache
+                                               or time.time() - _storage_cache[0] >= STORAGE_HEAVY_TTL_S):
         _storage_measuring = True
         threading.Thread(target=_storage_measure, daemon=True).start()
     heavy = _storage_cache[1] if _storage_cache else {"top_paths": [], "docker_df": {}, "generated_at": None}
-    return {"root": _disk_usage(HOST_ROOT), "windows": _windows_drive(), **heavy}
+    # the Windows drive is a 9p mount that can hang while Windows is short of memory: a build nobody watches carries
+    # the last reading of it rather than touching it every 20 s all night (the second reader, DGO-2886)
+    if measure or "windows" not in _windows_last:
+        _windows_last["windows"] = _windows_drive()
+    return {"root": _disk_usage(HOST_ROOT), "windows": _windows_last["windows"], **heavy}
+
+
+_windows_last: dict[str, Any] = {}
 
 
 #: WSL's virtual disk (the root above) is a file on a Windows drive, and so is its swap: on the HP the root read 16%
@@ -494,7 +698,23 @@ def _storage_heavy() -> dict[str, Any]:
     top_paths.sort(key=lambda item: item["size"], reverse=True)
 
     try:
-        docker_df = docker_client().df()
+        raw = docker_client().df()
+        # what a reader reads of it, no more (DGO-2886): the engine's whole answer — every image's tags, digests and
+        # labels, 916 build-cache entries — was 962 KB of the HP's 1.26 MB overview, encoded on every request (0.2–
+        # 1.4 s each). The screens (this page, computers' host.js) read the images' sizes and use, the volumes' sizes
+        # and the counts; computers' herd map reads the volumes' names, labels and references — security's shape plus
+        # those.
+        docker_df = {
+            "LayersSize": raw.get("LayersSize", 0),
+            "Images": [{"Size": i.get("Size") or i.get("VirtualSize") or 0, "Containers": i.get("Containers", 0)}
+                       for i in raw.get("Images") or []],
+            "Containers": [{"SizeRw": c.get("SizeRw", 0) or 0} for c in raw.get("Containers") or []],
+            "Volumes": [{"Name": v.get("Name", ""), "Labels": v.get("Labels"), "Links": v.get("Links"),
+                         "UsageData": {"Size": (v.get("UsageData") or {}).get("Size", 0),
+                                       "RefCount": (v.get("UsageData") or {}).get("RefCount")}}
+                        for v in raw.get("Volumes") or []],
+            "BuildCache": [{"Size": b.get("Size", 0)} for b in raw.get("BuildCache") or []],
+        }
     except Exception as exc:
         docker_df = {"error": str(exc)}
 
@@ -551,6 +771,92 @@ _prev_cpu: dict[str, tuple[int, int]] = {}
 _prev_cpu_at = 0.0
 
 
+#: Each container's inspect, kept until its line in the engine's list changes (DGO-2818). A collection asked the engine
+#: ~160 times — an inspect for every container (containers.list does one each) and a stats call for every running one:
+#: on the HP (80 running, 2026-12-04) ~0.5 s of this service's CPU and ~0.3 s of the engine's a build, every 10 s while
+#: anything polled. What a row shows from the inspect — health, start, restarts, image, labels, pid, network mode —
+#: changes with the list's line (State, «Up 2 hours (healthy)», «Restarting …», its names: compose renames a new
+#: container before it starts it) or with a new container. The line's age text moves an hour, a day, a week at a time,
+#: so a restart nobody watched can leave it as it was: what is kept is forgotten when a collection starts cold
+#: (`_containers`), and an entry older than INSPECT_KEEP_S is inspected again whatever its line (the second reader).
+INSPECT_KEEP_S = 300
+_inspected: dict[str, tuple[tuple, float, Any]] = {}
+
+
+def _listed_containers() -> list[Any]:
+    """The containers, as containers.list(all=True) gives them, from ONE list call and an inspect of what changed."""
+    client = docker_client()
+    out, seen, now = [], set(), time.monotonic()
+    for line in client.api.containers(all=True):
+        cid = line["Id"]
+        seen.add(cid)
+        key = (line.get("State"), line.get("Status"), line.get("Created"), tuple(line.get("Names") or ()))
+        hit = _inspected.get(cid)
+        if hit is None or hit[0] != key or now - hit[1] > INSPECT_KEEP_S:
+            try:
+                hit = (key, now, client.containers.get(cid))
+            except docker.errors.NotFound:          # gone between the list and the inspect
+                continue
+            _inspected[cid] = hit
+        out.append(hit[2])
+    for cid in [c for c in list(_inspected) if c not in seen]:
+        _inspected.pop(cid, None)
+    return out
+
+
+_host_mem: list = [0.0, 0]
+
+
+def _host_now() -> tuple[int, int, int]:
+    """The host's CPU time in ns and its online CPUs, read with each container as the engine reads them for
+    `system_cpu_usage` (/proc/stat's first line, user … softirq) and `online_cpus` — a share is the difference of two
+    such pairs, and the first after an idle stretch is measured over one second — and its memory, read once a minute."""
+    lines = _read_text(_host_path("/proc/stat")).splitlines()
+    total = sum(int(v) for v in lines[0].split()[1:8]) * (1_000_000_000 // os.sysconf("SC_CLK_TCK"))
+    online = sum(1 for ln in lines if ln.startswith("cpu") and ln[3:4].isdigit())
+    if time.monotonic() - _host_mem[0] > 60 or not _host_mem[1]:
+        _host_mem[:] = [time.monotonic(), int(_mem_info().get("total") or 0)]
+    return total, online, _host_mem[1]
+
+
+def _cgroup_stats(container: Any) -> dict[str, Any] | None:
+    """The engine's one-shot reading, in its own shape, from the files it reads itself — no call to the engine
+    (DGO-2818). cgroup v1 only; where a file is not there (cgroup v2, another layout), None and the engine is asked.
+    Measured on the HP against `stats(one_shot=True)` for all 80 running containers: CPU time, memory used, cache and
+    pids equal; the limit is the engine's — the host's memory where no limit is set; the network is the container's
+    eth* interfaces, as the engine counts them (not dgo-net's WireGuard ones), and none for a host-network one."""
+    cg = HOST_ROOT / "sys" / "fs" / "cgroup"
+    cid = container.id
+    try:
+        acct = next((p for p in (cg / "cpuacct" / "docker" / cid / "cpuacct.usage",
+                                 cg / "cpu,cpuacct" / "docker" / cid / "cpuacct.usage") if p.exists()),
+                    cg / "cpuacct" / "docker" / cid / "cpuacct.usage")
+        cpu = int(acct.read_text())
+        mem = cg / "memory" / "docker" / cid
+        usage = int((mem / "memory.usage_in_bytes").read_text())
+        limit = int((mem / "memory.limit_in_bytes").read_text())
+        stat = dict(ln.split() for ln in (mem / "memory.stat").read_text().splitlines() if ln.count(" ") == 1)
+        pids = int((cg / "pids" / "docker" / cid / "pids.current").read_text())
+        networks: dict[str, dict[str, int]] = {}
+        if (container.attrs.get("HostConfig") or {}).get("NetworkMode") != "host":
+            pid = int((container.attrs.get("State") or {}).get("Pid") or 0)
+            dev = _read_text(_host_path(f"/proc/{pid}/net/dev")) if pid > 0 else ""
+            if not dev:
+                return None                         # the process is not readable here: the engine says it
+            for ln in dev.splitlines()[2:]:
+                name, _, nums = ln.partition(":")
+                name, nums = name.strip(), nums.split()
+                if name.startswith("eth") and name[3:].isdigit():
+                    networks[name] = {"rx_bytes": int(nums[0]), "tx_bytes": int(nums[8])}
+        system, online, host_mem = _host_now()
+    except (OSError, ValueError, IndexError):
+        return None
+    return {"cpu_stats": {"cpu_usage": {"total_usage": cpu}, "system_cpu_usage": system, "online_cpus": online},
+            "memory_stats": {"usage": usage, "limit": min(limit, host_mem or limit),
+                             "stats": {"cache": int(stat.get("cache", 0))}},
+            "pids_stats": {"current": pids}, "networks": networks}
+
+
 def _stats_for_container(container: Any) -> dict[str, Any]:
     row = _container_summary(container)
     try:
@@ -559,7 +865,8 @@ def _stats_for_container(container: Any) -> dict[str, Any]:
         # 11.2 s, against 0.02 s for six one-shot readings). With 53 running containers through 8
         # workers one collection took 16–68 s, so the screen that says "live" was that old — and
         # 53 one-second sampling streams were open on the engine for as long as anyone watched.
-        stats = container.stats(stream=False, one_shot=True)
+        # From the cgroup files where they are (the same numbers, no engine call — DGO-2818).
+        stats = _cgroup_stats(container) or container.stats(stream=False, one_shot=True)
         cpu = stats.get("cpu_stats", {})
         now = (cpu.get("cpu_usage", {}).get("total_usage", 0), cpu.get("system_cpu_usage", 0))
         was = _prev_cpu.get(container.id)
@@ -591,11 +898,12 @@ def _stats_for_container(container: Any) -> dict[str, Any]:
 
 
 async def _containers(include_stats: bool = True) -> list[dict[str, Any]]:
-    client = docker_client()
-    containers = await asyncio.to_thread(client.containers.list, all=True)
+    global _prev_cpu_at
+    if time.time() - _prev_cpu_at > 3 * REFRESH_INTERVAL_S:
+        _inspected.clear()                  # a cold start: what was kept may be from before a restart nobody watched
+    containers = await asyncio.to_thread(_listed_containers)
     if not include_stats:
         return [_container_summary(c) for c in containers]
-    global _prev_cpu_at
     running = [c for c in containers if c.status == "running"]
     stopped = [_container_summary(c) for c in containers if c.status != "running"]
     loop = asyncio.get_running_loop()
@@ -617,7 +925,7 @@ async def _containers(include_stats: bool = True) -> list[dict[str, Any]]:
     return sorted([*stats_rows, *stopped], key=lambda item: (item.get("status") != "running", item["name"]))
 
 
-async def _build_overview() -> dict[str, Any]:
+async def _build_overview(measure_storage: bool = True) -> dict[str, Any]:
     os_release = _parse_os_release()
     containers = await _containers(include_stats=True)
     running = sum(1 for c in containers if c.get("status") == "running")
@@ -635,7 +943,7 @@ async def _build_overview() -> dict[str, Any]:
         },
         "cpu": _cpu_info(),
         "memory": _mem_info(),
-        "storage": _storage_overview(),
+        "storage": _storage_overview(measure_storage),
         "docker": {"containers_total": len(containers), "containers_running": running, "containers_unhealthy": unhealthy},
         "net": {"rx_total": net_rx, "tx_total": net_tx},
         "containers": containers,
@@ -664,8 +972,18 @@ def _host_facts() -> dict[str, Any] | None:
         return None
     if age > 900 or total <= 0:
         return None
-    return {"os": str(doc.get("os") or ""), "mem_total": total, "mem_free": free, "age_s": max(0, age),
-            "short": free < max(1 << 30, total * 0.08)}
+    out = {"os": str(doc.get("os") or ""), "mem_total": total, "mem_free": free, "age_s": max(0, age),
+           "short": free < max(1 << 30, total * 0.08)}
+    # C:'s free and total bytes (platform-disk-facts.ps1), when the VM's disk is a file there: host.json measures C:
+    # only, so a .vhdx on another drive leaves them out — its letter read as lib.sh's wsl_volume reads it (C: when none)
+    m = re.match(r"(?:\\\\\?\\)?([A-Za-z]):", str(doc.get("vhdx_path") or ""))
+    try:
+        c_free, c_total = int(doc["c_free"]), int(doc["c_total"])
+        if c_total > 0 and 0 <= c_free <= c_total and (m.group(1).upper() if m else "C") == "C":
+            out.update(c_free=c_free, c_total=c_total)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        pass
+    return out
 
 
 #: the office's self-update state (scripts/follow.sh writes data/follow/state), read through the host root this app
@@ -700,6 +1018,37 @@ def _follow_state() -> dict[str, Any] | None:
     return out or None
 
 
+#: the build's own part of the answer, encoded once — in the build's thread, not in each request (DGO-2886): the HP's
+#: overview is ~440 KB (101 containers with their compose labels, which Raphael's checks read), and encoding it on
+#: every request took 0.2–1.4 s beside a build. A request adds only its small parts (`_snapshot_response`).
+_overview_json: list = [None, b"", b""]     # [the cache tuple it encodes, its bytes, its lean bytes]
+
+
+def _encode(doc: dict[str, Any]) -> bytes:
+    """As FastAPI's JSONResponse encodes."""
+    return json.dumps(doc, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+
+
+def _lean(doc: dict[str, Any]) -> dict[str, Any]:
+    """The answer to `containers=0`: what a brief view draws — no services, no docker sizes, no folder walk (computers
+    drops them for its brief view; asking for this, 362 KB stay here instead of crossing to it — DGO-2886). The
+    containers' count stays."""
+    st = {k: v for k, v in (doc.get("storage") or {}).items() if k not in ("docker_df", "top_paths")}
+    return dict(doc, containers=[], storage=st)
+
+
+def _encode_both(doc: dict[str, Any]) -> tuple[bytes, bytes]:
+    return _encode(doc), _encode(_lean(doc))
+
+
+def _snapshot_response(cached: tuple[float, dict[str, Any]], lean: bool = False) -> Response:
+    """`_snapshot(cached)` as the bytes a reply sends: the build's part as it was encoded once, the rest added."""
+    if _overview_json[0] is not cached:     # a snapshot no build encoded (a test's, or a race): encode it now
+        _overview_json[:] = [cached, *_encode_both(cached[1])]
+    snap = _snapshot((cached[0], {}))
+    return Response(_overview_json[2 if lean else 1][:-1] + b"," + _encode(snap)[1:], media_type="application/json")
+
+
 def _snapshot(cached: tuple[float, dict[str, Any]]) -> dict[str, Any]:
     """Return the cached overview with a freshness marker + the rolling history
     (no deep copy — the background loop replaces the tuple wholesale, never
@@ -724,8 +1073,13 @@ async def _full_build_once() -> None:
     never blocks the 10s host-sampling cadence."""
     global _overview_cache, _building, _net_rate, _prev_net
     try:
-        result = await _build_overview()
-        _overview_cache = (time.time(), result)
+        # the heavy storage walk only while somebody watches — or when there is none yet (a fresh start: the first
+        # viewer finds it made); a build kept warm for nobody carries the last one
+        result = await _build_overview(measure_storage=time.time() - _last_access < ACTIVE_WINDOW_S
+                                       or _storage_cache is None)
+        cached = (time.time(), result)
+        _overview_json[:] = [cached, *await asyncio.to_thread(_encode_both, result)]   # encoded here, once (DGO-2886)
+        _overview_cache = cached
         net = result.get("net") or {}
         total = (net.get("rx_total", 0), net.get("tx_total", 0))
         now = time.time()
@@ -742,10 +1096,12 @@ async def _full_build_once() -> None:
 
 
 @app.get("/api/overview")
-async def overview() -> dict[str, Any]:
+async def overview(containers: int = 1) -> Response:
     """Serve the cached snapshot instantly while the background collector keeps it warm — a
     request never blocks on a live collection then. It builds once, here, on the two occasions
-    there is nothing warm to serve: the very first hit, and the first after an idle stretch."""
+    there is nothing warm to serve: the very first hit, and the first after an idle stretch.
+    `containers=0`: the lean answer a brief view draws (`_lean`), encoded once as well."""
+    lean = not containers
     global _overview_cache, _last_access
     _last_access = time.time()
 
@@ -757,15 +1113,19 @@ async def overview() -> dict[str, Any]:
     def warm() -> bool:
         return _overview_cache is not None and time.time() - _overview_cache[0] < 3 * REFRESH_INTERVAL_S
 
-    if warm():
-        return _snapshot(_overview_cache)
+    # …and a snapshot while the collector is building a newer one: a slow build (the HP under load) must not let a
+    # request build a second one beside it (the second reader, DGO-2886); the answer says its age (`_snapshot`)
+    if warm() or (_overview_cache is not None and _building):
+        return _snapshot_response(_overview_cache, lean)
     # cold start: build once under the lock so concurrent first-hits share it
     async with _overview_lock:
-        if warm():
-            return _snapshot(_overview_cache)
+        if warm() or (_overview_cache is not None and _building):
+            return _snapshot_response(_overview_cache, lean)
         result = await _build_overview()
-        _overview_cache = (time.time(), result)
-        return _snapshot(_overview_cache)
+        cached = (time.time(), result)
+        _overview_json[:] = [cached, *await asyncio.to_thread(_encode_both, result)]
+        _overview_cache = cached
+        return _snapshot_response(_overview_cache, lean)
 
 
 RECORD_EVERY_S = 60
@@ -791,19 +1151,61 @@ def _record_minute() -> None:
     except (ValueError, IndexError):
         load1 = load15 = None
     m = _mem_info()
+    # the HOST's free memory beside the VM's own figures, while its fact is fresh (_host_facts): the VM's «mem» said 65 %
+    # while Windows had 378 MB free (2026-12-09), and the minute record had no way to show the band the VM froze in —
+    # «never fell» over a day needs both the gaps (a frozen VM writes none) and this number (DGO-3095, S1)
+    hf = _host_facts()
+    top = rec.containers_cpu(_rec["names"], now)
     rec.write({"load1": load1, "load15": load15, "cores": os.cpu_count(), "cpu": round(_cpu_pct or 0, 1),
+               "host_free_mb": (hf["mem_free"] >> 20) if hf else None,
                "mem": round(m.get("percent") or 0, 1), "swap_gb": round((m.get("swap_used") or 0) / (1 << 30), 2),
-               "disk": round(_disk_usage(HOST_ROOT)["percent"], 1), "top": rec.containers_cpu(_rec["names"], now)}, now)
+               "disk": round(_disk_usage(HOST_ROOT)["percent"], 1), "top": top,
+               # the CPU package's heat, the minute the Dell's hand-made sampler kept outside the office (DGO-1122;
+               # msg 825 ask 7): what a machine that cut its own power read before it
+               "pkg_c": desk.pkg_temp_c(HOST_ROOT)}, now)
+    idle_watch(top, load15, os.cpu_count(), now)    # DGO-3180: and a container that never rests is said, off this minute
+
+
+def _watch_all() -> None:
+    disk_watch()                    # DGO-70: a filling disk is SAID, not discovered
+    mem_watch()                     # DGO-2111 root 25: and so is a machine out of memory
+    load_watch()                    # DGO-2231: and a machine that cannot keep up
+
+
+def _cheap_host() -> bool:
+    """A build here is the cheap one: the containers' cgroup v1 files are readable (`_cgroup_stats`). On cgroup v2
+    every running container is asked of the engine — ~0.8 s of CPU for 80 — so nobody watching, nothing is kept warm
+    there (the second reader, DGO-2886)."""
+    cg = HOST_ROOT / "sys" / "fs" / "cgroup"
+    return (cg / "cpuacct" / "docker").is_dir() or (cg / "cpu,cpuacct" / "docker").is_dir()
+
+
+def _build_due(now: float) -> bool:
+    """A full build this tick: while watched (a request within ACTIVE_WINDOW_S), when there is no snapshot, or — where
+    a build is cheap — once the snapshot is KEEP_WARM_S old."""
+    return (now - _last_access < ACTIVE_WINDOW_S or _overview_cache is None
+            or (now - _overview_cache[0] >= KEEP_WARM_S and _cheap_host()))
 
 
 async def _refresh_loop() -> None:
     """Background collector — keeps `_overview_cache` warm off the request path.
-    Wakes every REFRESH_INTERVAL_S and only does the expensive collection while
-    the page is being watched (a request within ACTIVE_WINDOW_S) — when idle it
-    just re-checks the timestamp and goes back to sleep (no docker calls at all),
-    so it stays light yet becomes fresh within one interval once viewing resumes."""
+    Wakes every REFRESH_INTERVAL_S and does the full collection every tick while
+    the page is being watched (a request within ACTIVE_WINDOW_S), and when idle
+    once the snapshot is KEEP_WARM_S old (`_build_due`) — one engine call and the
+    cgroup files since DGO-2818 — so no request ever waits for a build (DGO-2886)."""
     global _cpu_pct, _building
     while True:
+        # 0) the full container build (cache + net) FIRST in the tick — every tick while watched, else once the
+        #    snapshot is KEEP_WARM_S old — fired CONCURRENTLY so the stats collection never stalls the cadence; first,
+        #    so no error below skips it, and it starts at the tick's first await: the watchers' thread (DGO-2886)
+        started = False
+        try:
+            if _build_due(time.time()) and not _building:
+                _building = started = True
+                asyncio.create_task(_full_build_once())
+        except Exception:
+            if started:                     # only this tick's own flag: never a running build's
+                _building = False
         try:
             # 1) cheap host sample EVERY tick (proc reads only) → smooth 10s-resolution
             #    cpu/mem/disk history whether watched or idle. cpu sampled once here.
@@ -817,19 +1219,12 @@ async def _refresh_loop() -> None:
                 "rx": _net_rate[0],
                 "tx": _net_rate[1],
             })
-            disk_watch()                    # DGO-70: a filling disk is SAID, not discovered
-            mem_watch()                     # DGO-2111 root 25: and so is a machine out of memory
-            load_watch()                    # DGO-2231: and a machine that cannot keep up
+            # their notices are blocking HTTP calls (up to 10 s each): in a thread, so a slow notice centre holds no
+            # request and no build (the second reader, DGO-2886)
+            await asyncio.to_thread(_watch_all)
             if time.time() - _rec["at"] >= RECORD_EVERY_S:       # DGO-2227: and the month is kept, a line a minute
                 _rec["at"] = time.time()
                 await asyncio.to_thread(_record_minute)
-            # 2) full container build (cache + net) — only while watched (or cold),
-            #    fired CONCURRENTLY so the expensive stats collection never stalls
-            #    the sampling cadence above.
-            watched = (time.time() - _last_access) < ACTIVE_WINDOW_S
-            if (watched or _overview_cache is None) and not _building:
-                _building = True
-                asyncio.create_task(_full_build_once())
         except Exception:
             pass  # keep the last good snapshot; retry next tick
         await asyncio.sleep(REFRESH_INTERVAL_S)
@@ -880,6 +1275,14 @@ def storage() -> dict[str, Any]:
 def cleanup_options() -> dict[str, Any]:
     options = [
         {
+            "id": prune.ACTION,
+            "title": "Prune what nothing uses — each app's rollback kept",
+            "risk": "low",
+            "description": "Remove stopped containers left behind (never a compose service's), the build cache and every "
+                           "image no container uses, except each app's newest rollback tag (:previous, rollback-…, "
+                           "pre-dgo…) and what was built in the last hour. ?dry_run=1 lists it first.",
+        },
+        {
             "id": "docker_container_prune",
             "title": "Prune stopped containers",
             "risk": "low",
@@ -907,7 +1310,8 @@ def cleanup_options() -> dict[str, Any]:
     for option in options:
         option["enabled"] = option["id"] in CLEANUP_ALLOWED_ACTIONS
         if not option["enabled"]:
-            option["disabled_reason"] = "Not in MACHINE_CLEANUP_ALLOWED_ACTIONS"
+            option["disabled_reason"] = (f"Turned off: -{prune.ACTION} in MACHINE_CLEANUP_ALLOWED_ACTIONS"
+                                         if option["id"] == prune.ACTION else "Not in MACHINE_CLEANUP_ALLOWED_ACTIONS")
     return {
         "enabled": bool(CLEANUP_ALLOWED_ACTIONS),
         "allowed_actions": sorted(CLEANUP_ALLOWED_ACTIONS),
@@ -928,19 +1332,109 @@ def _cleanup_timeout() -> int:
 
 
 CLEANUP_ACTIONS = {"docker_container_prune", "docker_image_prune_dangling", "docker_image_prune_all",
-                   "docker_builder_prune_all"}
+                   "docker_builder_prune_all", prune.ACTION}
+
+
+#: WHICH CONTAINERS A PRESET MAY CAP, and how (DGO-3024, the owner's msg 3498: «אפשרות לנהל אם זה מופעל או לא
+#: ובאיזו עצימות, וגם הגבלת משאבים מכל סוג»). A declared allowlist, like the cleanup actions: a name not in it is
+#: refused, and an empty list means «קדימה» may plan but not cap. The value applied is the container's CPU QUOTA —
+#: `docker update --cpus` — which is reversible because the previous setting is returned and kept by the caller.
+LIMIT_CONTAINERS = {
+    name.strip() for name in os.getenv("MACHINE_LIMIT_CONTAINERS", "").split(",") if name.strip()
+}
+
+
+def _engine_update_cpus(cid: str, cpus: float) -> None:
+    """`POST /containers/<id>/update {"NanoCpus": n}` over the engine's own socket.
+
+    The SDK's `update_container` has no nano_cpus keyword in the version this image carries (measured 2026-12-07:
+    «got an unexpected keyword argument 'nano_cpus'»), and `cpu_quota` is refused beside a NanoCpus the office already
+    set («Conflict: Cannot update … cpu-quota with non-zero NanoCpus»). So the one field both shapes accept is written
+    as the engine's own JSON, over the socket the container already mounts — no SDK, no CLI, nothing new to install."""
+    import http.client
+    import socket
+    import json as _json
+    # the mount's target, always: compose hands the HOST's socket path to the volume line only, never to this
+    # container's environment, so a host path read here would name a socket that is not inside the container
+    path = "/var/run/docker.sock"
+    body = _json.dumps({"NanoCpus": int(cpus * 1_000_000_000)}).encode()
+
+    class _UnixHTTP(http.client.HTTPConnection):
+        def __init__(self):
+            super().__init__("localhost")
+
+        def connect(self):
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.sock.settimeout(20)
+            self.sock.connect(path)
+
+    conn = _UnixHTTP()
+    try:
+        conn.request("POST", f"/containers/{cid}/update", body=body,
+                     headers={"content-type": "application/json"})
+        res = conn.getresponse()
+        text = res.read().decode("utf-8", "replace")
+    finally:
+        conn.close()
+    if res.status not in (200, 204):
+        raise RuntimeError("the engine refused it: %s %s" % (res.status, text[:160]))
+
+
+@app.post("/api/limit")
+def apply_limit(body: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Cap ONE container's CPUs, and answer with what it was: `{"container": "bina-ds-hp", "cpus": 1.5}`.
+    Refused by name when the container is not in MACHINE_LIMIT_CONTAINERS — the office's own screen decides the
+    intensity, but the list of what that intensity may touch is declared here, not on the screen."""
+    body = body or {}
+    name = str(body.get("container") or "").strip()
+    try:
+        cpus = float(body.get("cpus"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="cpus must be a number")
+    if cpus <= 0:
+        raise HTTPException(status_code=400, detail="cpus must be above zero")
+    if name not in LIMIT_CONTAINERS:
+        raise HTTPException(status_code=403, detail=f"{name} is not in MACHINE_LIMIT_CONTAINERS — nothing was changed")
+    client = docker.from_env(timeout=30)
+    try:
+        c = client.containers.get(name)
+        before = (c.attrs.get("HostConfig") or {}).get("NanoCpus")
+        # NanoCpus, NOT cpu_quota: a container the office started with `cpus:` carries NanoCpus, and the engine refuses
+        # a cpu_quota beside it («Conflict: Cannot update … cpu-quota with non-zero NanoCpus», measured 2026-12-07 —
+        # the two are one setting expressed twice). NanoCpus is the one both shapes accept.
+        _engine_update_cpus(c.id, cpus)
+        return {"ok": True, "container": name, "cpus": cpus,
+                "before_cpus": round(before / 1e9, 3) if before else None}
+    except docker.errors.NotFound:
+        raise HTTPException(status_code=404, detail=f"no container {name}")
+    except docker.errors.APIError as e:
+        raise HTTPException(status_code=502, detail=f"the engine refused it: {str(e)[:160]}")
 
 
 @app.post("/api/cleanup/{action_id}")
-def run_cleanup(action_id: str) -> dict[str, Any]:
-    if action_id not in CLEANUP_ALLOWED_ACTIONS:
+def run_cleanup(action_id: str, dry_run: bool = False) -> dict[str, Any]:
+    # a dry run changes nothing, so it answers even where the action is turned off; only the declared one has one
+    if action_id not in CLEANUP_ALLOWED_ACTIONS and not (dry_run and action_id == prune.ACTION):
+        if action_id == prune.ACTION:          # on by default: what turned it off is the `-id`, and adding it back does nothing
+            raise HTTPException(status_code=403, detail=f"Cleanup action is turned off. Remove -{action_id} from MACHINE_CLEANUP_ALLOWED_ACTIONS to enable it.")
         raise HTTPException(status_code=403, detail=f"Cleanup action is disabled. Add {action_id} to MACHINE_CLEANUP_ALLOWED_ACTIONS to enable it.")
     if action_id not in CLEANUP_ACTIONS:
         raise HTTPException(status_code=404, detail="Unknown cleanup action")
+    if dry_run and action_id != prune.ACTION:
+        raise HTTPException(status_code=400, detail=f"Only {prune.ACTION} has a dry run; nothing was done")
     timeout = _cleanup_timeout()
     client = docker.from_env(timeout=timeout)
     try:
-        if action_id == "docker_container_prune":
+        if action_id == prune.ACTION:
+            try:
+                report = prune.run(client.api, dry_run=dry_run, heavy=desk.heavy_slot(LOCKS_DIR, HOST_ROOT / "proc" / "locks"),
+                                   path=prune.free_path(client.api, HOST_ROOT))
+            except prune.Busy as e:
+                raise HTTPException(status_code=409, detail=f"{e} — nothing was removed") from None
+            if dry_run:
+                return {"action": action_id, "result": report, "generated_at": _iso_now()}
+            result = report
+        elif action_id == "docker_container_prune":
             result = client.containers.prune()
         elif action_id == "docker_image_prune_dangling":
             result = client.images.prune(filters={"dangling": True})
@@ -1072,8 +1566,13 @@ def power() -> dict[str, Any]:
         agent = "running" if age <= POWER_STALE_S else "stale"
     # …and WHICH host this is, when its host-side pass says so: the agent that enforces the policy
     # exists for macOS; on a Windows host its absence is not a fault to start something about.
+    host = _host_facts()
     return {"policy": _power_policy(), "defaults": POWER_DEFAULTS, "status": status,
-            "agent": agent, "age_s": age, "host_os": (_host_facts() or {}).get("os") or "",
+            "agent": agent, "age_s": age, "host_os": (host or {}).get("os") or "",
+            # the host's own memory (free, total, the fact's age; None without a fresh fact): what a job that must not
+            # starve the machine under the VM admits on, as a build does on data/power/host.json — newsflow's scheduled
+            # pass (DGO-3095 S1). Asked here and not on /api/overview, whose every hit wakes the collector.
+            "host": host,
             "desk": _desk_now(), "heat": {"pkg_c": desk.pkg_temp_c(HOST_ROOT)},
             # a battery on the machine itself, and whether this is an engine's VM on a person's computer (desk): with no
             # agent and no host OS, no battery AND no engine VM is a server — the card's one line (DGO-1801)

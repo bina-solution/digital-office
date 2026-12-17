@@ -10,10 +10,10 @@ holds, on a temp checkout with a herd file and a state file:
     enabled here, a client's office (not the herd's), an office with no id, an office that declares ANOTHER
     herd whatever it is called, and `--anyway`; an office that declares the herd's own name is the herd's;
   * the office comes from the environment: a `--office` in the arguments is an unknown option;
-  * bbox's own `apps enable` block (lifted out of dgo as it is, with lib.sh's read_env_value) asks the guard
+  * dgo's own `apps enable` block (lifted out of dgo as it is, with lib.sh's read_env_value) asks the guard
     with the office's id and herd as `.env` gives them, quoted and commented, writes nothing when it refuses —
     `--office hp-laptop` typed after the app id included — writes when it passes, and drops `--anyway`;
-  * an unknown option is refused by bbox's name, not the helper's.
+  * an unknown option is refused by dgo's name, not the helper's.
 On the code before DGO-579 there is no guard: dgo writes browser42's state on vps1.
 """
 from __future__ import annotations
@@ -27,6 +27,8 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+for _stream in (sys.stdout, sys.stderr):   # a failing check prints the Hebrew label it read (G10)
+    _stream.reconfigure(encoding="utf-8", errors="replace")
 FAILS: list[str] = []
 HERD = """herd: Bina Solutions   # what its offices declare as DGO_HERD
 offices:
@@ -80,8 +82,8 @@ def lifted(path: Path, pattern: str) -> str:
     return m.group(0) if m else ""
 
 
-def bbox_enable(root: Path, office_raw: str, *argv: str, herd_raw: str = "") -> tuple[int, str]:
-    """bbox's `enable|disable)` block, lifted as it is, with set-state stubbed to log what it would write. `.env`'s
+def dgo_enable(root: Path, office_raw: str, *argv: str, herd_raw: str = "") -> tuple[int, str]:
+    """dgo's `enable|disable)` block, lifted as it is, with set-state stubbed to log what it would write. `.env`'s
     raw values come through read_env; lib.sh's own read_env_value (lifted too) takes their quotes and comments off."""
     block = lifted(REPO / "dgo", r"^      enable\|disable\)\n.*?;;\n")
     value = lifted(REPO / "scripts" / "lib.sh", r"^read_env_value\(\) \{\n.*?^\}\n")
@@ -151,26 +153,39 @@ def main() -> int:
         rc, out = guard(root, "vps1", "browser42")
         check("…and an app of another office is still refused with its reason, not with an empty one",
               rc == 1 and "the herd runs browser42 on hp-laptop" in out, f"rc={rc} {out!r}")
+        # a label in two languages (the owner, msg 2808): the apps screen says the office in Hebrew, never the dict
+        herd_file.write_text(HERD.replace("  hp-laptop:\n", "  hp-laptop:\n    label: {he: המחשב הלבן, en: HP}\n"))
+        p = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import herd_enable_guard "
+                            "as g; print(g.homes('vps1', '', sys.argv[2]).get('browser42'))",
+                            str(root / "scripts"), str(herd_file)], capture_output=True, text=True, timeout=60,
+                           env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+        try:
+            import yaml  # noqa: F401 — the label is read through PyYAML; by hand, the office's key is its name
+            want = "('hp-laptop', 'המחשב הלבן')"
+        except ImportError:
+            want = "('hp-laptop', 'hp-laptop')"
+        check("a herd label in two languages names the office in Hebrew", p.stdout.strip() == want,
+              f"{p.stdout!r} {p.stderr[-300:]!r}")
         herd_file.write_text(HERD)
 
-        rc, log = bbox_enable(root, '"vps1"   # the VPS', "enable", "browser42")
+        rc, log = dgo_enable(root, '"vps1"   # the VPS', "enable", "browser42")
         check("dgo apps enable browser42 on vps1 (.env quoted and commented): refused, and nothing is written",
               rc != 0 and "DIE browser42: the herd runs browser42 on hp-laptop" in log and "WRITE" not in log, f"rc={rc} {log!r}")
-        rc, log = bbox_enable(root, "vps1", "enable", "browser42", "--office", "hp-laptop")
+        rc, log = dgo_enable(root, "vps1", "enable", "browser42", "--office", "hp-laptop")
         check("dgo apps enable browser42 --office hp-laptop on vps1: refused, and nothing is written",
               rc != 0 and "unknown option --office" in log and "WRITE" not in log, f"rc={rc} {log!r}")
-        rc, log = bbox_enable(root, "vps1", "enable", "browser42", herd_raw="'Acme'")
+        rc, log = dgo_enable(root, "vps1", "enable", "browser42", herd_raw="'Acme'")
         check("dgo on an office called vps1 whose .env declares herd 'Acme': written", rc == 0 and "WRITE" in log,
               f"rc={rc} {log!r}")
-        rc, log = bbox_enable(root, "vps1", "enable", "--anyway", "browser42")
+        rc, log = dgo_enable(root, "vps1", "enable", "--anyway", "browser42")
         check("dgo apps enable --anyway browser42: written, without the --anyway word",
               rc == 0 and "set-state --app browser42 --state enabled" in log and "--anyway" not in log, f"rc={rc} {log!r}")
-        rc, log = bbox_enable(root, "hp-laptop", "enable", "browser42", "computers")
+        rc, log = dgo_enable(root, "hp-laptop", "enable", "browser42", "computers")
         check("on its home office: both written", rc == 0 and log.count("WRITE") == 2, f"rc={rc} {log!r}")
-        rc, log = bbox_enable(root, "vps1", "disable", "browser42")
+        rc, log = dgo_enable(root, "vps1", "disable", "browser42")
         check("disable is never the guard's business", rc == 0 and "--state disabled" in log, f"rc={rc} {log!r}")
-        rc, log = bbox_enable(root, "vps1", "enable", "--foo", "x")
-        check("an unknown option is refused in bbox's words", rc != 0 and "DIE dgo apps enable: unknown option --foo" in log,
+        rc, log = dgo_enable(root, "vps1", "enable", "--foo", "x")
+        check("an unknown option is refused in dgo's words", rc != 0 and "DIE dgo apps enable: unknown option --foo" in log,
               f"rc={rc} {log!r}")
     finally:
         shutil.rmtree(root, ignore_errors=True)

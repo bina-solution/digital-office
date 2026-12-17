@@ -3,12 +3,16 @@
  * Routes, kept in the app's own address (G83): ROOT (all) · ROOT r/<role> · ROOT e/<id> (one entity's card). */
 /* what a failed request is called when the service sent no sentence of its own — the office's words (G27) */
 /* @bina-said:start */
-var binaSaid = (status) => (!status ? "אין תשובה מהשירות"
-  : status < 300 ? "התשובה אינה מה שהמסך ציפה לו — רענן את הדף"
-  : status === 401 ? "הכניסה פגה — רענן את הדף" : status === 403 ? "אין הרשאה לפעולה הזאת"
-  : status === 404 ? "השירות לא מכיר את הבקשה הזאת"
-  : status > 501 && status < 505 ? "השירות אינו זמין כרגע" : status >= 500 ? "השירות נתקל בשגיאה"
-  : "הבקשה נדחתה");
+// (in the office's language: the page's `L` from the bina-lang runtime when it has one, else the Hebrew — DGO-3313)
+var binaSaid = (status) => ((L) => (!status ? L("אין תשובה מהשירות", "The service did not answer")
+  : status < 300 ? L("התשובה אינה מה שהמסך ציפה לו — רענן את הדף", "The response wasn't what this page expected — refresh the page")
+  : status === 401 ? L("הכניסה פגה — רענן את הדף", "Your sign-in expired — refresh the page")
+  : status === 403 ? L("אין הרשאה לפעולה הזאת", "You don't have permission to do this")
+  : status === 404 ? L("השירות לא מכיר את הבקשה הזאת", "The service doesn't recognize this request")
+  : status > 501 && status < 505 ? L("השירות אינו זמין כרגע", "The service is not available right now")
+  : status >= 500 ? L("השירות נתקל בשגיאה", "The service ran into an error")
+  : L("הבקשה נדחתה", "The request was refused")))(
+    (typeof window !== "undefined" && typeof window.L === "function") ? window.L : (he) => he);
 // a request that could not even be sent answers like one that was refused, with status 0
 var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: async () => "" });
 /* @bina-said:end */
@@ -22,6 +26,8 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     person: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
   };
   let P = null, ALL = [], role = '', q = '', openId = '';
+  let focusedFor = '';   // the card whose close button took the focus: once per opening, never on a save's refresh (DGO-2830)
+  let refocus = '';      // …and on a refresh, the control that had the focus gets it back
 
   async function api(method, path, body) {
     const r = await fetch(ROOT + 'api/' + path, {
@@ -86,7 +92,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       : `<div class="pg-empty" style="padding:22px">${ALL.length ? 'אין ישות שמתאימה. אפשר להוסיף: «+ ישות חדשה».'
           : 'עוד אין כאן אף ישות. מוסיפים את הראשונה ב«+ ישות חדשה»: לקוח, ספק, חברה, איש מכירות או איש קשר.'}</div>`);
     $('list').querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => go('e/' + encodeURIComponent(b.dataset.id)); });
-    if (openId) openCard(openId); else $('layer').innerHTML = '';
+    if (openId) openCard(openId); else { $('layer').innerHTML = ''; focusedFor = ''; }
   }
 
   // ── one entity's card ────────────────────────────────────────────────────────────────────────────
@@ -111,6 +117,10 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     const free = Object.entries(P.roles).filter(([k, v]) => !e.roles[k] && v.kinds.includes(e.kind));
     const people = e.relations.filter((r) => r.kind === 'works_at');
     const orgs = ALL.filter((x) => x.kind === 'organization' && x.id !== e.id);
+    // the control that had the focus inside the card, so a re-render (a save) gives it back (wireCard; DGO-2830's reader)
+    const had = document.activeElement;
+    refocus = had && $('layer').contains(had)
+      ? (had.dataset.save ? `[data-save="${CSS.escape(had.dataset.save)}"]` : had.id ? '#' + CSS.escape(had.id) : '') : '';
     $('layer').innerHTML = `<div class="scrim" data-close></div>
       <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="d-t">
         <div class="d-head"><span class="kind">${ICON[e.kind]}</span><div style="min-width:0">
@@ -196,7 +206,12 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     if (add) add.onclick = () => { const to = $('rel-org').value; if (!to) return toast('בחרו ארגון');
       act(() => api('POST', 'relations', { from: e.id, to, kind: 'works_at', title: $('rel-title').value }), 'הקשר נוסף'); };
     $('archive').onclick = () => act(() => api('POST', `entities/${e.id}/archive`, { archived: !e.archived }), e.archived ? 'הוחזר' : 'הועבר לארכיון');
-    const x = L.querySelector('.x'); if (x) x.focus();
+    // the close button takes the focus when the card OPENS, without scrolling the page: on a phone a plain focus() scrolled
+    // to it, and every save re-rendered the card and focused again — «the card jumps, its content jumps down and back»
+    // (DGO-2830; the mock digital-office/sim/entity-drawer-mock.src.html)
+    const x = L.querySelector('.x');
+    if (x && focusedFor !== e.id) { x.focus({ preventScroll: true }); focusedFor = e.id; }
+    else if (refocus) { const back = L.querySelector(refocus); if (back) back.focus({ preventScroll: true }); }
   }
 
   // ── a new entity ─────────────────────────────────────────────────────────────────────────────────

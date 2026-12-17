@@ -33,6 +33,49 @@
       ]
     }
   ],
+  "ops": [
+    {"id": "list", "method": "GET", "path": "/api/computers", "access": "read", "verb": "list",
+     "summary": {"he": "המחשבים שהלשכה מכירה, ומצב כל אחד", "en": "the computers this office knows, and the state of each"}},
+    {"id": "create", "method": "POST", "path": "/api/computers", "access": "write", "verb": "add",
+     "summary": {"he": "מחשב חדש ללשכה", "en": "a new computer for this office"}},
+    {"id": "delete", "method": "DELETE", "path": "/api/computers/{cid}", "access": "write", "verb": "rm",
+     "summary": {"he": "הסרת מחשב מהלשכה", "en": "remove a computer from this office"}},
+    {"id": "status", "method": "GET", "path": "/api/computers/{cid}/status", "access": "read", "verb": "status",
+     "summary": {"he": "המצב החי של מחשב אחד: שם, מערכת, עומס, זיכרון, דיסק",
+                 "en": "one computer's live state: hostname, OS, load, memory, disk"}},
+    {"id": "probe", "method": "POST", "path": "/api/computers/{cid}/probe", "access": "read", "verb": "probe",
+     "summary": {"he": "בדיקה מחדש של מחשב אחד, עכשיו", "en": "check one computer again, now"}},
+    {"id": "audit", "method": "GET", "path": "/api/computers/{cid}/audit", "access": "read", "verb": "audit",
+     "summary": {"he": "ממצאי האבטחה של מחשב: SSH, חומת אש, עדכונים, פורטים פתוחים",
+                 "en": "a computer's security findings: SSH, firewall, updates, open ports"}},
+    {"id": "exec", "method": "POST", "path": "/api/computers/{cid}/exec", "access": "write", "verb": "exec",
+     "summary": {"he": "הרצת פקודה במחשב", "en": "run a command on a computer"}},
+    {"id": "shell", "method": "POST", "path": "/api/computers/{cid}/shell", "access": "write",
+     "summary": {"he": "מסוף חי במחשב", "en": "a live terminal on a computer"}},
+    {"id": "stream", "method": "POST", "path": "/api/computers/{cid}/stream", "access": "write", "verb": "transfer",
+     "summary": {"he": "העתקת volume של docker מהמחשב הזה למחשב אחר (to), עם המשך מאותה נקודה",
+                 "en": "copy one docker volume from this computer to another (to), resumable"}},
+    {"id": "transfer", "method": "POST", "path": "/api/computers/{cid}/transfer", "access": "write",
+     "summary": {"he": "השם הקודם של stream: אותו מטפל", "en": "stream's former name: the same handler"}},
+    {"id": "transfers", "method": "GET", "path": "/api/transfers", "access": "read",
+     "summary": {"he": "ההעברות שרצות ושהסתיימו", "en": "the transfers running and done"}},
+    {"id": "transfer-status", "method": "GET", "path": "/api/transfers/{job}", "access": "read",
+     "summary": {"he": "מצב העברה אחת (transfer status)", "en": "one transfer's progress (transfer status)"}},
+    {"id": "transfer-cancel", "method": "POST", "path": "/api/transfers/{job}/cancel", "access": "write",
+     "summary": {"he": "עצירת העברה (transfer cancel)", "en": "stop a transfer (transfer cancel)"}},
+    {"id": "authorize-command", "method": "POST", "path": "/api/computers/{cid}/authorize-command", "access": "write",
+     "summary": {"he": "אישור פקודה למחשב, מהמסך", "en": "authorize a command for a computer, from the screen"}},
+    {"id": "office-key", "method": "GET", "path": "/api/office-key", "access": "read",
+     "summary": {"he": "המפתח הציבורי של הלשכה (share)", "en": "this office's public key (share)"}},
+    {"id": "shares", "method": "GET", "path": "/api/shares", "access": "read",
+     "summary": {"he": "המחשבים שהלשכה משאילה (share list)", "en": "the computers this office lends (share list)"}},
+    {"id": "share", "method": "POST", "path": "/api/computers/{cid}/shares", "access": "write",
+     "summary": {"he": "השאלת מחשב ללשכה אחרת (share)", "en": "lend a computer to another office (share)"}},
+    {"id": "share-revoke", "method": "DELETE", "path": "/api/shares/{sid}", "access": "write",
+     "summary": {"he": "ביטול השאלה (share revoke)", "en": "end a loan (share revoke)"}},
+    {"id": "herd", "method": "GET", "path": "/api/herd", "access": "read",
+     "summary": {"he": "משרדי העדר, כפי שהיישום הזה רואה אותם", "en": "the herd's offices, as this app sees them"}}
+  ],
   "use": [
     {
       "capability": "kv",
@@ -115,8 +158,8 @@
     "on_uninstall": "prompt"
   },
   "resources": {
-    "cpus": "0.3",
-    "memory": "160M"
+    "cpus": "1.0",
+    "memory": "256M"
   },
   "observability": {
     "sentry_platform": "python"

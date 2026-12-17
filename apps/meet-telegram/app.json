@@ -1,0 +1,110 @@
+{
+  "id": "meet-telegram",
+  "title": {
+    "he": "פגישות מהקבוצה",
+    "en": "Meetings from the group"
+  },
+  "layer": 3,
+  "people": "admins",
+  "kind": "service",
+  "page": "services",
+  "version": "0.1.0",
+  "summary": {
+    "he": "ספק הפגישות טלגרם — הקלטה שנשלחת לקבוצה של הלשכה ונאמר עליה «פגישה» נכנסת ל«פגישות»: התמלול, ציר הזמן והמשימה, והבוט עונה בקבוצה עם הקישור",
+    "en": "The Telegram meeting provider — a recording sent to the office's group and said to be a meeting enters the office's meetings: the transcript, the timeline and the work item, and the bot answers in the group with the link"
+  },
+  "capabilities": [
+    {
+      "name": "meet-telegram",
+      "type": "service",
+      "interface": "meeting-provider.v1",
+      "endpoint": "http://meet-telegram:8973",
+      "contract": "platform-service.v1",
+      "required_ops": [
+        "health",
+        "listRecordings",
+        "outbox",
+        "file",
+        "taken",
+        "refused"
+      ],
+      "optional_ops": []
+    }
+  ],
+  "use": [
+    {
+      "capability": "secrets",
+      "strength": "requires",
+      "after": true
+    },
+    {
+      "capability": "kv",
+      "strength": "requires",
+      "after": false
+    },
+    {
+      "capability": "telegram",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    },
+    {
+      "capability": "recordings",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    }
+  ],
+  "compose": "docker-compose.yml",
+  "routing": [
+    {
+      "host": "meet-telegram",
+      "port": 8973,
+      "auth": "sso",
+      "module": {
+        "group": "תקשורת",
+        "icon": "monitor",
+        "embed": true,
+        "alias": "meet-telegram",
+        "id": "meet-telegram",
+        "name": "פגישות מהקבוצה",
+        "desc": "הקלטות מהקבוצה שנאמר עליהן «פגישה», וכניסתן ל«פגישות» של הלשכה",
+        "order": 39,
+        "service": "meet-telegram",
+        "url_env": "MEET_TELEGRAM_URL",
+        "url": "http://meet-telegram:8973"
+      },
+      "sso": {
+        "slug": "meet-telegram",
+        "display_name": "Meetings from the group",
+        "default_host": "meet-telegram.localhost",
+        "base_url_env": "MEET_TELEGRAM_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://meet-telegram:8973/healthz",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "paths": ["data/meet-telegram/state"],
+    "on_uninstall": "keep",
+    "note": "data/meet-telegram/state holds the ledger (ledger.json): where this app stopped reading the group's stream, and one row per recording said to be a meeting — where it stands (waits for «פגישות», taken with its session and link, too big for a bot, refused and why) and whether the group was answered. Never a token, never Telegram's file id (it stays in azaria-group's own key), never a recording's bytes (they pass from Telegram to «פגישות»). Losing the ledger loses nothing «פגישות» holds; a recording already taken is answered «already» by its door."
+  },
+  "resources": {
+    "cpus": "0.25",
+    "memory": "160M"
+  },
+  "observability": {
+    "sentry_platform": "python"
+  },
+  "agent": {
+    "context": "AGENT.md",
+    "order": 62
+  }
+}

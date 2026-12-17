@@ -4,7 +4,7 @@
 rel10 on examplef: every container healthy, the health step green, and every `dc` failing («service
 "examplech-services" has neither an image nor a build context specified») — the step counted containers
 and never asked compose. The HEALTH script, run for real in bash against a scratch `scripts/dc` that
-answers as compose and dc do: the line kept is compose's own (or dc's error), never a warning or a bbox
+answers as compose and dc do: the line kept is compose's own (or dc's error), never a warning or a dgo
 notice, never a value from a file compose could not parse; and a project with no services is said too.
 
 Run: python3 apps/dgo-extend/tests/test_health_compose.py
@@ -44,7 +44,7 @@ def check(cond, what):
 
 
 def main() -> int:
-    bad = facts_with("echo '[bbox] the docker config names the credential helper desktop.exe' >&2\n"
+    bad = facts_with("echo '[dgo] the docker config names the credential helper desktop.exe' >&2\n"
                      "echo 'time=\"x\" level=warning msg=\"noise\"' >&2\n"
                      "echo 'service \"examplech-services\" has neither an image nor a build context specified: "
                      "invalid compose project' >&2\nexit 15")
@@ -66,8 +66,8 @@ def main() -> int:
     quoted = facts_with("echo 'service \"x\" refers to \"PASS=hunter2\" which is undefined' >&2\nexit 1")
     check("hunter2" not in str(quoted) and quoted.get("compose_error", "").startswith('service "x"'),
           f"any quoted text holding = is blanked: {quoted}")
-    dc = facts_with("echo '[bbox] error: .env has no DEPLOYMENT_NAME' >&2\nexit 1")
-    check(dc.get("compose") == "invalid" and dc.get("compose_error", "").startswith("[bbox] error"),
+    dc = facts_with("echo '[dgo] error: .env has no DEPLOYMENT_NAME' >&2\nexit 1")
+    check(dc.get("compose") == "invalid" and dc.get("compose_error", "").startswith("[dgo] error"),
           f"dc's own refusal is the line kept: {dc}")
     said = facts_with("echo '[dgo] the docker config names the credential helper desktop.exe' >&2\n"
                       "echo '[dgo] error: .env has no DEPLOYMENT_NAME' >&2\nexit 1")

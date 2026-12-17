@@ -8,6 +8,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tests_offline  # noqa: E402,F401 — first: no test reaches a real door, vault, bot or settings file (DGO-3338)
 import say_group     # noqa: E402
 
 #: a token's shape, assembled here so no token-shaped literal sits in the file
@@ -58,12 +59,37 @@ class Internal(unittest.TestCase):
             self.passed(text)
 
 
+class DeadLink(unittest.TestCase):
+    """DGO-3068, his msg 3671: «לעולם אל תשלח לי קישור שלא עובד». Every link is asked before the group gets it."""
+
+    def test_the_first_link_that_does_not_work_is_named(self):
+        answers = {"https://ok.example/a": "", "https://ns.digital-office.co.il/x": "«ns.digital-office.co.il» does not resolve"}
+        asked = []
+        why = say_group.dead_link("see https://ok.example/a, then https://ns.digital-office.co.il/x.",
+                                  ask=lambda u: asked.append(u) or answers[u])
+        self.assertEqual(why, "«ns.digital-office.co.il» does not resolve")
+        self.assertEqual(asked, ["https://ok.example/a", "https://ns.digital-office.co.il/x"])   # trailing «.» is not the link
+
+    def test_a_message_whose_links_all_work_passes(self):
+        self.assertEqual(say_group.dead_link("a https://ok.example/a and https://ok.example/a again", ask=lambda u: ""), "")
+        self.assertEqual(say_group.dead_link("no link at all", ask=lambda u: "never asked"), "")
+
+    def test_a_long_list_is_asked_only_to_its_limit(self):
+        asked = []
+        text = " ".join("https://s%d.example/" % i for i in range(20))
+        say_group.dead_link(text, ask=lambda u: asked.append(u) or "")
+        self.assertEqual(len(asked), say_group.LINK_MAX)
+
+    def test_a_host_that_does_not_exist_is_said_in_words(self):
+        self.assertIn("does not resolve", say_group.probe("https://no-such-host.invalid/x", timeout=3))
+
+
 class ChatOfTitle(unittest.TestCase):
     """The watched list as the telegram app answered on 2026-11-20: the group was renamed after it became a
     supergroup, so its old title is carried by the dead id alone."""
 
-    WATCHED = [{"id": -1234567892, "title": "Bina Solutions Main", "kind": "group", "migrated_to": -1001234567895},
-               {"id": -1001234567895, "title": "בינה פתרונות ראשי", "kind": "group", "migrated_from": -1234567892}]
+    WATCHED = [{"id": -1234567892, "title": "Bina Solutions Main", "kind": "group", "migrated_to": -1001234567890},
+               {"id": -1001234567890, "title": "בינה פתרונות ראשי", "kind": "group", "migrated_from": -1234567892}]
 
     def setUp(self):
         self.api = say_group.api
@@ -73,10 +99,10 @@ class ChatOfTitle(unittest.TestCase):
         say_group.api = self.api
 
     def test_the_old_title_follows_the_move(self):
-        self.assertEqual(say_group.chat_id_of("Bina Solutions Main", ""), "-1001234567895")
+        self.assertEqual(say_group.chat_id_of("Bina Solutions Main", ""), "-1001234567890")
 
     def test_the_new_title_is_the_supergroup(self):
-        self.assertEqual(say_group.chat_id_of("בינה פתרונות ראשי", ""), "-1001234567895")
+        self.assertEqual(say_group.chat_id_of("בינה פתרונות ראשי", ""), "-1001234567890")
 
     def test_an_explicit_id_is_taken_as_given(self):
         self.assertEqual(say_group.chat_id_of("Bina Solutions Main", "-42"), "-42")
@@ -102,16 +128,30 @@ class PhoneText(unittest.TestCase):
     RLM = "‏"
 
     def test_every_line_of_a_hebrew_message_starts_right_to_left(self):
-        text, entities = say_group.phone_text("עדכון ראשוני\nEXU-25 בעלים ושלב לכל נכס — דנה\n12 פתוחות\n\n🔄 בתהליך")
+        text, entities = say_group.phone_text("עדכון ראשוני\nURB-25 בעלים ושלב לכל נכס — ברוך\n12 פתוחות\n\n🔄 בתהליך")
         lines = text.split("\n")
         self.assertEqual([ln[:1] == self.RLM for ln in lines], [True, True, True, False, True])
-        self.assertEqual(lines[1], self.RLM + "EXU-25 בעלים ושלב לכל נכס — דנה")
+        self.assertEqual(lines[1], self.RLM + "EXU-25 בעלים ושלב לכל נכס — ברוך")
         self.assertEqual(lines[3], "", "an empty line stays empty")
         self.assertEqual(entities, [])
 
     def test_a_mark_already_there_is_not_doubled(self):
         text, _ = say_group.phone_text(self.RLM + "שלום")
         self.assertEqual(text, self.RLM + "שלום")
+
+    def test_a_bold_title_behind_a_direction_mark_is_still_bold(self):
+        # DGO-3544: route.post opens every message with a mark, so an answer that began «**הסיכום**» went out as
+        # «‏**הסיכום**» — the stars shown, nothing bold
+        text, entities = say_group.phone_text(self.RLM + "**הסיכום**\nהכל עובד.")
+        self.assertEqual(text, self.RLM + "הסיכום\n" + self.RLM + "הכל עובד.")
+        self.assertEqual(entities, [{"type": "bold", "offset": 1, "length": len("הסיכום")}])
+
+    def test_an_english_dgos_marked_line_keeps_its_direction(self):
+        # DGO-3486: an English DGO's own line opens with LRM; quoting more Hebrew letters than Latin ones never turns it
+        # right-to-left, while the Hebrew line beside it still gets its RLM
+        line = say_group.LRM + "Fix: run it now please, then ענית על השאלה הארוכה הזאת במלואה"
+        text, _ = say_group.phone_text(line + "\nשורה בעברית")
+        self.assertEqual(text, line + "\n" + self.RLM + "שורה בעברית")
 
     def test_a_message_that_is_not_hebrew_is_sent_as_written(self):
         msg = "Deploy done: v1.2 on vps1\nnext: DGO-12"
@@ -130,6 +170,263 @@ class PhoneText(unittest.TestCase):
     def test_asterisks_inside_a_line_are_left_alone(self):
         text, entities = say_group.phone_text("שלום **לך** וגם")
         self.assertEqual((text, entities), (self.RLM + "שלום **לך** וגם", []))
+
+    def test_a_fenced_block_is_one_pre_entity_without_the_fences(self):
+        # the owner, msg 3375: a calculation block arrived with its backticks and its numbers scrambled in the RTL line
+        text, entities = say_group.phone_text("הטקסט:\n```\nסה״כ: 188.35 ₪\n- מדידה: 10133.1\n```\nוזהו")
+        self.assertEqual(text, self.RLM + "הטקסט:\n" + "סה״כ: 188.35 ₪\n- מדידה: 10133.1" + "\n" + self.RLM + "וזהו")
+        self.assertNotIn("```", text, "the fences themselves are not sent")
+        self.assertEqual([e["type"] for e in entities], ["pre"])
+        e = entities[0]
+        cut = text.encode("utf-16-le")[e["offset"] * 2:(e["offset"] + e["length"]) * 2]
+        self.assertEqual(cut.decode("utf-16-le"), "סה״כ: 188.35 ₪\n- מדידה: 10133.1")
+
+    def cut(self, text, e):
+        return text.encode("utf-16-le")[e["offset"] * 2:(e["offset"] + e["length"]) * 2].decode("utf-16-le")
+
+    def test_an_item_address_is_said_as_its_ref_with_the_address_inside(self):
+        # the owner, msg 5535: «תפסיק לשלוח קישורים בצורה הזאת … שיראו רק DGO-3588 והקישור מוטמע בפנים» (DGO-3591)
+        url = "https://console.bina-solutions.digital-office.co.il/#/m/project-pln/bina/browse/DGO-3588/"
+        text, entities = say_group.phone_text(url + "\nלשכה של לקוח לדוגמה ליד הלשכה של דוגמה")
+        self.assertEqual(text, self.RLM + "DGO-3588\n" + self.RLM + "לשכה של לקוח לדוגמה ליד הלשכה של דוגמה")
+        self.assertNotIn("https://", text)
+        (e,) = entities
+        self.assertEqual((e["type"], self.cut(text, e), e["url"]), ("text_link", "DGO-3588", url))
+
+    def test_the_messages_other_refs_link_to_the_same_console_and_a_block_is_left_alone(self):
+        base = "https://console.bina-solutions.digital-office.co.il"
+        text, entities = say_group.phone_text(
+            base + "/go/DGO-3591 ראשון\nאחר כך DGO-3520 ו-DGO-2907, לא FOO-1x\n```\nDGO-1 בבלוק\n```\n**הכותרת DGO-461**")
+        links = [(self.cut(text, e), e["url"]) for e in entities if e["type"] == "text_link"]
+        self.assertEqual(links, [("DGO-3591", base + "/go/DGO-3591"), ("DGO-3520", base + "/go/DGO-3520"),
+                                 ("DGO-2907", base + "/go/DGO-2907"), ("DGO-461", base + "/go/DGO-461")])
+        self.assertIn("DGO-1 בבלוק", text, "a fenced block keeps its words, unlinked")
+        bold = [self.cut(text, e) for e in entities if e["type"] == "bold"]
+        self.assertEqual(bold, ["הכותרת DGO-461"], "a bold line keeps its bold around the link")
+
+    def test_without_a_console_address_a_bare_ref_stays_as_written(self):
+        self.assertEqual(say_group.phone_text("EXU-25 בעלים"), (self.RLM + "EXU-25 בעלים", []))
+
+    def test_the_end_of_a_sentence_a_markdown_link_a_query_and_words_that_only_look_like_refs(self):
+        # the second reader: a full stop after the address, «[DGO-7](…)», «?x=1», UTF-8 / SHA-256, an emoji before
+        base = "https://console.bina-solutions.digital-office.co.il"
+        text, entities = say_group.phone_text(
+            "ראה %s/go/DGO-1. וגם [DGO-7](%s/go/DGO-7) ו-%s/go/DGO-3?x=1\n🔥 UTF-8, SHA-256 ו-DGO-9." % (base, base, base))
+        links = [(self.cut(text, e), e["url"]) for e in entities if e["type"] == "text_link"]
+        self.assertEqual(links, [("DGO-1", base + "/go/DGO-1"), ("DGO-7", base + "/go/DGO-7"),
+                                 ("DGO-3", base + "/go/DGO-3?x=1"), ("DGO-9", base + "/go/DGO-9")])
+        self.assertIn("DGO-1. וגם DGO-7 ו-DGO-3\n", text)
+        self.assertIn("UTF-8, SHA-256", text)
+        self.assertNotIn("https://", text)
+
+    def test_a_block_gets_no_right_to_left_mark_and_an_empty_one_says_nothing(self):
+        text, entities = say_group.phone_text("שלום\n```\n1 + 2\n```")
+        self.assertEqual(text, self.RLM + "שלום\n1 + 2")
+        self.assertEqual(entities, [{"type": "pre", "offset": say_group.utf16(self.RLM + "שלום\n"), "length": 5}])
+        self.assertEqual(say_group.phone_text("שלום\n```\n\n```\nעוד"), (self.RLM + "שלום\n" + self.RLM + "עוד", []))
+
+
+def png_head(w, h):
+    """A PNG's first 24 bytes: the signature, IHDR's length and name, then width and height."""
+    return b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + w.to_bytes(4, "big") + h.to_bytes(4, "big")
+
+
+class UploadKind(unittest.TestCase):
+    """The owner, msg 79: «תמונות כן תשלח פה רק מסמכים תשלח קישור» — an image is seen in place (a photo)."""
+
+    def test_a_phone_screenshot_is_a_photo(self):
+        self.assertEqual(say_group.upload_kind("shot.png", 200_000, png_head(780, 1688)), "photo")
+        self.assertEqual(say_group.upload_kind("shot.PNG", 200_000, png_head(1080, 2400)), "photo")
+
+    def test_an_image_whose_size_is_not_measured_goes_as_a_file(self):
+        self.assertEqual(say_group.upload_kind("scroll.jpg", 900_000), "document")
+        self.assertEqual(say_group.upload_kind("scroll.webp", 900_000), "document")
+
+    def test_a_video_and_a_document_stay_as_they_were(self):
+        self.assertEqual(say_group.upload_kind("tour.mp4", 5_000_000), "video")
+        self.assertEqual(say_group.upload_kind("report.pdf", 300_000), "document")
+
+    def test_an_image_outside_telegrams_photo_limits_goes_as_a_file(self):
+        self.assertEqual(say_group.upload_kind("big.png", 11 * 1024 * 1024, png_head(780, 1688)), "document")
+        self.assertEqual(say_group.upload_kind("long.png", 900_000, png_head(780, 16000)), "document")
+        self.assertEqual(say_group.upload_kind("wide.png", 900_000, png_head(9000, 1200)), "document")
+
+    def test_an_image_written_in_the_message_becomes_a_photo(self):
+        """msg 3400 / DGO-2949: `![log4n4.png](/tmp//login4.png)` went out as literal text and his phone showed a path
+        it cannot open. The path comes out of the words and the picture is posted; a path that is not a readable image
+        stays in the text — never silently dropped."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            shot = os.path.join(d, "login4.png")
+            with open(shot, "wb") as fh:
+                fh.write(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+            text, pics = say_group.take_images("הנה הצילום ![log4n4.png](%s) וזה הכל" % shot)
+            self.assertEqual(pics, [(shot, "log4n4.png")])
+            self.assertNotIn("![", text)
+            self.assertIn("הנה הצילום", text)
+            gone = os.path.join(d, "missing.png")
+            text2, pics2 = say_group.take_images("![x](%s)" % gone)
+            self.assertEqual(pics2, [])
+            self.assertIn("![x]", text2)
+
+    def test_a_png_whose_size_cannot_be_read_goes_as_a_file(self):
+        self.assertEqual(say_group.upload_kind("odd.png", 1000, b"not a png at all, really!"), "document")
+        self.assertEqual(say_group.upload_kind("short.png", 10, b"\x89PNG"), "document")
+
+
+class CostUnderTheAnswer(unittest.TestCase):
+    """DGO-3507 (msg 5002): an answer to his message says what that request has cost so far, from its record."""
+
+    def setUp(self):
+        import types
+        self.recs = {("-100", "7"): {"cost": {"usd": 0.1416, "text": "$0.1416"}},
+                     ("-100", "8"): {"cost": {"via": "claude", "text": "דרך Claude (מנוי)"}},
+                     ("-100", "9"): {}}
+        fake_desk = types.SimpleNamespace(_redis=lambda: None, load=lambda r, c, m: self.recs.get((str(c), str(m))),
+                                          all_records=lambda r: list(self.recs.values()))
+        fake_lang = types.SimpleNamespace(words=lambda table, code="": table[code or "he"], office=lambda: "he")
+        self._saved = {k: sys.modules.get(k) for k in ("desk", "language")}
+        sys.modules["desk"], sys.modules["language"] = fake_desk, fake_lang
+        self.closed = []
+        conn = types.SimpleNamespace(close=lambda: self.closed.append(1))
+        self._say_redis, say_group.SAY_REDIS = say_group.SAY_REDIS, (lambda: conn)   # the guard's own way in
+
+    def tearDown(self):
+        say_group.SAY_REDIS = self._say_redis
+        for k, v in self._saved.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+
+    def test_no_redis_declared_no_line_and_no_dial(self):
+        say_group.SAY_REDIS = None
+        saved = {k: os.environ.pop(k, None) for k in ("REDIS_HOST", "REDIS_PASSWORD")}
+        try:
+            self.assertEqual(say_group.with_cost("תשובה", "-100", "7", 4000), "תשובה")
+        finally:
+            os.environ.update({k: v for k, v in saved.items() if v is not None})
+
+    def test_an_item_with_several_requests_says_their_total(self):
+        self.recs[("-100", "7")]["holder"] = "DGO-1"
+        self.recs[("-100", "10")] = {"holder": "DGO-1", "cost": {"usd": 0.3584, "text": "$0.3584"}}
+        self.assertEqual(say_group.with_cost("תשובה", "-100", "7", 4000),
+                         "תשובה\n\nעלות עד כה: $0.1416 · בכל DGO-1: $0.5000")
+
+    def test_one_request_on_its_item_says_no_total(self):
+        self.recs[("-100", "7")]["holder"] = "DGO-2"
+        self.assertEqual(say_group.with_cost("תשובה", "-100", "7", 4000), "תשובה\n\nעלות עד כה: $0.1416")
+
+    def test_item_total_mixes_dollars_and_claude(self):
+        recs = [{"holder": "DGO-3", "cost": {"usd": 0.25}}, {"holder": "DGO-3", "cost": {"via": "claude"}},
+                {"holder": "DGO-4", "cost": {"usd": 9}}]
+        got = say_group.item_total(recs, "DGO-3")
+        self.assertTrue(got.startswith("$0.2500 · "), got)
+        self.assertEqual(say_group.item_total(recs, "DGO-4"), "")          # one request: the line already says it
+        self.assertEqual(say_group.item_total(recs, ""), "")               # no item
+
+    def test_requests_that_spent_nothing_do_not_make_a_total(self):
+        # DGO-3515 on the live desk: 3 requests, one with a cost — the total would only repeat it
+        recs = [{"holder": "DGO-5", "cost": {"usd": 0.0621, "text": "$0.0621"}}, {"holder": "DGO-5"},
+                {"holder": "DGO-5", "cost": {}}]
+        self.assertEqual(say_group.item_total(recs, "DGO-5"), "")
+
+    def test_dollars_and_claude_in_one_request_count_as_claude(self):
+        via = __import__("costs").via_words()["claude"]
+        recs = [{"holder": "DGO-6", "cost": {"usd": 0.1, "text": "$0.1000 · " + via}},
+                {"holder": "DGO-6", "cost": {"usd": 0.2, "text": "$0.2000"}}]
+        self.assertEqual(say_group.item_total(recs, "DGO-6"), "$0.3000 · " + via)
+
+    def test_a_total_that_fails_or_is_too_long_keeps_the_request_line(self):
+        self.recs[("-100", "7")]["holder"] = "DGO-1"
+        self.recs[("-100", "10")] = {"holder": "DGO-1", "cost": {"usd": 0.3584, "text": "$0.3584"}}
+        line = "\n\nעלות עד כה: $0.1416"
+        self.assertEqual(say_group.with_cost("x" * (1024 - len(line)), "-100", "7", 1024), "x" * (1024 - len(line)) + line)
+        sys.modules["desk"].all_records = lambda r: 1 / 0
+        self.assertEqual(say_group.with_cost("תשובה", "-100", "7", 4000), "תשובה" + line)
+
+    def test_the_connection_is_closed(self):
+        say_group.with_cost("תשובה", "-100", "7", 4000)
+        self.assertEqual(self.closed, [1])
+
+    def test_a_cost_on_the_record_ends_the_answer(self):
+        self.assertEqual(say_group.with_cost("תשובה", "-100", "7", 4000), "תשובה\n\nעלות עד כה: $0.1416")
+        self.assertTrue(say_group.with_cost("תשובה", "-100", "8", 4000).endswith("דרך Claude (מנוי)"))
+
+    def test_no_cost_no_line_and_never_twice_or_past_the_limit(self):
+        self.assertEqual(say_group.with_cost("תשובה", "-100", "9", 4000), "תשובה")        # nothing yet
+        self.assertEqual(say_group.with_cost("תשובה", "-100", "", 4000), "תשובה")          # not an answer
+        said = "תשובה\n\nעלות עד כה: $0.1416"
+        self.assertEqual(say_group.with_cost(said, "-100", "7", 4000), said)                # already in it
+        self.assertEqual(say_group.with_cost("x" * 1020, "-100", "7", 1024), "x" * 1020)    # a caption's limit
+
+    def test_a_record_that_cannot_be_read_never_stops_the_answer(self):
+        sys.modules["desk"].load = lambda r, c, m: (_ for _ in ()).throw(OSError("redis down"))
+        self.assertEqual(say_group.with_cost("תשובה", "-100", "7", 4000), "תשובה")
+
+
+class BoardLeftOff(unittest.TestCase):
+    """DGO-3556: the pinned board, rewritten by hand, lost EXW's sign-in on 2026-12-17 while msg 4675 waited on it —
+    an edit of the board now names each request that waits on him and has no point on it."""
+
+    def blocked(self, n, needs, items, chat=-100):
+        import desk
+        rec = desk.new_record({"chat_id": chat, "message_id": n, "text": "בקשה"})
+        desk.take(rec, items)
+        return desk.block(rec, needs, "measured")
+
+    def test_a_point_is_its_link_or_an_item_it_holds(self):
+        exw = self.blocked(4675, "כניסה אחת עם החשבון של וילי — https://console.willi.example/#/m/bina-claude",
+                           ["DGO-3321", "DGO-2868"])
+        exu = self.blocked(5116, "להיכנס מחדש עם dev@exampleu באריח «קלוד דסקטופ»", ["DGO-3526"])
+        board = "7. קלוד דסקטופ של דוגמה (DGO-3526)\nhttps://console.exampleu.example/#/m/bina-claude"
+        self.assertEqual([r["message_id"] for r in say_group.left_off(board, [exw, exu], -100)], [4675])
+        board += "\n8. קלוד דסקטופ של EXW\nhttps://console.willi.example/#/m/bina-claude"
+        self.assertEqual(say_group.left_off(board, [exw, exu], -100), [], "its link is its point")
+        self.assertEqual(say_group.left_off("8. EXW (DGO-2868)", [exw], "-100"), [], "…or an item it carries")
+        for said in ("נכתב ב-DGO-2868", "ל־DGO-2868", "dgo-2868."):
+            self.assertEqual(say_group.left_off(said, [exw], -100), [], said)
+
+    def test_only_this_chats_requests_that_wait_on_him_and_whole_item_numbers(self):
+        import desk
+        other = self.blocked(1, "a step", ["DGO-1"], chat=-200)
+        working = desk.new_record({"chat_id": -100, "message_id": 2, "text": "x"})
+        desk.take(working, ["DGO-2"])
+        near = self.blocked(3, "a step", ["DGO-286"])
+        self.assertEqual(say_group.left_off("DGO-2868 · XDGO-286", [other, working], -100), [])
+        self.assertEqual([r["message_id"] for r in say_group.left_off("DGO-2868 · XDGO-286", [near], -100)], [3],
+                         "DGO-2868 and XDGO-286 are not DGO-286")
+
+    def test_the_edit_names_what_is_left_off_and_a_desk_that_fails_never_fails_it(self):
+        import contextlib
+        import io
+        import json
+        import desk
+        exw = self.blocked(4675, "כניסה אחת — https://console.willi.example/#/m/bina-claude", ["DGO-2868"])
+
+        class Conn:
+            def cmd(self, *a):
+                if a[:2] == ("HGETALL", desk.REQUESTS):
+                    return [desk.field(exw["chat_id"], exw["message_id"]), json.dumps(exw, ensure_ascii=False)]
+                return []
+
+            def close(self):
+                pass
+
+        calls = []
+        saved = say_group.bot_call, say_group.SAY_REDIS
+        say_group.bot_call = lambda tok, method, payload: calls.append(method) or (
+            {"ok": True, "result": {"pinned_message": {"message_id": 5}}} if method == "getChat" else {"ok": True})
+        try:
+            for dial, named in ((Conn, True), (lambda: (_ for _ in ()).throw(OSError("no desk")), False)):
+                say_group.SAY_REDIS = dial
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(say_group.edit("tok", "-100", "pinned", "1. דוגמה (DGO-3526)", False, True), 0)
+                self.assertEqual("msg 4675" in err.getvalue(), named, err.getvalue())
+        finally:
+            say_group.bot_call, say_group.SAY_REDIS = saved
+        self.assertEqual(calls, ["getChat", "editMessageText"] * 2)
 
 
 if __name__ == "__main__":

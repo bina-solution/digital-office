@@ -5,6 +5,10 @@
     "en": "Office storage"
   },
   "layer": 3,
+  "accounts": {
+    "users": "office",
+    "why": "A drive_profiles row is a drive of the office (admin, user2 …), not a sign-in: the engine is reached only through drive, behind the office's sign-in."
+  },
   "kind": "service",
   "page": "drive",
   "version": "1.0.0",

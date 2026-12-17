@@ -89,7 +89,7 @@ export class GoogleSheetsMcpServerAgentExampleWorkflow {
     @node({
         id: '8c2b82d3-f571-4af5-87ac-b26b46a2985c',
         name: 'Google Sheets - Read Data',
-        /*__n8n__*/ notes: "📊 READ SPREADSHEET DATA\n\nRetrieve and analyze data from Google Sheets. Perfect for AI to read, process, and extract insights from spreadsheet content.\n\nUse Cases:\n• \"Read data from the Sales sheet\"\n• \"Get all entries from A1:E100\"\n• \"Show me the data in the Budget spreadsheet\"\n• \"Extract customer information from the CRM sheet\"\n\nAI Parameters:\n• Document_ID: Target spreadsheet ID\n• Sheet_Name: Specific sheet tab name\n• Range: Cell range to read (optional)\n\nProduction AutomationValues shortcuts:\n- Document_ID `1REDACTEDdrivexxxxxxxxxxxxxxxxxxxxxxxxxx0004`\n- For the companies sheet, pass Sheet_Name as gid `100000001` (display name `חברות`).\n- For incoming documents, pass Sheet_Name as gid `100000002` (display name `מסמכים נכנסים`).\n- For settings, pass Sheet_Name as gid `100000006` (display name `הגדרות`).\nIf asked for latest/last rows, read the relevant sheet once and return the last rows from the result.\n\nSafety: this generic read is range-bounded. If no Range is supplied it reads A1:Z200 only. For AutomationValues summary/count/latest-row questions, prefer the AutomationValuesQuery tool because it returns compact results and avoids sending full sheets to the agent.\n\nSafety: this generic read is range-bounded. If no Range is supplied it reads A1:Z200 only. For AutomationValues summary/count/latest-row questions, prefer AutomationValuesQuery.",
+        /*__n8n__*/ notes: "📊 READ SPREADSHEET DATA\n\nRetrieve and analyze data from Google Sheets. Perfect for AI to read, process, and extract insights from spreadsheet content.\n\nUse Cases:\n• \"Read data from the Sales sheet\"\n• \"Get all entries from A1:E100\"\n• \"Show me the data in the Budget spreadsheet\"\n• \"Extract customer information from the CRM sheet\"\n\nAI Parameters:\n• Document_ID: Target spreadsheet ID\n• Sheet_Name: Specific sheet tab name\n• Range: Cell range to read (optional)\n\nProduction AutomationValues shortcuts:\n- Document_ID `1REDACTEDdrivexxxxxxxxxxxxxxxxxxxxxxxxxx0005`\n- For the companies sheet, pass Sheet_Name as gid `100000001` (display name `חברות`).\n- For incoming documents, pass Sheet_Name as gid `100000002` (display name `מסמכים נכנסים`).\n- For settings, pass Sheet_Name as gid `100000006` (display name `הגדרות`).\nIf asked for latest/last rows, read the relevant sheet once and return the last rows from the result.\n\nSafety: this generic read is range-bounded. If no Range is supplied it reads A1:Z200 only. For AutomationValues summary/count/latest-row questions, prefer the AutomationValuesQuery tool because it returns compact results and avoids sending full sheets to the agent.\n\nSafety: this generic read is range-bounded. If no Range is supplied it reads A1:Z200 only. For AutomationValues summary/count/latest-row questions, prefer AutomationValuesQuery.",
         type: 'n8n-nodes-base.googleSheetsTool',
         version: 4.6,
         position: [680, 740],
@@ -534,9 +534,9 @@ Always backup important data first.`,
         documentId: {
             __rl: true,
             mode: 'list',
-            value: '1REDACTEDdrivexxxxxxxxxxxxxxxxxxxxxxxxxx0004',
+            value: '1REDACTEDdrivexxxxxxxxxxxxxxxxxxxxxxxxxx0005',
             cachedResultName: 'Incoming Documents — examplebina',
-            cachedResultUrl: 'https://docs.google.com/spreadsheets/d/1REDACTEDdrivexxxxxxxxxxxxxxxxxxxxxxxxxx0004/edit',
+            cachedResultUrl: 'https://docs.google.com/spreadsheets/d/1REDACTEDdrivexxxxxxxxxxxxxxxxxxxxxxxxxx0005/edit',
         },
     };
 
@@ -999,7 +999,7 @@ return [{ json: { operation, filters, includeFullRow, query: rawQuery, documentN
     IncomingDocumentsFilteredQuery = {
         documentId: {
             __rl: true,
-            value: '1REDACTEDdrivexxxxxxxxxxxxxxxxxxxxxxxxxx0004',
+            value: '1REDACTEDdrivexxxxxxxxxxxxxxxxxxxxxxxxxx0005',
             mode: 'id',
             cachedResultName: 'Incoming Documents — examplebina',
         },
@@ -1009,7 +1009,7 @@ return [{ json: { operation, filters, includeFullRow, query: rawQuery, documentN
             mode: 'list',
             cachedResultName: 'מסמכים נכנסים',
             cachedResultUrl:
-                'https://docs.google.com/spreadsheets/d/1REDACTEDdrivexxxxxxxxxxxxxxxxxxxxxxxxxx0004/edit#gid=100000003',
+                'https://docs.google.com/spreadsheets/d/1REDACTEDdrivexxxxxxxxxxxxxxxxxxxxxxxxxx0005/edit#gid=100000003',
         },
         filtersUI: {
             values: [

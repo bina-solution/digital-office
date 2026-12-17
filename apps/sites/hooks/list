@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#: list — the same as ls: every website, its state, its address, its last check:  ./dgo sites list
+# `list` is the verb computers, documents, esign, newsflow, operatives and drive use for this.
+exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ls" "$@"

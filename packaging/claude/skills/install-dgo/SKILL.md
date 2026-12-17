@@ -35,7 +35,7 @@ containers compiled from declarations. One command, `./dgo run`, brings it up. L
 | all | access to Docker Hub and GHCR; the first run builds images (10–15 minutes on a small machine) |
 
 On Linux, run `docker version` first: if a Docker other than 28 is installed, `./dgo install debian` stops
-and says so; replacing it is the user's decision (`BBOX_REPLACE_DOCKER=1 ./dgo install debian`; containers
+and says so; replacing it is the user's decision (`DGO_REPLACE_DOCKER=1 ./dgo install debian`; containers
 stop, data is kept).
 
 ## 2. Install

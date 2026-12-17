@@ -11,6 +11,7 @@
 #   Xvnc (display + VNC) · fluxbox (window manager) · websockify (noVNC, the live view) ·
 #   localhost-forward (*.localhost → Traefik) · broker (tab groups ↔ the extension) · handoff.py (the
 #   gate and the hand-off link) · the internal forwarder (all four to browser42's own network) ·
+#   the exec guard (an agent's docker exec nobody waits for, ended) ·
 #   cloakserve (Chromium, CDP) — every helper under `keep`; and four loops: Xvnc watchdog, the window,
 #   the CDP watchdog, idle sleep (a fifth, the profile snapshot, is retired: §4h). Every background loop starts with `set +e`:
 #   a subshell inherits `set -e`, and one failing probe used to end a loop for good.
@@ -27,6 +28,88 @@ keep() {
         echo "[keep] ${name} exited ($?) — starting it again" >&2
         sleep 1
       done ) &
+}
+
+# 0. Ending Chrome, the ONE way (DGO-2825). Chromium writes its cookie jar to disk every 30 s. A Browser.close or a
+#    SIGTERM writes what is still pending before Chrome exits; a SIGKILL drops it. Measured 2026-12-03 with this
+#    image's Chromium on a throwaway profile: a cookie rewritten 3 s before the stop came back as written after a close
+#    and after a TERM, and as its PREVIOUS value after a KILL. A sign-in cookie that rotates (Google's
+#    __Secure-1PSIDTS) and comes back older than the site last issued reads to the site as a stolen copy, and it ends
+#    the session: the owner's Google sign-in of 11:44 was gone at the first request after the 12:35 relaunch — SID and
+#    LSID deleted, ACCOUNT_CHOOSER kept, Google's own sign-out (msg 3056). And under load Chrome is slow to leave: at
+#    load 62 a SIGTERM'd Chrome took ~50 s, while the idle sleep gave it 30 s, cloakserve's own stop 5 s and Docker's
+#    stop 10 s before a SIGKILL. So every stop — the sleep, both watchdogs, `docker stop` — goes through chrome_stop:
+#    ask, wait up to BROWSER42_STOP_GRACE_S, and SIGKILL only a Chrome that is truly hung (docker-compose.yml gives
+#    Docker's stop more than that). Defined here, before the watchdogs fork, so every loop has it.
+STOP_GRACE_S="${BROWSER42_STOP_GRACE_S:-120}"
+# The browser's main process: the oldest one carrying the shared profile's user-data-dir. None is an answer, not a
+# failure: under `pipefail` it was one, and the TERM trap (the main shell, `set -e`) died on it while Chrome slept.
+chrome_pid() { pgrep -o -f -- '--user-data-dir=/profile/__default__' 2>/dev/null | head -1 || true; }
+# Running, as opposed to exited: a Chrome that has exited stays a zombie until cloakserve polls it, and
+# `kill -0` answers yes for a zombie — so every sleep used to wait its full 20 s and then TERM and KILL a
+# process that was already gone (DGO-1921).
+pid_running() {
+    case "$(sed -n 's/.*) \(.\).*/\1/p' "/proc/$1/stat" 2>/dev/null)" in ''|Z) return 1 ;; *) return 0 ;; esac
+}
+
+# Ask Chrome ITSELF to quit — CDP Browser.close on Chrome's own port, not through cloakserve (whose
+# guard rightly refuses Browser.close from clients). A normal shutdown writes the session files and
+# leaves exit_type "Normal", which is what lets --restore-last-session reopen the tabs on the next
+# launch; a SIGTERM reads to Chromium as a crash (exit_type "Crashed": measured 2026-09-30 20:03)
+# and the tabs came back as empty new-tab pages. SIGTERM stays as the fallback. The port is read off Chrome's own
+# command line, never asked of cloakserve: a stop freezes cloakserve first (§0), and a frozen one let every close time
+# out into the TERM (DGO-2825 second reader).
+chrome_close_gracefully() {
+    python3 - "$1" <<'PY' 2>/dev/null
+import asyncio, json, re, sys, urllib.request
+port = re.search(rb"--remote-debugging-port=(\d+)", open(f"/proc/{sys.argv[1]}/cmdline", "rb").read())
+if not port:
+    raise SystemExit(1)
+v = json.load(urllib.request.urlopen("http://127.0.0.1:%d/json/version" % int(port.group(1)), timeout=5))
+from websockets.asyncio.client import connect
+async def go():
+    async with connect(v["webSocketDebuggerUrl"], max_size=None) as ws:
+        await ws.send(json.dumps({"id": 1, "method": "Browser.close"}))
+        try:
+            await asyncio.wait_for(ws.recv(), 5)
+        except Exception:
+            pass
+asyncio.run(go())
+PY
+}
+
+# ONE TERM per Chrome, whoever stops it. Chromium's handler is one-shot (it puts SIG_DFL back), so a second TERM ends
+# it on the spot with its cookies unwritten — and two stops can overlap (an idle sleep still waiting when a `docker
+# stop` or a watchdog comes). The mark is that process's own (pid and start time), and `mkdir` lets one caller only.
+term_once() {
+    local start
+    start="$(sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20 || true)"
+    mkdir "/tmp/.b42-termed-$1-${start}" 2>/dev/null || return 0
+    kill -TERM "$1" 2>/dev/null || true
+}
+
+chrome_stop() {
+    local pid children child deadline
+    pid="$(chrome_pid)"
+    [ -n "${pid}" ] || return 0
+    children="$(pgrep -P "${pid}" 2>/dev/null | tr '\n' ' ' || true)"
+    deadline=$(( SECONDS + STOP_GRACE_S ))            # seconds, the close attempt included (25 s of it under load)
+    chrome_close_gracefully "${pid}" || term_once "${pid}"
+    while [ "${SECONDS}" -lt "${deadline}" ]; do
+        if ! pid_running "${pid}"; then
+            # Its helpers leave after it — the network service holds the cookie jar — and the container must not end
+            # under them.
+            for child in ${children}; do
+                while pid_running "${child}" && [ "${SECONDS}" -lt "${deadline}" ]; do sleep 0.5; done
+            done
+            return 0
+        fi
+        # Half the grace after a close that was accepted and never acted on: the TERM (term_once: never a second).
+        if [ "${SECONDS}" -ge $(( deadline - STOP_GRACE_S / 2 )) ]; then term_once "${pid}"; fi
+        sleep 0.5
+    done
+    echo "[stop] Chrome did not leave within ${STOP_GRACE_S}s — SIGKILL (what it had not yet written of its cookies is lost)" >&2
+    kill -KILL "${pid}" 2>/dev/null || true
 }
 
 SCREEN_W="${SCREEN_WIDTH:-1920}"
@@ -102,7 +185,9 @@ done
   sleep 15                       # startup grace: let the stack come up first
   while :; do
     if ! ps -eo comm 2>/dev/null | grep -qx "$VNC_COMM"; then
-      echo "[watchdog] $VNC_COMM died — killing the browser child for a clean Docker restart" >&2
+      echo "[watchdog] $VNC_COMM died — ending Chrome (§0), then the browser child for a clean Docker restart" >&2
+      pkill -STOP -f cloakserve 2>/dev/null || true    # frozen: no client can launch a new Chrome while this one leaves
+      chrome_stop
       # Kill the CHILD (see the cloakserve launch below): SIGKILL to PID 1 from inside its
       # own namespace is ignored by the kernel, so the old `kill -9 1` was a silent no-op.
       pkill -9 -f cloakserve 2>/dev/null || true
@@ -329,6 +414,12 @@ fi
 # service worker connects here; no extension or placeholder page is opened.
 keep broker python3 /usr/local/bin/browser42-broker.py
 
+# 4f-ter. The exec guard (msg 2975): docker does not end an exec'd process when its caller goes away, and an agent's
+#     `docker exec … grep -r` kept searching this container long after the agent had stopped waiting (12-03 11:52Z).
+#     An exec'd session (parent 0) running grep/find/du/tail… past BROWSER42_EXEC_MAX_S is ended; the product's own
+#     execs (python3) and everything started here are never touched (exec-guard.py).
+keep exec-guard python3 /usr/local/bin/browser42-exec-guard.py
+
 # 4f-bis. The human hand-off route (DGO-571): :8767 behind Caddy's /handoff/* — wake, that group's tab
 #     to the front through the broker above, compact → standard, then the live view. It also answers
 #     Caddy's gate (`/gate`) before the live view and its websocket (DGO-1336), so it is kept. MOUNTED,
@@ -393,7 +484,11 @@ fi
       fails=$((fails + 1))
       echo "[cdp-watchdog] CDP unreachable ($fails/6)" >&2
       if [ "$fails" -ge 6 ]; then
-        echo "[cdp-watchdog] sustained CDP outage — killing the browser child for a clean Chrome" >&2
+        echo "[cdp-watchdog] sustained CDP outage — ending Chrome (§0), then the browser child for a clean Chrome" >&2
+        # Frozen first: measured 2026-12-03 23:03:00, a client launched a NEW Chrome between this stop and the kill
+        # below, and the container's end SIGKILLed it.
+        pkill -STOP -f cloakserve 2>/dev/null || true
+        chrome_stop
         # Kill the CHILD, not PID 1: SIGKILL to PID 1 from inside its own namespace is
         # IGNORED by the kernel — proven 2026-08-04 when this watchdog logged the restart
         # mid-run but the container's StartedAt never changed and both tasks stayed wedged.
@@ -434,6 +529,7 @@ fi
 #     a browser that cannot start.) Safe: one container ⇒ one Chrome, so any lock
 #     here is stale.
 rm -f /profile/*/Singleton* 2>/dev/null || true
+rmdir /tmp/.b42-termed-* 2>/dev/null || true      # §0's one-TERM marks are the last run's Chromes'
 
 # 4e-bis. Before a launch — at boot here, and after every idle sleep (§4k) — while Chrome is not running
 #     (the file is Chrome's, and it rewrites it at exit):
@@ -546,42 +642,9 @@ last_activity_epoch() {
     done
     echo "${t}"
 }
-# The browser's main process: the oldest one carrying the shared profile's user-data-dir.
-chrome_pid() { pgrep -o -f -- '--user-data-dir=/profile/__default__' 2>/dev/null | head -1; }
-# Running, as opposed to exited: a Chrome that has exited stays a zombie until cloakserve polls it, and
-# `kill -0` answers yes for a zombie — so every sleep used to wait its full 20 s and then TERM and KILL a
-# process that was already gone (DGO-1921).
-pid_running() {
-    case "$(sed -n 's/.*) \(.\).*/\1/p' "/proc/$1/stat" 2>/dev/null)" in ''|Z) return 1 ;; *) return 0 ;; esac
-}
-
-# Ask Chrome ITSELF to quit — CDP Browser.close on Chrome's own port, not through cloakserve (whose
-# guard rightly refuses Browser.close from clients). A normal shutdown writes the session files and
-# leaves exit_type "Normal", which is what lets --restore-last-session reopen the tabs on the next
-# launch; a SIGTERM reads to Chromium as a crash (exit_type "Crashed": measured 2026-09-30 20:03)
-# and the tabs came back as empty new-tab pages. SIGTERM stays as the fallback.
-chrome_close_gracefully() {
-    python3 - <<'PY' 2>/dev/null
-import asyncio, json, urllib.request
-d = json.load(urllib.request.urlopen("http://127.0.0.1:9222/", timeout=5))
-port = ((d.get("processes") or {}).get("__default__") or {}).get("port")
-if not port:
-    raise SystemExit(1)
-v = json.load(urllib.request.urlopen("http://127.0.0.1:%s/json/version" % port, timeout=5))
-from websockets.asyncio.client import connect
-async def go():
-    async with connect(v["webSocketDebuggerUrl"], max_size=None) as ws:
-        await ws.send(json.dumps({"id": 1, "method": "Browser.close"}))
-        try:
-            await asyncio.wait_for(ws.recv(), 5)
-        except Exception:
-            pass
-asyncio.run(go())
-PY
-}
 
 do_sleep() {
-    local pid i; pid="$(chrome_pid)"
+    local pid; pid="$(chrome_pid)"
     if [ -z "${pid}" ]; then rm -f "${SLEEP_REQUEST}"; return 0; fi
     echo "[idle-sleep] idle $(( $(date +%s) - $(last_activity_epoch) ))s — Chrome exits gracefully; the next CDP client or /view session wakes it" >&2
     # The marker goes down FIRST. Measured 2026-09-30 20:01: written after the exit, it left a window
@@ -590,13 +653,7 @@ do_sleep() {
     # launched Chrome" and cleared the marker it had just written. With the marker down before the
     # exit, the watchdog and the healthcheck stand down before there is anything to relaunch.
     date +%s > "${SLEEPING}"
-    chrome_close_gracefully || kill -TERM "${pid}" 2>/dev/null || true
-    for i in $(seq 1 40); do pid_running "${pid}" || break; sleep 0.5; done
-    if pid_running "${pid}"; then
-        kill -TERM "${pid}" 2>/dev/null || true
-        for i in $(seq 1 20); do pid_running "${pid}" || break; sleep 0.5; done
-        pid_running "${pid}" && kill -KILL "${pid}" 2>/dev/null
-    fi
+    chrome_stop                                   # §0: the time it needs to write its cookies, never 30 s and a KILL
     rm -f "${SLEEP_REQUEST}"
     # The next launch is a wake: prepare as a boot does (§4e-bis) — unless a client has launched one already.
     [ -z "$(chrome_pid)" ] && prepare_profile
@@ -687,8 +744,11 @@ cloakserve \
     ${CLOAK_EXTRA_ARGS:-} &
 B42_CHILD=$!
 # A stop ends when Chrome has ended, and does nothing else: until DGO-2188 it then copied the whole profile
-# (§4h), inside Docker's ten seconds.
-trap 'kill -TERM "${B42_CHILD}" 2>/dev/null; wait "${B42_CHILD}"; exit 0' TERM INT
+# (§4h), inside Docker's ten seconds. Chrome is ended FIRST, the §0 way: cloakserve's own stop gives it 5 s and
+# then a SIGKILL, which loses its last cookies (DGO-2825). A second signal while it waits (a second `docker stop`) is
+# ignored: it would run the stop again, and its fallback TERM would be Chrome's second. cloakserve is frozen meanwhile,
+# as in the watchdogs, so no client launches a new Chrome for its own stop to SIGKILL.
+trap 'trap "" TERM INT; kill -STOP "${B42_CHILD}" 2>/dev/null || true; chrome_stop || true; kill -TERM "${B42_CHILD}" 2>/dev/null || true; kill -CONT "${B42_CHILD}" 2>/dev/null || true; wait "${B42_CHILD}" || true; exit 0' TERM INT
 wait "${B42_CHILD}"
 B42_EXIT=$?
 echo "[start-browser] cloakserve exited (${B42_EXIT}) — exiting for a clean Docker restart" >&2

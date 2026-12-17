@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+#: sync-coverage — the sync node-coverage gate
 """sync node-coverage gate (context/private/docs/archive/indox-pre-2026-09/sync-v3-plan.md §5d).
 
 100% NODE coverage, enforced mechanically: for each sync workflow, every node in the

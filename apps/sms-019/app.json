@@ -1,0 +1,168 @@
+{
+  "id": "sms-019",
+  "title": {
+    "he": "מסרונים 019",
+    "en": "019sms"
+  },
+  "layer": 3,
+  "people": "admins",
+  "kind": "service",
+  "page": "services",
+  "version": "0.2.0",
+  "summary": {
+    "he": "האזור האישי של 019: שליחת SMS לאחד, לכמה ובתזמון, יתרות, דוחות, אנשי קשר, חסומים ו-WhatsApp; המפתח נלקח מ«חיבורים ומפתחות»",
+    "en": "The personal area of the provider 019 — SMS to one, several or on schedule, balances, reports, contact lists, the blacklist and WhatsApp; the key comes from «Connections»"
+  },
+  "capabilities": [
+    {
+      "name": "sms-019",
+      "type": "service",
+      "interface": "sms.v1",
+      "endpoint": "http://sms-019:8019",
+      "contract": "platform-service.v1",
+      "required_ops": [
+        "ops",
+        "status",
+        "send",
+        "history"
+      ],
+      "optional_ops": [
+        "message",
+        "dlr",
+        "balance",
+        "sms_preview",
+        "sms_send",
+        "campaigns",
+        "campaign_cancel",
+        "report_dlr",
+        "report_incoming",
+        "lists",
+        "list_create",
+        "list",
+        "list_add",
+        "list_remove",
+        "list_delete",
+        "blacklist",
+        "blacklist_add",
+        "blacklist_remove",
+        "senders",
+        "sender_verify",
+        "birthday",
+        "birthday_edit",
+        "subaccounts",
+        "whatsapp",
+        "whatsapp_templates",
+        "whatsapp_text",
+        "whatsapp_template",
+        "otp_send",
+        "otp_validate",
+        "email"
+      ]
+    }
+  ],
+  "use": [
+    {
+      "capability": "secrets",
+      "strength": "requires",
+      "after": true
+    },
+    {
+      "capability": "kv",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    }
+  ],
+  "connections": [
+    {
+      "id": "sms-019-api",
+      "required": false
+    }
+  ],
+  "cli": {
+    "alias": "019sms"
+  },
+  "compose": "docker-compose.yml",
+  "routing": [
+    {
+      "host": "sms-019",
+      "port": 8019,
+      "auth": "sso",
+      "module": {
+        "group": "עסק",
+        "icon": "message",
+        "embed": true,
+        "alias": "sms-019",
+        "id": "sms-019",
+        "name": "019sms",
+        "desc": "019: יתרות, שליחת SMS, דוחות, אנשי קשר, חסומים ו-WhatsApp",
+        "order": 40,
+        "service": "sms-019",
+        "url_env": "SMS_019_URL",
+        "url": "http://sms-019:8019"
+      },
+      "sso": {
+        "slug": "sms-019",
+        "display_name": "019sms",
+        "default_host": "sms-019.localhost",
+        "base_url_env": "SMS_019_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://sms-019:8019/healthz",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "paths": ["data/sms-019/state"],
+    "moved_from": {"data/sms-019/state": "sms_019_data"},
+    "on_uninstall": "keep"
+  },
+  "resources": {
+    "cpus": "0.1",
+    "memory": "64M"
+  },
+  "observability": {
+    "sentry_platform": "python"
+  },
+  "agent": {
+    "context": "AGENT.md",
+    "order": 41
+  },
+  "contributes": {
+    "connection_providers": [
+      {
+        "id": "sms-019-api",
+        "title": "019 SMS — API user name, API token and the approved sender name",
+        "title_he": "019 SMS — שם משתמש, טוקן API ושם השולח המאושר",
+        "pillar": "auth",
+        "kind": "text-secret",
+        "optional": true,
+        "env": "SMS019_API_TOKEN",
+        "envs_extra": [
+          "SMS019_USERNAME",
+          "SMS019_PASSWORD",
+          "SMS019_SENDER"
+        ],
+        "labels": {
+          "SMS019_API_TOKEN": "טוקן API (019 → הגדרות → ניהול Token API)",
+          "SMS019_USERNAME": "שם המשתמש בחשבון 019",
+          "SMS019_PASSWORD": "הסיסמה בחשבון 019 (רק כשאין טוקן; אם יש טוקן, הוא קובע)",
+          "SMS019_SENDER": "שם השולח המאושר (עד 11 אותיות באנגלית או ספרות)"
+        },
+        "group": "תקשורת",
+        "probe": {
+          "type": "http",
+          "url": "http://sms-019:8019/healthz"
+        },
+        "now": "Type the three fields ONCE, here. The token is made in 019's web app (Settings → API Token Management → Create New Token; it is shown once, and making tokens with a user name and password is no longer supported — docs.019sms.co.il/guide/). The app «019sms» leases the row at the moment of each call (POST /api/broker/lease) and never keeps, prints, logs or returns the token; `./dgo 019sms status --check` proves it with a balance request, which sends nothing.",
+        "wizard": "fill the 019 user name, the API token and the approved sender name; then: ./dgo 019sms status --check"
+      }
+    ]
+  }
+}

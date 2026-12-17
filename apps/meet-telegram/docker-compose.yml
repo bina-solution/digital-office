@@ -1,0 +1,77 @@
+# meet-telegram — the Telegram provider of the generic `meet` app (context/dgo/provider-apps.md; DGO-2118).
+#
+# A recording the owner sends to the office's group, said to be a meeting («פגישה»), is offered to «פגישות», which
+# takes it through its own door (apps/meet, `dgo meet import`'s tool). It runs where the group's bot is: its token in
+# that office's vault, the group's stream and file keys in that office's redis. «פגישות» may run on another office of
+# the herd and take it through the link (herd.yaml gives it).
+#
+# NO SECRET IS IN THIS FILE OR IN THIS APP'S DATA. The bot's token is the vault's `telegram_bot` instance, read for one
+# call and let go; a recording's file id stays in azaria-group's own key; the bytes pass from Telegram to «פגישות».
+services:
+  meet-telegram:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: meet-telegram-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: meet-telegram
+    restart: unless-stopped
+    environment:
+      - SENTRY_DSN=${MEET_TELEGRAM_SENTRY_DSN:-}
+      - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+      - CONNECTIONS_URL=${CONNECTIONS_URL:-http://connections:8990}
+      - MEET_TELEGRAM_STATE_DIR=/data
+      # 0 = the doors answer, and the group's stream is not read (nothing new becomes a meeting)
+      - MEET_TELEGRAM_LISTEN=${MEET_TELEGRAM_LISTEN:-1}
+      # Who may take a recording's bytes and say «taken»: «פגישות» of THIS office, by its door's name…
+      - MEET_TELEGRAM_PEERS=${MEET_TELEGRAM_PEERS:-meet-start-${DEPLOYMENT_NAME:-bina-deployment}}
+      # …or «פגישות» of another office, through the link: a request the link's door SIGNED for that office (verified
+      # with the platform's link_identity.py, mounted below). The herd's «פגישות» is vps1's (herd.yaml `meet: vps1`)
+      - MEET_TELEGRAM_MEET_OFFICES=${MEET_TELEGRAM_MEET_OFFICES:-vps1}
+      # «פגישות»' pages as a person opens them: the group's answer to a meeting «פגישות» of ANOTHER office took is built
+      # from this and the room alone (never from that office's words). The herd's is the hub's console, where every
+      # link a person is given opens (herd.yaml `hub_console`); a «פגישות» on this same office says its own link.
+      - MEET_TELEGRAM_MEET_LINK=${MEET_TELEGRAM_MEET_LINK:-https://console.bina-solutions.digital-office.co.il/a/meet}
+      # the group: its settings (who may command it, how it is heard) and its owner's id — the group's own rule
+      - AZARIA_GROUP_URL=${AZARIA_GROUP_URL:-http://azaria-group:8080}
+      - GROUP_OWNER_IDS=${GROUP_OWNER_IDS:-}
+      - TELEGRAM_BOT_LABEL=${TELEGRAM_BOT_LABEL:-בוט טלגרם ראשי}
+      # an office that declares its bot in .env, not in its vault (azaria-group-relay reads the same)
+      - AZARIA_GROUP_BOT_TOKEN=${AZARIA_GROUP_BOT_TOKEN:-}
+      - MEET_TELEGRAM_API=${MEET_TELEGRAM_API:-https://api.telegram.org}
+      # the office's redis: the group's stream (read), its file keys (read), this app's flow (written)
+      - REDIS_HOST_INTERNAL=${REDIS_HOST_INTERNAL:-redis}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    volumes:
+      # in the DGO folder's data/meet-telegram/state: the ledger (the stream's cursor, the recordings made meetings)
+      - ../../data/meet-telegram/state:/data
+      # the office's ONE flow.v1 publisher (DGO-1402) — the platform's file, never a copy of it here
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+      # the platform's ONE verifier of the link door's signature (DGO-553) — never a copy of it here
+      - ../../platform-base/connections/link_identity.py:/opt/dgo/link_identity.py:ro
+    networks:
+      - traefik-network
+    healthcheck:
+      # python, never curl: python:3.12-slim has no curl (gate G18).
+      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8973/healthz',timeout=8).status==200 else 1)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          # It reads a stream and passes a file through, a quarter megabyte at a time; it holds no recording.
+          cpus: '0.25'
+          memory: 160M
+        reservations:
+          cpus: '0.02'
+          memory: 40M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

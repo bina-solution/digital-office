@@ -219,6 +219,17 @@
         const L = lane("screens", "מה על המסך", "media");
         L.innerHTML = M.screens.map((s, i) => item("mf-it scr" + (s.kind === "camera" ? " cam" : ""), s.s, s.e - s.s, `<span dir="auto">${esc(s.label)}</span>`, `${fmt(s.s)}–${fmt(s.e)}\n${s.label}\n${s.detail || ""}`, `data-k="screen" data-i="${i}"`)).join("");
       }
+      // what else ran beside the meeting, from the office's other records (MEET-53): one lane per device or source
+      if ((M.parallel || []).length) {
+        const srcs = [...new Set(M.parallel.map((p) => p.who || "?"))];
+        for (const w of srcs) {
+          const L = lane("par-" + srcs.indexOf(w), "במקביל · " + w, "media");
+          const rows = M.parallel.map((p, i) => [p, i]).filter(([p]) => (p.who || "?") === w).sort((a, b) => a[0].s - b[0].s);
+          // a span keeps its own width; a moment (no end) gets up to 20 s, never over the next item in its lane
+          const width = (p, k) => ((p.e ?? p.s) > p.s ? p.e - p.s : Math.min(20, rows[k + 1] ? rows[k + 1][0].s - p.s : 20));
+          L.innerHTML = rows.map(([p, i], k) => item("mf-it scr", p.s, width(p, k), `<span dir="auto">${esc(p.label)}</span>`, `${fmt(p.s)}${p.e > p.s ? "–" + fmt(p.e) : ""}\n${w} · ${p.label}\n${p.detail || ""}`, `data-k="parallel" data-i="${i}"`)).join("");
+        }
+      }
       for (const a of audio) {
         if (!a.env && !a.el) continue;
         const L = lane("a-" + a.id, "קול · " + label(a), "media", "wave");
@@ -468,7 +479,7 @@
         const r = inner.getBoundingClientRect(), at = (e.clientX - r.left) / pps;
         if (!el) { seek(at); return; }
         const k = el.dataset.k, i = +el.dataset.i;
-        const arr = { frame: M.frames, screen: M.screens, turn: allTurns, caption: M.captions, topic: M.topics, decision: M.decisions, task: M.tasks, question: M.questions, like: M.likes, insight: M.insights, mark: opt.marks }[k] || [];
+        const arr = { frame: M.frames, screen: M.screens, parallel: M.parallel, turn: allTurns, caption: M.captions, topic: M.topics, decision: M.decisions, task: M.tasks, question: M.questions, like: M.likes, insight: M.insights, mark: opt.marks }[k] || [];
         const x = arr[i]; if (!x) return;
         seek(x.t ?? x.s);
         if (opt.onPick) opt.onPick(k, x, i);

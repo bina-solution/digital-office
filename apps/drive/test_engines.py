@@ -572,7 +572,11 @@ def main() -> int:
     engines.invalidate()
 
     # ── one protocol: the engine side is the same file in every engine ──
-    same = lambda a, b: open(os.path.join(APPS, a), "rb").read() == open(os.path.join(APPS, b), "rb").read()  # noqa: E731
+    # a copy carries its «# Lifted from <source>» line (G110, c6919810a): the code is compared, that line set aside
+    def code(p: str) -> list[bytes]:
+        with open(os.path.join(APPS, p), "rb") as fh:
+            return [ln for ln in fh.read().split(b"\n") if not (ln.startswith(b"#") and b"Lifted from " in ln)]
+    same = lambda a, b: code(a) == code(b)  # noqa: E731
     check(same("drive-local/engine_rpc.py", "drive-google/engine_rpc.py"), "engine_rpc.py is the same in every engine")
     check(same("drive-local/status.py", "drive-google/status.py"), "status.py too")
     check(same("drive/media.py", "drive-local/media.py") and same("drive/media.py", "drive-google/media.py"),

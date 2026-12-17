@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: approve ROOM — «קדימה» for one meeting: every decision and task of its page still waiting is approved now — a decision «אושרה», a task ONE item in this office's Plane MEET (never twice); a rejected item stays, a question stays open:  ./dgo meet approve nty101
+# Without it the meeting approves its own items 10 minutes after its page's data stands (server.py approve_flows,
+# DGO-2865). Runs the app's own CLI inside meet-start (apps/meet/start/cli.py); on another office: ./dgo via <office> meet approve ROOM
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; "") sed -n 's/^#: //p' "${BASH_SOURCE[0]}" >&2; exit 2 ;; esac
+dcx exec -T meet-start python /app/cli.py approve "$1"

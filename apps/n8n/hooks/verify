@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: verify — cred connect-tests + missing-key warnings + re-auth links
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 # n8n-verify — is the deployment ready to RUN? (= onboarding --auth-state)

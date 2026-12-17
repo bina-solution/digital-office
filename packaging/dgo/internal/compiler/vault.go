@@ -103,7 +103,7 @@ func vaultNoteFromFile(repo, rel string) string {
 		return vaultFrontMatter(rel, "missing", "") + "# ⚠ המקור של הפתק הזה חסר\n\n" +
 			"הכספת מצהירה על `" + rel + "` (apps/obsidian/vault.yaml), והקובץ הזה אינו בריפו.\n\n" +
 			"אל תסתמך על הפתק הזה: הוא לא מעודכן. תקן את `" + vaultManifestRel + "` או את הקובץ, " +
-			"והרץ `./bbox obsidian sync`.\n"
+			"והרץ `./dgo obsidian sync`.\n"
 	}
 	body := decodeReplace(raw)
 	n := strings.Count(body, "\n")
@@ -231,7 +231,7 @@ func vaultStartNote(name, officeID string, herd, declared []vaultLink, apps []va
 		"",
 		who + ".",
 		"",
-		"היא **נבנית מהריפו בכל `bbox run`** ואינה נכתבת ביד: כל פתק שכתוב בו `generated: true` בהתחלה מגיע מהמקור שכתוב בו, ומתעדכן מעצמו. אל תערוך פתקים כאלה — ערוך את המקור.",
+		"היא **נבנית מהריפו בכל `dgo run`** ואינה נכתבת ביד: כל פתק שכתוב בו `generated: true` בהתחלה מגיע מהמקור שכתוב בו, ומתעדכן מעצמו. אל תערוך פתקים כאלה — ערוך את המקור.",
 		"",
 		"## לאן כותבים אדם וסוכן",
 		"",
@@ -254,12 +254,12 @@ func vaultStartNote(name, officeID string, herd, declared []vaultLink, apps []va
 			lines = append(lines, "- [["+l.to+"]] — "+l.title)
 		}
 	}
-	lines = append(lines, "", "## האפליקציות שמותקנות בלשכה הזו", "")
+	lines = append(lines, "", "## היישומים שמותקנים בלשכה הזו", "")
 	for _, a := range apps {
 		lines = append(lines, "- [[Apps/"+a.aid+".md]] — "+a.title)
 	}
 	if len(apps) == 0 {
-		lines = append(lines, "- (אין אפליקציה עם בריף בלשכה הזו)")
+		lines = append(lines, "- (אין יישום עם בריף בלשכה הזו)")
 	}
 	if len(diagrams) > 0 {
 		lines = append(lines, "", "## הארכיטקטורה, כציור", "",
@@ -269,7 +269,7 @@ func vaultStartNote(name, officeID string, herd, declared []vaultLink, apps []va
 		}
 	}
 	lines = append(lines, "", "## מה שהכספת הזו אינה מכילה", "",
-		"הרשימה המלאה היא `excluded:` ב-`apps/obsidian/vault.yaml`, ו-`./bbox obsidian sync` מדפיס אותה. העיקרון: זהו תיעוד-הכוונה של הלשכה, לא ארכיון שלה — מסמכי מחקר, דוחות תאריך,תוכניות ופתקי עבודה נשארים בריפו.",
+		"הרשימה המלאה היא `excluded:` ב-`apps/obsidian/vault.yaml`, ו-`./dgo obsidian sync` מדפיס אותה. העיקרון: זהו תיעוד-הכוונה של הלשכה, לא ארכיון שלה — מסמכי מחקר, דוחות תאריך,תוכניות ופתקי עבודה נשארים בריפו.",
 		"")
 	return strings.Join(lines, "\n")
 }
@@ -419,8 +419,8 @@ func renderVault(repo, gen string, cat *Catalog, order []string, env *dotenv) er
 		return err
 	} else if yes {
 		lines := []string{"# מה מותקן בלשכה הזו", "",
-			"נכון להרצת הקומפילציה האחרונה: **" + strconv.Itoa(len(apps)) + "** אפליקציות עם בריף.", "",
-			"| אפליקציה | שם | שכבה | הכי גבוה | דלת |", "|---|---|---|---|---|"}
+			"נכון להרצת הקומפילציה האחרונה: **" + strconv.Itoa(len(apps)) + "** יישומים עם בריף.", "",
+			"| יישום | שם | שכבה | הכי גבוה | דלת |", "|---|---|---|---|---|"}
 		for _, a := range apps {
 			caps, err := dicts(get(a.doc, "capabilities"), a.aid+": capabilities")
 			if err != nil {

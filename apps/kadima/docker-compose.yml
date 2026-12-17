@@ -1,0 +1,36 @@
+# kadima — the office's progress app: one container, one page, its own small ledger in the DGO folder.
+services:
+  kadima:
+    image: kadima:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    pull_policy: missing
+    container_name: kadima-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: kadima
+    restart: unless-stopped
+    environment:
+      KADIMA_PORT: "9001"
+      KADIMA_DATA_DIR: /data
+      KADIMA_MACHINE_URL: ${KADIMA_MACHINE_URL:-http://machine:8080}
+      KADIMA_INGEST_TOKEN: ${KADIMA_INGEST_TOKEN:-}
+      # …and which containers a preset may CAP (DGO-3024/2857): declared here, refused by the machine app for any name
+      # of its own list it does not have. Empty = «קדימה» plans and does not cap, and says so in the preset's answer.
+      KADIMA_LIMIT_CONTAINERS: ${KADIMA_LIMIT_CONTAINERS:-}
+    volumes:
+      # the ledger of work units and the chosen intensity — in the DGO folder's data/kadima/state
+      - ../../data/kadima/state:/data
+    networks: [traefik-network]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:9001/healthz',timeout=3).status==200 else 1)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: "0.2"
+          memory: 128M
+networks:
+  traefik-network:
+    external: true

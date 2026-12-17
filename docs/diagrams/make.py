@@ -125,7 +125,7 @@ def stack_in_computer(rows, title):
             b.append(rect(395, y, 190, 38, "soft", 8, None) + t(490, y + 25, row[0], 14, "ink", 600, mono=True))
             b.append(rect(175, y, 190, 38, "soft", 8, None) + t(270, y + 25, row[1], 14, "ink", 600, mono=True))
         elif row == "@tiles":
-            b.append(tiles(268, y + 4, 8, 1, 24, 8, "olive") + t(380, y + 46, "האפליקציות", 12, "muted"))
+            b.append(tiles(268, y + 4, 8, 1, 24, 8, "olive") + t(380, y + 46, "היישומים", 12, "muted"))
         else:
             b.append(rect(255, y, 250, 38, "olive", 8, None) + t(380, y + 25, row, 15, "onolive", 700,
                                                                  mono=row.startswith(".")))
@@ -183,11 +183,11 @@ def door_layer():
     e += ('<rect x="356" y="112" width="48" height="76" rx="4" class="olive"/>'
           '<circle cx="394" cy="152" r="4" class="onolive"/>') + t(380, 100, "הדלת", 15, "ink", 700)
     e += arrow(380, 192, 380, 280, "line", True) + rect(290, 285, 180, 52, "soft", 10, None)
-    e += t(380, 309, "יומן הדלת", 14, "ink", 700) + t(380, 327, "באפליקציית האבטחה", 12, "muted")
+    e += t(380, 309, "יומן הדלת", 14, "ink", 700) + t(380, 327, "ביישום האבטחה", 12, "muted")
     for x in (180, 580):
         e += arrow(x, 400, x, 336, "block", False, 2) + cross(x, 352)
     e += t(380, 400, "מכל כיוון אחר — חסום", 13, "blocktext")
-    return two_offices(e, "שתי לשכות ודלת אחת על הקישור ביניהן, עם יומן הדלת באפליקציית האבטחה", 420)
+    return two_offices(e, "שתי לשכות ודלת אחת על הקישור ביניהן, עם יומן הדלת ביישום האבטחה", 420)
 
 
 ROLES = [("שולחן העבודה", "המחשב הנייד"), ("בית המלאכה", "לעבודה כבדה"), ("החלון לציבור", "שרת בענן")]
@@ -266,7 +266,7 @@ def words():
          link(620, 52, 620, 74, "oliveline", False, 2), t(380, 40, "עדר", 17, "ink", 700)]
     for x, label in ((420, "לשכה"), (40, "לשכה")):
         b.append(rect(x, 80, 300, 300, "surface", 14) + t(x + 150, 108, label, 16, "ink", 700))
-        for k, (band, cls) in enumerate((("שכבה 3 — אפליקציות של העסק", "soft"), ("שכבות 1–2 — הבסיס", "soft"),
+        for k, (band, cls) in enumerate((("שכבה 3 — יישומים של העסק", "soft"), ("שכבות 1–2 — הבסיס", "soft"),
                                          ("שכבה 0 — המהדר", "olive"))):
             b.append(rect(x + 20, 124 + k * 46, 260, 38, cls, 8, None) +
                      t(x + 150, 148 + k * 46, band, 13, "onolive" if cls == "olive" else "ink", 600))
@@ -276,16 +276,16 @@ def words():
     b.append(link(342, 230, 418, 230) + t(380, 220, "קישור", 14, "ink", 700))
     b.append('<ellipse cx="570" cy="430" rx="80" ry="26" class="soft"/>' + t(570, 435, "שירות חיצוני", 13, "ink", 700))
     b.append(arrow(570, 384, 570, 402) + t(650, 400, "חיבור", 12, "muted"))
-    return svg(w, h, "".join(b), "המילים על תמונה אחת: שתי לשכות, אפליקציות בשכבות, הצהרות, סוכן, חיבור, קישור ועדר")
+    return svg(w, h, "".join(b), "המילים על תמונה אחת: שתי לשכות, יישומים בשכבות, הצהרות, סוכן, חיבור, קישור ועדר")
 
 
 DIAGRAMS = {
     "office-on-one-computer": lambda: stack_in_computer(
-        [("app.json לכל אפליקציה", "platform.state.yaml"), "המהדר", ".generated", "המנוע"],
+        [("app.json לכל יישום", "platform.state.yaml"), "המהדר", ".generated", "המנוע"],
         "מחשב אחד: ההצהרות, המהדר, התיקייה .generated והמנוע, ומעליהם המרכז עם האריחים"),
     "layer-1-one-computer": lambda: stack_in_computer(
         [("app.json", "platform.state.yaml"), "המהדר", "המנוע", "@tiles"],
-        "מחשב אחד: ההצהרות, המהדר, המנוע והאפליקציות, ומעליו המרכז עם האריחים"),
+        "מחשב אחד: ההצהרות, המהדר, המנוע והיישומים, ומעליו המרכז עם האריחים"),
     "layer-2-fragile": fragile,
     "layer-3-link": link_layer,
     "layer-4-sign-in": sign_in,

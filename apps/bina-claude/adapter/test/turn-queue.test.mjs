@@ -139,6 +139,83 @@ test("tick: nothing starts at the cap (the hook is told); one turn per tick when
   assert.equal(onDisk(file).length, 0, "what started leaves the file too");
 });
 
+test("the owner's turn never waits for the cap (DGO-3169, msg 4004): first in the line, whatever the count", async () => {
+  // 2026-12-10 on the HP: 6 turns ran of 4, and his new chat in the console said «בתור ל-Claude · מקום 2»
+  const file = tmpFile();
+  let active = 4;
+  const started = [];
+  const q = createTurnQueue({ file, cap: 4, active: () => active, log: quiet,
+                              start: async (it) => { started.push(it.target); active++; return it.target; } });
+  q.enqueue("send", "local_worker1", "work");
+  q.enqueue("new", "pending-worker2", "more work");
+  assert.equal(q.allows(), false, "a worker never jumps the line");
+  assert.equal(q.allows(true), true, "his newcomer passes the workers, at any count");
+  active = 9;
+  assert.equal(q.allows(true), true, "…nine running of four too");
+  assert.deepEqual(q.enqueue("new", "pending-chat", "שלום", true), { place: 3, qid: onDisk(file)[2].qid });
+  assert.equal(onDisk(file)[2].owner, true, "his mark is on disk: a restart keeps it first");
+  q.enqueue("new", "pending-chat2", "עוד אחד", true);
+  assert.equal(await q.tick(), "pending-chat", "over the cap his turn starts, ahead of both workers");
+  assert.equal(await q.tick(), "pending-chat2", "…and his next one too: no limit for him");
+  assert.equal(await q.tick(), null, "the workers still wait over the cap");
+  active = 3;
+  assert.equal(await q.tick(), "local_worker1", "a slot under the cap: the oldest worker");
+  q.enqueue("send", "local_s", "first of the session");
+  q.enqueue("send", "local_s", "second of the session", true);
+  active = 2;
+  assert.equal(await q.tick(), "pending-worker2", "his message held behind its own session's earlier one lifts nobody");
+  assert.equal(await q.tick(), "local_s");
+  active = 50;
+  assert.equal(await q.tick(), "local_s", "…then it goes, at any count, as his");
+  assert.deepEqual(started, ["pending-chat", "pending-chat2", "local_worker1", "pending-worker2", "local_s", "local_s"]);
+  assert.equal(q.length(), 0);
+  assert.equal(mayStart({ cap: 4, active: 40, queued: 3, owner: true }), true);
+  assert.equal(mayStart({ cap: 4, active: 4, queued: 0 }), false);
+  assert.equal(mayStart({ cap: 0, active: 9, queued: 3 }), true, "no cap: as before");
+});
+
+test("a group item kept on disk before DGO-3169 is the owner's after a restart", async () => {
+  const file = tmpFile();
+  fs.writeFileSync(file, JSON.stringify({ v: 1, items: [
+    { qid: "q1", kind: "send", target: "local_w", text: "work", at: Date.now() },
+    { qid: "q2", kind: "new", target: "pending-sonnet", text: "/sonnet היי", at: Date.now(), group: true }] }));
+  const q = createTurnQueue({ file, cap: 4, active: () => 7, log: quiet, start: async (it) => it.target });
+  assert.equal(await q.tick(), "pending-sonnet", "the group's item goes at 7 of 4, before the worker");
+  assert.equal(await q.tick(), null);
+});
+
+test("the memory floor (DGO-3169): below it a worker's turn waits in the line, never the owner's", async () => {
+  const file = tmpFile();
+  let roomy = false;
+  const q = createTurnQueue({ file, cap: 4, active: () => 0, room: () => roomy, log: quiet, start: async (it) => it.target });
+  assert.equal(q.allows(), false, "a worker's newcomer waits below the floor, under the cap");
+  assert.equal(q.allows(true), true, "his never does");
+  q.enqueue("send", "local_w", "work");
+  q.enqueue("send", "local_o", "his", true);
+  assert.equal(await q.tick(), "local_o");
+  assert.equal(await q.tick(), null, "the worker waits for memory");
+  roomy = true;
+  assert.equal(await q.tick(), "local_w", "…and goes once there is room");
+  const nocap = createTurnQueue({ file: tmpFile(), cap: 0, active: () => 0, room: () => false, log: quiet, start: async () => "x" });
+  assert.equal(nocap.allows(), false, "with no cap the floor still holds a worker");
+});
+
+test("own: who asked for a session's last turn — the owner's is kept on disk a day, a worker's delivery takes it back", () => {
+  const file = tmpFile();
+  let t = 1_000_000;
+  const q = createTurnQueue({ file, cap: 4, active: () => 0, log: quiet, start: async () => "x", now: () => t });
+  assert.equal(q.owned("local_a"), false);
+  q.own("local_a", true);
+  assert.equal(q.owned("local_a"), true);
+  const again = createTurnQueue({ file, cap: 4, active: () => 0, log: quiet, start: async () => "x", now: () => t });
+  assert.equal(again.owned("local_a"), true, "a restart keeps it");
+  again.own("local_a", false);
+  assert.equal(again.owned("local_a"), false, "a worker's message to that session makes its next turn a worker's");
+  again.own("local_b", true);
+  t += 86400000 + 1;
+  assert.equal(again.owned("local_b"), false, "a day later it is forgotten");
+});
+
 test("tick: a message to a session still in its own turn waits without holding the line behind it", async () => {
   const file = tmpFile();
   const started = [];
@@ -351,4 +428,68 @@ test("held: refused only by another drive of the same adapter — not backed off
   hand = false;                                      // the drive ends: the next look sends it (the clock never moved)
   await q.tick();
   assert.deepEqual([sent, q.length()], [["היי"], 0]);
+});
+
+test("nothing waits for hours (DGO-3159, msg 3980): past the limit an item leaves the line, never driven, told «stale»", async () => {
+  const file = tmpFile();
+  let t = 1_000_000;
+  const started = [], failed = [];
+  const q = createTurnQueue({ file, cap: 1, active: () => 1, log: quiet, now: () => t, maxAge: 30 * 60000,
+                              start: async (it) => { started.push(it.target); return {}; },
+                              failed: (it, e) => failed.push([it.target, e.code]) });
+  q.enqueue("send", "local_old", "an hour-old message");
+  t += 20 * 60000;
+  q.enqueue("send", "local_new", "a fresh one");
+  t += 11 * 60000;                                      // the first has waited 31 min, the second 11
+  await q.tick();                                       // at the cap: nothing starts, but the stale one leaves
+  assert.deepEqual(failed, [["local_old", "stale"]]);
+  assert.deepEqual(onDisk(file).map((x) => x.target), ["local_new"], "the fresh one keeps its place");
+  assert.deepEqual(started, [], "a stale item is never driven");
+});
+
+test("an item its sender asked to keep (a wake) is never stale, however long the cap stays full", async () => {
+  const file = tmpFile();
+  let t = 1_000_000;
+  const failed = [];
+  const q = createTurnQueue({ file, cap: 1, active: () => 1, log: quiet, now: () => t, maxAge: 30 * 60000,
+                              start: async () => ({}), failed: (it, e) => failed.push([it.target, e.code]) });
+  q.enqueue("send", "local_cut", "wake up", false, true);
+  q.enqueue("send", "local_other", "an ordinary message");
+  t += 3 * 3600000;
+  await q.tick();
+  assert.deepEqual(failed, [["local_other", "stale"]]);
+  assert.deepEqual(onDisk(file).map((x) => [x.target, !!x.keep]), [["local_cut", true]], "the wake keeps its place");
+});
+
+test("the limit is whole minutes, 30 by default; «0» keeps the line as before; anything else is said", async () => {
+  const { maxAgeOf, DEFAULT_MAX_AGE_MIN } = await import("../turn-queue.mjs");
+  assert.equal(DEFAULT_MAX_AGE_MIN, 30);
+  assert.equal(maxAgeOf(undefined), 30 * 60000);
+  assert.equal(maxAgeOf(" 45 "), 45 * 60000);
+  assert.equal(maxAgeOf("0"), 0);
+  const said = [];
+  assert.equal(maxAgeOf("half an hour", (m) => said.push(m)), 30 * 60000);
+  assert.equal(said.length, 1);
+  const file = tmpFile();
+  let t = 0;
+  const q = createTurnQueue({ file, cap: 1, active: () => 1, log: quiet, now: () => t, maxAge: 0, start: async () => ({}) });
+  q.enqueue("send", "local_x", "kept");
+  t += 9 * 3600000;
+  await q.tick();
+  assert.equal(onDisk(file).length, 1, "no limit: kept, as before");
+});
+
+test("an item being started is the start's own: the limit never takes it from under its driver", async () => {
+  const file = tmpFile();
+  let t = 1_000_000, release;                           // a clock's time: `sent` is a timestamp, never 0
+  const failed = [];
+  const q = createTurnQueue({ file, cap: 2, active: () => 0, log: quiet, now: () => t, maxAge: 60000,
+                              start: () => new Promise((r) => { release = r; }), failed: (it, e) => failed.push(e.code) });
+  q.enqueue("send", "local_a", "slow to start");
+  const going = q.tick();                               // its start is under way …
+  t += 5 * 60000;                                       // … past the limit meanwhile
+  await q.tick();                                       // another look: busy, and the one being started is not stale
+  release({});
+  await going;
+  assert.deepEqual(failed, [], "nothing reported stale");
 });

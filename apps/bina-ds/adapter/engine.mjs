@@ -211,16 +211,20 @@ export function createEngines({ home = process.env.DSH_HOME || "/data/dsh", depl
   // the Claude app's conversations, for the list, while the engine is «claude» → { sessions, ok }. The list is
   // everyone's, so the app gets LIST_MS, never the long wait a message may need; one that is away or slow is `ok:
   // false`, which the list says as `partial` (a caller looking for a conversation there knows it was not asked).
+  // `?engine=claude` asks for the app's list on any default, as `models` does: the group's own session opened there with
+  // `engine: "claude"` is looked for in it after a start the app could not confirm (azaria-group relay, DGO-3143)
   async function list(search) {
     const cur = current();
-    if (cur.engine !== "claude") return { sessions: [], ok: true };
+    const asked = new URLSearchParams(search || "").get("engine") === "claude";
+    if (cur.engine !== "claude" && !asked) return { sessions: [], ok: true };
+    const app = cur.app || CLAUDE_DEFAULT;
     try {
-      const got = await call(cur.app, "GET", "/v1/sessions" + (search || ""), null, undefined, undefined, LIST_MS);
+      const got = await call(app, "GET", "/v1/sessions" + (search || ""), null, undefined, undefined, LIST_MS);
       if (got.status !== 200) return { sessions: [], ok: false };
       const rows = (JSON.parse(got.body.toString("utf8")) || {}).sessions;
       if (!Array.isArray(rows)) return { sessions: [], ok: false };
-      for (const s of rows) if (s && isClaudeId(s.id) && !owner.has(s.id)) owner.set(s.id, cur.app);
-      return { sessions: rows.map((s) => ({ ...s, engine: "claude", app: cur.app })), ok: true };
+      for (const s of rows) if (s && isClaudeId(s.id) && !owner.has(s.id)) owner.set(s.id, app);
+      return { sessions: rows.map((s) => ({ ...s, engine: "claude", app })), ok: true };
     } catch { return { sessions: [], ok: false }; }
   }
 
@@ -236,20 +240,27 @@ export function createEngines({ home = process.env.DSH_HOME || "/data/dsh", depl
     return Promise.race([p.catch(() => null), new Promise((r) => { t = setTimeout(() => r(null), ms); })]).finally(() => clearTimeout(t));
   };
   const json = (got) => { try { return got && got.status === 200 ? JSON.parse(got.body.toString("utf8")) : null; } catch { return null; } };
-  async function models() {
+  // `engine` «claude» asks for the Claude app's catalog whatever the default: the app a conversation asked with
+  // `engine: "claude"` opens in (claudeFor), which the group's «/sonnet» does on any default. The families left its «/»
+  // menu when the HP's default became Azaria's own (2026-12-06, DGO-3134; msg 3429: «אם אני מחליף ספק, הכל אמור
+  // להמשיך לעבוד חלק»). Not asked, a door on Azaria's own never reaches a Claude app.
+  async function models(engine = "") {
     const cur = current();
-    if (cur.engine !== "claude") return null;
-    const d = json(await within(modelsMs, call(cur.app, "GET", "/v1/models", null, undefined, undefined, modelsMs)));
+    if (cur.engine !== "claude" && engine !== "claude") return null;
+    const d = json(await within(modelsMs, call(cur.app || CLAUDE_DEFAULT, "GET", "/v1/models", null, undefined, undefined, modelsMs)));
     return d && Array.isArray(d.models) && d.models.length ? d.models : null;
   }
-  async function turns() {
+  async function turns(engine = "") {
     const cur = current();
-    if (cur.engine !== "claude") return null;
+    if (cur.engine !== "claude" && engine !== "claude") return null;
     // the app answers its health before its token gate (apps/bina-claude), so it is asked without one: a health of this
     // door, which nobody signs, never starts a `docker exec` for a token
-    const d = json(await within(turnsMs, send(cur.app, "", "GET", "/v1/health", null, undefined, undefined, turnsMs)));
+    const d = json(await within(turnsMs, send(cur.app || CLAUDE_DEFAULT, "", "GET", "/v1/health", null, undefined, undefined, turnsMs)));
     const cap = Number(d && d.max_turns);
-    return cap > 0 ? { max_turns: cap, active: Number(d.active) || 0, queued: Number(d.queued) || 0 } : null;
+    // `owner_outside` (DGO-3169): the app counts only the workers' turns, never the owner's — the relay then keeps no
+    // slot for his group's answerer
+    return cap > 0 ? { max_turns: cap, active: Number(d.active) || 0, queued: Number(d.queued) || 0,
+                       ...(d.owner_outside === true ? { owner_outside: true } : {}) } : null;
   }
 
   return { current, choose, claudeFor, isClaudeId, handle, create, forward, list, models, turns, file };

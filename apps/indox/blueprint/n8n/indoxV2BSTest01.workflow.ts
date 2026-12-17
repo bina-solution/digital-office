@@ -253,7 +253,7 @@ return [{ json: {
     "COMPANY_ID": "C1",
     "COMPANY_NAME": "Acme",
     "NAME": "Acme-BSE2E",
-    "LINK": "https://drive.localhost/file/d/1REDACTEDdrivexxxxxxxxxxxxxxx0006/view?usp=drivesdk",
+    "LINK": "https://drive.localhost/file/d/1REDACTEDdrivexxxxxxxxxxxxxxx0007/view?usp=drivesdk",
     // [bs-fixture 2026-08-07] LINK points at a REAL client balance sheet, so without this
     // flag the base stage runs BaseDocEx01 and 'Select Base Values' overwrites the fixture's
     // COMPANY_ID 'C1' with the company resolved from the actual PDF (500000252). The BS
@@ -427,7 +427,7 @@ return [{ json: {
     "NAME": "Acme-FAIL",
     "BASE_EXTRACTION_COMPLETED": true,
     "BASE_SELECTION_COMPLETED": true,
-    "LINK": "https://drive.localhost/file/d/1REDACTEDdrivexxxxxxxxxxxxxxx0007/view"
+    "LINK": "https://drive.localhost/file/d/1REDACTEDdrivexxxxxxxxxxxxxxx0008/view"
   },
   "failCacheFixture": {
     "success": false,

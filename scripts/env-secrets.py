@@ -13,6 +13,9 @@
                                                               KEY's line of .env from the copy of its row that
                                                               OFFICE gave this vault over the link (C21);
                                                               fingerprints only, and recreates nothing
+    python3 scripts/env-secrets.py --take KEY --from OFFICE --to -
+                                                              the same copy's value ALONE on stdout, for a pipe
+                                                              (refused on a terminal); writes nothing (DGO-3062)
     python3 scripts/env-secrets.py [--env FILE] --retire KEY… [--plan]
                                                               a dead key's lines out of .env, only when nothing
                                                               reads it: no compose file, no tracked code, no
@@ -77,6 +80,7 @@ TABLE = {
     "ASSETS_API_TOKEN": ("hex", 32),
     "LOANS_API_TOKEN": ("hex", 32),
     "ENTITIES_API_TOKEN": ("hex", 32),   # entities: the documents' ledger and a flow read parties with it (DGO-2101)
+    "ACCOUNTS_API_TOKEN": ("hex", 32),   # accounts: reads the sign-in's accounts (FORWARD_AUTH_ACCOUNTS_TOKEN, DGO-2632)
     "AUTHENTIK_SECRET_KEY": ("hex", 48),
     "AUTHENTIK_POSTGRES_PASSWORD": ("hex", 24),
     "AUTHENTIK_BOOTSTRAP_PASSWORD": ("pw", 24),
@@ -242,7 +246,7 @@ def owner_for(real):
     directory the file is in (the checkout, for an office's .env). The new file is created by whoever runs this,
     and on an office with two writers that is often root (the follow cycle, bina-ds), while the office's own user
     (Bina Claude) runs dgo as itself: measured on the HP, 2026-11-12 18:36Z, the follow cycle's write left .env
-    root:root 0600, and from then on every bbox the office user ran read no .env — DEPLOYMENT_NAME fell back to
+    root:root 0600, and from then on every dgo the office user ran read no .env — DEPLOYMENT_NAME fell back to
     bina-deployment, Plane «does not run on this office», no DGO_BRANCH (DGO-1863). None when nothing is to be
     changed (no fchown here, or root's file in root's directory)."""
     if not hasattr(os, "fchown"):
@@ -273,6 +277,12 @@ def write(path, text, backup=True):
                 continue
         with open(real, "rb") as src, os.fdopen(fd, "wb") as dst:
             dst.write(src.read())
+    # The old file's ACL too, as its owner: a root checkout's .env is given to the desktop app's user by ACL
+    # (apps/bina-claude/desktop/40-root-traverse, DGO-2844), and a new file made 0600 would take it away.
+    try:
+        acl = os.getxattr(real, "system.posix_acl_access")
+    except (OSError, AttributeError):
+        acl = None
     tmp = f"{real}.{os.getpid()}.tmp"
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as fh:
         fh.write(text)
@@ -281,6 +291,11 @@ def write(path, text, backup=True):
                 os.fchown(fh.fileno(), *owner)   # the open file, never a path that could be swapped meanwhile
             except OSError:                      # not root (EPERM), an unmapped id (EINVAL): the writer owns what it
                 pass                             # wrote and may read it, and the write itself must not fail here
+        if acl:
+            try:
+                os.setxattr(fh.fileno(), "system.posix_acl_access", acl)
+            except OSError:                      # not the owner, or a filesystem without ACLs: the write still lands
+                pass
     os.replace(tmp, real)
     return bak
 
@@ -314,7 +329,7 @@ def moved_stores(root):
 
 def holds_data(folder):
     """A folder that holds anything — or that cannot be looked into (a database's 0700 directory, read by an
-    unprivileged bbox), or that sits behind a link that leads nowhere (data/ on a disk not mounted) — is data:
+    unprivileged dgo), or that sits behind a link that leads nowhere (data/ on a disk not mounted) — is data:
     never "fresh"."""
     try:
         return bool(os.listdir(folder))
@@ -1223,7 +1238,7 @@ def _rotate_locked(path, keys, root, c, run, popen, killpg, note):
 
 
 # ── take: a key of .env from the copy of its row another office gave this vault (C21, DGO-1330) ──
-#: What --take asks this office's own connections, from INSIDE its container (loopback: the operator's path, as `bbox
+#: What --take asks this office's own connections, from INSIDE its container (loopback: the operator's path, as `dgo
 #: connections slot` asks it): the row copy whose env is KEY and whose giver is OFFICE, and its value — one JSON line on
 #: the exec's stdout, which this process reads and never prints.
 TAKE_ASK = r"""
@@ -1309,11 +1324,9 @@ def take(path, key, office, move=False, root=None, run=subprocess.run):
         lock.close()
 
 
-def _take_locked(path, key, office, root, run, orphans):
-    plain = re.compile(r"^%s=" % re.escape(key))
-    lines = read(path)                                   # read UNDER the lock
-    if any(re.match(r"^\s*(export\s+)?%s\s*=" % re.escape(key), ln) and not plain.match(ln) for ln in lines):
-        return 2, [f"{key}: .env sets it in a form other than `{key}=…` (export, indent, spaces); nothing written"]
+def _ask_copy(key, office, root, run):
+    """THE one read of a row copy another office gave this vault (TAKE_ASK, on connections' own loopback) →
+    (0, answer, []) or (exit code, None, lines). Used by the .env take and by the pipe (--to -): one door."""
     dc = os.path.join(root, "scripts", "dc")
     rc, out = _sh(run, [dc, "exec", "-T", "connections", "python3", "-c", TAKE_ASK, key, office], timeout=90)
     ans = None
@@ -1325,19 +1338,50 @@ def _take_locked(path, key, office, root, run, orphans):
                 ans = None
             break
     if rc != 0 or not isinstance(ans, dict):
-        return 1, [f"{key}: this office's connections did not answer (./scripts/dc exec connections); nothing written"]
+        return 1, None, [f"{key}: this office's connections did not answer (./scripts/dc exec connections); "
+                         f"nothing written"]
     if not ans.get("ok"):
         why = ans.get("why")
         if why == "http":
-            return 1, [f"{key}: this office's connections answered HTTP {ans.get('status')} — one that predates row "
-                       f"copies (C21) answers 404: update it; nothing written"]
+            return 1, None, [f"{key}: this office's connections answered HTTP {ans.get('status')} — one that predates "
+                             f"row copies (C21) answers 404: update it; nothing written"]
         if why == "unreachable":
-            return 1, [f"{key}: this office's connections did not answer from inside its container; nothing written"]
+            return 1, None, [f"{key}: this office's connections did not answer from inside its container; nothing "
+                             f"written"]
         others = [o for o in ans.get("others") or [] if OFFICE_ID.fullmatch(str(o))]
-        return 2, [f"{key}: this vault holds no copy of its row from {office}"
-                   + (f" (it holds one from {', '.join(others)})" if others else "")
-                   + f" — {office} gives it with DGO_SERVE_SECRETS=<this office>=row:<id>, this office takes it with "
-                     f"DGO_TAKE_SECRETS={office}=row:<id>, and its dgo-extend pulls it within 10 minutes; nothing written"]
+        return 2, None, [f"{key}: this vault holds no copy of its row from {office}"
+                         + (f" (it holds one from {', '.join(others)})" if others else "")
+                         + f" — {office} gives it with DGO_SERVE_SECRETS=<this office>=row:<id>, this office takes it "
+                           f"with DGO_TAKE_SECRETS={office}=row:<id>, and its dgo-extend pulls it within 10 minutes; "
+                           f"nothing written"]
+    return 0, ans, []
+
+
+def take_to_pipe(key, office, root=None, run=subprocess.run):
+    """`--take KEY --from OFFICE --to -`: the copy's value ALONE, for a pipe into the one place that keeps it — not
+    .env (DGO-3062: `dgo mcp take-token` pipes the Dell's mcp token into the bridge's mode-600 file). → (exit code,
+    value or None, lines: names and fingerprints only). Writes nothing, takes no .env lock, recreates nothing; the
+    caller refuses a terminal (main), so the value is never on a screen."""
+    root = root or ROOT
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key or "") or not OFFICE_ID.fullmatch(office or ""):
+        return 2, None, ["--take KEY --from OFFICE --to -: a key name (A-Z, 0-9, _) and an office id; nothing given"]
+    code, ans, said = _ask_copy(key, office, root, run)
+    if code:
+        return code, None, [s.replace("nothing written", "nothing given") for s in said]
+    value, cid = ans.get("value"), str(ans.get("id") or "")
+    if not isinstance(value, str) or missing(value):
+        return 2, None, [f"{key}: {office}'s copy is empty or a placeholder; nothing given"]
+    return 0, value, [f"{key}: {office}'s copy (row {cid}) given to the pipe — fingerprint {fingerprint(value)}"]
+
+
+def _take_locked(path, key, office, root, run, orphans):
+    plain = re.compile(r"^%s=" % re.escape(key))
+    lines = read(path)                                   # read UNDER the lock
+    if any(re.match(r"^\s*(export\s+)?%s\s*=" % re.escape(key), ln) and not plain.match(ln) for ln in lines):
+        return 2, [f"{key}: .env sets it in a form other than `{key}=…` (export, indent, spaces); nothing written"]
+    code, ans, said = _ask_copy(key, office, root, run)
+    if code:
+        return code, said
     value, cid = ans.get("value"), str(ans.get("id") or "")
     if not isinstance(value, str) or missing(value) or not ENV_PLAIN.fullmatch(value):
         return 2, [f"{key}: {office}'s copy is empty, a placeholder, or holds a character .env cannot carry unquoted; "
@@ -1710,6 +1754,9 @@ def main(argv):
         for v in held:
             print(v)
         return 0 if held else MOVED_NONE
+    if "--to" in argv and "--take" not in argv:   # --to belongs to --take alone (DGO-3062): no other mode takes it
+        print("env-secrets: --to is --take's (--take KEY --from OFFICE --to -); nothing written", file=sys.stderr)
+        return 2
     modes = [m for m in ("--fill", "--if-fresh", "--check", "--rotate", "--take", "--retire") if m in argv]
     if len(modes) > 1:                    # `--rotate --fill --plan` would have minted: one mode a run, said
         print(f"env-secrets: one mode at a time — {' and '.join(modes)} were given together; nothing written",
@@ -1728,16 +1775,36 @@ def main(argv):
         print("\n".join(s if s.startswith(" ") else f"env-secrets: {s}" for s in said))
         return code
     if "--take" in argv:
-        # --take KEY --from OFFICE [--move]: exactly these words, and none repeated (a stray word may be a value)
-        operand = {"--take", "--from", "--env"}
+        # --take KEY --from OFFICE [--move | --to -]: exactly these words, and none repeated (a stray word may be a value)
+        operand = {"--take", "--from", "--env", "--to"}
         words = [a for i, a in enumerate(argv) if not (i and argv[i - 1] in operand) and a not in operand | {"--move"}]
         at, src = argv.index("--take"), (argv.index("--from") if "--from" in argv else -1)
         key = argv[at + 1] if at + 1 < len(argv) else ""
         office = argv[src + 1] if 0 <= src < len(argv) - 1 else ""
-        if words or src < 0 or any(argv.count(f) > 1 for f in operand | {"--move"}):
-            print("env-secrets: --take KEY --from OFFICE [--move] — a word that is not one of these was refused and "
-                  "is not repeated here; nothing written", file=sys.stderr)
+        to = argv[argv.index("--to") + 1] if "--to" in argv and argv.index("--to") < len(argv) - 1 else None
+        if words or src < 0 or any(argv.count(f) > 1 for f in operand | {"--move"}) \
+                or ("--to" in argv and (to != "-" or "--move" in argv or "--env" in argv)):
+            print("env-secrets: --take KEY --from OFFICE [--move | --to -] — a word that is not one of these was "
+                  "refused and is not repeated here; nothing written", file=sys.stderr)
             return 2
+        if to == "-":
+            # the value alone, to a PIPE (DGO-3062): a pipe or a socket only — never a terminal (a value is never on a
+            # screen) and never a file a shell redirect made (with the shell's umask, often world-readable)
+            import stat as _stat
+            try:
+                kind = os.fstat(sys.stdout.fileno()).st_mode
+            except (OSError, ValueError):
+                kind = 0
+            if not (_stat.S_ISFIFO(kind) or _stat.S_ISSOCK(kind)):
+                print("env-secrets: --to - gives the value to a pipe only — not a terminal, not a file; nothing given",
+                      file=sys.stderr)
+                return 2
+            code, value, said = take_to_pipe(key, office)
+            if not code:
+                sys.stdout.write(value + "\n")
+                sys.stdout.flush()
+            print("env-secrets: " + "\n".join(said), file=sys.stderr)
+            return code
         code, said = take(path, key, office, move="--move" in argv)
         print("env-secrets: " + "\n".join(said), file=sys.stderr if code else sys.stdout)
         return code

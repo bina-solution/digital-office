@@ -13,6 +13,11 @@ CODE="$(cat "${HERE}/api_verbs.py" 2>/dev/null)" && [ -n "${CODE}" ] \
 ARGS=() SECRET=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    --) ARGS+=("$@"); break ;;          # the remote command's own words: none of them is a flag of ours
+    --stdin)
+      # exec's stdin, carried only when asked: a `while read id; do … exec "$id" …; done < ids` loop keeps its own
+      [ -t 0 ] && { echo "computers: --stdin reads stdin, and stdin is a terminal — pipe or redirect into it" >&2; exit 2; }
+      SECRET="-"; ARGS+=("$1"); shift; continue ;;
     --key|--door)
       case "${2:-}" in
         @?*) SECRET="${2#@}"; ARGS+=("$1-stdin"); shift 2; continue ;;
@@ -25,6 +30,10 @@ while [ $# -gt 0 ]; do
   ARGS+=("$1"); shift
 done
 run() { docker exec "$@" "${CONTAINER}" python3 -c "${CODE}" ${ARGS[@]+"${ARGS[@]}"}; }
+# a PIPE into exec without --stdin is said, never dropped in silence (a file redirect is a loop's own: no word)
+if [ "${ARGS[0]:-}" = exec ] && [ -z "${SECRET}" ] && [ -p /dev/stdin ]; then
+  echo "computers exec: the pipe is NOT sent to the command; add --stdin to send it (at most 1 MiB of text)" >&2
+fi
 if [ -z "${SECRET}" ]; then
   run; rc=$?
 elif [ "${SECRET}" = - ]; then

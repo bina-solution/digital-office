@@ -12,10 +12,10 @@ and its hooks/busy says when it is at work (exit 0 and a line; exit 1 when idle)
      idle                       → the rest first; then its build, asked again, its backup, its up, its file mounts'
                                   refresh, and the resume, told only what changed
      busy during the build      → held after the build: no window for a session started meanwhile
-     BBOX_RECREATE_BUSY=1       → the go: recreated though busy, with the backup and the resume
+     DGO_RECREATE_BUSY=1       → the go: recreated though busy, with the backup and the resume
      a command names it         → no go: held when busy (a restart noted as a force), and it exits 75; with the go, a
                                   restart resumes only what restarted
-     follow names it            → (BBOX_RECREATE_WHEN_IDLE=1) waits for a quiet moment like a whole-stack up, exit 0
+     follow names it            → (DGO_RECREATE_WHEN_IDLE=1) waits for a quiet moment like a whole-stack up, exit 0
      a held note that built     → follow's later `up` builds first, and the note goes only once it went up
      a held note that forced    → follow's later `up` forces the recreate it asked for (never beside --no-recreate)
      a held restart             → comes back as a restart, never a recreate it did not ask for
@@ -60,8 +60,8 @@ RUNNING = ["bina-claude", "bina-claude-desktop", "n8n", "console"]          # th
 
 STUBS = r"""
 set -uo pipefail
-say() { echo "[bbox] $*"; }; warn() { echo "[bbox] warn: $*"; }; die() { echo "die: $*"; exit 1; }
-cy=; cr=; c0=; BBOX_COMPOSE=/bin/true
+say() { echo "[dgo] $*"; }; warn() { echo "[dgo] warn: $*"; }; die() { echo "die: $*"; exit 1; }
+cy=; cr=; c0=; DGO_COMPOSE=/bin/true
 _dcx_exec_direct() { return 1; }; export_host_tz() { :; }; export_cert_resolver() { :; }
 compose_is_recreate() { return 1; }; ccr_clamp_nofile() { :; }; dgo_assert_engine_socket() { :; }
 deploy_ledger_gate() { return 0; }; compose_admit() { return 0; }
@@ -174,7 +174,7 @@ def part_dcx(check):
                 for s, line in note.items():
                     (held_dir / s).write_text(line + "\n")
             e = {**os.environ, "T": str(tp)}
-            for k in ("BBOX_RECREATE_BUSY", "BBOX_RECREATE_WHEN_IDLE"):
+            for k in ("DGO_RECREATE_BUSY", "DGO_RECREATE_WHEN_IDLE", "BBOX_RECREATE_BUSY", "BBOX_RECREATE_WHEN_IDLE"):   # until cli-108
                 e.pop(k, None)
             e.update(env or {})
             r = subprocess.run(["bash", str(script), *args], capture_output=True, text=True, env=e, timeout=60)
@@ -214,47 +214,47 @@ def part_dcx(check):
               and r["held"].get("bina-claude-desktop", ["", "", "", ""])[3] == "build",
               "a session that starts during its build holds it: the build leaves no window", r)
 
-        r = run("up", "-d", env={"BBOX_RECREATE_BUSY": "1"}, files=[BUSY])
+        r = run("up", "-d", env={"DGO_RECREATE_BUSY": "1"}, files=[BUSY])
         check(r["ran"] == [f"up -d {rest}", f"up -d {APP}"] and r["made"]["bina-claude-desktop"] == "recreated"
               and r["hooks"] == [f"before {APP}", f"after {APP}"],
-              "BBOX_RECREATE_BUSY=1: the go recreates it though busy, with the backup and the resume", r)
+              "DGO_RECREATE_BUSY=1: the go recreates it though busy, with the backup and the resume", r)
 
         r = run("restart", "bina-claude-desktop", files=[BUSY])
         check(r["ran"] == [] and r["made"]["bina-claude-desktop"] == "" and "rc=75" in r["out"]
               and r["held"].get("bina-claude-desktop", [""] * 5)[4] == "restart",
               "naming it is no go: a restart of it while busy is held (noted a restart), and exits 75 — never a false ok", r)
 
-        r = run("up", "-d", "--no-deps", "bina-claude-desktop", env={"BBOX_RECREATE_WHEN_IDLE": "1"}, files=["no-change"],
+        r = run("up", "-d", "--no-deps", "bina-claude-desktop", env={"DGO_RECREATE_WHEN_IDLE": "1"}, files=["no-change"],
                 note={"bina-claude-desktop": "2026-11-20 10:00:00 UTC\tbina-claude\t9 at work\t-\trestart"})
         check(r["ran"] == ["up -d --no-deps bina-claude-desktop", "restart bina-claude-desktop"]
               and r["made"]["bina-claude-desktop"] == "restarted" and r["held"] == {},
               "a held restart: the up converges, then a restart since nothing changed — never a recreate it did not ask", r)
 
-        r = run("up", "-d", "--no-deps", *APP.split(), env={"BBOX_RECREATE_WHEN_IDLE": "1"},
+        r = run("up", "-d", "--no-deps", *APP.split(), env={"DGO_RECREATE_WHEN_IDLE": "1"},
                 files=["no-change", "oneshot-runs"],
                 note={"bina-claude-desktop": "2026-11-20 10:00:00 UTC\tbina-claude\t9 at work\t-\trestart"})
         check(r["ran"] == [f"up -d --no-deps {APP}", "restart bina-claude-desktop"]
               and r["made"]["bina-claude-desktop"] == "restarted",
               "a held restart is per service: the one-shot that runs at every up does not count as the desktop's", r)
 
-        r = run("restart", "bina-claude-desktop", env={"BBOX_RECREATE_BUSY": "1"},
+        r = run("restart", "bina-claude-desktop", env={"DGO_RECREATE_BUSY": "1"},
                 note={"bina-claude-desktop": "2026-11-20 10:00:00 UTC\tbina-claude\t9 at work\t-\t-"})
         check(r["ran"] == ["up -d bina-claude-desktop"] and r["made"]["bina-claude-desktop"] == "recreated"
               and r["held"] == {},
               "a restart of a service with a plain note (a take held) runs as an up: the note is done, not dropped", r)
 
-        r = run("up", "-d", "--no-recreate", "--no-deps", "bina-claude-desktop", env={"BBOX_RECREATE_WHEN_IDLE": "1"},
+        r = run("up", "-d", "--no-recreate", "--no-deps", "bina-claude-desktop", env={"DGO_RECREATE_WHEN_IDLE": "1"},
                 note={"bina-claude-desktop": "2026-11-20 10:00:00 UTC\tbina-claude\t9 at work\t-\t-"})
         check(list(r["held"]) == ["bina-claude-desktop"] and "stays" in r["out"],
               "--no-recreate keeps even a plain note: it never does what a note waits for", r)
 
-        r = run("restart", "bina-claude-desktop", env={"BBOX_RECREATE_BUSY": "1"},
+        r = run("restart", "bina-claude-desktop", env={"DGO_RECREATE_BUSY": "1"},
                 note={"bina-claude-desktop": "2026-11-20 10:00:00 UTC\tbina-claude\t9 at work\tbuild\t-"})
         check(r["ran"] == ["build bina-claude-desktop", "up -d bina-claude-desktop"]
               and r["made"]["bina-claude-desktop"] == "recreated" and r["held"] == {},
               "a restart that is due a build runs as an up: a restart would keep the old image, and drop the note", r)
 
-        r = run("up", "-d", "--no-recreate", "--no-deps", "bina-claude-desktop", env={"BBOX_RECREATE_WHEN_IDLE": "1"},
+        r = run("up", "-d", "--no-recreate", "--no-deps", "bina-claude-desktop", env={"DGO_RECREATE_WHEN_IDLE": "1"},
                 note={"bina-claude-desktop": "2026-11-20 10:00:00 UTC\tbina-claude\t9 at work\t-\tforce"})
         check(r["ran"] == ["up -d --no-recreate --no-deps bina-claude-desktop"]
               and list(r["held"]) == ["bina-claude-desktop"] and "stays" in r["out"],
@@ -277,12 +277,12 @@ def part_dcx(check):
         check(r["ran"] == [f"up -d {rest}", f"up -d {APP}"] and r["hooks"] == ["busy", f"before {APP}", f"after {APP}"],
               "a hooks folder relative to the checkout (the last list read, from another path) is found from this one", r)
 
-        r = run("restart", "bina-claude-desktop", env={"BBOX_RECREATE_BUSY": "1"}, files=[BUSY])
+        r = run("restart", "bina-claude-desktop", env={"DGO_RECREATE_BUSY": "1"}, files=[BUSY])
         check(r["ran"] == ["restart bina-claude-desktop"] and r["made"]["bina-claude-desktop"] == "restarted"
               and r["hooks"] == ["before bina-claude-desktop", "after bina-claude-desktop"] and "rc=0" in r["out"],
               "a restart with the go: backed up, restarted, and only what restarted is resumed", r)
 
-        r = run("up", "-d", "--no-deps", "bina-claude-desktop", env={"BBOX_RECREATE_WHEN_IDLE": "1"},
+        r = run("up", "-d", "--no-deps", "bina-claude-desktop", env={"DGO_RECREATE_WHEN_IDLE": "1"},
                 note={"bina-claude-desktop": "2026-11-20 10:00:00 UTC\tbina-claude\t9 at work\t-\tforce"})
         check(r["ran"] == ["up -d --no-deps --force-recreate bina-claude-desktop"]
               and r["made"]["bina-claude-desktop"] == "recreated" and r["held"] == {},
@@ -300,17 +300,17 @@ def part_dcx(check):
         check(r["ran"] == [f"up -d {rest}"] and sorted(r["held"]) == APP.split() and "the last list read" in r["out"],
               "a catalog that cannot be read now: the last list read holds it", r)
 
-        r = run("up", "-d", "--no-deps", "bina-claude-desktop", env={"BBOX_RECREATE_WHEN_IDLE": "1"}, files=[BUSY])
+        r = run("up", "-d", "--no-deps", "bina-claude-desktop", env={"DGO_RECREATE_WHEN_IDLE": "1"}, files=[BUSY])
         check(r["ran"] == [] and list(r["held"]) == ["bina-claude-desktop"] and "rc=0" in r["out"],
-              "follow naming it (BBOX_RECREATE_WHEN_IDLE=1) waits for a quiet moment", r)
+              "follow naming it (DGO_RECREATE_WHEN_IDLE=1) waits for a quiet moment", r)
 
         note = {"bina-claude-desktop": "2026-11-20 10:00:00 UTC\tbina-claude\t9 at work\tbuild"}
-        r = run("up", "-d", "--no-deps", "bina-claude-desktop", env={"BBOX_RECREATE_WHEN_IDLE": "1"}, note=note)
+        r = run("up", "-d", "--no-deps", "bina-claude-desktop", env={"DGO_RECREATE_WHEN_IDLE": "1"}, note=note)
         check(r["ran"] == ["build bina-claude-desktop", "up -d --no-deps bina-claude-desktop"]
               and r["made"]["bina-claude-desktop"] == "recreated" and r["held"] == {},
               "a held note that built: follow's retry builds first, recreates, and the note goes", r)
 
-        r = run("up", "-d", "--no-deps", "bina-claude-desktop", env={"BBOX_RECREATE_WHEN_IDLE": "1"},
+        r = run("up", "-d", "--no-deps", "bina-claude-desktop", env={"DGO_RECREATE_WHEN_IDLE": "1"},
                 files=["up-fails"], note={"bina-claude-desktop": "2026-11-20 10:00:00 UTC\tbina-claude\t9 at work\t-"})
         check(list(r["held"]) == ["bina-claude-desktop"] and "rc=0" not in r["out"]
               and not any(h.startswith("after") for h in r["hooks"]),
@@ -321,7 +321,7 @@ def part_dcx(check):
               and "before-recreate failed: disk full" in r["out"] and "rc=0" in r["out"],
               "a backup that fails holds it: never a recreate without it", r)
 
-        r = run("up", "-d", "bina-claude-desktop", env={"BBOX_RECREATE_BUSY": "1"}, files=["backup-fails"])
+        r = run("up", "-d", "bina-claude-desktop", env={"DGO_RECREATE_BUSY": "1"}, files=["backup-fails"])
         check(r["ran"] == [] and "rc=1" in r["out"] and "not recreated" in r["out"] and r["held"] == {},
               "the go with a backup that fails: the command fails and says why, never a false ok", r)
 
@@ -329,7 +329,7 @@ def part_dcx(check):
         check(r["ran"] == [f"up -d {rest}"] and sorted(r["held"]) == APP.split() and "did not answer" in r["out"],
               "a busy hook that cannot answer is taken as at work", r)
 
-        r = run("up", "-d", "--no-deps", "bina-claude-desktop", env={"BBOX_RECREATE_WHEN_IDLE": "1"},
+        r = run("up", "-d", "--no-deps", "bina-claude-desktop", env={"DGO_RECREATE_WHEN_IDLE": "1"},
                 files=["no-change"], note={"bina-claude-desktop": "2026-11-20 10:00:00 UTC\tbina-claude\t9 at work\t-"})
         check(r["ran"] == ["up -d --no-deps bina-claude-desktop"] and r["hooks"] == ["busy", "before bina-claude-desktop"]
               and r["held"] == {}, "nothing changed: nobody is resumed, and the note goes (it is as declared)", r)

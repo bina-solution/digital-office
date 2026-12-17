@@ -37,6 +37,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -77,6 +78,13 @@ type wsConn struct {
 	masked bool
 	key    [4]byte
 	pos    int
+	// closeCode and closeWhy: what the other end's close frame said (§7.4); 0 = it sent none.
+	closeCode uint16
+	closeWhy  string
+	// heard is when the last frame of any kind arrived (unix ns), and pinged whether a ping ever did: what tells a
+	// side that waits at the hub its path is alive between the door's pings (relay.go).
+	heard  atomic.Int64
+	pinged atomic.Bool
 
 	wmu sync.Mutex
 }
@@ -117,6 +125,7 @@ func (c *wsConn) nextFrame() error {
 	if _, err := io.ReadFull(c.r, h[:]); err != nil {
 		return err
 	}
+	c.heard.Store(time.Now().UnixNano())
 	if h[0]&0x70 != 0 {
 		return errWSFrame // a reserved bit: no extension was agreed
 	}
@@ -161,12 +170,14 @@ func (c *wsConn) nextFrame() error {
 		}
 		switch op {
 		case opClose:
-			if len(payload) > 2 {
+			if len(payload) >= 2 {
+				c.closeCode, c.closeWhy = binary.BigEndian.Uint16(payload), string(payload[2:])
 				payload = payload[:2]
 			}
 			_ = c.writeFrame(opClose, payload) // the closing handshake, best effort
 			return io.EOF
 		case opPing:
+			c.pinged.Store(true)
 			return c.writeFrame(opPong, payload)
 		case opPong:
 			return nil
@@ -194,6 +205,25 @@ func (c *wsConn) writeFrame(op byte, p []byte) error {
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
 	return c.writeFrameLocked(op, p)
+}
+
+// closeWith ends the connection the way the protocol ends one (§7.1.2): a close frame that says why, then the
+// close. The frame is best effort — a peer that is gone gets writeTimeout, not more.
+func (c *wsConn) closeWith(code uint16, why string) {
+	if len(why) > 123 {
+		why = why[:123] // a control frame's payload is 125 bytes at most, two of them the code
+	}
+	_ = c.SetWriteDeadline(time.Now().Add(writeTimeout))
+	_ = c.writeFrame(opClose, append(binary.BigEndian.AppendUint16(nil, code), why...))
+	_ = c.Conn.Close() // not c.Close: that would say a second close, 1000 with no reason
+}
+
+// closedBy is what the other end's close frame said, once a read returned: its code (0 = no close frame came, the
+// connection just ended) and its reason.
+func (c *wsConn) closedBy() (uint16, string) {
+	c.rmu.Lock()
+	defer c.rmu.Unlock()
+	return c.closeCode, c.closeWhy
 }
 
 func (c *wsConn) writeFrameLocked(op byte, p []byte) error {

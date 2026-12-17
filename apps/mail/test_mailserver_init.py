@@ -115,7 +115,7 @@ class Aliases(unittest.TestCase):
             "hello@example.test hello@example.test,admin@staging.example.test,user2@staging.example.test",
         ])
         self.assertIn("bogus@other.test — other.test is not served here", out)
-        self.assertIn("x@example.test -> out@gmail.com — gmail.com is not served here", out)
+        self.assertIn("x@example.test -> person55@example.com — gmail.com is not served here", out)
         self.assertIn("'noseparator' is not alias:target", out)
         # the mailboxes themselves are untouched: the primary provisioned, the UI one kept
         accounts = self.i.file("postfix-accounts.cf")
@@ -136,6 +136,88 @@ class Aliases(unittest.TestCase):
     def test_no_aliases_writes_no_file(self):
         self.i.run()
         self.assertIsNone(self.i.file("postfix-virtual.cf"))
+
+
+class DKIMSelectors(unittest.TestCase):
+    """EXW's shape (DGO-3189): its own domain signed under `example`, two more domains under `mail`, one account
+    on each extra domain. Each keeps its accounts and its own selector, no key is generated, and a second run
+    writes the same tables."""
+
+    PRIMARY, EXTRA = "exw.example.test", ("cpq.test", "llc.cpq.test")
+
+    def setUp(self):
+        self.i = Init()
+        keys = {self.PRIMARY: "example", self.EXTRA[0]: "mail", self.EXTRA[1]: "mail"}
+        for dom, sel in keys.items():
+            kd = os.path.join(self.i.cfg, "opendkim", "keys", dom)
+            os.makedirs(kd)
+            for ext in ("private", "txt"):
+                with open(os.path.join(kd, "%s.%s" % (sel, ext)), "w") as f:
+                    f.write("existing\n")
+        self.i.write("postfix-accounts.cf", "cpq@cpq.test|{SHA512-CRYPT}$6$a\nllc@llc.cpq.test|{SHA512-CRYPT}$6$b\n")
+
+    def tearDown(self):
+        self.i.tmp.cleanup()
+
+    def env(self, **kw):
+        return {"MAIL_DOMAIN": self.PRIMARY, "MAIL_DOMAINS": ",".join(self.EXTRA), "MAIL_DKIM_SELECTOR": "example", **kw}
+
+    def test_two_extra_domains_keep_accounts_and_selectors(self):
+        out = self.i.run(**self.env())
+        self.assertNotIn("generated DKIM key", out)
+        kt = self.i.file("opendkim/KeyTable")
+        self.assertEqual(sorted(kt.splitlines()), sorted([
+            "example._domainkey.exw.example.test exw.example.test:example:"
+            "/etc/opendkim/keys/exw.example.test/example.private",
+            "mail._domainkey.cpq.test cpq.test:mail:/etc/opendkim/keys/cpq.test/mail.private",
+            "mail._domainkey.llc.cpq.test llc.cpq.test:mail:/etc/opendkim/keys/llc.cpq.test/mail.private",
+        ]))
+        st = self.i.file("opendkim/SigningTable")
+        self.assertIn("*@cpq.test mail._domainkey.cpq.test\n", st)
+        self.assertIn("*@llc.cpq.test mail._domainkey.llc.cpq.test\n", st)
+        for dom in self.EXTRA:
+            self.assertFalse(os.path.exists(os.path.join(self.i.cfg, "opendkim", "keys", dom, "example.private")))
+        accounts = self.i.file("postfix-accounts.cf")
+        self.assertIn("cpq@cpq.test|", accounts)
+        self.assertIn("llc@llc.cpq.test|", accounts)
+        # a second run: the same tables, still nothing generated
+        out2 = self.i.run(**self.env())
+        self.assertNotIn("generated DKIM key", out2)
+        self.assertEqual(self.i.file("opendkim/KeyTable"), kt)
+        self.assertEqual(self.i.file("opendkim/SigningTable"), st)
+
+    def test_the_keytable_names_the_key_when_a_domain_has_two(self):
+        # cpq.test also holds a key under the deployment's selector; the KeyTable said `mail`, and DNS publishes that
+        kd = os.path.join(self.i.cfg, "opendkim", "keys", "cpq.test")
+        with open(os.path.join(kd, "example.private"), "w") as f:
+            f.write("other\n")
+        self.i.write("opendkim/KeyTable", "mail._domainkey.cpq.test cpq.test:mail:/etc/opendkim/keys/cpq.test/mail.private\n")
+        self.i.run(**self.env())
+        self.assertIn("*@cpq.test mail._domainkey.cpq.test\n", self.i.file("opendkim/SigningTable"))
+
+    def test_several_keys_and_no_keytable_line_take_the_first_non_empty_and_say_it(self):
+        kd = os.path.join(self.i.cfg, "opendkim", "keys", "llc.cpq.test")
+        open(os.path.join(kd, "aaa.private"), "w").close()          # empty: no key
+        with open(os.path.join(kd, "zed.private"), "w") as f:
+            f.write("key\n")
+        out = self.i.run(**self.env())
+        self.assertIn("llc.cpq.test has several DKIM keys (mail zed) and no KeyTable line — signing with mail", out)
+        self.assertIn("*@llc.cpq.test mail._domainkey.llc.cpq.test\n", self.i.file("opendkim/SigningTable"))
+
+    def test_a_new_domain_gets_the_deployment_selector(self):
+        out = self.i.run(**self.env(MAIL_DOMAINS="cpq.test,llc.cpq.test,new.test"))
+        self.assertIn("generated DKIM key for new.test (selector example)", out)
+        self.assertIn("*@new.test example._domainkey.new.test\n", self.i.file("opendkim/SigningTable"))
+
+    def test_an_undeclared_keyed_domain_is_said(self):
+        out = self.i.run(**self.env(MAIL_DOMAINS="cpq.test"))
+        self.assertIn("removing llc@llc.cpq.test", out)
+        self.assertIn("WARNING llc.cpq.test holds a DKIM key here but is not in MAIL_DOMAINS", out)
+        # a domain with no key here was never this server's: removed without the warning
+        self.i.write("postfix-accounts.cf", "old@gone.test|{SHA512-CRYPT}$6$c\n")
+        out = self.i.run(**self.env())
+        self.assertIn("removing old@gone.test", out)
+        self.assertNotIn("WARNING gone.test", out)
 
 
 class TLS(unittest.TestCase):

@@ -84,6 +84,25 @@ class Reap(unittest.TestCase):
         ended, _ = self.reap(0)
         self.assertEqual(ended, [])
 
+    def test_a_refused_signal_is_said_and_counted_and_the_process_left_running(self):
+        # DGO-3349, the Dell: the app's AppArmor refuses every signal to its children; reap swallowed it and ended
+        # nothing for hours, silently. Now each refusal is said — and nothing goes around that boundary (D32).
+        self.session("local_old", 40, idle_s=5 * 3600)
+        self.session("local_older", 41, idle_s=9 * 3600)
+        drive.gone = lambda j: False
+        asked, no = [], []
+
+        def refuses(pid, sig):
+            asked.append((pid, sig))
+            raise PermissionError(13, "Permission denied")
+        out = drive.reap(0, proc=str(self.proc), now=self.now, kill=refuses, refused=no)
+        self.assertEqual(out, [], "nothing ended")
+        self.assertEqual(asked, [(41, 15), (40, 15)], "a SIGTERM asked, the longest idle first — and nothing else tried")
+        self.assertEqual([(r["session"], r["pid"], r["error"]) for r in no],
+                         [("local_older", 41, "Permission denied"), ("local_old", 40, "Permission denied")])
+        self.assertTrue((self.proc / "40").exists() and (self.proc / "41").exists(), "left running")
+        self.assertEqual(drive.reap(0, proc=str(self.proc), now=self.now, kill=refuses), [], "with no list: as before")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,7 +6,7 @@ one: every agent session of the office runs in its container. On 2026-11-19 the 
 mid-work, and nobody was resumed until the morning. Its own hooks/busy says when it is at work. An `up` then brings up
 the rest of the office first, and its services after, only while it is idle (lib.sh compose_when_idle_split/_up).
 follow recreates them at a quiet cycle. An instance inherits the word from its template's app.json. Its hooks are the
-template's, run with DGO_INSTANCE_ID/OF/KEY, as bbox runs them (bbox, `<instance> <verb>`).
+template's, run with DGO_INSTANCE_ID/OF/KEY, as dgo runs them (`dgo <instance> <verb>`).
 
 A service that needs one of them (depends_on, links, network_mode: service:<x>, volumes_from) goes with them, whatever
 app declares it: compose converges a diverged dependency of what it is told to bring up, so an `up` of that service

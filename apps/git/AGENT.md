@@ -82,7 +82,8 @@ a token** — there is none to find (contract §5a).
 - **Forgejo splits file create/update**: `POST …/contents/<path>` creates, `PUT` updates and needs the
   blob `sha`. **`deleteRepo` on the forge is IMMEDIATE** — say it in a line first and keep a mirror of the repository before.
 - Asymmetries: `draft` is GitHub-only (Forgejo: a `Draft:` prefix, `approximated`); merge method is
-  per-call on GitHub/Forgejo but a project SETTING on GitLab; `deleteRelease` never deletes the tag.
+  per-call on GitHub/Forgejo but a project SETTING on GitLab; `deleteRelease` never deletes the tag;
+  `publishRelease` (drafts too): GitHub only.
 - A read-only account refuses writes with 403 (a decision, not a bug); on 429 wait, don't loop.
 - New REMOTE accounts are the owner's action in the UI; never paste a token on a command line — the
   forge is no exception. An expiring credential is not a broken one: read `state`/`reason` from

@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>הלוגו החדש — הדוגמאות</title>
+<meta name="claude:search" content="An interactive brand page for a digital office's new logo: the old square «i0» mark beside the new one, turned 90 degrees so its white line lies at the bottom like a laptop, at icon sizes in light and dark. It also shows the assistant's mark as a single standing line in a chat list, an app header and a phone, a stick-figure character drawn from that line with a style survey and looping animations, and the ready switch that would apply it.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Hebrew:wght@400;500;700;800&family=Noto+Sans:wght@400;600;700&display=swap">
+<style>
+/* VOICE  a brand presentation to the one person who decides: calm, exact, every number measured.
+   IDEA   a brand sheet on the tile itself: the mark's own green is the band, the mark is the picture.
+   PICTURE the new mark, Azaria's line and the character, large, in the green band; then the proof, tab by tab.
+   COLOUR the logo's three colours only for the marks (#1b5e4a, #fbfcfc, #7ecfad); the office's Olive Grove for the page.
+   TYPE   Noto Sans Hebrew 800/700/400; numbers tabular. LAYOUT tabs 1–4, each a column of sections, stages side by side. */
+/*__TOKENS__*/
+:root{color-scheme:light;--tile:#1b5e4a;--glyph:#fbfcfc;--mint:#7ecfad;
+  --font:"Noto Sans Hebrew","Noto Sans","Segoe UI",system-ui,sans-serif;--latin:"Noto Sans","Segoe UI",system-ui,sans-serif;
+  --r:16px;--pill:999px;
+  --tg-bg:#fff;--tg-ink:#0f0f0f;--tg-sub:#707579;--tg-acc:#3390ec;--tg-line:#e7e7e8;--tg-hl:#eef5fd}
+.scheme-dark{--tg-bg:#212121;--tg-ink:#fff;--tg-sub:#aaa;--tg-acc:#8774e1;--tg-line:#303030;--tg-hl:#2b2840}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.55 var(--font);-webkit-font-smoothing:antialiased;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+.num{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums;font-family:var(--latin)}
+h1,h2,h3{text-wrap:balance;margin:0}
+/* the green band */
+.hero{background:var(--tile);color:var(--glyph);padding:clamp(24px,4vw,48px) max(3vw,16px) 28px}
+.hero-in{max-width:1360px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center}
+.hero h1{font-size:clamp(30px,4.2vw,48px);line-height:1.05;font-weight:800}
+.hero p{max-width:60ch;margin:14px 0 0;color:color-mix(in srgb,var(--glyph) 82%,transparent)}
+.hero p b{font-weight:700;color:var(--glyph)}
+.chip{display:inline-flex;gap:8px;align-items:center;margin-top:16px;padding:6px 14px;border-radius:var(--pill);background:color-mix(in srgb,var(--glyph) 12%,transparent);font-size:14px}
+.chip i{width:8px;height:8px;border-radius:50%;background:var(--mint)}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(10px,2vw,22px);align-items:end}
+.trio figure{margin:0;display:grid;gap:8px;justify-items:center;font-size:13px;color:color-mix(in srgb,var(--glyph) 80%,transparent)}
+.trio .mk{width:100%;max-width:200px;aspect-ratio:1;filter:drop-shadow(0 10px 18px rgba(0,0,0,.28))}
+.trio .mk svg{width:100%;height:100%;display:block}
+.trio .chr{width:100%;max-width:200px;aspect-ratio:1;border-radius:22%;overflow:hidden;background:color-mix(in srgb,#000 14%,var(--tile));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--glyph) 14%,transparent)}
+.trio .chr svg{width:100%;height:100%;display:block}
+#heroFig{--ph:.5}
+/* the tabs */
+.tabs{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.tabs-in{max-width:1360px;margin:0 auto;display:flex;gap:4px;padding:8px max(3vw,16px) 0;overflow-x:auto}
+.tab{flex:none;min-height:44px;padding:10px 18px;border:0;background:none;border-bottom:3px solid transparent;font-weight:700;color:var(--muted)}
+.tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--tile)}
+.tab small{font-weight:500;margin-inline-start:6px;color:var(--muted)}
+main{max-width:1360px;margin:0 auto;padding:8px max(3vw,16px) 64px}
+section.s{padding:28px 0;border-bottom:1px solid var(--line)}
+section.s:last-child{border-bottom:0}
+.s h2{font-size:clamp(22px,2.6vw,30px);font-weight:800;line-height:1.15}
+.s .lead{color:var(--muted);margin:6px 0 18px;max-width:75ch}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 16px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--pill);padding:3px;background:var(--surface)}
+.seg button{min-height:38px;padding:6px 14px;border:0;border-radius:var(--pill);background:none;font-size:14px;font-weight:600;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--tile);color:var(--glyph)}
+.seg-l{font-size:14px;color:var(--muted);margin-inline-end:4px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
+.step{display:grid;gap:10px;align-content:start}
+.step .pic{aspect-ratio:1;border-radius:12px;display:grid;place-items:center;background:var(--surface-2);position:relative;overflow:hidden}
+.step .pic>svg,.step .pic>img{width:78%;height:78%;display:block;object-fit:cover}
+.step .pic>img{width:100%;height:100%}
+.step b{font-size:16px}.step span{font-size:14px;color:var(--muted)}
+.arrow{color:var(--tile);font-weight:800}
+.step .pic>svg.ov{position:absolute;inset:11%;pointer-events:none;display:none}
+.guides .pic>svg.ov{display:block}
+/* the sizes */
+.ladder{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);gap:0;border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.ladder>div{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;min-height:56px}
+.ladder>.h{font-weight:700;background:var(--surface-2);font-size:14px}
+.ladder .px{font-weight:700;font-size:14px;color:var(--muted);justify-content:flex-end}
+.ladder .cell{overflow-x:auto}
+.stage-l{background:#f3f5f7}.stage-d{background:#0f1915}
+.ladder .cell svg{flex:none;display:block;max-width:100%;height:auto}
+canvas.pix{image-rendering:pixelated;display:block;border-radius:2px}
+.tabbar{display:flex;align-items:flex-end;gap:2px;padding:8px 10px 0;border-radius:10px 10px 0 0;width:100%;max-width:360px}
+.stage-l .tabbar{background:#dfe3e8}.stage-d .tabbar{background:#1f2125}
+.tabbar .bt{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:9px 9px 0 0;font:500 12.5px/1 var(--font);flex:1;max-width:220px}
+.stage-l .bt{background:#fff;color:#1f1f1f}.stage-d .bt{background:#35363a;color:#e8eaed}
+.tabbar .bt.off{background:none;opacity:.7}
+.tabbar svg{width:16px;height:16px;flex:none}
+.tabbar .bt.hi svg{width:16px;height:16px}
+table.m{width:100%;border-collapse:collapse;font-size:15px}
+table.m th,table.m td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top}
+table.m th{font-size:13px;color:var(--muted);font-weight:700}
+table.m td.n{text-align:end;white-space:nowrap}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+/* scenes */
+.scenes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;align-items:start}
+.scene{display:grid;gap:10px;justify-items:center}
+.scene>b{font-size:15px}
+.scene>b em{font-style:normal;color:var(--muted);font-weight:500}
+.phone{width:min(360px,100%);aspect-ratio:9/17.5;border-radius:34px;padding:10px;background:#111;box-shadow:0 20px 40px rgba(0,0,0,.25)}
+.screen{width:100%;height:100%;border-radius:26px;overflow:hidden;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);position:relative}
+.sb{height:26px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font:600 12px/1 var(--latin);direction:ltr}
+.tg{background:var(--tg-bg);color:var(--tg-ink);font-family:var(--latin),var(--font)}
+.tg-top{height:52px;display:flex;align-items:center;gap:16px;padding:0 16px;direction:ltr;font-size:19px;font-weight:600}
+.tg-top i{width:22px;height:2px;background:var(--tg-sub);box-shadow:0 -6px 0 var(--tg-sub),0 6px 0 var(--tg-sub)}
+.tg-tabs{display:flex;gap:20px;padding:0 18px;border-bottom:1px solid var(--tg-line);direction:ltr;font-size:13.5px;font-weight:600;color:var(--tg-sub)}
+.tg-tabs span{padding:7px 0 8px}.tg-tabs .on{color:var(--tg-acc);box-shadow:inset 0 -3px 0 var(--tg-acc)}
+.tg-row{display:flex;align-items:center;gap:12px;padding:7px 12px;height:70px;direction:ltr}
+.tg-row.hl{background:var(--tg-hl)}
+.tg-row .tx{flex:1;display:grid;gap:3px;align-self:stretch;align-content:center;border-bottom:1px solid var(--tg-line)}
+.tg-row .l1,.tg-row .l2{display:flex;gap:6px;align-items:center}
+.tg-row .nm{flex:1;font-weight:600;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tg-row .tm{font-size:12.5px;color:var(--tg-sub)}
+.tg-row .pv{flex:1;font-size:14.5px;color:var(--tg-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left;font-family:var(--font)}
+.tg-row .bd{min-width:22px;height:22px;padding:0 7px;border-radius:11px;background:var(--tg-acc);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center}
+.av{flex:none;border-radius:50%;overflow:hidden;display:grid;place-items:center;color:#fff;font-weight:700}
+.av svg{width:100%;height:100%;display:block}
+.tg-prof{display:grid;justify-items:center;gap:6px;padding:22px 16px 16px;background:var(--tg-bg)}
+.tg-prof b{font-size:21px}.tg-prof small{color:var(--tg-sub);font-size:14px}
+.tg-info{margin:8px 0 0;background:var(--tg-bg);border-top:8px solid color-mix(in srgb,var(--tg-sub) 14%,transparent)}
+.tg-info div{padding:10px 18px;border-bottom:1px solid var(--tg-line);direction:ltr;font-size:15px}
+.tg-info div small{display:block;color:var(--tg-sub);font-size:13px}
+/* the Azaria app (apps/bina-ds/web/app.css: .brand, .mark) */
+.win{width:100%;max-width:560px;aspect-ratio:16/11;border-radius:14px;overflow:hidden;display:grid;grid-template-columns:1fr 200px;border:1px solid var(--line);box-shadow:0 14px 30px rgba(0,0,0,.14);background:var(--surface)}
+.win .side{background:var(--surface-2);border-inline-end:1px solid var(--line);grid-column:2;grid-row:1;display:flex;flex-direction:column}
+.win .main{grid-column:1;grid-row:1;display:grid;place-content:center;justify-items:center;gap:12px;padding:16px;position:relative}
+.brand{display:flex;align-items:center;gap:10px;padding:14px 14px 10px;min-height:58px}
+.brand b{font-size:17px;font-weight:800}
+.amark{width:1.76em;height:1.76em;border-radius:8px;background:var(--olive);color:var(--olive-ink);display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:17px;flex:none;line-height:1}
+.amark.new{background:none;border-radius:0}.amark.new svg{width:100%;height:100%;display:block}
+.newbtn{margin:0 12px 8px;height:34px;border-radius:10px;border:1px solid var(--line);display:flex;align-items:center;padding:0 12px;font-size:13.5px;font-weight:700;background:var(--surface)}
+.srch{margin:0 12px 10px;height:32px;border-radius:10px;background:var(--surface);border:1px solid var(--line);font-size:13px;color:var(--muted);display:flex;align-items:center;padding:0 10px}
+.li{padding:8px 14px;font-size:13.5px;border-radius:8px;margin:0 6px}.li.on{background:var(--accent-soft)}
+.main .big{font-size:52px}.main h4{margin:0;font-size:19px}
+.comp{position:absolute;inset-inline:16px;bottom:14px;height:40px;border-radius:var(--pill);border:1px solid var(--line);background:var(--surface-2);font-size:13px;color:var(--muted);display:flex;align-items:center;padding:0 14px}
+/* the office on the phone (console: .ph, .lt-ic, .hbar) */
+.h-top{padding:8px 18px 0;display:grid;gap:2px}
+.h-top .d{font-size:20px;font-weight:700}
+.h-top .b{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--muted)}
+.h-top .b svg{width:18px;height:18px}
+.h-mid{flex:1;display:flex;flex-direction:column;justify-content:flex-end;padding:0 12px 10px}
+.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 4px}
+.lt{display:grid;justify-items:center;gap:5px;font-size:11.5px}
+.lt i{width:50px;height:50px;border-radius:50%;display:grid;place-items:center;background:var(--c);color:#fff;font-style:normal;font-weight:700}
+.hbar{padding:8px 10px 12px}
+.pill{display:flex;height:54px;align-items:center;gap:8px;padding:0 8px;border-radius:var(--pill);background:var(--surface);box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.pill .mk{width:40px;height:40px;flex:none}.pill .mk svg{width:100%;height:100%;display:block}
+.pill span{flex:1;color:var(--muted);font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill u{width:38px;height:38px;border-radius:50%;background:var(--olive-soft);flex:none;display:grid;place-items:center;text-decoration:none}
+.pill u::before{content:"";width:9px;height:15px;border-radius:5px;border:2px solid var(--olive-d)}
+.dbar{width:100%;max-width:560px;height:52px;border-radius:12px;background:var(--surface);border:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 12px;box-shadow:0 6px 16px rgba(0,0,0,.08)}
+.dbar .mk{width:30px;height:30px}.dbar .mk svg{width:100%;height:100%;display:block}
+.dbar b{font-size:15px}.dbar span{flex:1}.dbar em{font-style:normal;color:var(--muted);font-size:13px}
+/* the phone's own home */
+.andr{background:linear-gradient(170deg,#24423a,#0d1714 70%);color:#fff}
+.andr .g4{padding:18px 14px}
+.andr .lt i{width:54px;height:54px;border-radius:22%;overflow:hidden}
+.andr .lt i svg{width:100%;height:100%;display:block}
+.andr .clock{font:300 54px/1 var(--latin);text-align:center;margin-top:36px}
+.andr .date{text-align:center;font-size:14px;opacity:.85}
+.andr .dock{margin-top:auto;display:flex;justify-content:space-around;padding:12px 18px 22px}
+.andr .dock i{width:50px;height:50px;border-radius:50%;background:var(--c)}
+/* the character */
+.his{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.his figure{margin:0;display:grid;gap:6px;font-size:13px;color:var(--muted)}
+.his img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block;background:#222}
+.his figure.w{grid-column:span 2}.his figure.w img{aspect-ratio:2/1}
+.his b{color:var(--ink);font-weight:700}
+.sheet{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+.fbox{background:var(--tile);border-radius:14px;aspect-ratio:1;overflow:hidden}
+.fbox svg{width:100%;height:100%;display:block}
+.fbox.lite{background:var(--glyph);box-shadow:inset 0 0 0 1px var(--line)}
+.lab{display:grid;gap:2px;font-size:13.5px;text-align:center}.lab small{color:var(--muted)}
+.anat{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:22px;align-items:center}
+.anat ul{margin:0;padding:0;list-style:none;display:grid;gap:6px;font-size:15px}
+.anat li{display:flex;justify-content:space-between;gap:16px;border-bottom:1px dashed var(--line);padding-bottom:6px}
+.styles{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.sty{display:grid;grid-template-rows:auto auto 1fr;gap:8px}
+.sty .art{aspect-ratio:16/10;border-radius:12px;background:var(--tile);overflow:hidden}
+.sty .art svg{width:100%;height:100%;display:block}
+.sty h3{font-size:16px}.sty .era{font-size:13px;color:var(--muted)}
+.sty p{margin:0;font-size:14px}.sty p b{color:var(--tile)}
+.scheme-dark .sty p b,:root[data-theme=dark] .sty p b{color:var(--mint)}
+.anims{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px}
+.an{display:grid;gap:10px}
+.an .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.an .live,.an .gif{border-radius:14px;overflow:hidden;aspect-ratio:1;background:var(--tile);display:grid;place-items:center}
+.an.lite .live,.an.lite .gif{background:var(--glyph);box-shadow:inset 0 0 0 1px var(--line)}
+.an .live svg{width:var(--sz,100%);height:var(--sz,100%);display:block}
+.an .gif img{width:var(--sz,100%);height:auto;display:block;image-rendering:auto}
+.an h3{font-size:16px}.an .when{font-size:14px;color:var(--muted);margin:0}
+.an .tags{display:flex;gap:6px;font-size:12px;color:var(--muted)}.an .tags span{padding:2px 8px;border-radius:var(--pill);border:1px solid var(--line)}
+.btn{min-height:38px;padding:6px 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-size:14px;font-weight:600}
+.lite-figs .fig{--fig-fg:#1b5e4a}
+.files{font-size:14px;columns:2 320px;margin:0;padding:0;list-style:none}
+.files li{break-inside:avoid;padding:3px 0;display:flex;gap:8px}
+.files code{font-size:13px;overflow-wrap:anywhere;direction:ltr;unicode-bidi:isolate}
+.files .k{flex:none;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:var(--pill);background:var(--accent-soft);color:var(--ink)}
+pre{direction:ltr;text-align:left;background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;overflow-x:auto;font-size:13.5px;margin:8px 0 0}
+.ok{color:var(--mint)}
+[hidden]{display:none!important}
+body.shot .hero{display:none}
+body.shot section.s:not(.focus){display:none}
+@media (max-width:860px){.hero-in{grid-template-columns:1fr}.scenes{grid-template-columns:1fr}.anat{grid-template-columns:1fr}
+  .ladder{grid-template-columns:auto minmax(0,1fr)}.ladder .h.c2{display:none}}
+@media (prefers-reduced-motion:reduce){.fig *{animation-play-state:paused!important}}
+/*__FIG_CSS__*/
+.fig .head{fill:var(--fig-head,#7ecfad)}
+.headwhite .fig{--fig-head:#fbfcfc}.lite-figs.headwhite .fig{--fig-head:#1b5e4a}
+.headround .fig .head{rx:5px}.headround .fig .n-cover rect{rx:5px}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="hero-in">
+    <div>
+      <h1>הלוגו החדש של הלשכה, ועזריה שיוצא ממנו</h1>
+      <p>מה שהחלטת בפגישות של מוצאי שבת (bs114, bs115): הלוגו של היום אחד-לאחד, רק שהנקודה, הרווח והגוף של ה-i נעשים קו לבן אחד, והכול מסתובב 90 מעלות.
+        <b>«רק לסובב ולהאריך את הקו הלבן… במקום הנקודה»</b>. הקו העומד הוא עזריה, והוא הופך לדמות.</p>
+      <span class="chip"><i></i>שום דבר חי לא הוחלף. ההחלה מוכנה ומחכה ל«כן» שלך (לשונית 4).</span>
+    </div>
+    <div class="trio">
+      <figure><div class="mk" id="heroNew"></div>הלשכה</figure>
+      <figure><div class="mk" id="heroAz"></div>עזריה</figure>
+      <figure><div class="chr a-transform" id="heroFig"></div>הדמות</figure>
+    </div>
+  </div>
+</header>
+<nav class="tabs" aria-label="הלשוניות"><div class="tabs-in" role="tablist">
+  <button class="tab" role="tab" data-tab="logo">1 · הלוגו של הלשכה</button>
+  <button class="tab" role="tab" data-tab="azaria">2 · הסימן של עזריה</button>
+  <button class="tab" role="tab" data-tab="character">3 · הדמות</button>
+  <button class="tab" role="tab" data-tab="switch">4 · ההחלה <small>מוכנה</small></button>
+</div></nav>
+<main id="main">
+<div data-panel="logo">
+  <section class="s" id="logo-steps">
+    <h2>מהיום לחדש, בשני צעדים</h2>
+    <p class="lead">כל מספר נמדד מ-<span class="num">platform-base/bina-ui/brand/logo.svg</span> של היום: הצבעים, עובי הקווים והפינות לא זזו. משמאל, הציור שלך מהפגישה.</p>
+    <div class="row"><span class="seg-l">קווי בנייה</span><span class="seg" data-ctl="guides"><button data-v="off" aria-pressed="true">בלי</button><button data-v="on">עם</button></span></div>
+    <div class="grid4" id="steps"></div>
+  </section>
+  <section class="s" id="logo-sizes">
+    <h2>לפני ואחרי, בכל גודל</h2>
+    <p class="lead">16, 24, 32, 64 ו-512 פיקסלים. «פיקסלים» מראה את מה שהמסך באמת מצייר ב-16–64, מוגדל פי 8.</p>
+    <div class="row">
+      <span class="seg-l">רקע</span><span class="seg" data-ctl="theme"><button data-v="light" aria-pressed="true">בהיר</button><button data-v="dark">כהה</button></span>
+      <span class="seg-l">איך</span><span class="seg" data-ctl="how"><button data-v="tile" aria-pressed="true">אריח</button><button data-v="favicon">בלשונית הדפדפן</button><button data-v="pixels">פיקסלים</button></span>
+    </div>
+    <div class="ladder" id="ladder"></div>
+  </section>
+  <section class="s" id="logo-measure">
+    <h2>המדידה</h2>
+    <p class="lead">הלוגו של היום נבנה בכלל אחד: קווי האמצע של האריח חוצים את הדיו לשניים, בשני הצירים. הכלל מחזיר את הקובץ של היום בדיוק של <span class="num" id="ruleErr"></span> פיקסל, ולכן גם החדש עומד עליו. סיבוב פשוט של כל התמונה היה מוריד את הדיו למטה ושמאלה.</p>
+    <div class="two">
+      <div class="card"><table class="m" id="mtab"></table></div>
+      <div class="card"><div class="two" id="place" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div></div>
+    </div>
+  </section>
+</div>
+<div data-panel="azaria" hidden>
+  <section class="s" id="azaria-mark">
+    <h2>הסימן של עזריה: אותו קו, עומד</h2>
+    <p class="lead">אותו אריח, אותו קו (<span class="num">1×6</span> יחידות, פינות <span class="num">0.27</span>), במרכז. היום: בטלגרם הבוט מצולם עם כל ה-i0, ובאפליקציה שלו יש «ע» על ירוק-זית.</p>
+    <div class="ladder" id="azLadder"></div>
+  </section>
+  <section class="s" id="azaria-scenes">
+    <h2>במקום</h2>
+    <p class="lead">כל מסך: היום מימין, אחרי משמאל. הכרום של טלגרם, של האפליקציה ושל הקונסולה מצויר מה-CSS שלהם, ורק הסימן מתחלף.</p>
+    <div class="row">
+      <span class="seg" data-ctl="scene"><button data-v="telegram" aria-pressed="true">טלגרם: הרשימה</button><button data-v="bot">הבוט</button><button data-v="app">אפליקציית עזריה</button><button data-v="home">פס הבית בקונסולה</button><button data-v="phone">הטלפון</button></span>
+      <span class="seg" data-ctl="theme2"><button data-v="light" aria-pressed="true">בהיר</button><button data-v="dark">כהה</button></span>
+    </div>
+    <div class="scenes" id="scenes"></div>
+  </section>
+</div>
+<div data-panel="character" hidden>
+  <section class="s" id="character-his">
+    <h2>מהציורים שלך</h2>
+    <p class="lead">הפריימים מהקלטת bs114 (מצלמה קטנה בתוך שיתוף המסך, 116 פיקסלים, לכן מטושטשים) והסקיצה מ-DGO-1788: ה-i נעשה איש, הראש הוא הנקודה.</p>
+    <div class="his" id="his"></div>
+  </section>
+  <section class="s" id="character-sheet">
+    <h2>הגיליון: מהקו לאיש</h2>
+    <p class="lead">באותו סדר כמו בסקיצה שלך. כל הקווים בעובי של הקו בלוגו (יחידה אחת), הקצוות בפינות של הלוגו, והמפרקים עגולים. כשהוא סגור הוא בדיוק הסימן של עזריה, <span class="num">1×6</span>.</p>
+    <div class="row"><span class="seg-l">ראש</span><span class="seg" data-ctl="head"><button data-v="mint" aria-pressed="true">נקודת ה-i (מנטה)</button><button data-v="white">לבן</button><button data-v="round">עגול</button></span></div>
+    <div class="sheet" id="derive"></div>
+    <div class="anat" style="margin-top:22px"><div class="fbox" id="anatFig"></div><ul id="anatList"></ul></div>
+    <h3 style="margin:24px 0 10px;font-size:18px">תנוחות</h3>
+    <div class="sheet" id="poses"></div>
+  </section>
+  <section class="s" id="character-styles">
+    <h2>סקר סגנונות של סטיקמן</h2>
+    <p class="lead">מאה שנה של איש עשוי קווים, בשנים-עשר סגנונות. כל ציור כאן מצויר מחדש בשלושת הצבעים, ולכל סגנון: מה לוקחים ממנו לעזריה.</p>
+    <div class="styles" id="styles"></div>
+  </section>
+  <section class="s" id="character-anim">
+    <h2>האנימציות</h2>
+    <p class="lead">שש לולאות. כל אחת היא אותו קובץ נתונים: ממנו נוצרים ה-CSS/SVG (מימין בכל זוג, חי) וה-GIF הקטן (משמאל,<span class="num">160px</span>).</p>
+    <div class="row">
+      <span class="seg-l">מהירות</span><span class="seg" data-ctl="spd"><button data-v="2">½×</button><button data-v="1" aria-pressed="true">1×</button><button data-v="0.5">2×</button></span>
+      <span class="seg" data-ctl="play"><button data-v="running" aria-pressed="true">מנגן</button><button data-v="paused">עצור</button></span>
+      <span class="seg-l">גודל</span><span class="seg" data-ctl="sz"><button data-v="24%">24</button><button data-v="48%">48</button><button data-v="100%" aria-pressed="true">מלא</button></span>
+      <span class="seg-l">על</span><span class="seg" data-ctl="way"><button data-v="tile" aria-pressed="true">אריח ירוק</button><button data-v="lite">לבן</button></span>
+    </div>
+    <div class="anims" id="anims"></div>
+  </section>
+</div>
+<div data-panel="switch" hidden>
+  <section class="s" id="switch-main">
+    <h2>ההחלה: מוכנה, לא הוחלה</h2>
+    <p class="lead">שני תיקונים (patch) שנבנו מ-HEAD בעותק זמני. «כן» שלך = פקודה אחת, ותוך דקות הלוגו החדש בכל מקום שהלוגו מצויר היום. בלי «כן» לא זז כלום (הודעות 2850, 3606).</p>
+    <div class="two" id="sw"></div>
+  </section>
+</div>
+</main>
+<script>
+{
+const D = __DATA__;
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const st = {tab: "logo", guides: "off", theme: "light", how: "tile", scene: "telegram", theme2: "light", head: "mint",
+  spd: "1", play: "running", sz: "100%", way: "tile", ph: null};
+const sized = (svg, px) => svg.replace("<svg ", `<svg width="${px}" height="${px}" `);
+const uri = svg => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+
+/* hero */
+$("#heroNew").innerHTML = D.svg.neu; $("#heroAz").innerHTML = D.svg.az; $("#heroFig").innerHTML = D.fig.replace(/gclip/g, "gclip-hero");
+
+/* tab 1 — the steps */
+/* the construction lines: the module grid of the mark (6 × 6 u from its corner), the tile's centre lines, the ink's centre */
+let nFig = 0;
+const fig = () => D.fig.replace(/gclip/g, "gclip-" + (++nFig));
+const ovr = ([gx, gy, ix, iy]) => {
+  const u = D.m.U, g = [];
+  for (let k = 0; k <= 6; k++) g.push(`<line x1="${gx + k * u}" y1="${gy}" x2="${gx + k * u}" y2="${gy + 6 * u}"/><line x1="${gx}" y1="${gy + k * u}" x2="${gx + 6 * u}" y2="${gy + k * u}"/>`);
+  return `<svg class="ov" viewBox="53.57 53.57 892.86 892.86"><g stroke="#fbfcfc" stroke-opacity=".35" stroke-width="2.5">${g.join("")}</g>
+  <g fill="none" stroke="#7ecfad" stroke-width="4" stroke-dasharray="16 12"><line x1="500" y1="53.57" x2="500" y2="946.43"/><line x1="53.57" y1="500" x2="946.43" y2="500"/></g>
+  <circle cx="${ix}" cy="${iy}" r="18" fill="#7ecfad" stroke="#1b5e4a" stroke-width="6"/></svg>`;
+};
+const steps = [
+  {pic: `<img src="${D.his.find(h => h.key === "a-laptop").src}" alt="">`, b: "הציור שלך", s: "בפגישה (bs114, 25:38): הסימן מסובב בעיגול, הקו למטה, ליד ה-10 של היום"},
+  {pic: D.svg.today + ovr(D.ov.today), b: "היום", s: "ה-i0: נקודה 1, רווח 1, גוף 4. מרכז הדיו במרכז האריח"},
+  {pic: D.svg.step1 + ovr(D.ov.step1), b: "צעד 1: קו אחד", s: "נקודה + רווח + גוף = קו לבן אחד, 6 יחידות, באותו צבע"},
+  {pic: D.svg.neu + ovr(D.ov.neu), b: "צעד 2: 90 מעלות", s: "הקו שוכב למטה («נראה כמו לפטופ»), והדיו שוב במרכז"},
+];
+$("#steps").innerHTML = steps.map((x, i) => `<div class="step"><div class="pic">${x.pic}</div><b>${i > 1 ? `<span class="arrow">←</span> ` : ""}${x.b}</b><span>${x.s}</span></div>`).join("");
+
+/* tab 1 — sizes */
+const SIZES = [16, 24, 32, 64, 512];
+function ladder(el, a, b, la, lb, how, theme) {
+  const cls = theme === "dark" ? "stage-d" : "stage-l";
+  let h = `<div class="h">גודל</div><div class="h">${la}</div><div class="h c2">${lb}</div>`;
+  for (const px of SIZES) {
+    const cell = svg => {
+      if (how === "favicon") {
+        if (px > 32) return `<span class="seg-l">לשונית מציגה 16 (ו-32 במסך חד)</span>`;
+        return `<div class="tabbar"><span class="bt hi">${sized(svg, 16)}הלשכה הדיגיטלית</span><span class="bt off">${sized(svg, 16)}Documents</span></div>`;
+      }
+      if (how === "pixels" && px <= 64) return `<canvas class="pix" data-src="${esc(uri(svg))}" data-px="${px}" width="${px}" height="${px}" style="width:${px * 8}px;height:${px * 8}px"></canvas>`;
+      return sized(svg, px);
+    };
+    h += `<div class="px num">${px}</div><div class="cell ${cls}">${cell(a)}</div><div class="cell ${cls}">${cell(b)}</div>`;
+  }
+  el.innerHTML = h;
+  for (const c of $$("canvas.pix", el)) {
+    const im = new Image(); im.onload = () => { const g = c.getContext("2d"); g.clearRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); };
+    im.src = c.dataset.src;
+  }
+}
+
+/* tab 1 — measurement and placement */
+const M = D.m, f = (v, d = 2) => Number(v).toFixed(d);
+$("#ruleErr").textContent = f(M.rule_err, 3);
+const rows = [
+  ["היחידה (u) = עובי כל קו = כל רווח", "71.25", "71.25", "ללא שינוי"],
+  ["האריח", f(M.tile_u) + "u", f(M.tile_u) + "u", "ללא שינוי"],
+  ["פינת האריח", f(M.tile_pct, 1) + "%", f(M.tile_pct, 1) + "%", "ללא שינוי"],
+  ["פינות הקווים", f(M.cap_u) + "u", f(M.cap_u) + "u", "ללא שינוי"],
+  ["ה-i / הקו", "1 + 1 + 4", "6 × 1", "אותו אורך, בלי רווח"],
+  ["ה-0 / המסך", "4 × 6", "6 × 4", "מסובב"],
+  ["שטח הדיו", f(M.ink_today) + "u²", f(M.ink_new) + "u²", "+ הרווח שנסגר"],
+  ["מרווח מקצה האריח", f(M.clear_today) + "u", f(M.clear_new) + "u", "הקו הארוך מקצר את הצד"],
+  ["מרכז הדיו (מהאמצע)", "0, 0", "0, 0", "לפי הכלל של היום"],
+  ["סיבוב פשוט היה משאיר", "—", `${f(M.pure_off[0])}u, ${f(M.pure_off[1])}u`, `<span class="num">${f(M.pure_off_px[0], 1)}, +${f(M.pure_off_px[1], 1)}</span> פיקסלים מתוך <span class="num">892.86</span>`],
+];
+$("#mtab").innerHTML = `<tr><th>מה</th><th>היום</th><th>חדש</th><th></th></tr>` + rows.map(r => `<tr><td>${r[0]}</td><td class="n"><span class="num">${r[1]}</span></td><td class="n"><span class="num">${r[2]}</span></td><td>${r[3]}</td></tr>`).join("");
+$("#place").innerHTML = [[D.svg.neu, "לפי הכלל: הדיו במרכז", D.ov.neu], [D.svg.pure, "סיבוב פשוט של התמונה: הדיו יורד ונוטה שמאלה", D.ov.pure]]
+  .map(([s, t, o]) => `<div class="step guides"><div class="pic">${s}${ovr(o)}</div><b>${t}</b></div>`).join("");
+
+/* tab 2 — Azaria's mark and the scenes */
+const avatar = (svg, px) => `<span class="av" style="width:${px}px;height:${px}px">${svg}</span>`;
+const ini = (t, c, px) => `<span class="av" style="width:${px}px;height:${px}px;background:${c};font-size:${px * .36}px">${t}</span>`;
+function tgList(az) {
+  const r = (av, nm, tm, pv, bd, hl) => `<div class="tg-row${hl ? " hl" : ""}">${av}<div class="tx"><div class="l1"><span class="nm">${nm}</span><span class="tm">${tm}</span></div><div class="l2"><span class="pv">${pv}</span>${bd ? `<span class="bd">${bd}</span>` : ""}</div></div></div>`;
+  return `<div class="screen tg"><div class="sb"><span>15:30</span><span>5G ▮</span></div><div class="tg-top"><i></i>Telegram</div>
+   <div class="tg-tabs"><span class="on">All</span><span>Groups</span><span>Bots</span></div>
+   ${r(ini("BS", "#3f6f5f", 52), "Bina Solutions Main", "15:25", "עזריה: פתחתי את DGO-2994", 2)}
+   ${r(avatar(az, 52), "Azaria", "08:00", "בוקר טוב. 3 משימות פתוחות, 2 תשובות מחכות לך", 1, true)}
+   ${r(ini("★", "#3390ec", 52), "Saved Messages", "14:10", "צילום מסך", 0)}
+   ${r(ini("רח", "#ff885e", 52), "רואה החשבון", "Thu", "קיבלתי את הקבלות, תודה", 0)}
+   ${r(ini("מ", "#8d7aff", 52), "משפחה", "Wed", "שבת שלום לכולם", 0)}
+   ${r(ini("ש", "#52c7a6", 52), "שלמה עבודה", "Tue", "שלחתי לך את הקובץ", 0)}</div>`;
+}
+function tgBot(az) {
+  return `<div class="screen tg"><div class="sb"><span>15:30</span><span>5G ▮</span></div><div class="tg-prof">${avatar(az, 112)}<b>Azaria</b><small>bot</small></div>
+   <div class="tg-info"><div>העוזר של הלשכה הדיגיטלית<small>About</small></div><div>מקשיב בקבוצה, עונה בפרטי<small>Description</small></div></div>
+   <div class="tg-info" style="border-top-width:8px"><div>Add to Group</div><div>Share</div></div></div>`;
+}
+function azApp(mark) {
+  return `<div class="win"><aside class="side"><div class="brand">${mark}<b>עזריה</b></div><div class="newbtn">+ שיחה חדשה</div><div class="srch">חיפוש בשיחות</div>
+    <div class="li on">סיכום הפגישה של מוצ״ש</div><div class="li">חשבוניות דצמבר</div><div class="li">הלוגו החדש</div><div class="li">גיבוי המחשבים</div></aside>
+    <div class="main">${mark.replace('class="amark', 'class="amark big')}<h4>במה נעבוד היום?</h4><div class="comp">כתבו לעזריה…</div></div></div>`;
+}
+const amarkToday = `<span class="amark" aria-hidden="true">ע</span>`;
+const amarkNew = `<span class="amark new" aria-hidden="true">${D.svg.az}</span>`;
+function home(logo) {
+  const t = (c, n, g) => `<div class="lt"><i style="--c:${c}">${g}</i>${n}</div>`;
+  return `<div class="screen"><div class="sb"><span>15:30</span><span>5G ▮</span></div><div class="h-top"><div class="d">יום רביעי, 9 בדצמבר</div><div class="b">${logo}הלשכה הדיגיטלית</div></div>
+   <div class="h-mid"><div class="g4">${t("var(--olive)", "לוח בקרה", "◔")}${t("var(--olive)", "משימות", "✓")}${t("var(--lime)", "המסמכים שלי", "▤")}${t("var(--lime)", "קבצים", "▭")}
+   ${t("var(--sky)", "דואר", "✉")}${t("var(--sky)", "טלגרם", "➤")}${t("var(--sky)", "פגישות", "▶")}${t("var(--olive-d)", "אוטומציות", "⋈")}
+   ${t("var(--plum)", "אתרים", "◎")}${t("var(--plum)", "זהות", "▣")}${t("var(--plum)", "קלוד לשכה", "‹›")}${t("var(--olive)", "ניהול", "⚙")}</div></div>
+   <div class="hbar"><div class="pill"><span class="mk">${logo}</span><span>כתבו לעזריה, או דברו איתו</span><u></u></div></div></div>`;
+}
+function andr(office, az) {
+  const ic = (svg, n) => `<div class="lt"><i>${svg}</i>${n}</div>`, plain = (c, n) => `<div class="lt"><i style="background:${c}"></i>${n}</div>`;
+  return `<div class="screen andr"><div class="sb"><span>15:30</span><span>5G ▮</span></div><div class="clock">15:30</div><div class="date">יום רביעי, 9 בדצמבר</div>
+   <div class="g4" style="margin-top:auto">${ic(office, "הלשכה")}${ic(az, "עזריה")}${plain("#3d7bd9", "יומן")}${plain("#e0a325", "הערות")}
+   ${plain("#5a6570", "הגדרות")}${plain("#2f9e6e", "מפות")}${plain("#c2554d", "תמונות")}${plain("#6d5bd0", "מוזיקה")}</div>
+   <div class="dock"><i style="--c:#2f9e6e"></i><i style="--c:#3d7bd9"></i><i style="--c:#e7e7e7"></i><i style="--c:#c2554d"></i></div></div>`;
+}
+const SCENES = {
+  telegram: ["טלגרם: רשימת הצ׳אטים", s => `<div class="phone">${tgList(s.azFull)}</div>`],
+  bot: ["טלגרם: הפרופיל של הבוט", s => `<div class="phone">${tgBot(s.azFull)}</div>`],
+  app: ["אפליקציית עזריה: הכותרת, במקום ה-«ע»", s => azApp(s.amark)],
+  home: ["הקונסולה בטלפון: הפס למעלה ולמטה", s => `<div class="phone">${home(s.office)}</div><div class="dbar"><span class="mk">${s.office}</span><b>הלשכה הדיגיטלית</b><span></span><em>הקונסולה, במחשב</em></div>`],
+  phone: ["הטלפון: האפליקציות המותקנות", s => `<div class="phone">${andr(s.office, s.az)}</div>`],
+};
+const BEFORE = () => ({azFull: D.svg.todayFull, az: D.svg.today, office: D.svg.today, amark: amarkToday});
+const AFTER = () => ({azFull: D.svg.azFull, az: D.svg.az, office: D.svg.neu, amark: amarkNew});
+
+/* tab 3 — his drawings, the sheet, the styles, the loops */
+$("#his").innerHTML = D.his.map(h => `<figure class="${h.wide ? "w" : ""}"><img src="${h.src}" alt="${esc(h.cap)}"><span><b>${esc(h.t)}</b> · ${esc(h.cap)}</span></figure>`).join("");
+$("#derive").innerHTML = D.sheet.map(p => `<div><div class="fbox">${p.svg}</div><div class="lab">${esc(p.he)}<small>${esc(p.note || "")}</small></div></div>`).join("");
+$("#anatFig").innerHTML = D.anatomy;
+$("#anatList").innerHTML = D.anat.map(([k, v]) => `<li><span>${esc(k)}</span><span>${esc(v).replace(/\{([^}]*)\}/g, '<span class="num">$1</span>')}</span></li>`).join("");
+$("#poses").innerHTML = D.poses.map(p => `<div><div class="fbox">${p.svg}</div><div class="lab">${esc(p.he)}</div></div>`).join("");
+const W = "#fbfcfc", G = "#7ecfad";
+const L = (pts, w = 3, c = W) => `<polyline points="${pts}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const C = (x, y, r, fill = W, sw = 0) => sw ? `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${fill}" stroke-width="${sw}"/>` : `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>`;
+const STY = [
+  ["ציור סלע וציור ילדים", "עשרות אלפי שנים", L("80,38 80,72", 3) + L("64,52 80,46 96,52", 3) + L("70,96 80,72 90,96", 3) + C(80, 28, 9, W, 3) + L("150,96 160,66 170,96", 3) + L("146,60 160,52 174,44", 3) + C(160, 42, 6, G),
+    "קו דק, ראש עגול חלול, בלי מפרקים.", "הקריאות: חמישה קווים וראש מספיקים."],
+  ["איזוטייפ", "וינה, 1925–1934 · אוטו נוירת וגרד ארנץ", `<path d="M66 44h28l-3 30h-22z" fill="${W}"/><rect x="69" y="72" width="9" height="26" fill="${W}"/><rect x="82" y="72" width="9" height="26" fill="${W}"/>` + C(80, 32, 9) + `<path d="M136 44h28l-3 30h-22z" fill="${G}"/><rect x="139" y="72" width="9" height="26" fill="${G}"/><rect x="152" y="72" width="9" height="26" fill="${G}"/>` + C(150, 32, 9, G),
+    "צללית מלאה, אדם = יחידת ספירה בתרשים.", "דמות שאפשר לחזור עליה בשורה: «שלוש משימות» = שלושה."],
+  ["טוקיו 1964", "האולימפיאדה · מסארו קאטסומי", L("72,40 92,60", 10) + L("92,60 84,94", 10) + L("92,60 112,82", 10) + L("62,58 80,50", 10) + C(70, 30, 9) + L("140,94 160,58 180,44", 10, G) + C(176, 30, 8, G),
+    "גופים עבים, חלקים חתוכים, תנועה של ספורט.", "העובי שלנו כבר כזה: יחידה אחת, כמו בלוגו."],
+  ["מינכן 1972", "אוטל אייכר · רשת, זוויות 45° ו-90°", L("70,46 70,72", 8) + L("70,50 52,62", 8) + L("70,50 88,38", 8) + L("70,72 56,90", 8) + L("70,72 84,90", 8) + C(70, 30, 8) + L("150,46 150,72", 8, G) + L("150,50 132,50", 8, G) + L("150,50 168,50", 8, G) + L("150,72 140,92", 8, G) + L("150,72 160,92", 8, G) + C(150, 30, 8, G),
+    "ראש מנותק מהגוף, זוויות מתוך רשת אחת.", "הראש המנותק = הנקודה וה-רווח של ה-i."],
+  ["AIGA/DOT, השירותים", "ארה״ב, 1974 · רוג׳ר קוק ודון שנוסקי", `<rect x="62" y="44" width="36" height="34" rx="10" fill="${W}"/><rect x="66" y="74" width="12" height="26" rx="4" fill="${W}"/><rect x="82" y="74" width="12" height="26" rx="4" fill="${W}"/>` + C(80, 31, 9) + `<rect x="132" y="44" width="36" height="34" rx="10" fill="${G}"/><rect x="136" y="74" width="12" height="26" rx="4" fill="${G}"/><rect x="152" y="74" width="12" height="26" rx="4" fill="${G}"/>` + C(150, 31, 9, G),
+    "גוף אחד מעוגל, רגליים, ראש עגול במרווח קבוע.", "מרווח הצוואר הקבוע: אצלנו חצי יחידה."],
+  ["האיש הרץ של «יציאה»", "יוקיו אוטה, 1979 · תקן ISO", `<rect x="118" y="24" width="50" height="76" rx="4" fill="none" stroke="${G}" stroke-width="6"/>` + L("82,48 98,62 92,82", 9) + L("98,62 116,58", 9) + L("82,48 66,58", 9) + L("92,82 76,96", 9) + L("92,82 108,94", 9) + C(88, 34, 8),
+    "ריצה באלכסון, גוף נוטה, דלת.", "הנטייה קדימה בהליכה של «טוען»."],
+  ["קו אחד רציף", "איטליה, 1969 · אוסבלדו קבנדולי", `<path d="M10 92H70V64Q70 52 80 52Q90 52 90 40Q90 28 102 28Q114 28 114 40V52Q124 52 124 64V92H230" fill="none" stroke="${W}" stroke-width="4" stroke-linejoin="round"/>` + C(102, 41, 3, G),
+    "הקו הוא גם הרצפה וגם האיש, הכול בתנועה אחת.", "הלוגו שלנו כבר כזה: הקו שוכב למטה, ועזריה קם ממנו."],
+  ["פלאש, שנות ה-2000", "Xiao Xiao (2001), Animator vs. Animation (2006)", L("78,44 84,70", 3) + L("80,50 62,40", 3) + L("80,50 100,58 116,50", 3) + L("84,70 70,96", 3) + L("84,70 104,82 112,96", 3) + C(76, 32, 8, W, 3) + L("126,50 150,52", 2, G) + L("126,60 146,62", 2, G) + L("126,40 144,42", 2, G),
+    "קו דק, ראש עגול, אקשן וקווי תנועה.", "תזמון וקצב: לולאה קצרה, הנחיתה מוגזמת."],
+  ["Pivot, דמות עם מפרקים", "אמצע שנות ה-2000", L("80,44 80,72", 6) + L("80,50 66,62 58,78", 6) + L("80,50 94,62 104,52", 6) + L("80,72 70,86 72,100", 6) + L("80,72 92,86 96,100", 6) + C(80, 32, 9) + [[66,62],[94,62],[70,86],[92,86],[80,72],[80,50]].map(([x, y]) => C(x, y, 3.5, G)).join(""),
+    "מקטעים ומפרקים עגולים שמזיזים פריים-פריים.", "השלד שלנו: שני מקטעים ומפרק עגול בכל יד ורגל."],
+  ["קומיקס רשת", "xkcd, מ-2005 · רנדל מונרו", L("80,44 80,74", 2.5) + L("80,52 66,66", 2.5) + L("80,52 96,62", 2.5) + L("80,74 70,98", 2.5) + L("80,74 90,98", 2.5) + C(80, 34, 10, W, 2.5) + L("118,64 150,64", 2.5, G) + L("150,64 150,98", 2.5, G),
+    "מינימום מוחלט: אין פנים, הכול בתנוחה.", "הרגש בתנוחה, לא בפרצוף: יד על הפנים, גירוד בראש."],
+  ["אייקון «משתמש»", "Material (2014), אימוג׳י «אדם עומד» (2019)", C(80, 38, 13) + `<path d="M52 98a28 24 0 0 1 56 0z" fill="${W}"/>` + C(150, 38, 13, G) + `<path d="M122 98a28 24 0 0 1 56 0z" fill="${G}"/>`,
+    "ראש וכתפיים, בלי ידיים ורגליים.", "בגדלים קטנים (16–24) גם עזריה הוא רק הקו."],
+  ["ה-i של הלשכה", "DGO-1788 · 2026", `<rect x="74" y="26" width="12" height="12" rx="3.2" fill="${G}"/><rect x="74" y="44" width="12" height="54" rx="3.2" fill="${W}"/>` + `<rect x="144" y="26" width="12" height="12" rx="3.2" fill="${G}"/><rect x="144" y="44" width="12" height="30" rx="3.2" fill="${W}"/>` + L("150,70 138,98", 12) + L("150,70 162,98", 12) + L("150,50 132,66", 12) + L("150,50 168,66", 12),
+    "הנקודה היא הראש, הקו הוא הגוף.", "זה המקור: כל מה שלמעלה מתיישב על זה."],
+];
+$("#styles").innerHTML = STY.map(([n, e, art, tr, take]) => `<article class="sty card"><div class="art"><svg viewBox="0 0 240 120">${art}</svg></div><div><h3>${n}</h3><div class="era">${e}</div></div><p>${tr}<br><b>מה לוקחים:</b> ${take}</p></article>`).join("");
+$("#anims").innerHTML = D.anims.map(a => `<article class="an card" data-a="${a.key}"><div class="pair"><div class="live a-${a.key}">${fig()}</div><div class="gif"><img alt="${esc(a.he)} GIF" data-d="${a.gif}" data-l="${a.gifL}" src="${a.gif}"></div></div>
+  <h3>${esc(a.he)}</h3><p class="when">${esc(a.when)}</p><div class="tags"><span class="num">${a.dur}s</span><span class="num">${a.frames} frames</span><span class="num">${a.kb} KB</span></div>
+  <div class="row" style="margin:0"><button class="btn" data-copy="${a.key}">העתקת ה-SVG</button></div></article>`).join("");
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-copy]"); if (!b) return;
+  const a = D.anims.find(x => x.key === b.dataset.copy);
+  try { await navigator.clipboard.writeText(st.way === "lite" ? a.svgL : a.svg); b.textContent = "הועתק"; } catch { b.textContent = "ההעתקה נחסמה"; }
+  setTimeout(() => b.textContent = "העתקת ה-SVG", 1600);
+});
+
+/* tab 4 — the switch */
+const P = D.plan;
+$("#sw").innerHTML = `<div class="card"><h3 style="font-size:18px">מה זה מחליף</h3>
+  <p><b class="num">${P.totals.vector_files}</b> קבצים שמציירים את ה-i0 (SVG, HTML ושני קבצי פייתון) · <b class="num">${P.totals.raster_copies}</b> תמונות (PNG ו-ICO) · ועם עזריה עוד <b class="num">${P.azaria.length}</b>: תמונת הבוט, וה-«ע» בכותרת של האפליקציה.</p>
+  <p class="lead" style="margin:0 0 10px">איך נמצא כל עותק: <span class="num">git grep</span> על הנקודה הראשונה של ה-0 (27 קבצים, 3 מהם תיעוד המחקר ב-brand/io ולא נוגעים בו), וכל תמונה בשם של אייקון/לוגו הושוותה לרינדור של היום באותו גודל: עותק = הפרש ממוצע עד <span class="num">${f(P.max_copy, 1)}</span>, כל השאר מעל <span class="num">${f(P.min_other, 1)}</span> (מתוך 255).</p>
+  <ul class="files">${P.vector.map(v => `<li><span class="k">SVG</span><code>${esc(v.path)}</code></li>`).join("")}${P.raster.filter(r => r.copy).map(r => `<li><span class="k">${r.px}px</span><code>${esc(r.path)}</code></li>`).join("")}${P.azaria.map(r => `<li><span class="k">עזריה</span><code>${esc(r.path)}</code></li>`).join("")}</ul></div>
+  <div class="card"><h3 style="font-size:18px">ה«כן» שלך, בפקודה אחת</h3>
+  <p style="margin:0">הלוגו ועזריה:</p><pre>bash ${esc(D.where.n)}/apply-logo.sh all</pre>
+  <p style="margin:10px 0 0">רק הלוגו של הלשכה:</p><pre>bash ${esc(D.where.n)}/apply-logo.sh office</pre>
+  <p>הסקריפט בודק שאף קובץ לא השתנה מאז ה-HEAD שממנו נבנו התיקונים (<span class="num">${esc(P.head)}</span>), מחיל אותם, מריץ את G27 ואת G82, ושומר commit על hp-dgo בשמות הקבצים בלבד. אחרי ה-push הקונסולה, האתר והאפליקציות מגישים את החדש, ותמונת הבוט מתחלפת במחזור הבא של look.py.</p>
+  <h3 style="font-size:16px;margin-top:14px">הבדיקות על העותק הזמני</h3>
+  <ul class="files" style="columns:1">${D.lints.map(([k, t, c]) => `<li><span class="k">${esc(k)}</span><span>${esc(t)}${c ? ` <code>${esc(c)}</code>` : ""}</span></li>`).join("")}</ul>
+  <p class="lead" style="margin-top:10px">המקור: <span class="num">digital-office/brand/logo-2026-12/</span> (logo.py מייצר הכול מה-logo.svg של היום; apply.py מוצא את העותקים; make-patch.sh בונה את התיקונים).</p></div>`;
+
+/* state → screen */
+function seg(name) { for (const b of $$(`[data-ctl="${name}"] button`)) b.setAttribute("aria-pressed", String(b.dataset.v === st[name])); }
+function render() {
+  for (const b of $$(".tab")) b.setAttribute("aria-selected", String(b.dataset.tab === st.tab));
+  for (const p of $$("[data-panel]")) p.hidden = p.dataset.panel !== st.tab;
+  ["guides", "theme", "how", "scene", "theme2", "head", "spd", "play", "sz", "way"].forEach(seg);
+  $("#steps").classList.toggle("guides", st.guides === "on");
+  ladder($("#ladder"), D.svg.today, D.svg.neu, "היום", "חדש", st.how, st.theme);
+  ladder($("#azLadder"), D.svg.today, D.svg.az, "היום (תמונת הבוט)", "עזריה", "tile", st.theme);
+  const sc = SCENES[st.scene], th = st.theme2 === "dark" ? "scheme-dark" : "scheme-light";
+  $("#scenes").innerHTML = [["היום", BEFORE()], ["אחרי", AFTER()]].map(([t, s]) => `<div class="scene ${th}"><b>${t} <em>· ${sc[0]}</em></b>${sc[1](s)}</div>`).join("");
+  const tc = $("#character-sheet").classList; tc.toggle("headwhite", st.head === "white"); tc.toggle("headround", st.head === "round");
+  const ac = $("#character-anim");
+  ac.style.setProperty("--spd", st.spd); ac.style.setProperty("--play", st.play); ac.style.setProperty("--sz", st.sz);
+  if (st.ph !== null) for (const el of [ac, $("#heroFig")]) { el.style.setProperty("--ph", st.ph); el.style.setProperty("--play", "paused"); }
+  ac.classList.toggle("lite-figs", st.way === "lite");
+  for (const c of $$(".an", ac)) {
+    c.classList.toggle("lite", st.way === "lite");
+    const im = $(".gif img", c), want = st.way === "lite" ? im.dataset.l : im.dataset.d;
+    if (im.getAttribute("src") !== want) im.src = want;          // a click elsewhere does not restart the GIFs
+  }
+}
+function fromHash() {
+  const t = (location.hash || "#logo").slice(1).split("-").filter(Boolean);
+  const tab = ["logo", "azaria", "character", "switch"].includes(t[0]) ? t[0] : "logo";
+  st.tab = tab;
+  for (const k of t.slice(1)) {
+    if (["light", "dark"].includes(k)) { st.theme = k; st.theme2 = k; }
+    else if (["tile", "favicon", "pixels"].includes(k)) st.how = k;
+    else if (SCENES[k]) st.scene = k;
+    else if (["guides"].includes(k)) st.guides = "on";
+    else if (["white", "round"].includes(k)) st.head = k;
+    else if (k === "lite") st.way = "lite";
+    else if (/^ph\d+$/.test(k)) st.ph = Number(k.slice(2)) / 100;
+  }
+  const focus = t.find(k => document.getElementById(`${tab}-${k}`));
+  document.body.classList.toggle("shot", !!focus);
+  for (const s of $$("section.s")) s.classList.toggle("focus", focus && s.id === `${tab}-${focus}`);
+  render();
+}
+document.addEventListener("click", e => {
+  const tb = e.target.closest(".tab");
+  if (tb) { st.tab = tb.dataset.tab; history.replaceState(null, "", "#" + st.tab); document.body.classList.remove("shot"); render(); window.scrollTo({top: 0}); return; }
+  const b = e.target.closest("[data-ctl] button");
+  if (b) { st[b.parentElement.dataset.ctl] = b.dataset.v; if (b.parentElement.dataset.ctl === "play") st.ph = null; render(); }
+});
+addEventListener("hashchange", fromHash);
+fromHash();
+}
+</script>
+</body>
+</html>

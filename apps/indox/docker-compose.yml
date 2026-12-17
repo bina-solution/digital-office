@@ -91,7 +91,7 @@ services:
       - REDIS_HOST=${INCOMING_DOCS_REDIS_HOST:-redis}
       - REDIS_PASSWORD=${REDIS_PASSWORD:-}
       # --- One-click emergency stop (console settings): stops running n8n executions
-      #     through the internal REST as the owner (same creds bbox's verify hook uses).
+      #     through the internal REST as the owner (same creds dgo's verify hook uses).
       - N8N_REST_BASE=${N8N_REST_BASE:-http://n8n:5678}
       - N8N_OWNER_EMAIL=${N8N_OWNER_EMAIL:-}
       - N8N_OWNER_PASSWORD=${N8N_OWNER_PASSWORD:-}

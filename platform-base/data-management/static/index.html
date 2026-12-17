@@ -3,7 +3,190 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ניהול נתונים</title>
+<!-- the office's language (context/dgo/platform-language.md): `L(he, en)` and the data-lang-* pairs, before any
+     script that calls them; gate G27 keeps this copy of platform-base/bina-ui/bina-lang.js byte-identical -->
+<script>/* @bina-lang:start */
+/* bina-lang.js — the office's language, in the browser.
+ *
+ * WHY THIS EXISTS
+ * The office is bilingual by construction: every manifest carries `title`/`summary` as `{he, en}`,
+ * and every screen was written in Hebrew only. Nothing ever asked WHICH language to show, so a
+ * second language was impossible in practice — the shell, the rail and each app UI each hardcoded
+ * Hebrew, and there was no single place that could answer "what language is this office in".
+ *
+ * The office's answer is one variable (`language:` in platform.state.yaml, compiled to
+ * .generated/registry/locale.json) and one switcher (the console's top bar). This file is how a
+ * PAGE learns that variable and swaps its own strings. It is deliberately tiny and dependency-free,
+ * because it is bundled into every surface — the console's own shell and every app it frames.
+ *
+ * HOW A PAGE GETS ITS LANGUAGE (first hit wins)
+ *   1. `?lang=xx`           — explicit, and what a link or a screenshot link can pin.
+ *   2. `<meta name="bina-lang" content="xx">` — what the CONSOLE injects into every app it proxies
+ *      under /a/<alias>/. It is the reason a framed app needs no fetch, no cookie and no CORS: the
+ *      shell already knows the office's language, and it says so in the document it hands over.
+ *   3. `localStorage["bina.lang"]` — a per-browser memory, so an app opened on its OWN host
+ *      (`computers.localhost`) still remembers the last switch instead of snapping back.
+ *   4. the document's own `<html lang>` — the value the app was compiled with.
+ *   5. `he` — the office's original language and the only one every screen was written in first.
+ *
+ * HOW A STRING GETS TRANSLATED
+ *   · Markup: put both languages on the element and the runtime keeps it right, forever —
+ *         <h1 data-lang-he="מחשבים" data-lang-en="Computers">מחשבים</h1>
+ *     Any attribute can be translated instead of the text, with data-lang-attr="title|placeholder|
+ *     aria-label|…". The Hebrew stays visible in the file as the source text, so a translator reads
+ *     the page it is translating rather than a key.
+ *   · Script: `L("מחשבים", "Computers")` for one-off strings, `BinaLang.pick(he, en)` verbatim.
+ *   Both are the same function; `L` is the shorthand because it appears hundreds of times.
+ *
+ * An element added by ANY renderer is translated without that renderer knowing about languages: a
+ * MutationObserver picks up new nodes and applies the attributes to them. That is deliberate — the
+ * alternative is calling apply() after every innerHTML assignment in every app, and the one place
+ * somebody forgets is a screen that stays Hebrew in an English office.
+ */
+(function (global) {
+  "use strict";
+
+  /* The languages this office has. Extending the office means a row here and a row in
+     reconcile.LANGUAGES — the two lists are the artifact and its compiler, not two opinions. */
+  var DIRS = { he: "rtl", en: "ltr" };
+  var ORDER = ["he", "en"];
+  var DEFAULT_LANG = "he";
+  var STORE_KEY = "bina.lang";
+
+  function known(code) {
+    return typeof code === "string" && code && DIRS.hasOwnProperty(code.toLowerCase())
+      ? code.toLowerCase() : "";
+  }
+
+  function fromQuery() {
+    try {
+      return known(new URLSearchParams(global.location.search).get("lang"));
+    } catch (e) { return ""; }
+  }
+
+  function fromMeta() {
+    var m = document.querySelector('meta[name="bina-lang"]');
+    return m ? known(m.getAttribute("content")) : "";
+  }
+
+  function fromStore() {
+    try { return known(global.localStorage.getItem(STORE_KEY)); } catch (e) { return ""; }
+  }
+
+  function fromDocument() {
+    return known(document.documentElement.getAttribute("lang"));
+  }
+
+  var lang = fromQuery() || fromMeta() || fromStore() || fromDocument() || DEFAULT_LANG;
+  var listeners = [];
+
+  function pick(he, en) {
+    /* The whole translation API in one expression. `en` may be omitted, and then Hebrew serves both
+       — a name that is the same in both languages should not have to be written twice. */
+    return lang === "en" ? (en == null || en === "" ? he : en) : he;
+  }
+
+  function value(el, code) {
+    var v = el.getAttribute("data-lang-" + code);
+    return v == null ? "" : v;
+  }
+
+  function applyOne(el) {
+    var he = value(el, "he"), en = value(el, "en");
+    if (!he && !en) return;
+    var out = pick(he || en, en || he);
+    var attr = el.getAttribute("data-lang-attr");
+    if (attr) {
+      /* one or more attributes, space-separated: a control whose `title` and `aria-label` say the same
+         words carries one pair for both (DGO-3313) */
+      var names = attr.split(/\s+/);
+      for (var n = 0; n < names.length; n++) {
+        if (names[n] && el.getAttribute(names[n]) !== out) el.setAttribute(names[n], out);
+      }
+    } else if (el.textContent !== out) {
+      el.textContent = out;
+    }
+  }
+
+  function apply(root) {
+    root = root || document;
+    // A DOCUMENT IS NOT AN ELEMENT, and this guard used to skip it: `document.nodeType` is 9, so
+    // `apply(document)` — the call this file makes on load — did nothing at all. Static markup
+    // carrying `data-lang-he/en` was therefore never translated, and only elements a renderer added
+    // LATER were (the MutationObserver passes elements). The symptom is the one this whole feature
+    // exists to remove: a page whose JS-built strings are English and whose own buttons are Hebrew —
+    // measured on the live server for `sites` and `domains` (2026-10-11), and it is why the first
+    // browser screenshot showed "New site"/"Adopt an existing site" in Hebrew under an English header.
+    if (root.nodeType === 9) root = root.documentElement || document.body;
+    if (!root || root.nodeType !== 1) return;
+    if (root.hasAttribute("data-lang-he") || root.hasAttribute("data-lang-en")) applyOne(root);
+    if (root.querySelectorAll) {
+      var list = root.querySelectorAll("[data-lang-he],[data-lang-en]");
+      for (var i = 0; i < list.length; i++) applyOne(list[i]);
+    }
+  }
+
+  function direction() {
+    document.documentElement.setAttribute("lang", lang);
+    document.documentElement.setAttribute("dir", DIRS[lang]);
+  }
+
+  function set(code, opts) {
+    var next = known(code);
+    if (!next) return false;
+    if ((opts && opts.store) !== false) {
+      try { global.localStorage.setItem(STORE_KEY, next); } catch (e) { /* private mode: fine */ }
+    }
+    if (next === lang) { direction(); apply(document); return false; }
+    lang = next;
+    direction();
+    apply(document);
+    for (var i = 0; i < listeners.length; i++) {
+      try { listeners[i](lang, DIRS[lang]); } catch (e) { /* a listener may not break the switch */ }
+    }
+    return true;
+  }
+
+  direction();
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { apply(document); });
+  } else {
+    apply(document);
+  }
+
+  /* New nodes, translated as they arrive. `apply` is idempotent and cheap (it only walks elements
+     that carry the attributes), and the observer is attached once for the whole document. */
+  if (global.MutationObserver) {
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var added = muts[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          if (added[j].nodeType === 1) apply(added[j]);
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  global.BinaLang = {
+    /* read */
+    get lang() { return lang; },
+    get dir() { return DIRS[lang]; },
+    ORDER: ORDER,
+    DIRS: DIRS,
+    pick: pick,
+    /* write (view only — the OFFICE's language is written by the console, through `dgo lang`) */
+    set: set,
+    apply: apply,
+    /* called after a switch, for a renderer that builds its own markup without the attributes */
+    onChange: function (fn) { listeners.push(fn); }
+  };
+  /* The shorthand. Every UI string in the office compares two languages and takes one; spelling
+     `BinaLang.pick` at each of ~600 sites would be noise around the thing being translated. */
+  global.L = pick;
+})(window);
+/* @bina-lang:end */</script>
+<title data-lang-he="ניהול נתונים" data-lang-en="Data management">ניהול נתונים</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2356693f'/%3E%3Cellipse cx='16' cy='10' rx='9' ry='3.5' fill='%23f3f5f7'/%3E%3Cpath d='M7 10v12c0 1.9 4 3.5 9 3.5s9-1.6 9-3.5V10' fill='none' stroke='%23f3f5f7' stroke-width='2.4'/%3E%3C/svg%3E">
 <style>
 :root{   /* this screen's own: radii and type — the colours are the office's palette, in the block below */
@@ -55,6 +238,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -282,6 +467,14 @@
 .bnv-act{
   flex:none;width:26px;height:26px;padding:0;border:0;border-radius:7px;
   background:transparent;color:var(--bnv-ink-2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
+}
+/* a thumb is not a cursor (msg 2253: «תסרוק לפדיחות כאלה»): every control in the menu is 44x44 where the pointer is
+   coarse, so the copy of this block in an app's markup inherits the rule with it. */
+@media (pointer:coarse){
+  .bnv-act{width:44px;height:44px;border-radius:11px}
+  .bnv-act svg{width:19px;height:19px}
+  .bnv-collapse{width:44px;height:44px;border-radius:11px}
+  .bnv-collapse svg{width:19px;height:19px}
 }
 .bnv-act:hover{background:var(--bnv-hover);color:var(--bnv-ink)}
 .bnv-act:focus-visible{outline:2px solid var(--bnv-ink);outline-offset:-2px}
@@ -781,6 +974,11 @@ tbody tr:hover{background:var(--surface-2)}
      direction:ltr;unicode-bidi:isolate}
 .mono{font-family:var(--mono);font-size:12px;direction:ltr;text-align:right;unicode-bidi:isolate;
       display:inline-block;max-width:100%;overflow-wrap:anywhere}
+/* the sides above are a right-to-left page's; an English office reads left to right (DGO-3313) — not start/end,
+   since .num and .mono set their own direction and would then move on the Hebrew page too */
+[dir=ltr] th{text-align:left}
+[dir=ltr] .num{text-align:right}
+[dir=ltr] .mono{text-align:left}
 .dim{color:var(--muted)}
 
 /* ── badges ─────────────────────────────────────────────────────────────── */
@@ -813,6 +1011,7 @@ tbody tr:hover{background:var(--surface-2)}
 .app .caret{color:var(--muted);transition:transform .15s;transform:rotate(90deg);display:grid}
 .app .caret svg{width:14px;height:14px;display:block}
 .app[open] .caret{transform:none}
+[dir=ltr] .app:not([open]) .caret{transform:rotate(-90deg)}   /* the inline end is on the right in English */
 .app .nm{font-weight:700;font-size:13.5px}
 /* (an identifier is one left-to-right token, as a size is below: isolated but left in the line's direction, «_platform»
    was drawn «platform_» - read on the running office) */
@@ -832,7 +1031,7 @@ tbody tr:hover{background:var(--surface-2)}
 .kind.k{background:var(--surface-2)}
 .raw>summary{cursor:pointer;padding:14px 18px;font-weight:700;font-size:14.5px}
 .raw>summary:hover{color:var(--accent-d)}
-.raw h3{font-size:13px;margin:18px 0 8px;color:var(--muted)}
+.raw h3,.leftovers h3{font-size:13px;margin:18px 0 8px;color:var(--muted)}
 .raw h3:first-child{margin-top:0}
 
 /* ── job log ────────────────────────────────────────────────────────────── */
@@ -984,14 +1183,38 @@ button.pg-live{cursor:pointer}
   .pg-actions{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-width:100%}
   .pg-actions::-webkit-scrollbar{display:none}
   .pg-actions .btn,.pg-actions button,.pg-actions a.btn,.pg-actions select{white-space:nowrap}
-  /* …and the row's own status line ellipsises instead of stacking: `span.live` («2 אתרים · הכל עונה»)
-     was 59px WIDE and 83px TALL — the row's height was one line of text wrapping letter by letter. */
-  .pg-actions .live{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  /* …and the row's own status line (`span.live` or `.pg-live`, «4 אתרים · הכל עונה») is a line of its OWN, whole, under the
+     heading. In the row it was 59px wide and 83px tall (a line wrapping letter by letter), then ellipsised to «4…»
+     at 384px (the owner's phone, msg 2803; DGO-2693): the row scrolls and gives it no room. It leaves the row by
+     position — its containing block is the heading, not the row, so the row's overflow does not clip it — and
+     spans the heading's width, in the room the heading keeps for it below (msg 2804: under the title, not gone). */
+  .pg-head:has(.pg-actions :is(.live,.pg-live)){position:relative;padding-bottom:36px}
+  .pg-actions :is(.live,.pg-live){position:absolute;inset-inline:0;bottom:4px;justify-content:flex-start;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   /* …and a line that reports (`data-live`) shares that line with them, as far as it fits */
   .pg-head:has(.pg-sub[data-live]){flex-wrap:nowrap}
   .pg-head>:first-child:has(.pg-sub[data-live]){flex:1 1 0;min-width:0}
   .pg-sub[data-live]{margin-top:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .pg-head:has(.pg-sub[data-live]) .pg-actions{flex:none;flex-wrap:nowrap}
+}
+/* …but A PHONE IS NOT THE SMALLEST WINDOW. Every rule above describes a window in desktop mode, held
+   380 × 224 by a mouse. A phone in portrait is ≤430 wide and — once the address bar has taken its part
+   of the screen — ≤699 tall, so it fell into the same block: its title and its row of actions were
+   held on ONE line, the row was given `overflow-x:auto` with the bar hidden, and what did not fit was
+   cut mid-word with nothing to show that it scrolls. The owner photographed it on the computers screen
+   (2026-12-07, msg 3677): the active tab «משאבים» was half a word, its other half behind the title.
+   A coarse pointer wraps instead — the title on its own line, then the actions, the segmented control
+   taking the line whole in four even cells — which costs a line of a screen that is 700 tall, not 224. */
+@media (max-height:699px) and (max-width:430px) and (pointer:coarse){
+  /* …and `:has(...)` above outranks a bare `.pg-head`, so the reporting-line rules are undone by
+     name too — a screen that later puts a live line beside tabs keeps its title on its own line. */
+  .pg-head,.pg-head:has(.pg-sub[data-live]){flex-wrap:wrap}
+  .pg-head:has(.pg-sub[data-live]) .pg-actions{flex:1 1 auto;flex-wrap:wrap}
+  .pg-head>:first-child,.pg-head>:first-child:has(.pg-sub[data-live]){flex:1 1 100%;min-width:0}
+  .pg-actions{flex-wrap:wrap;overflow-x:visible;width:100%;max-width:100%;justify-content:flex-end}
+  .pg-actions .seg{flex:1 1 100%;display:flex;min-width:0;max-width:100%}
+  .pg-actions .seg button{flex:1 1 0;min-width:0;padding-inline:8px;white-space:nowrap;
+                          overflow:hidden;text-overflow:ellipsis}
 }
 /* …and there, and at a phone's width, the leading numbers are one STRIP rather than tiles: a
    hairline grid, key over value, in the columns the screen declares (`--pg-kpi-cols`). Four tiles
@@ -1015,53 +1238,69 @@ button.pg-live{cursor:pointer}
      below and built by the shared component (gate G27 keeps that component identical everywhere). -->
 <div class="bnv-host">
 <div class="appgrid">
-  <aside class="side bnv" id="sideNav" aria-label="ניווט"></aside>
+  <aside class="side bnv" id="sideNav" aria-label="ניווט" data-lang-attr="aria-label" data-lang-he="ניווט" data-lang-en="Navigation"></aside>
   <div class="wrap pg">
 
   <header class="pg-head">
     <div>
-      <h1>ניהול נתונים</h1>
-      <div class="pg-sub" id="sub" data-live><span>טוען…</span></div>
+      <h1 data-lang-he="ניהול נתונים" data-lang-en="Data management">ניהול נתונים</h1>
+      <div class="pg-sub" id="sub" data-live><span data-lang-he="טוען…" data-lang-en="Loading…">טוען…</span></div>
     </div>
     <div class="pg-actions">
-      <button id="refresh" class="primary" title="סריקה מחודשת של כל הנתונים במחשב הזה">סריקה מחדש</button>
-      <button id="exportall" title="ארכיון אחד של כל האפליקציות והנתונים שלהן">ייצוא מלא</button>
+      <button id="refresh" class="primary" title="סריקה מחודשת של כל הנתונים במחשב הזה" data-lang-attr="title"
+              data-lang-he="סריקה מחודשת של כל הנתונים במחשב הזה" data-lang-en="Scan all the data on this computer again"><span
+              data-lang-he="סריקה מחדש" data-lang-en="Rescan">סריקה מחדש</span></button>
+      <button id="exportall" title="ארכיון אחד של כל היישומים והנתונים שלהם" data-lang-attr="title"
+              data-lang-he="ארכיון אחד של כל היישומים והנתונים שלהם" data-lang-en="One archive of every app and its data"><span
+              data-lang-he="ייצוא מלא" data-lang-en="Full export">ייצוא מלא</span></button>
     </div>
   </header>
 
   <div class="card job" id="jobcard" hidden>
-    <h2>משימה פעילה <span class="count" id="jobtitle"></span></h2>
+    <h2><span data-lang-he="משימה פעילה" data-lang-en="Running job">משימה פעילה</span> <span class="count" id="jobtitle"></span></h2>
     <div class="body"><pre id="joblog"></pre></div>
   </div>
 
   <div class="progress" id="progress" hidden>
-    <span id="ptext" class="dim">סורק…</span>
+    <span id="ptext" class="dim" data-lang-he="סורק…" data-lang-en="Scanning…">סורק…</span>
     <div class="bar"><i id="pbar" style="width:0%"></i></div>
     <div class="steps" id="psteps"></div>
   </div>
 
-  <div class="card" id="sec-summary" data-nav="סיכום הנתונים" data-nav-icon="chart">
-    <h2>סיכום הנתונים</h2>
+  <!-- each section's menu row is its `data-nav` (read by the shared menu when it mounts, below): the pair names
+       that attribute, and the page applies the pairs before the menu reads them -->
+  <div class="card" id="sec-summary" data-nav="סיכום הנתונים" data-nav-icon="chart"
+       data-lang-attr="data-nav" data-lang-he="סיכום הנתונים" data-lang-en="Data summary">
+    <h2 data-lang-he="סיכום הנתונים" data-lang-en="Data summary">סיכום הנתונים</h2>
     <div class="body" id="summary"><div class="sk w70"></div><div class="sk w40"></div></div>
   </div>
 
-  <div class="card" id="sec-byapp" data-nav="נתונים לפי אפליקציה" data-nav-icon="grid"><h2>נתונים לפי אפליקציה <span class="count" id="c-byapp"></span></h2>
+  <div class="card" id="sec-byapp" data-nav="נתונים לפי יישום" data-nav-icon="grid"
+       data-lang-attr="data-nav" data-lang-he="נתונים לפי יישום" data-lang-en="Data by app"><h2><span
+       data-lang-he="נתונים לפי יישום" data-lang-en="Data by app">נתונים לפי יישום</span> <span class="count" id="c-byapp"></span></h2>
     <div class="body" id="byapp"></div></div>
 
-  <div class="card" id="sec-unclaimed" data-nav="נתונים ללא בעלים" data-nav-icon="user"><h2>נתונים ללא בעלים <span class="count" id="c-unclaimed"></span></h2>
+  <div class="card" id="sec-unclaimed" data-nav="נתונים ללא בעלים" data-nav-icon="user"
+       data-lang-attr="data-nav" data-lang-he="נתונים ללא בעלים" data-lang-en="Data with no owner"><h2><span
+       data-lang-he="נתונים ללא בעלים" data-lang-en="Data with no owner">נתונים ללא בעלים</span> <span class="count" id="c-unclaimed"></span></h2>
     <div class="body" id="unclaimed"></div></div>
 
-  <div class="card" id="sec-archives" data-nav="ארכיונים" data-nav-icon="archive"><h2>ארכיונים <span class="count" id="c-archives"></span></h2>
+  <div class="card" id="sec-archives" data-nav="ארכיונים" data-nav-icon="archive"
+       data-lang-attr="data-nav" data-lang-he="ארכיונים" data-lang-en="Archives"><h2><span
+       data-lang-he="ארכיונים" data-lang-en="Archives">ארכיונים</span> <span class="count" id="c-archives"></span></h2>
     <div class="body" id="archives"></div></div>
 
-  <details class="card raw" id="sec-raw" data-nav="תצוגה שטוחה" data-nav-icon="list"><summary>תצוגה שטוחה — כל האחסונים, התיקיות, מסדי הנתונים והסודות</summary>
+  <details class="card raw" id="sec-raw" data-nav="תצוגה שטוחה" data-nav-icon="list"
+           data-lang-attr="data-nav" data-lang-he="תצוגה שטוחה" data-lang-en="Flat view"><summary
+           data-lang-he="תצוגה שטוחה — כל האחסונים, התיקיות, מסדי הנתונים והסודות"
+           data-lang-en="Flat view — every volume, folder, database and secret">תצוגה שטוחה — כל האחסונים, התיקיות, מסדי הנתונים והסודות</summary>
     <div class="body">
-      <h3>אחסונים (Volumes) <span class="count" id="c-volumes"></span></h3><div id="volumes"></div>
-      <h3>תיקיות נתונים (Binds) <span class="count" id="c-binds"></span></h3><div id="binds"></div>
-      <h3>מסדי נתונים <span class="count" id="c-databases"></span></h3><div id="databases"></div>
+      <h3><span data-lang-he="אחסונים (Volumes)" data-lang-en="Volumes">אחסונים (Volumes)</span> <span class="count" id="c-volumes"></span></h3><div id="volumes"></div>
+      <h3><span data-lang-he="תיקיות נתונים (Binds)" data-lang-en="Data folders (binds)">תיקיות נתונים (Binds)</span> <span class="count" id="c-binds"></span></h3><div id="binds"></div>
+      <h3><span data-lang-he="מסדי נתונים" data-lang-en="Databases">מסדי נתונים</span> <span class="count" id="c-databases"></span></h3><div id="databases"></div>
       <h3>Redis <span class="count" id="c-redis"></span></h3><div id="redis"></div>
-      <h3>סודות וקבצי הצפנה <span class="count" id="c-secrets"></span></h3><div id="secrets"></div>
-      <h3>אפליקציות <span class="count" id="c-apps"></span></h3><div id="apps"></div>
+      <h3><span data-lang-he="סודות וקבצי הצפנה" data-lang-en="Secrets and encryption files">סודות וקבצי הצפנה</span> <span class="count" id="c-secrets"></span></h3><div id="secrets"></div>
+      <h3><span data-lang-he="יישומים" data-lang-en="Apps">יישומים</span> <span class="count" id="c-apps"></span></h3><div id="apps"></div>
     </div>
   </details>
 
@@ -1072,6 +1311,10 @@ button.pg-live{cursor:pointer}
 /* @bina-nav-js:start */
 var BinaNav = (function () {
   "use strict";
+
+  // The office's language (context/dgo/platform-language.md): the page's `L` when it carries bina-lang.js,
+  // the Hebrew when it does not — so a page that has not loaded the runtime yet reads exactly as before.
+  function L(he, en) { try { return typeof window.L === "function" ? window.L(he, en) : he; } catch (e) { return he; } }
 
   // Feather glyphs, one path each — the same vocabulary the hand-written menus use, so a
   // section row and a route row are the same object to a reader. Anything unknown falls
@@ -1135,8 +1378,9 @@ var BinaNav = (function () {
     dot: "M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
   };
 
-  var LABELS = { more: "הצג עוד", less: "הצג פחות", open: "פתיחת התפריט", close: "סגירת התפריט",
-                 rail: "התפריט: מלא, או פס של סמלים" };
+  var LABELS = { more: L("הצג עוד", "Show more"), less: L("הצג פחות", "Show less"),
+                 open: L("פתיחת התפריט", "Open the menu"), close: L("סגירת התפריט", "Close the menu"),
+                 rail: L("התפריט: מלא, או פס של סמלים", "The menu: full, or a strip of icons") };
 
   // Every mounted menu, by `id` — so a toggle anywhere in the document can name the one it opens.
   var NAVS = {};
@@ -1284,13 +1528,13 @@ var BinaNav = (function () {
       if (spec.search) {
         var toggle = el("button", "bnv-act", svg("search"));
         toggle.type = "button";
-        toggle.title = (spec.search.placeholder || "חיפוש");
+        toggle.title = (spec.search.placeholder || L("חיפוש", "Search"));
         toggle.setAttribute("aria-label", toggle.title);
         toggle.setAttribute("aria-expanded", spec.search.always ? "true" : "false");
         head.appendChild(toggle);
         g.appendChild(head);
 
-        var sb = searchBox(spec.search.placeholder || "חיפוש", spec.search.value, ctx.openMenu);
+        var sb = searchBox(spec.search.placeholder || L("חיפוש", "Search"), spec.search.value, ctx.openMenu);
         var box = sb.box, input = sb.input;
         if (!spec.search.always) box.hidden = true;
         g.appendChild(box);
@@ -1354,7 +1598,7 @@ var BinaNav = (function () {
     });
     if (q && !shown && !state.empty) {
       state.empty = el("div", "bnv-empty");
-      state.empty.textContent = "לא נמצאו פריטים";
+      state.empty.textContent = L("לא נמצאו פריטים", "No items found");
       state.el.appendChild(state.empty);
     } else if (state.empty) {
       state.empty.hidden = !!shown || !q;
@@ -1523,7 +1767,7 @@ var BinaNav = (function () {
 
     // a nav-level search: one box that filters every group, in the menu and not on the page
     if (cfg.search) {
-      var nsb = searchBox(cfg.search.placeholder || "חיפוש", cfg.search.value, ctx.openMenu);
+      var nsb = searchBox(cfg.search.placeholder || L("חיפוש", "Search"), cfg.search.value, ctx.openMenu);
       var nbox = nsb.box, ninput = nsb.input;
       navSearch = ninput;
       scroll.appendChild(nbox);
@@ -1591,7 +1835,7 @@ var BinaNav = (function () {
       if (scrim) return scrim;
       scrim = el("button", "bnv-scrim");
       scrim.type = "button";
-      scrim.setAttribute("aria-label", ctx.labels.less === "הצג פחות" ? "סגירת התפריט" : "close");
+      scrim.setAttribute("aria-label", ctx.labels.less === LABELS.less ? LABELS.close : "close");
       scrim.addEventListener("click", function () { api.close(); });
       document.body.appendChild(scrim);
       return scrim;
@@ -1604,8 +1848,8 @@ var BinaNav = (function () {
        wiring are here — two screens had each written both for themselves, and three had no button
        at all, so on a phone their menu could not be opened. */
     function bindToggles() {
-      [["data-nav-toggle", "menu", "תפריט", function () { api.toggle(); }],
-       ["data-nav-find", "search", "חיפוש", function () { api.open(); if (navSearch) navSearch.focus({ preventScroll: true }); }]
+      [["data-nav-toggle", "menu", L("תפריט", "Menu"), function () { api.toggle(); }],
+       ["data-nav-find", "search", L("חיפוש", "Search"), function () { api.open(); if (navSearch) navSearch.focus({ preventScroll: true }); }]
       ].forEach(function (kind) {
         var nodes = document.querySelectorAll("[" + kind[0] + "]");
         for (var i = 0; i < nodes.length; i++) {
@@ -1913,26 +2157,39 @@ var BinaNav = (function () {
 </script>
 <script>
 const $ = id => document.getElementById(id);
-const SECTION_HE = {apps:'אפליקציות', volumes:'אחסונים', databases:'מסדי נתונים',
-                    redis:'Redis', secrets:'סודות', binds:'תיקיות נתונים',
-                    attribution:'שיוך לאפליקציות'};
+// the words follow the office's language (`L` from the runtime block in the page's head); the KEYS are data
+const SECTION_HE = L({apps:'יישומים', volumes:'אחסונים', databases:'מסדי נתונים',
+                      redis:'Redis', secrets:'סודות', binds:'תיקיות נתונים',
+                      attribution:'שיוך ליישומים'},
+                     {apps:'Apps', volumes:'Volumes', databases:'Databases',
+                      redis:'Redis', secrets:'Secrets', binds:'Data folders',
+                      attribution:'App attribution'});
+const EN = ((window.BinaLang || {}).lang) === 'en';
+const WHEN = L('he-IL', 'en-US');
 
 // The API speaks one vocabulary of coverage verdicts (inventory.py). Translate for display ONLY —
 // never re-derive, or the page starts having an opinion the backup itself does not share.
 const COVER = {
-  'covered (hook)':                 ['ok',  'מגובה · גיבוי ייעודי'],
-  'covered (generic tar)':          ['ok',  'מגובה · tar'],
-  'covered (bind tar)':             ['ok',  'מגובה · tar'],
-  'covered (secrets)':              ['ok',  'מגובה · סודות'],
-  'covered (declarations)':         ['ok',  'מגובה · הצהרות הלשכה'],
-  'NOT BACKED UP (link not visible)': ['bad', 'לא מגובה · קישור שהיעד שלו לא נראה כאן'],
-  'covered (dormant tar)':          ['info','מגובה · אפליקציה מכובה'],
-  'NOT BACKED UP (app disabled)':   ['bad', 'לא מגובה · אפליקציה מכובה'],
-  'UNCLAIMED':                      ['warn','לא משויך לאף אפליקציה'],
-  'absent':                         ['off', 'לא קיים'],
+  'covered (hook)':                 ['ok',  L('מגובה · גיבוי ייעודי', 'Backed up · own backup')],
+  'covered (generic tar)':          ['ok',  L('מגובה · tar', 'Backed up · tar')],
+  'covered (bind tar)':             ['ok',  L('מגובה · tar', 'Backed up · tar')],
+  'covered (secrets)':              ['ok',  L('מגובה · סודות', 'Backed up · secrets')],
+  'covered (declarations)':         ['ok',  L('מגובה · הצהרות הלשכה', 'Backed up · the office\'s declarations')],
+  'NOT BACKED UP (link not visible)': ['bad', L('לא מגובה · קישור שהיעד שלו לא נראה כאן', 'Not backed up · a link whose target is not visible here')],
+  'covered (dormant tar)':          ['info',L('מגובה · יישום מכובה', 'Backed up · app turned off')],
+  'NOT BACKED UP (app disabled)':   ['bad', L('לא מגובה · יישום מכובה', 'Not backed up · app turned off')],
+  'not state (waived)':             ['off', L('אינו מידע · אין מה לגבות', 'Not data · nothing to back up')],
+  'moved (old copy kept)':          ['off', L('הועבר לתיקייה · העותק הישן נשמר', 'Moved to a folder · the old copy is kept')],
+  'UNCLAIMED':                      ['warn',L('לא משויך לאף יישום', 'Not attributed to any app')],
+  'absent':                         ['off', L('לא קיים', 'Does not exist')],
 };
 const cover = c => { const m = COVER[c] || ['off', c || '—'];
   return `<span class="badge ${m[0]}">${esc(m[1])}</span>`; };
+// A volume the inventory says is a LEFTOVER (`leftover`, DGO-2864): no live data of this office — another project's,
+// none's, or this project's own empty and unmounted. Said as what it is, never as data at risk.
+const LEFT = `<span class="badge off">${L('שארית · לא בשימוש', 'Leftover · not in use')}</span>`;
+// an app's name in the office's language: the inventory sends the manifest's Hebrew `title` and English `title_en`
+const appTitle = a => (EN ? a.title_en : a.title) || a.id;
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 // ONE IS SAID AS ONE. A count was the number and the plural whatever the number — «…ועוד 1 מקורות», «1 טבלאות».
@@ -1956,7 +2213,7 @@ const skel = n => '<div class="sk w70"></div>'.repeat(n) + '<div class="sk w40">
 const table = (cols, rows) => rows.length
   ? `<div style="overflow-x:auto"><table><thead><tr>${cols.map(c=>`<th>${c}</th>`).join('')}</tr></thead>`
     + `<tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
-  : '<div class="empty">אין רשומות.</div>';
+  : `<div class="empty">${L('אין רשומות.', 'No records.')}</div>`;
 
 let timer = null;
 
@@ -1969,25 +2226,26 @@ function render(d){
 
   // ── header line
   const when = d.computed_at
-    ? new Date(d.computed_at).toLocaleString('he-IL', {dateStyle:'short', timeStyle:'short'}) : '';
-  $('sub').innerHTML = `<span title="${esc('מכונה ' + (d.deployment||'?') + ' · פרויקט ' + (d.project||'?'))}">`
-    + (when ? `נסרק ב-<bdi>${esc(when)}</bdi>` + (d.elapsed && !running ? ` · הסריקה ארכה <bdi>${Math.round(d.elapsed)}</bdi> שנ׳` : '')
-            : running ? '' : 'עוד לא נסרק') + `</span>`
-    + (d.complete ? '' : ` <span class="badge ${running?'info':'warn'}">${running?'סריקה מתבצעת':'חלקי'}</span>`);   // in motion = sky, partly done = look here (lime) — they were the other way round (DGO-1593)
+    ? new Date(d.computed_at).toLocaleString(WHEN, {dateStyle:'short', timeStyle:'short'}) : '';
+  $('sub').innerHTML = `<span title="${esc(L('מכונה ', 'Machine ') + (d.deployment||'?') + L(' · פרויקט ', ' · project ') + (d.project||'?'))}">`
+    + (when ? L(`נסרק ב-<bdi>${esc(when)}</bdi>`, `Scanned <bdi>${esc(when)}</bdi>`)
+              + (d.elapsed && !running ? L(` · הסריקה ארכה <bdi>${Math.round(d.elapsed)}</bdi> שנ׳`, ` · the scan took <bdi>${Math.round(d.elapsed)}</bdi> s`) : '')
+            : running ? '' : L('עוד לא נסרק', 'Not scanned yet')) + `</span>`
+    + (d.complete ? '' : ` <span class="badge ${running?'info':'warn'}">${running?L('סריקה מתבצעת', 'Scanning'):L('חלקי', 'Partial')}</span>`);   // in motion = sky, partly done = look here (lime) — they were the other way round (DGO-1593)
 
   // ── progress strip
   const secs = d.sections || Object.keys(SECTION_HE);
   $('progress').hidden = !running;
   if (running){
     $('pbar').style.width = Math.round(done.size / secs.length * 100) + '%';
-    $('ptext').textContent = `נסרקו ${done.size} מתוך ${secs.length}`;
+    $('ptext').textContent = L(`נסרקו ${done.size} מתוך ${secs.length}`, `Scanned ${done.size} of ${secs.length}`);
     $('psteps').innerHTML = secs.map(s => {
       const cls = done.has(s) ? 'done' : (done.size === secs.indexOf(s) ? 'busy' : '');
       return `<span class="step ${cls}">${esc(SECTION_HE[s]||s)}</span>`;
     }).join('');
   }
   $('refresh').disabled = running;
-  $('refresh').textContent = running ? 'סורק…' : 'סריקה מחדש';
+  $('refresh').textContent = running ? L('סורק…', 'Scanning…') : L('סריקה מחדש', 'Rescan');
 
   // ── summary
   const s = d.summary || {};
@@ -2002,47 +2260,53 @@ function render(d){
       // `why` is the raw verdict vocabulary, which is English by design (it is the archiver's own
       // language and the CLI prints it verbatim). The banner is for a Hebrew-reading operator, so it
       // shows the translated badge — same value, rendered for the audience of this surface.
-      html += `<div class="banner bad"><b>${one(s.volumes_at_risk,'אחסון אחד לא ייכלל בגיבוי','אחסונים לא ייכללו בגיבוי')}</b>`
+      html += `<div class="banner bad"><b>${one(s.volumes_at_risk,L('אחסון אחד לא ייכלל בגיבוי','One volume will not be in the backup'),L('אחסונים לא ייכללו בגיבוי','volumes will not be in the backup'))}</b>`
         + `<ul class="risk">${(s.at_risk||[]).map(a=>`<li><span class="mono">${esc(a.volume)}</span>`
         + `<span class="num">${esc(dsize(a.size))}</span>${cover(a.why)}`
         + (a.declared_by&&a.declared_by.length?` <span class="dim">· ${esc(a.declared_by.join(', '))}</span>`:'')
         + `</li>`).join('')}</ul></div>`;
     }
-    if (d.bind_error) html += `<div class="banner warn"><b>לא ניתן לקרוא את תיקיות הנתונים</b>${esc(d.bind_error)}</div>`;
+    if (d.bind_error) html += `<div class="banner warn"><b>${L('לא ניתן לקרוא את תיקיות הנתונים', 'The data folders could not be read')}</b>${esc(d.bind_error)}</div>`;
     // A tile speaks only for parts the sweep has finished. Mid-scan it used to print the zero it
     // started from with a reassurance under it — "ללא בעלים 0 · הכל משויך" over a table of 111.
     const B = n => `<bdi>${bytes(n)}</bdi>`;
+    // what no app owns and IS live data; the leftovers are their own tile (DGO-2864)
+    const live = s.unclaimed == null ? null : s.unclaimed - (s.leftovers||0);
     const has = (...keys) => d.complete || keys.every(k => ready.has(k));
     const tile = (keys, k, v, sub, cls = '') => has(...keys)
       ? `<div class="tile ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`
-      : `<div class="tile ${cls.replace('bad', '')}"><div class="k">${k}</div><div class="v"><span class="sk"></span></div><div class="s">עוד לא נסרק</div></div>`;
+      : `<div class="tile ${cls.replace('bad', '')}"><div class="k">${k}</div><div class="v"><span class="sk"></span></div><div class="s">${L('עוד לא נסרק', 'Not scanned yet')}</div></div>`;
     html += `<div class="tiles">`
-      + tile(['volumes','binds'], 'היקף הגיבוי', B(total), 'אחסונים + תיקיות נתונים', 'hero')
-      + tile(['volumes'], 'אחסונים', s.volumes??'—',
-             B(s.volume_bytes) + (s.volume_bytes_unknown ? ` · <bdi>${s.volume_bytes_unknown}</bdi> ללא מדידה` : ''))
-      + tile(['volumes','attribution'], 'מתוכם ללא גיבוי', s.volumes_at_risk??'—',
-             s.volumes_at_risk ? 'דורש טיפול' : 'הכל מכוסה', s.volumes_at_risk ? 'bad' : '')
-      + tile(['binds'], 'תיקיות נתונים', s.binds??'—', B(s.bind_bytes))
-      + tile(['databases'], 'מסדי נתונים', s.databases??'—', B(s.db_bytes))
-      + tile(['secrets'], 'סודות ומפתחות', s.secrets??'—', 'נשמרים בארכיון')
-      + tile(['attribution'], 'ללא בעלים', s.unclaimed??'—',
-             s.unclaimed ? B(s.unclaimed_bytes) : 'הכל משויך', s.unclaimed ? 'bad' : '')
-      + tile(['attribution'], 'אפליקציות עם נתונים', s.apps_with_data??'—', `מתוך <bdi>${s.apps_total??'—'}</bdi> מותקנות`)
-      + tile(['apps'], 'עם גיבוי ייעודי', s.apps_with_hooks??'—', 'מגבות את עצמן')
+      + tile(['volumes','binds'], L('היקף הגיבוי', 'Backup size'), B(total), L('אחסונים + תיקיות נתונים', 'Volumes + data folders'), 'hero')
+      + tile(['volumes'], L('אחסונים', 'Volumes'), s.volumes??'—',
+             B(s.volume_bytes) + (s.volume_bytes_unknown ? L(` · <bdi>${s.volume_bytes_unknown}</bdi> ללא מדידה`, ` · <bdi>${s.volume_bytes_unknown}</bdi> not measured`) : ''))
+      + tile(['volumes','attribution'], L('מתוכם ללא גיבוי', 'Not backed up'), s.volumes_at_risk??'—',
+             s.volumes_at_risk ? L('דורש טיפול', 'Needs attention') : L('הכל מכוסה', 'All covered'), s.volumes_at_risk ? 'bad' : '')
+      + tile(['binds'], L('תיקיות נתונים', 'Data folders'), s.binds??'—', B(s.bind_bytes))
+      + tile(['databases'], L('מסדי נתונים', 'Databases'), s.databases??'—', B(s.db_bytes))
+      + tile(['secrets'], L('סודות ומפתחות', 'Secrets and keys'), s.secrets??'—', L('נשמרים בארכיון', 'Kept in the archive'))
+      + tile(['attribution'], L('ללא בעלים', 'No owner'), live??'—',
+             live ? B((s.unclaimed_bytes||0) - (s.leftover_bytes||0)) : L('הכל משויך', 'All attributed'), live ? 'bad' : '')
+      + tile(['attribution'], L('שאריות', 'Leftovers'), s.leftovers??'—',
+             s.leftovers ? B(s.leftover_bytes) + L(' · לא בשימוש, לא בגיבוי', ' · not in use, not backed up') : L('אין', 'None'))
+      + tile(['attribution'], L('יישומים עם נתונים', 'Apps with data'), s.apps_with_data??'—', L(`מתוך <bdi>${s.apps_total??'—'}</bdi> מותקנים`, `of <bdi>${s.apps_total??'—'}</bdi> installed`))
+      + tile(['apps'], L('עם גיבוי ייעודי', 'With their own backup'), s.apps_with_hooks??'—', L('מגבים את עצמם', 'Back themselves up'))
       + `</div>`;
     $('summary').innerHTML = html;
   }
 
   // ── the main view: one row per app, its own stores inside it
-  const KIND_HE = {volume:'אחסון', path:'תיקייה', sql:'טבלה', kv:'Redis', secret:'סוד'};
+  const KIND_HE = L({volume:'אחסון', path:'תיקייה', sql:'טבלה', kv:'Redis', secret:'סוד'},
+                    {volume:'Volume', path:'Folder', sql:'Table', kv:'Redis', secret:'Secret'});
   // …and of many, for the chip that COUNTS a kind: the kind's name and then its number, as every count chip of the
   // office reads. The number before the singular said many as one — «5 אחסון», «110 טבלה» (read on a running office).
-  const KIND_MANY = {volume:'אחסונים', path:'תיקיות', sql:'טבלאות', kv:'Redis', secret:'סודות'};
+  const KIND_MANY = L({volume:'אחסונים', path:'תיקיות', sql:'טבלאות', kv:'Redis', secret:'סודות'},
+                      {volume:'Volumes', path:'Folders', sql:'Tables', kv:'Redis', secret:'Secrets'});
   const KIND_CLS = {volume:'v', path:'p', sql:'s', kv:'k', secret:'k'};
   put2('byapp','attribution', () => {
     const rows = (d.by_app||[]).filter(a => a.store_count);
-    $('c-byapp').textContent = one(rows.length,'אפליקציה אחת עם נתונים','אפליקציות עם נתונים');
-    if (!rows.length) return '<div class="empty">אין נתונים.</div>';
+    $('c-byapp').textContent = one(rows.length,L('יישום אחד עם נתונים','One app with data'),L('יישומים עם נתונים','apps with data'));
+    if (!rows.length) return `<div class="empty">${L('אין נתונים.', 'No data.')}</div>`;
     return rows.map(a => {
       const counts = {};
       for (const s of a.stores) counts[s.kind] = (counts[s.kind]||0) + 1;
@@ -2052,24 +2316,26 @@ function render(d){
       // is answered by the top row, not by scrolling 614 glitchtip tables.
       const st = [...a.stores].sort((x,y) => (y.bytes||0) - (x.bytes||0));
       const shown = st.slice(0, 12);
-      const body = table(['מקור','סוג','גודל','כיסוי','מקור ההצהרה'], shown.map(s => [
+      const body = table(L(['מקור','סוג','גודל','כיסוי','מקור ההצהרה'], ['Source','Kind','Size','Coverage','Origin']), shown.map(s => [
           `<span class="mono">${esc(s.name)}</span>`,
           esc(KIND_HE[s.kind]||s.kind),
-          `<span class="num">${s.bytes!=null?bytes(s.bytes):(s.keys?one(esc(s.keys),'מפתח אחד','מפתחות'):'—')}</span>`,
+          `<span class="num">${s.bytes!=null?bytes(s.bytes):(s.keys?one(esc(s.keys),L('מפתח אחד','One key'),L('מפתחות','keys')):'—')}</span>`,
           cover(s.coverage),
-          s.provenance==='declared' ? '<span class="badge ok">מוצהר</span>'
-            : s.provenance==='discovered' ? '<span class="badge warn">זוהה אוטומטית</span>'
+          s.provenance==='declared' ? `<span class="badge ok">${L('מוצהר', 'Declared')}</span>`
+            : s.provenance==='discovered' ? `<span class="badge warn">${L('זוהה אוטומטית', 'Discovered')}</span>`
+            : s.provenance==='waived' ? `<span class="badge off">${L('הוחרג בכוונה', 'Left out on purpose')}</span>`
+            : s.provenance==='moved' ? `<span class="badge off">${L('עותק ישן', 'Old copy')}</span>`
             : '<span class="dim">—</span>']))
-        + (st.length>shown.length ? `<div class="empty">…ועוד ${one(st.length-shown.length,'מקור אחד','מקורות')}</div>` : '');
+        + (st.length>shown.length ? `<div class="empty">${L('…ועוד ', '…and ')}${one(st.length-shown.length,L('מקור אחד','one more source'),L('מקורות','more sources'))}</div>` : '');
       return `<details class="app"><summary>
           <span class="caret">${BinaNav.svg('chevron')}</span>
-          <span class="nm">${esc(a.title||a.id)}</span>
+          <span class="nm">${esc(appTitle(a))}</span>
           <span class="id">${esc(a.id)}</span>
-          ${a.enabled===false?'<span class="badge off">מכובה</span>':''}
-          ${a.backup_hook?'<span class="badge ok">גיבוי ייעודי</span>':''}
+          ${a.enabled===false?`<span class="badge off">${L('מכובה', 'Off')}</span>`:''}
+          ${a.backup_hook?`<span class="badge ok">${L('גיבוי ייעודי', 'Own backup')}</span>`:''}
           <span class="kinds">${chips}</span>
           <span class="sz">${bytes(a.bytes)}</span>
-          ${a.id.startsWith('_') ? '' : `<button class="exp" data-app="${esc(a.id)}">ייצוא</button>`}
+          ${a.id.startsWith('_') ? '' : `<button class="exp" data-app="${esc(a.id)}">${L('ייצוא', 'Export')}</button>`}
         </summary><div class="inner">${body}</div></details>`;
     }).join('');
   });
@@ -2077,19 +2343,38 @@ function render(d){
   // Why a source has no owner, in the reader's words — one sentence per KIND. The inventory's own
   // (English, for the CLI and the developer who will add the declaration) is the cell's tooltip;
   // it used to BE the cell, the same English sentence on every one of a hundred rows.
-  const WHY_HE = {volume:'אף אפליקציה לא מצהירה על האחסון הזה', path:'התיקייה אינה מוצהרת כנתונים של אפליקציה',
-                  sql:'אף אפליקציה לא מצהירה על הטבלה הזאת', kv:'אף אפליקציה לא מצהירה על מסד ה-Redis הזה'};
+  const WHY_HE = L({volume:'אף יישום לא מצהיר על האחסון הזה', path:'התיקייה אינה מוצהרת כנתונים של יישום',
+                    sql:'אף יישום לא מצהיר על הטבלה הזאת', kv:'אף יישום לא מצהיר על מסד ה-Redis הזה'},
+                   {volume:'No app declares this volume', path:'The folder is not declared as an app\'s data',
+                    sql:'No app declares this table', kv:'No app declares this Redis database'});
+  // A leftover in the reader's words: whose it is, from what the inventory says of it (`project`, `leftover`).
+  const leftWhy = x => x.project && x.project !== d.project ? L(`שארית של פרויקט אחר — ${x.project}`, `A leftover of another project — ${x.project}`)
+    : x.project ? L('שארית ריקה של הלשכה — אף מכולה לא משתמשת בה', 'An empty leftover of the office — no container uses it')
+    : L('שארית ללא פרויקט', 'A leftover with no project');
   put2('unclaimed','attribution', () => {
-    const u = [...(d.unclaimed||[])].sort((x,y) => (y.bytes||0) - (x.bytes||0));
+    const all = [...(d.unclaimed||[])].sort((x,y) => (y.bytes||0) - (x.bytes||0));
+    const u = all.filter(x => !x.leftover), left = all.filter(x => x.leftover);
     $('c-unclaimed').textContent = u.length ? `${u.length}` : '';
-    if (!u.length) return '<div class="empty">כל מקור נתונים על המארח משויך לאפליקציה.</div>';
-    return `<div class="banner warn"><b>${one(u.length,'מקור נתונים אחד שאף אפליקציה לא מצהירה עליו','מקורות נתונים שאף אפליקציה לא מצהירה עליהם')}</b>`
-      + `הם עדיין נכללים בגיבוי המלא של המארח, אבל אי אפשר לייצא או לשחזר אותם לכל אפליקציה בנפרד.</div>`
-      + table(['מקור','סוג','גודל','שורות','למה'], u.map(x => [
+    const rest = left.length
+      ? `<div class="leftovers"><h3>${L('שאריות', 'Leftovers')} <span class="count">${left.length}</span></h3>`
+        + `<div class="empty">${L(`אחסונים שאינם נתונים חיים של הלשכה: של פרויקט אחר (גם שם קודם של הלשכה), בלי פרויקט, `
+        + `או ריקים ושאף מכולה לא משתמשת בהם. הם לא נכללים בגיבוי, ושום דבר כאן לא מוחק אותם.`,
+          `Volumes that are not live data of the office: another project's (including an earlier name of this office), with no project, `
+        + `or empty and used by no container. They are not in the backup, and nothing here deletes them.`)}</div>`
+        + table(L(['אחסון','גודל','מה זה'], ['Volume','Size','What it is']), left.map(x => [
+          `<span class="mono">${esc(x.name)}</span>`,
+          `<span class="num">${x.bytes!=null?bytes(x.bytes):'—'}</span>`,
+          `<span class="dim" title="${esc(x.why||'')}">${esc(leftWhy(x))}</span>`])) + `</div>`
+      : '';
+    if (!u.length) return `<div class="empty">${L('כל מקור נתונים חי על המארח משויך ליישום.', 'Every live data source on the host belongs to an app.')}</div>` + rest;
+    return `<div class="banner warn"><b>${one(u.length,L('מקור נתונים אחד שאף יישום לא מצהיר עליו','One data source that no app declares'),L('מקורות נתונים שאף יישום לא מצהיר עליהם','data sources that no app declares'))}</b>`
+      + L(`הם עדיין נכללים בגיבוי המלא של המארח, אבל אי אפשר לייצא או לשחזר אותם לכל יישום בנפרד.`,
+          `Still in the host's full backup, but cannot be exported or restored app by app.`) + `</div>`
+      + table(L(['מקור','סוג','גודל','שורות','למה'], ['Source','Kind','Size','Rows','Why']), u.map(x => [
         `<span class="mono">${esc(x.name)}</span>`, esc(KIND_HE[x.kind]||x.kind),
         `<span class="num">${x.bytes!=null?bytes(x.bytes):(x.keys?esc(x.keys):'—')}</span>`,
         `<span class="num">${x.rows!=null?x.rows:'—'}</span>`,
-        `<span class="dim" title="${esc(x.why||'')}">${esc(WHY_HE[x.kind]||'לא משויך לאפליקציה')}</span>`]));
+        `<span class="dim" title="${esc(x.why||'')}">${esc(WHY_HE[x.kind]||L('לא משויך ליישום', 'Not attributed to an app'))}</span>`])) + rest;
   });
 
   // ── sections
@@ -2101,18 +2386,19 @@ function render(d){
 
   put('volumes','volumes', () => {
     $('c-volumes').textContent = `${d.volumes.length}`;
-    return table(['אחסון','גודל','כיסוי','מוצהר ע״י','בשימוש'],
+    return table(L(['אחסון','גודל','כיסוי','מוצהר ע״י','בשימוש'], ['Volume','Size','Coverage','Declared by','In use']),
       d.volumes.map(v => [`<span class="mono">${esc(v.short)}</span>`, `<span class="num">${esc(v.size)}</span>`,
-        cover(v.coverage), esc((v.declared_by||[]).join(', ')) || '<span class="dim">—</span>',
+        v.leftover ? LEFT : cover(v.coverage),
+        esc((v.declared_by||[]).join(', ') || v.waived_by || v.moved_by || '') || '<span class="dim">—</span>',
         `<span class="dim">${esc((v.used_by||[]).length)}</span>`]))
       + ((d.declared_absent||[]).length
-        ? `<div class="empty" style="margin-top:10px">מוצהרים אך לא קיימים על המארח: `
+        ? `<div class="empty" style="margin-top:10px">${L('מוצהרים אך לא קיימים על המארח: ', 'Declared but not on the host: ')}`
           + d.declared_absent.map(a=>`<span class="mono">${esc(a.volume)}</span>`).join(', ') + `</div>` : '');
   });
 
   put('binds','binds', () => {
     $('c-binds').textContent = `${d.binds.length}`;
-    return table(['נתיב','גודל','כיסוי'],
+    return table(L(['נתיב','גודל','כיסוי'], ['Path','Size','Coverage']),
       d.binds.map(b => [`<span class="mono">${esc(b.path)}</span>`,
         `<span class="num">${bytes(b.bytes)}</span>`, cover(b.coverage)]));
   });
@@ -2126,15 +2412,15 @@ function render(d){
       for (const db of inst.databases){
         rows.push([`<span class="mono">${esc(inst.container)}</span>`,
           `<span class="mono">${esc(db.name)}</span>`, `<span class="num">${bytes(db.bytes)}</span>`,
-          `<span class="dim">${one((db.tables||[]).length,'טבלה אחת','טבלאות')}</span>`]);
+          `<span class="dim">${one((db.tables||[]).length,L('טבלה אחת','One table'),L('טבלאות','tables'))}</span>`]);
       }
     }
-    return table(['מכולה','מסד','גודל','טבלאות'], rows);
+    return table(L(['מכולה','מסד','גודל','טבלאות'], ['Container','Database','Size','Tables']), rows);
   });
 
   put('redis','redis', () => {
     $('c-redis').textContent = `${d.redis.length}`;
-    return table(['מכולה','מפתחות','Keyspace'],
+    return table(L(['מכולה','מפתחות','Keyspace'], ['Container','Keys','Keyspace']),
       d.redis.map(r => [`<span class="mono">${esc(r.container)}</span>`,
         `<span class="num">${esc(r.keys)}</span>`,
         `<span class="mono dim">${esc((r.keyspace||[]).join(' · '))}</span>`]));
@@ -2142,18 +2428,18 @@ function render(d){
 
   put('secrets','secrets', () => {
     $('c-secrets').textContent = `${d.secret_paths.filter(x=>x.coverage==='covered (secrets)').length}`;
-    return table(['נתיב','גודל','מצב'],
+    return table(L(['נתיב','גודל','מצב'], ['Path','Size','State']),
       d.secret_paths.map(x => [`<span class="mono">${esc(x.path)}</span>`,
         `<span class="num">${x.exists?bytes(x.bytes):'—'}</span>`, cover(x.coverage)]));
   });
 
   put('apps','apps', () => {
     $('c-apps').textContent = `${d.apps.length}`;
-    return table(['אפליקציה','שכבה','מצב','אחסונים','גיבוי ייעודי'],
+    return table(L(['יישום','שכבה','מצב','אחסונים','גיבוי ייעודי'], ['App','Layer','State','Volumes','Own backup']),
       d.apps.map(a => [`<span class="mono">${esc(a.id)}</span>`, `<span class="dim">${esc(a.layer)}</span>`,
-        a.enabled?'<span class="badge ok">פעילה</span>':'<span class="badge off">מכובה</span>',
+        a.enabled?`<span class="badge ok">${L('פעיל', 'On')}</span>`:`<span class="badge off">${L('מכובה', 'Off')}</span>`,
         (a.volumes||[]).length ? `<span class="mono">${esc(a.volumes.join(', '))}</span>` : '<span class="dim">—</span>',
-        a.backup_hook?'<span class="badge ok">כן</span>':'<span class="dim">—</span>']));
+        a.backup_hook?`<span class="badge ok">${L('כן', 'Yes')}</span>`:'<span class="dim">—</span>']));
   });
 
   // A DEEP LINK IS HONOURED AFTER THE FIRST DRAW, not on arrival: a section that is still a skeleton
@@ -2162,12 +2448,16 @@ function render(d){
 }
 
 /* @bina-said:start */
-var binaSaid = (status) => (!status ? "אין תשובה מהשירות"
-  : status < 300 ? "התשובה אינה מה שהמסך ציפה לו — רענן את הדף"
-  : status === 401 ? "הכניסה פגה — רענן את הדף" : status === 403 ? "אין הרשאה לפעולה הזאת"
-  : status === 404 ? "השירות לא מכיר את הבקשה הזאת"
-  : status > 501 && status < 505 ? "השירות אינו זמין כרגע" : status >= 500 ? "השירות נתקל בשגיאה"
-  : "הבקשה נדחתה");
+// (in the office's language: the page's `L` from the bina-lang runtime when it has one, else the Hebrew — DGO-3313)
+var binaSaid = (status) => ((L) => (!status ? L("אין תשובה מהשירות", "The service did not answer")
+  : status < 300 ? L("התשובה אינה מה שהמסך ציפה לו — רענן את הדף", "The response wasn't what this page expected — refresh the page")
+  : status === 401 ? L("הכניסה פגה — רענן את הדף", "Your sign-in expired — refresh the page")
+  : status === 403 ? L("אין הרשאה לפעולה הזאת", "You don't have permission to do this")
+  : status === 404 ? L("השירות לא מכיר את הבקשה הזאת", "The service doesn't recognize this request")
+  : status > 501 && status < 505 ? L("השירות אינו זמין כרגע", "The service is not available right now")
+  : status >= 500 ? L("השירות נתקל בשגיאה", "The service ran into an error")
+  : L("הבקשה נדחתה", "The request was refused")))(
+    (typeof window !== "undefined" && typeof window.L === "function") ? window.L : (he) => he);
 // a request that could not even be sent answers like one that was refused, with status 0
 var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: async () => "" });
 /* @bina-said:end */
@@ -2183,14 +2473,14 @@ async function poll(force){
     const d = await answer(await fetch('api/inventory' + (force ? '?refresh=true' : '')).catch(binaNoAnswer));
     render(d);
     clearTimeout(timer);
-    // Poll only while a sweep is in flight. An idle page must not keep waking the host.
+    // Poll only while a sweep is in flight. An idle page must not keep waking the host. (poll: transient)
     if (d.state === 'running') timer = setTimeout(() => poll(false), 1200);
   }catch(e){
     $('sub').innerHTML = `<span class="badge bad">${esc(e.message)}</span>`;
-    $('refresh').disabled = false; $('refresh').textContent = 'נסה שוב';
+    $('refresh').disabled = false; $('refresh').textContent = L('נסה שוב', 'Try again');
     // nothing was ever read: the two bars under «סיכום הנתונים» went on saying "any moment now" beneath a
     // heading that says no answer came. What was drawn by an earlier answer stays as it is.
-    if ($('summary').querySelector(':scope > .sk')) $('summary').innerHTML = '<div class="empty">אין מה להציג עד שהשירות יענה.</div>';
+    if ($('summary').querySelector(':scope > .sk')) $('summary').innerHTML = `<div class="empty">${L('אין מה להציג עד שהשירות יענה.', 'Nothing to show until the service answers.')}</div>`;
   }
 }
 
@@ -2216,11 +2506,12 @@ async function followJob(id, label){
       $('joblog').scrollTop = $('joblog').scrollHeight;
       if (j.state === 'done' || j.state === 'failed'){
         // the job's exit code is the engine's word: one hover away, not in the line
-        $('jobtitle').textContent = `${label} — ${j.state === 'done' ? 'הושלם' : 'נכשל'}`;
-        $('jobtitle').title = `קוד יציאה ${j.returncode}`;
+        $('jobtitle').textContent = `${label} — ${j.state === 'done' ? L('הושלם', 'done') : L('נכשל', 'failed')}`;
+        $('jobtitle').title = L(`קוד יציאה ${j.returncode}`, `Exit code ${j.returncode}`);
         loadArchives();
         return;
       }
+      // poll: transient — the job's own log, until it is done or failed
       jobTimer = setTimeout(step, 1500);
     }catch(e){ $('jobtitle').textContent = `${label} — ${e.message}`; }
   };
@@ -2229,7 +2520,7 @@ async function followJob(id, label){
 }
 
 async function startExport(appId){
-  const label = appId ? `ייצוא ${appId}` : 'ייצוא מלא';
+  const label = appId ? L(`ייצוא ${appId}`, `Export ${appId}`) : L('ייצוא מלא', 'Full export');
   try{
     const q = 'api/export?mode=full&quiesce=false' + (appId ? `&app=${encodeURIComponent(appId)}` : '');
     const j = await answer(await fetch(q, {method: 'POST'}).catch(binaNoAnswer));
@@ -2247,16 +2538,16 @@ async function loadArchives(){
     const rows = d.archives || [];
     $('c-archives').textContent = rows.length ? `${rows.length}` : '';
     $('archives').innerHTML = rows.length
-      ? table(['ארכיון','היקף','נוצר','פריטים','גודל','מצב'], rows.map(x => [
+      ? table(L(['ארכיון','היקף','נוצר','פריטים','גודל','מצב'], ['Archive','Scope','Created','Items','Size','State']), rows.map(x => [
           `<span class="mono">${esc(x.name)}</span>`,
-          x.app ? `<span class="badge info">${esc(x.app)}</span>` : '<span class="badge ok">מלא</span>',
-          `<span class="num">${x.created ? new Date(x.created).toLocaleString('he-IL') : '—'}</span>`,
+          x.app ? `<span class="badge info">${esc(x.app)}</span>` : `<span class="badge ok">${L('מלא', 'Full')}</span>`,
+          `<span class="num">${x.created ? new Date(x.created).toLocaleString(WHEN) : '—'}</span>`,
           `<span class="num">${x.artifacts ?? '—'}</span>`,
           `<span class="num">${x.bytes != null ? bytes(x.bytes) : '—'}</span>`,
           x.error ? `<span class="badge bad">${esc(x.error)}</span>`
                   : (x.quiesced ? '<span class="badge ok">quiesced</span>'
                                 : '<span class="badge warn">live</span>')]))
-      : `<div class="empty">אין ארכיונים תחת ${esc(d.root||'')} עדיין.</div>`;
+      : `<div class="empty">${L(`אין ארכיונים תחת ${esc(d.root||'')} עדיין.`, `No archives under ${esc(d.root||'')} yet.`)}</div>`;
   }catch(e){ $('archives').innerHTML = `<span class="badge bad">${esc(e.message)}</span>`; }
 }
 
@@ -2272,6 +2563,13 @@ document.addEventListener('click', ev => {
 $('exportall').onclick = () => startExport(null);
 $('refresh').onclick = () => { $('refresh').disabled = true; poll(true); };
 poll(false);
+// A page left open — a phone's tab brought back the next day — never asked again, and its sweep was read as today's
+// (DGO-2864: «נסרק ב-3.12 19:00» at 13:22 the next day). It asks when it is seen again, and every 15 minutes while it
+// is; the service sweeps again only when its last sweep is older than SWEEP_STALE_AFTER, and a hidden page never asks.
+const askAgain = () => { if (!document.hidden && !$('refresh').disabled) poll(false); };
+document.addEventListener('visibilitychange', askAgain);
+addEventListener('pageshow', e => { if (e.persisted) askAgain(); });
+setInterval(askAgain, 15 * 60 * 1000);
 loadArchives();
 
 /* The menu: this screen's places are its SECTIONS (the `data-nav` attributes above), so it declares
@@ -2280,9 +2578,12 @@ loadArchives();
    pane is narrow. The address of a section is written and read below. */
 (function () {
   var el = document.getElementById('sideNav');
+  // the sections' `data-nav` pairs are applied BEFORE the menu reads them (the runtime's own pass waits for
+  // DOMContentLoaded, and this runs before it)
+  if (window.BinaLang) BinaLang.apply(document);
   if (el && typeof BinaNav !== 'undefined') BinaNav.mount(el, {
     id: 'data-management', sections: '[data-nav]',
-    brand: { name: 'ניהול נתונים', sub: 'כל מה שהלשכה שומרת', avatar: 'נ' },
+    brand: { name: L('ניהול נתונים', 'Data management'), sub: L('כל מה שהלשכה שומרת', 'Everything the office keeps'), avatar: L('נ', 'D') },
   });
 })();
 

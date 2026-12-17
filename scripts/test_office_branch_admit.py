@@ -21,7 +21,8 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIB = os.path.join(HERE, "lib.sh")
-CLEAN = ("DGO_BRANCH", "DGO_BRANCH_ENFORCE", "DGO_GIT_OVERRIDE", "BBOX_BRANCH_ADMITTED", "REPO_ROOT")
+CLEAN = ("DGO_BRANCH", "DGO_BRANCH_ENFORCE", "DGO_GIT_OVERRIDE", "DGO_BRANCH_ADMITTED", "REPO_ROOT",
+         "BBOX_BRANCH_ADMITTED")   # lib.sh would move the former name in from the runner: until cli-108
 
 
 class OfficeBranchAdmit(unittest.TestCase):
@@ -55,7 +56,7 @@ class OfficeBranchAdmit(unittest.TestCase):
         env["DOCKER_CONFIG"] = self.repo                 # sourcing lib.sh says nothing about this machine's docker
         # as dgo runs it: set -euo pipefail, and the check's own answer read with `|| rc=$?`
         script = ('set -euo pipefail; . "$1"; rc=0; office_branch_admit "dgo run" || rc=$?; '
-                  'echo "rc=${rc} said=${BBOX_BRANCH_ADMITTED:-}"')
+                  'echo "rc=${rc} said=${DGO_BRANCH_ADMITTED:-}"')
         p = subprocess.run(["bash", "-c", script, "test", LIB], capture_output=True, text=True, env=env,
                            cwd=self.repo, timeout=60)
         rc = [l for l in p.stdout.splitlines() if l.startswith("rc=")]
@@ -139,7 +140,7 @@ class OfficeBranchAdmit(unittest.TestCase):
     def test_once_per_job(self):
         self.env_file("DGO_BRANCH=o-dgo\nDGO_BRANCH_ENFORCE=1\n")
         self.git("checkout", "-q", "other")
-        rc, err = self.admit({"BBOX_BRANCH_ADMITTED": "1"})
+        rc, err = self.admit({"DGO_BRANCH_ADMITTED": "1"})
         self.assertEqual(rc, "rc=0 said=1")
         self.assertEqual(err.strip(), "")
 

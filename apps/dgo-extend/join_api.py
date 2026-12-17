@@ -378,7 +378,10 @@ class Hub:
         self.notify(f"dgo-join-{offer['office']}-{offer['offer_id'][:8]}",
                     f"הלשכה {label} הצטרפה בהזמנה",
                     f"{offer['office']} ({fingerprint_of(offer['identity'])}) הצטרפה מ-{source or 'כתובת לא ידועה'} "
-                    f"בהזמנה {iid}, כיוון {direction}.", "info")
+                    f"בהזמנה {iid}, כיוון {direction}.", "info",
+                    en=(f"The office {label} joined with an invite",            # the English twin (DGO-3313)
+                        f"{offer['office']} ({fingerprint_of(offer['identity'])}) joined from "
+                        f"{source or 'an unknown address'} with invite {iid}, direction {direction}."))
         log.info("%s joined with invite %s from %s", offer["office"], iid, source or "?")
         return {"state": "approved", "reply": reply}
 
@@ -424,7 +427,11 @@ class Hub:
         if tell:
             self.notify(f"dgo-join-request-{rid}", f"{label} מבקשת להצטרף",
                         f"הלשכה {offer['office']} (טביעת אצבע {fp}) מבקשת להצטרף ללשכה הזאת מ-{source or '?'}. "
-                        "אשרו או דחו במסך „הרחבת הלשכה”, או: dgo link join approve " + offer["office"], "warning")
+                        "אשרו או דחו במסך „הרחבת הלשכה”, או: dgo link join approve " + offer["office"], "warning",
+                        en=(f"{label} asks to join",                            # the English twin (DGO-3313)
+                            f"The office {offer['office']} (fingerprint {fp}) asks to join this office from "
+                            f"{source or '?'}. Approve or refuse on the “DGO Extend” screen, or: "
+                            "dgo link join approve " + offer["office"]))
         log.info("join request %s from %s (%s) at %s", rid, offer["office"], fp, source or "?")
         return {"state": "pending", "request": rid, "poll": poll, "fingerprint": fp, "expires_at": expires}
 
@@ -636,21 +643,107 @@ def pin_holds(pin: str, identity: dict) -> bool:
 
 
 class Joiner:
-    def __init__(self, engine: pair_api.Pairing, store: Path, now=time.time, http=_http, env=None):
+    """The joining office's half. What it joins is DECLARED: `DGO_JOIN` in the environment (`.env`), or — for the
+    office's own joiner (`takes_codes`) — an invite a person pasted or scanned on this office's screen (`take`, v04b-101,
+    DGO-2382), kept in this joiner's own store. The environment wins: a line in `.env` is the office's declaration,
+    and a code given on the screen while it stands would never be used, so it is refused there in words."""
+
+    def __init__(self, engine: pair_api.Pairing, store: Path, now=time.time, http=_http, env=None,
+                 takes_codes: bool | None = None):
         self.engine = engine
         self.store = _Store(store)
         self.now = now
         self.http = http
         self.env = env
+        # the office's own joiner reads the process environment (env=None) and takes codes from its screen; a client's
+        # joiner (env given) is declared by the herd file alone
+        self.takes_codes = (env is None) if takes_codes is None else bool(takes_codes)
         self.lock = threading.RLock()
         self.live: dict = {}         # the request being waited on: {rid, poll, offer_rid, hub}
         self.last: dict = {"state": "off"}
         self.rest_until = 0.0
         self.fails = 0               # failures in a row: each doubles the rest, up to RETRY_CAP (DGO-2111 root 22)
         self.force = False           # `again`: ask even though a record of the host is here
+        self._thread: threading.Thread | None = None
+
+    def _taken(self) -> dict:
+        """The code a person gave this office on its screen: {text, direction, hub, label, at} — or {}."""
+        if not self.takes_codes:
+            return {}
+        row = self.store.load().get("declared")
+        return row if isinstance(row, dict) and str(row.get("text") or "").startswith(INVITE_PREFIX) else {}
+
+    def has_declaration(self) -> bool:
+        """Whether there is anything to join: the environment's line, or a code taken on the screen."""
+        return declared(self.env) or bool(self._taken())
 
     def _cfg(self) -> dict | None:
-        return parse_declaration(self.env)
+        cfg = parse_declaration(self.env)
+        if cfg is not None:
+            return cfg
+        taken = self._taken()
+        if not taken:
+            return None
+        return parse_declaration({"DGO_JOIN": taken["text"], "DGO_JOIN_DIRECTION": taken.get("direction") or "both"})
+
+    def take(self, text: str, direction: str = "both") -> dict:
+        """«One code»: an invite (`DGOJOIN1:`) pasted or scanned on THIS office's screen starts the join at once —
+        no `.env` line and no `dgo run`. Read and checked whole before anything is kept; kept in this joiner's own
+        store (the app's data, 0600) so a restart carries the join on; then one pass runs while the person waits, and
+        the loop carries it from there. Answers the joiner's status."""
+        if not self.takes_codes:
+            raise PairError("הלשכה הזאת אינה מקבלת קוד הצטרפות מהמסך", 409)
+        if declared(self.env):
+            raise PairError("ה-.env של הלשכה הזאת כבר מצהיר על הצטרפות (DGO_JOIN), וההצהרה שם קובעת — קוד מהמסך "
+                            "לא ישמש כל עוד היא שם. הסירו את השורה מה-.env והפעילו מחדש, או השאירו אותה", 409)
+        raw = re.sub(r"\s+", "", str(text or ""))
+        if not raw:
+            raise PairError("לא הודבק קוד", 400)
+        if not raw.startswith(INVITE_PREFIX):
+            raise PairError(f"זה אינו קוד הזמנה — הזמנה מתחילה ב-{INVITE_PREFIX}. קוד שמתחיל ב-DGOPAIR1: הוא "
+                            "הצעת צימוד: מדביקים אותו במסך של הלשכה השנייה", 400)
+        direction = str(direction or "both").strip().lower()
+        cfg = parse_declaration({"DGO_JOIN": raw, "DGO_JOIN_DIRECTION": direction})     # every refusal in words
+        inv = cfg["invite"]
+        home = self.engine._home()                 # an office with no identity yet is refused here, naming the command
+        if inv.get("office") and inv["office"] != home["id"]:
+            raise PairError(f"ההזמנה היא ללשכה {inv['office']}, והלשכה הזאת היא {home['id']} — בקשו מהלשכה המזמינה "
+                            "הזמנה לכל לשכה, או הזמנה בשם של הלשכה הזאת", 409)
+        if secrets.compare_digest(str(inv.get("pin") or ""), str((home.get("identity") or {}).get("ed25519") or "")):
+            raise PairError("זו הזמנה של הלשכה הזאת עצמה — מדביקים אותה במסך של הלשכה שמצטרפת", 409)
+        with self.lock:
+            doc = self.store.load()
+            doc["declared"] = {"text": raw, "direction": direction, "hub": cfg["hub"],
+                               "label": inv.get("label") or "", "at": int(self.now())}
+            self.store.save(doc)
+            self.live, self.rest_until, self.fails, self.force = {}, 0.0, 0, False
+        log.info("a join code was given on the screen: %s (%s)", cfg["hub"], direction)
+        self.step()
+        self.ensure_running()
+        return self.status()
+
+    def drop_code(self) -> dict:
+        """Stop joining by the screen's code. A link it already wrote stays — taking a link down is the pairing's
+        own act (`DELETE /api/pair/<office>`), never a side effect of this."""
+        if not self.takes_codes:
+            raise PairError("הלשכה הזאת אינה מקבלת קוד הצטרפות מהמסך", 409)
+        with self.lock:
+            doc = self.store.load()
+            had = doc.pop("declared", None)
+            if had is not None:
+                self.store.save(doc)
+            if not declared(self.env):
+                self.live = {}
+                self._say("off")
+        return self.status()
+
+    def ensure_running(self) -> None:
+        """The loop, started once — at boot when something is declared, or when a code is taken on the screen."""
+        with self.lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._thread = threading.Thread(target=self.run_forever, daemon=True, name="dgo-join")
+            self._thread.start()
 
     @staticmethod
     def _door_of(cfg: dict) -> str:
@@ -666,6 +759,12 @@ class Joiner:
         except Exception:  # noqa: BLE001 — a status never fails
             pass
         out["joined"] = self.store.load().get("joined") or {}
+        # where the declaration comes from, and — for a code given on the screen — the host it names; never the
+        # code itself (it holds the invite's access key)
+        taken = self._taken()
+        out["declared_by"] = "env" if declared(self.env) else "screen" if taken else ""
+        if taken and out["declared_by"] == "screen":
+            out["code"] = {k: taken.get(k) for k in ("hub", "label", "direction", "at")}
         return out
 
     def _say(self, state: str, **facts) -> dict:
@@ -935,6 +1034,16 @@ def build_admin_router(hub: Hub, joiner: Joiner, clients=None):
     @router.post("/api/join/again")
     async def again():
         return await guarded(joiner.forget)
+
+    # «one code» (v04b-101): an invite pasted or scanned on THIS office's /connect starts the join at once
+    @router.post("/api/join/accept")
+    async def accept(request: Request):
+        b = await body_of(request)
+        return await guarded(joiner.take, str(b.get("text") or ""), str(b.get("direction") or "both"))
+
+    @router.delete("/api/join/accept")
+    async def drop():
+        return await guarded(joiner.drop_code)
 
     @router.post("/api/invite")
     async def invite(request: Request):
@@ -1229,6 +1338,50 @@ def selftest() -> list[str]:
     hub.approve("claude-flaky")
     if jf.step().get("state") != "joined":
         problems.append("…and the approval given meanwhile completes on the next pass")
+
+    # ── «one code» on the screen (v04b-101): no .env line, no `dgo run` ────────────────────────
+    def screen_joiner(ports, name, env=None):
+        j = Joiner(pair_api.Pairing(ports), tmp / name, http=shim(hub), env={} if env is None else env,
+                   takes_codes=True)
+        j.ensure_running = lambda: None            # the test drives the passes itself: no thread is left behind
+        return j
+
+    screen_inv = hub.invite_create("", "both", ttl=3600)
+    lab = pair_api._MemoryPorts("lab-screen", "Lab", slot=1)
+    js2 = screen_joiner(lab, "j-screen.json")
+    if js2.has_declaration() or js2.step().get("state") != "off":
+        problems.append("a fresh office declares nothing until a code is given")
+    # carried as a person carries it: in groups, with spaces and a line break
+    spaced = " ".join(screen_inv["text"][i:i + 40] for i in range(0, len(screen_inv["text"]), 40)) + "\n"
+    st = js2.take(spaced, "both")
+    if st.get("state") != "joined" or "vps1" not in lab.records or "lab-screen" not in vps1.records:
+        problems.append(f"a code pasted on the screen joins at once, with no .env and no run: {st}")
+    if st.get("declared_by") != "screen" or (st.get("code") or {}).get("hub") != f"https://{LINK}" \
+            or screen_inv["text"] in json.dumps(st) or parse_invite(screen_inv["text"])["key"] in json.dumps(st):
+        problems.append(f"the status names the screen's code by its host — never the code, never its key: {st}")
+    if os.name == "posix" and (os.stat(tmp / "j-screen.json").st_mode & 0o777) != 0o600:
+        problems.append("the kept code (it holds the invite's access key) is readable by its owner alone")
+    js3 = screen_joiner(lab, "j-screen.json")         # the app restarted: the same store, a new joiner
+    if not js3.has_declaration() or js3.step().get("state") != "joined":
+        problems.append("a restarted office still holds the screen's code and its link, and does not ask again")
+    blank = screen_joiner(pair_api._MemoryPorts("lab-x", "X", slot=1), "j-x.json")
+    for why, args in (("an empty paste", ("",)), ("a pairing offer pasted as a code", ("DGOPAIR1:abc",)),
+                      ("a broken invite", ("DGOJOIN1:garbage",)), ("a direction that is none", (screen_inv["text"], "all")),
+                      ("an invite named for another office", (hub.invite_create("someone-else", "both")["text"],))):
+        refused(why, blank.take, *args)
+    if blank.store.load().get("declared") or blank.has_declaration():
+        problems.append("a refused code is never kept")
+    refused("the office's own invite, pasted on its own screen", screen_joiner(vps1, "j-own.json").take,
+            hub.invite_create("", "both")["text"])
+    refused("a screen code while .env declares a join", screen_joiner(
+        pair_api._MemoryPorts("lab-env", "E", slot=1), "j-env.json", env={"DGO_JOIN": minted["text"]}).take,
+        screen_inv["text"])
+    refused("a client's joiner takes no code from the screen",
+            ClientJoiner(pair_api.Pairing(pair_api._MemoryPorts("lab-c", "C", slot=1)), tmp / "j-c.json", "lab-c",
+                         env={}, http=shim(hub)).take, screen_inv["text"])
+    out = js3.drop_code()
+    if out.get("declared_by") or js3.has_declaration() or js3.step().get("state") != "off" or "vps1" not in lab.records:
+        problems.append(f"dropping the code stops the joining and keeps the link it wrote: {out}")
 
     # ── the declaration, read ────────────────────────────────────────────────────────────────────
     for bad in ({"DGO_JOIN": "http://link.example.org"}, {"DGO_JOIN": "https://"},

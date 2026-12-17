@@ -16,6 +16,8 @@ Exampleu's office reads its client's Google Drive and must never be able to writ
       browser), at the broker's callback and at a relayed completion, also one started before the declaration
     · what came before the declaration is held to it too: the vault hands out no wider Drive account, takes no
       wider renewal back, adds no wider account by hand, and re-pushes no provider-wide grant into n8n
+    · where Gmail is declared read-only too (DGO-1436), its consent asks for gmail.readonly alone, a token carrying
+      mail.google.com or gmail.modify besides is refused, and a full Gmail account from before is not handed out
     · a read-only declaration for a protocol with no read-only scopes is refused, never widened, never a 500
 
 Hermetic: the vault lives in a temporary directory and the token exchange is replaced.
@@ -45,6 +47,7 @@ RO = "https://www.googleapis.com/auth/drive.readonly"
 FULL = "https://www.googleapis.com/auth/drive"
 MAIL = "https://mail.google.com/"
 MODIFY = "https://www.googleapis.com/auth/gmail.modify"
+GMAIL_RO = "https://www.googleapis.com/auth/gmail.readonly"
 EMAIL = "https://www.googleapis.com/auth/userinfo.email"
 
 
@@ -244,17 +247,61 @@ def main() -> int:
     r = c.get("/oauth/callback?" + urllib.parse.urlencode({"code": "B3", "state": "drive_google_oauth|as_instance"}))
     check(r.status_code == 409 and accounts() == ["drive_google_oauth"], "…and a wider token there is refused too")
 
-    # ── a declaration with no read-only list is refused, never widened, never a 500 ──
-    st = asked(door_start(c, protocol="mail_gmail_oauth"))["state"][0]
+    # ── the office declares Gmail read-only too: the tenant card reads it through the API (DGO-1436) ──
     os.environ["OAUTH_READONLY_PROTOCOLS"] = "drive_google_oauth,mail_gmail_oauth"
+    fresh_vault()
     r = c.get("/oauth/mail_gmail_oauth/start?as_instance=1")
-    check(r.status_code == 409 and "mail_gmail_oauth" in (r.get_json() or {}).get("error", ""),
-          "a read-only declaration for a protocol with no read-only scopes is refused")
-    granted["scope"] = f"openid {EMAIL} {MAIL} {MODIFY}"
-    r = c.post("/oauth/relayed", json={"code": "M1", "state": st, "bind": SECRET})
-    check(r.status_code == 409 and "mail_gmail_oauth" not in accounts(),
-          "…a consent in flight when that declaration was made is refused as such, not a server error")
+    check(r.status_code == 200 and scope_of(r) == ["openid", "email", GMAIL_RO] and "include_granted_scopes" not in asked(r)
+          and (r.get_json() or {}).get("read_only") is True,
+          "Gmail declared read-only: its consent asks Google for gmail.readonly alone, said read-only")
+    r = door_start(c, protocol="mail_gmail_oauth")
+    check(r.status_code == 200 and scope_of(r) == ["openid", "email", GMAIL_RO],
+          "…mailview's door asks the same, never mail.google.com")
+    for extra, what in ((f"openid {EMAIL} {GMAIL_RO} {MAIL}", "a token carrying mail.google.com besides"),
+                        (f"openid {EMAIL} {GMAIL_RO} {MODIFY}", "a token carrying gmail.modify besides")):
+        granted["scope"] = extra
+        r = c.get("/oauth/callback?" + urllib.parse.urlencode({"code": "GR0", "state": "mail_gmail_oauth|as_instance"}))
+        check(r.status_code == 409 and accounts() == [], f"{what} is refused, and no account is made")
+    granted["scope"] = f"openid {EMAIL} {GMAIL_RO}"
+    r = c.get("/oauth/callback?" + urllib.parse.urlencode({"code": "GR1", "state": "mail_gmail_oauth|as_instance"}))
+    check(r.status_code == 200 and accounts() == ["mail_gmail_oauth"], "a gmail.readonly token makes the Gmail account")
+    ro_mail = next(iter(app._instances(app.vault_read())))
+    check(c.get(f"/api/instances/{ro_mail}/secret").status_code == 200, "…and the vault hands it out")
+    full_mail = app.create_instance("mail_gmail_oauth", "old", {"access_token": "m", "refresh_token": "m-r",
+                                                                 "scope": f"openid {EMAIL} {MAIL} {MODIFY}"}, "x")
+    r = c.get(f"/api/instances/{full_mail}/secret")
+    check(r.status_code == 409 and "secret" not in (r.get_json() or {}),
+          "a full Gmail account from before the declaration is not handed out")
+    r = c.put(f"/api/instances/{ro_mail}/secret", json={"secret": {"access_token": "renewed", "expires_in": 3599}})
+    check(r.status_code == 200 and app._instances(app.vault_read())[ro_mail]["secret"]["access_token"] == "renewed",
+          "…a routine renewal of the read-only Gmail grant is written back")
     os.environ.pop("OAUTH_READONLY_PROTOCOLS", None)
+    fresh_vault()
+
+    # ── a declaration with no read-only list is refused, never widened, never a 500 ──
+    # Every Google protocol has a read-only list now, so the catalog is served here with Gmail's taken away.
+    real_catalog = app.catalog
+
+    def without_gmail_readonly():
+        cat = real_catalog()
+        for p in cat.values():
+            ((p.get("oauth") or {}).get("protocol_scopes") or {}).get("mail_gmail_oauth", {}).pop("readonly", None)
+        return cat
+
+    app.catalog = without_gmail_readonly
+    try:
+        st = asked(door_start(c, protocol="mail_gmail_oauth"))["state"][0]
+        os.environ["OAUTH_READONLY_PROTOCOLS"] = "drive_google_oauth,mail_gmail_oauth"
+        r = c.get("/oauth/mail_gmail_oauth/start?as_instance=1")
+        check(r.status_code == 409 and "mail_gmail_oauth" in (r.get_json() or {}).get("error", ""),
+              "a read-only declaration for a protocol with no read-only scopes is refused")
+        granted["scope"] = f"openid {EMAIL} {MAIL} {MODIFY}"
+        r = c.post("/oauth/relayed", json={"code": "M1", "state": st, "bind": SECRET})
+        check(r.status_code == 409 and "mail_gmail_oauth" not in accounts(),
+              "…a consent in flight when that declaration was made is refused as such, not a server error")
+    finally:
+        os.environ.pop("OAUTH_READONLY_PROTOCOLS", None)
+        app.catalog = real_catalog
 
     print()
     print("test_oauth_readonly: " + ("all passed" if not FAILS else f"{len(FAILS)} FAILED"))

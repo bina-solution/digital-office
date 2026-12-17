@@ -4,10 +4,17 @@ asks the service on its loopback: no address, no key, no rebuild (DGO-2504).
 
   status [--json]                 the channel graded: 0 works · 1 something waits · 2 down (the exit code says it too)
   settings [--json]               the office's choices for its group
+  group | azaria | access | reports   one section of those choices, by its name (a change: `set <section>.<key>=…`)
   set <path>=<value> …            one choice, e.g. azaria.mode=addressed · azaria.on=false · group.chat_id=-100…
                                   · reports.door-daily.at=07:30 · reports.board-news.on=true
                                   · search.phrases=<a>|<b> · search.sites=<domain>,<domain> · reports.search=on
-  feed [N]                        the group's last N messages (40), with ✓ where the bot answered
+                                  · reports.search.every=14 (days between two of it: 1 every day, 14 every two weeks)
+                                  · look.name=Azaria · look.on=off · look.group_photo=off
+                                  · updates.on=off · updates.window=5 (minutes) · updates.photos=off
+                                  · updates.kinds.comment=false (created, status, comment, files, edits)
+  look [--json]                   the group's look checked and set now: the bot's name and picture (the DGO mark), the
+                                  group's picture (the office's logo in «זהות») — exit 0 right · 1 waits · 2 can't
+  feed [N]                      the group's last N messages (40), with ✓ where the bot answered
   desk                            the owner's requests still open
   flow [N]                        this app's last N events
 """
@@ -28,12 +35,12 @@ def fail(msg, code=DOWN):
     sys.exit(code)
 
 
-def call(method, path, body=None):
+def call(method, path, body=None, timeout=30):
     data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
     req = urllib.request.Request(BASE + path, data=data, method=method,
                                  headers={"content-type": "application/json; charset=utf-8"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         try:
@@ -65,12 +72,20 @@ def local(iso):
 
 #: the leaves that are switches: only these turn «on»/«off»/«true» into a boolean — a group named «yes» stays a name
 SWITCHES = {"azaria.on", "azaria.desk", "azaria.renew", "access.door_requests", "access.only_approved",
-            "rules.errors", "rules.links", "rules.warnings"}
+            "rules.errors", "rules.links", "rules.warnings", "look.on", "look.bot_photo", "look.group_photo",
+            "updates.on", "updates.photos"}
+MARKS = "✓⚠✗"          # a look line's level: 0 right · 1 waits · 2 can't
+
+
+def look_lines(lk):
+    for x in (lk or {}).get("lines") or []:
+        print("  look: %s %s" % (MARKS[x.get("level") or 0], x.get("en") or ""))
 
 
 def change_of(pairs):
     """`a.b=c` words → the settings change the API takes; reports are addressed by their id
-    (`reports.herd=on` is its switch, `reports.herd.at=09:00` its hour, both in one entry)."""
+    (`reports.herd=on` is its switch, `reports.herd.at=09:00` its hour, `reports.herd.every=14` its cadence in days,
+    all in one entry)."""
     change, reps = {}, {}
     for p in pairs:
         if "=" not in p:
@@ -79,12 +94,17 @@ def change_of(pairs):
         keys = path.split(".")
         if keys[0] == "reports" and len(keys) in (2, 3):
             field = keys[2] if len(keys) == 3 else "on"
-            reps.setdefault(keys[1], {"id": keys[1]})[field] = value(v) if field == "on" else v
+            # every: a number of days — anything else travels as typed, and the service says why it is refused
+            reps.setdefault(keys[1], {"id": keys[1]})[field] = (value(v) if field == "on" else
+                                                                int(v) if field == "every" and v.isascii() and v.isdigit() else v)
             continue
         if len(keys) == 1:
             change[keys[0]] = v
         elif len(keys) == 2:
             change.setdefault(keys[0], {})[keys[1]] = value(v) if path in SWITCHES else v
+        elif keys[:2] == ["updates", "kinds"] and len(keys) == 3:
+            # a kind of item event, its switch: updates.kinds.comment=false (DGO-3317)
+            change.setdefault("updates", {}).setdefault("kinds", {})[keys[2]] = value(v)
         else:
             fail("no setting %r" % path, 1)
     if reps:
@@ -106,11 +126,27 @@ def main(argv):
             for line in st.get("lines") or []:
                 print("  " + line)
             az = st["settings"]["azaria"]
-            print("  azaria: %s · answers %s · door %s" % ("on" if az["on"] else "OFF",
-                  "every message" if az["mode"] == "all" else "only when addressed", az["door"]))
+            now = st.get("door_now") or {}     # the chosen door's provider refused the office (DGO-3119)
+            # who answers is ONE setting, the model (DGO-3338): «הגדר מודל <שם>» in the group, or set azaria.model=…
+            print("  azaria: %s · answers %s · model %s%s" % ("on" if az["on"] else "OFF",
+                  "every message" if az["mode"] == "all" else "only when addressed", az.get("model") or "opus (default)",
+                  " (answering through %s meanwhile)" % (now.get("service") or now.get("door")) if now else ""))
+            look_lines(st.get("look"))
         return st["code"]
+    if verb == "look":
+        # a new group picture is framed in pure Python under the service's CPU cap: up to a minute, never cut at 30 s
+        lk = call("POST", "/api/look", {}, timeout=300)
+        if as_json:
+            print(json.dumps(lk, ensure_ascii=False, indent=1))
+        else:
+            look_lines(lk)
+        return lk.get("worst") or 0
     if verb == "settings":
         print(json.dumps(call("GET", "/api/settings"), ensure_ascii=False, indent=1))
+        return 0
+    if verb in ("group", "azaria", "access", "reports"):
+        # one section of the settings by its own name (azg-103, DGO-2547); a change is `set <section>.<key>=<value>`
+        print(json.dumps((call("GET", "/api/settings") or {}).get(verb), ensure_ascii=False, indent=1))
         return 0
     if verb == "set":
         if not args:

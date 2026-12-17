@@ -41,4 +41,16 @@ ok(JSON.stringify(await none.json()) === '{}' && (await none.text()) === '', '�
 const r = await Promise.reject(new TypeError('Failed to fetch')).catch(binaNoAnswer);
 ok(binaSaid(r.status) === binaSaid(0), "what fetch throws never reaches the line: it becomes «" + binaSaid(0) + "»");
 
+// the office's language (DGO-3313): a page with the bina-lang runtime's L, read when the line is said
+const hebrew = statuses.map(binaSaid);
+box.window = { L: (he, en) => en };
+for (const s of statuses) {
+  const said = binaSaid(s);
+  ok(typeof said === 'string' && !/\p{Script=Hebrew}/u.test(said) && !/\d/.test(said), `in an English office status ${s} is said in English, with no code (${said})`);
+}
+ok(new Set([0, 200, 401, 403, 404, 500, 502, 400].map(binaSaid)).size === 8, '…eight situations, eight sentences there too');
+box.window = { L: (he) => he };
+ok(statuses.map(binaSaid).join('|') === hebrew.join('|'), 'and a Hebrew office says exactly what it said before');
+delete box.window;
+
 console.log(`bina-said: ${passed} checks passed`);

@@ -6,4 +6,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 . "${REPO_ROOT}/scripts/lib.sh"
 case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
-dcx exec -T telegram python - chats "$@" < "$(npath "${REPO_ROOT}")/apps/telegram/cli.py"
+errf="$(mktemp)"
+if dcx exec -T telegram python - chats "$@" < "$(npath "${REPO_ROOT}")/apps/telegram/cli.py" 2>"${errf}"; then
+  rm -f -- "${errf}"; exit 0
+fi
+# the account does not answer: its chats are not listed, but the office's group is still heard (DGO-2854) — said as
+# that, never as «the office has no Telegram» (the owner, msg 3144: «אין שום בעיית התחברות זה באג במוצר שלנו»)
+echo "chats: the account's own chats are not listed (it answered $(grep -o 'HTTP [0-9]*' "${errf}" | head -1 || echo 'nothing'))" \
+     "— the office does not need it to hear its group:" >&2
+rm -f -- "${errf}"
+bash "${SCRIPT_DIR}/group" || exit 1

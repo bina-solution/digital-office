@@ -99,11 +99,8 @@ def c_serve_render():
     mapped = doc["http"]["middlewares"]["dgo-remote-macbook-identity"]["headers"]["customRequestHeaders"]
     if mapped.get("X-authentik-username") != "owner@local":
         problems.append(f"the mapped identity must be the local user, got {mapped}")
-    # And the identity layer must know the name, or forwardAuth answers 404 with a live router.
-    hosts = [h["host"] for h in serve.sso_hosts([_synthetic_entry()], cat,
-                                                domain="staging.example.co.il")]
-    if "bina-mac.macbook.console.staging.example.co.il" not in hosts:
-        problems.append(f"no identity provider host for the remote name, got {hosts}")
+    # The identity layer needs no record of the name: forward-auth answers every host the edge sends it
+    # (authentik needed a provider per host, and left the product with that need — DGO-3309).
     return not problems, ("המסלול, הזהות וה-SSO כפי שהמסך צריך" if not problems
                           else "; ".join(problems))
 
@@ -139,26 +136,6 @@ def c_serve_tile():
         problems.append("a local app with the same alias must NOT suppress the remote tile")
     return not problems, (f"tile {t.get('id')} → host {t.get('host')}.<console host>"
                           if not problems else "; ".join(problems))
-
-
-@check("DGO-31 · the compiler registers the served host at the IDENTITY layer too")
-def c_serve_identity_provider():
-    """A router is not a served host until authentik knows the name: measured on this deployment
-    2026-09-30, the emitted router matched and forwardAuth answered 404 for a host nobody had
-    registered, while the edge looked healthy in the access log."""
-    src = (ROOT / "platform/manager/reconcile.py").read_text(encoding="utf-8")
-    blueprint = ROOT / "platform-base/authentik/blueprints/zz-generated-apps.yaml"
-    generated = blueprint.read_text(encoding="utf-8") if blueprint.exists() else ""
-    served_declared = bool(_serve_module().plan(_state(), _catalog())[0])
-    # The slug the compiler emits for a remote host (`serve.sso_hosts`): `dgo-remote-<office>-<alias>`.
-    has = "dgo-remote-" in generated
-    if not served_declared:
-        # Nothing is served to THIS office right now. The emission itself is what can be checked, and
-        # the compiler must not have left a stale provider behind from a declaration that is gone.
-        return (not has), ("אין remote: בלשכה הזאת, וגם אין שארית ב-blueprint" if not has
-                           else "a stale serve provider survived the declaration")
-    return has, (f"blueprint carries {generated.count('provider-dgo-remote-')} remote provider(s)"
-                 if has else "the served host has no identity provider — it will 404 at the outpost")
 
 
 def _state():
@@ -941,7 +918,7 @@ def c_sleeping():
         return False, "a remote app produced no tile"
     d = tiles[0].get("desc") or ""
     shell = (ROOT / "platform-base/console/static/app.js").read_text(encoding="utf-8")
-    fallback = "renderExternalNotice" in shell and "האפליקציה לא נטענה" in shell
+    fallback = "renderExternalNotice" in shell and "היישום לא נטען" in shell
     ok = "מקבוק" in d and fallback
     return ok, (f"tile text: {d[:60]!r} · the shell's Hebrew fallback card exists: {fallback}")
 
@@ -1092,7 +1069,7 @@ def c_remote_chain():
         reconcile.render_remote_entries(reg, [])
         if list(reg.glob("remote.*.json")):
             problems.append("a stale remote record survived the entry that produced it")
-    return (not problems), ("קטלוג → הקרנה → רישום → מסלול: 3 אפליקציות של macbook" if not problems
+    return (not problems), ("קטלוג → הקרנה → רישום → מסלול: 3 יישומים של macbook" if not problems
                             else "; ".join(problems))
 
 
@@ -1410,7 +1387,7 @@ def c_shared_browser_drives():
 PHASE3 = [c_serve_rules, c_serve_render, c_serve_tile, c_catalog_module, c_catalog_fixture,
           c_projection_module, c_remote_chain, c_apps_list_remote, c_remote_cli, c_remote_live,
           c_shared_browser_drives,
-          c_serve_identity_provider, c_serve_file, c_pairing, c_pair_contract, c_link_security,
+          c_serve_file, c_pairing, c_pair_contract, c_link_security,
           c_offer_public, c_live_tile,
           c_door_route, c_door_service, c_door_identity, c_door_waits, c_door_access_record, c_proxy_reload, c_link_listener,
           c_catalog_served, c_identity_seeded, c_agent_list, c_sleeping]

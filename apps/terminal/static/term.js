@@ -95,7 +95,7 @@ async function loadMachines() {
   // blipped simply removes a peer's machines from the picker, which reads as "sharing was withdrawn"
   // (apps/computers draws the same line, for the same reason).
   const shared = (r.d.shared_from || []).map((s) =>
-    (s.ok === false ? `${s.label} (${s.why || "לא ענתה"})` : s.label));
+    (s.ok === false ? `${s.label} (${s.why || "אין תשובה"})` : s.label));
   const sub = $("ttSub");
   if (sub) {
     sub.textContent = "שורת פקודה על מחשבי הלשכה"

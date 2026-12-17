@@ -27,9 +27,8 @@ func keepOwner(path string, old os.FileInfo) {
 }
 
 // handBackFiles is reconcile.py's HAND_BACK_FILES: what the compiler writes outside .generated/, into committed
-// directories — the sign-in's blueprint and the edge's two files.
+// directories — the edge's files.
 var handBackFiles = []string{
-	filepath.Join(authentikDir, "blueprints", generatedBlueprint),
 	filepath.Join("platform-base", "traefik", "config", "zz-https.yaml"),
 	filepath.Join("platform-base", "traefik", "config", "zz-serve.yaml"),
 	filepath.Join("platform-base", "traefik", "config", "zz-public.yaml"),

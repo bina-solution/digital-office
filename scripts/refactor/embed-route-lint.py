@@ -95,6 +95,28 @@ ALLOWED = {
                 "model being edited lives inside FreeCAD, which has no URL of its own to read or write. "
                 "The parametric families are addressed through cad-api and its CLI instead "
                 "(`./dgo cad families|takeoff|model`)",
+    "apps/mcp": "ONE page and no selection to address: the door's address, its tokens, the apps that registered "
+                "and the last calls, all on one screen (apps/mcp/static/index.html — no tab, no view, no row "
+                "that opens). Like machine's dashboard, nothing on it is a place a person sends another person. "
+                "Read 2026-12-12 (the line's gates, Shabbat cell 7.3). The allowance goes the moment it grows a "
+                "screen that selects something",
+    "apps/android-emulator": "an Android phone's own screen, streamed as pixels by noVNC over websockify "
+                             "(apps/android-emulator/server/screen/index.html): which app, which page is the phone's "
+                             "state, inside the emulator, which has no URL of its own to read or write. Around the "
+                             "pixels are the phone's state and one start/stop button, nothing that selects. The phone "
+                             "is addressed through its CLI instead (`python3 apps/android-emulator/device.py "
+                             "status|start|stop|install|shell|screenshot`). Read 2026-12-12 (DGO-3266)",
+    "apps/ollama": "ONE page and no selection to address: the models the office holds, which are loaded now and "
+                   "how much memory they use, all on one screen (apps/ollama/front/index.html — no tab, no view, "
+                   "and the models' rows do not open). Adding a model is OLLAMA_PULL, never the screen. Like "
+                   "machine's dashboard, nothing on it is a place a person sends another person. Read 2026-12-12 "
+                   "(DGO-3266). The allowance goes the moment it grows a screen that selects something",
+    "apps/ci-runner": "ONE page and no selection to address: the runner's state now, its last jobs and GitHub's "
+                      "queue, all on one screen (apps/ci-runner/static/index.html — no tab, no view, and the rows do "
+                      "not open). The one address it has, `?run=<id>` marking one run's rows, is READ from the link "
+                      "a person or an agent writes, and nothing on the screen changes it, so there is nothing to "
+                      "write back. Pause and resume are `./dgo ci-runner pause|resume`. Read 2026-12-12 (DGO-3266). "
+                      "The allowance goes the moment it grows a screen that selects something",
 }
 
 #: Apps whose SCREEN IS in their URL, in code this office does not own. Their front end is the

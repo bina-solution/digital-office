@@ -1,0 +1,12 @@
+# The office's authoritative name server for techglob.co.il (DGO-2820). Authoritative only: a name outside the zone
+# is REFUSED (no server block matches it), so this is never an open resolver. ANY gets the short RFC 8482 answer.
+# `reload`: a changed Corefile is taken within 30 s; the zone is re-read when its serial rises (the file plugin).
+techglob.co.il:53 {
+    bind {$DNS_BIND}
+    file /etc/coredns/techglob.co.il.zone {
+        reload 30s
+    }
+    reload
+    any
+    errors
+}

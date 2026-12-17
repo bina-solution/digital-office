@@ -4,6 +4,9 @@
 #   apps/bina-ds/plugins/voice/tools/accept.sh            # against a throwaway harness built from this tree
 #   BASE_URL=… TOKEN=… accept.sh                          # against a running office (the post-update case)
 #
+# An office's harness no longer prints its launch token into its log (cordis.patch.yml, DGO-3095): only
+# a harness started with DSH_PRINT_URL=1 does, as this script's own throwaway is (below).
+#
 # WHY THIS EXISTS. Every failure in this feature so far was shipped because the test environment was
 # easier than the owner's: a desktop viewport instead of his phone, a 35-second recording instead of
 # the 8-second one he actually makes, and a lab container instead of the office. This script removes
@@ -44,10 +47,12 @@ if [ -n "${BASE_URL:-}" ] && [ -n "${TOKEN:-}" ]; then
   own_office=1
 else
   echo "accept: building ${IMAGE} from this tree…"
-  ( cd "${REPO}" && BBOX_HEAVY_MIN_MB="${BBOX_HEAVY_MIN_MB:-700}" ./scripts/dc build bina-ds ) >/tmp/accept-build.log 2>&1 \
+  floor="${DGO_HEAVY_MIN_MB:-${BBOX_HEAVY_MIN_MB:-700}}"   # a caller's former name is still its choice, until cli-108
+  ( cd "${REPO}" && DGO_HEAVY_MIN_MB="${floor}" ./scripts/dc build bina-ds ) >/tmp/accept-build.log 2>&1 \
     || { echo "accept: build failed — see /tmp/accept-build.log" >&2; tail -5 /tmp/accept-build.log >&2; exit 2; }
   docker rm -f "${HARNESS}" >/dev/null 2>&1 || true
-  docker run -d --name "${HARNESS}" --network "${OFFICE_NET}" \
+  # DSH_PRINT_URL=1: the throwaway prints its launch token into its own log, read just below
+  docker run -d --name "${HARNESS}" --network "${OFFICE_NET}" -e DSH_PRINT_URL=1 \
     -e DSH_HOME=/tmp/dsh-accept -e DSH_PROFILE=bina -e DSH_PORT=3080 \
     -e DSH_OFFICE_ROOT="${REPO}" -e DSH_TRUSTED_HOSTS="bina.localhost console.localhost" \
     -e DSH_PERMISSION_MODE=danger-full-access -e AGENT_TOKEN_FILE=/tmp/dsh-accept/api-token \

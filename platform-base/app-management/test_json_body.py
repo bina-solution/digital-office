@@ -50,12 +50,12 @@ def plane(monkeypatch):
 @pytest.mark.parametrize("path,name", ROUTES)
 @pytest.mark.parametrize("body", NOT_OBJECTS)
 def test_a_body_that_is_not_an_object_is_refused_by_name(plane, path, name, body):
-    before = set(glob.glob(os.path.join(tempfile.gettempdir(), "bbox-install-*")))
+    before = set(glob.glob(os.path.join(tempfile.gettempdir(), "dgo-install-*")))
     r = plane.post(path, json=body)
     assert r.status_code == 400, (name, body, r.status_code, r.get_data(as_text=True)[:300])
     assert "JSON object" in (r.get_json() or {}).get("error", ""), r.get_data(as_text=True)
     # the preview made its work directory before it read the body: a refusal leaves nothing behind
-    assert set(glob.glob(os.path.join(tempfile.gettempdir(), "bbox-install-*"))) == before
+    assert set(glob.glob(os.path.join(tempfile.gettempdir(), "dgo-install-*"))) == before
 
 
 @pytest.mark.parametrize("body", [[], 0, "", False])

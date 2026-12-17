@@ -46,8 +46,9 @@ expect() {   # expect <name> <words the reason starts with, or «» for start> <
 
 machine 12000 5000 1.5 4 60 no;    expect "a free machine, nobody at the desk: start"           ""          6000 3
 machine 5000 5000 1.5 4 60 no;     expect "memory under the job + the desk's reserve: wait"   "memory:"   6000 3
-machine 7536 5000 1.5 4 60 no;     expect "…exactly the job + the reserve: start"               ""          6000 3
-machine 7535 5000 1.5 4 60 no;     expect "…one MB short: wait"                                 "memory:"   6000 3
+# the reserve is 15.5 % of the fixture's 16,000,000 kB (2421 MB), not a fixed 1536 (DGO-2857)
+machine 8421 5000 1.5 4 60 no;     expect "…exactly the job + the reserve: start"               ""          6000 3
+machine 8420 5000 1.5 4 60 no;     expect "…one MB short: wait"                                 "memory:"   6000 3
 machine 600 5000 1.5 4 60 no
 got="$( export HEAVY_PROC="${T}/proc" HEAVY_SYS="${T}/sys" HEAVY_DESK="${T}/desk.json" HEAVY_NOW="${NOW}" HEAVY_RESERVE_MB=0
         . "${HERE}/ops/heavy-ready.sh"; heavy_ready_why 400 1 )"

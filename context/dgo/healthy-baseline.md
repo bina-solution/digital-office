@@ -84,7 +84,7 @@ It reuses the existing lane machinery (`ci-env.sh`, `dgo reset/run`, `ci-verify.
   `ccr_clamp_nofile` (scripts/lib.sh) to cap `PG_NOFILE_HARD` to the kernel's limit. No-op when the host
   already allows the request (normal laptop/VPS).
 - **Concurrent-npm OOM (small hosts):** a parallel `docker compose build` runs many `npm install` at once
-  and OOM-crashes npm ("Exit handler never called"), caching a broken layer. On a proxied host `bbox`/
+  and OOM-crashes npm ("Exit handler never called"), caching a broken layer. On a proxied host `dgo`/
   `baseline` build the first-party images **serially** (`ccr_build_serial`) to bound peak memory. No-op off-cloud.
 - **Small writable-disk allowance (cloud sandbox):** un-pruned build cache from ~13 serial builds otherwise
   fills the allowance to 100% ("No space left on device"). `ccr_build_serial` prunes build cache between
@@ -99,8 +99,8 @@ It reuses the existing lane machinery (`ci-env.sh`, `dgo reset/run`, `ci-verify.
   (`DOCKER_MIN_API_VERSION=1.24 dockerd`) so it accepts the old client — 29.3.1 started so passed the baseline
   (running-the-stack.md, «Docker and traefik»). baseline.sh P0 asks the daemon whether a v1.24 client can list
   containers and marks P0 red when it cannot; it can't restart an already-running daemon itself. **In the
-  cloud sandbox `bbox`'s `need_docker` starts `dockerd` with this flag automatically** (there's no
-  daemon at boot), so any `bbox` command already has a Traefik-compatible daemon.
+  cloud sandbox `dgo`'s `need_docker` starts `dockerd` with this flag automatically** (there's no
+  daemon at boot), so any `dgo` command already has a Traefik-compatible daemon.
 - **WhatsApp** will not pair without a residential/VPS IP (anti-abuse blocks datacenter IPs) — the bot still
   boots; only live pairing is unavailable. This does not affect any baseline criterion.
 - **External integrations** (Google/Gemini) stay unconfigured in the secretless `.env`; the stack is healthy

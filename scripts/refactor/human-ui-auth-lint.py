@@ -8,7 +8,7 @@ and the app carried its own traefik labels, none of which named `authentik@file`
 the editor, n8n's own sign-in page and `/rest/settings` answered the whole internet: measured
 2026-11-09 07:50-08:05 UTC from outside — `https://n8n.exampleu.digital-office.co.il/` and `/signin`
 answered `200` (not `302` to the sign-in), `/rest/settings` answered `200` to anyone, and within two
-minutes of Exampleu's edge restarting two scanners (103.118.191.250, 206.201.3.83) loaded the editor with
+minutes of Exampleu's edge restarting two scanners (93.184.216.56, 93.184.216.57) loaded the editor with
 every asset. The same on vps1, the herd's public door. n8n's own password was the only lock left
 (DGO-1594).
 
@@ -67,9 +67,6 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 # Keyed by the pair and not by the app: an exemption excuses one door, never every door its owner
 # opens later (glitchtip's UI would not be covered by an exemption granted for its DSN host).
 ALLOWED = {
-    ("authentik", "auth"): "the office's sign-in cannot sit behind itself — this host IS the gate "
-                           "every other entry in this file is sent to (platform-base/authentik is "
-                           "the identity provider).",
     ("examplech-services", "services"): "the app's callers are the business's CUSTOMERS, not the "
                                       "office's people: a quote request is the product, and the "
                                       "office's own staff use the same screen. Gating it with the "
@@ -82,6 +79,10 @@ ALLOWED = {
                                 "(DGO-1893); they sign in to its OWN accounts (apps/dgo-cloud/accounts.py: a session cookie "
                                 "or a Bearer key, no forwarded identity header believed), and its admin is an account "
                                 "proven by a verify link, a reset or Google — the office sign-in would close the service.",
+    ("wb-cpq", "cpq"): "WB Construction's own quoting system with its OWN login (apps/wb-cpq/AGENT.md): its routers are its "
+                       "compose's, ONE router for exwpq.com and cpq.<domain>, so this host is exactly as public as exwpq.com "
+                       "was before it had a tile (DGO-2366) — the office sign-in here would put a second login in front of "
+                       "theirs (DGO-3321).",
     # (glitchtip, glitchtip) was here on the reason that gating the host breaks error reporting. It never did:
     # every DSN is the internal glitchtip:8000 (hooks/push), so its screen is now behind the sign-in (DGO-1729).
 }
@@ -187,10 +188,10 @@ def self_test():
         {"host": "a", "port": 1, "auth": "none"}]})])
     check("no host — an in-network endpoint", [], [("a", {"routing": [
         {"port": 1, "auth": "none", "module": dict(mod)}]})])
-    check("an exempted app is not a finding", [], [("authentik", {"routing": [
-        {"host": "auth", "port": 1, "auth": "none", "module": dict(mod)}]})])
-    check("…but the exemption covers THAT host, not the app's next screen", [("authentik", "other")],
-          [("authentik", {"routing": [{"host": "other", "port": 1, "auth": "none", "module": dict(mod)}]})])
+    check("an exempted app is not a finding", [], [("examplech-services", {"routing": [
+        {"host": "services", "port": 1, "auth": "none", "module": dict(mod)}]})])
+    check("…but the exemption covers THAT host, not the app's next screen", [("examplech-services", "other")],
+          [("examplech-services", {"routing": [{"host": "other", "port": 1, "auth": "none", "module": dict(mod)}]})])
     stale_pairs = [f"{aid} ({host})" for aid, host in sorted(ALLOWED)]
     check("an exemption that stopped matching is stale", [], [("a", {"routing": []})],
           want_stale=stale_pairs)

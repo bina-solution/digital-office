@@ -3,6 +3,7 @@ values, keeps everything else byte-for-byte, and reports missing/unused keys.
 
     python3 apps/digital-assets/tests/test_site_kit.py
 """
+import json
 import sys
 from pathlib import Path
 
@@ -118,10 +119,77 @@ def test_files_and_kinds_in_any_attribute():
         assert site_kit.apply(out, bundle)[1]["changed"] == [], (tag, out)
 
 
+def test_structured_data():
+    """`data-da-json` sets fields of the JSON-LD from slots — Google's site name, logo, founder and
+    profiles (DGO-3314): a list field takes the lines, a one-value field the first line, a file its
+    site URL; the page's own JSON stays where no slot has a value, and a second apply changes nothing."""
+    page = ('<html lang="he"><head><script type="application/ld+json" data-da-json="WebSite.name=n; '
+            'WebSite.alternateName=alt; Organization.logo=logo; Organization.founder.name=f; '
+            'Organization.sameAs=p; Organization.email=absent">'
+            '{"@context":"https://schema.org","@graph":[{"@type":"Organization","name":"X","email":"a@b",'
+            '"founder":{"@type":"Person","name":"Old"},"sameAs":["https://old/"]},'
+            '{"@type":"WebSite","name":"X DGO"}]}</script></head></html>')
+    bundle = {"slots": {
+        "n": {"kind": "text", "text": "הלשכה הדיגיטלית"},
+        "alt": {"kind": "list", "text": "DGO\nDigital Office\n"},
+        "logo": {"kind": "image", "url": "http://digital-assets:8985/files/x.png", "sha": "x"},
+        "f": {"kind": "list", "text": "ישראל ישראלי\nשני"},
+        "p": {"kind": "list", "text": "https://github.com/x\nhttps://facebook.com/y"}}}
+    out, rep = site_kit.apply(page, bundle, lambda e: "/_da/x.png")
+    doc = json.loads(out[out.index("{"):out.rindex("}") + 1])
+    org, site = doc["@graph"]
+    assert site["name"] == "הלשכה הדיגיטלית" and site["alternateName"] == ["DGO", "Digital Office"], site
+    assert org["logo"] == "/_da/x.png" and "digital-assets:8985" not in out, org
+    assert org["founder"] == {"@type": "Person", "name": "ישראל ישראלי"}, org
+    assert org["sameAs"] == ["https://github.com/x", "https://facebook.com/y"] and org["email"] == "a@b", org
+    assert rep["missing"] == ["absent"] and len(rep["changed"]) == 5, rep
+    assert site_kit.apply(out, bundle, lambda e: "/_da/x.png") == (out, {**rep, "changed": []}), "not idempotent"
+    mapped = {m["what"]: m["current"] for m in site_kit.scan(out)["mapped"]}
+    assert mapped["json:WebSite.name"] == "הלשכה הדיגיטלית" and mapped["json:Organization.email"] == "a@b", mapped
+    # a page with no slot value keeps its JSON byte for byte; one that is not JSON is said, not broken
+    assert site_kit.apply(page, {"slots": {}})[0] == page
+    bad = '<script type="application/ld+json" data-da-json="WebSite.name=n">{oops</script>'
+    out, rep = site_kit.apply(bad, bundle)
+    assert out == bad and rep["skipped"][0]["why"] == "the element is not JSON", rep
+    # a JSON body that is a bare value has no nodes (it raised, and the page lost every slot); a type with no
+    # field names nothing (it wrote `"": value`); and a file's URL is made absolute against the page's address
+    bare = '<script type="application/ld+json" data-da-json="WebSite.name=n; WebSite=n">42</script>'
+    assert site_kit.apply(bare, bundle)[0] == bare
+    out, _ = site_kit.apply(page, bundle, lambda e: ".assets/x.png", base_url="https://ex.co.il/site/about/")
+    assert '"logo":"https://ex.co.il/site/about/.assets/x.png"' in out, out
+
+
+def test_language():
+    """A page in English never receives a text in Hebrew letters, and a slot whose `lang` is set reaches
+    only pages of that language. Measured (2026-12-13): digital-office.co.il's 45 English pages carry the
+    Hebrew pages' data-da attributes, and the active bundle would have written Hebrew into every one."""
+    bundle = {"slots": {"name": {"kind": "text", "text": "הלשכה הדיגיטלית"},
+                        "brand-en": {"kind": "text", "text": "Bina Solutions", "lang": "en"},
+                        "plain": {"kind": "text", "text": "DGO"},
+                        "logo": {"kind": "image", "url": "http://digital-assets:8985/files/x.png", "sha": "x"}}}
+    page = ('<html lang="en-US"><span data-da="name">The Digital Office</span><b data-da="brand-en">x</b>'
+            '<i data-da="plain">x</i><img data-da-src="logo" src="a.png"></html>')
+    out, rep = site_kit.apply(page, bundle, lambda e: "/_da/x.png")
+    assert ">The Digital Office</span>" in out and ">Bina Solutions</b>" in out and ">DGO</i>" in out, out
+    assert 'src="/_da/x.png"' in out, out
+    assert rep["skipped"] == [{"key": "name", "what": "text", "why": "lang"}] and rep["missing"] == [], rep
+    he = page.replace('lang="en-US"', 'lang="he"')
+    out, rep = site_kit.apply(he, bundle, lambda e: "/_da/x.png")
+    assert ">הלשכה הדיגיטלית</span>" in out and ">x</b>" in out, out
+    assert rep["skipped"] == [{"key": "brand-en", "what": "text", "why": "lang"}], rep
+    # a page that names no language takes every text, as before
+    assert ">הלשכה הדיגיטלית</span>" in site_kit.apply(page.replace(' lang="en-US"', ''), bundle)[0]
+    # the attribute by its whole name (`data-lang` is not the page's), and Hebrew's presentation forms are Hebrew
+    assert site_kit.page_lang('<html data-lang="he" lang="en">') == "en"
+    assert not site_kit.fits({"text": "שׁשׂ"}, "en") and site_kit.fits({"text": "שׁ"}, "he")
+
+
 if __name__ == "__main__":
     test_scan()
     test_apply()
     test_attribute_texts()
     test_any_attribute()
     test_files_and_kinds_in_any_attribute()
-    print("site_kit: 5/5 ok")
+    test_structured_data()
+    test_language()
+    print("site_kit: 7/7 ok")

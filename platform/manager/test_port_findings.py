@@ -118,8 +118,8 @@ class Identity(Patched):
 
 
 class CpuBudget(Patched):
-    """DGO-629: compose-files' own overlays that are not UTF-8 (half-written, another encoding) are written again, as
-    missing ones are — not a UnicodeDecodeError that stopped every dc call, nor a broken file handed to compose."""
+    """DGO-629: compose-files' own overlay that is not UTF-8 (half-written, another encoding) is written again, as
+    a missing one is — not a UnicodeDecodeError that stopped every dc call, nor a broken file handed to compose."""
 
     def test_an_effective_plan_that_is_not_utf8_is_written_again(self):
         (self.gen / "cpu-budget.yml").write_text("services:\n  traefik: {cpus: 1}\n  gone: {cpus: 1}\n", encoding="utf-8")
@@ -132,18 +132,6 @@ class CpuBudget(Patched):
             rc._compiled_services = saved
         self.assertEqual(got, out)
         self.assertIn("Dropped — no such service in the compiled set any more: gone", out.read_text(encoding="utf-8"))
-
-    def test_a_bootstrap_overlay_that_is_not_utf8_is_written_again(self):
-        (self.gen / "compose.yml").write_text("include: []\n", encoding="utf-8")
-        out = self.gen / "authentik-bootstrap.override.yml"
-        out.write_bytes(b"old \xff\n")
-        saved, rc._compiled_services = rc._compiled_services, lambda: {"authentik-bootstrap"}
-        try:
-            got = rc._bootstrap_inputs_overlay()
-        finally:
-            rc._compiled_services = saved
-        self.assertEqual(got, out)
-        self.assertIn("bbox.bootstrap-inputs: ", out.read_text(encoding="utf-8"))
 
 
 class EdgeFiles(Patched):
@@ -222,29 +210,6 @@ class RemoteDoor(unittest.TestCase):
         self.assertEqual(rec["door"], {"base": "http://computers.macbook:9002", "host": "computers.localhost",
                                        "user": "owner"})
         self.assertEqual(list(rec)[-2:], ["door", "remote"])           # the Go twin's key order
-
-
-class SsoDefault(unittest.TestCase):
-    """DGO-630: a route that writes no `auth` is behind the sign-in (the routers' default) — and gets its provider."""
-
-    SSO = {"slug": "notes", "display_name": "Notes", "base_url_env": "NOTES_BASE_URL",
-           "default_host": "notes.localhost"}
-
-    def cat(self, route):
-        return {"notes": {"layer": 3, "routing": [dict(route, host="notes", port=80, sso=self.SSO)]}}
-
-    def test_no_auth_is_sso_for_the_provider_and_the_host(self):
-        for route in ({"auth": "sso"}, {}):                  # the same app, auth written and auth left out
-            cat = self.cat(route)
-            self.assertEqual([(aid, s["slug"], host) for aid, s, host in rc.sso_providers(cat, ["notes"])],
-                             [("notes", "notes", "notes")], route)
-            self.assertEqual(rc.published_hosts(cat, ["notes"]),
-                             {"NOTES_BASE_URL": "notes.${DEPLOYMENT_DOMAIN:-localhost}"}, route)
-
-    def test_auth_none_is_still_open(self):
-        cat = self.cat({"auth": "none"})
-        self.assertEqual(rc.sso_providers(cat, ["notes"]), [])
-        self.assertEqual(rc.published_hosts(cat, ["notes"]), {})
 
 
 if __name__ == "__main__":

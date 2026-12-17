@@ -182,6 +182,132 @@ def thumb(item, size):
     return data
 
 
+# ── a PDF's pages, for the share link's viewer (viewer.py, DGO-2718) ───────────────
+# The share link has no sign-in, so what it can make this service do is bounded and remembered: a page is drawn
+# only within the count measured once, what cannot be opened or drawn is said once a day (a `.none` marker, as
+# for a thumbnail), a file that could not be read is asked again only after READ_RETRY, and no page is drawn
+# taller than a WebP can hold.
+PAGE_WIDTH = 1240        # a page's picture: sharp on a phone's 3× screen, an A4 page at 150 dpi
+PAGE_MAX_H = 12000       # a WebP holds 16383 px a side: a receipt a metre long is drawn narrower, never cut
+PAGE_AHEAD = 4           # the pages drawn after the one asked, from the same read: the viewer asks in order
+MAX_PAGES = 300          # the pages the viewer draws; past them it says the rest is in the file
+READ_RETRY = 300         # storage that did not answer, or a file over MAX_BYTES: not a broken PDF, not every view
+
+
+def _keep(path, data):
+    tmp = path + f".{os.getpid()}.{threading.get_ident()}.tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
+def _marked(none, ttl=NONE_TTL):
+    return os.path.exists(none) and time.time() - os.path.getmtime(none) < ttl
+
+
+def _measured(path):
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def pdf_pages(item):
+    """{"count": N, "sizes": [[w, h], …]} — a PDF's page count and the size of its first MAX_PAGES pages, or None
+    when it is not a PDF this service can open (or larger than it reads). Measured once and kept beside its
+    pictures; a PDF that cannot be opened is tried again after a day, and one that could not be read after
+    READ_RETRY — never on every view."""
+    if _kind(item) != "pdf":
+        return None
+    d = _dir(item["id"])
+    path, none, unread = (os.path.join(d, n) for n in ("pages.json", "pages.none", "pages.unread"))
+
+    def known():
+        return _measured(path), _marked(none) or _marked(unread, READ_RETRY)
+
+    meta, refused = known()
+    if meta or refused:
+        return meta
+    with _one_at_a_time():
+        meta, refused = known()
+        if meta or refused:                  # measured (or refused) by another worker while this one waited
+            return meta
+        try:
+            data = _bytes(item["id"])
+        except requests.RequestException as e:
+            print(f"[drive] {item['id']} was not read to measure its pages: {e}", flush=True)
+            data = None
+        if not data:
+            open(unread, "w").close()
+            return None
+        try:
+            import pypdfium2 as pdfium
+            doc = pdfium.PdfDocument(data)
+            try:
+                meta = {"count": len(doc), "sizes": [list(doc[i].get_size()) for i in range(min(len(doc), MAX_PAGES))]}
+            finally:
+                doc.close()
+        except Exception as e:
+            print(f"[drive] the pages of {item['id']} were not measured: {e}", flush=True)
+        if not meta or not meta["sizes"]:
+            open(none, "w").close()
+            return None
+        _keep(path, json.dumps(meta).encode())
+    return meta
+
+
+def _draw(pg):
+    """One page as a WebP PAGE_WIDTH wide — or narrower, when that would make it taller than PAGE_MAX_H."""
+    w, h = pg.get_size()
+    im = pg.render(scale=min(PAGE_WIDTH / w, PAGE_MAX_H / h)).to_pil()
+    buf = io.BytesIO()
+    (im if im.mode == "RGB" else im.convert("RGB")).save(buf, "WEBP", quality=82, method=4)
+    return buf.getvalue()
+
+
+def pdf_page(item, n):
+    """(bytes) — page `n` (from 1) of a PDF as a WebP, or None. Asked only within the measured pages; drawn once
+    and kept (a file's bytes never change under its id). The first ask of a page also draws the PAGE_AHEAD after
+    it from the same read, each on its own: a page that cannot be drawn is marked and leaves the others drawn."""
+    meta = pdf_pages(item) if Image is not None else None
+    if not meta or not 1 <= n <= len(meta["sizes"]):
+        return None
+    d = _dir(item["id"])
+
+    def pic(i):
+        return os.path.join(d, f"p{i}-{PAGE_WIDTH}.webp")
+
+    def none(i):
+        return os.path.join(d, f"p{i}.none")
+
+    if not os.path.exists(pic(n)) and not _marked(none(n)):
+        with _one_at_a_time():
+            if not os.path.exists(pic(n)) and not _marked(none(n)):
+                try:
+                    import pypdfium2 as pdfium
+                    data = _bytes(item["id"])
+                    doc = pdfium.PdfDocument(data) if data else None
+                except Exception as e:
+                    print(f"[drive] {item['id']} was not opened to draw page {n}: {e}", flush=True)
+                    doc = None
+                if doc is not None:
+                    try:
+                        for i in range(n, min(n + PAGE_AHEAD, len(meta["sizes"])) + 1):
+                            if os.path.exists(pic(i)) or _marked(none(i)):
+                                continue
+                            try:
+                                _keep(pic(i), _draw(doc[i - 1]))
+                            except Exception as e:
+                                print(f"[drive] page {i} of {item['id']} was not drawn: {e}", flush=True)
+                                open(none(i), "w").close()
+                    finally:
+                        doc.close()
+    if not os.path.exists(pic(n)):
+        return None
+    with open(pic(n), "rb") as f:
+        return f.read()
+
+
 def peaks(item, buckets=600):
     """An audio file's waveform: `buckets` loudness values 0..1, decoded at 2 kHz straight from
     storage. A long recording takes a few seconds once; after that it is a file read."""

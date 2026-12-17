@@ -37,7 +37,7 @@ def _esign(method, path, **kw):
     try:
         r = requests.request(method, _CTX['esign'] + path, timeout=kw.pop('timeout', 60), **kw)
     except requests.RequestException:
-        return None, {'ok': False, 'message': 'אפליקציית החתימות לא ענתה'}
+        return None, {'ok': False, 'message': 'יישום החתימות לא ענה'}
     try:
         body = r.json()
     except ValueError:
@@ -97,7 +97,7 @@ def register(app, *, ledger, say, signable, esign, apitools, hop):
                             data={'title': title, 'name': name, 'sender': office or 'הלשכה', 'ref': doc_id,
                                   'days': str(_days(doc)), 'hints': json.dumps([h for h in (customer, office) if h])})
         if resp is None or not body.get('ok'):
-            return say('esign_refused', body.get('message') or 'אפליקציית החתימות סירבה', 502)
+            return say('esign_refused', body.get('message') or 'יישום החתימות סירב', 502)
         return jsonify({'ok': True, 'event': _pages(body['event']), 'parties': body['parties'], 'fields': body['fields'],
                         'found': body.get('found')})
 
@@ -134,7 +134,7 @@ def register(app, *, ledger, say, signable, esign, apitools, hop):
         not answer (never an empty list that reads as «sent to nobody»)."""
         resp, body = _esign('GET', '/api/events', params={'ref': doc_id}, timeout=15)
         if resp is None or not resp.ok:
-            return jsonify({'ok': False, 'events': [], 'message': 'אפליקציית החתימות לא ענתה'})
+            return jsonify({'ok': False, 'events': [], 'message': 'יישום החתימות לא ענה'})
         return jsonify({'ok': True, 'events': [_pages(e) for e in body.get('items') or [] if e.get('status') != 'draft']})
 
     @app.post('/api/fill/event/<eid>/link')
@@ -164,6 +164,6 @@ def register(app, *, ledger, say, signable, esign, apitools, hop):
         try:
             r = requests.get(f"{_CTX['esign']}/api/events/{eid}/download", timeout=120, stream=True)
         except requests.RequestException:
-            return say('esign_unreachable', 'אפליקציית החתימות לא ענתה', 502)
+            return say('esign_unreachable', 'יישום החתימות לא ענה', 502)
         out = {k: v for k, v in r.headers.items() if k.lower() not in hop}
         return Response(r.iter_content(chunk_size=65536), status=r.status_code, headers=out)

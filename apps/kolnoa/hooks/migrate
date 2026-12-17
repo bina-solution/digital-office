@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+#: migrate — an office that ran openmontage moves to kolnoa (DGO-2629); idempotent, safe on every bring-up
+# DGO-2629 · migrate `openmontage` → `kolnoa` — idempotent, safe to run on every bring-up (hooks/prepare runs it).
+#
+# The video studio `openmontage` folded into «קולנוע» (its screen, API and verbs are apps/kolnoa/montage and
+# hooks). An office that ran it — the Dell, or any office that enabled it from the public 0.3.x — has four things
+# that carry the old name, and a rename that only moves files in git leaves each of them behind:
+#   1. its desired state, `openmontage: enabled`. reconcile already READS it as kolnoa (LEGACY_APP_IDS); this
+#      writes it so: kolnoa enabled, the old line archived (dgo-extend's migrate does the same for `offices`).
+#   2. its .env: OPENMONTAGE_WORK_DIR and OPENMONTAGE_CONCURRENCY, carried to KOLNOA_* once, never over a value.
+#   3. its store, data/openmontage/work: used WHERE IT IS (KOLNOA_WORK_DIR names it), never copied or moved —
+#      on the Dell it is a disk of its own and holds every render made since 11-30.
+#   4. its container, openmontage-<deployment>, which no compose file names any more: removed. The store is a bind
+#      mount, so the container holds nothing; the image (upstream and its runtimes) is the one kolnoa runs.
+# It runs only where kolnoa is enabled — which an office's `openmontage: enabled` makes it while kolnoa has no line of
+# its own. An office with BOTH lines and kolnoa off (no office has one: kolnoa shipped off) is not moved by itself:
+# `dgo apps enable kolnoa` there, and its prepare does the rest.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+cd "${REPO_ROOT}"
+note() { printf '[kolnoa migrate] %s\n' "$*"; }
+rc=0
+
+# ── 1. the desired state ─────────────────────────────────────────────────────────────────────────
+# kolnoa first, then the old line: the other way round, a reader between the two writes would take kolnoa for
+# archived (the old line's disposition is what LEGACY_APP_IDS hands it while kolnoa has no line of its own)
+if grep -qE '^\s+openmontage:' platform.state.yaml 2>/dev/null \
+   && ! grep -qE '^\s+openmontage:.*archived' platform.state.yaml 2>/dev/null; then
+  python3 platform/manager/reconcile.py set-state --app kolnoa --state enabled --by migration --create >/dev/null || rc=1
+  python3 platform/manager/reconcile.py set-state --app openmontage --state archived --by migration >/dev/null || rc=1
+  note "platform.state.yaml: openmontage → kolnoa"
+fi
+
+# ── 2. the settings ──────────────────────────────────────────────────────────────────────────────
+carry() {   # carry <old> <new> — the old setting's value under the new name, when only the old one is set
+  local v
+  v="$(read_env_value "$1")"
+  [ -n "${v}" ] && [ -z "$(read_env_value "$2")" ] || return 0
+  env_set "$2" "${v}" && note ".env: $2 carried from $1"
+}
+carry OPENMONTAGE_WORK_DIR KOLNOA_WORK_DIR
+carry OPENMONTAGE_CONCURRENCY KOLNOA_CONCURRENCY
+
+# ── 3. the store at its default place ────────────────────────────────────────────────────────────
+# relative to the app's folder, as the compose default is (apps/openmontage's was ../../data/openmontage/work).
+# FILES are counted, not entries: the studio makes its six empty folders under /work each time it starts
+# (montage/server.py), so a kolnoa that came up once before this ran must not read as a store of its own.
+has_files() { [ -n "$(find "$1" -type f -print -quit 2>/dev/null)" ]; }
+if [ -z "$(read_env_value KOLNOA_WORK_DIR)" ] && has_files data/openmontage/work && ! has_files data/kolnoa/work; then
+  env_set KOLNOA_WORK_DIR ../../data/openmontage/work && note ".env: KOLNOA_WORK_DIR is the old store, data/openmontage/work"
+fi
+
+# ── 4. the old container ─────────────────────────────────────────────────────────────────────────
+old="openmontage-${DN}"
+if docker inspect "${old}" >/dev/null 2>&1; then
+  if docker rm -f "${old}" >/dev/null; then note "container ${old} removed (its store is kept where it is)"; else rc=1; fi
+fi
+exit "${rc}"

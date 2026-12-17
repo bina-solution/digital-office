@@ -10,7 +10,7 @@
   "system": true,
   "version": "0.1.0",
   "summary": {
-    "he": "סיכום הנתונים של כל האפליקציות, גיבוי מלא ושחזור",
+    "he": "סיכום הנתונים של כל היישומים, גיבוי מלא ושחזור",
     "en": "The platform's data inventory, full backup and restore"
   },
   "capabilities": [
@@ -68,7 +68,8 @@
     }
   },
   "data": {
-    "volumes": [],
+    "volumes": ["restic-cache"],
+    "cache": ["restic-cache"],
     "paths": ["data/data-management/state"],
     "moved_from": {"data/data-management/state": "data_management_state"},
     "on_uninstall": "keep"

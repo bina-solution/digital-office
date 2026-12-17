@@ -31,6 +31,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 import blueprints
+import brand_fields
 import clients
 import files
 import posting
@@ -45,7 +46,7 @@ SERVICE = "digital-assets"
 _STATIC = Path(__file__).parent / "static"
 OPS = ["listSlots", "getSlot", "addAsset", "setActive", "plan", "publish", "listMedia", "addMedia",
        "createPost", "getBrand", "getBundle", "listBlueprints", "applyBlueprint", "listChannels",
-       "bindChannel"]
+       "bindChannel", "searchResult"]
 TEXT_KINDS = {"text", "richtext", "link", "handle", "list", "price-list", "hours", "address",
               "phone", "email", "color", "palette"}
 INBOX = "media.inbox"
@@ -565,9 +566,40 @@ def api_brand():
     return propagate.brand()
 
 
+@app.get("/api/where")
+def api_where():
+    """Where each of the business's own fields is FILLED (owner, msg 2929: «תן לי קישור מוכן למקום שצריך
+    למלא אל תשלח אותי לטייל בתוך היישום»). One row per CORE field: its label, the slot that fills it first,
+    whether it is set, and `link` — the screen's own deep link (`#/s/identity?slot=<key>`), absolute when
+    DIGITAL_ASSETS_PUBLIC_URL says how the owner reaches the app. An agent that needs a datum reads this and
+    hands him the link; it never asks him to look for the field."""
+    base = os.environ.get("DIGITAL_ASSETS_PUBLIC_URL", "").rstrip("/")
+    cur = propagate.brand()
+    have = set(cur.get("missing") or [])
+    slots = {s["key"]: s for s in store.list_slots(section="identity")}
+    rows = []
+    for f in brand_fields.CORE:
+        key = f["slots"][0]
+        s = slots.get(key) or {}
+        rows.append({"field": f["field"], "label": f["label"], "group": f.get("group") or "",
+                     "required": bool(f.get("required")), "slot": key,
+                     "section": s.get("section") or "identity",
+                     "set": f["field"] not in have,
+                     "link": f"{base}/#/s/{s.get('section') or 'identity'}?slot={key}"})
+    return {"fields": rows, "missing": cur.get("missing") or [], "base": base}
+
+
 @app.get("/api/bundle")
 def api_bundle():
     return propagate.bundle()
+
+
+@app.get("/api/search-result")
+async def api_search_result(live: int = 1):
+    """How Google shows each website of the business: the result the slots make, the live home page as Google
+    reads it, and every place they disagree (search_result.py, DGO-3314). Read-only."""
+    import search_result
+    return {"sites": await run_in_threadpool(search_result.all_profiles, bool(live))}
 
 
 @app.post("/api/site-kit/scan")
@@ -690,6 +722,9 @@ def _op(name: str, body: dict, actor: str):
         return {"channels": store.list_channels()}
     if name == "bindChannel":
         return store.set_channel_binding(body.get("id") or "", body) or _err("לא נמצא ערוץ", 404)
+    if name == "searchResult":
+        import search_result
+        return {"sites": search_result.all_profiles(bool(body.get("live", True)))}
     return _err("פעולה לא מוכרת", 404)
 
 

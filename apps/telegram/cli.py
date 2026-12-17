@@ -5,6 +5,8 @@ apps/telegram/cli.py`), so it runs from the checkout with no image rebuild, and 
 on 127.0.0.1.
 
     status                   the account: connected, as whom, which chats are listened to, the stream
+    connections              every Telegram connection of the office — a person's account and each bot — and its
+                             state as Telegram answers now (the screen's «מה מחובר», msg 2184)
     chats [query] [N]        the account's chats (default 50), each with whether the office listens to it
     history <chat_id> [N]    a listened-to chat's last N messages (default 200), oldest first
     media-save <chat_id> <message_id>    that message's file, any size, into the office's drive («טלגרם/<chat>/…»)
@@ -78,6 +80,8 @@ def main(argv):
     if verb == "status":
         data = call("GET", "/api/status")
         data.get("login", {}).pop("qr_svg", None)
+    elif verb == "connections":
+        data = call("GET", "/api/connections")
     elif verb == "chats":
         q = {"q": args[0] if args else "", "limit": 50}
         if len(args) > 1:

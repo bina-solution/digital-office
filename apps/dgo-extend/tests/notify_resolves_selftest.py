@@ -53,6 +53,17 @@ if "resolves" in body or "meta" in body:
 app._notify("join-7", "בקשת הצטרפות", "", "info")
 if "resolves" in sent[-1]["json"]:
     problems.append("a notice that is not a link's return ends nothing")
+if "title_en" in sent[-1]["json"] or "body_en" in sent[-1]["json"]:
+    problems.append(f"a notice given no English twin sends none, got {sent[-1]['json']!r}")
+# the English twin (DGO-3313): sent top-level beside the Hebrew, which stays as it was
+app._notify("link-up-hp-laptop-1763600001", "הקישור ל-HP חזר", "אחרי 3 דקות בלי תשובה.", "info",
+            en=("The link to HP is back", "After 3 minutes with no answer."))
+body = sent[-1]["json"]
+if ((body.get("title"), body.get("body"), body.get("title_en"), body.get("body_en"))
+        != ("הקישור ל-HP חזר", "אחרי 3 דקות בלי תשובה.", "The link to HP is back", "After 3 minutes with no answer.")):
+    problems.append(f"a notice given its English twin sends it as title_en/body_en, got {body!r}")
+if body.get("resolves") != ["link-down-hp-laptop-1763600001", "link-slow-hp-laptop-1763600001"]:
+    problems.append(f"a twin changes nothing else of a return, got {body!r}")
 
 for p in problems:
     print("FAIL:", p)

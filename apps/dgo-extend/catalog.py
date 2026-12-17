@@ -134,7 +134,8 @@ def _title(name: str, name_en: str = "") -> dict:
 
 def build(registry: dict, office: str, label=None, commit: str = "", exclude=(),
           now: int | None = None, link_port: int = 0, mark: dict | None = None,
-          services: list | None = None, herd: str = "", one_port: bool = False) -> dict:
+          services: list | None = None, herd: str = "", one_port: bool = False,
+          label_over: dict | None = None) -> dict:
     """The catalog this office publishes: registry rows → the contract's shape.
 
     `exclude` is the serving office's own `serve.exclude` — the owner's "not this app". It is applied
@@ -170,6 +171,10 @@ def build(registry: dict, office: str, label=None, commit: str = "", exclude=(),
             "icon": str(row.get("icon") or "external"),
             "group": str(row.get("group") or "מרוחק"),
             "desc": str(row.get("desc") or ""),
+            # The app's ENGLISH description (DGO-3003), when its manifest declares one: the consuming
+            # office renders it on the tile of an office that reads English. Additive on purpose — a
+            # peer that predates it sends nothing and its tile keeps the Hebrew (platform-language.md).
+            "desc_en": str(row.get("desc_en") or ""),
             "order": row.get("order", 900),
             "port": port,
             "module": {"kind": str((row.get("module") or {}).get("kind") or "embedded"),
@@ -242,6 +247,10 @@ def build(registry: dict, office: str, label=None, commit: str = "", exclude=(),
         "generated_at": int(now if now is not None else time.time()),
         "apps": apps,
     }
+    # `label` was chosen by a person over the herd file's name for this office, which still stands (app._label_over):
+    # a console of the herd draws the herd's name for an office of it unless this mark matches (projection.herd_names)
+    if isinstance(label_over, dict):
+        out["label_over"] = {"he": str(label_over.get("he") or ""), "en": str(label_over.get("en") or "")}
     # The DOORS WITH NO TILE this office gives (DGO-945, `publishable_services`): a key of their own,
     # so a consuming office on code from before it ignores them rather than drawing them as tiles.
     # A door on the alias of an app this catalog publishes is left out HERE: the consuming office
@@ -289,6 +298,9 @@ def validate(payload: dict, expect_office: str = "") -> list[str]:
     # vocabularies a screen can draw (flt-004). Refused HERE, with the pair named, because a tile
     # rendered from an unknown name is a blank tile — a defect nobody traces back to the other
     # machine's typo. Absent is fine: an office older than marks publishes none and is drawn plainly.
+    if payload.get("label_over") is not None and not (isinstance(payload["label_over"], dict) and all(
+            isinstance(v, str) for v in payload["label_over"].values())):
+        errs.append("catalog.label_over חייב להיות אובייקט (he, en)")
     if payload.get("mark") is not None:
         import identity as _identity
         if not _identity.clean_mark(payload.get("mark")):
@@ -354,7 +366,7 @@ def validate(payload: dict, expect_office: str = "") -> list[str]:
             continue
         # DGO-615: the APP id names a delivery target here (linkproxy._port), so it is checked as written, like the alias.
         if app.get("app") is not None and not APP_ID_RE.match(app["app"]):
-            errs.append(f"{where}.app {app.get('app')!r} אינו מזהה אפליקציה תקין")
+            errs.append(f"{where}.app {app.get('app')!r} אינו מזהה יישום תקין")
             continue
         seen[alias] = port
     # …and its doors with no tile (DGO-945), held to the same names and ports, and to their paths
@@ -368,10 +380,10 @@ def validate(payload: dict, expect_office: str = "") -> list[str]:
             continue
         raw_alias = str(door.get("alias") or "").strip()
         if not ALIAS_RE.match(raw_alias) or raw_alias.lower() in seen:
-            errs.append(f"{where}.alias {door.get('alias')!r} אינו תווית תקינה, או שהוא שם של אפליקציה")
+            errs.append(f"{where}.alias {door.get('alias')!r} אינו תווית תקינה, או שהוא שם של יישום")
             continue
         if not APP_ID_RE.match(str(door.get("app") or "")):
-            errs.append(f"{where}.app {door.get('app')!r} אינו מזהה אפליקציה תקין")
+            errs.append(f"{where}.app {door.get('app')!r} אינו מזהה יישום תקין")
             continue
         try:
             port = int(door.get("port"))
@@ -965,7 +977,7 @@ def clean_services(value) -> tuple[dict, str]:
                 return {}, f"serve.services.{a}.public: true או false"
             if spec["public"] and (not entry.get("paths") or "/" in entry["paths"]):
                 return {}, (f"serve.services.{a}.public: רק דלת שצומצמה לנתיבים (paths, לא /) נפתחת לאינטרנט — "
-                            f"דלת פתוחה היא האפליקציה כולה")
+                            f"דלת פתוחה היא היישום כולו")
             entry["public"] = spec["public"]
         out[a] = entry
     return out, ""
@@ -1269,7 +1281,7 @@ def selftest() -> list[str]:
                                          "identity": {"to": ["a", "b"]}}]}, "identity.to"),
         # DGO-615: the app id is a delivery target's name — a line break in it is refused like an alias's
         ({"office": "macbook", "apps": [{"alias": "notes", "app": "bina-ds\n", "port": 80}]},
-         "אינו מזהה אפליקציה"),
+         "אינו מזהה יישום"),
     ]:
         errs = validate(bad, "macbook" if bad.get("office") == "vps1" else "")
         if not errs or not any(needle in e for e in errs):

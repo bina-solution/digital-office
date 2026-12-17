@@ -6,7 +6,9 @@
 #:   ./dgo mail -p office@example.com thread <message id>   ·   labels
 #:   ./dgo mail -p office@example.com mark <message id>… starred|important|unread|archived [--off]
 #:   ./dgo mail -p office@example.com tag <message id> +<label>… -<label>…
-#: A write needs -p, once: it never lands in a mailbox nobody named. Sending stays with the screen.
+#: A write needs -p, once: it never lands in a mailbox nobody named.
+#:   ./dgo mail send <<'MAIL'   then {"to": "…", "subject": "…", "body": "…"}   then MAIL
+#: One mail, from -p's mailbox or the office's default (named on stderr), through whichever office runs the mail.
 #
 # The app's one door to the shell (app.json `cli.fallback`): `dgo mail <anything>`
 # that is not a hook of its own lands here, `-p <mailbox>` first or anywhere. apps/mail/cli.py is piped from the
@@ -39,5 +41,14 @@ LINES="$(npath "${REPO_ROOT}/apps/mail/operatives/lines.py")"
 case "${VERB}" in
   inbox|find|thread) run "$@" | python3 "${LINES}" ;;
   read)       run "$@" | python3 "${LINES}" --one ;;
+  # the message comes on stdin and goes on as an argument: the container's stdin carries cli.py itself. Read only
+  # when no argument holds it — an open pipe that never closes (ssh without -n) would otherwise hold the call forever
+  send)       MSG=""; WORDS=0; skip=""
+              for a in "$@"; do
+                if [ -n "${skip}" ]; then skip=""; continue; fi
+                case "${a}" in -p|--profile|--mailbox|--connection) skip=1 ;; -*) ;; *) WORDS=$((WORDS + 1)) ;; esac
+              done
+              [ "${WORDS}" -gt 1 ] || [ -t 0 ] || MSG="$(cat)"
+              run "$@" ${MSG:+"${MSG}"} ;;
   *)          run "$@" ;;
 esac

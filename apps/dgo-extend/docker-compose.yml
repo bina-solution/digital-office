@@ -28,7 +28,7 @@ services:
       - COMPUTERS_EXEC_TOKEN=${COMPUTERS_EXEC_TOKEN:-}
       - GIT_URL=${GIT_URL:-http://git:8978}
       - DOMAINS_URL=${DOMAINS_URL:-http://domains:8980}
-      # Where THIS office's checkout lives on the machine that runs it. `bbox` exports it
+      # Where THIS office's checkout lives on the machine that runs it. `dgo` exports it
       # (scripts/lib.sh), and it is read on the local machine through `computers` — it is the
       # office's own answer to "which code am I running", which is what a new office is built from.
       - DGO_HOME_REPO=${BBOX_REPO_HOST:-}
@@ -153,12 +153,16 @@ services:
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 3
       start_period: 15s
+    # THE CPU FLOOR (gate G65, DGO-2818): scaled to 0.18 of a core on the HP, the kernel held it back in 46.2% of its
+    # periods (278 s in 17 minutes; cpu.stat, 2026-12-03); held at its whole cap of 0.3, still in 36.9%. Half a
+    # core. The floor is said per office (DGO_EXTEND_CPU_FLOOR in .env — the HP says 0.5; 0 = the scaled cap stands).
+    x-cpu-floor: ${DGO_EXTEND_CPU_FLOOR:-0}
     deploy:
       resources:
         limits:
-          # Waits on remote machines, computes nothing: one poll per running converge every few
-          # seconds. 0.3 CPU is a ceiling set by the slowest remote, not by concurrency.
-          cpus: '0.3'
+          # It was 0.3 on the reasoning «waits on remote machines, computes nothing»; measured on an office linked
+          # to eight others it is held back in a third of its periods at that. A ceiling, not a reservation.
+          cpus: '0.5'
           memory: 160M
         reservations:
           cpus: '0.02'

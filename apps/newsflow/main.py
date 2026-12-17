@@ -76,6 +76,18 @@ PASS_BUDGET_S = float(os.environ.get("NEWSFLOW_PASS_BUDGET_S", "1800"))
 #: articles), while a healthy pass never had more than 4 empty sources in a row.
 DRY_STOP = int(os.environ.get("NEWSFLOW_DRY_STOP", "8"))
 DRY_DAYS = 7
+#: The machine UNDER the office's VM (Windows under WSL), as machine serves its host-side fact (`/api/power` → `host`,
+#: the same data/power/host.json a build waits on). A pass drives the office's Chromium: run 175 (2026-12-09, 246
+#: sources, Chromium +1.2 GB) took Windows from 840 to 550 MB free and the pass after it to 375 MB, where the VM had
+#: frozen two days before. So a scheduled pass starts only with HOST_MIN_MB free on the host, and stops between
+#: sources when the host falls under it — the build's own number (DGO_HEAVY_HOST_MIN_MB, scripts/lib.sh heavy_admit),
+#: one floor for a crawl and a build (DGO-3095 S1). No fact (an office on bare Linux, a stale fact, machine not
+#: answering) holds nothing back, as a build is not held back either.
+MACHINE = (os.environ.get("MACHINE_URL") or "http://machine:8080").rstrip("/")
+HOST_MIN_MB = int(os.environ.get("NEWSFLOW_HOST_MIN_MB") or 1500)
+#: A pass asks the host at most once a minute: the fact changes every 5 minutes (the host's own task), and a machine
+#: that does not answer costs its 5 s once a minute, not on each of 246 sources.
+HOST_ASK_S = 60
 
 #: The taxonomy is the owner's own list (his words, 2026-11-04), each with the sources that feed it.
 #: A source that changes shape is a row «failed: why» in the run, never a silent empty category.
@@ -139,6 +151,12 @@ SPEECH_CUES = ("תמלול", "מתמלל", "זיהוי דיבור", "זיהוי 
                "voice AI", "voice agent", "voice model", "voice clon", "Open ASR", "ASR model", "ivrit.ai",
                "ElevenLabs", "Deepgram", "AssemblyAI", "Speechmatics", "Soniox", "Yoob")
 CAT_NAME = dict(CATEGORIES)
+
+#: the app's one screen, held in memory: `/` and every route of its own (`/c/<category>`, gate G83) answer with it.
+_PAGE = b""
+if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "index.html")):
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "index.html"), "rb") as _f:
+        _PAGE = _f.read()
 
 #: The site's sections (the owner's list for bina-solutions.co.il/news/, 2026-11-04) and the section a category
 #: suggests to the reviewer. A suggestion only: the reviewer places each story where it belongs.
@@ -250,6 +268,34 @@ SOURCES = [
     ("arstechnica-ai", "https://arstechnica.com/ai/", "ai"),
     ("wired-ai", "https://www.wired.com/tag/artificial-intelligence/", "ai"),
     ("mit-tr-ai", "https://www.technologyreview.com/topic/artificial-intelligence/", "ai"),
+    # The owner's pick (msg 3035, DGO-2819): Dror Globerman's own articles — the site first, his YouTube
+    # (@DrorGloberman) only for what the site does not carry; the site has no feed, so its article index is the page
+    # («מאמרים וראיונות», 62 articles on 2026-12-03 — /he/articles/ itself is a 404).
+    ("dror-globerman", "https://drorgloberman.com/he/content/", "ai"),
+    # …and 20 like him (DGO-2819): Israeli AI/tech voices and outlets that publish their own analysis, picked from the
+    # source map of DGO-2821 (what the Israeli tech press and the Hebrew AI channels cite, 2026-09-03…12-03) — the site
+    # first, YouTube where the voice has no readable site, Telegram where it has neither. The count is the evidence.
+    ("tgspot", "https://www.tgspot.co.il/", "tech"),                          # Google's top 3 for «חדשות טכנולוגיה»
+    ("israelai", "https://israelai.co.il/", "ai"),                            # Hebrew AI portal; cited by Walla
+    ("internet-israel", "https://internet-israel.com/", "ai"),                # Ran Bar-Zik; @barzik in Geektime, @TechIsrael
+    ("jumpstartai", "https://jumpstartai.co.il/blog/", "ai"),                 # 4 links in Dror Globerman's own articles
+    ("mosaic-ai-policy", "https://mosaic.org.il/blog/", "ai-economy"),        # AI policy institute; cited by Globerman
+    ("cybersecurityil", "https://cybersecurityil.co.il/", "cyber"),           # Erez Dasa; 27 forwards in the AI/cyber channel
+    ("itportal", "https://www.itportal.co.il/", "tech"),                      # 120 links in @TechIL
+    ("loading", "https://www.loading.co.il/", "tech"),                        # 10 links in Walla tech
+    ("moradstern", "https://moradstern.com/blog/", "ai"),                     # Morad Stern; @morad 8 times in @TechIsrael
+    ("zavit", "https://www.zavit.org.il/", "tech"),                           # science news agency; cited by Geektime
+    ("digitalwhisper", "https://www.digitalwhisper.co.il/", "cyber"),         # monthly security magazine; @TechIL
+    ("neaman", "https://www.neaman.org.il/publications/", "ai-economy"),      # policy research incl. AI; cited once
+    ("trashtech-yt", "https://www.youtube.com/@TrashTechNews/videos", "ai"),  # trashtech.ai shows no index to read
+    ("or-ai-cyber-yt", "https://www.youtube.com/@%D7%98%D7%9B%D7%A0%D7%95%D7%9C%D7%95%D7%92%D7%99%D7%94-%D7%A1%D7%99%D7%99%D7%91%D7%A8-%D7%91%D7%99%D7%A0%D7%94-%D7%9E%D7%9C%D7%90%D7%9B%D7%95%D7%AA%D7%99%D7%AA/videos", "ai"),  # 186 links in @tech_cyber_ai_israel
+    ("ai-hebrew-yt", "https://www.youtube.com/@ai_hebrew/videos", "ai"),      # the videos of @ai_hebrew (read above)
+    ("dt-spotlight-tg", "https://t.me/s/DT_Spotlight", "ai"),                 # Daniel Trabelsi: AI news and his take
+    ("standardhacker-tg", "https://t.me/s/standardhacker", "cyber"),          # «האקר סטנדרטי»: vulnerability research
+    ("lefaroll-tg", "https://t.me/s/Lefaroll", "cyber"),                      # CTI, OSINT and AI; 29,864 subscribers
+    # Two not in the map (a search for Hebrew AI analysis, 2026-12-03), to make twenty:
+    ("idi-ai", "https://www.idi.org.il/tags/38155", "law"),                   # Israel Democracy Institute on AI
+    ("hayadan", "https://www.hayadan.org.il/", "tech"),                       # Israeli science and technology news
     ("roboflow-blog", "https://blog.roboflow.com/", "vision"),
     ("vision-systems", "https://www.vision-systems.com/", "vision"),
     ("aibusiness", "https://aibusiness.com/", "ai-economy"),
@@ -918,7 +964,10 @@ def _clean(pairs: list[tuple[str, str]], base: str) -> list[tuple[str, str]]:
     return clean[:25]
 
 
-def collect(categories: list[str] | None) -> dict:
+def collect(categories: list[str] | None, scheduled: bool = False) -> dict:
+    # `scheduled`: the routine's own pass. Between sources it asks the host (at most once in HOST_ASK_S) and stops when
+    # the host is short of memory (host_short): a pass runs for half an hour and the machine under it can starve
+    # meanwhile. A pass asked for by hand is never stopped for it, as it never waits for a quiet machine either (quiet).
     with _LOCK:
         started = now()
         with db() as c:
@@ -954,15 +1003,24 @@ def collect(categories: list[str] | None) -> dict:
                 "(select started_at from runs where ended_at is not null and sources_ok >= ? order by id desc limit 1),"
                 " (select max(found_at) from articles)), ?)", (max(DRY_STOP, 1), f"-{DRY_DAYS} days"))}
         dry: list = []                               # the sources that read nothing since the last that read
-        stopped = ""
+        stopped, why = "", ""                        # what stopped the pass, and its few words for each skipped row
+        asked = 0.0                                  # when the host was last asked (HOST_ASK_S)
         for slug, url, cat in want:
             t0 = time.time()
             if stopped:
-                report[slug] = "skipped: the pass stopped (the office browser read nothing)"
+                report[slug] = "skipped: the pass stopped (%s)" % why
                 continue
             if t0 > deadline:
                 report[slug] = "skipped: the pass ran out of its %ds budget" % PASS_BUDGET_S
                 continue
+            if scheduled and t0 - asked >= HOST_ASK_S:
+                asked = t0
+                short = host_short()
+                if short:
+                    stopped, why = short, short.split(" (")[0]   # «the host …» or «the VM is short of memory»
+                    print(f"[newsflow] pass {run} stopped: {stopped}", flush=True)
+                    report[slug] = "skipped: the pass stopped (%s)" % why
+                    continue
             # A browser42 slug is immutable and lives forever, and a task that stalls stays stalled: a fixed
             # `nf-<source>` made the SECOND pass answer `duplicate_slug` for every source and leave six tabs
             # behind (measured 2026-11-04). So each pass gets its own task, and the task is always closed.
@@ -1083,6 +1141,7 @@ def collect(categories: list[str] | None) -> dict:
                     if DRY_STOP > 0 and len(dry) >= DRY_STOP:
                         stopped = "the office browser read nothing from %d sources in a row (%s)" % (
                             len(dry), ", ".join(dry))
+                        why = "the office browser read nothing"
                         print(f"[newsflow] pass {run} stopped: {stopped}", flush=True)
         flow_err = publish(events)
         ended = now()
@@ -1337,9 +1396,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, site((q.get("section") or [""])[0], int((q.get("limit") or ["200"])[0] or 200)))
             if u.path == "/api/competitors":
                 return self._send(200, competitors((q.get("id") or [""])[0], int((q.get("limit") or ["10"])[0] or 10)))
-            if u.path in ("/", "/index.html"):
-                with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "index.html"), "rb") as f:
-                    return self._send(200, f.read(), "text/html; charset=utf-8")
+            if u.path in ("/", "/index.html") or re.match(r"^/c/[A-Za-z0-9_-]+/?$", u.path):
+                # a category is a PLACE (gate G83): `/c/<category>` is this app's own address for it, so a link a
+                # person sends opens that category on a full load. The page reads the category back out of the path;
+                # the server's only job is to hand it the page rather than a 404.
+                return self._send(200, _PAGE, "text/html; charset=utf-8")
             return self._send(404, {"error": "no such path", "path": u.path})
         except HANG_UP:
             return
@@ -1367,21 +1428,82 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(500, {"error": str(e)[:300]})
 
 
+_UNKNOWN_SAID: list = []                 # said once a process: no fact holds nothing, and is no news every 2 minutes
+
+
+def host_free_mb() -> int | None:
+    """Windows' free memory under the office's VM, in MB, from machine's host-side fact (see MACHINE) — or None when
+    there is no such fact: then nothing here waits, and the log says once why."""
+    try:
+        with urllib.request.urlopen(MACHINE + "/api/power", timeout=5) as r:
+            host = json.loads(r.read().decode("utf-8", "replace")).get("host")
+        if isinstance(host, dict) and isinstance(host.get("mem_free"), (int, float)):
+            return int(host["mem_free"]) >> 20
+        why = "machine has no fresh fact of the host"     # a bare-Linux office, a stale fact, an older machine
+    except Exception as e:               # machine away, a wrong MACHINE_URL, a page that is not machine's answer
+        why = f"machine did not answer ({type(e).__name__})"
+    if not _UNKNOWN_SAID:
+        _UNKNOWN_SAID.append(why)
+        print(f"[newsflow] the host's memory is not known: {why} — a scheduled pass is not held for it", flush=True)
+    return None
+
+
+#: …and the VM ITSELF. On 2026-12-13 Windows kept 1.5 GB free while the guest (WSL, capped at 8 GB) ran on a full
+#: swap with 147–650 MB available and load 10–84 — and a pass drove Chromium through it, its own browser calls timing
+#: out (issues/a-crawl-reads-the-windows-host-memory-while-the-guest-it-runs-in-swaps.yaml). A container's
+#: /proc/meminfo is the VM's (the bina-claude adapter reads the same), so a pass also waits for MemAvailable here.
+#: 800, not 1500: the HP's guest sits at 1.1–1.3 GB available on a working day, so 1500 would hold every pass and
+#: crawl nothing; the harm began under ~650 MB (the swap thrashing, load 50–84), and 800 holds only that.
+GUEST_MIN_MB = int(os.environ.get("NEWSFLOW_GUEST_MIN_MB") or 800)
+MEMINFO = os.environ.get("NEWSFLOW_MEMINFO") or "/proc/meminfo"   # tests: a file of their own
+
+
+def guest_avail_mb() -> int | None:
+    """MemAvailable of the VM this container runs in, in MB — or None when it cannot be read (then nothing waits)."""
+    try:
+        with open(MEMINFO, encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) >> 10
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def host_short() -> str:
+    """Why the machine cannot take a pass now, in words — or "" while Windows has HOST_MIN_MB free and the VM
+    GUEST_MIN_MB available (a side that says nothing holds nothing back)."""
+    free = host_free_mb()
+    if free is not None and free < HOST_MIN_MB:
+        return f"the host is short of memory (Windows has {free} MB free, {HOST_MIN_MB} MB wanted)"
+    avail = guest_avail_mb()
+    if avail is not None and avail < GUEST_MIN_MB:
+        return f"the VM is short of memory ({avail} MB available, {GUEST_MIN_MB} MB wanted)"
+    return ""
+
+
 def quiet() -> None:
-    """A scheduled pass waits for a quiet machine: the load under its cores, asked every 2 minutes, for at most
-    NEWSFLOW_QUIET_WAIT_MIN (180) — then it runs anyway. A pass asked for by hand never waits.
+    """A scheduled pass waits for a quiet machine: the load under its cores AND the host's memory at its floor
+    (HOST_MIN_MB), asked every 2 minutes, for at most NEWSFLOW_QUIET_WAIT_MIN (180). Then it starts anyway, and a host
+    still short of memory stops it at its first source (collect). A pass asked for by hand never waits.
 
     The owner, 2026-11-27 (DGO-2622): «אני לא משתמש בדפדפן בכלל ועם זה מופעל בגלל זרימת חדשות … צריך לראות איך אנחנו
     מתזמנים את זה בזמנים שהמחשב לא עמוס». Measured that morning: the pass that followed WSL's restart drove the office's
     Chromium at 150 % CPU for half an hour with the load at 19 on 6 cores."""
     cores = os.cpu_count() or 1
     end = time.time() + 60 * float(os.environ.get("NEWSFLOW_QUIET_WAIT_MIN", "180") or 0)
-    said = False
-    while time.time() < end and os.getloadavg()[0] >= cores:
-        if not said:
-            print(f"[newsflow] the machine is busy (load {os.getloadavg()[0]:.1f} on {cores} cores) — "
+    said = set()
+    while time.time() < end:
+        load, short = os.getloadavg()[0], host_short()
+        if load < cores and not short:
+            return
+        if load >= cores and "load" not in said:
+            print(f"[newsflow] the machine is busy (load {load:.1f} on {cores} cores) — "
                   "the scheduled pass waits for a quiet minute", flush=True)
-            said = True
+            said.add("load")
+        if short and "host" not in said:
+            print(f"[newsflow] {short} — the scheduled pass waits", flush=True)
+            said.add("host")
         time.sleep(120)
 
 
@@ -1412,7 +1534,7 @@ def schedule() -> None:
     while True:
         quiet()
         try:
-            out = collect(None)
+            out = collect(None, scheduled=True)
             print(f"[newsflow] scheduled pass {out['run']}: +{out['added']} · "
                   f"{out['sources_ok']}/{out['sources_tried']} sources · flow {out['flow']}"
                   + (" · stopped early" if out.get("stopped") else ""), flush=True)

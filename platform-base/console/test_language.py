@@ -103,6 +103,40 @@ def test_every_framed_page_learns_the_language_and_json_is_untouched():
     assert data == '{"ok": true}'
 
 
+def test_the_pickup_page_speaks_the_office_language_and_its_json_is_untouched():
+    """DGO-3313: /pickup/<tok> is opened from a link, on a phone, with no console around it — it was handed over
+    as connections answered it, so an English office's link opened in Hebrew. Now it carries the office's
+    <html lang dir> and the meta its runtime reads; a save's JSON answer is passed on as it came."""
+    f = pathlib.Path(tempfile.mkdtemp()) / "locale.json"
+    _at(f)
+    _write(f, json.dumps(EN, ensure_ascii=False), 7_000)
+    tok = "T" * 43
+    answers = {"GET": _Page('<!doctype html>\n<html lang="he" dir="rtl">\n<meta charset="utf-8"/>\n<title>סודות</title>'
+                            '<body>x'.encode("utf-8"), "text/html; charset=utf-8"),
+               "POST": _Page(b'{"ok": true, "state": "filled"}', "application/json")}
+    real = app.requests.request
+    app.requests.request = lambda method, url, **k: answers[method]
+    try:
+        c = app.app.test_client()
+        page = c.get(f"/pickup/{tok}").get_data(as_text=True)
+        saved = c.post(f"/pickup/{tok}", json={"value": "v"}).get_data(as_text=True)
+    finally:
+        app.requests.request = real
+    meta = '<meta name="bina-lang" content="en" data-dir="ltr">'
+    assert page.count(meta) == 1 and page.lower().startswith("<!doctype html>"), page
+    assert '<html lang="en" dir="ltr">' in page, page
+    assert page.index(meta) < page.index("<meta charset"), page        # read before the runtime runs
+    assert saved == '{"ok": true, "state": "filled"}'
+    # …and in a Hebrew office the page is as it was, with the meta that says so
+    _write(f, json.dumps({**EN, "active": "he", "default": "he", "dir": "rtl"}), 8_000)
+    app.requests.request = lambda method, url, **k: answers[method]
+    try:
+        page = app.app.test_client().get(f"/pickup/{tok}").get_data(as_text=True)
+    finally:
+        app.requests.request = real
+    assert '<html lang="he" dir="rtl">' in page and '<meta name="bina-lang" content="he" data-dir="rtl">' in page
+
+
 def test_the_meta_is_first_in_head_and_never_before_the_doctype():
     """The second reader of DGO-971: connections' ui.html has no <head>, and a meta put in front of its doctype
     turns the page to quirks mode; a script in <head> reads the meta once, so the meta comes first."""
@@ -196,3 +230,63 @@ def test_a_plane_that_is_down_is_said():
     finally:
         app.requests.post = real
     assert r.status_code == 502 and r.get_json()["error"] == "control_plane_unreachable"
+
+
+# ── a framed app is shown in ITS OWN office's language (DGO-3003) ────────────────────────────────────
+# The office's `language:` is the fallback. A linked office may read another one (EXF reads English while
+# this office reads Hebrew), and the compiler puts that fact on the tile; `app_proxy` frames the app in it
+# — the meta AND `<html lang dir>`, which is the half a meta cannot do: the direction is the layout.
+
+EN_DOC = {"active": "en", "default": "en", "dir": "ltr",
+          "available": [{"code": "he", "label": "עברית", "label_en": "Hebrew", "dir": "rtl"},
+                        {"code": "en", "label": "English", "label_en": "English", "dir": "ltr"}]}
+
+
+def _as_office(doc):
+    """The office's document, in a file of its own: `_locale()` re-reads the compiled file whenever its
+    mtime moves, so a test that only set the cache would be measured against the real office."""
+    f = pathlib.Path(tempfile.mkdtemp()) / "locale.json"
+    _write(f, json.dumps(doc, ensure_ascii=False), 9_000)
+    _at(f)
+
+
+def test_a_tiles_language_wins_and_an_unsaid_one_falls_back_to_the_office():
+    _as_office({"active": "he", "default": "he", "dir": "rtl",
+                "available": EN_DOC["available"]})
+    assert app._framed_language({"language": "en"}) == {"active": "en", "dir": "ltr"}
+    # unsaid: the office's OWN document, whole (a caller may want `available` too)
+    assert app._framed_language({"language": ""})["active"] == "he"
+    assert app._framed_language({"language": ""})["dir"] == "rtl"
+    assert app._framed_language(None)["active"] == "he"
+    # a code the compiled document does not carry is not a direction this console invents
+    assert app._framed_language({"language": "xx"})["active"] == "he"
+
+
+def test_the_shells_own_page_carries_the_office_language_in_its_html_tag():
+    _as_office(EN_DOC)
+    for html in ('<!doctype html><html lang="he" dir="rtl"><head><title>t</title></head><body>x</body></html>',
+                 '<html><head></head><body>x</body></html>',
+                 "<html class='a' data-x=1><body>x</body></html>"):
+        out = app._apply_html_lang(html)
+        assert 'lang="en"' in out and 'dir="ltr"' in out, out
+        assert '"he"' not in out and '"rtl"' not in out, out
+    # every other attribute the page wrote stays exactly where it was
+    out = app._apply_html_lang('<html class="a" data-x=1 lang="he"><body></body></html>')
+    assert 'class="a"' in out and "data-x=1" in out, out
+
+
+def test_a_fragment_has_no_html_tag_to_declare_a_language_on():
+    _as_office(EN_DOC)
+    assert app._apply_html_lang("<p>x</p>") == "<p>x</p>"
+
+
+def test_a_door_carries_the_language_of_the_office_it_belongs_to():
+    tiles = [{"id": "services.examplef", "name": "שירותי צ׳ימני",
+              "remote": {"office": "examplef", "label": {"he": "EXF", "en": "EXF"}, "language": "en"},
+              "door": {"base": "http://services.examplef:9003", "host": "services.localhost", "user": "akadmin"}},
+             {"id": "bina.examplex", "name": "עזריה",
+              "remote": {"office": "examplex", "label": {"he": "Examplex", "en": "Examplex"}},
+              "door": {"base": "http://bina.examplex:9003", "host": "bina.localhost", "user": "akadmin"}}]
+    doors = app._doors_of(tiles)
+    assert doors["services.examplef"]["language"] == "en", doors["services.examplef"]
+    assert doors["bina.examplex"]["language"] == "", doors["bina.examplex"]

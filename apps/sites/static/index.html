@@ -3,7 +3,190 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>אתרים</title>
+<!-- the office's language (context/dgo/platform-language.md): `L(he, en)` and the data-lang-* pairs, before any
+     script that calls them; gate G27 keeps this copy of platform-base/bina-ui/bina-lang.js byte-identical -->
+<script>/* @bina-lang:start */
+/* bina-lang.js — the office's language, in the browser.
+ *
+ * WHY THIS EXISTS
+ * The office is bilingual by construction: every manifest carries `title`/`summary` as `{he, en}`,
+ * and every screen was written in Hebrew only. Nothing ever asked WHICH language to show, so a
+ * second language was impossible in practice — the shell, the rail and each app UI each hardcoded
+ * Hebrew, and there was no single place that could answer "what language is this office in".
+ *
+ * The office's answer is one variable (`language:` in platform.state.yaml, compiled to
+ * .generated/registry/locale.json) and one switcher (the console's top bar). This file is how a
+ * PAGE learns that variable and swaps its own strings. It is deliberately tiny and dependency-free,
+ * because it is bundled into every surface — the console's own shell and every app it frames.
+ *
+ * HOW A PAGE GETS ITS LANGUAGE (first hit wins)
+ *   1. `?lang=xx`           — explicit, and what a link or a screenshot link can pin.
+ *   2. `<meta name="bina-lang" content="xx">` — what the CONSOLE injects into every app it proxies
+ *      under /a/<alias>/. It is the reason a framed app needs no fetch, no cookie and no CORS: the
+ *      shell already knows the office's language, and it says so in the document it hands over.
+ *   3. `localStorage["bina.lang"]` — a per-browser memory, so an app opened on its OWN host
+ *      (`computers.localhost`) still remembers the last switch instead of snapping back.
+ *   4. the document's own `<html lang>` — the value the app was compiled with.
+ *   5. `he` — the office's original language and the only one every screen was written in first.
+ *
+ * HOW A STRING GETS TRANSLATED
+ *   · Markup: put both languages on the element and the runtime keeps it right, forever —
+ *         <h1 data-lang-he="מחשבים" data-lang-en="Computers">מחשבים</h1>
+ *     Any attribute can be translated instead of the text, with data-lang-attr="title|placeholder|
+ *     aria-label|…". The Hebrew stays visible in the file as the source text, so a translator reads
+ *     the page it is translating rather than a key.
+ *   · Script: `L("מחשבים", "Computers")` for one-off strings, `BinaLang.pick(he, en)` verbatim.
+ *   Both are the same function; `L` is the shorthand because it appears hundreds of times.
+ *
+ * An element added by ANY renderer is translated without that renderer knowing about languages: a
+ * MutationObserver picks up new nodes and applies the attributes to them. That is deliberate — the
+ * alternative is calling apply() after every innerHTML assignment in every app, and the one place
+ * somebody forgets is a screen that stays Hebrew in an English office.
+ */
+(function (global) {
+  "use strict";
+
+  /* The languages this office has. Extending the office means a row here and a row in
+     reconcile.LANGUAGES — the two lists are the artifact and its compiler, not two opinions. */
+  var DIRS = { he: "rtl", en: "ltr" };
+  var ORDER = ["he", "en"];
+  var DEFAULT_LANG = "he";
+  var STORE_KEY = "bina.lang";
+
+  function known(code) {
+    return typeof code === "string" && code && DIRS.hasOwnProperty(code.toLowerCase())
+      ? code.toLowerCase() : "";
+  }
+
+  function fromQuery() {
+    try {
+      return known(new URLSearchParams(global.location.search).get("lang"));
+    } catch (e) { return ""; }
+  }
+
+  function fromMeta() {
+    var m = document.querySelector('meta[name="bina-lang"]');
+    return m ? known(m.getAttribute("content")) : "";
+  }
+
+  function fromStore() {
+    try { return known(global.localStorage.getItem(STORE_KEY)); } catch (e) { return ""; }
+  }
+
+  function fromDocument() {
+    return known(document.documentElement.getAttribute("lang"));
+  }
+
+  var lang = fromQuery() || fromMeta() || fromStore() || fromDocument() || DEFAULT_LANG;
+  var listeners = [];
+
+  function pick(he, en) {
+    /* The whole translation API in one expression. `en` may be omitted, and then Hebrew serves both
+       — a name that is the same in both languages should not have to be written twice. */
+    return lang === "en" ? (en == null || en === "" ? he : en) : he;
+  }
+
+  function value(el, code) {
+    var v = el.getAttribute("data-lang-" + code);
+    return v == null ? "" : v;
+  }
+
+  function applyOne(el) {
+    var he = value(el, "he"), en = value(el, "en");
+    if (!he && !en) return;
+    var out = pick(he || en, en || he);
+    var attr = el.getAttribute("data-lang-attr");
+    if (attr) {
+      /* one or more attributes, space-separated: a control whose `title` and `aria-label` say the same
+         words carries one pair for both (DGO-3313) */
+      var names = attr.split(/\s+/);
+      for (var n = 0; n < names.length; n++) {
+        if (names[n] && el.getAttribute(names[n]) !== out) el.setAttribute(names[n], out);
+      }
+    } else if (el.textContent !== out) {
+      el.textContent = out;
+    }
+  }
+
+  function apply(root) {
+    root = root || document;
+    // A DOCUMENT IS NOT AN ELEMENT, and this guard used to skip it: `document.nodeType` is 9, so
+    // `apply(document)` — the call this file makes on load — did nothing at all. Static markup
+    // carrying `data-lang-he/en` was therefore never translated, and only elements a renderer added
+    // LATER were (the MutationObserver passes elements). The symptom is the one this whole feature
+    // exists to remove: a page whose JS-built strings are English and whose own buttons are Hebrew —
+    // measured on the live server for `sites` and `domains` (2026-10-11), and it is why the first
+    // browser screenshot showed "New site"/"Adopt an existing site" in Hebrew under an English header.
+    if (root.nodeType === 9) root = root.documentElement || document.body;
+    if (!root || root.nodeType !== 1) return;
+    if (root.hasAttribute("data-lang-he") || root.hasAttribute("data-lang-en")) applyOne(root);
+    if (root.querySelectorAll) {
+      var list = root.querySelectorAll("[data-lang-he],[data-lang-en]");
+      for (var i = 0; i < list.length; i++) applyOne(list[i]);
+    }
+  }
+
+  function direction() {
+    document.documentElement.setAttribute("lang", lang);
+    document.documentElement.setAttribute("dir", DIRS[lang]);
+  }
+
+  function set(code, opts) {
+    var next = known(code);
+    if (!next) return false;
+    if ((opts && opts.store) !== false) {
+      try { global.localStorage.setItem(STORE_KEY, next); } catch (e) { /* private mode: fine */ }
+    }
+    if (next === lang) { direction(); apply(document); return false; }
+    lang = next;
+    direction();
+    apply(document);
+    for (var i = 0; i < listeners.length; i++) {
+      try { listeners[i](lang, DIRS[lang]); } catch (e) { /* a listener may not break the switch */ }
+    }
+    return true;
+  }
+
+  direction();
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { apply(document); });
+  } else {
+    apply(document);
+  }
+
+  /* New nodes, translated as they arrive. `apply` is idempotent and cheap (it only walks elements
+     that carry the attributes), and the observer is attached once for the whole document. */
+  if (global.MutationObserver) {
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var added = muts[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          if (added[j].nodeType === 1) apply(added[j]);
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  global.BinaLang = {
+    /* read */
+    get lang() { return lang; },
+    get dir() { return DIRS[lang]; },
+    ORDER: ORDER,
+    DIRS: DIRS,
+    pick: pick,
+    /* write (view only — the OFFICE's language is written by the console, through `dgo lang`) */
+    set: set,
+    apply: apply,
+    /* called after a switch, for a renderer that builds its own markup without the attributes */
+    onChange: function (fn) { listeners.push(fn); }
+  };
+  /* The shorthand. Every UI string in the office compares two languages and takes one; spelling
+     `BinaLang.pick` at each of ~600 sites would be noise around the thing being translated. */
+  global.L = pick;
+})(window);
+/* @bina-lang:end */</script>
+<title data-lang-he="אתרים" data-lang-en="Sites">אתרים</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2356693f'/%3E%3Cg stroke='%23f3f5f7' stroke-width='2.2' fill='none' stroke-linecap='round'%3E%3Ccircle cx='16' cy='16' r='9'/%3E%3Cpath d='M7 16h18'/%3E%3Cpath d='M16 7c3.2 3 3.2 15 0 18M16 7c-3.2 3-3.2 15 0 18'/%3E%3C/g%3E%3C/svg%3E">
 <!-- the design system, bundled: every app carries its own copy on purpose (it must stay
      independently installable), and gate G27 keeps the token block identical to the source -->
@@ -57,6 +240,8 @@
   --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
+  /* the frame behind a picture or a video (a camera's view): dark in both themes, its words light on it */
+  --media:#0f1613; --media-ink:#e9efe9; --media-mut:#c9d3ce; --media-veil:rgba(15,22,19,.72);
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
   --shadow-lg:0 20px 60px rgba(31,42,23,.28);
   /* ONE COLOUR AND ONE ANIMAL PER OFFICE (the owner, 2026-10-09 · flt-002). When offices are linked,
@@ -298,14 +483,38 @@ button.pg-live{cursor:pointer}
   .pg-actions{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-width:100%}
   .pg-actions::-webkit-scrollbar{display:none}
   .pg-actions .btn,.pg-actions button,.pg-actions a.btn,.pg-actions select{white-space:nowrap}
-  /* …and the row's own status line ellipsises instead of stacking: `span.live` («2 אתרים · הכל עונה»)
-     was 59px WIDE and 83px TALL — the row's height was one line of text wrapping letter by letter. */
-  .pg-actions .live{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  /* …and the row's own status line (`span.live` or `.pg-live`, «4 אתרים · הכל עונה») is a line of its OWN, whole, under the
+     heading. In the row it was 59px wide and 83px tall (a line wrapping letter by letter), then ellipsised to «4…»
+     at 384px (the owner's phone, msg 2803; DGO-2693): the row scrolls and gives it no room. It leaves the row by
+     position — its containing block is the heading, not the row, so the row's overflow does not clip it — and
+     spans the heading's width, in the room the heading keeps for it below (msg 2804: under the title, not gone). */
+  .pg-head:has(.pg-actions :is(.live,.pg-live)){position:relative;padding-bottom:36px}
+  .pg-actions :is(.live,.pg-live){position:absolute;inset-inline:0;bottom:4px;justify-content:flex-start;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   /* …and a line that reports (`data-live`) shares that line with them, as far as it fits */
   .pg-head:has(.pg-sub[data-live]){flex-wrap:nowrap}
   .pg-head>:first-child:has(.pg-sub[data-live]){flex:1 1 0;min-width:0}
   .pg-sub[data-live]{margin-top:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .pg-head:has(.pg-sub[data-live]) .pg-actions{flex:none;flex-wrap:nowrap}
+}
+/* …but A PHONE IS NOT THE SMALLEST WINDOW. Every rule above describes a window in desktop mode, held
+   380 × 224 by a mouse. A phone in portrait is ≤430 wide and — once the address bar has taken its part
+   of the screen — ≤699 tall, so it fell into the same block: its title and its row of actions were
+   held on ONE line, the row was given `overflow-x:auto` with the bar hidden, and what did not fit was
+   cut mid-word with nothing to show that it scrolls. The owner photographed it on the computers screen
+   (2026-12-07, msg 3677): the active tab «משאבים» was half a word, its other half behind the title.
+   A coarse pointer wraps instead — the title on its own line, then the actions, the segmented control
+   taking the line whole in four even cells — which costs a line of a screen that is 700 tall, not 224. */
+@media (max-height:699px) and (max-width:430px) and (pointer:coarse){
+  /* …and `:has(...)` above outranks a bare `.pg-head`, so the reporting-line rules are undone by
+     name too — a screen that later puts a live line beside tabs keeps its title on its own line. */
+  .pg-head,.pg-head:has(.pg-sub[data-live]){flex-wrap:wrap}
+  .pg-head:has(.pg-sub[data-live]) .pg-actions{flex:1 1 auto;flex-wrap:wrap}
+  .pg-head>:first-child,.pg-head>:first-child:has(.pg-sub[data-live]){flex:1 1 100%;min-width:0}
+  .pg-actions{flex-wrap:wrap;overflow-x:visible;width:100%;max-width:100%;justify-content:flex-end}
+  .pg-actions .seg{flex:1 1 100%;display:flex;min-width:0;max-width:100%}
+  .pg-actions .seg button{flex:1 1 0;min-width:0;padding-inline:8px;white-space:nowrap;
+                          overflow:hidden;text-overflow:ellipsis}
 }
 /* …and there, and at a phone's width, the leading numbers are one STRIP rather than tiles: a
    hairline grid, key over value, in the columns the screen declares (`--pg-kpi-cols`). Four tiles
@@ -424,6 +633,142 @@ details.fold>summary{cursor:pointer;font-weight:700}
 .actions-row{display:flex;gap:8px;flex-wrap:wrap}
 .badge{font-size:11.5px;font-weight:700;border-radius:6px;padding:2px 7px;background:var(--surface-2);border:1px solid var(--line);color:var(--muted)}
 .spark{width:100%;height:44px;display:block}
+.btn.sm{padding:5px 11px;font-size:12.5px}
+.chip.muted{background:var(--surface-2);color:var(--muted)}
+
+/* ── «חיפוש ושיתוף» (DGO-3589): what Google, WhatsApp and Telegram show of a site and of every page, as the owner drove
+   it in the simulation (digital-office/sim/site-presence-mock.src.html). Tokens only (G27/G82). ─────────────────── */
+.sp-kpis{--pg-kpi-cols:5;margin-bottom:16px}
+.sp-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,420px);gap:18px;align-items:start}
+.sp-fields{display:grid;gap:14px;min-width:0}
+.sp-field>label{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12.5px;font-weight:700;color:var(--ink);margin-bottom:5px}
+.sp-field>label .src{margin-inline-start:auto}
+.sp-in{box-sizing:border-box;width:100%;font:inherit;font-size:13px;color:var(--ink);background:var(--surface);
+  border:1px solid var(--line);border-radius:9px;padding:8px 10px}
+.sp-in:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+textarea.sp-in{resize:vertical;min-height:64px;line-height:20px}
+.sp-src{font-size:11.5px;font-weight:700;border-radius:var(--radius-pill);padding:2px 9px;background:var(--surface-2);
+  color:var(--muted);border:1px solid var(--line);white-space:nowrap}
+.sp-src.edited{background:var(--accent-soft);color:var(--accent-d);border-color:transparent}
+.sp-reset{border:0;background:none;color:var(--sky-d);font:inherit;font-size:12px;font-weight:700;cursor:pointer;padding:0}
+/* the length meter: the zone a field should be in, where it stands, and the number — Google cuts a title by its
+   WIDTH, so the bar is the drawn truth and the number only names it */
+.sp-meter{display:flex;align-items:center;gap:8px;margin-top:5px;font-size:12px;color:var(--muted)}
+.sp-bar{position:relative;flex:1;height:6px;border-radius:3px;background:var(--surface-2);overflow:hidden}
+.sp-bar i{position:absolute;inset-block:0;inset-inline-start:0;border-radius:3px;background:var(--accent)}
+.sp-bar b{position:absolute;inset-block:0;background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.sp-meter.warn .sp-bar i{background:var(--amber)} .sp-meter.bad .sp-bar i{background:var(--red)}
+.sp-meter .num{min-width:62px;text-align:end}
+.sp-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sp-gap{margin-top:8px}
+.sp-chip-x{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;border-radius:var(--radius-pill);
+  padding:3px 10px;background:var(--surface-2);border:1px solid var(--line);color:var(--ink)}
+.sp-chip-x button{border:0;background:none;color:var(--muted);cursor:pointer;padding:0 2px;font:inherit;font-size:14px;line-height:1}
+.sp-add{display:inline-flex;gap:6px;align-items:center}
+.sp-add .sp-in{width:150px;padding:4px 9px;font-size:12.5px}
+.sp-asset{display:flex;gap:12px;align-items:center;min-width:0}
+.sp-asset img{flex:none;border-radius:12px;border:1px solid var(--line);background:var(--surface-2);object-fit:cover}
+.sp-asset .kv{font-size:12.5px;min-width:0}
+.sp-asset .kv .v{min-width:0;overflow-wrap:anywhere}
+.sp-noimg{flex:none;width:64px;height:64px;border-radius:12px;border:1px dashed var(--line);display:grid;place-items:center;color:var(--muted)}
+.sp-tpl{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sp-tok{font-size:12px;font-weight:700;border-radius:8px;padding:4px 9px;background:var(--accent-soft);color:var(--accent-d)}
+.sp-sep{font-size:12px;font-weight:800;color:var(--muted);border:1px dashed var(--line);border-radius:8px;padding:3px 9px}
+/* the previews: drawn as the real thing, beside the fields, redrawn as one types */
+.sp-prev{position:sticky;top:12px;display:grid;gap:10px;min-width:0}
+.sp-strip{margin:0}
+.sp-stage{background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:14px;min-width:0}
+.sp-cards{display:grid;gap:12px}
+.sp-cap{font-size:12px;color:var(--muted);line-height:18px}
+.g-res{background:var(--surface);border-radius:12px;padding:12px 14px;box-shadow:var(--shadow);font-family:Arial,var(--font)}
+.g-site{display:flex;align-items:center;gap:10px}
+.g-who{min-width:0}
+.g-fav{width:28px;height:28px;border-radius:50%;background:var(--surface-2);border:1px solid var(--line);display:grid;place-items:center;flex:none;overflow:hidden}
+.g-fav img{width:18px;height:18px}
+.g-name{font-size:14px;line-height:20px;color:var(--ink)}
+.g-url{font-size:12px;line-height:18px;color:var(--muted);direction:ltr;text-align:end;unicode-bidi:isolate;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.g-title{margin-top:8px;font-size:20px;line-height:26px;color:var(--sky-d)}
+.g-desc{margin-top:4px;font-size:14px;line-height:22px;color:var(--muted)}
+.g-res.mobile .g-title{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.g-res.mobile .g-desc{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.g-res.desktop .g-title{white-space:nowrap;overflow:hidden}
+.g-res.desktop{max-width:600px}
+.g-cut{color:var(--red);font-weight:700}
+.wa{max-width:330px;margin-inline-start:auto;background:var(--ok-soft);border-radius:12px;padding:5px;box-shadow:var(--shadow)}
+.wa-card{background:var(--surface);border-radius:9px;overflow:hidden}
+.wa-card img{display:block;width:100%;aspect-ratio:1.91/1;object-fit:cover}
+.wa-t{font-size:13.5px;font-weight:700;line-height:19px;padding:7px 10px 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.wa-d{font-size:12.5px;line-height:18px;color:var(--muted);padding:2px 10px 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.wa-h{font-size:11.5px;color:var(--muted);padding:3px 10px 8px;direction:ltr;text-align:end}
+.wa-link{font-size:13px;color:var(--sky-d);padding:6px 8px 2px;direction:ltr;text-align:end;word-break:break-all}
+.tg{max-width:340px;background:var(--surface);border-radius:12px;padding:8px 10px;box-shadow:var(--shadow)}
+.tg-link{font-size:13px;color:var(--sky-d);direction:ltr;text-align:end;word-break:break-all}
+.tg-card{margin-top:6px;border-inline-start:3px solid var(--sky-d);padding-inline-start:9px}
+.tg-s{font-size:13px;font-weight:700;color:var(--sky-d)}
+.tg-t{font-size:13px;font-weight:700;margin-top:2px}
+.tg-d{font-size:12.5px;line-height:18px;color:var(--ink);margin-top:2px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.tg-card img{display:block;width:100%;border-radius:8px;margin-top:6px;aspect-ratio:1.91/1;object-fit:cover}
+/* Google's crawl as steps, each with who does it */
+.sp-steps{display:grid;gap:8px}
+.sp-step{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--line);
+  border-radius:12px;padding:10px 12px;background:var(--surface)}
+.sp-n{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:12.5px;font-weight:800;
+  background:var(--surface-2);color:var(--muted);font-variant-numeric:tabular-nums}
+.sp-step.person .sp-n{background:transparent;border:2px solid var(--violet);color:var(--violet)}
+.sp-step.done .sp-n{background:var(--accent);color:var(--accent-ink)}
+.sp-step b{font-size:13px} .sp-step .pg-hint{display:block}
+/* the page list: one row a page, problems first; a grid, so the phone reads the same rows stacked */
+.sp-tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.sp-tools .sp-in{max-width:260px}
+.sp-rows{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.sp-row{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,1fr) 64px 110px;gap:12px;align-items:center;
+  padding:9px 12px;border-top:1px solid var(--line);background:var(--surface);cursor:pointer;text-align:start;width:100%;
+  border-inline:0;border-bottom:0;font:inherit;color:inherit}
+.sp-row:first-child{border-top:0}
+.sp-row:hover{background:var(--surface-2)}
+.sp-row.head{cursor:default;background:var(--surface-2);font-size:11.5px;font-weight:700;color:var(--muted)}
+.sp-row .c-page{min-width:0}
+.sp-row .t{display:block;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp-row .p{display:block;font-size:11.5px;color:var(--muted);direction:ltr;text-align:end;unicode-bidi:isolate;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--mono)}
+.sp-row .sp-meter{margin:0}
+.sp-row img{width:56px;height:29px;object-fit:cover;border-radius:5px;border:1px solid var(--line);display:block}
+.sp-row .sp-noimg{width:56px;height:29px;border-radius:5px}
+.sp-more{display:block;width:100%;margin-top:10px}
+/* a page's editor: a drawer at the reading end, the list stays in view */
+.sp-scrim{position:fixed;inset:0;background:var(--scrim);z-index:70}
+.sp-drawer{position:fixed;inset-block:0;inset-inline-end:0;width:min(560px,100vw);z-index:71;background:var(--bg);
+  box-shadow:var(--shadow-lg);display:flex;flex-direction:column}
+.sp-dh{display:flex;align-items:flex-start;gap:10px;padding:14px 16px 8px;background:var(--surface);border-bottom:1px solid var(--line)}
+.sp-dt{min-width:0}
+.sp-dh h2{margin:0;font-size:16px;line-height:22px;font-weight:800}
+.sp-dh .p{font-size:12px;color:var(--muted);direction:ltr;text-align:end;font-family:var(--mono);word-break:break-all}
+.sp-x{margin-inline-start:auto;flex:none;width:32px;height:32px;border-radius:9px;border:1px solid var(--line);background:var(--surface-2);
+  color:var(--ink);cursor:pointer;font:inherit;font-size:16px;line-height:1}
+.sp-dtabs{padding:8px 16px 0;background:var(--surface)}
+.sp-dtabs .tabs{margin:0 0 8px}
+.sp-db{flex:1;overflow:auto;padding:14px 16px;display:grid;gap:14px;align-content:start}
+.sp-df{display:flex;gap:8px;padding:10px 16px;background:var(--surface);border-top:1px solid var(--line)}
+.sp-sw{display:flex;align-items:center;gap:10px;font-size:13px}
+.sp-sw input{width:18px;height:18px;accent-color:var(--accent)}
+.sp-live{display:grid;grid-template-columns:minmax(90px,.8fr) minmax(0,1fr) minmax(0,1fr) 62px;border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:12.5px}
+.sp-live>div{padding:7px 9px;border-top:1px solid var(--line);background:var(--surface);min-width:0;overflow-wrap:anywhere}
+.sp-live>div.h{background:var(--surface-2);font-weight:700;color:var(--muted);border-top:0;font-size:11.5px}
+.sp-live>div.k{font-weight:700;color:var(--muted)}
+.sp-live .chip{white-space:nowrap;padding:2px 8px}
+@media (max-width:1100px){.sp-two{grid-template-columns:minmax(0,1fr)} .sp-prev{position:static}}
+@media (max-width:640px){
+  .sp-kpis{gap:6px}
+  .sp-kpis .pg-kpi{padding:9px 8px}
+  .sp-kpis .pg-kpi-k{font-size:11px;line-height:14px;white-space:normal;overflow:visible;text-overflow:clip;min-height:28px}
+  .sp-kpis .pg-kpi-v{font-size:20px;line-height:24px}
+  .sp-row{grid-template-columns:minmax(0,1fr) auto;row-gap:6px}
+  .sp-row.head{display:none}
+  .sp-row .c-meter,.sp-row .c-img{display:none}
+  .sp-tools .sp-in{max-width:none}
+  .sp-step{grid-template-columns:28px minmax(0,1fr)} .sp-step>:last-child{grid-column:2}
+  .sp-live{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 58px} .sp-live>div.h:first-child{display:none}
+  .sp-live>div.k{grid-column:1/-1;border-top:2px solid var(--line);padding-bottom:0}
+}
 
 /* ── the app shell: the side menu's host contract (bina-nav.css: `.bnv-host` › `.appgrid` › menu + page) ──
    The menu's column is the COMPONENT's (`--bnv-side`: the whole menu ≥840px of this frame, a 56px rail
@@ -577,6 +922,14 @@ details.fold>summary{cursor:pointer;font-weight:700}
 .bnv-act{
   flex:none;width:26px;height:26px;padding:0;border:0;border-radius:7px;
   background:transparent;color:var(--bnv-ink-2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
+}
+/* a thumb is not a cursor (msg 2253: «תסרוק לפדיחות כאלה»): every control in the menu is 44x44 where the pointer is
+   coarse, so the copy of this block in an app's markup inherits the rule with it. */
+@media (pointer:coarse){
+  .bnv-act{width:44px;height:44px;border-radius:11px}
+  .bnv-act svg{width:19px;height:19px}
+  .bnv-collapse{width:44px;height:44px;border-radius:11px}
+  .bnv-collapse svg{width:19px;height:19px}
 }
 .bnv-act:hover{background:var(--bnv-hover);color:var(--bnv-ink)}
 .bnv-act:focus-visible{outline:2px solid var(--bnv-ink);outline-offset:-2px}
@@ -990,22 +1343,22 @@ details.fold>summary{cursor:pointer;font-weight:700}
   <!-- THE SIDE MENU — the same component, row and palette as every other app
        (platform-base/bina-ui/bina-nav.css, gate G27). It holds the address of this app (all the
        sites) and, once a site is open, that site's five sections — the tab row it replaced. -->
-  <aside class="side bnv" aria-label="ניווט">
-    <div class="brand bnv-head"><span class="logo">א</span><div class="bnv-head-text"><b>אתרים</b></div></div>
+  <aside class="side bnv" aria-label="ניווט" data-lang-attr="aria-label" data-lang-he="ניווט" data-lang-en="Navigation">
+    <div class="brand bnv-head"><span class="logo" data-lang-he="א" data-lang-en="S">א</span><div class="bnv-head-text"><b data-lang-he="אתרים" data-lang-en="Sites">אתרים</b></div></div>
     <nav class="bnv-scroll" id="menu"></nav>
     <div class="bnv-foot"></div>
   </aside>
   <main class="content"><div class="wrap">
   <header class="pg-head" data-view>
     <div>
-      <h1 id="title">אתרים</h1>
-      <div class="pg-sub" id="sub">האתרים של העסק — מי רץ, מי לא עונה, ומה צריך תיקון.</div>
+      <h1 id="title" data-lang-he="אתרים" data-lang-en="Sites">אתרים</h1>
+      <div class="pg-sub" id="sub" data-lang-he="האתרים של העסק — מי רץ, מי לא עונה, ומה צריך תיקון." data-lang-en="The business's sites — which run, which do not answer, and what needs fixing.">האתרים של העסק — מי רץ, מי לא עונה, ומה צריך תיקון.</div>
     </div>
     <div class="pg-actions">
-      <span id="state" class="live">טוען…</span>
-      <button class="btn" id="btn-refresh" title="קריאה מחודשת של האתרים עכשיו"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v4h-4"/></svg>רענון</button>
-      <button class="btn" id="btn-adopt">אימוץ אתר קיים</button>
-      <button class="btn primary" id="btn-new">אתר חדש</button>
+      <span id="state" class="live" data-lang-he="טוען…" data-lang-en="Loading…">טוען…</span>
+      <button class="btn" id="btn-refresh" title="קריאה מחודשת של האתרים עכשיו" data-lang-attr="title" data-lang-he="קריאה מחודשת של האתרים עכשיו" data-lang-en="Read the sites again now"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v4h-4"/></svg><span data-lang-he="רענון" data-lang-en="Refresh">רענון</span></button>
+      <button class="btn" id="btn-adopt" data-lang-he="אימוץ אתר קיים" data-lang-en="Adopt an existing site">אימוץ אתר קיים</button>
+      <button class="btn primary" id="btn-new" data-lang-he="אתר חדש" data-lang-en="New site">אתר חדש</button>
     </div>
   </header>
   <div id="view"></div>
@@ -1023,6 +1376,10 @@ details.fold>summary{cursor:pointer;font-weight:700}
 /* @bina-nav-js:start */
 var BinaNav = (function () {
   "use strict";
+
+  // The office's language (context/dgo/platform-language.md): the page's `L` when it carries bina-lang.js,
+  // the Hebrew when it does not — so a page that has not loaded the runtime yet reads exactly as before.
+  function L(he, en) { try { return typeof window.L === "function" ? window.L(he, en) : he; } catch (e) { return he; } }
 
   // Feather glyphs, one path each — the same vocabulary the hand-written menus use, so a
   // section row and a route row are the same object to a reader. Anything unknown falls
@@ -1086,8 +1443,9 @@ var BinaNav = (function () {
     dot: "M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2"
   };
 
-  var LABELS = { more: "הצג עוד", less: "הצג פחות", open: "פתיחת התפריט", close: "סגירת התפריט",
-                 rail: "התפריט: מלא, או פס של סמלים" };
+  var LABELS = { more: L("הצג עוד", "Show more"), less: L("הצג פחות", "Show less"),
+                 open: L("פתיחת התפריט", "Open the menu"), close: L("סגירת התפריט", "Close the menu"),
+                 rail: L("התפריט: מלא, או פס של סמלים", "The menu: full, or a strip of icons") };
 
   // Every mounted menu, by `id` — so a toggle anywhere in the document can name the one it opens.
   var NAVS = {};
@@ -1235,13 +1593,13 @@ var BinaNav = (function () {
       if (spec.search) {
         var toggle = el("button", "bnv-act", svg("search"));
         toggle.type = "button";
-        toggle.title = (spec.search.placeholder || "חיפוש");
+        toggle.title = (spec.search.placeholder || L("חיפוש", "Search"));
         toggle.setAttribute("aria-label", toggle.title);
         toggle.setAttribute("aria-expanded", spec.search.always ? "true" : "false");
         head.appendChild(toggle);
         g.appendChild(head);
 
-        var sb = searchBox(spec.search.placeholder || "חיפוש", spec.search.value, ctx.openMenu);
+        var sb = searchBox(spec.search.placeholder || L("חיפוש", "Search"), spec.search.value, ctx.openMenu);
         var box = sb.box, input = sb.input;
         if (!spec.search.always) box.hidden = true;
         g.appendChild(box);
@@ -1305,7 +1663,7 @@ var BinaNav = (function () {
     });
     if (q && !shown && !state.empty) {
       state.empty = el("div", "bnv-empty");
-      state.empty.textContent = "לא נמצאו פריטים";
+      state.empty.textContent = L("לא נמצאו פריטים", "No items found");
       state.el.appendChild(state.empty);
     } else if (state.empty) {
       state.empty.hidden = !!shown || !q;
@@ -1474,7 +1832,7 @@ var BinaNav = (function () {
 
     // a nav-level search: one box that filters every group, in the menu and not on the page
     if (cfg.search) {
-      var nsb = searchBox(cfg.search.placeholder || "חיפוש", cfg.search.value, ctx.openMenu);
+      var nsb = searchBox(cfg.search.placeholder || L("חיפוש", "Search"), cfg.search.value, ctx.openMenu);
       var nbox = nsb.box, ninput = nsb.input;
       navSearch = ninput;
       scroll.appendChild(nbox);
@@ -1542,7 +1900,7 @@ var BinaNav = (function () {
       if (scrim) return scrim;
       scrim = el("button", "bnv-scrim");
       scrim.type = "button";
-      scrim.setAttribute("aria-label", ctx.labels.less === "הצג פחות" ? "סגירת התפריט" : "close");
+      scrim.setAttribute("aria-label", ctx.labels.less === LABELS.less ? LABELS.close : "close");
       scrim.addEventListener("click", function () { api.close(); });
       document.body.appendChild(scrim);
       return scrim;
@@ -1555,8 +1913,8 @@ var BinaNav = (function () {
        wiring are here — two screens had each written both for themselves, and three had no button
        at all, so on a phone their menu could not be opened. */
     function bindToggles() {
-      [["data-nav-toggle", "menu", "תפריט", function () { api.toggle(); }],
-       ["data-nav-find", "search", "חיפוש", function () { api.open(); if (navSearch) navSearch.focus({ preventScroll: true }); }]
+      [["data-nav-toggle", "menu", L("תפריט", "Menu"), function () { api.toggle(); }],
+       ["data-nav-find", "search", L("חיפוש", "Search"), function () { api.open(); if (navSearch) navSearch.focus({ preventScroll: true }); }]
       ].forEach(function (kind) {
         var nodes = document.querySelectorAll("[" + kind[0] + "]");
         for (var i = 0; i < nodes.length; i++) {

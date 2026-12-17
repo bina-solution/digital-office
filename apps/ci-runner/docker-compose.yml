@@ -60,6 +60,10 @@ services:
     environment:
       - CI_RUNNER_STATE=/state
       - CI_RUNNER_WORK=${CI_RUNNER_WORK:-/var/lib/dgo-ci-runner/work}
+      # G72's test selector keeps what each passing test READ on the state volume (scripts/ci/g72-shadow.sh): its
+      # default, ~/.cache, is this container's own disk, and the follow re-creates the agent at a green it takes — the
+      # line's next run found no record of the last green in 11 of 12 runs (measured 2026-12-04, DGO-2582, msg 2171)
+      - G72_RECORDS=/state/g72-records
       # the jobs bring the stack up on THIS office's engine, through its socket (exposure-lint's JUSTIFIED). No
       # office secret is in this environment: every job step inherits it (the flow events are the server's).
       - DOCKER_HOST=unix:///var/run/docker.sock

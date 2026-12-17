@@ -25,6 +25,8 @@
 #    name at every start) fed by systemd (RuntimeWatchdogSec=30s, RebootWatchdogSec=2min): a hung host is reset.
 # 4. It never sleeps by itself: sleep, suspend, hibernate and hybrid-sleep masked; the lid and idleness ignored
 #    (a logind drop-in) — on AC, on battery and docked.
+# 5. A lost network does not flood its logs: the engine's per-query DNS warnings while it is gone are dropped by
+#    journald (a docker.service drop-in, DGO-3095).
 # A host with no battery is not a laptop: install refuses there unless HOST_POWER_FORCE=1 (a server has its own
 # posture, scripts/ops/host-baseline.sh). Nothing here touches the BIOS; what only the firmware can do (power on
 # when AC returns) is the owner's, on DGO-1409.
@@ -35,12 +37,14 @@ ROOT="${HOST_POWER_ROOT:-}"
 UNIT="dgo-heat-guard"
 LIB="/usr/local/lib/dgo/host-power.sh"
 LOGIND="/etc/systemd/logind.conf.d/90-dgo-laptop.conf"
+ENGINE_LOG="/etc/systemd/system/docker.service.d/30-dgo-quiet-outage.conf"
 FILES=(
   "/etc/systemd/system/${UNIT}.service"
   "/etc/sysctl.d/90-dgo-recover.conf"
   "/etc/modules-load.d/dgo-watchdog.conf"
   "/etc/systemd/system.conf.d/90-dgo-watchdog.conf"
   "${LOGIND}"
+  "${ENGINE_LOG}"
   "${LIB}"
 )
 SLEEP_TARGETS="sleep.target suspend.target hibernate.target hybrid-sleep.target"
@@ -51,34 +55,49 @@ die() { echo "[host-power] error: $*" >&2; exit 1; }
 
 # ── the guard ──────────────────────────────────────────────────────────────────────────────────────────────────
 # The ceiling for a temperature (°C). The steps are the stopgap's, measured on the Dell: 75°C → 62°C in 20 s.
-ceiling() {
-  local t="$1"
-  if [ "$t" -ge 88 ]; then echo 25
-  elif [ "$t" -ge 83 ]; then echo 40
-  elif [ "$t" -ge 76 ]; then echo 55
-  else echo 75
+set_ceiling() {   # CEIL = the ceiling for $1 °C
+  if [ "$1" -ge 88 ]; then CEIL=25
+  elif [ "$1" -ge 83 ]; then CEIL=40
+  elif [ "$1" -ge 76 ]; then CEIL=55
+  else CEIL=75
   fi
 }
+ceiling() { set_ceiling "$1"; echo "${CEIL}"; }
 
 # The hottest CPU sensor, in whole °C: the coretemp chip's when the host has one (a disk's or a stuck sensor
 # would hold the CPU down for nothing), every sensor otherwise. 0 when none can be read — the guard then keeps
 # turbo off at 75%, never full speed.
-hottest() {
-  local t=0 f v d dirs=()
+#
+# WHAT A LOOK COSTS (DGO-3095). The guard looks every 3 s, all day, on a laptop that should rest: measured on the Dell
+# 2026-12-09, 2.3 % of a core at Nice -5 — each look started 10–15 processes (a subshell for the sensors, a `cat` per
+# sensor's name and per reading, a subshell for the ceiling) and wrote both settings. Now a look is bash's own reads
+# into variables: no process; the sensors' folders are found every 20th look, not every look — and at once when they
+# read nothing (renumbered); a setting is read each look and written only when it is not what the guard wants, so
+# anything that put it back (intel_pstate's own re-init, a power daemon) is overruled at the next look, as before,
+# not a minute later (the second reader). What is left per look is the one `sleep`. The 3 s stay: the laptop's
+# controller cuts the power before the kernel's trip, so a fast climb must meet a ceiling within seconds.
+sensors() {   # SENSORS = the CPU's sensor folders
+  local d n
+  SENSORS=()
   for d in "${ROOT}"/sys/class/hwmon/hwmon*; do
-    [ "$(cat "$d/name" 2>/dev/null)" = coretemp ] && dirs+=("$d")
+    n=""; { read -r n < "$d/name"; } 2>/dev/null
+    [ "$n" = coretemp ] && SENSORS+=("$d")
   done
-  [ "${#dirs[@]}" -gt 0 ] || dirs=("${ROOT}"/sys/class/hwmon/hwmon*)
-  for d in "${dirs[@]}"; do
+  [ "${#SENSORS[@]}" -gt 0 ] || SENSORS=("${ROOT}"/sys/class/hwmon/hwmon*)
+}
+read_hottest() {   # HOT = the hottest reading of SENSORS, whole °C
+  local t=0 f v d
+  for d in "${SENSORS[@]}"; do
     for f in "$d"/temp*_input; do
       [ -r "$f" ] || continue
-      v="$(cat "$f" 2>/dev/null)" || continue
+      v=""; { read -r v < "$f"; } 2>/dev/null
       case "$v" in ''|*[!0-9]*) continue ;; esac
       [ "$v" -gt "$t" ] && t="$v"
     done
   done
-  echo $((t / 1000))
+  HOT=$((t / 1000))
 }
+hottest() { sensors; read_hottest; echo "${HOT}"; }
 
 arm_alarm() {   # ten minutes ahead, relative to the clock's own time (right whether it keeps UTC or local time)
   [ -w "${ROOT}${RTC}" ] || return 0
@@ -87,18 +106,26 @@ arm_alarm() {   # ten minutes ahead, relative to the clock's own time (right whe
 
 clear_alarm() { [ -w "${ROOT}${RTC}" ] && { echo 0 > "${ROOT}${RTC}"; } 2>/dev/null; return 0; }
 
-guard_step() {   # guard_step <n>: one look; every 20th re-arms the wake alarm and prints a line
-  local n="$1" t pct turbo
-  t="$(hottest)"
-  pct="$(ceiling "$t")"
-  { echo 1 > "${ROOT}${PSTATE}/no_turbo"; echo "${pct}" > "${ROOT}${PSTATE}/max_perf_pct"; } 2>/dev/null
+guard_step() {   # guard_step <n>: one look; every 20th finds the sensors again, re-arms the wake alarm and prints a line
+  local n="$1" turbo pct
+  if [ $((n % 20)) -eq 1 ] || [ "${#SENSORS[@]}" -eq 0 ]; then sensors; fi
+  read_hottest
+  [ "${HOT}" -eq 0 ] && [ $((n % 20)) -ne 1 ] && { sensors; read_hottest; }      # renumbered: find them now
+  set_ceiling "${HOT}"
+  turbo=""; { read -r turbo < "${ROOT}${PSTATE}/no_turbo"; } 2>/dev/null
+  pct=""; { read -r pct < "${ROOT}${PSTATE}/max_perf_pct"; } 2>/dev/null
+  if [ "${turbo}" != 1 ] || [ "${pct}" != "${CEIL}" ]; then
+    { echo 1 > "${ROOT}${PSTATE}/no_turbo"; echo "${CEIL}" > "${ROOT}${PSTATE}/max_perf_pct"; } 2>/dev/null
+    turbo=""; { read -r turbo < "${ROOT}${PSTATE}/no_turbo"; } 2>/dev/null
+    pct=""; { read -r pct < "${ROOT}${PSTATE}/max_perf_pct"; } 2>/dev/null
+  fi
   if [ $((n % 20)) -eq 1 ]; then
     arm_alarm
-    turbo="$(cat "${ROOT}${PSTATE}/no_turbo" 2>/dev/null)"
     case "${turbo}" in 1) turbo=off ;; 0) turbo=ON ;; *) turbo="not settable here" ;; esac
-    echo "$(date -u +%FT%TZ) temp=${t}C max_perf=$(cat "${ROOT}${PSTATE}/max_perf_pct" 2>/dev/null || echo -)% turbo=${turbo}"
+    echo "$(date -u +%FT%TZ) temp=${HOT}C max_perf=${pct:--}% turbo=${turbo}"
   fi
 }
+SENSORS=()
 
 guard() {
   [ -d "${ROOT}${PSTATE}" ] || say "no intel_pstate here — the ceiling cannot be set; the wake alarm is still kept"
@@ -170,6 +197,18 @@ HandleHibernateKey=ignore
 IdleAction=ignore
 EOF
     ;;
+    "${ENGINE_LOG}") cat <<'EOF'
+# DGO-3095 — written by `dgo host-power install` (scripts/host-power.sh); removed by `dgo host-power uninstall`.
+# A network outage does not flood the logs. A laptop loses its network (Wi-Fi, a lid, a move), and while it is gone
+# the engine's DNS logs one warning for every name a container asks: on the Dell, 2026-12-09, 375,642 lines of
+# `[resolver] connect failed … network is unreachable` in 24 h, the journal past its cap and syslog's copy 662 MB.
+# journald drops exactly those lines (systemd 253 and later; an older one ignores the key), every other line of the
+# engine stays. A rate limit could not do it: journald multiplies a unit's burst by up to ~4.5 on a disk with room.
+# From the engine's next start. (`.` for each space: one pattern, however the value is split.)
+[Service]
+LogFilterPatterns=~connect.failed.*network.is.unreachable
+EOF
+    ;;
     "${LIB}") cat "${SELF}" ;;
     *) return 1 ;;
   esac
@@ -192,11 +231,39 @@ install_files() {   # writes every declared file under ROOT; records and prints 
 
 changed() { local c; for c in "${CHANGED[@]+"${CHANGED[@]}"}"; do [ "$c" = "$1" ] && return 0; done; return 1; }
 
+# The Dell's hand-made sampler (DGO-1122, 2026-11-02): a user's crontab line that ran ~/dgo-memlog/sample.sh every
+# minute, outside the office (msg 825 ask 7: «everything it runs an app of the office»). The machine app records that
+# minute now — load, memory, swap and the CPU package's heat (platform-base/machine/history.py, `dgo machine week`) —
+# so install takes the line off the host. Only that line: a crontab that cannot be read is left as it is, and the
+# sampler's log stays where it is.
+MEMLOG_CRON="dgo-memlog/sample.sh"
+retire_memlog() {
+  local tab user cur keep
+  # a fixed string in the C locale: a line that is not valid UTF-8 (a Latin-1 comment) is kept, never withheld
+  for tab in "${ROOT}"/var/spool/cron/crontabs/*; do
+    [ -f "$tab" ] && LC_ALL=C grep -qF -- "${MEMLOG_CRON}" "$tab" 2>/dev/null || continue
+    user="$(basename "$tab")"
+    if [ -n "${ROOT}" ]; then
+      LC_ALL=C grep -vF -- "${MEMLOG_CRON}" "$tab" > "$tab.dgo-new"; mv -f "$tab.dgo-new" "$tab"
+    else
+      cur="$(crontab -u "$user" -l 2>/dev/null)" || continue
+      keep="$(printf '%s\n' "$cur" | LC_ALL=C grep -vF -- "${MEMLOG_CRON}")"
+      if [ -n "$keep" ]; then
+        printf '%s\n' "$keep" | crontab -u "$user" - || continue
+      else
+        crontab -u "$user" -r || continue                     # it was the only line: no crontab is left
+      fi
+    fi
+    say "retired ${user}'s hand-made sampler (${MEMLOG_CRON}, DGO-1122): the machine app records its minute; its log stays"
+  done
+}
+
 install() {
   [ -n "${ROOT}" ] || [ "$(id -u)" = 0 ] || die "this writes host policy and needs root: ./dgo host-power install gets it itself (sudo, or this host's docker engine)"
   laptop || [ "${HOST_POWER_FORCE:-}" = 1 ] || die "no battery here: not a laptop (HOST_POWER_FORCE=1 to declare it anyway)"
   [ -d "${ROOT}${PSTATE}" ] || say "no intel_pstate on this host: the heat ceiling cannot be set here (the rest is declared)"
   install_files || die "a file could not be written"
+  retire_memlog
   [ -n "${ROOT}" ] && return 0                     # a test stops at the files
   local t
   for t in ${SLEEP_TARGETS}; do systemctl mask -q "$t" 2>/dev/null; done

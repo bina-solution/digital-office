@@ -18,9 +18,13 @@ services:
     restart: unless-stopped
     # the emulator, Xvnc, websockify and fluxbox are the server's children: an init reaps them
     init: true
-    # the host's KVM: the app is refused where /dev/kvm is missing (requires_host), so the default is the device
+    # the host's KVM: the app is refused where /dev/kvm is missing (requires_host), so the default is the device — and
+    # the GPU the phone draws on (DGO-2871): the render node hooks/prepare writes to .env, under its own path inside
+    # (libdrm matches a node by its path, as apps/ollama's). Unset, /dev/null is mapped onto itself and the phone draws
+    # on the CPU, as before.
     devices:
       - ${ANDROID_KVM_DEVICE:-/dev/kvm}:/dev/kvm
+      - ${ANDROID_EMULATOR_GPU_DEVICE:-/dev/null}:${ANDROID_EMULATOR_GPU_DEVICE:-/dev/null}
     environment:
       EMU_PORT: "8080"
       EMU_AVD: dgo
@@ -31,6 +35,10 @@ services:
       EMU_APKS: /apks
       # a device nobody watches or uses for this many minutes stops by itself, saving its snapshot (0: never)
       EMU_IDLE_STOP_MIN: ${ANDROID_EMULATOR_IDLE_STOP_MIN:-20}
+      # the render node above, for start.sh: Xvnc's DRI3 (empty: no GPU, the software one); `off` keeps the device on
+      # the software GPU whatever the display has
+      EMU_RENDER_NODE: ${ANDROID_EMULATOR_GPU_DEVICE:-}
+      EMU_GPU_MODE: ${ANDROID_EMULATOR_GPU:-auto}
       # the office's event stream (flow.v1): this app writes dgo:flow:android-emulator
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       TZ: ${TZ:-Asia/Jerusalem}
@@ -42,14 +50,29 @@ services:
       # image (the SDK and a system image: built on the Dell's office, one heavy job)
       - ./start.sh:/start.sh:ro
       - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+    # the phone's modem: qemu reaches the emulator's modem simulator on ::1, and glibc's AI_ADDRCONFIG refuses an IPv6
+    # address while no interface but lo has one — Docker disables IPv6 on eth0, so the SIM never came up and no SMS
+    # could go out («Unable to connect character device modem … ::1:41111», the dell 2026-12-11; DGO-3244). eth0's
+    # link-local address is enough (measured with this image: refused without it, ::1 with it). Docker 29 takes an
+    # interface's sysctl only as the endpoint's driver option.
     networks:
-      - traefik-network
-    # one physical core — cpu0 and its sibling, the governor pins it there — and the guest's 3 GB plus qemu's
+      traefik-network:
+        driver_opts:
+          com.docker.network.endpoint.sysctls: net.ipv6.conf.IFNAME.disable_ipv6=0
+    # one physical core's worth — cpu0 and its sibling, the governor pins it there, and every core while somebody
+    # watches a cool device (governor.spread) — and the guest's 3 GB plus qemu's
     deploy:
       resources:
         limits:
           cpus: '2.0'
           memory: 5g
+    # THE CPU FLOOR (gate G65's `x-cpu-floor`, as browser42's). The CPU budget scaled the `2.0` above to 1.13 on the
+    # Dell (16 vCPU over the 27.2 its apps declare): measured 2026-12-04, the emulator was throttled in 100 of 100 CFS
+    # periods while the owner used it, Android's load 31.8 on its two vCPUs, the launcher «isn't responding» (msg
+    # 3196, DGO-2871). The device is the interactive thing the owner holds in his hand and is off unless asked, so the
+    # budget may not take it below ANDROID_EMULATOR_CPU_FLOOR cores (2: its one physical core; never above its cap
+    # or the machine's cores). An `x-` field re-creates nothing: `docker update` gives it at the next bring-up.
+    x-cpu-floor: ${ANDROID_EMULATOR_CPU_FLOOR:-2}
     healthcheck:
       # python, never curl: the image carries python3 for the supervisor (gate G18)
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5)"]

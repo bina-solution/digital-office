@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+#: dns — techglob.co.il's own name server on the public door (vps1), declared in apps/techglob/dns/: deploy | check | down
+#:   deploy  push Corefile + the zone + the compose to /opt/dgo-dns (the last copy kept as .prev), admit udp/tcp 53 on
+#:           the public address in the host's ufw, and bring the stack up (compose project dgo-dns, container dgo-dns)
+#:   check   ask each name server directly (rcode, authoritative, the zone's serial against the file's) and the world
+#:           (dns.google: the delegation, A, the serial it sees)
+#:   down    the undo: the stack down and the ufw rules removed; the files stay in /opt/dgo-dns
+# Why the office's own server (DGO-2820): InterNIC's zone editor answers «not managed by us» for every domain of the
+# account since ~2026-12-01, and the office holds no other DNS provider. Through this office's computers door, as
+# hooks/site — never SSH of our own; the remote compose is named by -p and -f, never a bare `docker compose`.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+SRC="${SCRIPT_DIR}/../dns"
+ZONE=techglob.co.il
+DIR=/opt/dgo-dns
+MACHINE="$(read_env_value TECHGLOB_MACHINE)"; MACHINE="${MACHINE:-computer_ssh-00000005}"
+BIND="$(read_env_value TECHGLOB_DNS_BIND)"; BIND="${BIND:-93.184.216.2}"
+case "${BIND}" in *[!0-9.]*|'') echo "dns: TECHGLOB_DNS_BIND is an IPv4 address" >&2; exit 2 ;; esac
+remote() { "${REPO_ROOT}/dgo" computers exec "${MACHINE}" --timeout 300 -- "$1"; }
+# The compose the remote machine runs: its own plugin BINARY by path, never the `docker compose` plugin search
+# (G32), and never a BBOX_* setting of this checkout — it does not exist there (dgo-caller-lint, G-something).
+COMPOSE=/usr/libexec/docker/cli-plugins/docker-compose
+UFW_ADMIT="for p in udp tcp; do ufw status | grep -qF \"${BIND} 53/\${p}\" || ufw allow proto \${p} from any to ${BIND} port 53 comment 'dgo-dns: ${ZONE} name server (DGO-2820)'; done"
+UFW_CLOSE="for p in udp tcp; do ufw status | grep -qF \"${BIND} 53/\${p}\" && ufw delete allow proto \${p} from any to ${BIND} port 53; done; true"
+
+case "${1:-}" in
+  deploy)
+    # every payload built and non-empty BEFORE the machine is touched: an empty one would blank a live file
+    for f in Corefile "${ZONE}.zone" docker-compose.yml; do
+      [ -s "${SRC}/${f}" ] || { echo "dns: ${SRC}/${f} is missing or empty" >&2; exit 2; }
+    done
+    CF="$(base64 < "${SRC}/Corefile" | tr -d '\n')"; ZF="$(base64 < "${SRC}/${ZONE}.zone" | tr -d '\n')"
+    YF="$(base64 < "${SRC}/docker-compose.yml" | tr -d '\n')"
+    [ -n "${CF}" ] && [ -n "${ZF}" ] && [ -n "${YF}" ] || { echo "dns: a payload came out empty" >&2; exit 2; }
+    # On the machine: the new files land as *.new; a zone that changed without a higher serial is refused there
+    # (CoreDNS re-reads a zone only when its serial rises — the edit would never be served); then the live files
+    # are rewritten IN PLACE (`cat >`: the single-file bind mounts keep their inode) with the last copy as .prev.
+    remote "set -e; mkdir -p ${DIR}; cd ${DIR}
+echo ${CF} | base64 -d > Corefile.new; echo ${ZF} | base64 -d > ${ZONE}.zone.new; echo ${YF} | base64 -d > docker-compose.yml.new
+for f in Corefile ${ZONE}.zone docker-compose.yml; do [ -s \"\$f.new\" ] || { echo \"dns: \$f arrived empty\" >&2; exit 3; }; done
+serial() { grep -oE '[0-9]{10}[[:space:]]*;[[:space:]]*serial' \"\$1\" | grep -oE '^[0-9]{10}'; }
+if [ -f ${ZONE}.zone ] && ! cmp -s ${ZONE}.zone ${ZONE}.zone.new && [ \"\$(serial ${ZONE}.zone.new)\" -le \"\$(serial ${ZONE}.zone)\" ]; then
+  echo \"dns: the zone changed but its serial did not rise above \$(serial ${ZONE}.zone) — raise it\" >&2; rm -f ./*.new; exit 3
+fi
+for f in Corefile ${ZONE}.zone docker-compose.yml .env; do [ -f \"\$f\" ] && cp -p \"\$f\" \"\$f.prev\"; done
+for f in Corefile ${ZONE}.zone docker-compose.yml; do cat \"\$f.new\" > \"\$f\"; rm -f \"\$f.new\"; done
+printf 'DNS_BIND=%s\n' ${BIND} > .env
+if ufw status 2>/dev/null | grep -q '^Status: active'; then ${UFW_ADMIT}; fi
+\"\${COMPOSE}\" -p dgo-dns -f ${DIR}/docker-compose.yml --env-file ${DIR}/.env up -d
+[ -f Corefile.prev ] && ! cmp -s Corefile Corefile.prev && docker restart dgo-dns >/dev/null
+sleep 3; docker logs --tail 5 dgo-dns 2>&1
+state=\$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' dgo-dns)
+echo \"dgo-dns: running, restarts: \$state\"; [ \"\$state\" = 'true 0' ]"
+    ;;
+  down)
+    remote "set -e; \"\${COMPOSE}\" -p dgo-dns -f ${DIR}/docker-compose.yml --env-file ${DIR}/.env down; ${UFW_CLOSE}"
+    ;;
+  check)
+    exec python3 - "${ZONE}" "${SRC}/${ZONE}.zone" <<'PY'
+import json, random, re, socket, struct, sys, urllib.request
+zone, path = sys.argv[1], sys.argv[2]
+text = open(path, encoding="utf-8").read()
+want = re.search(r"(\d{10})\s*;\s*serial", text).group(1)
+want_ns = sorted(n.rstrip(".") for n in re.findall(r"^@\s+IN\s+NS\s+(\S+)", text, re.M))
+want_a = re.search(r"^@\s+IN\s+A\s+(\S+)", text, re.M).group(1)
+IL = "nsa.ns.il"                                  # the .il registry's own server: what it delegates is the delegation
+
+def name_at(d, i):
+    """→ (the name at i, the index after it), following compression pointers."""
+    labels, end = [], None
+    while d[i]:
+        if d[i] & 0xC0:
+            end = i + 2 if end is None else end
+            i = ((d[i] & 0x3F) << 8) | d[i + 1]
+            continue
+        labels.append(d[i + 1:i + 1 + d[i]].decode()); i += 1 + d[i]
+    return ".".join(labels), (i + 1 if end is None else end)
+
+def ask(server, name, qtype):
+    """→ (rcode, authoritative, [(section, type, rdata)]): rdata a name for NS, an address for A, the serial for SOA."""
+    q = struct.pack("!HHHHHH", random.randint(0, 65535), 0, 1, 0, 0, 0)
+    q += b"".join(bytes([len(l)]) + l.encode() for l in name.split(".")) + b"\0" + struct.pack("!HH", qtype, 1)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(5); s.sendto(q, (server, 53)); d = s.recv(4096)
+    flags = struct.unpack("!H", d[2:4])[0]
+    an, ns, ar = struct.unpack("!HHH", d[6:12])
+    i = name_at(d, 12)[1] + 4
+    out = []
+    for k in range(an + ns + ar):
+        _, i = name_at(d, i)
+        t, _, _, n = struct.unpack("!HHIH", d[i:i + 10]); i += 10
+        if t == 2: v = name_at(d, i)[0]
+        elif t == 1: v = socket.inet_ntoa(d[i:i + 4])
+        elif t == 6: v = str(struct.unpack("!I", d[name_at(d, name_at(d, i)[1])[1]:][:4])[0])
+        else: v = None
+        out.append(("answer" if k < an else "authority" if k < an + ns else "additional", t, v)); i += n
+    return flags & 0xF, bool(flags & 0x0400), out
+
+ok = True
+def verdict(good, line):
+    global ok
+    ok &= good
+    print(f"{line} — {'ok' if good else 'NOT OK'}")
+
+for ns in want_ns:
+    try:
+        ip = socket.gethostbyname(ns)
+        rcode, aa, soa = ask(ip, zone, 6)
+        serial = next((v for s, t, v in soa if s == "answer" and t == 6), None)
+        a = sorted(v for s, t, v in ask(ip, zone, 1)[2] if s == "answer" and t == 1)
+        verdict(rcode == 0 and aa and serial == want and a == [want_a],
+                f"{ns} ({ip}): rcode {rcode}, authoritative {aa}, serial {serial} (file {want}), A {a} (file {want_a})")
+    except (OSError, IndexError, struct.error) as e:
+        verdict(False, f"{ns}: no usable answer ({e})")
+
+try:
+    rcode, _, ref = ask(socket.gethostbyname(IL), zone, 2)
+    got = sorted(v for s, t, v in ref if t == 2)
+    verdict(rcode == 0 and got == want_ns, f"the delegation ({IL}): rcode {rcode}, NS {got} (file {want_ns})")
+except (OSError, IndexError, struct.error) as e:
+    verdict(False, f"the delegation ({IL}): no usable answer ({e})")
+
+def doh(name, t):
+    with urllib.request.urlopen(f"https://dns.google/resolve?name={name}&type={t}", timeout=10) as r:
+        j = json.load(r)
+    return j.get("Status"), [x["data"] for x in j.get("Answer", []) if x.get("type") == {"NS": 2, "A": 1, "SOA": 6}[t]]
+try:
+    st, ns = doh(zone, "NS"); _, a = doh(zone, "A"); _, soa = doh(zone, "SOA")
+    serial = soa[0].split()[2] if soa else None
+    verdict(st == 0 and sorted(n.rstrip(".") for n in ns) == want_ns and a == [want_a] and serial == want,
+            f"the world (dns.google): NS {ns}, A {a}, serial {serial}")
+except (OSError, ValueError) as e:
+    verdict(False, f"the world (dns.google): no answer ({e})")
+sys.exit(0 if ok else 1)
+PY
+    ;;
+  *) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 2 ;;
+esac

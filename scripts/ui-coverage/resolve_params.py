@@ -79,7 +79,7 @@ INDOX_DOCS = [
      "COMPANY_NAME": "אלמוני שיווק", "NAME": "הזמנת רכש 10004",
      "DOC_DATE": "28/05/2026", "PURCHASE_ID": "PO25010004"},
     {"ID": "demo-inv-1002", "TYPE": "INVOICE", "SHORT_DOC_ID": "00005",
-     "COMPANY_DOC_ID": "SI260000005", "COMPANY_ID": "500000336",
+     "COMPANY_DOC_ID": "SI260000005", "COMPANY_ID": "500000344",
      "COMPANY_NAME": "ספק יוד", "NAME": "חשבונית מס 00005",
      "DOC_DATE": "14/05/2026", "DOC_TOTAL_AMOUNT": "12800"},
     {"ID": "demo-inv-1003", "TYPE": "INVOICE", "SHORT_DOC_ID": "00003",
@@ -354,6 +354,9 @@ def main() -> int:
            "{id}", ("id", "uid", "mid"))
     simple(subs, "mailview", "mailview", 8976, "/api/labels", "labels",
            "{label}", ("name", "label", "id"))
+    # [2026-12-14] accounts' one account is its own address (`/u/<name>`, inventory x_accounts): the first account of
+    # its roster (`/api/accounts` → {"accounts": [{"name": …}]}, read live) fills it
+    simple(subs, "accounts", "accounts", 8974, "/api/accounts", "accounts", "{name}", ("name",))
     # [2026-10-13] notifications grew an address per alert (`#/m/alerts/<id>` — the row expands), so
     # its alert view is declared with `{id}` in the map and this row is what fills it. Without it the
     # capture falls back to the view's own step (the app's row click) — a real alert on any office,

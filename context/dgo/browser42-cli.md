@@ -432,3 +432,11 @@ Clipboard bridge with the owner's computer (KasmVNC-style: Cmd/Ctrl+V up, Cmd+C/
 Ctrl+C/Ctrl+X down, copy-intent gate, `SendPrimary=0`); resource caps and the measured load report;
 `inspect` able to address contenteditable editors; the profile guard above; one-window convergence;
 the fbsetbg dialog fix; and the failure modes each of those came from, documented in this file.
+
+## The extension's worker loads only under a new name (2026-11-29, DGO-2694)
+
+**A change to the extension's worker loads only under a new name.** Chrome keeps running the service worker it
+registered for a version it has seen, whatever the file on disk says: `front` (the hand-off's «that tab in front»)
+was in worker-1.2.js since 10-14 and the running worker still lacked it on 11-29 — every hand-off said «tab not
+found» (msg 2334, DGO-2694). So: rename `extension/worker-X.Y.js`, point manifest.json's `service_worker` at it and
+bump its `version`, in one commit; ask the running worker (`typeof frontSession` over CDP) after the restart.

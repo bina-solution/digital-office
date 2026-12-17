@@ -4,7 +4,7 @@
 # `build.sh --check` writes nothing and fails when a bundle is not its sources (apps/meet/start/test_flow_client.mjs).
 cd "$(dirname "$0")" || exit 1
 CSS="bina-ui.css bina-page.css meet.css"
-JS="bina-icons.js bina-ask.js core.js status.js sheet.js stage.js transcript.js work.js upload.js screens.js meeting.js home.js"
+JS="bina-icons.js bina-ask.js core.js status.js sheet.js stage.js transcript.js work.js upload.js screens.js meeting.js settings.js home.js"
 css() { for f in $CSS; do cat "$f"; done; }
 js() { for f in $JS; do cat "$f"; printf '\n;\n'; done; }
 if [ "$1" = "--check" ]; then

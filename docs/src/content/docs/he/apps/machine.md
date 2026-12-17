@@ -42,5 +42,5 @@ description: "המספרים של המחשב שהלשכה רצה עליו: מע�
 ## להעמיק
 
 - [דרישות](/he/start/requirements)
-- [ניהול אפליקציות](/he/apps/app-management)
+- [ניהול יישומים](/he/apps/app-management)
 - [האם הלשכה בריאה?](/he/admin/health)

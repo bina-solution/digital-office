@@ -1,6 +1,6 @@
 ---
 title: התקנה על Windows
-description: להעלות לשכה על Windows — WSL, git clone, dgo.cmd install windows ו-bbox.cmd run. הלשכה רצה בתוך WSL עם Docker משלה, לא עם Docker Desktop.
+description: להעלות לשכה על Windows — WSL, git clone, dgo.cmd install windows ו-dgo.cmd run. הלשכה רצה בתוך WSL עם Docker משלה, לא עם Docker Desktop.
 ---
 
 ## למה
@@ -46,8 +46,16 @@ Docker Desktop לא בשימוש, בין אם הוא מותקן ובין אם ל
    dgo.cmd run
    ```
 
-   `dgo.cmd` מעביר את הפקודה ל-`bbox` שבתוך ההפצה `Ubuntu` של WSL, על אותה תיקייה בדיוק. אין עותק שני לסנכרן.
+   `dgo.cmd` מעביר את הפקודה ל-`dgo` שבתוך ההפצה `Ubuntu` של WSL, על אותה תיקייה בדיוק. אין עותק שני לסנכרן.
    ב-`run` הוא גם רושם ב-Windows משימה מתוזמנת (Task Scheduler) שמשאירה את WSL ער, כדי שהלשכה תחזור לבד אחרי הפעלה מחדש.
+
+5. העבירו את הלשכה לדיסק של WSL עצמו, פעם אחת:
+
+   ```
+   dgo.cmd home move
+   ```
+
+   על `C:` הלשכה קוראת את הקבצים שלה דרך גשר איטי שנכשל בעומס. המעבר עוצר את הלשכה לכמה דקות, מעתיק את התיקייה לדיסק של WSL, בודק את ההעתק קובץ אחר קובץ, ומעלה את הלשכה משם. התיקייה ב-`C:` נשארת, מסומנת כמועברת: `dgo.cmd` שבה מעביר כל פקודה לתיקייה החדשה, וסייר הקבצים מגיע אליה ב-`\\wsl.localhost\Ubuntu\home\<user>\<folder>`. עד המעבר, כל `dgo.cmd run` מזכיר את זה.
 
 ## איך בודקים שזה עבד
 

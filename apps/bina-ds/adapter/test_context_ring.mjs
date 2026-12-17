@@ -41,7 +41,8 @@ function composer() {
 function screen(row, withBox = true) {
   const c = composer();
   const document = { getElementById: (id) => (id === "cctx" && withBox ? c.box : null) };
-  const api = new Function("document", "cur", `${code}\nreturn { kTokens, ctxRing, paintContext };`)(document, () => row.now);
+  // `L`: the page's language runtime (index.html), as a Hebrew office — the checks read Hebrew words
+  const api = new Function("document", "cur", "L", `${code}\nreturn { kTokens, ctxRing, paintContext };`)(document, () => row.now, (he) => he);
   return { ...c, ...api, row };
 }
 const claude = (context) => ({ now: { id: "local_x", engine: "claude", context } });

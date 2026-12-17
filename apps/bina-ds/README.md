@@ -106,7 +106,7 @@ container (`adapter/server.mjs`), which this compose publishes on the docker hos
 (`127.0.0.1:3081`). On the macOS engine Lima forwards that port to the Mac, so the CLI runs natively
 on the host: no hand-off into the guest, no docker round trips — one socket. The action token comes
 out of this container once (`dgo agent login`, via the engine) and is cached at
-`~/.config/bbox/agent.json`. `dgo agent doctor` prints every hop with a timing when something is slow.
+`~/.config/dgo/agent.json`. `dgo agent doctor` prints every hop with a timing when something is slow.
 
 `dgo agent follow <id>` is the live view — tool calls, their results and the answer as they
 happen; `dgo agent new -F - < brief.md` hands a brief to עזריה and stays attached until the turn

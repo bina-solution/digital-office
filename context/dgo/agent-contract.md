@@ -6,7 +6,7 @@ becomes a provider by serving the same routes. Callers never speak a harness's o
 
 Provider: the app that declares capability `office-agent` with `"interface": "agent.v1"`; its
 `endpoint` is the in-network base URL. Callers resolve it from the capability, never hardcode it.
-The client everyone uses is `dgo agent` (`scripts/bbox_agent/`, Python 3.9 + stdlib).
+The client everyone uses is `dgo agent` (`scripts/dgo_agent/`, Python 3.9 + stdlib).
 
 ## Reach — why a call costs one socket and not a hand-off
 
@@ -16,7 +16,7 @@ and from WSL that is `http://127.0.0.1:3081`; on the macOS engine Lima forwards 
 to the Mac's loopback (measured 2026-09-30: no configuration, no edge, no DNS), so the address is the
 same everywhere and `dgo agent` runs natively on the host. Nothing else is reachable that way.
 
-Measured before this design (2026-09-30, engine at load ~90): `dgo agent list` from the Mac cost a
+Measured before this design (2026-09-30, engine at load ~90): `dgo azaria list` from the Mac cost a
 hand-off into the guest, two bash start-ups (20 s each under load), a `docker version` probe (27 s),
 two `docker exec`s (14 s) and then the harness (200 s+) — six minutes for one list. Natively it is
 one TCP connection; the only remaining cost is the harness's own answer.
@@ -25,8 +25,8 @@ one TCP connection; the only remaining cost is the harness's own answer.
 
 `Authorization: Bearer <token>`. The provider mints the token into its own state (bina-ds:
 `$DSH_HOME/api-token`, root-only, named by the container's `AGENT_TOKEN_FILE`) and it reaches the
-operator's tooling only through the engine — `dgo agent login` reads it with `docker exec`, the same
-trust as docker itself — and is cached at `~/.config/bbox/agent.json` (0600). A 401 refreshes it once.
+operator's tooling only through the engine — `dgo azaria login` reads it with `docker exec`, the same
+trust as docker itself — and is cached at `~/.config/dgo/agent.json` (0600). A 401 refreshes it once.
 It is a credential of the office, not of a person, and never an identity header: an agent API that
 accepted `X-authentik-username` from any container on the network would have no authentication.
 
@@ -73,7 +73,7 @@ harness's own events through untouched, for debugging a provider.
 ## Rules for callers
 
 - A running session is not an error: `messages` queues, `steer` interrupts. Follow `…/events`
-  for `turn.end`, or poll `GET /v1/sessions/{id}` for `running: false` (`dgo agent wait`).
+  for `turn.end`, or poll `GET /v1/sessions/{id}` for `running: false` (`dgo azaria wait`).
 - Never restart the provider from inside a session it is running (apps/bina-ds/self-update.sh
   exists for that).
 - The agent's work is the repository and the platform; its answer is text. Verify effects against
@@ -91,9 +91,9 @@ moves them — `./dgo project-pln tasks …` (`list|show|start|done|comment|take
 
 | Verb | Does |
 | --- | --- |
-| `dgo agent tasks [list\|show\|start\|done\|comment\|take] …` | `dgo project-pln tasks --as <agent> …` — no second client, no second contract |
-| `dgo agent do <REF> [words] [-s <id>] [-F]` | hands him a work item: sends `complete task @project-pln/<REF>` into a new session titled `<REF>` (or `-s` into one); the `plane-tasks` skill in his preset tells him to read the item, move it to started, work, and move it to done with a comment carrying the proof |
-| `dgo agent <name> tasks …` | the agent's name first selects whose tasks (`azaria` is the office agent) |
+| `dgo azaria tasks [list\|show\|start\|done\|comment\|take] …` | `dgo project-pln tasks --as <agent> …` — no second client, no second contract |
+| `dgo azaria do <REF> [words] [-s <id>] [-F]` | hands him a work item: sends `complete task @project-pln/<REF>` into a new session titled `<REF>` (or `-s` into one); the `plane-tasks` skill in his preset tells him to read the item, move it to started, work, and move it to done with a comment carrying the proof |
+| `dgo azaria <name> tasks …` | the agent's name first selects whose tasks (`azaria` is the office agent) |
 
 The timeline (`any-concurrency`) shows both lanes — the agent's sessions from `/timeline/spans` of
 this adapter, and the work items from the project tool's own span source — so a task closing and

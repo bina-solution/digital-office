@@ -82,5 +82,52 @@ check("a tremor while held is still a rest", play([[0, 200, 800], [60, 200, 700]
 check("a tap says nothing", play([[0, 200, 800], [300, 202, 798]]), []);
 check("along it: the app before, however slow", play([[0, 100, 800], [50, 200, 800], [600, 200, 800]]), ["prev"]);
 
+// THE APP FOLLOWS THE FINGER (DGO-1883; the approved simulation's bottom zone). Which way a drag goes is decided once,
+// by its first 10 px; where the app stands is the simulation's numbers.
+const { axis, pose } = win.BinaGestures;
+check("a drag under 10 px goes nowhere yet", axis(6, -6), null);
+check("along the handle: x", axis(14, -5), "x");
+check("up: y", axis(3, -14), "y");
+check("down from the handle is nothing", axis(2, 14), null);
+const W = 390, H = 844;
+check("along, an app that way: 0.9 of the finger, a little smaller", pose("x", 100, 0, W, H, true), { x: 90, y: 0, s: 0.95 });
+check("along, nothing that way: a quarter of the finger (it springs back)", pose("x", -100, 0, W, H, false).x, -25);
+check("along, however far: never under 94%", pose("x", 900, 0, W, H, true).s, 0.94);
+check("up 55% of the screen: half its size, a third of the way up", pose("y", 0, -H * 0.55, W, H, false),
+  { x: 0, y: -H * 0.55 * 0.35, s: 0.5 });
+check("up past that: still half", pose("y", 0, -H, W, H, false).s, 0.5);
+check("pulled down: neither moved nor bigger", pose("y", 0, 80, W, H, false), { x: 0, y: 0, s: 1 });
+
+// the strip tells the follower where the finger is on every move, and how it ended BEFORE the gesture is acted on —
+// so the app can fly on (or back) and the shell knows it already went
+const follow = (moves) => {
+  const on = {}, said = [];
+  strip({ style: {}, addEventListener: (t, f) => { on[t] = f; } }, (k) => said.push(["on", k]),
+    (dx, dy, end) => said.push(end === undefined ? ["at", dx, dy] : ["end", end]));
+  const ev = ([t, x, y]) => ({ pointerId: 1, timeStamp: t, clientX: x, clientY: y });
+  on.pointerdown(ev(moves[0]));
+  moves.slice(1, -1).forEach((m) => on.pointermove(ev(m)));
+  on.pointerup(ev(moves[moves.length - 1]));
+  return said;
+};
+check("follow: each move, then the end, then the gesture",
+  follow([[0, 100, 800], [30, 140, 800], [60, 200, 800], [90, 200, 800]]),
+  [["at", 40, 0], ["at", 100, 0], ["end", "prev"], ["on", "prev"]]);
+check("follow: a tap ends as nothing, and nothing is acted on", follow([[0, 100, 800], [200, 101, 799]]), [["end", ""]]);
+
+// the strip takes the pointer only once the finger moves (the second reader): a strip with links in it — the desk's
+// bar, the home's bar — must still get their clicks on a tap
+const caught = (moves) => {
+  const on = {}, took = [];
+  strip({ style: {}, addEventListener: (t, f) => { on[t] = f; }, setPointerCapture: (id) => took.push(id) }, () => {});
+  const ev = ([t, x, y]) => ({ pointerId: 7, timeStamp: t, clientX: x, clientY: y });
+  on.pointerdown(ev(moves[0]));
+  moves.slice(1, -1).forEach((m) => on.pointermove(ev(m)));
+  on.pointerup(ev(moves[moves.length - 1]));
+  return took;
+};
+check("a tap (a tremor of 3 px) never takes the pointer", caught([[0, 100, 800], [40, 102, 801], [80, 102, 801]]), []);
+check("a move takes it, once", caught([[0, 100, 800], [30, 120, 800], [60, 160, 800], [90, 160, 800]]), [7]);
+
 console.log(bad ? `\n${bad} FAILED` : "\nall passed");
 process.exit(bad ? 1 : 0);

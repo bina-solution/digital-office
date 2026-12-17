@@ -81,7 +81,7 @@ class Bot:
         self.store = store
         self.token_source = token_source          # () -> (token, where) | None when it cannot be asked
         self.chat_env = (chat_env or "").strip()
-        self.say = say or (lambda level, title, body="": None)
+        self.say = say or (lambda level, title, body="", en=None: None)   # en: the English twin (DGO-3313)
         self.api = api
         self.lock = threading.Lock()
         self.token, self.token_from = "", ""
@@ -124,7 +124,8 @@ class Bot:
                 self.store.put("tg_offset", 0)
         if not tok:
             if changed:
-                self.say("info", "בוט הטלגרם נותק", "אין טוקן במשבצת שלו בחיבורים ומפתחות.")
+                self.say("info", "בוט הטלגרם נותק", "אין טוקן במשבצת שלו בחיבורים ומפתחות.",
+                         en=("The Telegram bot was disconnected", "There is no token in its slot in Connections and Keys."))
             return
         if changed or not self.me:
             self._hello()
@@ -139,7 +140,9 @@ class Bot:
             mark = "bad:" + hashlib.sha256(tok.encode()).hexdigest()[:12]      # said once per token, never kept
             if self.store.get("tg_said") != mark:
                 self.store.put("tg_said", mark)
-                self.say("error", "בוט הטלגרם לא מתחבר", self.error)
+                self.say("error", "בוט הטלגרם לא מתחבר", self.error,
+                         en=("The Telegram bot does not connect",                   # the English twin (DGO-3313)
+                             "The token is not valid — Telegram does not know it" if bad else f"Telegram refused: {e}"))
             return
         except (urllib.error.URLError, OSError, ValueError):
             self.error = "טלגרם לא ענה — אין חיבור ל-api.telegram.org"
@@ -158,13 +161,18 @@ class Bot:
                 self.store.put("tg_group", {})
                 self.store.put("tg_pending", {})
                 self.say("info", f"בוט טלגרם חדש: @{me.get('username')} — הקבוצה של הבוט הקודם שוחררה",
-                         "מוסיפים את הבוט החדש לקבוצת השליטה ומצמדים אותה בקוד חדש.")
+                         "מוסיפים את הבוט החדש לקבוצת השליטה ומצמדים אותה בקוד חדש.",
+                         en=(f"A new Telegram bot: @{me.get('username')} — the previous bot's group was released",
+                             "Add the new bot to the control group and pair it with a new code."))
         if self.store.get("tg_said") != f"ok:{me.get('id')}":
             self.store.put("tg_said", f"ok:{me.get('id')}")
             g = self.chat()
             self.say("info", f"בוט הטלגרם מחובר: @{me.get('username')}",
                      f"קבוצת השליטה: {g.get('title') or g.get('id')}" if g else
-                     f"עכשיו מוסיפים את @{me.get('username')} לקבוצת השליטה והבקרה בטלגרם.")
+                     f"עכשיו מוסיפים את @{me.get('username')} לקבוצת השליטה והבקרה בטלגרם.",
+                     en=(f"The Telegram bot is connected: @{me.get('username')}",
+                         f"Control group: {g.get('title') or g.get('id')}" if g else
+                         f"Now add @{me.get('username')} to the control group in Telegram."))
 
     # ── the control group ─────────────────────────────────────────────────────────────────────────
     def chat(self) -> dict:
@@ -215,7 +223,10 @@ class Bot:
         if wrong >= PAIR_TRIES:
             self.store.put("tg_pair", {})
             self.say("warn", "קוד הצימוד של הבוט בוטל: נוחש לא נכון 5 פעמים",
-                     "מישהו בקבוצה שהבוט צורף אליה ניחש קודים. אם זה לא אתם, אין מה לעשות; אם כן — מבקשים קוד חדש.")
+                     "מישהו בקבוצה שהבוט צורף אליה ניחש קודים. אם זה לא אתם, אין מה לעשות; אם כן — מבקשים קוד חדש.",
+                     en=("The bot's pairing code was cancelled: guessed wrong 5 times",
+                         "Someone in a group the bot was added to guessed codes. If it was not you, there is nothing to "
+                         "do; if it was, ask for a new code."))
         else:
             self.store.put("tg_pair", {**p, "wrong": wrong})
         return False
@@ -249,7 +260,10 @@ class Bot:
             except (TgError, urllib.error.URLError, OSError, ValueError):
                 pass
             self.say("note", f"בוט הטלגרם צורף לקבוצה «{_title(chat)}» ומחכה לקוד",
-                     f"צירף אותו: {by[:60]}. הקבוצה תהיה קבוצת השליטה רק אחרי ‎/pair עם הקוד שהלשכה מציגה.")
+                     f"צירף אותו: {by[:60]}. הקבוצה תהיה קבוצת השליטה רק אחרי ‎/pair עם הקוד שהלשכה מציגה.",
+                     en=(f"The Telegram bot was added to the group «{_title(chat)}» and is waiting for the code",
+                         f"Added by: {by[:60]}. The group becomes the control group only after /pair with the code the "
+                         "office shows."))
             return
         self._bind_now(chat, by)
 
@@ -269,7 +283,7 @@ class Bot:
         if self._code_ok(code):
             pend.pop(str(chat["id"]), None)
             self.store.put("tg_pending", pend)
-            self._bind_now(chat, f"{p.get('by') or by}, קוד מ-{by}")
+            self._bind_now(chat, f"{p.get('by') or by}, קוד מ-{by}", f"{p.get('by') or by}, code from {by}")
             return
         p["tries"] = int(p.get("tries") or 0) + 1
         self.store.put("tg_pending", pend)
@@ -278,18 +292,24 @@ class Bot:
             self.store.put("tg_pending", pend)
             self._leave(chat, "יותר מדי קודים שגויים — הבוט יוצא מהקבוצה.")
             self.say("note", f"בוט הטלגרם יצא מ«{_title(chat)}» אחרי {PAIR_TRIES} קודים שגויים",
-                     f"צירף אותו: {p.get('by') or '?'}.")
+                     f"צירף אותו: {p.get('by') or '?'}.",
+                     en=(f"The Telegram bot left «{_title(chat)}» after {PAIR_TRIES} wrong codes",
+                         f"Added by: {p.get('by') or '?'}."))
             return
         self.call("sendMessage", {"chat_id": chat["id"], "text": "הקוד לא נכון או שפג תוקפו. מבקשים קוד חדש בלשכה."})
 
-    def _bind_now(self, chat: dict, by: str) -> None:
+    def _bind_now(self, chat: dict, by: str, by_en: str = "") -> None:
+        """`by_en`: who bound it, in the English twin's words (DGO-3313); `by` when not given."""
+        by_en = by_en or by
         g = self.chat()
         if g and str(g["id"]) == str(chat.get("id")):
             return
         if g:
             self._leave(chat, "הבוט הזה משרת כבר את קבוצת השליטה של הלשכה, ויוצא מכאן.")
             self.say("note", f"בוט הטלגרם צורף לקבוצה אחרת ויצא ממנה: «{_title(chat)}»",
-                     f"צירף אותו: {by[:60]}. קבוצת השליטה נשארה {g.get('title') or g.get('id')}.")
+                     f"צירף אותו: {by[:60]}. קבוצת השליטה נשארה {g.get('title') or g.get('id')}.",
+                     en=(f"The Telegram bot was added to another group and left it: «{_title(chat)}»",
+                         f"Added by: {by_en[:60]}. The control group stays {g.get('title') or g.get('id')}."))
             return
         self.store.put("tg_group", {"id": chat["id"], "title": _title(chat), "by": by[:120], "at": time.time(),
                                     "bot": self.me.get("id")})
@@ -298,7 +318,10 @@ class Bot:
         except (TgError, urllib.error.URLError, OSError, ValueError):
             pass
         self.say("info", f"קבוצת השליטה והבקרה בטלגרם: {chat.get('title') or chat.get('id')}",
-                 f"הבוט צורף על ידי {by}. מעכשיו כל ניסיון כניסה מגיע לשם עם כפתור אישור.")
+                 f"הבוט צורף על ידי {by}. מעכשיו כל ניסיון כניסה מגיע לשם עם כפתור אישור.",
+                 en=(f"The control group in Telegram: {chat.get('title') or chat.get('id')}",
+                     f"The bot was added by {by_en}. From now on every attempt to get in arrives there with an approve "
+                     "button."))
 
     def _unbind(self, chat: dict, by: str) -> None:
         pend = self.store.get("tg_pending") or {}
@@ -309,7 +332,9 @@ class Bot:
             return
         self.store.put("tg_group", {})
         self.say("warn", f"בוט הטלגרם הוצא מקבוצת השליטה {g.get('title') or g.get('id')}",
-                 f"על ידי {by}. ניסיונות כניסה חוזרים להתראה בטלפון עד שהבוט יצורף לקבוצה.")
+                 f"על ידי {by}. ניסיונות כניסה חוזרים להתראה בטלפון עד שהבוט יצורף לקבוצה.",
+                 en=(f"The Telegram bot was removed from the control group {g.get('title') or g.get('id')}",
+                     f"By {by}. Attempts to get in go back to phone notices until the bot is added to a group."))
 
     def _moved(self, g: dict, new_id) -> None:
         if self.chat_env:
@@ -390,7 +415,9 @@ class Bot:
                 mark = "bad:" + hashlib.sha256(tok.encode()).hexdigest()[:12]
                 if self.store.get("tg_said") != mark:
                     self.store.put("tg_said", mark)
-                    self.say("error", "בוט הטלגרם הפסיק לעבוד", self.error)
+                    self.say("error", "בוט הטלגרם הפסיק לעבוד", self.error,
+                             en=("The Telegram bot stopped working",              # the English twin (DGO-3313)
+                                 "The token is no longer valid — Telegram does not know it"))
             return False
         if tok != self.token:
             return False                          # the token changed during the long poll: not this bot's updates

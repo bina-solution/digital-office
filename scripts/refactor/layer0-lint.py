@@ -4,7 +4,7 @@
     python3 scripts/refactor/layer0-lint.py [--strict] [--self-test]
 
 G9 enforces "a base app may never name a layer-3 app" across platform-base/. It never looked at
-LAYER 0 — bbox, scripts/lib.sh, scripts/dc — and that is precisely where the layering broke worst
+LAYER 0 — dgo, scripts/lib.sh, scripts/dc — and that is precisely where the layering broke worst
 and longest. dgo carried ensure_portainer_password (one gallery app's admin secret, minted on every
 run even though the app ships disabled), ensure_acme_perms (traefik's acme.json mode), and lib.sh
 carried ccr_warn_browser42, an entire function keyed to one layer-3 app id, in the library every
@@ -30,8 +30,8 @@ throughout. That is the same failure mode the file opens with, one level in.
 
   1. The token set was LAYER 3 ONLY. It came from G9's layer3_tokens(), which reads apps/ and
      nothing else, because G9's rule is "platform-base may not name apps/". Inheriting that scope
-     turned G31's question into "does dgo name an INSTALLABLE app?" when the invariant is "bbox
-     names NO app". So ensure_glitchtip_provisioned() — 19 lines in bbox, plus a dedicated
+     turned G31's question into "does dgo name an INSTALLABLE app?" when the invariant is "dgo
+     names NO app". So ensure_glitchtip_provisioned() — 19 lines in dgo, plus a dedicated
      four-service `dc up --wait` phase and a fallback re-run — was invisible, because glitchtip
      lives in platform-base. Enforcing the layering for gallery apps and not for core ones is
      precisely the blind spot G9 had before G31 existed. The tokens now come from apps/ AND
@@ -64,6 +64,7 @@ import importlib.util
 import json
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 
@@ -77,7 +78,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 #: two workflow ids, and a third copy of the n8n login-and-run dance. It is orchestration: the ORDER
 #: of the phases, and nothing about what any app is.
 #:
-#: `scripts/remote.py` was ADDED to this list when it landed (DGO-32/37): it is a `bbox` verb's whole
+#: `scripts/remote.py` was ADDED to this list when it landed (DGO-32/37): it is a `dgo` verb's whole
 #: implementation, so it is layer 0 by the same argument as the rest — and the two apps it speaks to
 #: (the link plane and the credential plane) are addressed the way this gate allows, by their own
 #: manifests' paths, with every endpoint read out of them.
@@ -151,7 +152,7 @@ def app_tokens(aliases=None):
     A WORD IS NOT A NAME, and the length filter does not save it. An id that is an everyday English
     word fires on code that has nothing to do with the app: `network` (the id `apps/network` had,
     DGO-543) matched `ensure_network()`, `docker network inspect`, `NETWORK=` and `_in_network()`
-    in `bbox`, `scripts/lib.sh` and `scripts/remote.py` — nineteen findings, none of them a
+    in `dgo`, `scripts/lib.sh` and `scripts/remote.py` — nineteen findings, none of them a
     reference to the app. The rule this gate enforces by accident is worth stating: **an app id is
     a token (a name or a hyphenated compound), never a common word.** The rename to `office-routes`
     took the count back to the one known red below.
@@ -244,7 +245,7 @@ def scan(overrides=None):
                            + "|".join(sorted(map(re.escape, aliases), key=len, reverse=True))
                            + r")(?![a-zA-Z0-9-])") if aliases else None
     heredoc_open = re.compile(r"<<-?\s*(['\"]?)(\w+)\1\s*$")
-    # The break between `bbox <command>` and its description in the help screen. Two spaces, because
+    # The break between `dgo <command>` and its description in the help screen. Two spaces, because
     # one is a word gap and two is a column.
     column_break = re.compile(r"\s{2,}|\t")
     # A comment that trails code on the same line is still a comment, and the file says comments are
@@ -283,7 +284,7 @@ def scan(overrides=None):
             if not cs or cs.startswith("#"):
                 continue
             # [2026-08-23] A colourised SECTION HEADING is prose, and by construction carries
-            # no command: it is the sentence above a group of `bbox <verb>` lines. The gate
+            # no command: it is the sentence above a group of `dgo <verb>` lines. The gate
             # already argues this case for short ids ("layer 0 is prose-heavy (a whole help
             # screen), and three- and four-letter ids collide with English constantly"), but
             # length does not save a SEVEN-letter id that is also an everyday word:
@@ -361,6 +362,110 @@ def unexecutable_hooks():
     return bad
 
 
+#: what RUNS a script rather than being one: a script handed to one of these needs no bit of its own
+INTERPRETERS = {"sh", "bash", "ash", "dash", "zsh", "python", "python3", "node", "perl", "ruby", "deno", "bun"}
+#: an init that execs what follows it, after its own flags and `--`
+INITS = {"tini", "dumb-init"}
+
+
+def exec_targets(arg):
+    """The path an ENTRYPOINT or CMD argument EXECS itself: its first word, or the first after an init.
+
+    `["tini", "--", "/seed.sh"]` execs /seed.sh, which needs its bit; `["sh", "/seed.sh"]` hands it to sh, which
+    does not. The shell form (`ENTRYPOINT /start.sh --x`) is `sh -c` of the line, whose first word is exec'd the
+    same way. Only an absolute path is returned: a bare name is looked up on PATH, in the image, not in this tree.
+    """
+    try:
+        words = [str(w) for w in (json.loads(arg) if arg.startswith("[") else shlex.split(arg))]
+    except ValueError:
+        return []
+    i = 0
+    while i < len(words):
+        base = words[i].rsplit("/", 1)[-1]
+        if base in INITS or base == "exec":
+            i += 1
+            while i < len(words) and words[i].startswith("-"):
+                i += 1
+            continue
+        if base in INTERPRETERS or not words[i].startswith("/"):
+            return []
+        return [words[i]]
+    return []
+
+
+def unexecutable_entrypoints():
+    """Scripts a Dockerfile's ENTRYPOINT or CMD execs that git records as non-executable.
+
+    v0.3.11's public install left n8n-local restarting, exit 126: «[FATAL tini (7)] exec /seed-community-nodes.sh
+    failed: Permission denied» ×9. Its Dockerfile copied the script with `COPY --chmod=0755` — BuildKit's flag; a
+    build without BuildKit copies a file with the mode the checkout gave it, and git had it 100644. The same root as
+    the hooks above, one step later: ask git, not the filesystem (on /mnt/c every file stats 755).
+
+    A script is found by the COPY/ADD whose destination is the exec'd path (or the folder it sits in), its source
+    read from the Dockerfile's own folder, then from the repository's root. One this cannot resolve — another
+    stage's file (`--from`), a build context elsewhere, the base image's own — is not judged.
+    """
+    dfs = subprocess.run(["git", "ls-files", "apps/*/Dockerfile*", "apps/*/*/Dockerfile*",
+                          "platform-base/*/Dockerfile*", "platform-base/*/*/Dockerfile*"],
+                         cwd=REPO, capture_output=True, text=True).stdout.split()
+    bad = []
+    for df in dfs:
+        try:
+            text = (REPO / df).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        copies, runs = [], []
+        for line in re.sub(r"\\\n", " ", text).splitlines():
+            m = re.match(r"\s*(COPY|ADD|ENTRYPOINT|CMD)\s+(.*)", line, re.I)
+            if not m:
+                continue
+            verb, arg = m.group(1).upper(), m.group(2).strip()
+            if verb in ("ENTRYPOINT", "CMD"):
+                runs += exec_targets(arg)
+                continue
+            try:
+                parts = json.loads(arg) if arg.startswith("[") else arg.split()
+            except ValueError:
+                continue
+            if any(p.startswith("--from") for p in parts):
+                continue
+            parts = [p for p in parts if not p.startswith("--")]
+            if len(parts) >= 2:
+                copies.append((parts[-1], parts[:-1]))
+        for path in runs:
+            for dest, srcs in copies:
+                if dest == path:
+                    hits = srcs
+                elif dest.endswith("/") and path.startswith(dest) and "/" not in path[len(dest):]:
+                    hits = [s for s in srcs if s.rsplit("/", 1)[-1] == path[len(dest):]]
+                else:
+                    continue
+                for s in hits:
+                    for cand in (pathlib.PurePosixPath(df).parent / s, pathlib.PurePosixPath(s)):
+                        staged = subprocess.run(["git", "ls-files", "-s", "--", str(cand)],
+                                                cwd=REPO, capture_output=True, text=True).stdout.split()
+                        if staged:
+                            if staged[0] != "100755" and (str(cand), staged[0], df, path) not in bad:
+                                bad.append((str(cand), staged[0], df, path))
+                            break
+    return bad
+
+
+#: (an ENTRYPOINT/CMD argument, what it execs itself) — the parser's own cases, both directions
+EXEC_SELF_TEST = [
+    ('["tini", "--", "/seed-community-nodes.sh"]', ["/seed-community-nodes.sh"]),
+    ('["/sbin/tini", "-g", "--", "/start.sh", "run"]', ["/start.sh"]),
+    ('["dumb-init", "/usr/local/bin/entry.sh"]', ["/usr/local/bin/entry.sh"]),
+    ('["/app/entrypoint.sh"]', ["/app/entrypoint.sh"]),
+    ("/usr/local/bin/start-browser.sh --kiosk", ["/usr/local/bin/start-browser.sh"]),
+    ("exec /docker-entrypoint.sh", ["/docker-entrypoint.sh"]),
+    ('["sh", "/seed.sh"]', []),
+    ('["/bin/bash", "-c", "/seed.sh"]', []),
+    ('["node", "server.mjs"]', []),
+    ('["n8n"]', []),
+]
+
+
 #: (label, planted snippet, must this be caught?) — the second half matters as much as the first.
 #: A gate that flagged the legitimate patterns would be switched off within a week.
 #: A snippet may be several lines, because the two cases that used to slip through only exist
@@ -369,7 +474,7 @@ SELF_TEST = [
     ("bare loop over an app's containers", '  for c in portainer; do docker rm "$c"; done', True),
     ("an app's secret file",               '  pw="${REPO_ROOT}/data/portainer_password.txt"', True),
     ("an app's container name",            '  N8N_CONTAINER=incoming-documents', True),
-    # Blind spot 1. glitchtip is platform-base, and this function — 19 lines of it — sat in bbox
+    # Blind spot 1. glitchtip is platform-base, and this function — 19 lines of it — sat in dgo
     # through every run of this gate, because the token set stopped at apps/.
     ("a BASE app's provisioning function", '  ensure_glitchtip_provisioned() {', True),
     ("a BASE app's own services, started by name",
@@ -412,7 +517,13 @@ def self_test():
         verb = "caught" if caught else "allowed"
         want = "must catch" if should_catch else "must allow"
         print(f"  [{'ok ' if caught == should_catch else 'FAIL'}] {verb:<8} ({want}): {label}")
-    print(f"\nG31 self-test: {len(SELF_TEST) - bad}/{len(SELF_TEST)} passed")
+    for arg, want in EXEC_SELF_TEST:
+        got = exec_targets(arg)
+        if got != want:
+            bad += 1
+        print(f"  [{'ok ' if got == want else 'FAIL'}] execs {got or 'nothing itself'}: {arg}")
+    total = len(SELF_TEST) + len(EXEC_SELF_TEST)
+    print(f"\nG31 self-test: {total - bad}/{total} passed")
     return 1 if bad else 0
 
 
@@ -451,6 +562,16 @@ def main():
             print(f"    {mode}  {path}")
         print("\n  run_app_hooks skips these silently, so the app bootstrap they contain never runs")
         print("  on any machine that honours git's mode (i.e. production). Fix:")
+        print("    git update-index --add --chmod=+x <path>")
+        return 1
+
+    noep = unexecutable_entrypoints()
+    if noep:
+        print(f"\nG31 FAIL — {len(noep)} entrypoint script(s) git records as NON-EXECUTABLE:")
+        for path, mode, df, target in noep:
+            print(f"    {mode}  {path}  ({df} execs it as {target})")
+        print("\n  A build without BuildKit copies a file with the mode the checkout gave it, so `COPY --chmod`")
+        print("  does not hold it, and the container exits «Permission denied» (v0.3.11's n8n-local). Fix:")
         print("    git update-index --add --chmod=+x <path>")
         return 1
 

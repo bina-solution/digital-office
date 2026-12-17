@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#: present — does the instance hold the workflows this app's blueprint declares? --app <id>
 # present --app <id> — does the INSTANCE hold the workflows this app's blueprint declares?
 #
 # Exists because nothing could answer that honestly. `dgo status` prints "blueprint clean", but

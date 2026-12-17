@@ -35,8 +35,13 @@ say() { printf '%s %s\n' "$(date '+%F %T')" "$*" | tee -a "${OUT}"; }
 # resolve `notifications`; the wrapper below starts this script that way.
 notify() {
   command -v curl >/dev/null 2>&1 || return 0
-  printf '{"source":"bina-ds","source_id":"post-update-verify","level":"%s","title":"%s","body":"%s","link":"/#/m/bina"}\n' \
-    "$1" "$2" "$3" \
+  # $4/$5: the English twin (DGO-3313), sent only when given. Put in by the same printf as the Hebrew:
+  # each twin carries only the Hebrew's own variables and no " or \ of its own, so it adds no new way to break the JSON.
+  local en=""
+  [ -n "${4:-}" ] && en="${en}$(printf ',"title_en":"%s"' "$4")"
+  [ -n "${5:-}" ] && en="${en}$(printf ',"body_en":"%s"' "$5")"
+  printf '{"source":"bina-ds","source_id":"post-update-verify","level":"%s","title":"%s","body":"%s","link":"/#/m/bina"%s}\n' \
+    "$1" "$2" "$3" "${en}" \
     | curl -fsS -m 10 -H 'Content-Type: application/json' --data-binary @- \
         http://notifications:8977/api/notifications >/dev/null 2>&1 || true
 }
@@ -61,7 +66,8 @@ say "running image ${running:7:12} · health ${health} · started ${started}"
 if [ -n "${WANT}" ] && [ "${running}" != "${WANT}" ]; then
   say "VERDICT: NOT UPDATED — the container runs ${running:7:12}, the built image is ${WANT:0:12}"
   say "tail: $(tail -n 3 "${REPO}/data/bina-ds/self-update.log" | tr '\n' ' | ')"
-  notify error "העדכון של בינה לא הוחל" "בינה חזרה אבל רצה על אימג' אחר מהנדרש (${running:7:12} במקום ${WANT:0:12})."
+  notify error "העדכון של בינה לא הוחל" "בינה חזרה אבל רצה על אימג' אחר מהנדרש (${running:7:12} במקום ${WANT:0:12})." \
+    "Bina's update was not applied" "Bina is back but runs a different image than required (${running:7:12} instead of ${WANT:0:12})."
   exit 1
 fi
 
@@ -72,7 +78,8 @@ say "client half served to the browser contains '${MARKER}': ${served} occurrenc
 
 if [ "${served:-0}" -le 0 ] || [ "${health}" != "healthy" ]; then
   say "VERDICT: SUSPECT — health ${health}, marker occurrences ${served:-0}"
-  notify warning "בינה עלתה אבל משהו לא תואם" "בריאות: ${health}; סימן הממשק: ${served:-0}. פרטים: data/bina-ds/post-update-verify.log"
+  notify warning "בינה עלתה אבל משהו לא תואם" "בריאות: ${health}; סימן הממשק: ${served:-0}. פרטים: data/bina-ds/post-update-verify.log" \
+    "Bina is up but something does not match" "Health: ${health}; interface marker: ${served:-0}. Details: data/bina-ds/post-update-verify.log"
   exit 1
 fi
 
@@ -82,20 +89,26 @@ fi
 say "running the browser acceptance against the live office (short recording + the audio send)"
 playwright_image="${PLAYWRIGHT_IMAGE:-mcr.microsoft.com/playwright:v1.49.1-noble}"
 ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "${CONTAINER}" 2>/dev/null | awk '{print $1}')"
-launch_token="$(docker logs "${CONTAINER}" 2>&1 | grep -o 'dsh web: http://[^/ ]*:3080/?token=[A-Za-z0-9_-]*' | tail -1 | sed 's/.*token=//')"
+# Signed in the way the office's edge signs a browser in — its identity header (ORIGIN=console in
+# verify-voice.cjs; customize.sh trusts DSH_TRUST_PROXY_AUTH_HEADER): the office's harness no longer
+# prints its launch token into the log (cordis.patch.yml, DGO-3095). Proven for the page (GET / 401
+# without the header, 200 with it, 2026-12-09); the screen's WebSocket under playwright is not yet —
+# this browser part has not run anywhere (issues/post-update-verify-always-calls-a-bina-ds-update-…).
 if ! docker image inspect "${playwright_image}" >/dev/null 2>&1; then
   say "SKIPPED: ${playwright_image} is not on this engine — the acceptance test did not run"
-  notify warning "העדכון הוחל אבל לא נבדק בדפדפן" "התמונה ${playwright_image} אינה במנוע. הרץ ידנית: apps/bina-ds/plugins/voice/tools/verify-voice.cjs"
+  notify warning "העדכון הוחל אבל לא נבדק בדפדפן" "התמונה ${playwright_image} אינה במנוע. הרץ ידנית: apps/bina-ds/plugins/voice/tools/verify-voice.cjs" \
+    "The update was applied but not checked in a browser" "The image ${playwright_image} is not on the engine. Run it by hand: apps/bina-ds/plugins/voice/tools/verify-voice.cjs"
   exit 0
 fi
-if [ -z "${ip}" ] || [ -z "${launch_token}" ]; then
-  say "SKIPPED: no container IP or launch token — cannot drive the browser"
-  notify warning "העדכון הוחל אבל לא נבדק בדפדפן" "לא הצלחתי להשיג IP או טוקן הרצה של בינה."
+if [ -z "${ip}" ]; then
+  say "SKIPPED: no container IP — cannot drive the browser"
+  notify warning "העדכון הוחל אבל לא נבדק בדפדפן" "לא הצלחתי להשיג את כתובת ה-IP של בינה." \
+    "The update was applied but not checked in a browser" "Could not get Bina's IP address."
   exit 0
 fi
 docker rm -f bina-voice-verify >/dev/null 2>&1 || true
 docker run -d --name bina-voice-verify --network "${OFFICE_NET}" \
-  -e BASE_URL="http://bina.localhost:3080" -e TOKEN="${launch_token}" \
+  -e BASE_URL="http://bina.localhost:3080" -e ORIGIN=console \
   -e HOST_MAP="bina.localhost ${ip}" -e MOBILE=1 -e MODE=short -e SHORT_MS=8000 \
   -e WAIT_AFTER_STOP_MS=120000 -e NODE_PATH=/tmp/node_modules \
   --entrypoint bash "${playwright_image}" -lc \
@@ -110,12 +123,15 @@ printf '%s\n' "${verdict}" >> "${OUT}"
 if printf '%s' "${verdict}" | grep -q '"step": "short-recording"' && \
    printf '%s' "${verdict}" | grep -q '"hebrew": true'; then
   say "VERDICT: OK — a short recording produced Hebrew text in the composer (phone viewport, dark)"
-  notify success "בינה עודכנה ונבדקה" "הקלטה קצרה תומללה לתיבת ההודעה בדפדפן בטלפון במצב כהה. סגור ופתח את הלשונית."
+  notify success "בינה עודכנה ונבדקה" "הקלטה קצרה תומללה לתיבת ההודעה בדפדפן בטלפון במצב כהה. סגור ופתח את הלשונית." \
+    "Bina was updated and checked" "A short recording was transcribed into the message box of a phone browser in dark mode. Close and reopen the tab."
   exit 0
 fi
 say "VERDICT: the browser acceptance did not pass — see the log"
-notify error "בינה עודכנה אבל בדיקת הדפדפן נכשלה" "הקונטיינר החדש רץ, אבל סימולציית ההקלטה לא החזירה טקסט. פרטים: data/bina-ds/post-update-verify.log"
+notify error "בינה עודכנה אבל בדיקת הדפדפן נכשלה" "הקונטיינר החדש רץ, אבל סימולציית ההקלטה לא החזירה טקסט. פרטים: data/bina-ds/post-update-verify.log" \
+  "Bina was updated but the browser check failed" "The new container runs, but the recording simulation returned no text. Details: data/bina-ds/post-update-verify.log"
 exit 1
 say "VERDICT: SUSPECT — health ${health}, marker occurrences ${served:-0}"
-notify warning "בינה עלתה אבל משהו לא תואם" "בריאות: ${health}; סימן הממשק החדש: ${served:-0}. פרטים: data/bina-ds/post-update-verify.log"
+notify warning "בינה עלתה אבל משהו לא תואם" "בריאות: ${health}; סימן הממשק החדש: ${served:-0}. פרטים: data/bina-ds/post-update-verify.log" \
+  "Bina is up but something does not match" "Health: ${health}; new interface marker: ${served:-0}. Details: data/bina-ds/post-update-verify.log"
 exit 1
