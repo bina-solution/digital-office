@@ -442,6 +442,15 @@ def render(res: dict, target: Target, bundle: dict) -> str:
         role = ((o.get("role") or {}).get("en")) or "not in the target"
         lines.append("")
         lines.append(f"== {title} — {role}")
+        # The name a PERSON says for this machine (the owner: «המחשב הלבן», msg 5735 / DGO-3636): this page is in English,
+        # so the header carries the English name alone — and an agent reading only this page could not know that the
+        # machine it runs on is the one the owner named. The Hebrew label and the aliases are said here, once per office.
+        raw_lab, said = o.get("label"), []
+        if isinstance(raw_lab, dict) and (raw_lab.get("he") or raw_lab.get("en")):
+            said.append(str(raw_lab.get("he") or raw_lab.get("en")))
+        said += [str(a) for a in (o.get("aliases") or []) if a and str(a) != key]
+        if said:
+            lines.append("   called by people: " + " · ".join(said))
         if r is None:
             lines.append("   not read: no link from this office to it")
             continue

@@ -17,6 +17,7 @@
     "@bina/dsh-cost-meter": "file:../../plugins/cost-meter",
     "@bina/dsh-goal-guard": "file:../../plugins/goal-guard",
     "@bina/dsh-client-office-links": "file:../../plugins/office-links",
+    "@bina/dsh-web-search-office": "file:../../plugins/web-search-office",
     "@deepseek-ai/schemastery": "3.19.0",
     "zod": "^4"
   },

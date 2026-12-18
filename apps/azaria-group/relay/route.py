@@ -435,6 +435,7 @@ OPEN_FIRST = ("\n\nNothing has answered him yet. So the FIRST words of this turn
               "message of their own. Then do the work; your last message is the rest of the answer, never those words "
               "again — if they already said all he needs, your last message is exactly «.».")
 OPEN_MAX = 400                   # a longer first line is not an opening: it waits, as every step does
+LAST_READ_S = 3                  # once the turn ended, the live words' last read is waited this long at most
 
 
 def log(msg: str) -> None:
@@ -887,8 +888,11 @@ def brief(name: str, pick: dict, line: str, chat: str, sender: str, n, said: str
             "3. The desk has recorded msg %s by itself and the relay closes it with your answer: no desk step stands "
             "before answering him. Closed means forgotten — nobody carries it further. So when your answer leaves "
             "ANYTHING open (work not finished, a fix that is not live yet, a check you still owe), it goes on the desk "
-            "before you end: `./dgo telegram desk take %s DGO-…` (an item that exists, or one you open for it: `./dgo "
-            "project-pln tasks new DGO \"…\"`), `desk promise` for what you said will happen, and `desk done %s --proof "
+            "before you end: `./dgo telegram desk take %s DGO-…` — or BS-…, EXU-…, the item of its subject (one that "
+            "exists, or one you open for it: `./dgo project-pln tasks new <PROJECT> \"…\"` — the subject's project, "
+            "msg 5672: BS for Bina Solutions' own business, DGO for the product and its code, the client's code for a "
+            "client's work, e.g. EXU, EXX, KBR), "
+            "`desk promise` for what you said will happen, and `desk done %s --proof "
             "…` only once he can see it. «נשאר…» or «עוד לא…» in an answer with no item is work nobody will do."
             % (n, n, n),
             "4. Your LAST message is the reply: the relay posts it in the group under that message, so end with it, in "
@@ -2607,6 +2611,7 @@ class Words:
         # live events replayed the previous answer into the reply, and its turn.end stopped the reading)
         self.ctx, self.data, self.clock, self.after = ctx, data, clock, after
         self.done, self.tooled, self.saved, self.posted = [], False, None, 0
+        self.worded = False                      # this step streamed words before any tool (DGO-3635)
         self.lead, self.said, self.sent, self.failed = "", [], None, False   # the opening; every reply below his message
         self.opening = ""                        # the reply's language when the session writes its opening (OPEN_FIRST)
         self.opened = ""                         # …and the opening it wrote, once shown (conclude: no answer by itself)
@@ -2636,11 +2641,18 @@ class Words:
             self.saved = None
         if kind == "turn.start":
             self.done, self.tooled, self.saved, self.posted = [], False, None, 0
+            self.worded = False
         elif kind in ("attempt.start", "tool.result"):
-            self.tooled = False                  # a step (or its retry, or the step after a tool's result) writes anew
+            self.tooled = self.worded = False    # a step (or its retry, or the step after a tool's result) writes anew
+        elif tool and kind == "delta" and self.worded:
+            # the bina-ds door streams a step's tool delta BEFORE the step's whole text (msg 5730, DGO-3635): its words
+            # came first, so its `assistant` text is judged as the step's own blocks say, and its tool.call after it
+            pass
         elif tool:
             self.tooled = True                   # this step is narration: never shown
             self.opening = ""                    # a tool before any words: no line after it is an opening
+        elif kind == "delta" and d.get("kind") == "text" and str(d.get("text") or "").strip():
+            self.worded = True
         elif kind == "assistant" and str(d.get("text") or "").strip():
             text = str(d["text"]).strip()
             if not self.tooled and self.opens(text):    # its opening (OPEN_FIRST): shown now, a tool call after or not
@@ -3358,10 +3370,17 @@ def _route(ev, name, words, line, ctx, clock, pause, held, on) -> None:
         live = Words(ctx, data, clock, after)
         live.session = (sid, label)
         live.lead, live.said, live.opening = lead, list(said), opens
-        threading.Thread(target=live.follow, args=(ctx.door_events, sid, until), daemon=True,
-                         name="words-%s" % msg).start()
+        reader = threading.Thread(target=live.follow, args=(ctx.door_events, sid, until), daemon=True,
+                                  name="words-%s" % msg)
+        reader.start()
     try:
         kind, what = follow(ctx.door, sid, until, clock, pause, after=after, msg=msg, told=told)
+        if live is not None and kind in ("answer", "empty", "error", "cut"):
+            # the turn has ended: the live words finish what they read first (their stream ends at the same turn.end),
+            # so the session's own opening is shown before the end is said — a short turn's whole log came in one
+            # read, and the stop that came first left only the answer (test_one_path 4006, 3 in 16). Never for a turn
+            # whose end the stream does not carry («noend», «late»): it would read on into the next message's steps
+            reader.join(LAST_READ_S)
     finally:
         if live is not None:
             live.stop()

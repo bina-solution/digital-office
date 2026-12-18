@@ -1,5 +1,7 @@
 <div dir="rtl">
 
+<img src=".github/media/dgo-logo.png" width="96" height="96" alt="DGO">
+
 # הלשכה הדיגיטלית · DGO — the digital office
 
 **הלשכה הדיגיטלית (DGO) מבית בינה סולושנס: מערכת הפעלה אחת לאנשים ולסוכנים, שנבנתה כדי שסוכן יוכל לעשות את העבודה

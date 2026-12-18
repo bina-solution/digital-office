@@ -169,6 +169,17 @@
   disabled: true
 - id: web-deepseek-api
   disabled: true
+# …and the seat is the harness's own (msg 5755: «זה צריך לקרות מקומית בהרנס כמו קלוד קוד»): with only those rows off,
+# web_search answered «configured web provider "deepseek-search-api" is not registered» (04:11Z) and the agent guessed
+# a page to fetch. `office-search` (plugins/web-search-office) reads a search engine's public results page itself —
+# no key, no provider's balance — and the seam is pointed at it.
+- id: web
+  config:
+    searchProvider: office-search
+    fetchProvider: http           # restated: a patch replaces the row's whole config (the stock value)
+- insert:
+    - id: web-search-office
+      name: '@bina/dsh-web-search-office'
 
 # ── no git snapshots around a turn (DGO-2758) ─────────────────────────────────────────────────
 # dsh-web-app mounts `workspace-changes`, which runs git over the whole session folder at every turn's
@@ -275,6 +286,20 @@
 # summary cap — of 1,024 tokens. That leaves a budget down to a 2,048-token window: the trigger is
 # 512 tokens there, 11,264 on 16k and 23,552 on 32k. A target not named below gets the global; a big
 # window an office adds deserves a row of its own.
+# GLM (Z.ai) is that big window (DGO-3663, measured 2026-12-18). Its models declare no maxTokens, so the
+# answer reserves nothing and the global put the trigger at 0.8 of the window: 160,000 on glm-5.4 (200k)
+# and 800,000 on glm-5.3 (1M, both routes) — never reached. The three long conversations of 12-17/18 grew
+# to 122k–137k without one condensation and read 3.2M–5.2M cached tokens: 76–82% of their cost. And the
+# global's summary cap of 1,024 tokens cannot hold a reasoning model's summary (a capped one fails closed).
+# Replayed on those three traces at Z.ai's prices (the replay reproduces the meter's $1.64/$1.64/$1.09):
+# condensed at 90,000 with 20,000 kept, they cost 11–13% less, and a 160-step conversation 52–55% less;
+# 40,000 kept saves 0–3% on them, because the 28k–31k a session starts with plus the summary plus 40k sits
+# at the trigger, and the summary and the kept tail are sent again uncached after every condensation.
+# So: 90,000 on every GLM model the providers sheet declares, on both routes (rows match the exact
+# provider/model; the desk ran on glm-coding, the image reader on glm-5.3-flash): 0.45 of 200k, 0.09 of
+# 1M, 225/512 of glm-4.7's 204,800 — 20,000 kept, a summary of up to 32,768 tokens. A switch INTO one of
+# them from a conversation already past 90k is condensed first, by the model it leaves (the plugin's rule).
+# The windows are the sheet's (/data/dsh/profiles/bina); a window changed there needs its ratio here.
 - id: compaction-basic
   config:
     headroomTokens: 1024
@@ -282,6 +307,15 @@
     modelPolicies:
       - {provider: deepseek-official, model: deepseek-flash, thresholdRatio: 0.2384185791015625, retainTokens: 120000, headroomTokens: 65536, maxTokens: 65536}
       - {provider: deepseek-official, model: deepseek-v4-pro, thresholdRatio: 0.2384185791015625, retainTokens: 120000, headroomTokens: 65536, maxTokens: 65536}
+      - {provider: glm, model: glm-5.4, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm, model: glm-5.3, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm, model: glm-5.3-flash, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm, model: glm-5-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm, model: glm-4.7, thresholdRatio: 0.439453125, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm-coding, model: glm-5.3, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm-coding, model: glm-5.3-flash, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm-coding, model: glm-5-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm-coding, model: glm-4.7, thresholdRatio: 0.439453125, retainTokens: 20000, maxTokens: 32768}
 
 # ── production quiet ──────────────────────────────────────────────────────────────────────────
 # dsh-client-hmr is the harness's dev hot-reload driver ("Dev-only", its own header). dsh-web-app

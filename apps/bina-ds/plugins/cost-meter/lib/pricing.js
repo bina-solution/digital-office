@@ -27,10 +27,20 @@
  * input, so a cache-write token is priced at the cache-miss rate.
  */
 
-/** Price book: USD per 1M tokens at DeepSeek's PEAK rate. */
+/**
+ * Price book: USD per 1M tokens. `peak: true` rows are DeepSeek's, at its PEAK rate (half off-peak);
+ * `peak: false` rows have one rate at every hour — Z.ai's GLM, from https://docs.z.ai/guides/overview/pricing
+ * (read 2026-12-18, DGO-3637). Before these rows a GLM session fell back to DeepSeek Flash at the off-peak half:
+ * the night's glm-5.3 session (93,338 in, 14,684 out, 2,845,696 cache reads) showed $0.031 and cost $0.94.
+ */
 export const PRICES = {
-  flash: { cacheHit: 0.006, cacheMiss: 0.3, output: 1.2 },
-  pro: { cacheHit: 0.044, cacheMiss: 1.32, output: 3.96 },
+  flash: { cacheHit: 0.006, cacheMiss: 0.3, output: 1.2, peak: true },
+  pro: { cacheHit: 0.044, cacheMiss: 1.32, output: 3.96, peak: true },
+  glm: { cacheHit: 0.26, cacheMiss: 1.4, output: 4.4, peak: false },
+  'glm-flash': { cacheHit: 0.03, cacheMiss: 0.15, output: 0.5, peak: false },
+  'glm-flashx': { cacheHit: 0.075, cacheMiss: 0.37, output: 1.25, peak: false },
+  'glm-5': { cacheHit: 0.2, cacheMiss: 1, output: 3.2, peak: false },
+  'glm-4.7': { cacheHit: 0.11, cacheMiss: 0.6, output: 2.2, peak: false },
 }
 
 /**
@@ -44,6 +54,15 @@ const MODEL_ALIASES = {
   'deepseek-v4-flash-vision-exp': 'flash',
   'deepseek-v4-pro': 'pro',
   'deepseek-v4-pro-0813': 'pro',
+  'glm-5.4': 'glm',
+  'glm-5.3': 'glm',
+  'glm-5.2': 'glm',
+  'glm-5.1': 'glm',
+  'glm-5.3-flash': 'glm-flash',
+  'glm-5.3-flashx': 'glm-flashx',
+  'glm-5': 'glm-5',
+  'glm-4.7': 'glm-4.7',
+  'glm-4.6': 'glm-4.7',
 }
 
 /** The row an unpriced/unknown model is priced at, and why: the office's default model. */
@@ -81,9 +100,12 @@ export function isPeak(timeMs) {
  * @returns the row key and whether the id was recognised (a guess is reported, not hidden).
  */
 export function priceRow(modelId) {
-  const id = String(modelId ?? '').trim()
+  // a route may name its model with its provider («glm/glm-5.3») and in the provider's own case («GLM-5.3»)
+  const id = String(modelId ?? '').trim().toLowerCase().replace(/^.*\//, '')
   const key = MODEL_ALIASES[id]
-  return key === undefined ? { key: FALLBACK_MODEL, known: false } : { key, known: true }
+  if (key !== undefined) return { key, known: true }
+  // a GLM this book does not list yet is still Z.ai's: priced at its main row, never at DeepSeek's off-peak half
+  return { key: id.startsWith('glm-') ? 'glm' : FALLBACK_MODEL, known: false }
 }
 
 /**
@@ -95,7 +117,7 @@ export function priceRow(modelId) {
 export function costOfSample(usage, options) {
   const { key } = priceRow(options.modelId)
   const row = PRICES[key]
-  const factor = options.peakPricing === false || isPeak(options.timeMs) ? 1 : 0.5
+  const factor = !row.peak || options.peakPricing === false || isPeak(options.timeMs) ? 1 : 0.5
   const cacheHit = num(usage.cacheReadTokens)
   const cacheMiss = num(usage.inputTokens) + num(usage.cacheWriteTokens)
   const output = num(usage.outputTokens)

@@ -42,7 +42,7 @@ import tempfile
 import time
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-WSL = {"DGO_OSRELEASE_TEST": "93.184.216.60-microsoft-standard-WSL2"}
+WSL = {"DGO_OSRELEASE_TEST": "93.184.216.62-microsoft-standard-WSL2"}
 GIB = 1 << 30
 PRUNE_PY = (REPO / "platform-base" / "machine" / "prune.py").read_text()
 sys.path.insert(0, str(REPO / "platform-base" / "machine"))

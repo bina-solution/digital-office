@@ -11,8 +11,8 @@
 #   ./dgo project-pln tasks show DGO-12
 #   ./dgo project-pln tasks start|done|take|comment DGO-12 [--comment "…" | --comment @<file>]
 #   ./dgo project-pln tasks attach DGO-12 <file> [<file>…]     # a request's files, on its item
-#   ./dgo project-pln tasks new DGO "name" [--comment "description"|@<file>] [--priority high]
-#   ./dgo project-pln tasks edit DGO-12 [--name "…"] [--priority p] [--comment "new description"|@<file>]
+#   ./dgo project-pln tasks new DGO "name" [--comment "description" | --comment @<file>] [--priority high]
+#   ./dgo project-pln tasks edit DGO-12 [--name "…"] [--priority p] [--comment "new description" | --comment @<file>]
 #   ./dgo project-pln tasks rm DGO-12 --comment "why"         # cancelled with its reason, never deleted
 #   …add `--as azaria` to act as that office agent (its own vault account).
 set -uo pipefail
@@ -46,6 +46,40 @@ for i in "${!PASSTHRU[@]}"; do
     exit 2
   fi
 done
+# `new DGO "name" @<file>`: the usage line read `[--comment "description"|@file]` and the desk typed exactly that, but
+# tasks.py `new` joins every positional word into the NAME — so the path became the item's name, its description stayed
+# empty, and the owner's words were left in another session's scratchpad: five items in four days, the owner's urgent
+# DGO-3605 among them (DGO-3606, issues/tasks-new-with-a-bare-at-file-puts-the-path-in-the-name-and-leaves-the-
+# description-empty.yaml). The LAST positional word, when it is one `@<file>` that names a file here and follows the
+# name, IS the description, `--comment @<file>` (read below, carried to the hub as that) — the place the usage line put
+# it, and the one `comment <REF> @<file>` reads; beside a `--comment` it is refused, the description given twice. Any
+# other one-word `@word` stays a word of the name, said loudly on stderr: no tracked caller types one (0 in N files,
+# 2026-12-17), and it is refused once that holds (AGENTS.md rule 8). A replay is sent as it was kept.
+V0="${PASSTHRU[0]:-}"; [ "${V0}" = item ] && V0="${PASSTHRU[1]:-}"
+if [ "${V0}" = new ] && [ -z "${PLN_OUTBOX_REPLAY:-}" ]; then
+  POS=(); HAS_C=""; skip=""
+  for i in "${!PASSTHRU[@]}"; do
+    if [ -n "${skip}" ]; then skip=""; continue; fi
+    case "${PASSTHRU[$i]}" in
+      --comment) HAS_C=1; skip=1 ;;
+      --project|--assignee|--state|--as|--name|--priority) skip=1 ;;
+      --*) ;;
+      *) POS+=("${i}") ;;
+    esac
+  done
+  AT=""                                   # the index of the description's `@<file>`, when there is one
+  for i in "${POS[@]}"; do
+    a="${PASSTHRU[$i]}"
+    [ "${a:0:1}" = "@" ] && [ "${#a}" -gt 1 ] && [ "${a#* }" = "${a}" ] || continue
+    if [ "${i}" = "${POS[${#POS[@]}-1]}" ] && [ "${#POS[@]}" -ge 3 ] && [ -f "${a:1}" ]; then AT="${i}"; continue; fi
+    say "${cy}[project-pln] tasks new: «${a}» goes into the item's NAME — a description from a file is --comment @<file>${c0}" >&2
+  done
+  if [ -n "${AT}" ] && [ -n "${HAS_C}" ]; then
+    say "${cr}[project-pln] tasks new: the description is given twice (${PASSTHRU[$AT]} and --comment) — give it once, --comment @<file>${c0}" >&2
+    exit 2
+  fi
+  [ -z "${AT}" ] || PASSTHRU=("${PASSTHRU[@]:0:${AT}}" "${PASSTHRU[@]:$((AT + 1))}" --comment "${PASSTHRU[$AT]}")
+fi
 # `--as <slug>`: whose token to act with. Kept as a shell-level convenience so the value can default
 # from the environment (the skill sets it) without the applier having to know about .env at all.
 for i in "${!PASSTHRU[@]}"; do
@@ -299,7 +333,7 @@ dcx exec -T \
   -e DGO_LANGUAGE="${DGO_LANGUAGE}" \
   -e PLANE_API_URL="${PLN_API}" \
   -e PLANE_WORKSPACE="${WORKSPACE}" \
-  -e PLANE_AS="${AS_SLUG:-local}" \
+  -e PLANE_AS="${AS_SLUG}" \
   -e CONSOLE_URL="${CONSOLE_URL}" \
   -e LINK_BASE="${LINK_BASE}" \
   -e PLANE_LOCAL_API_TOKEN="${PLANE_LOCAL_API_TOKEN:-}" \

@@ -115,11 +115,12 @@ func TestAStrangersAddressMeetsTheCardNotTheSignInPage(t *testing.T) {
 			t.Errorf("%s from a stranger: Location %q, %d cookies — the card sends nowhere and sets nothing",
 				c.name, w.Header().Get("Location"), len(w.Result().Cookies()))
 		}
-		if strings.Contains(body, "<form") || strings.Contains(body, "password") {
-			t.Errorf("%s from a stranger: the card carries a form", c.name)
+		if strings.Contains(body, "<input") || strings.Contains(body, "password") {
+			t.Errorf("%s from a stranger: the card carries a field", c.name)
 		}
-		if r.Method != "HEAD" && !strings.Contains(body, "/access/request") {
-			t.Errorf("%s from a stranger: the card does not offer to ask", c.name)
+		// asking is a button that POSTs, never a link a scanner follows (DGO-3653)
+		if r.Method != "HEAD" && !strings.Contains(body, `<form method="post" action="/access/request">`) {
+			t.Errorf("%s from a stranger: the card does not offer to ask with a POST; body %.400s", c.name, body)
 		}
 	}
 	// an app's host says only «go to the sign-in host» — where the card is
@@ -242,7 +243,7 @@ func TestABrokenListKeepsTheLastGoodOneAndAGoneOrEndedListIsNoGate(t *testing.T)
 	// in observe mode nobody meets the card, so nobody has anything to ask
 	s5, _ := gated(t, listDoc("observe", time.Now().Add(time.Hour), ""))
 	var w5 *httptest.ResponseRecorder
-	said := logs(func() { w5 = serve(s5, from(httptest.NewRequest("GET", "/access/request", nil), stranger)) })
+	said := logs(func() { w5 = serve(s5, press(stranger)) })
 	if w5.Code != http.StatusFound || strings.Contains(said, "access request") {
 		t.Errorf("a request in observe mode: %d, log %q — want 302 to the sign-in and no request line", w5.Code, said)
 	}
@@ -252,15 +253,36 @@ func TestABrokenListKeepsTheLastGoodOneAndAGoneOrEndedListIsNoGate(t *testing.T)
 	}
 }
 
+// press is the card's own button: a POST from the sign-in host's page.
+func press(ip string) *http.Request {
+	r := from(httptest.NewRequest("POST", "/access/request", nil), ip)
+	r.Header.Set("Origin", "http://auth.localhost")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	return r
+}
+
 func TestAskingForApprovalIsSaidOnceAndAListedAddressHasNothingToAsk(t *testing.T) {
 	s, _ := enforcing(t)
-	var first, again, foreign *httptest.ResponseRecorder
+	var first, again, foreign, followed, bare, byOrigin, byFetch *httptest.ResponseRecorder
 	out := logs(func() {
-		first = serve(s, from(httptest.NewRequest("GET", "/access/request", nil), stranger))
-		again = serve(s, from(httptest.NewRequest("GET", "/access/request", nil), stranger))
-		r := from(httptest.NewRequest("GET", "/access/request", nil), "198.51.100.8")
+		first = serve(s, press(stranger))
+		again = serve(s, press(stranger))
+		r := press("198.51.100.8")
+		r.Header.Set("Origin", "https://elsewhere.example")
 		r.Header.Set("Sec-Fetch-Site", "cross-site")
 		foreign = serve(s, r)
+		// DGO-3653: a scanner following the card's link (GET), or POSTing with no browser's headers at all
+		followed = serve(s, from(httptest.NewRequest("GET", "/access/request", nil), "93.184.216.18"))
+		bare = serve(s, from(httptest.NewRequest("POST", "/access/request", nil), "93.184.216.19"))
+		// a browser that sends Origin and no Sec-Fetch-Site still asks
+		r = from(httptest.NewRequest("POST", "/access/request", nil), "198.51.100.9")
+		r.Header.Set("Origin", "http://auth.localhost")
+		byOrigin = serve(s, r)
+		// and one whose Origin is "null" (a no-referrer page) asks by Sec-Fetch-Site alone
+		r = from(httptest.NewRequest("POST", "/access/request", nil), "198.51.100.10")
+		r.Header.Set("Origin", "null")
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		byFetch = serve(s, r)
 	})
 	if first.Code != http.StatusOK || !strings.Contains(first.Body.String(), "הבקשה נשלחה") || again.Code != http.StatusOK {
 		t.Errorf("a request: %d / %d, want 200 and the card that says it was sent", first.Code, again.Code)
@@ -269,19 +291,33 @@ func TestAskingForApprovalIsSaidOnceAndAListedAddressHasNothingToAsk(t *testing.
 		t.Errorf("want ONE request line for two presses within %s; log:\n%s", accessSay, out)
 	}
 	if strings.Contains(out, "198.51.100.8") || !isCard(foreign) {
-		t.Errorf("a request another site made (an <img>) was written down, or not refused; log:\n%s", out)
+		t.Errorf("a request another site made was written down, or not refused; log:\n%s", out)
 	}
-	w := serve(s, from(httptest.NewRequest("GET", "/access/request", nil), listed))
+	for name, w := range map[string]*httptest.ResponseRecorder{"a GET (a followed link)": followed, "a POST with no origin": bare} {
+		if w.Code != http.StatusForbidden || !isCard(w) {
+			t.Errorf("%s: %d, want 403 and the card", name, w.Code)
+		}
+	}
+	if strings.Contains(out, "93.184.216.18") || strings.Contains(out, "93.184.216.19") {
+		t.Errorf("a followed link or a bare POST was written down as a request; log:\n%s", out)
+	}
+	if byOrigin.Code != http.StatusOK || !strings.Contains(out, `access request: ip="198.51.100.9"`) {
+		t.Errorf("a POST with this origin and no Sec-Fetch-Site: %d, not written; log:\n%s", byOrigin.Code, out)
+	}
+	if byFetch.Code != http.StatusOK || !strings.Contains(out, `access request: ip="198.51.100.10"`) {
+		t.Errorf("a POST with Sec-Fetch-Site same-origin and Origin null: %d, not written; log:\n%s", byFetch.Code, out)
+	}
+	w := serve(s, press(listed))
 	if w.Code != http.StatusFound || !strings.HasSuffix(w.Header().Get("Location"), "/login") {
 		t.Errorf("a listed address asking: %d → %q, want 302 to the sign-in", w.Code, w.Header().Get("Location"))
 	}
-	if c := serve(s, from(httptest.NewRequest("POST", "/access/request", nil), stranger)).Code; c != http.StatusMethodNotAllowed {
-		t.Errorf("POST /access/request: %d, want 405", c)
+	if c := serve(s, from(httptest.NewRequest("PUT", "/access/request", nil), stranger)).Code; c != http.StatusMethodNotAllowed {
+		t.Errorf("PUT /access/request: %d, want 405", c)
 	}
 	// IPv6: one /48 is one line, not one per /64
 	out = logs(func() {
 		for i := 0; i < 5; i++ {
-			serve(s, from(httptest.NewRequest("GET", "/access/request", nil), fmt.Sprintf("2001:db8:99:%x::1", i)))
+			serve(s, press(fmt.Sprintf("2001:db8:99:%x::1", i)))
 		}
 	})
 	if n := strings.Count(out, "access request:"); n != 1 {

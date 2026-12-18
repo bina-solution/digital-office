@@ -427,8 +427,11 @@ def brief(lane: str, model: str, rec: dict, chat: str, t: float, parse_at, marke
               "will this finish? If it is finished — say what is finished and mark it done. If anything is still open, "
               "the turn is not over: it is either done now, or it is an item with an owner that carries it — the item "
               "that holds this request while it is still open (`./dgo project-pln tasks comment <REF> \"…\"`), else "
-              "a new one that then holds it (`./dgo project-pln tasks new DGO \"…\"` + `./dgo telegram desk take %s "
-              "<REF>`: the first item a take names holds the request, DGO-3363). A turn that ends with «one more thing "
+              "a new one that then holds it (`./dgo project-pln tasks new <PROJECT> \"…\"` + `./dgo telegram desk take "
+              "%s <REF>`: the first item a take names holds the request, DGO-3363). The project is the subject's (msg "
+              "5672): BS for Bina Solutions' own business (deals, accounting, marketing), DGO for the product and its "
+              "code, a client's own code for that client's work (EXU, EXX, KBR, EXW, EXF, EXK…; the refusal of "
+              "`./dgo project-pln tasks list ZZZ` names every project). A turn that ends with «one more thing "
               "left» and nothing carrying it is the half-work the owner called out (msg 3432)." % n,
               "6. The loop guard: three steps that change nothing are a loop, not progress — stop, write what is "
               "missing onto the item (`tasks comment`), say it in one line, and end."]

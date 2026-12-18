@@ -16,6 +16,8 @@
 #   9. a `--comment @<file>` whose TEXT is one `@word` is sent as that text, not read a second time;
 #  10. a kept write replayed from the outbox is never refused for a missing file (it would hold the queue);
 #  11. a batch line naming an EMPTY file is refused (tasks.py would drop the comment without a word).
+#  15–20. `new DGO "name" @<file>` (and `item new`) takes the file as the description, never into the name; beside a
+#      --comment it is refused; an @word that is no file stays in the name with a warning (DGO-3606).
 #
 #   bash apps/project-pln/test_comment_files.sh
 set -uo pipefail
@@ -136,5 +138,46 @@ check "comment <REF> -F <missing> is refused, nothing sent" $? "rc=${rc} ${out} 
 out="$(hook comment DGO-1 -m "words")"; rc=$?
 [ "${rc}" = 2 ] && printf '%s' "${out}" | grep -qF -- '-m: no such flag' && [ ! -s "${LOG}" ]
 check "comment <REF> -m <text> is refused, nothing sent" $? "rc=${rc} ${out} | applier got: $(cat "${LOG}")"
+
+# 15. `new DGO "name" @<file>`: the file is the DESCRIPTION (--comment + its text), never a word of the name — five
+#     items were named by their scratchpad path with no description (DGO-3605, DGO-3606)
+out="$(hook new DGO "שם הפריט" @report.md)"; rc=$?
+[ "${rc}" = 0 ] && grep -qxF -- '--comment' "${LOG}" && grep -qF 'דו"ח מלא: שורה ראשונה' "${LOG}" \
+  && grep -qxF 'שם הפריט' "${LOG}" && ! grep -qF 'report.md' "${LOG}"
+check "new DGO \"name\" @<file> sends the file as the description" $? "rc=${rc} ${out} | applier got: $(cat "${LOG}")"
+
+# 16. the same through `item new`
+out="$(hook item new DGO "שם הפריט" @report.md --priority high)"; rc=$?
+[ "${rc}" = 0 ] && grep -qxF -- '--comment' "${LOG}" && grep -qF 'דו"ח מלא: שורה ראשונה' "${LOG}" \
+  && grep -qxF 'high' "${LOG}" && ! grep -qF 'report.md' "${LOG}"
+check "item new DGO \"name\" @<file> sends the file as the description" $? "rc=${rc} ${out} | applier got: $(cat "${LOG}")"
+
+# 17. a bare @<file> beside --comment: the description twice, refused, nothing sent
+out="$(hook new DGO "שם הפריט" --comment "מילים" @report.md)"; rc=$?
+[ "${rc}" = 2 ] && printf '%s' "${out}" | grep -qF 'the description is given twice' && [ ! -s "${LOG}" ]
+check "new with --comment and a bare @<file> is refused, nothing sent" $? "rc=${rc} ${out} | applier got: $(cat "${LOG}")"
+
+# 18. `new … --comment @<file>` is unchanged
+out="$(hook new DGO "שם הפריט" --comment @report.md)"; rc=$?
+[ "${rc}" = 0 ] && grep -qF 'דו"ח מלא: שורה ראשונה' "${LOG}" && ! grep -qF 'report.md' "${LOG}"
+check "new … --comment @<file> sends the file's text" $? "rc=${rc} ${out} | applier got: $(cat "${LOG}")"
+
+# 19. a lone @word that names no file stays in the name, said loudly (warned now, refused once no caller types one)
+out="$(hook new DGO "שם הפריט" @nope.md)"; rc=$?
+[ "${rc}" = 0 ] && printf '%s' "${out}" | grep -qF "«@nope.md» goes into the item's NAME" && grep -qxF '@nope.md' "${LOG}" \
+  && ! grep -qxF -- '--comment' "${LOG}"
+check "new with an @word that is no file warns and keeps it in the name" $? "rc=${rc} ${out} | applier got: $(cat "${LOG}")"
+
+# 20. a name of several words that starts with @ is the name, with no warning
+out="$(hook new DGO "@azaria: בדיקה")"; rc=$?
+[ "${rc}" = 0 ] && grep -qxF '@azaria: בדיקה' "${LOG}" && ! printf '%s' "${out}" | grep -qF "goes into the item's NAME"
+check "new with a name of words starting with @ is that name" $? "rc=${rc} ${out} | applier got: $(cat "${LOG}")"
+
+# 21. a file named in the MIDDLE of an unquoted name is a word of the name (warned), never the description — only the
+#     last word after the name is (second reader)
+out="$(hook new DGO fix @report.md crash)"; rc=$?
+[ "${rc}" = 0 ] && grep -qxF '@report.md' "${LOG}" && grep -qxF 'crash' "${LOG}" && ! grep -qxF -- '--comment' "${LOG}" \
+  && printf '%s' "${out}" | grep -qF "«@report.md» goes into the item's NAME"
+check "new with an @file inside an unquoted name keeps it in the name, warned" $? "rc=${rc} ${out} | applier got: $(cat "${LOG}")"
 
 echo; [ "${FAILS}" = 0 ] && echo "ALL PASS" || { echo "${FAILS} FAILED"; exit 1; }

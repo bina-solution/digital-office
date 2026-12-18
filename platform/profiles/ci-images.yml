@@ -1,4 +1,7 @@
 # CI overlay: prebuilt images from GHCR instead of building on the runner.
+# Given to compose with only the services this office compiles (platform/manager/overlay.py, DGO-3520): it names
+# every app's image, and compose would make each service no other file defines a bare container of its own.
+x-dgo-only-compiled: true
 # Used with:  OVERLAYS="platform/profiles/ci-images.yml" ./scripts/dc up -d --no-build
 # Tags are CONTENT-ADDRESSED (apitools = submodule commit, n8n = tree hash + N8N_VERSION),
 # computed and ensured by the `images` job in .github/workflows/indox-e2e.yml.
@@ -76,4 +79,67 @@ services:
     # computes (every app with an app.json and a Dockerfile) against these entries and FAILS the build
     # when they disagree, so an app missing here turns a good push red.
     image: ghcr.io/bina-solution/digital-office/terminal:${IMAGE_TAG:-latest}
+  # DGO-3520 (msg 5699): the 29 services of the 26 apps added since 12-04 without a line here — v0.4.0's images run
+  # on the public repo stopped at «The overlay names the same set» (26 here, 50 in its matrix) and published nothing.
+  # Every service whose image is the app's own; ci-runner-agent is not here (its own Dockerfile.agent). An app the
+  # public export holds back whole is not in the image set at all (images.yml reads every whole-app line of
+  # scripts/release/public/exclude.txt). An office is given only the services it compiles (platform/manager/overlay.py).
+  accounting:
+    image: ghcr.io/bina-solution/digital-office/accounting:${IMAGE_TAG:-latest}
+  accounts:
+    image: ghcr.io/bina-solution/digital-office/accounts:${IMAGE_TAG:-latest}
+  android-emulator:
+    image: ghcr.io/bina-solution/digital-office/android-emulator:${IMAGE_TAG:-latest}
+  attendance:
+    image: ghcr.io/bina-solution/digital-office/attendance:${IMAGE_TAG:-latest}
+  azaria-group:
+    image: ghcr.io/bina-solution/digital-office/azaria-group:${IMAGE_TAG:-latest}
+  azaria-group-relay:
+    image: ghcr.io/bina-solution/digital-office/azaria-group:${IMAGE_TAG:-latest}
+  bina-claude:
+    image: ghcr.io/bina-solution/digital-office/bina-claude:${IMAGE_TAG:-latest}
+  calculator:
+    image: ghcr.io/bina-solution/digital-office/calculator:${IMAGE_TAG:-latest}
+  cameras:
+    image: ghcr.io/bina-solution/digital-office/cameras:${IMAGE_TAG:-latest}
+  ci-runner:
+    image: ghcr.io/bina-solution/digital-office/ci-runner:${IMAGE_TAG:-latest}
+  dgo-cloud:
+    image: ghcr.io/bina-solution/digital-office/dgo-cloud:${IMAGE_TAG:-latest}
+  domain-internic:
+    image: ghcr.io/bina-solution/digital-office/domain-internic:${IMAGE_TAG:-latest}
+  drive-google:
+    image: ghcr.io/bina-solution/digital-office/drive-google:${IMAGE_TAG:-latest}
+  drive-host:
+    image: ghcr.io/bina-solution/digital-office/drive-host:${IMAGE_TAG:-latest}
+  drive-local:
+    image: ghcr.io/bina-solution/digital-office/drive-local:${IMAGE_TAG:-latest}
+  element:
+    image: ghcr.io/bina-solution/digital-office/element:${IMAGE_TAG:-latest}
+  entities:
+    image: ghcr.io/bina-solution/digital-office/entities:${IMAGE_TAG:-latest}
+  esign:
+    image: ghcr.io/bina-solution/digital-office/esign:${IMAGE_TAG:-latest}
+  https-redirect:
+    image: ghcr.io/bina-solution/digital-office/https-redirect:${IMAGE_TAG:-latest}
+  kadima:
+    image: ghcr.io/bina-solution/digital-office/kadima:${IMAGE_TAG:-latest}
+  mcp:
+    image: ghcr.io/bina-solution/digital-office/mcp:${IMAGE_TAG:-latest}
+  meet-telegram:
+    image: ghcr.io/bina-solution/digital-office/meet-telegram:${IMAGE_TAG:-latest}
+  meet-zoom:
+    image: ghcr.io/bina-solution/digital-office/meet-zoom:${IMAGE_TAG:-latest}
+  newsflow:
+    image: ghcr.io/bina-solution/digital-office/newsflow:${IMAGE_TAG:-latest}
+  security:
+    image: ghcr.io/bina-solution/digital-office/security:${IMAGE_TAG:-latest}
+  security-sensor:
+    image: ghcr.io/bina-solution/digital-office/security:${IMAGE_TAG:-latest}
+  slack-desktop-home:
+    image: ghcr.io/bina-solution/digital-office/slack:${IMAGE_TAG:-latest}
+  slack:
+    image: ghcr.io/bina-solution/digital-office/slack:${IMAGE_TAG:-latest}
+  sms-019:
+    image: ghcr.io/bina-solution/digital-office/sms-019:${IMAGE_TAG:-latest}
 

@@ -19,7 +19,8 @@ WHAT IT KNOWS, AND FROM WHERE (nothing here is a second copy of another app's st
 - the SETUP (DGO-2790): what a new office still lacks for Azaria to answer in its group through its own bot — the bot's
   token (the vault's `telegram_bot` rows, listed without their values), the bot in a group, the group chosen — and the
   one place the owner gives the token: POST /api/bot-token writes it straight into the vault and never answers it back.
-- the LOOK (DGO-2823): the bot named «Azaria», the DGO mark as its picture, the office's logo («זהות») as the group's —
+- the LOOK (DGO-2823): the bot named «Azaria», Azaria's mark as its picture, the office's logo («זהות») — or the DGO mark
+  while it has none (msg 5638) — as the group's —
   look.py beside this file, run by look_loop() every look.EVERY seconds and at once when the group or the bot changes.
 
 Endpoints: GET /healthz · GET /api/status · GET|POST /api/settings · GET /api/feed?n=40 · GET /api/desk ·

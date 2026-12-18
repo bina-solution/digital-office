@@ -11,7 +11,9 @@
 //      and from 4,096 tokens up a condensation is worth its call: a full summary and the kept tail fit under the
 //      trigger again;
 //   3. the exact DeepSeek targets keep the owner's numbers (msg 3698): the trigger at 250,000 tokens of the
-//      official window and 120,000 kept.
+//      official window and 120,000 kept;
+//   4. every GLM model the providers sheet declares, on both routes, is condensed at 90,000 tokens with 20,000 kept (DGO-3663),
+//      and a condensation lands under the trigger again.
 // The functions are read out of the plugin's bundle in the harness's image (resolveConfig … resolveCompactSpec, as
 // one span), the way test_preset_pairing.mjs reads llm-routes.mjs. Where the harness is not installed the test
 // ends the way G72 reads as NOT RUN («No module named …», exit 1) — never as a pass of what it did not run.
@@ -127,6 +129,24 @@ for (const model of DS_MODELS) {
   const s = spec("deepseek-official", model, DS_WINDOW, DS_ANSWER);
   check(s.error ? s.error : [s.thresholdTokens, s.retainTokens], [250000, 120000],
     `deepseek-official/${model}: condensed at 250,000 tokens, 120,000 kept (the owner, msg 3698)`);
+}
+
+// ── 4. GLM: a row of its own on every model the providers sheet declares, both routes (DGO-3663) ─────
+// The windows are COPIED from the sheet in the office's profile (/data/dsh/profiles/bina, 2026-12-18) — the
+// sheet is data, not in this tree, so a window changed there is not seen here; the GLM models there configure
+// no maxTokens, so pi-ai's adapter reports no answer reservation (only a configured cap is a request default)
+// and the plugin reserves 0. Without these rows the trigger was 0.8 of the window — 160,000 / 800,000 — and
+// the summary cap the global's 1,024 tokens, which a reasoning model's summary overruns (it fails closed).
+const SESSION_START = 31317;   // the largest first step measured: session-9fae6794 (glm-5.4), 2026-12-18 01:23Z — system, tools, one message
+const GLM = { "glm-5.4": 200000, "glm-5.3": 1000000, "glm-5.3-flash": 1000000, "glm-5-turbo": 200000, "glm-4.7": 204800 };
+const GLM_TARGETS = [...Object.keys(GLM).map((m) => ["glm", m]), ...["glm-5.3", "glm-5.3-flash", "glm-5-turbo", "glm-4.7"].map((m) => ["glm-coding", m])];
+for (const [provider, model] of GLM_TARGETS) {
+  const window = GLM[model];
+  const s = spec(provider, model, window, 0);
+  check(s.error ? s.error : [s.thresholdTokens, s.retainTokens, s.maxTokens], [90000, 20000, 32768],
+    `${provider}/${model}: condensed at 90,000 tokens of its ${window.toLocaleString("en")}, 20,000 kept, summary up to 32,768`);
+  if (!s.error) check(SESSION_START + s.maxTokens + s.retainTokens < s.thresholdTokens, true,
+    `${provider}/${model}: after a condensation the session's start, a full summary and the kept tail sit under the trigger again`);
 }
 
 if (failed) { console.error(`${failed} check(s) failed`); process.exit(1); }

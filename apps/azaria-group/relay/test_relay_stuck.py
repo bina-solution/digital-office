@@ -103,6 +103,32 @@ class NoticeTests(unittest.TestCase):
             self.assertNotIn(english, text)
         self.assertNotIn("לפי הסדר", text, "no promise the capped stream cannot keep")
 
+    def test_a_provider_limit_is_named_as_the_cause(self):
+        # 17.12 (msg 5741, the owner's msg 5745 «תדווח באג»): the Claude app's quota dialog held the door 40 minutes and
+        # the group heard «אנחנו מטפלים בזה» with no cause — the door's refusal named it, the line did not
+        why = ('the agent door did not take the message: HTTP 502 {"error":"nothing was sent: the driver failed '
+               "(Covered('a dialog is up over the app («Need more usage?») — nothing clicked'))\"}")
+        text = relay_group.stuck_text(1_763_536_000, why)
+        self.assertIn("הסיבה: הגעת לתקרת השימוש של הספק", text)
+        self.assertNotIn("אנחנו מטפלים בזה", text)
+        for english in ("HTTP", "502", "Need more usage", "dialog", "door"):
+            self.assertNotIn(english, text)
+        weekly = relay_group.stuck_text(1_763_536_000, "You've hit your weekly limit · resets Dec 23, 6am (UTC)")
+        self.assertIn("הסיבה: הגעת לתקרת השימוש של הספק לתקופה הזו", weekly)
+        self.assertIn("Dec 23, 6am (UTC)", weekly)
+        # a refusal that is no limit keeps the plain line, and so does none at all
+        plain = relay_group.stuck_text(1_763_536_000)
+        self.assertEqual(relay_group.stuck_text(1_763_536_000, 'HTTP 404 {"code":"no-session"}'), plain)
+        self.assertIn("אנחנו מטפלים בזה", plain)
+        # an ANSWER that quotes the dialog is no limit: never in LIMITS, which renews a session on an answer's words
+        self.assertFalse(any("need more usage" in k for k in relay_group.Answerer.LIMITS))
+
+    def test_the_stuck_counter_keeps_the_last_real_cause(self):
+        s = relay_group.Stuck(tell_after=0, clock=lambda: 100.0)
+        s.failed("e1", "«Need more usage?» — nothing clicked")
+        s.failed("e1", "the session is mid-turn (busy)")  # «busy» is the session working: it is not the cause
+        self.assertIn("Need more usage", s.why)
+
     def test_an_english_dgo_reads_the_notices_in_english(self):
         # the owner, msg 4834 (DGO-3486): what the DGO says is in its language — Examplef's is English
         tests_offline.speak(self, "en")

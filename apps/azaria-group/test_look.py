@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The group's look in every office (DGO-2823):  python3 apps/azaria-group/test_look.py
 The owner, msg 3048, over EXF's group: the bot named «Azaria», the office's official logo as the bot's picture and EXF's
-logo as the group's — «בגדול זה חוזר על עצמו בכל לשכה». Here: what one cycle changes and what it leaves (a picture
+logo as the group's — «בגדול זה חוזר על עצמו בכל לשכה». Msg 5638 (DGO-3619): with no logo in «זהות», the group's is the
+official DGO mark, and both marks are logo.py's own. Here: what one cycle changes and what it leaves (a picture
 already right is never uploaded again; one changed by hand is put back), the bot's rights it needs and says, Telegram's
 429 and the cap that keeps a loop of changes out of the group, the logo framed for a circle, the settings, the status
 line and the CLI. No Telegram, «זהות» or vault: each is a fake."""
@@ -27,7 +28,9 @@ import cli  # noqa: E402
 TOKEN = "123456789:" + "A" * 35          # a dummy of BotFather's shape — never a real bot's
 CHAT = "-1001234567890"
 SHA = "e0d9d5d5c2a6a6b1a93ed40aea662a787b88298a53587711e5960b532a04be5b"
-FIXTURE = os.path.join(HERE, "..", "..", "digital-office", "brand", "io", "final", "logo-1.png")
+ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
+FIXTURE = os.path.join(ROOT, "digital-office", "brand", "io", "final", "logo-1.png")
+BRAND = os.path.join(ROOT, "digital-office", "brand", "logo-2026-12")     # logo.py: the official marks, drawn
 
 
 # ── a PNG encoder with every filter, to read back ──────────────────────────────────────────────────────────────
@@ -228,13 +231,17 @@ class Cycle(unittest.TestCase):
         self.assertEqual(len(tg.made("setChatPhoto")), look.MAX_A_DAY + 1)
 
     def test_no_logo_hands_over_zehuts_own_link(self):
+        # an empty group still gets a picture — the office's mark — and the line says where the company's logo goes
         tg = FakeTG()
         link = "https://digital-assets.example/#/s/identity?slot=identity.logo.square"
         out = self.run_once(tg, logo=lambda: {"why": "no logo in «זהות» yet — " + link, "he": "אין לוגו — " + link})
         g = self.by(out)["group_photo"]
-        self.assertEqual(g["level"], 1)
+        self.assertEqual(g["level"], 0)
         self.assertIn(link, g["he"])
-        self.assertEqual(tg.made("setChatPhoto"), [])
+        self.assertIn(link, g["en"])
+        self.assertEqual(len(tg.made("setChatPhoto")), 1)
+        with open(look.OFFICE_MARK, "rb") as fh:
+            self.assertEqual(tg.made("setChatPhoto")[0][2]["photo"], ("office-mark.jpg", fh.read(), "image/jpeg"))
         self.assertEqual(self.by(out)["name"]["level"], 0)                # the rest is done all the same
 
     def test_off_and_tokenless_ask_telegram_nothing(self):
@@ -302,6 +309,54 @@ class Cycle(unittest.TestCase):
         self.run_once(tg)
         self.assertEqual((len(tg.made("setChatPhoto")), len(tg.made("setMyProfilePhoto"))), (2, 1))
 
+    # ── the group's picture is «זהות»'s logo or the official mark; the bot's is Azaria's latest (msg 5638, DGO-3619) ──
+    NO_LOGO = staticmethod(lambda: {"why": "no logo in «זהות» yet", "he": "אין לוגו"})
+
+    def test_no_logo_the_official_mark_is_kept_too(self):
+        tg = FakeTG()
+        self.run_once(tg, logo=self.NO_LOGO)
+        tg.chat_photo = "changed-by-hand"
+        g = self.by(self.run_once(tg, logo=self.NO_LOGO))["group_photo"]  # a changed picture is set back to the mark
+        self.assertTrue(g.get("changed"))
+        self.assertEqual([c[2]["photo"][0] for c in tg.made("setChatPhoto")], ["office-mark.jpg"] * 2)
+        self.run_once(tg, logo=self.NO_LOGO)                              # …and then left: it is right
+        self.assertEqual(len(tg.made("setChatPhoto")), 2)
+
+    def test_the_official_mark_gives_way_to_the_logo(self):
+        tg = FakeTG()
+        self.run_once(tg, logo=self.NO_LOGO)
+        self.run_once(tg)                                                 # the business put its logo in «זהות»
+        self.assertEqual([c[2]["photo"][0] for c in tg.made("setChatPhoto")], ["office-mark.jpg", "logo.png"])
+
+    def test_a_logo_taken_out_of_zehut_gives_way_to_the_mark(self):
+        tg = FakeTG()
+        self.run_once(tg)
+        self.run_once(tg, logo=self.NO_LOGO)                             # the business removed its logo
+        self.assertEqual([c[2]["photo"][0] for c in tg.made("setChatPhoto")], ["logo.png", "office-mark.jpg"])
+
+    def test_zehut_down_is_not_no_logo(self):
+        tg = FakeTG()
+        down = lambda: {"why": "«זהות» did not answer", "he": "«זהות» לא ענה", "down": True}     # noqa: E731
+        g = self.by(self.run_once(tg, logo=down))["group_photo"]
+        self.assertEqual(g["level"], 1)
+        self.assertEqual(tg.made("setChatPhoto"), [])
+
+    def test_a_new_mark_is_uploaded_again(self):
+        # a symbol change is a new dgo-mark.jpg / office-mark.jpg in the office's update: the next cycle puts it up
+        tg = FakeTG()
+        self.run_once(tg, logo=self.NO_LOGO)
+        new = os.path.join(self.data, "new-mark.jpg")
+        with open(look.MARK, "rb") as a, open(new, "wb") as b:
+            b.write(a.read() + b"\x00")
+        self.now += 60
+        out = look.cycle(self.data, {}, TOKEN, CHAT, tg=tg, logo=self.NO_LOGO, fetch=fetch, mark=new, office_mark=new,
+                         now=self.now)
+        self.assertTrue(self.by(out)["bot_photo"].get("changed"))
+        self.assertTrue(self.by(out)["group_photo"].get("changed"))
+        self.assertEqual((len(tg.made("setMyProfilePhoto")), len(tg.made("setChatPhoto"))), (2, 2))
+        self.assertEqual(tg.made("setMyProfilePhoto")[-1][2]["mark"][1][-1:], b"\x00")
+        self.assertEqual(tg.made("setChatPhoto")[-1][2]["photo"][1][-1:], b"\x00")
+
     def test_the_token_is_never_kept_or_said(self):
         tg = FakeTG(refuse={"setChatPhoto": ("Bad Request: not enough rights", 0)})
         self.run_once(tg)
@@ -357,11 +412,23 @@ class Pictures(unittest.TestCase):
         self.assertEqual(mid, bytes((0x1b, 0x5e, 0x4a, 255)))
 
     def test_the_dgo_mark_is_a_square_jpg(self):
-        with open(look.MARK, "rb") as fh:
-            blob = fh.read()
-        self.assertEqual(blob[:3], b"\xff\xd8\xff")
-        at = blob.index(b"\xff\xc0")                                  # baseline SOF0: height, width
-        self.assertEqual(struct.unpack(">HH", blob[at + 5:at + 9]), (640, 640))
+        for path in (look.MARK, look.OFFICE_MARK):
+            with open(path, "rb") as fh:
+                blob = fh.read()
+            self.assertEqual(blob[:3], b"\xff\xd8\xff")
+            at = blob.index(b"\xff\xc0")                              # baseline SOF0: height, width
+            self.assertEqual(struct.unpack(">HH", blob[at + 5:at + 9]), (640, 640))
+
+    def test_the_pictures_are_the_official_marks(self):
+        # a new mark is a new run of logo.py; these copies follow it, or this fails naming the copy to make — and the
+        # office's update carries it, and look uploads it on its next cycle (the owner, msg 5635, DGO-3619)
+        if not os.path.isdir(os.path.join(BRAND, "png")):
+            self.skipTest("logo.py's renders are not in this copy (the public one holds them back): nothing to hold to")
+        for copy, drawn in ((look.MARK, "azaria-round-640.jpg"), (look.OFFICE_MARK, "official-round-640.jpg")):
+            src = os.path.join(BRAND, "png", drawn)
+            with open(copy, "rb") as a, open(src, "rb") as b:
+                self.assertTrue(a.read() == b.read(), "%s is not logo.py's %s — cp %s %s" % (
+                    os.path.relpath(copy, ROOT), drawn, os.path.relpath(src, ROOT), os.path.relpath(copy, ROOT)))
 
 
 class Zehut(unittest.TestCase):
@@ -395,11 +462,23 @@ class Zehut(unittest.TestCase):
                                                                                  {"field": "logo_square", "link": link}]}}))
         self.assertNotIn("png", got)
         self.assertIn(link, got["he"])
+        self.assertFalse(got.get("down"))                     # no logo: the empty group gets the office's mark
 
     def test_zehut_that_does_not_answer(self):
         got = look.office_logo(self.BASE, self.reader({}))
         self.assertNotIn("png", got)
         self.assertIn("«זהות»", got["he"])
+        self.assertTrue(got.get("down"))                      # not «no logo»: nothing is put up in its place
+
+    def test_an_answer_that_is_not_zehuts_is_down_too(self):
+        # a proxy's page or a starting container answers 200 with no brand: that is not «no logo» (the second reader)
+        for page in ({}, {"error": "starting"}, {"brand": None}):
+            got = look.office_logo(self.BASE, self.reader({"/api/brand": page}))
+            self.assertTrue(got.get("down"), page)
+
+        def html(url, *_):
+            return b"<html>502 Bad Gateway</html>"
+        self.assertTrue(look.office_logo(self.BASE, html).get("down"))
 
 
 class Calls(unittest.TestCase):

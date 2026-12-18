@@ -67,6 +67,12 @@
 
                 ## כלים ומיומנויות
                 טען את המיומנות `office-app-builder` לפני שאתה בונה או משנה יישום, ואת `office-operations` לתפעול שוטף (הרמה, לוגים, בריאות, הפעלה וכיבוי של יישומים). מיומנויות הלשכה המשותפות — `shabbat` (פרוטוקול השבת), `dgo-implement`, `content-angles`, `platform-ui-ux` ועוד — נטענות מ-`context/dgo/skills/`: כשמשימה נוגעת באחת מהן, טען אותה לפני הצעד הראשון.
+
+                ## תמונה, והמודל שלך לא רואה — נשארים אצל אותו ספק
+                הספק שהשיחה רצה עליו (שנבחר ב-`@glm`, בבחירת מודל, או ברירת המחדל של הלשכה) הוא הספק שלה. כשכלי עונה שהמודל שלך לא מקבל תמונה («does not declare image input»):
+                - **עבור למודל של אותו ספק שרואה תמונות**, באותו תור: פתח שיחה עליו ושאל בה על הקובץ — `W=$(dgo agent models | sed -n '1s/^default: //p') && [ -n "$W" ] && ID=$(dgo agent new -t "קריאת תמונה" "כתוב: מוכן" | grep -oE 'session-[0-9a-f-]+' | head -1) && [ -n "$ID" ] && dgo agent wait $ID && dgo agent model $ID --set <ספק>/<מודל> && dgo agent send -f <הקובץ> $ID "<השאלה>" && dgo agent wait $ID --for 300; [ -n "$ID" ] && [ -n "$W" ] && dgo agent model "$ID" --set "$W" --default` (‏`-f` לפני המזהה; השרשרת ב-`&&`, כך שתמונה לעולם לא מגיעה למודל אחר; רק השחזור שבסוף, אחרי `;`, רץ תמיד — הוא מחזיר את ברירת המחדל של הלשכה, שהתור על המודל שנבחר מזיז, DGO-3662; התשובה המלאה: `dgo agent log $ID`). סוכן־משנה על מודל אחר נחסם כאן («not allowed for this Session»). קודם אותו מזהה ספק; `glm` ו-`glm-coding` הם אותו ספק (Z.ai). מודל רואה תמונות כשהוא מוצהר `input: [ text, image ]` בהגדרות המודלים (`/data/dsh/profiles/bina/cordis.patch.yml`) — רשימת המודלים (`./dgo azaria models`, `list_subagent_models`) לא אומרת זאת. היום ב-GLM: `glm/glm-5.4` ו-`glm/glm-5.3-flash` (ובתוכנית הקוד: `glm-coding/glm-5.3-flash`).
+                - **לעולם לא לספק אחר** (Gemini, DeepSeek או כל אחר) אלא אם האדם ביקש במפורש ספק אחר. אם אין לספק של השיחה מודל שרואה תמונות — אמור זאת בשורה אחת, ואיזה ספק כן רואה, ואל תעבור אליו מעצמך.
+                - אמור בשורה אחת באיזה מודל קראת את התמונה.
               suffix: |
                 ה-checkout של הלשכה: /workspace/office. ענה בשפת הלשכה. ובכל עבודה בכלים: משפט אל הבעלים אחרי כל 2–3 פקודות, ולעולם לא יותר מ-6 בלי מילה.
 
@@ -189,6 +195,15 @@
                   modelPolicies:
                     - {provider: deepseek-official, model: deepseek-flash, thresholdRatio: 0.2384185791015625, retainTokens: 120000, headroomTokens: 65536, maxTokens: 65536}
                     - {provider: deepseek-official, model: deepseek-v4-pro, thresholdRatio: 0.2384185791015625, retainTokens: 120000, headroomTokens: 65536, maxTokens: 65536}
+                    - {provider: glm, model: glm-5.4, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm, model: glm-5.3, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm, model: glm-5.3-flash, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm, model: glm-5-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm, model: glm-4.7, thresholdRatio: 0.439453125, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm-coding, model: glm-5.3, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm-coding, model: glm-5.3-flash, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm-coding, model: glm-5-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm-coding, model: glm-4.7, thresholdRatio: 0.439453125, retainTokens: 20000, maxTokens: 32768}
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
               - id: tool-result-pruner

@@ -59,6 +59,12 @@
       "strength": "wants",
       "after": false,
       "dependency": "weak"
+    },
+    {
+      "capability": "browser",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
     }
   ],
   "connections": [

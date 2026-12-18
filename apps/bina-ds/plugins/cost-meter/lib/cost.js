@@ -68,7 +68,8 @@ export function fold(state, event) {
   // priced at the last model it ran — or at the office's default for the very first one.
   const model = routeOf(event)?.model ?? state.models[state.models.length - 1] ?? FALLBACK_MODEL
   const { key: rowKey, known } = priceRow(model)
-  const key = `${rowKey}|${isPeak(event.time) ? 'peak' : 'off'}`
+  // a row with one rate at every hour (Z.ai's GLM) is filed `flat`: only an `off` window is halved
+  const key = `${rowKey}|${!(PRICES[rowKey] ?? PRICES[FALLBACK_MODEL]).peak ? 'flat' : isPeak(event.time) ? 'peak' : 'off'}`
   if (previous !== undefined && previous.key === key && BUCKETS.every((bucket) => previous.buckets[bucket] === buckets[bucket])) {
     return state
   }
@@ -88,7 +89,7 @@ export function fold(state, event) {
 /** USD of one window entry at the settings in force when it is read. */
 function usdOf(rowKey, window, buckets, peakPricing) {
   const row = PRICES[rowKey] ?? PRICES[FALLBACK_MODEL]
-  const factor = peakPricing && window === 'off' ? 0.5 : 1
+  const factor = row.peak && peakPricing && window === 'off' ? 0.5 : 1
   const prompt = buckets.cacheMiss + buckets.cacheWrite
   return ((buckets.cacheHit * row.cacheHit + prompt * row.cacheMiss + buckets.output * row.output) / 1e6) * factor
 }
@@ -98,7 +99,7 @@ function usdBucket(rowKey, window, bucket, count, peakPricing) {
   if (count === 0) return 0
   const row = PRICES[rowKey] ?? PRICES[FALLBACK_MODEL]
   const price = bucket === 'output' ? row.output : bucket === 'cacheHit' ? row.cacheHit : row.cacheMiss
-  return (count * price) / 1e6 * (peakPricing && window === 'off' ? 0.5 : 1)
+  return (count * price) / 1e6 * (row.peak && peakPricing && window === 'off' ? 0.5 : 1)
 }
 
 /**
@@ -128,8 +129,9 @@ export function view(state, settings) {
   })
   const peak = { tokens: 0, usd: 0 }
   const offPeak = { tokens: 0, usd: 0 }
+  const flat = { tokens: 0, usd: 0 } // a provider with one rate at every hour (Z.ai's GLM): neither side
   for (const entry of entries) {
-    const side = entry.window === 'peak' ? peak : offPeak
+    const side = entry.window === 'peak' ? peak : entry.window === 'flat' ? flat : offPeak
     side.tokens += sumOf(entry.buckets)
     side.usd += entry.usd
   }
@@ -146,6 +148,7 @@ export function view(state, settings) {
     unpriced: state.unpriced,
     peak,
     offPeak,
+    flat,
     peakPricing,
   }
 }

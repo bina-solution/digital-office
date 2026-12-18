@@ -57,6 +57,9 @@ importers:
       '@bina/dsh-vault-key':
         specifier: file:../../plugins/vault-key
         version: file:../../plugins/vault-key(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-atomic-write@0.2.2-rc.3(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-credentials@0.2.2-rc.3(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-home-paths@0.2.2-rc.3(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-launch-environment@0.2.2-rc.3(@deepseek-ai/cordis@4.1.0))
+      '@bina/dsh-web-search-office':
+        specifier: file:../../plugins/web-search-office
+        version: file:../../plugins/web-search-office
       '@deepseek-ai/dsh':
         specifier: 0.2.2-rc.3
         version: 0.2.2-rc.3(f8475239e848cf9be12208602f52b722)
@@ -213,6 +216,9 @@ packages:
 
   '@bina/dsh-vault-key@file:../../plugins/vault-key':
     resolution: {directory: ../../plugins/vault-key, type: directory}
+
+  '@bina/dsh-web-search-office@file:../../plugins/web-search-office':
+    resolution: {directory: ../../plugins/web-search-office, type: directory}
 
   '@deepseek-ai/cordis-plugin-group@1.1.0':
     resolution: {integrity: sha512-VVGcw29YWG83D9YqYsivyfIkcPdd+tgrc/Lj4GkxS5n0i6++jpY6nNSKM/6JU7F7phUT/Q5Y9o30rcYbE1pW4w==}
@@ -4547,6 +4553,8 @@ snapshots:
       - '@deepseek-ai/dsh-credentials'
       - '@deepseek-ai/dsh-home-paths'
       - '@deepseek-ai/dsh-launch-environment'
+
+  '@bina/dsh-web-search-office@file:../../plugins/web-search-office': {}
 
   '@deepseek-ai/cordis-plugin-group@1.1.0(@deepseek-ai/cordis-plugin-loader@1.1.0)(@deepseek-ai/cordis@4.1.0)':
     dependencies:

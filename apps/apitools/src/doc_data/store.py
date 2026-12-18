@@ -235,11 +235,12 @@ def _seq_type(doc_type, series):
 CONTINUING = 'all'
 
 
-def _allocate(cur, doc_type, series, tax_year, start=1):
+def _allocate(cur, doc_type, series, tax_year, start=1, floor=0):
+    """The next number of a series; never below `floor`, where a series resumes (settings.series_resume)."""
     doc_type = _seq_type(doc_type, series)
     row = cur.run('SELECT next_seq FROM business_sequences WHERE doc_type=%s AND series=%s '
                   'AND tax_year=%s', (doc_type, series, tax_year)).one()
-    seq = row['next_seq'] if row else start
+    seq = max(row['next_seq'] if row else start, floor)
     if row:
         cur.run('UPDATE business_sequences SET next_seq=%s WHERE doc_type=%s AND series=%s '
                 'AND tax_year=%s', (seq + 1, doc_type, series, tax_year))
@@ -269,11 +270,12 @@ def issue(doc_id, series='A', actor='api', force=False):
     # the default SERIES-YEAR-00001.
     business = entities.get_business()
     start = entities.series_starts(business).get(rec['doc_type'])
+    resume = _resume_of(rec['doc_type'], start, business)
     doc_start = int(business.get('doc_start') or 0)
     brand = entities.brand()                     # before the cursor: its lock is not reentrant
     with Cursor() as cur:
         if start:
-            seq = _allocate(cur, rec['doc_type'], series, CONTINUING, start=start)
+            seq = _allocate(cur, rec['doc_type'], series, CONTINUING, start=start, floor=resume)
             number = model.get('doc_id') or str(seq)
         else:
             seq = _allocate(cur, rec['doc_type'], series, tax_year, start=doc_start or 1)
@@ -597,6 +599,9 @@ TYPE_NAMES = {'חשבון עסקה': 'PAYMENT_REQUEST', 'דרישת תשלום':
 _IMPORTABLE = ('PAYMENT_REQUEST', 'RECEIPT', 'QUOTE', 'INVOICE', 'INVOICE_RECEIPT', 'CREDIT_NOTE')
 #: an imported type that is served as it was issued, with no «העתק» copy: the one a customer signs (DGO-2125)
 _SIGNED_AS_ISSUED = ('QUOTE',)
+#: a type whose continuing series may resume past a declared number (settings.series_resume, DGO-3622): an offer,
+#: not a document of the books — a receipt or an invoice with a hole in its numbers is a hole in the books
+_RESUMABLE = ('QUOTE',)
 _TAXED = ('INVOICE', 'INVOICE_RECEIPT', 'CREDIT_NOTE')
 
 
@@ -880,11 +885,12 @@ def verify_sequence():
     """Every series gapless. A yearly series runs 1, 2, 3… within its year; a continuing one (a series the business
     brought with it, DGO-2042) runs on from its first number across the years — the imported numbers, then the next one issued."""
     from . import entities
-    starts = entities.series_starts()
+    business = entities.get_business()
+    starts = entities.series_starts(business)
     with Cursor() as cur:
         rows = cur.run("SELECT doc_type, series, tax_year, seq_number FROM business_documents "
                        "WHERE seq_number IS NOT NULL ORDER BY doc_type, series, tax_year, seq_number").all()
-    groups, first = {}, {}
+    groups, first, resumes = {}, {}, {}
     for r in rows:      # one group per sequence (credit notes count on in the old INVOICE/CN one: _seq_type)
         # a row is in its type's continuing series when its number is at or past that series' start — each row on
         # its own, by its own type (the fifth reader: a receipt issued here before an import stays in its year)
@@ -894,11 +900,47 @@ def verify_sequence():
         groups.setdefault(key, []).append(r['seq_number'])
         if year == CONTINUING:
             first[key] = start
+            resumes[key] = _resume_of(r['doc_type'], start, business)
     for v in groups.values():
         v.sort()
-    bad = {'/'.join(map(str, k)): v for k, v in groups.items()
-           if v != list(range(first.get(k, 1), first.get(k, 1) + len(v)))}
+
+    def gapless(k, v):
+        # a resumed series is two runs, each gapless: from its start up to where it resumes (documents made
+        # elsewhere may be imported into that room later), and from the resume number on
+        at = resumes.get(k) or 0
+        runs = ([n for n in v if n < at], [n for n in v if n >= at]) if at else ([], v)
+        return all(run == list(range(s, s + len(run))) for run, s in zip(runs, (first.get(k, 1), at or first.get(k, 1))))
+
+    bad = {'/'.join(map(str, k)): v for k, v in groups.items() if not gapless(k, v)}
     return {'ok': not bad, 'series_checked': len(groups), 'gaps': bad}
+
+
+def check_resume(old, new):
+    """A resume is declared once (DGO-3622): refused when the series already holds a number at or past it, and
+    refused — moved or taken back — once the series has resumed. Either would leave a second hole, a gap that
+    verify_sequence rightly reports, with no way back but editing the books."""
+    from . import entities
+    was, will = entities.series_resumes(old), entities.series_resumes(new)
+    for t in _RESUMABLE:
+        if was.get(t) == will.get(t):
+            continue
+        with Cursor() as cur:
+            row = cur.run('SELECT MAX(seq_number) AS top FROM business_documents WHERE doc_type=%s '
+                          'AND seq_number IS NOT NULL', (t,)).one()
+        top = (row or {}).get('top') or 0
+        if was.get(t) and top >= was[t]:
+            raise ValueError('series_resume: %s resumed at %s and has issued from it — it cannot move or be '
+                             'taken back' % (t, was[t]))
+        if will.get(t) and top >= will[t]:
+            raise ValueError('series_resume: %s already holds %s — it resumes past it, not below' % (t, top))
+
+
+def _resume_of(doc_type, start, business):
+    """Where `doc_type`'s continuing series resumes (settings.series_resume), or 0: only an offer (_RESUMABLE), only
+    a series that continues (start), and only past its start — anything else is not a resume and is left out."""
+    from . import entities
+    at = entities.series_resumes(business).get(doc_type) if doc_type in _RESUMABLE and start else 0
+    return at if at and at > start else 0
 
 
 def verify_chain():

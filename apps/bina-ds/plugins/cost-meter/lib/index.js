@@ -51,7 +51,7 @@ const bucketsSchema = z
 /** Persisted fold state. Declared with zod because `stateSchema` IS a ZodType by the contract. */
 const stateSchema = z
   .object({
-    /** `"<flash|pro>|<peak|off>"` → tokens billed there. The one place money is derived from. */
+    /** `"<row>|<peak|off|flat>"` → tokens billed there (`flat`: a row with one rate at every hour). The one place money is derived from. */
     windows: z.record(z.string(), bucketsSchema),
     /** Model ids the session actually ran on, in the order they first appeared. */
     models: z.array(z.string()),
@@ -91,6 +91,7 @@ const viewSchema = z.object({
   unpriced: z.array(z.string()),
   peak: z.object({ tokens: z.number().int().nonnegative(), usd: z.number().nonnegative() }),
   offPeak: z.object({ tokens: z.number().int().nonnegative(), usd: z.number().nonnegative() }),
+  flat: z.object({ tokens: z.number().int().nonnegative(), usd: z.number().nonnegative() }),
   peakPricing: z.boolean(),
 })
 
@@ -122,7 +123,9 @@ export function apply(ctx, config = {}) {
   })
   ctx.sessionProjections.register({
     key: PROJECTION_KEY,
-    stateVersion: 1,
+    // 2: GLM's own rows and its `flat` window (DGO-3637) — a state folded at 1 filed GLM under DeepSeek
+    // Flash's off-peak half; a new version re-folds every session from its events at the right price
+    stateVersion: 2,
     stateSchema,
     init: initial,
     apply: fold,

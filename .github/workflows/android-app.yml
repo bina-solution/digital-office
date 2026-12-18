@@ -293,7 +293,17 @@ jobs:
             || { echo "::error::the office root does not answer as a fresh core office"; exit 1; }
           assets="${GITHUB_WORKSPACE}/packaging/android/app/src/main/assets"
           mkdir -p "${assets}"
-          (cd "${root}" && zip -qrX "${assets}/office-root.zip" .)
+          # Python's zipfile, as build-local.sh makes the same file: the runner's image has unzip but no zip
+          # (the apk job's first run in ci-runner-agent, 50200294306: «zip: command not found», exit 127)
+          python3 - "${root}" "${assets}/office-root.zip" <<'PY'
+          import pathlib, sys, zipfile
+          root, out = pathlib.Path(sys.argv[1]), sys.argv[2]
+          files = sorted(p for p in root.rglob("*") if p.is_file())
+          with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+              for f in files:
+                  z.write(f, f.relative_to(root).as_posix())
+          print(f"{len(files)} files")
+          PY
           echo "assets/office-root.zip: $(wc -c < "${assets}/office-root.zip") bytes"
 
       # The office, whole (DGO-1084): from ONE engine draft (android-engine.yml), the newest that has both
@@ -716,6 +726,23 @@ jobs:
             exit 0
           fi
           pub=bina-solution/digital-office
+          # Public only for a version the owner APPROVED (DGO-3616, issues/a-dgo-stable-push-can-publish-a-public-apk-
+          # of-a-release-the-owner-has-not-approved.yaml): push-public --publish gives the public repository a release
+          # v<x.y.z> on a commit that says «Public-copy-of: <this commit>», and only after his word on the release page.
+          # Every other dgo-stable push — a green candidate not yet approved among them — keeps its APK here, and
+          # scripts/release/android-public.sh copies it once its version is out. (The message is read whole before grep:
+          # under the step's pipefail a `gh … | grep -q` that matched early could end as «not approved».)
+          approved=""
+          for t in $(GH_TOKEN="${PUBLIC_TOKEN}" gh api "repos/${pub}/releases?per_page=30" \
+                       --jq '.[] | select((.draft or .prerelease) | not) | .tag_name | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))'); do
+            said="$(GH_TOKEN="${PUBLIC_TOKEN}" gh api "repos/${pub}/commits/${t}" --jq .commit.message)" || said=""
+            if grep -qx "Public-copy-of: ${GITHUB_SHA}" <<< "${said}"; then approved="${t}"; break; fi
+          done
+          if [ -z "${approved}" ]; then
+            echo "::notice::android-${v} is released here only: ${GITHUB_SHA::12} is no approved public version (no v<x.y.z> of ${pub} says «Public-copy-of: ${GITHUB_SHA}») — scripts/release/android-public.sh android-${v} copies it once one does"
+            exit 0
+          fi
+          echo "${GITHUB_SHA::12} is the public copy of ${approved}: android-${v} goes public"
           if seen="$(GH_TOKEN="${PUBLIC_TOKEN}" gh release view "android-${v}" --repo "${pub}" 2>&1)"; then
             GH_TOKEN="${PUBLIC_TOKEN}" gh release upload "android-${v}" --repo "${pub}" "${files[@]}" --clobber
           elif ! printf '%s' "${seen}" | grep -qi "not found"; then

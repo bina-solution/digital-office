@@ -113,9 +113,10 @@ type problem struct {
 	Title, Sub, Text   string
 	Action, ActionText string
 	Base               string
+	Post               bool // the action is a button that POSTs (no field), not a link: a scanner following links writes nothing
 }
 
-// renderProblem is the card with no form on it, so nothing on it can be clicked into by a page that
+// renderProblem is the card with no field on it, so nothing on it can be typed into by a page that
 // frames it — and a refusal traefik hands to an app's host is often shown INSIDE the console's frame,
 // where a page that may not be framed is a blank box. Never kept by a shared proxy all the same.
 func renderProblem(w http.ResponseWriter, status int, p problem) {

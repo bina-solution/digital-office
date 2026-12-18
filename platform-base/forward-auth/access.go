@@ -277,24 +277,27 @@ func (s *server) accessOK(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-// refuseAddress is the card a stranger's address meets: 403, no form, no cookie, one way on — to ask.
+// refuseAddress is the card a stranger's address meets: 403, no field, no cookie, one way on — to ask, a
+// button that POSTs (DGO-3653: as a link, scanners from datacenters followed it and the owner was asked about them).
 func (s *server) refuseAddress(w http.ResponseWriter) {
 	renderProblem(w, http.StatusForbidden, problem{
 		Title: "הכתובת הזו אינה מאושרת ללשכה", Sub: "הלשכה פתוחה רק לכתובות ולמכשירים שאושרו",
 		Text: "הלשכה הזאת סגורה כברירת מחדל: רק מי שבעל הלשכה אישר רואה את דף הכניסה. " +
 			"אם אתם מהמשרד, בקשו אישור — בעל הלשכה יקבל הודעה ויוכל לאשר את הכתובת.",
-		Action: s.external + "/access/request", ActionText: "בקש אישור",
+		// relative: the press goes back to the host that showed the card, so it is same-origin under any of its names
+		Action: "/access/request", ActionText: "בקש אישור", Post: true,
 		Base: s.external,
 	})
 }
 
 // accessRequest is «בקש אישור»: the address is written to the log once in accessSay — the security app
 // turns that line into a notice to the owner with its answers (v040-108/115) — and the card says it was
-// sent. An address the gate passes has nothing to ask: it goes to the sign-in page. A request another site
-// made (an <img> on its page: Sec-Fetch-Site cross-site) is shown the card and written nowhere.
+// sent. An address the gate passes has nothing to ask: it goes to the sign-in page. Only the card's own
+// button asks: a POST from this origin. A GET (a link followed by a scanner, an old bookmark) is shown the
+// card and written nowhere, and so is a POST another site made (Sec-Fetch-Site/Origin not this one's).
 func (s *server) accessRequest(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		w.Header().Set("Allow", "GET, HEAD")
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodPost {
+		w.Header().Set("Allow", "GET, HEAD, POST")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
@@ -306,11 +309,11 @@ func (s *server) accessRequest(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, s.external+"/login", http.StatusFound)
 		return
 	}
-	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+	if r.Method != http.MethodPost || !(r.Header.Get("Sec-Fetch-Site") == "same-origin" || s.sameOrigin(r)) {
 		s.refuseAddress(w)
 		return
 	}
-	if r.Method == http.MethodGet && s.access.sayOnce("ask:"+sayKey(ip), now) {
+	if s.access.sayOnce("ask:"+sayKey(ip), now) {
 		log.Printf("forward-auth: access request: ip=%q", ip)
 	}
 	renderProblem(w, http.StatusOK, problem{

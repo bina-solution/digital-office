@@ -47,6 +47,11 @@ STATIC = os.path.join(HERE, "static")
 PUBLIC_URL = os.environ.get("DGOCLOUD_PUBLIC_URL", "http://localhost:8080").rstrip("/")
 LLM_URL = os.environ.get("DGOCLOUD_LLM_URL", PUBLIC_URL + "/llm").rstrip("/")
 LLM_HOSTS = [h.strip().lower() for h in os.environ.get("DGOCLOUD_LLM_HOSTS", "llm.,dgo-llm.").split(",") if h.strip()]
+#: DGOCLOUD_ROLE=acme: the herd's own DNS-01 and nothing else (DGO-3523, the owner's msg 5104: «שנקבל אחת על כל הלשכה
+#: וכל היישומים שלא יצטרכו להתעסק עם זה»). Each office's one wildcard needs only the zone's name server, /api/acme/…
+#: and the office grant; the shop, the LLM router and the scheduler (the pool BUYS servers, billing charges cards) stay
+#: off, so the door (vps1) serves the wildcard without opening DGO Cloud's storefront. Anything else answers 404.
+ACME_ONLY = os.environ.get("DGOCLOUD_ROLE", "").strip().lower() == "acme"
 COOKIE = "dgc_session"
 SECURE = PUBLIC_URL.startswith("https://")
 JSON_MAX = 1048576
@@ -378,6 +383,8 @@ class H(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         host = (self.headers.get("Host") or "").lower()
         try:
+            if ACME_ONLY and path != "/healthz" and not path.startswith("/api/acme/"):
+                raise NotFound()
             if any(host.startswith(h) for h in LLM_HOSTS) or path.startswith("/llm/"):
                 return self._router(method, path[4:] if path.startswith("/llm/") else path)
             if path.startswith("/api/"):
@@ -818,11 +825,15 @@ def main():
             dnsd.serve(dnsd.Zone(store), int(os.environ["DGOCLOUD_DNS_PORT"]), log)
         except OSError as e:
             log("dns: could not listen:", e)
-    threading.Thread(target=scheduler, daemon=True).start()
+    if not ACME_ONLY:                    # the pool and billing: never in the herd's DNS-01 role
+        threading.Thread(target=scheduler, daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), H)
     srv.daemon_threads = True
-    log(f"dgo-cloud on :{PORT} — public {PUBLIC_URL}, router {LLM_URL}, payments {cardcom.mode()}, "
-        f"compute {provider.name if provider and provider.configured() else 'off'}, zone {prov_mod.zone()}")
+    if ACME_ONLY:
+        log(f"dgo-cloud on :{PORT} — the herd's DNS-01 only (DGOCLOUD_ROLE=acme): /api/acme, zone {prov_mod.zone()}")
+    else:
+        log(f"dgo-cloud on :{PORT} — public {PUBLIC_URL}, router {LLM_URL}, payments {cardcom.mode()}, "
+            f"compute {provider.name if provider and provider.configured() else 'off'}, zone {prov_mod.zone()}")
     srv.serve_forever()
 
 

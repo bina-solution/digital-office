@@ -332,6 +332,7 @@ class Stuck:
     def _reset(self, eid, now):
         self.eid, self.since, self.rounds, self.told = eid, now, 0, False
         self.refused_since = None                    # the first refusal that was not «busy» (the notice's «since»)
+        self.why = ""                                # the last refusal that was not «busy» (the notice's cause)
         self.refused_for = 0.0                       # time that ended in a refusal that was not «busy»
         self.last = None                             # when the previous round ended
 
@@ -345,6 +346,7 @@ class Stuck:
         self.rounds += 1
         busy = any(b in why for b in self.BUSY)
         if not busy:
+            self.why = why
             if self.refused_since is None:
                 self.refused_since = now
             self.refused_for += now - (self.last if self.last is not None else now)
@@ -367,6 +369,7 @@ class Stuck:
 #: dataset/build.py, «[תמונה]» by route.py's brief rules); the others («[אלבום]», «[בלי טקסט]»…) stay beside them.
 WORDS = {
     "he": {"stuck": "⚠️ סוכן הקבוצה לא מצליח לקבל הודעות מאז %s. אנחנו מטפלים בזה.",
+           "stuck_why": "⚠️ סוכן הקבוצה לא מצליח לקבל הודעות מאז %s. הסיבה: %s",
            "rate": "⛔ הגבלת קצב של הספק — הוא מבקש להמתין קצת.",
            "cap": "⛔ הגעת לתקרת השימוש של הספק לתקופה הזו%s — הוא יתחדש מעצמו.", "resets": ", מתאפס: ",
            "plan_cap": "⛔ הגעת לתקרת השימוש של הספק (הגבלת זמן של התוכנית).",
@@ -383,6 +386,7 @@ WORDS = {
            "stuck_note": ("טלגרם: סוכן הקבוצה לא מקבל הודעות", "הודעה %s מחכה מאז %s (%d מחכות); הדלת עונה: %s",
                           "הודעה %s מחכה מאז %s; הדלת עונה: %s")},
     "en": {"stuck": "⚠️ The group's agent has not been able to take messages since %s. We are on it.",
+           "stuck_why": "⚠️ The group's agent has not been able to take messages since %s. The cause: %s",
            "rate": "⛔ The provider's rate limit — it asks to wait a little.",
            "cap": "⛔ The provider's usage cap for this period is reached%s — it renews by itself.", "resets": ", resets:",
            "plan_cap": "⛔ The provider's usage cap is reached (the plan's time limit).",
@@ -413,23 +417,27 @@ def words(code: str = "") -> dict:
     return language.words(WORDS, code)
 
 
-def stuck_text(since: float) -> str:
+def stuck_text(since: float, why: str = "") -> str:
     """What the group reads (Stuck): in the DGO's language, the time as the group lives it, no internal address, no
-    error text, and no promise the relay cannot keep — the stream is capped, so a long stall may lose its oldest lines."""
+    error text, and no promise the relay cannot keep — the stream is capped, so a long stall may lose its oldest lines.
+    When the refusal `why` is a provider's limit, the line names it (limit_of) instead of «we are on it»: on 17.12
+    the Claude app's «Need more usage?» held the door for 40 minutes, and the group heard only that someone was on it
+    (msg 5741; the owner, msg 5745: «תדווח באג»)."""
     try:
         from zoneinfo import ZoneInfo
         import datetime
         when = datetime.datetime.fromtimestamp(since, ZoneInfo("Asia/Jerusalem")).strftime("%H:%M")
     except Exception:                         # noqa: BLE001 — no tz data in the image: the hour is still said
         when = time.strftime("%H:%M UTC", time.gmtime(since))
-    return words()["stuck"] % when
+    cause = limit_of(why).lstrip("⛔ ")
+    return words()["stuck_why"] % (when, cause) if cause else words()["stuck"] % when
 
 
-def tell_stuck(token: str, chat_id, since: float) -> bool:
+def tell_stuck(token: str, chat_id, since: float, why: str = "") -> bool:
     """The one line the group gets when its agent cannot take messages: a message of its own, NOT a reply — a reply
     of the bot is recorded as that request's answer (desk.add_answer), and the waiting request would leave the
     sweep's «not answered». True only when Telegram took it."""
-    return tell_group(token, chat_id, stuck_text(since))
+    return tell_group(token, chat_id, stuck_text(since, why))
 
 
 def limit_of(text: str) -> str:
@@ -438,9 +446,13 @@ def limit_of(text: str) -> str:
     «תפסיק לציין שהייתרה בדיפסיק נגמרה או בכל ספק אחר … ולא צריך לציין את זה שוב ושוב»): a spent balance reads as an
     ordinary outage, and the provider's own 402 goes to the office's log and DGO-2750 only (run.tell_refused)."""
     low = str(text or "").lower()
+    w = words()
+    # the door's own refusal while the Claude app shows its quota dialog (bina-claude adapter: «a dialog is up over the
+    # app («Need more usage?»)»). Read here and never in LIMITS: an ANSWER that quotes the dialog is no limit (17.12)
+    if "need more usage" in low:
+        return w["plan_cap"]
     if not any(k in low for k in Answerer.LIMITS):
         return ""
-    w = words()
     if "rate_limit_exceeded" in low or "quota exceeded" in low:
         return w["rate"]
     if ("weekly limit" in low or "daily limit" in low or "5-hour limit" in low or "session limit" in low
@@ -2443,7 +2455,7 @@ def main(argv) -> int:
                 try:
                     if not bot_tok:
                         bot_tok = bot_token(args.bot)
-                    if tell_group(bot_tok, chat_id or last_chat_id, stuck_text(renew_failed_since)):
+                    if tell_group(bot_tok, chat_id or last_chat_id, stuck_text(renew_failed_since, str(e))):
                         renew_failed_told = True
                         log("the group was told once that the session cannot be renewed")
                     else:
@@ -2597,7 +2609,7 @@ def main(argv) -> int:
                 try:
                     if not bot_tok:
                         bot_tok = bot_token(args.bot)
-                    if tell_stuck(bot_tok, oldest.get("chat_id"), stuck.refused_since):
+                    if tell_stuck(bot_tok, oldest.get("chat_id"), stuck.refused_since, stuck.why):
                         stuck.told_now()
                         log("%s: the group was told once that its agent cannot take messages" % oldest["eid"])
                     else:
@@ -3035,7 +3047,7 @@ def main(argv) -> int:
                             try:
                                 if not bot_tok:
                                     bot_tok = bot_token(args.bot)
-                                if tell_stuck(bot_tok, data.get("chat_id"), stuck.refused_since):
+                                if tell_stuck(bot_tok, data.get("chat_id"), stuck.refused_since, stuck.why):
                                     stuck.told_now()
                                     log("%s: the group was told once that its agent cannot take messages" % eid)
                                 else:

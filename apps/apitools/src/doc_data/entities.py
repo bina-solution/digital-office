@@ -57,6 +57,13 @@ _DEFAULT_SETTINGS = {
     # {"RECEIPT": 1001, "PAYMENT_REQUEST": 2001}: each such type numbers plainly (on from its last imported number) and does not
     # start again with the year. Written by the history import (store.import_issued), not typed.
     'series_start': '',
+    # where such a series resumes after documents the business made elsewhere and the books do not hold, a JSON
+    # text {"QUOTE": 10017} (DGO-3622: Morning's quotes ran to 10016; ours go on from 10017, not from 10002). Only
+    # an offer may (store._RESUMABLE): a document of the books stays gapless. Below it the series still checks
+    # gapless from its start. Declared once: it cannot move or be taken back after the series resumed
+    # (store.check_resume). The room it leaves is kept, but an import into it is refused once this ledger issues
+    # quotes itself (store.import_issued: one series, never two).
+    'series_resume': '',
     # which identity fields «זהות» held at its last answer (a JSON list, DGO-2048): one it held and no longer holds
     # is cleared here too, and one it holds is never changed by a save, even while «זהות» is out of reach
     'identity_held': '',
@@ -366,6 +373,9 @@ def save_business(patch, actor='api'):
         raise IdentityHeld(changed)
     patch = {k: v for k, v in patch.items() if k not in held}
     m = {**cur_row, **{k: v for k, v in patch.items() if k in _DEFAULT_SETTINGS}}
+    if 'series_resume' in patch:
+        from . import store
+        store.check_resume(cur_row, m)
     try:
         m['doc_start'] = int(m.get('doc_start') or 0)   # numbering start comes from a text form
     except (TypeError, ValueError):
@@ -432,9 +442,19 @@ def brand():
 
 def series_starts(business=None):
     """{doc_type: first number} of the series that continue across years (see _DEFAULT_SETTINGS); {} when none."""
+    return _type_numbers(business, 'series_start')
+
+
+def series_resumes(business=None):
+    """{doc_type: the number its series resumes at} (see _DEFAULT_SETTINGS, DGO-3622); {} when none."""
+    return _type_numbers(business, 'series_resume')
+
+
+def _type_numbers(business, key):
+    """A setting that is a JSON text {doc_type: number ≥ 1}, read leniently: anything else is left out."""
     import json
     try:
-        v = json.loads((business or get_business()).get('series_start') or '{}')
+        v = json.loads((business or get_business()).get(key) or '{}')
     except (TypeError, ValueError):
         return {}
     out = {}

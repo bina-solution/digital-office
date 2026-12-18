@@ -1,3 +1,5 @@
+<img src=".github/media/dgo-logo.png" width="96" height="96" alt="DGO">
+
 # DGO — the digital office
 
 [הלשכה הדיגיטלית בעברית](README.he.md)

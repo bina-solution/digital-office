@@ -31,8 +31,9 @@ claude|ds, desk, renew} · `access` {door_requests, only_approved, people} · `r
 desk|search|shabbat, on, at HH:MM, every days 1–365 (not shabbat's)}] · `rules` {errors, links, warnings} · `look` {on, name, bot_photo, group_photo}. A wrong value is
 refused in Hebrew, never half-saved.
 
-The look (server/look.py, DGO-2823): the bot named «Azaria», the DGO mark (server/dgo-mark.jpg) as its picture, the
-office's logo from «זהות» (/api/brand) as the group's — set by the bot itself; the group's picture needs the bot an admin
+The look (server/look.py, DGO-2823): the bot named «Azaria», Azaria's mark (server/dgo-mark.jpg) as its picture, the
+office's logo from «זהות» (/api/brand) as the group's, or the DGO mark (server/office-mark.jpg) while «זהות» has none
+(msg 5638) — set by the bot itself; the group's picture needs the bot an admin
 with «Change group info», and `status` says so. A target changes at most 3 times a day (each is a line in the group).
 
 Access (azg-401): `people` are «<telegram id> <name>» — the id is what counts, never a name. The group's commands

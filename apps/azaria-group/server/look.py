@@ -2,9 +2,13 @@
 """look — how the office's group looks, the same in every office, by itself (DGO-2823).
 
 The owner, msg 3048, over EXF's group: «בגדול זה חוזר על עצמו בכל לשכה אז שים לב איך אנחנו פותרים דברים כאלה ברמת
-המוצר» — the bot named «Azaria», the official DGO mark as the bot's picture, the office's own logo as the group's. Set
-when the group is set up (a group chosen, a bot's token stored) and again whenever it drifts: the server runs cycle()
-every EVERY seconds and at once after either change (server.py look_loop).
+המוצר» — the bot named «Azaria», the official mark as the bot's picture (Azaria's own since DGO-2994), the office's own
+logo as the group's. Set when the group is set up (a group chosen, a bot's token stored) and again whenever it drifts:
+the server runs cycle() every EVERY seconds and at once after either change (server.py look_loop).
+
+Msg 5638 (DGO-3619): «הסמל של הקבוצה זה תמיד הסמל שמוגדר בזהות בלשכה (הסמל של העסק) או הסמל הרשמי של הלשכה הדיגיטלית
+והסמל של הבוט עזריה תמיד הסמל העדכני של עזריה» — a group whose office has no logo in «זהות» gets the official mark (it
+used to get nothing), and either picture changed by anyone is set back.
 
 WHAT TELEGRAM ALLOWS (Bot API 10.5, read 2026-12-03 at core.telegram.org/bots/api):
 - the name: setMyName / getMyName, per language — the one name is set, and a language's own name gives way to it;
@@ -15,9 +19,11 @@ WHAT TELEGRAM ALLOWS (Bot API 10.5, read 2026-12-03 at core.telegram.org/bots/ap
 
 WHAT IT KNOWS, AND FROM WHERE:
 - the choices: settings.json → `look` {on, name, bot_photo, group_photo} (server.py LEAVES);
-- the DGO mark: dgo-mark.jpg beside this file — platform-base/bina-ui/brand/logo.svg (the «i0» mark,
-  digital-office/brand/io) drawn once at 640 px on its tile's colour, because the bot's picture is a JPG and this image
-  draws nothing (cairosvg + Pillow in a throwaway container of «זהות»'s image, 2026-12-03). A new mark is a new render;
+- the marks: dgo-mark.jpg (the bot's: Azaria's line) and office-mark.jpg (an empty group's while «זהות» has no logo:
+  the office's mark), beside this file — logo.py's png/azaria-round-640.jpg and png/official-round-640.jpg
+  (digital-office/brand/logo-2026-12), the glyph 50% in a round frame (msg 3818), byte for byte: JPGs, because the
+  bot's picture is a JPG and this image draws nothing. test_look.py holds each copy to logo.py's, so a new mark is a new
+  run of logo.py and a copy, an office takes it in its update, and the next cycle uploads it (its sha is the source);
 - the office's logo: «זהות» (digital-assets) GET /api/brand → logo_square (its primary logo when there is no square
   one), as the PNG «זהות» draws of it at 512 px — framed here on white, square, the whole logo inside the circle
   Telegram crops a picture to;
@@ -47,6 +53,7 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MARK = os.path.join(HERE, "dgo-mark.jpg")
+OFFICE_MARK = os.path.join(HERE, "office-mark.jpg")
 STATE = "look.json"
 NAME = "Azaria"
 #: a language's own name, where one was set, would hide the one name from that language's users (getMyName per language)
@@ -152,15 +159,22 @@ def get(url, timeout=30, top=MAX_LOGO) -> bytes:
 
 def office_logo(base=None, fetch=None) -> dict:
     """The office's logo as «זהות» gives its products (GET /api/brand) → {png, sha, name}; or {why, he, link} — the link
-    is «זהות»'s own place to fill it (GET /api/where), so the status hands it over rather than describe the way."""
+    is «זהות»'s own place to fill it (GET /api/where), so the status hands it over rather than describe the way — with
+    `down` when «זהות» did not answer, which is never «no logo»."""
     fetch = fetch or get
     base = (base or os.getenv("DIGITAL_ASSETS_URL") or "http://digital-assets:8985").rstrip("/")
+    down = {"why": "«זהות» (digital-assets) did not answer — the office's logo is read there",
+            "he": "«זהות» לא ענה — הלוגו של הלשכה נקרא משם", "link": "", "down": True}
     try:
         doc = _json(fetch(base + "/api/brand", 10, 1 << 20))
     except (OSError, ValueError, http.client.HTTPException):
-        return {"why": "«זהות» (digital-assets) did not answer — the office's logo is read there",
-                "he": "«זהות» לא ענה — הלוגו של הלשכה נקרא משם", "link": ""}
-    brand = doc.get("brand") if isinstance(doc.get("brand"), dict) else {}
+        # `down`: not «no logo» — an empty group gets the office's mark only where «זהות» says it has none
+        return down
+    # «זהות» always answers {"brand": {…}, "missing": […]} (propagate.brand), an empty brand too: anything else — a
+    # page of a proxy, a starting container — did not come from it, and must not replace a business's logo (the reader)
+    if not isinstance(doc.get("brand"), dict):
+        return down
+    brand = doc["brand"]
     logo = brand.get("logo_square") or brand.get("logo")
     name = str(brand.get("name_en") or brand.get("name") or "")
     if not (isinstance(logo, dict) and isinstance(logo.get("png"), str) and logo["png"]):
@@ -389,15 +403,15 @@ def _bot_photo(tg, token, me, mark, mem, now):
         with open(mark, "rb") as fh:
             blob = fh.read()
     except OSError:
-        return _line("bot_photo", 2, "the DGO mark is missing from the app (%s)" % os.path.basename(mark),
-                     "הסמל של הלשכה הדיגיטלית חסר ביישום (%s)" % os.path.basename(mark))
+        return _line("bot_photo", 2, "Azaria's mark is missing from the app (%s)" % os.path.basename(mark),
+                     "הסמל של עזריה חסר ביישום (%s)" % os.path.basename(mark))
     src = hashlib.sha256(blob).hexdigest()[:16]
     cur, why, _ = tg(token, "getUserProfilePhotos", {"user_id": me["id"], "limit": 1})
     if not isinstance(cur, dict):
         return _line("bot_photo", 1, "could not read the bot's picture: " + why, "לא נקראה תמונת הבוט: " + why)
     was, now_id = mem.get("bot") or {}, _photo_id(cur)
     if was.get("id") == me["id"] and was.get("source") == src and _ours(was, now_id):
-        return _line("bot_photo", 0, "the bot's picture is the DGO mark", "תמונת הבוט היא הסמל של הלשכה הדיגיטלית")
+        return _line("bot_photo", 0, "the bot's picture is Azaria's mark", "תמונת הבוט היא הסמל של עזריה")
     held = _held(mem, "bot_photo", now)
     if held:
         return held
@@ -408,25 +422,38 @@ def _bot_photo(tg, token, me, mark, mem, now):
     _did(mem, "bot_photo", now)
     after, _, _ = tg(token, "getUserProfilePhotos", {"user_id": me["id"], "limit": 1})
     mem["bot"] = dict({"id": me["id"], "source": src}, **_uploaded(now_id, _photo_id(after)))
-    return _line("bot_photo", 0, "the bot's picture is the DGO mark — set now",
-                 "תמונת הבוט היא הסמל של הלשכה הדיגיטלית — הוחלפה עכשיו", True)
+    return _line("bot_photo", 0, "the bot's picture is Azaria's mark — set now",
+                 "תמונת הבוט היא הסמל של עזריה — הוחלפה עכשיו", True)
 
 
-def _group_photo(tg, token, me, chat, logo, fetch, mem, now):
+def _group_photo(tg, token, me, chat, logo, fetch, mem, now, office_mark):
+    """The group's picture is always the business's logo in «זהות», or — while «זהות» has none — the official DGO mark
+    (the owner, msg 5638, DGO-3619); a picture changed by anyone is set back."""
     if not chat:
         return _line("group_photo", 1, "no group is chosen yet", "עוד לא נבחרה קבוצה")
-    got = logo()
-    if not got.get("png"):
-        return _line("group_photo", 1, got.get("why") or "no logo", got.get("he") or "אין לוגו")
-    src = got["sha"][:16] + ":" + FRAME
-    whose = got.get("name") or "the office"
+    got, blob = logo(), None
+    if got.get("png"):
+        src, whose = got["sha"][:16] + ":" + FRAME, got.get("name") or "the office"
+        is_en, is_he, tail_en, tail_he = "%s's logo" % whose, "הלוגו של %s" % whose, "", ""
+    elif got.get("down"):
+        return _line("group_photo", 1, got.get("why") or "«זהות» did not answer", got.get("he") or "«זהות» לא ענה")
+    else:
+        try:
+            with open(office_mark, "rb") as fh:
+                blob = fh.read()
+        except OSError:
+            return _line("group_photo", 2, "the DGO mark is missing from the app (%s)" % os.path.basename(office_mark),
+                         "הסמל של הלשכה הדיגיטלית חסר ביישום (%s)" % os.path.basename(office_mark))
+        src = "mark:" + hashlib.sha256(blob).hexdigest()[:16]
+        is_en, is_he = "the DGO mark", "הסמל של הלשכה הדיגיטלית"
+        tail_en, tail_he = " — " + (got.get("why") or "no logo"), " — " + (got.get("he") or "אין לוגו")
     c, why, _ = tg(token, "getChat", {"chat_id": chat})
     if not isinstance(c, dict):
         return _line("group_photo", 2, "Telegram does not give the group: " + why, "טלגרם לא מוסר את הקבוצה: " + why)
     was, now_id = mem.get("group") or {}, str((c.get("photo") or {}).get("big_file_unique_id") or "")
     if was.get("chat") == chat and was.get("source") == src and _ours(was, now_id):
-        return _line("group_photo", 0, "the group's picture is %s's logo" % whose,
-                     "תמונת הקבוצה היא הלוגו של %s" % whose)
+        return _line("group_photo", 0, "the group's picture is %s%s" % (is_en, tail_en),
+                     "תמונת הקבוצה היא %s%s" % (is_he, tail_he))
     m, why, _ = tg(token, "getChatMember", {"chat_id": chat, "user_id": me["id"]})
     m = m if isinstance(m, dict) else {}
     if not (m.get("status") == "creator" or (m.get("status") == "administrator" and m.get("can_change_info"))):
@@ -436,24 +463,28 @@ def _group_photo(tg, token, me, chat, logo, fetch, mem, now):
     held = _held(mem, "group_photo", now)
     if held:
         return held
-    try:
-        raw = fetch(got["png"])
-    except (OSError, ValueError, http.client.HTTPException):
-        return _line("group_photo", 1, "«זהות» did not give the logo's picture", "«זהות» לא מסר את תמונת הלוגו")
-    try:
-        pic = frame(raw)
-    except (ValueError, zlib.error, struct.error) as e:
-        sys.stderr.write("[azaria-group] look: the logo goes as it is: %s\n" % e)
-        pic = raw
-    _, why, retry = tg(token, "setChatPhoto", {"chat_id": chat}, {"photo": ("logo.png", pic, "image/png")})
+    if blob is not None:
+        photo = ("office-mark.jpg", blob, "image/jpeg")
+    else:
+        try:
+            raw = fetch(got["png"])
+        except (OSError, ValueError, http.client.HTTPException):
+            return _line("group_photo", 1, "«זהות» did not give the logo's picture", "«זהות» לא מסר את תמונת הלוגו")
+        try:
+            pic = frame(raw)
+        except (ValueError, zlib.error, struct.error) as e:
+            sys.stderr.write("[azaria-group] look: the logo goes as it is: %s\n" % e)
+            pic = raw
+        photo = ("logo.png", pic, "image/png")
+    _, why, retry = tg(token, "setChatPhoto", {"chat_id": chat}, {"photo": photo})
     if why:
         return _refused(mem, "group_photo", why, retry, now)
     _did(mem, "group_photo", now)
     after, _, _ = tg(token, "getChat", {"chat_id": chat})
     after = str(((after or {}).get("photo") or {}).get("big_file_unique_id") or "") if isinstance(after, dict) else ""
     mem["group"] = dict({"chat": chat, "source": src}, **_uploaded(now_id, after))
-    return _line("group_photo", 0, "the group's picture is %s's logo — set now" % whose,
-                 "תמונת הקבוצה היא הלוגו של %s — הוחלפה עכשיו" % whose, True)
+    return _line("group_photo", 0, "the group's picture is %s — set now%s" % (is_en, tail_en),
+                 "תמונת הקבוצה היא %s — הוחלפה עכשיו%s" % (is_he, tail_he), True)
 
 
 def load(data) -> dict:
@@ -488,7 +519,8 @@ def public(doc) -> dict:
             "next": doc.get("next") or ""}
 
 
-def cycle(data, conf, token, chat, missing="", tg=None, logo=None, fetch=None, mark=MARK, now=None) -> dict:
+def cycle(data, conf, token, chat, missing="", tg=None, logo=None, fetch=None, mark=MARK, now=None,
+          office_mark=None) -> dict:
     """One look at the bot and the group, and the changes they need → the state saved in <data>/look.json:
     {at, worst, lines: [{what, level 0 ✓ · 1 waits · 2 ✗, en, he, changed?}], next, memory}. `missing` says why there
     is no token: "vault" (it did not answer) or "none"."""
@@ -538,7 +570,7 @@ def cycle(data, conf, token, chat, missing="", tg=None, logo=None, fetch=None, m
                 lines.append(_bot_photo(tg, token, me, mark, mem, now))
                 keep()
             if conf.get("group_photo"):
-                lines.append(_group_photo(tg, token, me, chat, logo, fetch, mem, now))
+                lines.append(_group_photo(tg, token, me, chat, logo, fetch, mem, now, office_mark or OFFICE_MARK))
     return keep()
 
 

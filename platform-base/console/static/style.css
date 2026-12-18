@@ -287,6 +287,9 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font
    the mocks (DGO-2834, digital-office/sim/shell-scroll-mock.src.html) */
 .content{flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;padding:22px}
 .content::-webkit-scrollbar{display:none}
+/* on a touch screen NO scroller of the console draws a bar — the drawer's sheet showed one on the phone after the shell's
+   was hidden (msg 5804: «ביקשתי כבר שלא יראו את סימון הגלילה הזה», DGO-3659); every scroller, so the next one cannot */
+@media (pointer:coarse){*{scrollbar-width:none}*::-webkit-scrollbar{display:none}}
 
 /* the launcher block (.hero/.kpi/.kcard/.grid/.card/.sectlbl) went with the "לוח בקרה" screen */
 

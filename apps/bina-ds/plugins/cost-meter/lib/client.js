@@ -248,11 +248,13 @@ window.__ModuleLoader__.load({
               children: [
                 jsx("span", { children: t("panel.rate", { rate: cost.rate }) }),
                 share !== null && jsx("span", { children: t("panel.cacheHit", { percent: share }) }),
-                jsx("span", {
-                  children: cost.peakPricing
-                    ? t("panel.windows", { peak: formatTokens(cost.peak.tokens), off: formatTokens(cost.offPeak.tokens) })
-                    : t("panel.noPeak"),
-                }),
+                // the peak/off-peak split is DeepSeek's: a session with none of its tokens (GLM's, one rate at every hour) has none to show
+                cost.peak.tokens + cost.offPeak.tokens > 0 &&
+                  jsx("span", {
+                    children: cost.peakPricing
+                      ? t("panel.windows", { peak: formatTokens(cost.peak.tokens), off: formatTokens(cost.offPeak.tokens) })
+                      : t("panel.noPeak"),
+                  }),
                 cost.models.length > 0 && jsx("span", { children: t("panel.models", { models: cost.models.join(", ") }) }),
                 cost.unpriced.length > 0 &&
                   jsx("span", { className: "bina-cost-warn", children: t("panel.unpriced", { models: cost.unpriced.join(", ") }) }),
@@ -532,7 +534,7 @@ html[data-bina-cost="ready"] [data-composer-stats] > span[class*="_anchor"]:has(
       "card.rate": "יחידות המטבע לדולר",
       "card.rateHint": "מחירי DeepSeek מפורסמים בדולרים; זה השער שבו הם מוצגים.",
       "card.peak": "חיוב לפי שעות שיא ושפל",
-      "card.peakHint": "DeepSeek מחייב חצי מחיר מחוץ לשעות השיא (01:00–04:00 ו־06:00–10:00 UTC).",
+      "card.peakHint": "DeepSeek מחייב חצי מחיר מחוץ לשעות השיא (01:00–04:00 ו־06:00–10:00 UTC). ל־GLM ‏(Z.ai) מחיר אחד בכל שעה.",
       "card.save": "שמירה",
       "card.saving": "שומר…",
       "card.discard": "ביטול השינויים",
@@ -564,7 +566,7 @@ html[data-bina-cost="ready"] [data-composer-stats] > span[class*="_anchor"]:has(
       "card.rate": "Currency units per dollar",
       "card.rateHint": "DeepSeek prices are published in USD; this is the rate they are shown at.",
       "card.peak": "Bill peak and off-peak hours",
-      "card.peakHint": "DeepSeek charges half price outside its peak hours (01:00-04:00 and 06:00-10:00 UTC).",
+      "card.peakHint": "DeepSeek charges half price outside its peak hours (01:00-04:00 and 06:00-10:00 UTC). GLM (Z.ai) has one price at every hour.",
       "card.save": "Save",
       "card.saving": "Saving…",
       "card.discard": "Discard",

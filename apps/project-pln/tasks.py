@@ -13,9 +13,9 @@
 # tasks label MEET-15 נותח[,<label>…]    # add labels by name; one the project lacks is created
 # tasks unlabel DGO-12 נותח[,<label>…]    # take off exactly the labels named
 # tasks link MEET-15 DGO-1003 EXF-2 …    # related both ways, across projects (Plane's `relates_to`)
-# tasks new DGO "name" [--comment "description"|@file] [--priority urgent|high|medium|low|none]
+# tasks new DGO "name" [--comment "description" | --comment @file] [--priority urgent|high|medium|low|none]
 #                                        # a new work item; --comment is its description (the request's words)
-# tasks edit DGO-12 [--name "…"] [--priority p] [--comment "new description"|@file]
+# tasks edit DGO-12 [--name "…"] [--priority p] [--comment "new description" | --comment @file]
 #                                        # the old description is kept first, as a comment on the item
 # tasks rm DGO-12 --comment "why"        # NEVER deletes: the item moves to the project's cancelled state with
 #                                        # the reason as a comment; `tasks start` brings it back
@@ -833,6 +833,33 @@ def token_for(slug: str) -> tuple[str, str, str]:
     return sec["token"], sec.get("user_id") or "", sec.get("username") or ""
 
 
+#: What an agent WRITES goes out under the agent's own Plane account, not the owner's (the owner, msg 5683: «עזריה
+#: משתמש בחשבון שלו כדי להגיב ולא בחשבון שלי», DGO-3629). Reads keep the office's account: `list` with no project is
+#: «what is mine», and that stays the owner's; so does `take`, which assigns to the account that runs it. `--as`
+#: always wins. An office with no agent account writes as before and says so once.
+WRITE_VERBS = {"new", "comment", "edit", "rm", "park", "start", "done", "attach", "label", "unlabel", "link", "module",
+               "batch", "item"}
+AGENT_AS = os.environ.get("PLANE_AGENT_AS") or "azaria"
+
+
+_AGENT_CHOSEN: list = []      # one vault read per process: a batch's actions share it, and say a fallback once
+
+
+def default_identity(verb: str) -> str:
+    """The `--as` a command runs as when none was given: the agent's account for a write, else the office's."""
+    if REMOTE or verb not in WRITE_VERBS:
+        return "local"
+    if not _AGENT_CHOSEN:
+        out, code = http("GET", f"{VAULT}/api/instances/plane_local_api_token-{AGENT_AS}/secret")
+        if code in (200, 201) and ((out or {}).get("secret") or {}).get("token"):
+            _AGENT_CHOSEN.append(AGENT_AS)
+        else:
+            why = "this office has no Plane account for the agent" if code == 404 else f"the vault did not answer (HTTP {code})"
+            print(f"[project-pln] {why} «{AGENT_AS}» — this write goes out as the office's account", file=sys.stderr)
+            _AGENT_CHOSEN.append("local")
+    return _AGENT_CHOSEN[0]
+
+
 
 def collect(p, proj, want_mine, assignee, state_filter, with_modules: bool = False, whole: bool = False) -> list:
     """The shaped, filtered rows of ONE project — the body `list` runs per project. The modules' lists are read only
@@ -956,7 +983,7 @@ def main(argv: list[str]) -> int:
     project = ""
     new_name = ""
     priority = ""
-    slug = os.environ.get("PLANE_AS") or "local"
+    slug = os.environ.get("PLANE_AS") or ""      # empty: default_identity() chooses by the verb (DGO-3629)
     want_mine = False
     assignee = ""
     state_filter = ""
@@ -1065,7 +1092,8 @@ def main(argv: list[str]) -> int:
             one = [v, r] + [str(x) for x in w]
             if act.get("comment"):
                 one += ["--comment", str(act["comment"])]
-            one += ["--as", slug]
+            if slug:                  # none given: each action chooses by its own verb (default_identity)
+                one += ["--as", slug]
             at = len(KEPT)
             try:
                 rc |= main(one) or 0
@@ -1091,7 +1119,8 @@ def main(argv: list[str]) -> int:
         new_name = new_name or " ".join(pos)
         ref, words = "", []
         if not re.fullmatch(r"[A-Z][A-Z0-9]*", project or "") or not new_name.strip():
-            sys.exit('[project-pln] tasks new <PROJECT> "name" [--comment "description"|@file] [--priority p]')
+            sys.exit('[project-pln] tasks new <PROJECT> "name" [--comment "description" | --comment @file] '
+                     '[--priority p]')
     if verb in ("edit", "rm", "park"):
         if words:
             sys.exit(f"[project-pln] tasks {verb} {ref}: «{' '.join(words)}» is not a flag's value — the name is "
@@ -1125,6 +1154,7 @@ def main(argv: list[str]) -> int:
     # requirement the caller has to remember.
     all_projects = not project and not ref
 
+    slug = slug or default_identity(verb)
     key, my_id, my_email = token_for(slug)
     if REMOTE and not my_id:
         my_id, my_email = me_from_app()
@@ -1638,7 +1668,8 @@ def main(argv: list[str]) -> int:
                        {"comment_html": "<p>%s</p>" % (BEFORE_EDIT.get(LANGUAGE) or BEFORE_EDIT["he"]) + old})
             change["description_html"] = para(comment)
         if not change:
-            sys.exit('[project-pln] tasks edit <REF> [--name "…"] [--priority p] [--comment "new description"|@file]')
+            sys.exit('[project-pln] tasks edit <REF> [--name "…"] [--priority p] '
+                     '[--comment "new description" | --comment @file]')
         p.call("PATCH", f"{P}/issues/{it['id']}/", change)
         log(f"{ref} edited: {', '.join(k.replace('_html', '') for k in change)}")
     elif verb == "rm":

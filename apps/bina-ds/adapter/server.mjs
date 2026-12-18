@@ -378,7 +378,14 @@ async function archiveSession(id, archived) {
 async function prompt(id, text, files, steer) {
   const content = [];
   if (text && String(text).trim()) content.push({ type: "text", text: String(text) });
-  for (const f of files || []) content.push(f.attachment.mediaType ? { type: "image", attachment: f.attachment } : { type: "file", attachment: f.attachment });
+  // rc.3's prompt parts take an attachment by its receipt alone — {file, receiptId}; an image's receipt enters as the
+  // image (ui.mjs promptAzaria does the same). The upload's own `attachment` object is no part: sent as one, every
+  // prompt with a file failed «wire field "request" failed boundary validation» (DGO-3638, `dgo agent new -f`).
+  for (const f of files || []) {
+    const receiptId = typeof f === "string" ? f : f?.receipt;
+    if (!receiptId) throw new Fail(400, "files", "a file without its receipt — upload it first (POST …/upload)");
+    content.push({ type: "file", receiptId });
+  }
   if (!content.length) throw new Fail(400, "text", "text or files required");
   await rpc("session/prompt", { request: {
     requestId: randomUUID(), sessionId: id, mode: steer ? "steer" : "queue", content, clientTimeZone: TZ,

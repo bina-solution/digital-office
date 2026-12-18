@@ -134,6 +134,68 @@ class CpuBudget(Patched):
         self.assertIn("Dropped — no such service in the compiled set any more: gone", out.read_text(encoding="utf-8"))
 
 
+class Overlays(Patched):
+    """DGO-3520: an OVERLAYS file is given to compose without the services this office does not compile — compose
+    would make each of them a bare container of its own (ci-images.yml names every app's image: 83 → 97 on the HP)."""
+
+    def overlay(self, text, rel="platform/profiles/ci-images.yml", only_compiled=True):
+        p = self.root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(("x-dgo-only-compiled: true\n" if only_compiled else "") + text, encoding="utf-8")
+        return rel
+
+    def compiled(self, *names):
+        app = self.root / "apps" / "a"
+        app.mkdir(parents=True, exist_ok=True)
+        (app / "docker-compose.yml").write_text(
+            "services:\n" + "".join("  %s:\n    image: x\n" % n for n in names), encoding="utf-8")
+        (self.gen / "compose.yml").write_text("include:\n  - apps/a/docker-compose.yml\n", encoding="utf-8")
+
+    def test_a_service_the_office_does_not_compile_is_dropped_and_named(self):
+        self.compiled("telegram", "security")
+        src = self.overlay("services:\n  telegram:\n    image: g/telegram\n  meet-zoom:\n    image: g/meet-zoom\n"
+                           "  security:\n    image: g/security\n")
+        got = rc.overlay_for_compiled(src)
+        self.assertEqual(got, ".generated/overlays/platform__profiles__ci-images.yml")
+        text = (self.root / got).read_text(encoding="utf-8")
+        self.assertIn("Dropped — no compiled service: meet-zoom", text)
+        self.assertEqual(sorted(yaml.safe_load(text)["services"]), ["security", "telegram"])
+        self.assertIn("meet-zoom", (self.root / src).read_text(encoding="utf-8"), "the overlay itself is left as written")
+
+    def test_an_overlay_that_adds_services_is_given_as_it_is(self):
+        # the kolnoa build overlay exists to ADD kolnoa-render and kolnoa-audio, defined nowhere else (the second
+        # reader): only an overlay that says x-dgo-only-compiled is restricted
+        self.compiled("telegram")
+        src = self.overlay("services:\n  kolnoa-render:\n    build: .\n  kolnoa-audio:\n    build: .\n",
+                           rel="apps/kolnoa/images/compose.build.yml", only_compiled=False)
+        self.assertEqual(rc.overlay_for_compiled(src), src)
+
+    def test_its_other_top_level_keys_stay_and_two_of_one_name_never_share_a_copy(self):
+        self.compiled("telegram")
+        a = self.overlay("networks:\n  n: {}\nservices:\n  telegram: {image: a}\n  gone: {image: a}\n", rel="a/x.yml")
+        b = self.overlay("services:\n  telegram: {image: b}\n  gone: {image: b}\n", rel="b/x.yml")
+        ga, gb = rc.overlay_for_compiled(a), rc.overlay_for_compiled(b)
+        self.assertNotEqual(ga, gb)
+        da, db = (yaml.safe_load((self.root / g).read_text(encoding="utf-8")) for g in (ga, gb))
+        self.assertEqual(da["networks"], {"n": {}})
+        self.assertIs(da["x-dgo-only-compiled"], True)
+        self.assertEqual((da["services"]["telegram"]["image"], db["services"]["telegram"]["image"]), ("a", "b"))
+
+    def test_an_overlay_whose_every_service_runs_is_given_as_it_is(self):
+        self.compiled("telegram")
+        src = self.overlay("services:\n  telegram:\n    image: g/telegram\n")
+        self.assertEqual(rc.overlay_for_compiled(src), src)
+
+    def test_what_cannot_be_read_is_given_as_it_is(self):
+        self.compiled("telegram")
+        self.assertEqual(rc.overlay_for_compiled("platform/profiles/none.yml"), "platform/profiles/none.yml")
+        src = self.overlay("services: [unclosed\n")
+        self.assertEqual(rc.overlay_for_compiled(src), src)
+        (self.gen / "compose.yml").unlink()               # no compiled set to ask: nothing is dropped
+        self.assertEqual(rc.overlay_for_compiled(self.overlay("services:\n  x:\n    image: g/x\n")),
+                         "platform/profiles/ci-images.yml")
+
+
 class EdgeFiles(Patched):
     """DGO-628: the edge's files are left alone when a render says the same — traefik's file provider reloads on
     any write, and zz-serve.yaml, zz-https.yaml and remote.override.yml were written on every render."""

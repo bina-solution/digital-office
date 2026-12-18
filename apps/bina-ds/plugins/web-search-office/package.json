@@ -1,0 +1,16 @@
+{
+  "name": "@bina/dsh-web-search-office",
+  "description": "עזריה's own web search: the harness's web_search answered from a search engine's public results page by the harness itself — no key, no model provider's balance (DGO-3640, the owner's msg 5755)",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "license": "AGPL-3.0-or-later"
+}

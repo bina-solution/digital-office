@@ -683,8 +683,14 @@ compose_args() {
   # under ./scripts/dc and silently did nothing under ./dgo run. That split also meant
   # platform/profiles/ci-images.yml — the prebuilt-image overlay the indox-e2e lane depends on —
   # could never be combined with a dgo verb. One list, both entry points.
+  # Each restricted to the services this office compiles (platform/manager/overlay.py, DGO-3520): compose ADDS a service an
+  # override names that no other file defines, and ci-images.yml names every app's image — an office running a few
+  # got a bare container for each other app (83 → 97 services on the HP). The file itself when that cannot be read.
+  local o
   for f in ${OVERLAYS:-}; do
-    [ -n "${f}" ] && a="${a} -f ${f}"
+    [ -n "${f}" ] || continue
+    o="$( cd "${REPO_ROOT}" && python3 platform/manager/overlay.py "${f}" 2>/dev/null | tr -d '\r' )"
+    a="${a} -f ${o:-${f}}"
   done
   # cd'd to REPO_ROOT by the caller, so "." names the repo and keeps the project name stable.
   printf '%s --project-directory .' "${a}"

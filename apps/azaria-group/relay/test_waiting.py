@@ -89,7 +89,7 @@ class Run:
         relay_group.write_state = lambda path, eid: state.update(cursor=eid)
         relay_group.log = me.logged.append
         relay_group.notify = lambda *a, **k: True
-        relay_group.tell_stuck = lambda tok, chat, since: (me.told.append((chat, since)), True)[1]
+        relay_group.tell_stuck = lambda tok, chat, since, why="": (me.told.append((chat, since)), True)[1]
         relay_group.time.sleep = lambda s: None
         # the pause between two offers is Stuck's (tested in test_relay_stuck): here it is `pause` — 0, the next pass
         # offers again; an hour, and the door is not offered anything again within the test. `due` is its own

@@ -263,4 +263,5 @@ still-live n8n sync content moved into [n8n-cli.md](../private/docs/n8n-cli.md).
 | `desk-on-the-agent-contract.md` | The desk rides on `agent.v1`, never on a provider: how the group's desk reaches any agent door. |
 | `herd-naming.md` | The herds' names (in Hebrew): what is called what, where, and the proposed standard. |
 | `seo/style-guide.md` | The style guide of DGO's content (seo-006, DGO-665), in Hebrew. |
+| `seo/promotion-operative.md` | The owner's standing operative for promoting the site (BS-42, msg 5858): the most relevant source for every new term and everything the office offers, Search Console as the compass, quality over count. In Hebrew. |
 | `skills/<name>/SKILL.md` | The product's skills, ONE copy each (G126 (d)): content-angles, dgo-implement, dgo-tutorial, platform-ui-ux, reels-production, shabbat, vps-to-dgo. `.claude/skills/<name>/SKILL.md` is only a pointer here, and Azaria reads the same file. |

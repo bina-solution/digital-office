@@ -115,6 +115,12 @@ jobs:
           # assets, examplem-io and loans are one client group's own apps: the public export holds them back
           # (scripts/release/public/exclude.txt, DGO-1792), so their images never go to the public registry either
           skip="apitools n8n indox chat autoheal follow-runner assets examplem-io loans"
+          # …and every app the export holds back as a whole (DGO-3520): the private tree then plans the SAME set
+          # the public copy can, and one overlay matches both. v0.4.0's public run named 50 where this tree named 55.
+          if [ -f scripts/release/public/exclude.txt ]; then
+            skip="$skip $( { grep -E '^(apps|platform-base)/[a-z0-9-]+/?$' scripts/release/public/exclude.txt || true; } \
+              | sed 's|/$||;s|.*/||' | tr '\n' ' ')"
+          fi
           list=""
           for d in apps/*/ platform-base/*/; do
             id="$(basename "$d")"
@@ -189,15 +195,40 @@ jobs:
         name: The build context
         run: |
           if [ -d "apps/${{ matrix.app }}" ]; then
-            echo "dir=apps/${{ matrix.app }}" >> "$GITHUB_OUTPUT"
+            dir="apps/${{ matrix.app }}"
           else
-            echo "dir=platform-base/${{ matrix.app }}" >> "$GITHUB_OUTPUT"
+            dir="platform-base/${{ matrix.app }}"
           fi
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          # …and the second contexts its compose names (`additional_contexts`, DGO-1782): accounts and entities copy
+          # from `dgo` (forward-auth) and `dgolink` (connections), and without them their image never built here
+          # (DGO-3520). `name=path` from the checkout's root, as build-push-action reads them.
+          {
+            echo "contexts<<CTX_EOF"
+            python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --quiet pyyaml >&2 || true
+            python3 - "$dir" <<'PY' || true
+          import os, sys
+          import yaml
+          d = sys.argv[1]
+          doc = yaml.safe_load(open(os.path.join(d, "docker-compose.yml"))) or {}
+          seen = set()
+          for s in (doc.get("services") or {}).values():
+              b = s.get("build") if isinstance(s, dict) else None
+              if not isinstance(b, dict) or b.get("context", ".") != "." or b.get("dockerfile", "Dockerfile") != "Dockerfile":
+                  continue
+              for name, path in (b.get("additional_contexts") or {}).items():
+                  if name not in seen:
+                      seen.add(name)
+                      print("%s=%s" % (name, os.path.normpath(os.path.join(d, path))))
+          PY
+            echo "CTX_EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build and push ${{ matrix.app }}
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ${{ steps.ctx.outputs.dir }}
+          build-contexts: ${{ steps.ctx.outputs.contexts }}
           push: true
           tags: |
             ${{ env.REG }}/${{ matrix.app }}:${{ github.sha }}

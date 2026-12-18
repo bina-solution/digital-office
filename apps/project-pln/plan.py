@@ -12,6 +12,12 @@ What a plan declares (apps/project-pln/plans/<name>.yaml):
     project:  { identifier: DGO, name: dgo-dev, description: "...", network: 0 }
               # …or `{ identifier: DGO }` alone: a plan that ADDS modules to a project another plan
               # declares. The project's name, description and lead stay that plan's to state.
+              # WHICH project is the subject's (the owner, msg 5672, DGO-3623): BS for Bina Solutions'
+              # own business (deals, accounting, marketing, its meetings bs1xx), DGO for the product
+              # and its code, the client's own code for one client's work (EXU, EXX, KBR, EXW, EXF,
+              # EXK…; exu1xx → EXU). Until 2026-12-18 nearly every meeting plan said DGO by habit.
+              # A plan already applied keeps its identifier: changing it makes new items in the other
+              # project beside the old ones — moving existing items is a reviewed step of its own.
     states:   { backlog: מלאי, unstarted: לביצוע, started: בתהליך, completed: בוצע, cancelled: בוטל }
     labels:   [ { name: שער, color: "#8b5cf6" }, ... ]
     modules:

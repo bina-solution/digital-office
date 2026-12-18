@@ -216,5 +216,5 @@
 <h1>{{.Title}}</h1>
 <div class="xn-sub">{{.Sub}}</div>
 <p>{{.Text}}</p>
-{{if .Action}}<a class="btn" href="{{.Action}}">{{.ActionText}}</a>{{end}}
+{{if .Action}}{{if .Post}}<form method="post" action="{{.Action}}"><button class="btn" type="submit">{{.ActionText}}</button></form>{{else}}<a class="btn" href="{{.Action}}">{{.ActionText}}</a>{{end}}{{end}}
 {{template "bottom"}}{{end}}

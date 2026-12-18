@@ -15,6 +15,9 @@ services:
     environment:
       - DGOCLOUD_PORT=8080
       - DGOCLOUD_DATA=/data
+      # «acme»: the herd's own DNS-01 only — the zone, /api/acme and the office grant; no shop, router, pool or billing
+      # (DGO-3523). Empty: all of DGO Cloud.
+      - DGOCLOUD_ROLE=${DGOCLOUD_ROLE:-}
       # the address every link is built on (Cardcom's return, a reset link, the nodes' front) — never a request's Host
       - DGOCLOUD_PUBLIC_URL=${DGOCLOUD_PUBLIC_URL:-https://${DGO_CLOUD_BASE_URL:-dgo-cloud.${DEPLOYMENT_DOMAIN:-localhost}}}
       # the router's public base (what a client office's .env names as DeepSeek/OpenAI/Anthropic)

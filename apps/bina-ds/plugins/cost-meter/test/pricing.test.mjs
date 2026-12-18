@@ -151,3 +151,43 @@ test('money and token formatting keep a small bill readable', () => {
   assert.equal(tokens(12000), '12K')
   assert.equal(tokens(1900000), '1.9M')
 })
+
+test('a GLM session is priced at Z.ai’s own rate, at every hour (DGO-3637)', () => {
+  // the night's glm-5.3 session of msg 5742: it showed $0.031 when GLM fell back to Flash at the off-peak half
+  const night = usage(93338, 14684, 2845696)
+  const usd = (93338 * 1.4 + 14684 * 4.4 + 2845696 * 0.26) / 1e6
+  for (const timeMs of [PEAK, OFF_PEAK]) {
+    assert.equal(Number(costOfSample(night, { modelId: 'glm-5.3', timeMs, peakPricing: true }).toFixed(6)), Number(usd.toFixed(6)))
+  }
+  assert.ok(usd > 0.9 && usd < 1, `the session cost about a dollar, not three cents (${usd})`)
+  assert.deepEqual(priceRow('glm/glm-5.3'), { key: 'glm', known: true }, 'a route that names its provider')
+  assert.deepEqual(priceRow('GLM-5.4'), { key: 'glm', known: true }, 'the provider’s own case')
+  assert.deepEqual(priceRow('glm-5.3-flash'), { key: 'glm-flash', known: true })
+  assert.equal(Number(costOfSample(usage(1e6, 1e6, 1e6), { modelId: 'glm-5.3-flash', timeMs: OFF_PEAK }).toFixed(6)), 0.68)
+})
+
+test('a GLM window is flat: never halved, and on neither side of the peak split', () => {
+  const state = foldAll([message(1, 1, usage(1e6, 0), 'glm-5.3', OFF_PEAK), message(2, 1, usage(1e6, 0), FLASH, OFF_PEAK)])
+  const shown = view(state, settings)
+  assert.deepEqual(shown.unpriced, [])
+  assert.equal(Number(shown.flat.usd.toFixed(6)), 1.4)
+  assert.equal(Number(shown.offPeak.usd.toFixed(6)), 0.15)
+  assert.equal(shown.peak.tokens, 0)
+  assert.equal(Number(shown.usd.toFixed(6)), 1.55)
+  assert.equal(Number(view(state, { ...settings, peakPricing: false }).usd.toFixed(6)), 1.7, 'turning peak pricing off moves only DeepSeek')
+})
+
+test('a GLM the book does not list is priced as GLM and still named as unpriced', () => {
+  assert.deepEqual(priceRow('glm-4.5-air'), { key: 'glm', known: false })
+  const shown = view(foldAll([message(1, 1, usage(1e6, 0), 'glm-9', OFF_PEAK)]), settings)
+  assert.deepEqual(shown.unpriced, ['glm-9'])
+  assert.equal(Number(shown.usd.toFixed(6)), 1.4, 'not DeepSeek Flash at the off-peak half (0.15)')
+})
+
+test('a state folded before the GLM rows still reads: its DeepSeek window halved as before', () => {
+  // stateVersion 1 filed every sample as `<row>|<peak|off>`; such a key must keep its meaning under the new view
+  const old = { windows: { 'flash|off': { cacheHit: 0, cacheMiss: 1e6, cacheWrite: 0, output: 0 } }, models: ['deepseek-flash'], unpriced: [], last: null }
+  const shown = view(old, settings)
+  assert.equal(Number(shown.usd.toFixed(6)), 0.15)
+  assert.equal(shown.flat.tokens, 0)
+})
