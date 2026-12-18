@@ -919,7 +919,8 @@ def release_teller(send):
     office = (os.environ.get("DGO_OFFICE_ID") or "").strip().lower()
     card = "%s/go/azaria-group%s/reports" % (relay_group.commands.CONSOLE, "." + office if office else "")
     return release_news.ReleaseNews(lambda now: release.state(now), lambda now: release.latest(now, want_list=True),
-                                    send, os.path.join(DATA, "relay", "release-news.json"), card=card, log=log)
+                                    send, os.path.join(DATA, "relay", "release-news.json"), card=card, log=log,
+                                    echo=group_echo)
 
 
 def say_group(text: str) -> bool:

@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,6 +44,9 @@ import time
 REPO = pathlib.Path(__file__).resolve().parents[1]
 WSL = {"DGO_OSRELEASE_TEST": "93.184.216.60-microsoft-standard-WSL2"}
 GIB = 1 << 30
+PRUNE_PY = (REPO / "platform-base" / "machine" / "prune.py").read_text()
+sys.path.insert(0, str(REPO / "platform-base" / "machine"))
+import prune  # noqa: E402  — its holder-line check, against the line heavy_admit really writes
 
 DF = """#!/bin/sh
 # df -Pk <path>: the free GiB of $STUB/free.repo for the checkout, $STUB/free.engine for anything else; a Windows drive
@@ -65,6 +69,17 @@ case "$*" in
   "info --format {{.DockerRootDir}}") echo "$STUB/engine-root" ;;
   "image prune -f") [ -f "$STUB/repo.after.prune" ] && cp "$STUB/repo.after.prune" "$STUB/free.repo"; true ;;
   "builder prune -f --keep-storage "*) true ;;
+  # the office's machine container, while $STUB/machine exists, and the declared cleanup piped into it (prune.py)
+  "ps -q --filter label=com.docker.compose.project="*" --filter label=com.docker.compose.service=machine")
+    [ -f "$STUB/machine" ] && echo m1; true ;;
+  "exec -i m1 python - --apply"*)
+    cat > "$STUB/prune.stdin"
+    if [ -f "$STUB/prune.said" ]; then cat "$STUB/prune.said" >&2; exit 1; fi
+    [ -f "$STUB/repo.after.cleanup" ] && cp "$STUB/repo.after.cleanup" "$STUB/free.repo"
+    [ -f "$STUB/host.after.cleanup" ] && cp "$STUB/host.after.cleanup" "$REPO_UNDER_TEST/data/power/host.json"
+    printf '%s\\n' "machine prune — applied" "stopped containers: removed 0 left behind; kept 3 that are started again" \\
+      "images: removed 2, about 86 MB of their own layers by the engine's estimate" "  old/app:1  43 MB  no container uses it" \\
+      "kept as rollback: 4" "build cache: removed 12 records, 1.71 GB" "disk free: 6.10 GB → 7.19 GB (1.09 GB measured)" ;;
   *) exit 1 ;;
 esac
 """
@@ -83,7 +98,9 @@ def run(stub: pathlib.Path, repo: str, script: str, env: dict | None = None) -> 
 
 def case(repo_gb: int, engine_gb: int, script: str = 'disk_admit "a build"; echo "rc=$?"', after_prune: int | None = None,
          env: dict | None = None, dotenv: str = "", broken: bool = False, repo_root: str = "",
-         host: dict | None = None, drive_gb: int | None = None) -> tuple[str, list[str]]:
+         host: dict | None = None, drive_gb: int | None = None, machine: bool = False, app: bool = False,
+         after_cleanup: int | None = None, host_after: dict | None = None,
+         prune_said: str = "") -> tuple[str, list[str]]:
     with tempfile.TemporaryDirectory() as t:
         base = pathlib.Path(t).resolve()   # the physical path: lib.sh resolves REPO_ROOT with pwd -P
         stub, repo = base / "stub", base / "repo"
@@ -93,6 +110,21 @@ def case(repo_gb: int, engine_gb: int, script: str = 'disk_admit "a build"; echo
         if host is not None:   # what the Windows side wrote (platform-disk-facts.ps1)
             (repo / "data" / "power").mkdir(parents=True)
             (repo / "data" / "power" / "host.json").write_text(json.dumps(host))
+        if machine or app:     # the machine app is enabled here: its make-room hook and the prune.py it pipes in
+            hooks = repo / "platform-base" / "machine" / "hooks"
+            hooks.mkdir(parents=True)
+            (hooks.parent / "prune.py").write_text(PRUNE_PY)
+            shutil.copy(REPO / "platform-base" / "machine" / "hooks" / "make-room", hooks / "make-room")
+            (repo / "scripts").symlink_to(REPO / "scripts")    # the hook sources its checkout's lib.sh
+            env = {"DGO_APPS_SNAPSHOT": "platform-base machine", **(env or {})}
+        if machine:            # …and its container is up
+            (stub / "machine").write_text("")
+        if after_cleanup is not None:
+            (stub / "repo.after.cleanup").write_text(f"{after_cleanup}\n")
+        if host_after is not None:
+            (stub / "host.after.cleanup").write_text(json.dumps(host_after))
+        if prune_said:
+            (stub / "prune.said").write_text(prune_said + "\n")
         if drive_gb is not None:
             (stub / "free.drive").write_text(f"{drive_gb}\n")
         for name, body in (("df", DF), ("docker", DOCKER)):
@@ -108,6 +140,8 @@ def case(repo_gb: int, engine_gb: int, script: str = 'disk_admit "a build"; echo
             (stub / "df.broken").write_text("")
         _, out = run(stub, repo_root or str(repo), script, env)
         calls = (stub / "calls").read_text().splitlines() if (stub / "calls").exists() else []
+        if (stub / "prune.stdin").exists():   # what was piped into the container: the checkout's prune.py, whole
+            calls.append("piped=" + ("prune.py" if (stub / "prune.stdin").read_text() == PRUNE_PY else "something else"))
         return out, calls
 
 
@@ -225,13 +259,140 @@ out, calls = case(865, 865, env=FOLLOW, host=hp(free=200 * GIB))
 check("WSL, C: with room: admitted, nothing said of it, nothing pruned",
       "rc=0" in out and "C:" not in out and not prunes(calls), out + "\n".join(calls))
 out, calls = case(865, 865, env={**WSL, "DGO_DISK_ENFORCE": "1"}, host=hp())
-check("WSL, C: full, any other heavy job (stage one): started, the drive said, nothing pruned",
-      "rc=0" in out and "starts while C: 15 GiB free (97 % used)" in out and not prunes(calls), out + "\n".join(calls))
+check("WSL, C: full, any other heavy job (stage one): the rebuildable given back first, then started with the drive said",
+      "rc=0" in out and "starts while C: 15 GiB free (97 % used)" in out
+      and prunes(calls) == ["image prune -f", "builder prune -f --keep-storage 10GB"], out + "\n".join(calls))
 out, calls = case(865, 865, env={"DGO_DISK_ENFORCE": "1", "DGO_DISK_WSL_ENFORCE": "1"}, host=hp())
 check("not WSL: unchanged — admitted on its own disk, the drive never read", "rc=0" in out and "C:" not in out
       and not prunes(calls), out + "\n".join(calls))
 out, calls = case(865, 865, env={**FOLLOW, "DGO_DISK_MIN_GB": "0"}, host=hp())
 check("DGO_DISK_MIN_GB=0 turns the drive's floor off too", "rc=0" in out and not prunes(calls), out)
+
+
+# ── THE DECLARED CLEANUP BEFORE ANY WARNING (DGO-3625, msg 5676) ────────────────────────────────────────────────────
+# Still under the floor once the rebuildable was given back: the machine container's prune.py (`dgo machine prune
+# --apply`) runs — every image no container uses but each app's newest rollback tag, leftover containers, the build
+# cache — and what it freed is said; only then the warning or the refusal. The HP on 2026-12-17: C: at 5.97 GB, and
+# every build that day started under the floor with nothing given back.
+def cleanups(calls: list[str]) -> list[str]:
+    return [c for c in calls if c.startswith(("exec ", "piped="))]
+
+
+def execs(calls: list[str]) -> list[str]:
+    return [c for c in calls if c.startswith("exec ")]
+
+
+def at(out: str, *words: str) -> list[int]:
+    return [out.find(w) for w in words]
+
+
+AFTER = "after the declared cleanup"      # the before/after line: said only when room was made
+out, calls = case(3, 865, machine=True)
+ex = execs(calls)
+check("under the floor after the rebuildable: the declared cleanup runs once, after the two prunes, with --apply",
+      "rc=0" in out and len(ex) == 1 and ex[0].startswith("exec -i m1 python - --apply --held-by=")
+      and "piped=prune.py" in calls and calls.index("builder prune -f --keep-storage 10GB") < calls.index(ex[0]),
+      out + "\n".join(calls))
+w = at(out, "giving back dangling images", "the declared cleanup runs", "images: removed 2", "build cache: removed 12",
+       "disk free: 6.10 GB → 7.19 GB", "free space before 'a build': 3 → 3 GiB", "starts with only 3 GiB")
+check("…what it freed is said, the space before and after, and only then the warning", -1 not in w and w == sorted(w), out)
+check("…its summary, not its list of images", "old/app:1" not in out and "kept as rollback" not in out, out)
+out, calls = case(3, 865, machine=True, after_cleanup=30)
+check("the cleanup made room: admitted, no warning", "rc=0" in out and "3 → 30 GiB" in out and "starts with only" not in out
+      and cleanups(calls), out)
+out, calls = case(3, 865, machine=True, env=ENFORCE)
+check("enforced and still under it after the cleanup: refused — once the cleanup ran",
+      "rc=1" in out and "is not started" in out and cleanups(calls)
+      and out.find("the declared cleanup runs") < out.find("is not started"), out + "\n".join(calls))
+out, calls = case(50, 865, machine=True)
+check("above the floor: no cleanup, the machine container never asked", "rc=0" in out and not cleanups(calls)
+      and not any(c.startswith("ps ") for c in calls), out + "\n".join(calls))
+out, calls = case(3, 865, machine=True, after_prune=40)
+check("the rebuildable was enough: no cleanup", "rc=0" in out and not cleanups(calls), out + "\n".join(calls))
+out, calls = case(3, 865, app=True)
+check("no machine container running: said, and the job goes on as before (the warning)", "rc=0" in out
+      and "no machine container is running" in out and "starts with only 3 GiB" in out and not cleanups(calls)
+      and AFTER not in out, out)
+out, calls = case(3, 865)
+check("no app on this office makes room (no hooks/make-room): said, and the job goes on as before",
+      "rc=0" in out and "no app on this office makes room before 'a build'" in out and "starts with only 3 GiB" in out
+      and not cleanups(calls) and AFTER not in out, out)
+out, calls = case(3, 865, machine=True, script='set -e; disk_admit "a build"; echo "rc=$?"', prune_said="boom")
+check("a caller under set -e is not ended by a cleanup that did not run", "rc=0" in out and "did not run: boom" in out, out)
+OFF = ("machine prune: this office turned it off (-docker_prune_keep_rollback in MACHINE_CLEANUP_ALLOWED_ACTIONS) — "
+       "nothing was removed")
+out, calls = case(3, 865, machine=True, prune_said=OFF)
+check("an office that turned it off: said in its own words, and the job goes on as before — no before/after claimed",
+      "rc=0" in out and "did not run: " + OFF in out and "starts with only 3 GiB" in out and AFTER not in out, out)
+BUSY = ("machine prune: the heavy-work slot is held (compose build web | pid 7 on dell | since 22:40), and not by the job "
+        "that asked (99@hp-dgo): an image it just made may not have its container yet — nothing was removed")
+out, calls = case(3, 865, machine=True, prune_said=BUSY, env=ENFORCE)
+check("another job's slot: said, and refused as before where enforced", "rc=1" in out and "pid 7 on dell" in out
+      and "is not started" in out and AFTER not in out, out)
+
+# at most once in DGO_MAKE_ROOM_EVERY_S: a cleanup before every build of a day under the floor makes each build cold
+STAMP = 'mkdir -p "$REPO_ROOT/data/.locks"; echo $(( $(date +%s) - 600 )) > "$REPO_ROOT/data/.locks/make-room.stamp"; '
+out, calls = case(3, 865, machine=True, script=STAMP + 'disk_admit "a build"; echo "rc=$?"')
+check("room made 10 min ago: not again — said, the rebuildable still given back, then the warning",
+      "rc=0" in out and "room was made 10 min ago" in out and not cleanups(calls) and AFTER not in out
+      and "builder prune -f --keep-storage 10GB" in calls and "starts with only 3 GiB" in out, out + "\n".join(calls))
+out, calls = case(3, 865, machine=True, script=STAMP + 'DGO_MAKE_ROOM_EVERY_S=300 disk_admit "a build"; echo "rc=$?"')
+check("…past its window (DGO_MAKE_ROOM_EVERY_S): it runs", "rc=0" in out and len(execs(calls)) == 1, out)
+out, calls = case(3, 865, machine=True, script='disk_admit "a build" 2>/dev/null; unset DGO_DISK_ADMITTED; '
+                  'disk_admit "the next build"; echo "rc=$?"')
+check("a cleanup that made room starts the window: the next job's admission does not run it again",
+      "rc=0" in out and len(execs(calls)) == 1 and "room was made 0 min ago" in out, out + "\n".join(calls))
+out, calls = case(3, 865, machine=True, prune_said=OFF, script='disk_admit "a build" 2>/dev/null; unset DGO_DISK_ADMITTED; '
+                  'disk_admit "the next build"; echo "rc=$?"')
+check("…one that did not run starts none: the next job asks again", len(execs(calls)) == 2, "\n".join(calls))
+
+# the caller's own hold: the pid and host heavy_admit wrote on the holder line go with it, and prune.py reads them so
+HOLD = 'DGO_HEAVY_MIN_MB=0 DGO_HEAVY_HOST_MIN_MB=0 heavy_admit "a build" 2>/dev/null; '
+out, calls = case(3, 865, machine=True, script=HOLD + 'disk_admit "a build"; echo "rc=$?"; '
+                  'echo "holder=$(cat "$REPO_ROOT/data/.locks/heavy.holder")"')
+held = next((c.split("--held-by=", 1)[1] for c in calls if "--held-by=" in c), "")
+holder = next((l.split("holder=", 1)[1] for l in out.splitlines() if l.startswith("holder=")), "")
+check("inside its own hold, the job passes the pid and host heavy_admit wrote (--held-by=<pid>@<host>)",
+      "rc=0" in out and held and f"| pid {held.split('@')[0]} on {held.split('@', 1)[1]} |" in holder, out + "\n".join(calls))
+check("…and prune.py takes that line as the caller's own hold, and a pid one off as someone else's",
+      prune.own_hold({"held": True, "holder": holder}, held)
+      and not prune.own_hold({"held": True, "holder": holder}, f"{int(held.split('@')[0]) + 1}@{held.split('@', 1)[1]}"),
+      f"holder={holder} held-by={held}")
+out, calls = case(3, 865, machine=True, script='DGO_HEAVY_PID=4242 disk_admit "a build"; echo "rc=$?"; '
+                  'echo "holder=$(cat "$REPO_ROOT/data/.locks/heavy.holder")"')
+held = next((c.split("--held-by=", 1)[1] for c in calls if "--held-by=" in c), "")
+holder = next((l.split("holder=", 1)[1] for l in out.splitlines() if l.startswith("holder=")), "")
+check("not inside a hold (the follow asks before its take holds one): a hold is taken for the cleanup alone, its pid goes",
+      "rc=0" in out and held and not held.startswith("4242@") and holder.startswith("make room before 'a build'")
+      and prune.own_hold({"held": True, "holder": holder}, held), out + "\n".join(calls))
+OTHER = ('mkdir -p "$REPO_ROOT/data/.locks"; ( exec 9>>"$REPO_ROOT/data/.locks/heavy"; flock 9; '
+         'echo "compose build web | pid 7 on dell | since 22:40" > "$REPO_ROOT/data/.locks/heavy.holder"; sleep 4 ) & '
+         'sleep 1; ')
+out, calls = case(3, 865, machine=True, script=OTHER + 'disk_admit "a build"; echo "rc=$?"; wait')
+check("…another job holds the slot: no cleanup beside its build — said, never waited for, then the warning",
+      "rc=0" in out and "another job holds the heavy-work slot (compose build web | pid 7 on dell" in out
+      and not cleanups(calls) and AFTER not in out and "starts with only 3 GiB" in out, out + "\n".join(calls))
+out, calls = case(3, 865, machine=True, script='DGO_HEAVY_HELD=1 disk_admit "a build"; echo "rc=$?"')
+check("a gate run's hold (DGO_HEAVY_HELD, no DGO_HEAVY_PID): no slot taken, no --held-by — prune.py reads it as Busy",
+      "rc=0" in out and execs(calls) == ["exec -i m1 python - --apply"], out + "\n".join(calls))
+
+# …and under WSL, on the Windows drive: the rebuildable, then the cleanup, then the line or the refusal
+out, calls = case(865, 865, env={**WSL, "DGO_DISK_ENFORCE": "1"}, host=hp(), machine=True)
+w = at(out, "giving back dangling images and build cache before 'a build'", "the declared cleanup runs",
+       "C: before 'a build': 15 → 15 GiB free", "starts while C: 15 GiB free")
+check("WSL, C: full, any heavy job: the rebuildable, then the cleanup, C: before and after, then the line",
+      "rc=0" in out and -1 not in w and w == sorted(w) and cleanups(calls), out + "\n".join(calls))
+out, calls = case(865, 865, env={**WSL, "DGO_DISK_ENFORCE": "1"}, host=hp(), machine=True, host_after=hp(free=40 * GIB))
+check("…the cleanup gave C: its room back: admitted, no line", "rc=0" in out and "15 → 40 GiB" in out
+      and "starts while" not in out, out)
+out, calls = case(865, 865, env=FOLLOW, host=hp(), machine=True)
+check("the follow's take, C: still full after the cleanup: refused, once the cleanup ran",
+      "rc=1" in out and "is not started: C: 15 GiB" in out and cleanups(calls)
+      and out.find("the declared cleanup runs") < out.find("is not started"), out + "\n".join(calls))
+out, calls = case(3, 865, env=WSL, host=hp(free=2 * GIB), machine=True)
+check("the disk and C: both short: one cleanup, not two — and both said", "rc=0" in out
+      and "starts with only 3 GiB" in out and "starts while C: 2 GiB free" in out
+      and len(execs(calls)) == 1 and calls.count("builder prune -f --keep-storage 10GB") == 1, out + "\n".join(calls))
 
 print()
 print(f"{fails} failing")

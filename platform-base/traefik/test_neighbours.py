@@ -5,7 +5,7 @@ labelled containers too, and the same router names from both offices would be re
 TRAEFIK_DOCKER_CONSTRAINTS scopes it, and its empty default is exactly "no constraint". Only one office can hold the
 server's 80/443, so that office's edge passes every name under a neighbour's domain on untouched. config/neighbours.yaml
 renders this from EDGE_NEIGHBOURS ("<domain>=<host>:<https port>:<http port> …"): TLS goes by SNI, passed through to
-the neighbour's own edge, and HTTP (ACME HTTP-01, the neighbour's redirect) goes by Host. Empty, it renders nothing.
+the neighbour's own edge, and HTTP (the neighbour's redirect) goes by Host. Empty, it renders nothing.
 
 This holds the wiring: the flag and the variable reach the edge with empty defaults, and the template sits in the
 directory the file provider reads. With EDGE_TEMPLATE_IMAGE_TEST=1 and docker present, it also renders the template on
@@ -45,6 +45,13 @@ class Wiring(unittest.TestCase):
         flags = [f for f in edge()["command"] if f.startswith("--entrypoints.websecure.proxyProtocol.trustedIPs=")]
         self.assertEqual(flags, ["--entrypoints.websecure.proxyProtocol.trustedIPs="
                                  "${EDGE_PROXY_PROTOCOL_FROM:-127.0.0.1/32}"])
+
+    def test_tls_alpn_is_the_neighbours_and_off_by_default(self):
+        """A neighbour takes its certificates by TLS-ALPN-01 through the front's passthrough; a FRONT with it on would
+        answer acme-tls/1 itself and every neighbour's challenge would fail with no error on the front (measured
+        2026-12-17: TLSV1_UNRECOGNIZED_NAME). So the default is false, and only a neighbour's .env says true."""
+        flags = [f for f in edge()["command"] if f.startswith("--certificatesresolvers.myresolver.acme.tlschallenge=")]
+        self.assertEqual(flags, ["--certificatesresolvers.myresolver.acme.tlschallenge=${EDGE_ACME_TLSALPN:-false}"])
 
     def test_the_front_sends_the_real_client_to_its_neighbour(self):
         self.assertIn("proxyProtocol:\n          version: 2", TEMPLATE.read_text())

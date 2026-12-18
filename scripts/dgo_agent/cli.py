@@ -104,10 +104,20 @@ def sid_of(c: Client, given: str) -> str:
     return given if FULL_ID.match(given) else c.session(given)["id"]
 
 
+def waited(s: dict) -> str:
+    """How long a turn has waited on a person (bina-claude's `waiting_since`, DGO-3597), or ""."""
+    try:
+        return fmt_dur(time.time() - calendar.timegm(time.strptime(s["waiting_since"][:19], "%Y-%m-%dT%H:%M:%S")))
+    except (KeyError, TypeError, ValueError):
+        return ""
+
+
 def state_of(s: dict) -> str:
     hung = s.get("hung") or {}
     if s.get("running") and hung:          # no step for a while (bina-claude, DGO-3169): not counted, cancelled later
         return yellow(f"hung {fmt_dur(60 * (hung.get('idle_min') or 0))}")
+    if s.get("running") and s.get("waiting_for"):   # on a question or an approval, not working (DGO-3597)
+        return yellow(f"waiting {waited(s)}".strip())
     if s.get("running"):
         return green("running")
     if s.get("blank"):
@@ -136,7 +146,8 @@ def cmd_list(c: Client, a) -> int:
         gtxt = f" ◎ {goal.get('phase')} {goal.get('rounds', 0)}/{goal.get('max_rounds', '?')}" if goal else ""
         q = f" ✉{s['queue']}" if s.get("queue") else ""
         turns = dim(f"  {s.get('turns', 0)} turns")
-        stuck = f"  last: {one_line(s['hung'].get('last_tool') or '?', 70)}" if s.get("running") and s.get("hung") else ""
+        stuck = f"  last: {one_line(s['hung'].get('last_tool') or '?', 70)}" if s.get("running") and s.get("hung") \
+            else f"  for: {one_line(s['waiting_for'], 40)}" if s.get("running") and s.get("waiting_for") else ""
         out(f"{cyan(s['id'][:20])}  {state_of(s):<18} {when(s.get('updated_at')):>12}  {bold(one_line(s.get('title') or '(untitled)', 60))}"
             f"{turns}{dim(gtxt)}{yellow(q)}{dim(' ?') if s.get('stale') else ''}{yellow(stuck)}")
     if partial:
@@ -150,7 +161,14 @@ def cmd_show(c: Client, a) -> int:
         jout(s); return 0
     out(f"{bold(s['id'])}")
     out(f"  title       {s.get('title') or '(untitled)'}")
-    out(f"  state       {'running' if s.get('running') else 'idle'}{'  (blank)' if s.get('blank') else ''}   updated {when(s.get('updated_at'))}")
+    state = (f"waiting {waited(s)} for {s['waiting_for']}".replace("  ", " ") if s.get("running") and s.get("waiting_for")
+             else "running" if s.get("running") else "idle")
+    out(f"  state       {state}{'  (blank)' if s.get('blank') else ''}   updated {when(s.get('updated_at'))}")
+    q = s.get("question") or {}
+    if q:                                  # what it asks, read off its page (bina-claude, DGO-3597)
+        out(f"  question    {one_line(q.get('question') or '', 120)}")
+        for o in q.get("options") or []:
+            out(f"    {'▸' if o.get('chosen') else '·'} {o.get('label')}{dim(' — ' + one_line(o['description'], 80)) if o.get('description') else ''}")
     out(f"  turns       {s.get('turns', 0)}    queued messages {s.get('queue', 0)}")
     if s.get("preset") or s.get("permissions"):
         out(f"  preset      {s.get('preset') or '—'}    permissions {s.get('permissions') or '—'}")

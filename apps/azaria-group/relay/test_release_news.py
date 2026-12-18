@@ -50,6 +50,7 @@ class Post:
         if self.fail is not None:
             raise self.fail
         self.sent.append((method, fields))
+        return {"message_id": 5691 + len(self.sent), "chat": {"id": -1001234567890}, "text": fields["text"]}
 
 
 class News(unittest.TestCase):
@@ -143,6 +144,67 @@ class News(unittest.TestCase):
         t = self.post.sent[0][1]["text"]
         self.assertIn("רשימת השינויים של הגרסה לא צורפה", t)
         self.assertNotIn("הליבה", t)
+
+    def test_a_release_read_without_the_api_waits_for_its_list_from_its_first_sight(self):
+        """server/release.py read it from github.com (the API's keyless limit spent on the HP, 17.12): no published_at.
+        Its wait counts from the first look that saw it — across a restart — never from 1970, which is no wait."""
+        self.st = state("line", "0.3.12")
+        n = self.news()
+        n.tick()                                                         # 0.3.12: before
+        self.st = state("line", "0.4.0")
+        self.st["latest"]["at"] = ""
+        self.listed = {"latest": {"version": "0.4.0"}, "manifest": None, "manifest_state": "none"}
+        self.assertEqual(self.later(n), "")
+        first = self.now
+        self.assertEqual(self.later(self.news()), "")                    # a restart keeps the first sight
+        self.now = first + release_news.LIST_WAIT_S - 1
+        self.assertEqual(self.news().tick(), "")
+        self.now = first + release_news.LIST_WAIT_S
+        self.assertEqual(self.news().tick(), "0.4.0: " + reports.SENT)
+        (_, f), = self.post.sent
+        self.assertIn("v0.4.0", f["text"])
+        self.assertNotIn("הליבה", f["text"])
+        self.assertNotIn("\n\n\n", f["text"])                            # v0.4.0's went with two blank lines
+        self.assertEqual(self.later(self.news()), "")                    # and once
+
+    def test_the_message_that_went_is_numbered_and_on_the_groups_stream(self):
+        """v0.4.0 on the HP, 17.12 22:26Z: told, and missing from the feed and `telegram history` — a bot never hears
+        itself, and the teller echoed nothing. Its number is kept and the message echoed, once; a broken echo is said,
+        and the message still counts as sent."""
+        echoed = []
+        n = release_news.ReleaseNews(lambda now: self.st, lambda now: self.listed, self.post, self.path, card=CARD,
+                                     clock=lambda: self.now, quiet=lambda t: self.shabbat, log=lambda *_: None,
+                                     echo=lambda m: echoed.append(m) or "")
+        self.assertEqual(n.tick(), "0.4.0: " + reports.SENT)
+        self.assertEqual([(m["message_id"], m["text"]) for m in echoed], [(5692, self.post.sent[0][1]["text"])])
+        with open(self.path, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["told"]["0.4.0"]["msg"], 5692)
+        self.assertEqual(self.later(n), "")
+        self.assertEqual(len(echoed), 1)
+        self.st = state(version="0.4.1")                                 # an echo that breaks: said, sent all the same
+
+        def broken(m):
+            raise OSError("redis is down")
+        said = []
+        n = release_news.ReleaseNews(lambda now: self.st, lambda now: self.listed, self.post, self.path, card=CARD,
+                                     clock=lambda: self.now, quiet=lambda t: self.shabbat, log=said.append, echo=broken)
+        self.assertEqual(self.later(n), "0.4.1: " + reports.SENT)
+        self.assertTrue(any("its record did not" in s for s in said), said)
+        self.assertEqual(self.later(n), "")
+        self.assertEqual(len(self.post.sent), 2)
+
+    def test_a_publish_time_once_read_is_kept_when_a_later_read_has_none(self):
+        """Read through the API first (its time said), then from github.com once the keyless limit is spent: the wait
+        still counts from when it was published, not again from the later read."""
+        self.st = state(at=T0 - 60, ms="none")
+        self.st["manifest"] = None
+        n = self.news()
+        self.assertEqual(n.tick(), "")
+        self.st["latest"]["at"] = ""
+        self.now = T0 - 60 + release_news.LIST_WAIT_S - release_news.EVERY_S
+        self.assertEqual(n.tick(), "")                                   # still within its hour: no «1970»
+        self.now = T0 - 60 + release_news.LIST_WAIT_S
+        self.assertEqual(n.tick(), "0.4.0: " + reports.SENT)             # its hour from publishing, not a new one
 
     def test_a_list_that_comes_while_it_waits_is_in_the_message(self):
         self.st = state(at=T0 - 60, ms="none")

@@ -1016,6 +1016,22 @@ case "${cmd}" in
     # NEVER OVER DATA: a checkout whose compose project already holds containers or volumes is an office whose
     # .env went missing, and fresh secrets over its old volumes would lock it out of its own databases — that is
     # refused, and said, instead of being "fixed".
+    #
+    # AN UNEDITED COPY OF THE TEMPLATE is no .env: debian-install.sh (`dgo install windows` runs it) copies .env.ex,
+    # whose BUSINESS_NAME is empty on purpose, and the first `dgo run` then stopped on it — «Move .env aside and run»
+    # for a step nobody had to take (bina-solution/digital-office#5, msg 5697). Byte for byte the template, it holds
+    # nothing of anyone's (ensure_secrets fills it only further down), so it is taken away and the local office made —
+    # only where this checkout holds no data, as below.
+    # A template that names an office (a fork's, a client's branch) makes its copy that office's real first .env:
+    # office_unnamed holds the copy only when the name is empty (the second reader).
+    if [ -f "${REPO_ROOT}/.env" ] && [ -f "${REPO_ROOT}/.env.ex" ] && cmp -s "${REPO_ROOT}/.env" "${REPO_ROOT}/.env.ex" \
+        && office_unnamed; then
+      _held=0; office_holds_data || _held=$?
+      if [ "${_held}" = 1 ]; then
+        say ".env is an unedited copy of .env.ex (no business name, no secrets) — taken away, so a local office is made"
+        rm -f "${REPO_ROOT}/.env" || die ".env could not be removed (${REPO_ROOT}/.env) — move it aside and run again"
+      fi
+    fi
     if [ ! -f "${REPO_ROOT}/.env" ]; then
       # the project compose gives this checkout (lib.sh's office_project: the folder's own name in the usual case)
       # `|| _held=$?`, never `; _held=$?`: dgo runs under `set -e`, so a bare call that returns 1 (no data —

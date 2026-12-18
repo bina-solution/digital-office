@@ -19,6 +19,8 @@ import release  # noqa: E402
 
 URL = "https://api.github.com/repos/bina-solution/digital-office/releases/latest"
 ASSET_URL = "https://github.com/bina-solution/digital-office/releases/download/v0.4.0/release.json"
+LATEST_PAGE = "https://github.com/bina-solution/digital-office/releases/latest"
+TAG_PAGE = "https://github.com/bina-solution/digital-office/releases/tag/"
 
 
 def manifest(version="0.4.0"):
@@ -30,21 +32,32 @@ def manifest(version="0.4.0"):
 
 
 class GitHub:
-    """api.github.com and the asset's download, as far as the card reads them; `calls` counts the reads."""
-    def __init__(self, tag="v0.4.0", asset=True, doc=None, fail=None):
+    """api.github.com and the asset's download, as far as the card reads them; `calls` counts the reads. `limited`: the
+    API's 60 keyless calls an hour are spent (403), and github.com's own pages answer — `where` its redirect (`to`)."""
+    def __init__(self, tag="v0.4.0", asset=True, doc=None, fail=None, limited=False, to=None):
         self.tag, self.asset, self.doc, self.fail, self.calls = tag, asset, doc, fail, []
+        self.limited, self.to, self.wheres = limited, to, []
 
     def __call__(self, url, timeout=10, limit=0):
         self.calls.append(url)
         if self.fail:
             raise self.fail
         if url == URL:
+            if self.limited:
+                raise urllib.error.HTTPError(URL, 403, "rate limit exceeded", {}, None)
             return {"tag_name": self.tag, "name": "DGO " + self.tag[1:], "published_at": "2026-12-20T10:00:00Z",
                     "html_url": "https://github.com/bina-solution/digital-office/releases/tag/" + self.tag,
                     "assets": [{"name": "release.json", "browser_download_url": ASSET_URL}] if self.asset else []}
-        if url == ASSET_URL:
+        if url in (ASSET_URL, ASSET_URL.replace("v0.4.0", self.tag)):
+            if not self.asset:                        # read without the API, a missing asset is github.com's 404
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
             return self.doc if self.doc is not None else manifest(self.tag[1:])
         raise AssertionError(url)
+
+    def where(self, url):
+        self.wheres.append(url)
+        assert url == LATEST_PAGE, url
+        return self.to if self.to is not None else TAG_PAGE + self.tag
 
 
 class Release(unittest.TestCase):
@@ -199,6 +212,75 @@ class Release(unittest.TestCase):
         release._seen.update(at=0, read=0, latest=None, error="")       # never answered at all
         st = release.state(now=3000, get=GitHub(fail=urllib.error.HTTPError(URL, 503, "x", {}, None)))
         self.assertEqual((st["state"], st["detail"]), ("unreadable", "HTTP 503"))
+
+    def test_a_spent_keyless_limit_reads_the_release_from_github_com(self):
+        """The HP 17.12: v0.4.0 out at 21:13Z, the API answering 403 for every app on its one address — the card and the
+        teller blind. github.com's /releases/latest names the tag, and the list is at the tag's download address."""
+        gh = GitHub(limited=True)
+        st = release.state(now=1000, get=gh, where=gh.where)
+        self.assertEqual((st["state"], st["latest"]["version"], st["manifest_state"], st["error"]),
+                         ("waiting", "0.4.0", "ok", ""))
+        self.assertEqual((st["latest"]["at"], st["latest"]["url"]), ("", TAG_PAGE + "v0.4.0"))   # published: unknown
+        self.assertEqual((gh.calls, gh.wheres), ([URL, ASSET_URL], [LATEST_PAGE]))
+        release.state(now=1000 + release.KEEP - 1, get=gh, where=gh.where)                  # kept 15 minutes, as any
+        self.assertEqual(len(gh.calls), 2)
+
+    def test_read_without_the_api_a_missing_list_is_none_and_waits_for_the_release(self):
+        gh = GitHub(limited=True, asset=False)
+        st = release.state(now=1000, get=gh, where=gh.where)
+        self.assertEqual((st["state"], st["manifest_state"], st["manifest"]), ("waiting", "none", None))
+        release.state(now=1000 + release.KEEP_FAILED + 1, get=gh, where=gh.where)   # not every 2 minutes, as an outage
+        self.assertEqual(gh.calls, [URL, ASSET_URL])
+        gh.asset = True                                                   # push-public attached it since
+        st = release.state(now=1000 + release.KEEP + 1, get=gh, where=gh.where)
+        self.assertEqual((st["manifest_state"], gh.calls[2:]), ("ok", [URL, ASSET_URL]))
+
+    def test_a_line_office_reads_the_release_without_the_api_and_no_list(self):
+        self.on("0.4.0-rc.1", ahead=974, origin="bina-solution/digital-office")
+        gh = GitHub(limited=True)
+        st = release.state(now=1000, get=gh, where=gh.where)
+        self.assertEqual((st["state"], st["next"], st["latest"]["version"]), ("line", "", "0.4.0"))
+        self.assertEqual(gh.calls, [URL])
+        self.assertEqual(release.latest(now=1001, get=gh, where=gh.where)["manifest_state"], "ok")   # the teller's
+
+    def test_when_github_com_names_no_release_both_refusals_are_said(self):
+        gh = GitHub(limited=True, to="https://github.com/bina-solution/digital-office/releases")
+        st = release.state(now=1000, get=gh, where=gh.where)
+        self.assertEqual((st["state"], st["error"]), ("unreadable", "unreachable"))
+        self.assertIn("HTTP 403", st["detail"])
+        self.assertIn("github.com", st["detail"])
+        release._seen["at"] = 0
+        gh = GitHub(fail=urllib.error.HTTPError(URL, 429, "slow down", {}, None))       # 429: the same way
+        st = release.state(now=2000, get=gh, where=lambda url: TAG_PAGE + "v0.4.1")
+        self.assertEqual((st["state"], st["latest"]["version"]), ("waiting", "0.4.1"))
+
+    def test_where_reads_a_redirect_and_never_follows_it(self):
+        import http.server
+        import threading
+        seen = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_HEAD(self):
+                seen.append((self.command, self.path))
+                if self.path == "/latest":
+                    self.send_response(302)
+                    self.send_header("Location", "http://127.0.0.1:1/x/releases/tag/v0.4.0")
+                else:
+                    self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            base = "http://127.0.0.1:%d" % srv.server_address[1]
+            self.assertEqual(release._where(base + "/latest"), "http://127.0.0.1:1/x/releases/tag/v0.4.0")
+            self.assertEqual(release._where(base + "/here"), "")
+            self.assertEqual(seen, [("HEAD", "/latest"), ("HEAD", "/here")])     # port 1 was never asked
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
     def test_the_choice_is_recorded_for_the_waiting_version_with_its_own_apps(self):
         release.state(now=1000, get=GitHub())

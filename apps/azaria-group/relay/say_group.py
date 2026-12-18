@@ -327,19 +327,26 @@ ITEM_WORDS = {"he": "בכל {item}: ", "en": "all of {item}: "}
 
 
 def item_total(records, item: str) -> str:
-    """What every request the item holds has cost, said as the cost line says it ($, and «through Claude» when one of
-    them ran there); "" unless two or more of them have spent something (one alone: the line already says it)."""
-    import costs                           # beside this file: the one place «through Claude» is worded
+    """What every request the item holds has cost, said as the cost line says it (costs.words: $, on Claude the work
+    at API list prices and its share of the subscription, or «through Claude»); "" unless two or more of them have
+    spent something (one alone: the line already says it)."""
+    import costs                           # beside this file: the one place the cost line is worded
     via = costs.via_words()["claude"]
     spent = [c for c in ((x.get("cost") or {}) for x in records if item and x.get("holder") == item)
-             if isinstance(c, dict) and (c.get("usd") or c.get("via") or via in str(c.get("text") or ""))]
+             if isinstance(c, dict) and (c.get("usd") or c.get("api_usd") or c.get("via")
+                                         or via in str(c.get("text") or ""))]
     if len(spent) < 2:
         return ""
-    usd = sum(float(c.get("usd") or 0) for c in spent)
-    claude = any(c.get("via") or via in str(c.get("text") or "") for c in spent)
-    if not usd:
-        return via if claude else ""
-    return "$%.4f" % usd + (" · " + via if claude else "")
+    whole = {"usd": sum(float(c.get("usd") or 0) for c in spent)}
+    api = [c for c in spent if c.get("api_usd")]
+    if api:                                # on Claude (DGO-3630): the share only when every one of them has its own
+        whole["api_usd"] = sum(float(c["api_usd"]) for c in api)
+        if all(c.get("sub_usd") is not None for c in api):
+            whole["sub_usd"] = sum(float(c["sub_usd"]) for c in api)
+        whole["plan"] = next((c["plan"] for c in reversed(api) if isinstance(c.get("plan"), dict)), None)
+    elif any(c.get("via") or via in str(c.get("text") or "") for c in spent):
+        whole["via"] = "claude"
+    return costs.words(whole)
 
 
 def with_cost(text: str, chat, for_msg, limit: int) -> str:

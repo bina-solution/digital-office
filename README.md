@@ -1,33 +1,20 @@
-# DGO — the digital office · הלשכה הדיגיטלית
+# DGO — the digital office
 
-<p align="center"><img src=".github/media/dgo-in-10-seconds.gif" width="300" alt="DGO on a phone in ten seconds: the office's home of apps, then one tap on the bar's raised centre and a recording runs"></p>
+[הלשכה הדיגיטלית בעברית](README.he.md)
 
-**DGO – הלשכה הדיגיטלית: one operating system for people and agents, built so an agent can do a business's work
+**DGO, the digital office: one operating system for people and agents, built so an agent can do a business's work
 alone and securely, on the computers you own or rent — with mail, documents and their automations, meetings,
-projects, files, chat and an AI agent. Open source, self-hosted, Hebrew-first. By BINA Solutions —
+projects, files, chat and an AI agent. Open source and self-hosted. By BINA Solutions —
 [digital-office.co.il](https://digital-office.co.il).**
 
-[Live demo](https://digital-office.co.il/demo.html) · [Download](https://digital-office.co.il/download.html) · [עברית](README.he.md) · [Discussions](https://github.com/bina-solution/digital-office/discussions) · [Community chat](https://community.bina-solutions.digital-office.co.il/#/home) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) · AGPL-3.0
-
-<div dir="rtl">
-
-**בעברית:** הלשכה הדיגיטלית מבית בינה סולושנס (BINA Solutions) היא מערכת הפעלה אחת לאנשים ולסוכנים, שנבנתה כדי
-שסוכן יוכל לעשות את העבודה של העסק לבד ובצורה מאובטחת, על מחשבים שבבעלותכם או שאתם שוכרים — ובה דואר, מסמכים
-ואוטומציות, פגישות, פרויקטים, קבצים, צ׳אט וסוכן AI. קוד פתוח, מותקן אצלכם, בעברית מהיסוד. למחשב:
-[הורדה](https://digital-office.co.il/download.html). לשרת, בפקודה אחת — וכל השאר ב-[README.he.md](README.he.md):
-
-```bash
-curl -fsSL https://digital-office.co.il/install.sh | bash
-```
-
-</div>
+[Live demo](https://digital-office.co.il/demo.html) · [Download](https://digital-office.co.il/download.html) · [Discussions](https://github.com/bina-solution/digital-office/discussions) · [Community chat](https://community.bina-solutions.digital-office.co.il/#/home) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) · AGPL-3.0
 
 DGO runs a small business's office on machines it owns or rents — a server, a laptop, or a Mac. Almost every app
 is a container, the whole set is compiled from declarations, and one command brings it up. The office's data stays
-on those machines; the AI agent talks to the model provider whose key you give it. The screens are Hebrew-first and
-right-to-left, and English is built in (`./dgo lang en`).
+on those machines; the AI agent talks to the model provider whose key you give it. The screens speak English and
+Hebrew, left to right and right to left: a new office takes its machine's language (English or Hebrew), and `./dgo lang en` sets it.
 
-**Status:** 0.3 — early, and used every day by the businesses that build it and their first clients. Expect it to
+**Status:** 0.4 — early, and used every day by the businesses that build it and their first clients. Expect it to
 move fast. (Not related to the Israeli government service of the same Hebrew name.)
 
 ## What you get

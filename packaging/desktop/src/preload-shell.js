@@ -6,6 +6,20 @@ const { contextBridge, ipcRenderer } = require('electron');
 const hello = ipcRenderer.sendSync('dgo:hello');
 const EVENTS = new Set(['offices', 'local-state', 'local-line', 'local-usage']);
 
+// THE WINDOW'S BUTTONS over the top of every one of these screens (DGO-3600): their height (--caption-h, 0 in full
+// screen), and on a Mac, where the system's lights stand at the LEADING side — the rail's and the welcome's brand
+// column's side, which a view's own env(titlebar-area-*) cannot say when the lights cover all of its width — a mark the
+// CSS keeps that band clear by (html[data-lights="lead"], ui/shell.css)
+let captionH = hello.caption || 0;
+function showCaption() {
+  const root = document.documentElement;
+  if (!root) return;
+  root.style.setProperty('--caption-h', `${captionH}px`);
+  if (hello.platform === 'darwin' && captionH) root.dataset.lights = 'lead'; else delete root.dataset.lights;
+}
+window.addEventListener('DOMContentLoaded', showCaption);
+ipcRenderer.on('dgo:caption', (_e, h) => { captionH = Number(h) || 0; showCaption(); });
+
 contextBridge.exposeInMainWorld('dgo', {
   locale: hello.locale,
   version: hello.version,

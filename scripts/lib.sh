@@ -1884,9 +1884,54 @@ disk_floor_gb() {
   echo "${floor}"
 }
 
+# disk_prune <label> — every enabled app's hooks/make-room, for a heavy job still under its floor once disk_reclaim gave
+# back what it could: the declared cleanup goes before anything waits, warns or is refused, and no session waits for
+# room or asks for it (DGO-3625, msg 5676). What an app gives back is its own knowledge (G31): today the machine app's
+# prune.py --apply (DGO-2874, the owner's standing yes) — every image no container uses but each app's newest rollback
+# tag, the stopped containers nobody starts again, the build cache. The hooks run inside a hold of the heavy-work slot:
+# the job's own (heavy_admit exported DGO_HEAVY_HELD and DGO_HEAVY_PID), or one taken now for the cleanup alone and never
+# waited for — the follow asks before its take holds the slot, and a cleanup never runs beside another job's build
+# (the second reader). The label goes as DGO_DISK_LABEL; a hook that made room writes its id into $DGO_ROOM_MADE.
+# At most once in DGO_MAKE_ROOM_EVERY_S (1800): the machine app's takes the whole build cache, and one before every
+# build of a day under the floor would make each build cold — the dangling images and the cache above its cap still go
+# back every time (disk_reclaim). Everything said on stderr, as the rest of disk_admit. 0: an app made room; 1: none.
+disk_prune() {
+  local label="${1:-heavy job}" stamp="${REPO_ROOT}/data/.locks/make-room.stamp" every="${DGO_MAKE_ROOM_EVERY_S:-1800}"
+  local at made now; now="$(date +%s)"
+  at="$(cat "${stamp}" 2>/dev/null)"; case "${at}" in ''|*[!0-9]*) at=0 ;; esac
+  [ "${at}" -le "${now}" ] || at=0         # a stamp from the future (a clock that jumped back) holds nothing back
+  if [ $(( now - at )) -lt "${every}" ]; then
+    say "${cy}room was made $(( (now - at) / 60 )) min ago (hooks/make-room) — not again before '${label}': once in ${every} s, DGO_MAKE_ROOM_EVERY_S (DGO-3625)${c0}" >&2
+    return 1
+  fi
+  made="$(mktemp)" || return 1
+  # DGO_DISK_ADMITTED: a hook that builds is never admitted (and pruned for) again inside this one (the reader)
+  ( export DGO_DISK_LABEL="${label}" DGO_ROOM_MADE="${made}" DGO_DISK_ADMITTED=1
+    if [ "${DGO_HEAVY_HELD:-}" != 1 ] && [ "${DGO_HEAVY:-on}" != off ] && command -v flock >/dev/null 2>&1; then
+      held="$(heavy_slot_status)"
+      [ "${held}" = free ] || { say "${cy}no room is made before '${label}': another job holds the heavy-work slot (${held}), and a cleanup never runs beside its build (DGO-3625)${c0}"; exit 0; }
+      DGO_HEAVY_WAIT=0 heavy_admit "make room before '${label}'" 0 2>/dev/null || exit 0
+    fi
+    run_app_hooks make-room || true    # a hook that failed is said by run_app_hooks; the job goes on
+    [ "${APP_HOOKS_RUN:-0}" -gt 0 ] \
+      || say "${cy}no app on this office makes room before '${label}' (hooks/make-room) — it goes on without it (DGO-3625)${c0}"
+  ) >&2
+  # the stamp is written beside and renamed over, open to all: one a root process made (0644) is never «Permission
+  # denied» to the office's own user, which then pruned before every build (measured live, 2026-12-18 01:12Z)
+  if [ -s "${made}" ]; then
+    rm -f "${made}"
+    { printf '%s\n' "${now}" > "${stamp}.$$" && chmod 666 "${stamp}.$$" && mv -f "${stamp}.$$" "${stamp}"; } 2>/dev/null \
+      || rm -f "${stamp}.$$" 2>/dev/null
+    return 0
+  fi
+  rm -f "${made}"; return 1
+}
+
 # disk_admit <label> — before a heavy job: when the disk is under its floor (disk_floor_gb), the rebuildable is given
-# back first (disk_reclaim --cache); still under it, the job is REFUSED (1, said) on an office that declares
-# DGO_DISK_ENFORCE=1 — a build on a full disk fails half-way at best, and under WSL stops the whole office — and on
+# back first (disk_reclaim --cache), and when that is not enough the declared cleanup runs (disk_prune, DGO-3625) —
+# everything safe goes before anything waits, warns or refuses; still under it, the job is REFUSED (1, said) on an
+# office that declares DGO_DISK_ENFORCE=1 — a build on a full disk fails half-way at best, and under WSL stops the
+# whole office — and on
 # any other it starts with a warning. Warn first, then refuse (AGENTS.md, «tightening a contract»): `dgo run` is
 # what every office, installer and phone guest boots with, and an office already under its floor would otherwise roll
 # back the very take that brings this. Once per job: a nested heavy step (dgo baseline → dgo run → its builds)
@@ -1895,7 +1940,7 @@ disk_floor_gb() {
 # Under WSL the Windows drive that holds the distro's disk (wsl_volume) is held to the same floor — see below.
 disk_admit() {
   [ "${DGO_DISK_ADMITTED:-}" = 1 ] && return 0
-  local label="${1:-heavy job}" floor free vol dg given=0
+  local label="${1:-heavy job}" floor free vol dg given=0 pruned=0 was
   floor="$(disk_floor_gb)"
   [ "${floor}" -gt 0 ] || return 0
   free="$(disk_free_gb)"
@@ -1903,6 +1948,13 @@ disk_admit() {
     say "${cy}only ${free} GiB free before '${label}' (the floor is ${floor} GiB) — giving back dangling images and build cache first${c0}" >&2
     disk_reclaim --cache; given=1
     free="$(disk_free_gb)"
+  fi
+  if [ -n "${free}" ] && [ "${free}" -lt "${floor}" ]; then
+    was="${free}"; pruned=1
+    if disk_prune "${label}"; then
+      free="$(disk_free_gb)"
+      [ -z "${free}" ] || say "free space before '${label}': ${was} → ${free} GiB after the declared cleanup (the floor is ${floor} GiB)" >&2
+    fi
   fi
   if [ -n "${free}" ] && [ "${free}" -lt "${floor}" ]; then
     if [ "${DGO_DISK_ENFORCE:-$(read_env_value DGO_DISK_ENFORCE)}" = 1 ]; then
@@ -1913,18 +1965,29 @@ disk_admit() {
   fi
   # …and under WSL, the Windows drive the distro's disk is a file on (wsl_volume), where disk_free_gb did not read it: a
   # container mounts no Windows drive, so the follow's cycle read the ext4's 896 GB free and would have admitted a take
-  # while C: sat at 97 % (DGO-2318). Refused where the caller declares DGO_DISK_WSL_ENFORCE=1 (the follow's take),
-  # once the rebuildable was given back; said, and started, everywhere else — stage one of tightening it (AGENTS.md
-  # rule 8): every build in the HP's containers would otherwise be refused at once.
+  # while C: sat at 97 % (DGO-2318). For every caller the rebuildable is given back first, then the declared cleanup
+  # runs (DGO-3625: every build on the HP started under the floor on 2026-12-17, and none gave anything back); still
+  # under it, refused where the caller declares DGO_DISK_WSL_ENFORCE=1 (the follow's take), said and started everywhere
+  # else — stage one of tightening it (AGENTS.md rule 8): every build in the HP's containers would otherwise be refused
+  # at once. Deleted inside, it comes back to the drive (the .vhdx is sparse); host.json may say so up to 5 minutes later.
   vol="$(wsl_volume)"; dg="$(wsl_volume_gib "${vol}")"
   if [ -n "${dg}" ] && [ "${dg}" -lt "${floor}" ] && { [ -z "${free}" ] || [ "${dg}" -lt "${free}" ]; }; then
-    if [ "${DGO_DISK_WSL_ENFORCE:-}" = 1 ]; then
-      [ "${given}" = 1 ] || { disk_reclaim --cache; vol="$(wsl_volume)"; dg="$(wsl_volume_gib "${vol}")"; }
-      if [ -n "${dg}" ] && [ "${dg}" -lt "${floor}" ]; then
+    if [ "${given}" = 0 ]; then
+      say "${cy}$(wsl_volume_said "${vol}" "${floor}") — giving back dangling images and build cache before '${label}'${c0}" >&2
+      disk_reclaim --cache; given=1; vol="$(wsl_volume)"; dg="$(wsl_volume_gib "${vol}")"
+    fi
+    if [ -n "${dg}" ] && [ "${dg}" -lt "${floor}" ] && [ "${pruned}" = 0 ]; then
+      was="${dg}"; pruned=1
+      if disk_prune "${label}"; then
+        vol="$(wsl_volume)"; dg="$(wsl_volume_gib "${vol}")"
+        [ -z "${dg}" ] || say "${vol%% *}: before '${label}': ${was} → ${dg} GiB free after the declared cleanup, as read now — Windows rewrites data/power/host.json every 5 minutes (the floor is ${floor} GiB)" >&2
+      fi
+    fi
+    if [ -n "${dg}" ] && [ "${dg}" -lt "${floor}" ]; then
+      if [ "${DGO_DISK_WSL_ENFORCE:-}" = 1 ]; then
         say "${cr}'${label}' is not started: $(wsl_volume_said "${vol}" "${floor}"). What frees it: $(wsl_volume_frees "${vol}"). To run it anyway: DGO_DISK_MIN_GB=0 ./$(cli_name) … (DGO-2318).${c0}" >&2
         return 1
       fi
-    else
       say "${cy}'${label}' starts while $(wsl_volume_said "${vol}" "${floor}"). What frees it: $(wsl_volume_frees "${vol}") — a take of the follow is refused there (DGO-2318).${c0}" >&2
     fi
   fi
@@ -2706,7 +2769,11 @@ running() { docker ps --format '{{.Names}}' | grep -Fxq "$1"; }            # run
 # bare `<svc>`, `<svc>-<DN>`, or a compose-prefixed `<svc>-<n>`. Robust to deployment-name drift
 # between a laptop (…-local-dev) and CI (…-<DN>). Empty output = not running.
 cn() {
-  local svc="$1" names; names="$(docker ps --format '{{.Names}}' 2>/dev/null)" || names=""
+  local svc="$1" names
+  # this office's containers, and those of no compose project — never another office's on the same engine (DGO-3588):
+  # beside one, `app-management-kol-barama` or a bare `apitools` is not this office's, and the fallback below took it
+  names="$(docker ps --format '{{.Names}} {{.Label "com.docker.compose.project"}}' 2>/dev/null \
+           | awk -v own="$(office_project)" '$2 == "" || $2 == own {print $1}')" || names=""
   local n; for n in "${svc}-${DN}" "${svc}"; do printf '%s\n' "$names" | grep -Fxq "$n" && { echo "$n"; return; }; done
   # `|| true`: empty IS the answer "not running", never a failure. Under `set -euo pipefail` the grep
   # that matched nothing made `x="$(cn …)"` end its script without a word — `dgo run` exited 1 at
@@ -2783,6 +2850,7 @@ ensure_network() {
 # because reporting a green baseline over a failing app is the exact disease this repo is curing.
 run_app_hooks() {
   local verb="${1:?usage: run_app_hooks <verb>}" root aid hook rc=0 apps="${DGO_APPS_SNAPSHOT:-}"
+  APP_HOOKS_RUN=0   # how many hooks it started, for a caller that says when no app has the verb (disk_prune)
   # DGO_APPS_SNAPSHOT: a caller that runs several passes reads the enabled apps ONCE (a rename: an app
   # turned on between its passes must be neither half-run nor missed by its note)
   [ -n "${apps}" ] || apps="$( cd "${REPO_ROOT}" && python3 platform/manager/reconcile.py enabled-apps 2>/dev/null )"
@@ -2797,6 +2865,7 @@ run_app_hooks() {
     # </dev/null: the hook's stdin would otherwise be THIS loop's list of apps, and one hook that
     # reads stdin (git's prepare does, through docker exec -i) swallowed the rest of it — every app
     # after it was skipped in silence (measured 2026-10-20: meet and traefik never ran, DGO-824).
+    APP_HOOKS_RUN=$((APP_HOOKS_RUN + 1))
     if ! bash "${hook}" </dev/null; then
       say "${cy}${aid}: ${verb} hook FAILED${c0}"
       rc=$((rc + 1))

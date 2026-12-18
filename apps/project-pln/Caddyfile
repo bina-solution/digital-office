@@ -25,6 +25,29 @@
 		reverse_proxy localhost:3005
 	}
 
+	# A FILE OPENS ON THE HOST THE VISITOR USES (DGO-3628, msg 5683). With USE_MINIO=1 Plane signs a file's link
+	# for `request.get_host()`, and a linked office's door hands a request on under this app's own authority — so
+	# through the owner's console (the HP's Plane as a tile on vps1) every file of an item was signed for
+	# `https://plane.localhost/uploads/…`, a host his phone cannot reach (measured 2026-12-18 00:55Z). The door
+	# passes the edge's X-Forwarded-Host on: a READ of a file is asked, and its bytes fetched, under that host —
+	# the one the link is signed for, which MinIO checks (S3 v4 signs the Host). Writes stay as they were: the
+	# door rewrites their Origin to this authority, and Django's CSRF compares the two.
+	map {header.X-Forwarded-Host} {visitor_host} {
+		~^([^,\s]+) "$1"
+		default "{hostport}"
+	}
+	handle /api/assets/* {
+		@read method GET HEAD
+		handle @read {
+			reverse_proxy localhost:3004 {
+				header_up Host {visitor_host}
+			}
+		}
+		handle {
+			reverse_proxy localhost:3004
+		}
+	}
+
 	handle /api/* {
 		reverse_proxy localhost:3004
 	}
@@ -56,7 +79,15 @@
 	# <WEB_URL netloc>/<bucket> and the presigned POST against the request host — i.e. this host —
 	# so this route is the whole reason uploads work behind the office edge.
 	handle /uploads/* {
-		reverse_proxy plane-minio:9000
+		@read method GET HEAD
+		handle @read {
+			reverse_proxy plane-minio:9000 {
+				header_up Host {visitor_host}
+			}
+		}
+		handle {
+			reverse_proxy plane-minio:9000
+		}
 	}
 	handle /uploads {
 		reverse_proxy plane-minio:9000

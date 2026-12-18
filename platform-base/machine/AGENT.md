@@ -39,7 +39,10 @@ has `./dgo engine power status`.
     `rollback-…`, `pre-dgo…`) and what was built in the last hour. Nothing is forced, so the engine
     refuses an image a container holds.
   - It is the owner's standing yes (DGO-2737, msg 3125): run it when the disk needs room, and do not
-    ask him. `--apply` waits while the heavy-work slot is held or cannot be read.
+    ask him. `--apply` waits while the heavy-work slot is held or cannot be read — except by the job
+    that asks: `--held-by=<pid>@<host>` must be exactly the pid and host on the slot's holder line.
+  - A heavy job under its disk floor runs it by itself, after the dangling images and the build cache
+    above its cap, and before it warns or is refused (lib.sh disk_admit, DGO-3625, msg 5676).
   - `-docker_prune_keep_rollback` in `MACHINE_CLEANUP_ALLOWED_ACTIONS` turns it off for that office.
 - **The other cleanups prune the whole engine**: every stopped container, every unused image with the
   rollback tags (`docker_image_prune_all`), or the build cache.

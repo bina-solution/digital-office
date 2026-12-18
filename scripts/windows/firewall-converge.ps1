@@ -1,4 +1,4 @@
-# firewall-converge.ps1 - make the Windows firewall MATCH what this office's .env declares.
+﻿# firewall-converge.ps1 - make the Windows firewall MATCH what this office's .env declares.
 #
 # WHY THIS EXISTS
 #   TWO doors are declared in .env, and both are Windows' to open:

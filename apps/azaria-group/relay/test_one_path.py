@@ -57,10 +57,13 @@ def harness_turn(seq):
 
 def claude_turn(seq):
     """A turn as the Claude app's door gives it (bina-claude adapter parse): every block its own number, the step's end
-    before the tool call that makes its text narration."""
+    before the tool call that makes its text narration. Told to open first (route.OPEN_FIRST: the door opens nothing
+    for it), its first line is its opening, written before its first tool."""
     n = itertools.count(seq)
     return [{"type": t, "seq": next(n), **d} for t, d in (
-        ("turn.start", {}), ("user", {"text": "…"}), ("step.start", {}), ("assistant", {"text": NARRATION}),
+        ("turn.start", {}), ("user", {"text": "…"}), ("step.start", {}), ("assistant", {"text": OPENING}),
+        ("step.end", {}), ("step.start", {}), ("tool.call", {"name": "Bash"}), ("step.end", {}), ("tool.result", {}),
+        ("step.start", {}), ("assistant", {"text": NARRATION}),
         ("step.end", {}), ("step.start", {}), ("tool.call", {"name": "Bash"}), ("step.end", {}), ("tool.result", {}),
         ("step.start", {}), ("assistant", {"text": ANSWER}), ("step.end", {}),
         ("turn.end", {"reason": {"kind": "completed"}}))]
@@ -202,14 +205,18 @@ class OnePath(unittest.TestCase):
         cl = self.ask(4002, "@sonnet מה עם הגיבוי של הלילה?")
         cl_calls, cl_sent = list(self.app.calls), list(self.sent)
 
-        # the group: DeepSeek's own first words, then the answer — Claude's answer — each a new message, never the step
-        # that called a tool, and nothing rewritten (Bot fails the test on an edit or a delete)
+        # the group: the model's own first words, then the answer — DeepSeek's opened by the door, Claude's by its
+        # session, told so (msg 5523) — each a new message, never a later step that called a tool, and nothing
+        # rewritten (Bot fails the test on an edit or a delete)
         self.assertEqual(ds, [OPENING, ANSWER])
-        self.assertEqual(cl, [ANSWER])
+        self.assertEqual(cl, [OPENING, ANSWER])
         for said in (ds, cl):
             self.assertNotIn(NARRATION, " ".join(said))
-        self.assertEqual((ds_sent, cl_sent), ([ANSWER], [ANSWER]),
-                         "every answer through the one sender (the opening's sentence is First's, before it)")
+        self.assertEqual((ds_sent, cl_sent), ([ANSWER], [OPENING, ANSWER]),
+                         "every answer through the one sender (the door's opening is First's, before it)")
+        told = [" ".join(str(c[2].get("text") or "") for c in calls if c[0] == "POST") for calls in (ds_calls, cl_calls)]
+        self.assertNotIn("OPENING of your reply", told[0], "the door opened DeepSeek's: its session is told so")
+        self.assertIn("OPENING of your reply", told[1], "nothing opened Claude's: its session opens first")
 
         # the door: one, for both — and the same calls in the same order, but for what the door itself says
         self.assertEqual(sorted(self.line.pools), sorted([self.app.url.split("//")[1], quick.TELEGRAM]))
@@ -229,7 +236,7 @@ class OnePath(unittest.TestCase):
         self.line.opens.add("claude")
         cl = self.ask(4003, "@sonnet מה עם הגיבוי של הלילה?")
         self.assertIn(("POST", "claude"), [(m, b.get("provider")) for m, p, b in self.app.calls if p == "/v1/opening"])
-        self.assertEqual(cl, [ANSWER], "it said it has none: the session's words are the first, as before")
+        self.assertEqual(cl, [OPENING, ANSWER], "it said it has none: the session's own opening is the first (msg 5523)")
 
     def test_a_claude_start_that_sent_nothing_is_tried_once_more_through_the_real_door_client(self):
         """DGO-3538: the door's whole answer reaches the route (door_json keeps it beside its 200 characters) — a start
@@ -238,7 +245,7 @@ class OnePath(unittest.TestCase):
         why = "«Send» could not be pressed by name (busy); nothing was sent — try again"
         self.app.refuse = [(502, {"error": why + "; the text was taken back out of the New page's composer",
                                   "code": "not-sent"})]
-        self.assertEqual(self.ask(4004, "@sonnet מה עם הגיבוי של הלילה?"), [ANSWER])
+        self.assertEqual(self.ask(4004, "@sonnet מה עם הגיבוי של הלילה?"), [OPENING, ANSWER])
         starts = [b.get("engine") for m, p, b in self.app.calls if (m, p) == ("POST", "/v1/sessions")]
         self.assertEqual(starts, ["claude", "claude"], "a new session for the second try")
 
@@ -257,7 +264,7 @@ class OnePath(unittest.TestCase):
         del self.app.calls[:]
         self.app.refuse = [(409, {"error": long + "— the text may wait in the app's composer, unsent: look at the app "
                                   "before sending it again", "code": "left-in-composer"})]
-        self.assertEqual(self.ask(4006, "@sonnet ומה עם הגיבוי של שלשום?"), [ANSWER])
+        self.assertEqual(self.ask(4006, "@sonnet ומה עם הגיבוי של שלשום?"), [OPENING, ANSWER])
         starts = [b.get("engine") for m, p, b in self.app.calls if (m, p) == ("POST", "/v1/sessions")]
         self.assertEqual(starts, ["claude", "claude"], "left on the New page: a new session for the second try")
 

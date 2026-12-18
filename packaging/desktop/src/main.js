@@ -87,9 +87,9 @@ function shellFile(url) {
 const ICONS = app.isPackaged ? path.join(process.resourcesPath, 'icons')
   : path.join(__dirname, '..', 'build', 'icons');   // the app's icons (scripts/app_icons.py renders them from the mark)
 const RAIL = 64;
-// the line above an office's sign-in page that says which office it is (ui/strip.html): on Windows as high as the
-// window's buttons, which stand at its end (CAPTION, below)
-const STRIP = process.platform === 'win32' ? 40 : 34;
+// the line above an office's sign-in page that says which office it is (ui/strip.html): as high as the window's
+// buttons, which stand at one of its ends (CAPTION_H, below)
+const STRIP = 40;
 
 let t, lang;                 // the words, once the system's language is known
 let pendingLink = null;      // a dgo:// link that came before the window (macOS opens the app with it)
@@ -107,12 +107,21 @@ const state = { offices: [], current: null, adding: false, bounds: null, maximiz
 // the page is told where the buttons are (navigator.windowControlsOverlay: visible, 138 px at the right, 40 high);
 // Windows hears «caption» over the page's drag region, «client» over a button on it, and minimise / maximise / close
 // over its own three — so the window moves, snaps (Windows 11's layouts on the maximise button) and maximises on a
-// double-click as every window does. Windows only, where it was measured: macOS and Linux keep the system's frame.
-const CAPTION = process.platform === 'win32';
+// double-click as every window does.
+// THE SAME WINDOW ON LINUX AND macOS (DGO-3600, the owner's msg 5267). Linux: Electron draws the three buttons itself,
+// at the window's trailing side as on Windows (the right; the left in Hebrew, measured), in the same ground and ink.
+// macOS: the system's own three lights at the LEADING side — the left, the right in Hebrew (45.3.4's
+// window_buttons_proxy.mm mirrors them under a right-to-left locale) — set in the middle of the bar's height (it
+// centres them in `height`); their colours are the system's. The pages are told which side (wco.js: --wco-l, --wco-r),
+// and the app's own screens are told their height (dgo:hello, dgo:caption; preload-shell.js), which the rail and, on a
+// Mac, the welcome's brand column keep clear — on a Mac both stand on the lights' side. 0 in full screen: no buttons.
+const CAPTION = ['win32', 'linux', 'darwin'].includes(process.platform);
 const CAPTION_H = 40;
+const INKED = process.platform !== 'darwin';   // the buttons' ground and ink are Windows' and Linux's to set
 const SEE_THROUGH = '#00000000';     // the buttons' own ground: none — the bar under them shows through
 const inks = new Map();              // origin → the ink of the bar its console draws under the buttons (office:caption)
-const captionOptions = () => (CAPTION ? { titleBarStyle: 'hidden', titleBarOverlay: { color: SEE_THROUGH, height: CAPTION_H } } : {});
+const captionOptions = () => (!CAPTION ? {} : { titleBarStyle: 'hidden',
+  titleBarOverlay: INKED ? { color: SEE_THROUGH, height: CAPTION_H } : { height: CAPTION_H } });
 const hexOf = (css) => {
   const m = /rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(String(css || ''));
   return m ? `#${[m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, '0')).join('')}` : '';
@@ -124,7 +133,7 @@ let inkShown = '', inkAsked = 0;
 const inkOf = async (v) => (v && !v.webContents.isDestroyed()
   ? hexOf(await v.webContents.executeJavaScript('getComputedStyle(document.body).color', false).catch(() => '')) : '');
 async function captionInk() {
-  if (!CAPTION || !win || win.isDestroyed()) return;
+  if (!CAPTION || !INKED || !win || win.isDestroyed()) return;
   const asked = ++inkAsked;          // the newest question draws: an older answer that comes later is not the screen's
   const shell = welcomeMode() ? welcome : stripOn ? strip : null;
   const ink = (shell ? await inkOf(shell) : inks.get(state.current)) || await inkOf(strip);
@@ -1313,7 +1322,10 @@ function isShellPage(url) {
 }
 const shellHandle = (channel, fn) => ipcMain.handle(channel, (e, ...a) => (fromShell(e) ? fn(...a) : null));
 
-ipcMain.on('dgo:hello', (e) => { e.returnValue = fromShell(e) ? { locale: lang, version: app.getVersion(), platform: process.platform } : {}; });
+// caption: the height of the window's buttons over the top of the app's screens (CAPTION_H), 0 where there are none —
+// in full screen the system hides them, and a screen loaded then (the welcome reloads) is told so too
+const captionNow = () => (CAPTION && !(win && !win.isDestroyed() && win.isFullScreen()) ? CAPTION_H : 0);
+ipcMain.on('dgo:hello', (e) => { e.returnValue = fromShell(e) ? { locale: lang, version: app.getVersion(), platform: process.platform, caption: captionNow() } : {}; });
 let welcomeRan = false;
 ipcMain.handle('dgo:offices', (e) => {
   if (!fromShell(e)) return null;
@@ -1419,6 +1431,11 @@ app.whenReady().then(() => {
   welcome = shellView('welcome.html');
   rail = shellView('rail.html');
   strip = shellView('strip.html');
+  // the buttons come and go with full screen: the app's screens keep their room only while they are there (the third
+  // reader: the rail kept an empty 40 px band in full screen)
+  const tellCaption = () => { for (const v of [rail, welcome, strip]) if (!v.webContents.isDestroyed()) v.webContents.send('dgo:caption', captionNow()); };
+  win.on('enter-full-screen', tellCaption);
+  win.on('leave-full-screen', tellCaption);
   if (state.current) officeView(state.current);
   buildMenu();
   tray = new Tray(nativeImage.createFromPath(iconPath(192)).resize({ width: 16, height: 16 }));

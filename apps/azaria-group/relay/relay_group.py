@@ -667,12 +667,15 @@ def agent_busy(session: str, token_path: str) -> bool:
 
 
 def agent_cost(session: str, token_path: str):
-    """USD the session's costMeter has folded so far; None when the door does not say (DGO-3507, msg 5002).
+    """USD the session's costMeter has folded so far; None when the door does not say (DGO-3507, msg 5002). A Claude
+    session's door (bina-claude, DGO-3630) says what its tokens are worth at the API's list prices and its share of
+    the subscription: {usd, plan} (costs.said reads both). A promise (`pending-…`) is asked too — the door answers
+    with the session it became, or with no cost while it has not started.
 
     The desk attributes money to a request by the DELTA of its lane session's cost (costs.py): a lane keeps one
     session across requests, so the difference between the cost when it took one and when it left it is what that
     request spent. A door that cannot say leaves the row open (never counted as free)."""
-    if not session or session.startswith("pending-"):
+    if not session:
         return None
     base = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
     try:
@@ -687,7 +690,9 @@ def agent_cost(session: str, token_path: str):
     except (urllib.error.URLError, OSError, ValueError):
         return None
     c = s.get("cost") if isinstance(s, dict) else None
-    if isinstance(c, dict) and isinstance(c.get("usd"), (int, float)):
+    if isinstance(c, dict) and isinstance(c.get("usd"), (int, float)) and not isinstance(c.get("usd"), bool):
+        if c.get("basis") == "api-list-price":
+            return {"usd": float(c["usd"]), "plan": c.get("plan") if isinstance(c.get("plan"), dict) else None}
         return float(c["usd"])
     return None
 

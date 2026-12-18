@@ -148,7 +148,7 @@ services:
     build:
       context: ../traefik/socket-proxy
       dockerfile: Dockerfile
-    image: digital-office-socket-proxy:latest
+    image: ${DGO_LOCAL_IMAGE_PREFIX:-digital-office}-socket-proxy:latest   # the edge's own image (DGO-3588)
     container_name: connections-docker-proxy-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     environment:

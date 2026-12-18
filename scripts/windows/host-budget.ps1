@@ -1,4 +1,4 @@
-# host-budget.ps1 - the HP's memory split: the office's VM may take 8 GB, and Windows keeps the rest for itself and the
+﻿# host-budget.ps1 - the HP's memory split: the office's VM may take 8 GB, and Windows keeps the rest for itself and the
 # Claude sessions that run on it. DGO-2621 / DGO-2620 set 12 GB; DGO-3095 (2026-12-09) set 8, why below.
 #
 # WHY 8, NOT 12 (DGO-3095, measured on the HP): the owner's split of 2026-11-27 gave Windows "the OS alone (<= 3 GB)" and

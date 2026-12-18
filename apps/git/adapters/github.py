@@ -14,7 +14,9 @@ Two GitHub facts shape this file:
 from __future__ import annotations
 
 import base64
+import json
 import math
+import time
 
 import httpx
 
@@ -539,7 +541,9 @@ class GitHubAdapter:
         return out
 
     def delete_release(self, repo: str, tag: str) -> dict:
-        rel = self._req("GET", f"/repos/{repo}/releases/tags/{tag}")
+        # by get_release_by_tag, drafts included: /releases/tags/<tag> answers 404 for a draft, and a draft made for a
+        # probe could not be deleted by this op (DGO-3605, 2026-12-17 21:4xZ)
+        rel = self.get_release_by_tag(repo, tag)
         self._req("DELETE", f"/repos/{repo}/releases/{rel.get('id')}", allow=(204,))
         return {"deleted": tag, "note": "התג נשאר במאגר — מחיקת release אינה מוחקת את התג."}
 
@@ -585,6 +589,110 @@ class GitHubAdapter:
         out["was_draft"] = rel["draft"]
         out["applied"] = "native"
         return out
+
+    def _release_assets(self, repo: str, tag: str) -> tuple[dict, list]:
+        """A tag's release (a draft included, get_release_by_tag) as GitHub holds it, and its files with their ids. A
+        release made a moment ago can be missing from GitHub's list for a second or two (measured: createRelease, then
+        this, answered «no release» once, 2026-12-17 21:4xZ), so a 404 is asked again twice before it is said."""
+        for wait in (2.0, 4.0, None):
+            try:
+                rel = self.get_release_by_tag(repo, tag)
+                break
+            except GitError as e:
+                if e.status != 404 or wait is None:
+                    raise
+                time.sleep(wait)
+        raw = self._req("GET", f"/repos/{repo}/releases/{rel['id']}") or {}
+        return raw, list(raw.get("assets") or [])
+
+    @staticmethod
+    def _norm_asset(a: dict) -> dict:
+        return {"id": a.get("id"), "name": a.get("name"), "size": a.get("size"), "state": a.get("state"),
+                "digest": a.get("digest") or "", "content_type": a.get("content_type") or "",
+                "url": a.get("browser_download_url")}
+
+    def upload_release_asset(self, repo: str, tag: str, name: str, content: bytes, *,
+                             content_type: str = "application/octet-stream", replace: bool = False) -> dict:
+        """One file onto a tag's release, a draft included (990a7982b, DGO-3605): the office had createRelease and no
+        way to put a file on it, so v0.4.0 went out with no release.json and no APK — the owner's phone link and the
+        update card had nothing to read, and the APK's copy needed a `gh` no office has. A file of that name already
+        there is refused unless `replace`, and then removed first (GitHub keeps one name once). The answer is the file
+        as GitHub holds it after the upload: its size, its state and its digest, read back, never assumed."""
+        if not name or "/" in name:
+            raise GitError("שם הקובץ חסר או מכיל «/».", status=400, kind="input")
+        raw, assets = self._release_assets(repo, tag)
+        same = [a for a in assets if a.get("name") == name]
+        if same and not replace:
+            raise GitError(f"ב-release של {tag} כבר יש קובץ בשם {name} — replace כדי להחליף.", status=409,
+                           kind="input")
+        target = str(raw.get("upload_url") or "").split("{", 1)[0]
+        # the account's token goes to GitHub's own upload host only — never to a host another answer named
+        uploads = "uploads.github.com" if self.official else self.host
+        url = httpx.URL(target) if target else None
+        if url is None or url.scheme != "https":
+            raise GitError(f"GitHub לא נתן כתובת העלאה ל-release של {tag}.", status=502, kind="provider")
+        if url.host != uploads:
+            raise GitError(f"כתובת ההעלאה של {tag} אינה של {uploads}.", status=502, kind="provider", detail=target[:200])
+        # A replacement goes up under a name of its own first; the old file is removed, and the new one renamed, only
+        # once GitHub holds it whole — a refusal or a lost connection never leaves the release with no file at all
+        up = f"{name}.uploading-{int(time.time())}" if same else name
+        self._upload(target, up, content, content_type)
+        got = [a for a in self._release_assets(repo, tag)[1] if a.get("name") == up]
+        if not got or got[0].get("size") != len(content) or got[0].get("state") != "uploaded":
+            raise GitError(f"GitHub לא מחזיק את {name} כפי שנשלח ({len(content)} בתים).", status=502, kind="provider",
+                           detail=json.dumps([self._norm_asset(a) for a in got])[:300])
+        if same:
+            for a in same:
+                self._req("DELETE", f"/repos/{repo}/releases/assets/{a.get('id')}", allow=(204,))
+            got = [self._req("PATCH", f"/repos/{repo}/releases/assets/{got[0].get('id')}", json={"name": name})]
+            if got[0].get("name") != name:
+                raise GitError(f"GitHub לא קרא לקובץ החדש {name}.", status=502, kind="provider")
+        return {**self._norm_asset(got[0]), "tag": tag, "replaced": bool(same), "applied": "native"}
+
+    def _upload(self, target: str, name: str, content: bytes, content_type: str) -> None:
+        """One POST of the bytes to GitHub's upload host, paced as every write is (adapters/pacing.py)."""
+        try:
+            PACER.take(f"{self.host}|{self.cid or self.default_namespace or 'account'}", "POST")
+        except Paced as e:
+            raise GitError("הגבלת הכתיבה של GitHub — אפשר לנסות שוב בעוד דקה.", status=429,
+                           detail=f"paced: retry after {e.retry_after:.0f}s", kind="rate")
+        try:
+            r = self._c.request("POST", target, params={"name": name}, content=content,
+                                headers={**self._headers(), "Content-Type": content_type or "application/octet-stream"},
+                                timeout=httpx.Timeout(900.0, connect=30.0))
+        except httpx.HTTPError as e:
+            raise GitError(f"לא ניתן להגיע ל-{self.host}.", status=502, detail=str(e), kind="network")
+        if r.status_code != 201:
+            try:
+                payload = r.json()
+            except ValueError:
+                payload = r.text
+            raise describe(r.status_code, payload)
+
+    def download_release_asset(self, repo: str, tag: str, name: str, *, max_bytes: int = 0) -> dict:
+        """One file of a tag's release, as bytes (DGO-3605): a private repository's APK, which opens only with the
+        account. GitHub answers the asset's API address with a redirect to its storage; that hop is followed here by
+        hand and WITHOUT the account's token, which belongs to GitHub's API alone. A file over `max_bytes` (when given)
+        is refused before a byte of it is fetched."""
+        found = [a for a in self._release_assets(repo, tag)[1] if a.get("name") == name]
+        if not found:
+            raise GitError(f"ב-release של {tag} אין קובץ בשם {name}.", status=404, kind="input")
+        a = found[0]
+        if max_bytes and int(a.get("size") or 0) > max_bytes:
+            raise GitError(f"{name} גדול מ-{max_bytes // 1048576} MB — לא דרך הפעולה הזו.", status=413, kind="input")
+        try:
+            r = self._c.request("GET", f"{self.api}/repos/{repo}/releases/assets/{a.get('id')}",
+                                headers={**self._headers(), "Accept": "application/octet-stream"},
+                                timeout=httpx.Timeout(900.0, connect=30.0))
+            if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
+                r = self._c.request("GET", r.headers["location"], timeout=httpx.Timeout(900.0, connect=30.0))
+        except httpx.HTTPError as e:
+            raise GitError(f"לא ניתן להגיע ל-{self.host}.", status=502, detail=str(e), kind="network")
+        if r.status_code != 200:
+            raise describe(r.status_code, r.text[:300])
+        if len(r.content) != a.get("size"):
+            raise GitError(f"{name} הגיע חלקי: {len(r.content)} מתוך {a.get('size')} בתים.", status=502, kind="provider")
+        return {**self._norm_asset(a), "tag": tag, "content": r.content}
 
     def rerun_failed_jobs(self, repo: str, run_id: int) -> dict:
         """A run's failed jobs, asked again on the same commit — a release's job that failed where the same code passed

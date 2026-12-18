@@ -29,6 +29,8 @@ remote a real `git` client talks to, so the agent can clone and push without eve
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import logging
 import os
 import re
@@ -36,6 +38,7 @@ import threading
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -56,7 +59,7 @@ READONLY_OPS = {"createRepo", "deleteRepo", "updateRepo", "setRepoSecret", "setR
                 "createIssue", "updateIssue", "commentIssue",
                 "createPR", "mergePR", "commentPR", "submitReview", "createRelease",
                 "deleteRelease", "publishRelease", "rerunFailedJobs", "cancelRun", "dispatchWorkflow", "putFile",
-                "createBranch"}
+                "createBranch", "uploadReleaseAsset"}
 
 _STATIC = Path(__file__).parent / "static"
 
@@ -1014,6 +1017,66 @@ async def op_publish_release(request: Request):
         repo, tag, name=(body.get("name") or ""), body=(body.get("body") or ""), make_latest=(latest or "")))
 
 
+# A release file through these ops: an APK is ~20 MB, a desktop installer ~120 MB. The bytes cross the app as base64
+# inside JSON, ~4 copies of the file at the peak, and the container has 1 GB (app.json) — so 150 MB, and a body that
+# says it is larger is refused before it is read (the second reader, DGO-3605).
+ASSET_MAX = 150 * 1024 * 1024
+# the names GitHub keeps as given: another character is replaced on upload, and the read-back would miss the file
+ASSET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,199}")
+
+
+@app.post("/uploadReleaseAsset")
+async def op_upload_release_asset(request: Request):
+    """One file onto a tag's release, a draft included (990a7982b, DGO-3605): `{repo, tag, name, content_b64,
+    content_type?, replace?}`. The bytes travel as base64 inside the JSON every op speaks (one line: `base64 -w0`); a
+    name already on the release is refused unless `replace` is true. The answer is the file as GitHub holds it, read
+    back. Run off the event loop: an upload takes minutes, and every other op of the office goes through this app."""
+    if int(request.headers.get("content-length") or 0) > ASSET_MAX * 4 // 3 + 65536:
+        return JSONResponse({"ok": False, "error": f"הקובץ גדול מ-{ASSET_MAX // 1048576} MB."}, status_code=413)
+    body = (await request.json()) if await request.body() else {}
+    body = body or {}
+    (repo, tag, name), bad = _need(body, "repo", "tag", "name")
+    if bad or (bad := _not_owner_name(repo)):
+        return bad
+    if not ASSET_NAME.fullmatch(name):
+        return JSONResponse({"ok": False, "error": "שם הקובץ: אותיות לטיניות, ספרות ו- . _ + - בלבד."}, status_code=400)
+    raw = body.get("content_b64")
+    if not isinstance(raw, str) or not raw:
+        return JSONResponse({"ok": False, "error": "חסר שדה: content_b64"}, status_code=400)
+    try:
+        blob = base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError):
+        return JSONResponse({"ok": False, "error": "content_b64 אינו base64 תקין בשורה אחת (base64 -w0)."},
+                            status_code=400)
+    del raw, body["content_b64"]
+    if not blob or len(blob) > ASSET_MAX:
+        return JSONResponse({"ok": False, "error": f"הקובץ ריק או גדול מ-{ASSET_MAX // 1048576} MB."},
+                            status_code=413)
+    if "replace" in body and not isinstance(body["replace"], bool):
+        return JSONResponse({"ok": False, "error": "replace הוא true או false."}, status_code=400)
+    return await run_in_threadpool(_run, "uploadReleaseAsset", body, lambda a: a.upload_release_asset(
+        repo, tag, name, blob, content_type=(body.get("content_type") or "application/octet-stream"),
+        replace=bool(body.get("replace"))))
+
+
+@app.post("/downloadReleaseAsset")
+async def op_download_release_asset(request: Request):
+    """`{repo, tag, name}` → one file of a tag's release, its bytes as `content_b64` beside its size and digest
+    (DGO-3605: a private repository's APK opens only with the account). A file over ASSET_MAX is refused before it is
+    fetched; run off the event loop, as the upload."""
+    body = (await request.json()) if await request.body() else {}
+    body = body or {}
+    (repo, tag, name), bad = _need(body, "repo", "tag", "name")
+    if bad or (bad := _not_owner_name(repo)):
+        return bad
+
+    def fetch(a):
+        got = a.download_release_asset(repo, tag, name, max_bytes=ASSET_MAX)
+        return {**{k: v for k, v in got.items() if k != "content"},
+                "content_b64": base64.b64encode(got["content"]).decode("ascii")}
+    return await run_in_threadpool(_run, "downloadReleaseAsset", body, fetch)
+
+
 @app.post("/rerunFailedJobs")
 async def op_rerun_failed_jobs(request: Request):
     """`{account?, repo, run}` → the run's failed jobs, asked again (GitHub only; DGO-2737). `run` as listRunJobs."""
@@ -1150,6 +1213,7 @@ OPS = {
     "mergePR": op_merge_pr, "commentPR": op_comment_pr, "submitReview": op_submit_review,
     "listReleases": op_list_releases, "createRelease": op_create_release, "listRuns": op_list_runs, "listRunJobs": op_list_run_jobs, "jobLog": op_job_log,
     "deleteRelease": op_delete_release, "getReleaseByTag": op_get_release_by_tag, "publishRelease": op_publish_release,
+    "uploadReleaseAsset": op_upload_release_asset, "downloadReleaseAsset": op_download_release_asset,
     "rerunFailedJobs": op_rerun_failed_jobs, "cancelRun": op_cancel_run, "dispatchWorkflow": op_dispatch_workflow,
     # Mirrors. These are the one part of the op surface that is about the OFFICE'S forge rather than
     # about a provider account, so they take `source_account` explicitly and never an `account`.

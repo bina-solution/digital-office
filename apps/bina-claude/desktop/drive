@@ -2723,28 +2723,45 @@ def busy_elsewhere(sid):
     return None
 
 
-def cancel(sid):
-    """Esc on the session's page — the owner's own way to stop a turn (DGO-1684). Only into a turn that
-    runs: a session waiting on the owner has a question or an approval open, and Esc there would answer
-    it for him; an idle one has nothing to stop. Confirmed by the app's own files, never assumed."""
+def approval(sid, now="", seen=None):
+    """The refusal, said once, when the session waits on an APPROVAL (anything but a question): the app's own human
+    check, never pressed, answered or Esc'd by a script — or None. `seen`: the status just read, judged as it is."""
+    st, why = seen or status(sid)
+    if st == "waiting" and why != QUESTION:
+        return out(False, code="waiting", id=sid, error=f"the session {now}waits on an approval" + (f" ({why})" if why else "")
+                   + "; nothing was pressed — an approval is the app's own check of a person, never a script's")
+    return None
+
+
+def cancel(sid, only_question=False):
+    """Esc on the session's page — the owner's own way to stop a turn (DGO-1684). Into a turn that runs, or one that
+    waits on a QUESTION (DGO-3597: it guards nothing, and a session nobody answers holds its turn for hours); never into
+    one that waits on an approval, which Esc would answer for a person; an idle one has nothing to stop. Confirmed by
+    the app's own files, never assumed. `only_question` (`drive cancel <id> question`, the door's own decline): only
+    while it still waits on a question — a turn that went on meanwhile is never stopped for it."""
     global pressed
     rec = records().get(sid)
     if not rec:
         return out(False, code="no-session", error=f"the app has no session {sid}")
-    st, why = status(sid)
-    if st == "waiting":
-        return out(False, code="waiting", id=sid, error="the session waits on the owner" + (f" ({why})" if why else "")
-                   + "; nothing was pressed — it is answered (or stopped) on its screen")
-    if st != "busy":
-        return out(True, id=sid, cancelled=False, note="no turn was running; nothing was pressed")
+    gone = (lambda: out(True, id=sid, cancelled=False, note="no question is open any more; nothing was pressed")) \
+        if only_question else (lambda: out(True, id=sid, cancelled=False, note="no turn was running; nothing was pressed"))
+    wanted = ("waiting",) if only_question else ("busy", "waiting")
+    refused = approval(sid)
+    if refused is not None:
+        return refused
+    st, _ = status(sid)
+    if st not in wanted:
+        return gone()
     t0 = int(time.time() * 1000)
     if not delivered_link("claude://code/continue?" + urllib.parse.urlencode({"session": sid})):
         return out(False, code="dropped", error=f"the app kept dropping the link (its view was loading; {MAIN_LOG})")
-    st, why = status(sid)
-    if st == "waiting":                           # it asked the owner while the link went in
-        return out(False, code="waiting", id=sid, error="the session now waits on the owner" + (f" ({why})" if why else "")
-                   + "; nothing was pressed — it is answered (or stopped) on its screen")
-    if st != "busy":                              # it ended while the link went in
+    refused = approval(sid, "now ")               # it asked for an approval while the link went in
+    if refused is not None:
+        return refused
+    st, _ = status(sid)
+    if only_question and st not in wanted:
+        return gone()
+    if st not in ("busy", "waiting"):             # it ended while the link went in
         return out(True, id=sid, cancelled=False, note=f"the turn ended by itself ({st or 'no process'}); nothing was pressed")
     # Another session mid-turn: Esc goes to the page on screen, so it goes only when the app's own log says, after the
     # link, that the page is this session's. Before DGO-3169 it was refused outright — and the HP always runs several
@@ -2753,17 +2770,238 @@ def cancel(sid):
     if other and focused(sid) is not True:
         return out(False, code="busy", id=sid, error=f"another session ({other}) is mid-turn too, and the app's log does not "
                    "say this session's page is the one on screen; nothing was pressed — stop it on its screen")
-    refused = not_shown(sid, "pressed")
+    seen = status(sid)                            # ONE read, judged as it is, the moment before Esc
+    refused = not_shown(sid, "pressed") or approval(sid, "now ", seen)
     if refused is not None:
         return refused
+    if only_question and seen[0] != "waiting":
+        return gone()
+    asked = seen[0] == "waiting"                  # a question: its end is the wait's end, whatever the turn does next
     pressed = True
     press("Escape")
     while left() > 0:
         time.sleep(1)
         st, _ = status(sid)
-        if interrupted(transcript(rec), t0) or st in (None, "idle"):
-            return out(True, id=sid, cancelled=True)
+        if interrupted(transcript(rec), t0) or st in (None, "idle") or (asked and st != "waiting"):
+            return out(True, id=sid, cancelled=True, **({"question": "declined"} if asked else {}))
     return out(False, code="not-confirmed", id=sid, error="Esc pressed, but the session still runs — look at the app's screen")
+
+
+# ── a question on the screen nobody watches (DGO-3597) ──────────────────────────────────────────────────────────────
+#: The CLI's own word, in a session's live file, for a turn that waits on a QUESTION: AskUserQuestion — the model's, or
+#: one the CLI asks through it itself (the «Model switch» of a flagged message, 2026-12-17: local_f857c51f waited 5 h
+#: on it) — or an MCP server's form. Every approval waits as «permission prompt» (Claude Code 2.1.309, read in its
+#: source: `tool_name === "AskUserQuestion" || tool_name.startsWith("dialog:") ? "input needed" : "permission prompt"`).
+#: A question guards nothing, it asks to choose: it is read and answered here. An approval is never touched.
+QUESTION = "input needed"
+SUBMIT = "Submit"
+_a11y_mod = None
+
+
+def _a11y():
+    """desktop/a11y, loaded once (it is read, never pressed, by the tree server too) — None when it cannot load."""
+    global _a11y_mod
+    if _a11y_mod is None:
+        try:
+            import importlib.machinery, importlib.util   # noqa: E401
+            ld = importlib.machinery.SourceFileLoader("a11y", os.path.join(OFFICE, "apps", "bina-claude", "desktop", "a11y"))
+            _a11y_mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("a11y", ld))
+            ld.exec_module(_a11y_mod)
+        except Exception:                         # noqa: BLE001
+            _a11y_mod = False
+    return _a11y_mod or None
+
+
+def _texts(node, most=8, skip=None, buttons=None):
+    """The names of a node's static texts, in page order (an option's label, then its description) — not those inside a
+    node of role `skip`; the push buttons met on the way go into `buttons`."""
+    found = []
+
+    def walk(n, depth):
+        for i in range(n.get_child_count() if depth < 8 else 0):
+            c = n.get_child_at_index(i)
+            if c is None:
+                continue
+            role = c.get_role_name()
+            if role == "static" and (c.get_name() or "").strip() and len(found) < most:
+                found.append(c.get_name().strip())
+            if role == "push button" and buttons is not None:
+                buttons.append(c)
+            if role != skip:
+                walk(c, depth + 1)
+    walk(node, 0)
+    return found
+
+
+def _card_of(toggle, A, most=5):
+    """The card a toggle is an option of: its nearest ancestor that is a NAMED group, at most `most` levels up — the
+    option rows sit 1 (the CLI's own question) to 5 (the model's, in a list) levels under it, measured. The app's own
+    toggles (Dictate, Files, the session rail) have none so near, so they are never read as options."""
+    p = toggle.get_parent()
+    for _ in range(most):
+        if p is None:
+            return None
+        if p.get_role() == A.Role.PANEL and (p.get_attributes() or {}).get("xml-roles") == "group" and (p.get_name() or "").strip():
+            return p
+        p = p.get_parent()
+    return None
+
+
+def _act(node, *names):
+    """Do the node's own action of one of `names` (its accessible action, not a click at a place): True when done."""
+    try:
+        ai = node.get_action_iface()
+        for i in range(ai.get_n_actions() if ai is not None else 0):
+            if ai.get_action_name(i) in names:
+                return bool(ai.do_action(i))
+    except Exception:                             # noqa: BLE001
+        pass
+    return False
+
+
+def question_card(sid):
+    """The question on the session's page, read from the app's accessibility tree in whichever window shows it: a group
+    named by the question, its options toggle buttons. Two shapes, both measured on the HP 2026-12-17 (DGO-3597):
+    - the CLI's own («Model switch»): the toggles right under the group, each with its label and description as its
+      own two texts, the recommended (first) one already checked, then «Submit»;
+    - the model's AskUserQuestion: the group named «<question> Choose one of N options.», its first text the question,
+      the toggles in a list under it, each named «<label> <description>» with no texts of its own and none checked, a
+      «Something else» box, and no Submit: one choice answers it.
+    → {question, options: [{label, description, chosen}], _toggles, _submit (or None)}, or None when no such card shows.
+    The open question is the NEWEST such card on the page (an older one may still show above it), and a group counts as
+    one only in those shapes — with its Submit, or its options in a list — never any named group of toggles the app
+    draws. An approval's card has push buttons (Allow, Deny), never options: it is never read as a question."""
+    a = _a11y()
+    if a is None or not a.connect():
+        return None
+    A = a.Atspi
+    app = a.find_app()
+    if app is None:
+        return None
+    shown = a.rule([A.Role.DOCUMENT_WEB], [A.StateType.SHOWING])
+    for page in app.get_matches(shown, A.CollectionSortOrder.CANONICAL, 0, True):
+        try:
+            uri = A.Document.get_document_attribute_value(page, "URI") or ""
+        except Exception:                         # noqa: BLE001 — a page with no Document: not a session's
+            continue
+        if not urllib.parse.urlparse(uri).path.endswith("/" + sid):
+            continue
+        cards = {}                                # the same node by its name and bus path → [group, toggles], in page order
+        for t in page.get_matches(a.rule([A.Role.TOGGLE_BUTTON], [A.StateType.SHOWING]), A.CollectionSortOrder.CANONICAL, 0, True):
+            g = _card_of(t, A)
+            if g is not None:
+                cards.setdefault((g.get_name(), getattr(g, "path", None)), [g, []])[1].append(t)
+        for group, toggles in reversed(list(cards.values())):
+            buttons = []
+            texts = _texts(group, skip="toggle button", buttons=buttons)
+            submit = next((b for b in buttons if b.get_name() == SUBMIT), None)
+            listed = all(t.get_parent() is not None and t.get_parent().get_role() == A.Role.LIST_ITEM for t in toggles)
+            if submit is None and not listed:
+                continue
+            options = []
+            for t in toggles:
+                own, st = _texts(t), t.get_state_set()
+                options.append({"label": own[0] if own else (t.get_name() or "").strip(), "description": " ".join(own[1:]),
+                                "chosen": st.contains(A.StateType.CHECKED) or st.contains(A.StateType.PRESSED)})
+            return {"question": texts[0] if texts else (group.get_name() or "").strip(), "options": options,
+                    "_toggles": toggles, "_submit": submit}
+    return None
+
+
+def shown_card(sid):
+    """The card, on its page — opened through the app's own link when no window shows it yet. None: no card."""
+    card = question_card(sid)
+    if card is None and delivered_link("claude://code/continue?" + urllib.parse.urlencode({"session": sid})):
+        for _ in range(6):                        # the page draws its card a moment after it is shown
+            card = question_card(sid)
+            if card is not None:
+                break
+            time.sleep(0.5)
+    return card
+
+
+def public(card):
+    return {k: v for k, v in card.items() if not k.startswith("_")} if card else None
+
+
+def question(sid):
+    """What the session asks, read off its page: {question, options} — null when it waits on no question."""
+    if not records().get(sid):
+        return out(False, code="no-session", error=f"the app has no session {sid}")
+    st, why = status(sid)
+    if st != "waiting" or why != QUESTION:
+        return out(True, id=sid, waiting_for=why if st == "waiting" else None, question=None)
+    card = shown_card(sid)
+    if card is None:
+        return out(False, code="no-card", id=sid, error="the session waits on a question, but its page shows no card of "
+                   "options — nothing was pressed")
+    return out(True, id=sid, waiting_for=why, question=public(card))
+
+
+def answer(sid, meta):
+    """The session's question answered with one of its options, BY ITS LABEL, as the owner answers it: that option
+    checked (the others not), then Submit — each by its own accessible action. Only into a session that waits on a
+    question, re-read before every press; never an approval. Confirmed when the wait ends."""
+    global pressed
+    want = words((meta or {}).get("option") if isinstance(meta, dict) else "")
+    if not want:
+        return out(False, code="no-option", error="which option: {\"option\": \"<its label>\"} on stdin; nothing was pressed")
+    if not records().get(sid):
+        return out(False, code="no-session", error=f"the app has no session {sid}")
+    refused = approval(sid)
+    if refused is not None:
+        return refused
+    if status(sid)[0] != "waiting":
+        return out(False, code="not-waiting", id=sid, error="the session waits on no question; nothing was pressed")
+    card = shown_card(sid)
+    if card is None:
+        return out(False, code="no-card", id=sid, error="its page shows no card of options; nothing was pressed")
+    pick = next((i for i, o in enumerate(card["options"]) if words(o["label"]) == want), None)
+    if pick is None:
+        return out(False, code="no-option", id=sid, error=f"«{want}» is none of its options ("
+                   + ", ".join(o["label"] for o in card["options"]) + "); nothing was pressed")
+    label = card["options"][pick]["label"]
+
+    def press_option(t, *actions):
+        global pressed
+        refused = approval(sid, "now ")
+        if refused is None:
+            pressed = True
+            _act(t, *actions)
+        return refused
+    # the pick first — on a card that one choice answers, an option un-checked before it would be the answer — then
+    # the card read AGAIN, and only what it still shows checked besides the pick un-checked (a single-choice card has
+    # already let go of it: a press from the first read would choose it back)
+    if not card["options"][pick]["chosen"]:
+        refused = press_option(card["_toggles"][pick], "check", "press", "click")
+        if refused is not None:
+            return refused
+    for _ in range(6):                            # a card with no Submit is answered by the choice itself (the model's)
+        time.sleep(0.5)
+        if status(sid)[0] != "waiting":
+            return out(True, id=sid, answered=True, option=label)
+    card = question_card(sid)
+    others = [t for i, (o, t) in enumerate(zip(card["options"], card["_toggles"])) if i != pick and o["chosen"]] if card else []
+    for t in others:
+        refused = press_option(t, "uncheck", "press", "click")
+        if refused is not None:
+            return refused
+    if others:
+        card = question_card(sid)
+    if card is None or card["_submit"] is None or \
+            [o["chosen"] for o in card["options"]] != [i == pick for i in range(len(card["options"]))]:
+        return out(False, code="not-chosen", id=sid, error=f"«{want}» was not taken as the one chosen option; nothing more was pressed")
+    refused = approval(sid, "now ")
+    if refused is not None:
+        return refused
+    pressed = True
+    if not _act(card["_submit"], "press", "click"):
+        return out(False, code="not-confirmed", id=sid, error="Submit did not take its action — look at the app's screen")
+    while left() > 0:
+        time.sleep(1)
+        if status(sid)[0] != "waiting":
+            return out(True, id=sid, answered=True, option=label)
+    return out(False, code="not-confirmed", id=sid, error="Submit pressed, but the session still waits — look at the app's screen")
 
 
 def home(folder):
@@ -3718,13 +3956,21 @@ def main(argv):
             except BlockingIOError:
                 return out(False, code="locked", error="another call is driving the app; nothing was sent")
             return home(argv[1] if len(argv) > 1 else OFFICE)
-    if not argv or argv[0] not in ("new", "send", "cancel", "model", "mode", "popout", "unpop", "restore") or (argv[0] != "new" and len(argv) < 2):
+    if not argv or argv[0] not in ("new", "send", "cancel", "model", "mode", "popout", "unpop", "restore", "question", "answer") \
+            or (argv[0] != "new" and len(argv) < 2):
         print("usage: drive new | drive send local_<id>   (the text on stdin) | drive cancel local_<id> | drive home [<folder>]"
               " | drive model|mode local_<id>   ({model, effort} | {mode} as JSON on stdin) | drive restore <model name>"
-              " | drive live", file=sys.stderr)
+              " | drive question local_<id> | drive answer local_<id>   ({option} as JSON on stdin)"
+              " | drive cancel local_<id> question   (only while it waits on a question) | drive live", file=sys.stderr)
         return 2
-    raw = "" if argv[0] in ("cancel", "popout", "unpop", "restore") else sys.stdin.read().strip()
-    if argv[0] in ("model", "mode"):
+    raw = "" if argv[0] in ("cancel", "popout", "unpop", "restore", "question") else sys.stdin.read().strip()
+    if argv[0] == "answer":                       # its option, by label (DGO-3597)
+        try:
+            meta = json.loads(raw or "{}")
+        except ValueError:
+            meta = {}
+        text = ""
+    elif argv[0] in ("model", "mode"):
         try:
             meta = json.loads(raw or "{}")
         except ValueError:
@@ -3747,8 +3993,11 @@ def main(argv):
                 time.sleep(1)
         try:
             global _tree, _hand
-            if argv[0] == "cancel":
-                return cancel(argv[1])
+            if argv[0] == "cancel":                 # `cancel <id> question`: the door's decline of a question (DGO-3597)
+                return cancel(argv[1], only_question=argv[2:3] == ["question"])
+            if argv[0] in ("question", "answer"):   # a question on the session's page (DGO-3597)
+                _tree = None                      # the page's own sign after its link (delivered_link)
+                return question(argv[1]) if argv[0] == "question" else answer(argv[1], meta)
             # the tree is asked (DGO-3301) by every verb that may click: covered_by reads the screen before each click —
             # a going session's model|mode too, whose menus are walked by keys and closed by a click (DGO-3491, the third
             # reader). Tests call parts, never this

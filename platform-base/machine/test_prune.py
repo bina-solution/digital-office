@@ -216,6 +216,95 @@ e = Engine()
 check(not prune.run(e, dry_run=False, heavy={"held": None, "why": "no heavy-work slot on this office yet"})["dry_run"],
       "an office that never had a slot has nothing to wait for")
 
+# ── the caller's own hold (DGO-3625): a heavy job under its disk floor runs the cleanup from inside its own slot ─────
+# heavy_admit's holder line names the pid and host that admitted it; that job passes them (--held-by=<pid>@<host>)
+MINE = {"held": True, "holder": "dgo run --build | pid 4242 on hp-dgo | since 2026-12-17 22:40:00 UTC"}
+e = Engine()
+rep = prune.run(e, dry_run=False, heavy=MINE, caller="4242@hp-dgo")
+check(not rep["dry_run"] and ("prune_builds", True) in e.calls and rep["heavy"].get("own"),
+      "the slot held by the job that asked: --apply runs (images, containers, the build cache)")
+check("held by the job that asked" in prune.text(rep) and "waits for it" not in prune.text(rep), "…and the report says whose")
+for caller, what in (("4243@hp-dgo", "another pid"), ("4242@dell", "the same pid on another host"),
+                     ("42@hp-dgo", "a pid the holder's only ends with"), (None, "no caller"), ("", "an empty caller")):
+    e = Engine()
+    try:
+        prune.run(e, dry_run=False, heavy=MINE, caller=caller)
+        check(False, f"a slot held by someone else refuses --apply ({what})")
+    except prune.Busy as ex:
+        check(not e.calls and "pid 4242 on hp-dgo" in str(ex)
+              and (not caller or f"not by the job that asked ({caller})" in str(ex)),
+              f"a slot held by someone else refuses --apply, says whose, and touches nothing ({what})")
+e = Engine()
+try:
+    prune.run(e, dry_run=False, heavy={"held": True, "holder": "x | pid 4242 on hp-dgo | since y | pid 7 on dell | since z"},
+              caller="4242@hp-dgo")
+    check(False, "a label that names the caller's pid is no proof: the holder is the line's last pid")
+except prune.Busy:
+    check(not e.calls, "a label that names the caller's pid is no proof: the holder is the line's last pid")
+e = Engine()
+try:
+    prune.run(e, dry_run=False, heavy={"held": None, "why": "the host's lock table is not readable", "holder": MINE["holder"]},
+              caller="4242@hp-dgo")
+    check(False, "a slot nobody can read is nobody's own: --apply refused")
+except prune.Busy:
+    check(not e.calls, "a slot nobody can read is nobody's own: --apply refused")
+e = Engine()
+check(prune.run(e, dry_run=False, heavy=FREE, caller="4242@hp-dgo")["heavy"].get("own") is None and e.calls,
+      "a free slot with a caller: it runs, and the slot is not said to be the caller's")
+# heavy_slot keeps the first 300 characters of the line; a long label pushes the pid past them — main() reads it in full
+long = "compose up -d --build " + " ".join(f"service-{i}" for i in range(40)) + " | pid 4242 on hp-dgo | since 22:40"
+cut = {"held": True, "holder": long[:300]}
+e = Engine()
+try:
+    prune.run(e, dry_run=False, heavy=cut, caller="4242@hp-dgo")
+    check(False, "a holder line cut before its pid proves nothing")
+except prune.Busy:
+    check(not e.calls, "a holder line cut before its pid proves nothing")
+e = Engine()
+rep = prune.run(e, dry_run=False, heavy={**cut, "holder_line": long}, caller="4242@hp-dgo")
+check(rep["heavy"].get("own") and "holder_line" not in rep["heavy"], "…the line in full does, and the report keeps the short one")
+
+# ── the verb: an office that turned it off says so, and --held-by must be <pid>@<host> ─────────────────────────────
+import os  # noqa: E402
+for argv, env, want in ((["--apply", "--held-by=4242@hp-dgo"], f"-{prune.ACTION}", "this office turned it off"),
+                        (["--apply", "--held-by=me"], "", "--held-by=<pid>@<host>"),
+                        (["--apply", "--held-by"], "", "--held-by=<pid>@<host>")):
+    os.environ["MACHINE_CLEANUP_ALLOWED_ACTIONS"] = env
+    try:
+        prune.main(argv)
+        check(False, f"{argv}: refused before the engine is asked")
+    except SystemExit as ex:
+        check(want in str(ex.code) and "Traceback" not in str(ex.code), f"{argv}: refused before the engine is asked ({want})")
+os.environ.pop("MACHINE_CLEANUP_ALLOWED_ACTIONS", None)
+
+# …and end to end: main() reads the holder line in full from the locks folder (heavy_slot keeps 300 characters), with
+# the image's `desk` and `docker` played by stand-ins
+import contextlib  # noqa: E402
+import io  # noqa: E402
+import types  # noqa: E402
+with tempfile.TemporaryDirectory() as tmp:
+    (Path(tmp) / "heavy.holder").write_text(long + "\n")
+    e = Engine()
+    sys.modules["desk"] = types.SimpleNamespace(heavy_slot=lambda locks, proc: {"held": True, "holder": long[:300]})
+    sys.modules["docker"] = types.SimpleNamespace(from_env=lambda timeout: types.SimpleNamespace(api=e, close=lambda: None))
+    os.environ.update(LOCKS_DIR=tmp, HOST_ROOT=tmp)
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        prune.main(["--apply", "--held-by=4242@hp-dgo"])
+    check("applied" in said.getvalue() and "held by the job that asked" in said.getvalue() and e.calls,
+          "main(): the holder line read in full names the caller — --apply runs inside its own hold")
+    e = Engine()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            prune.main(["--apply", "--held-by=4243@hp-dgo"])
+        check(False, "main(): another pid on that line — refused")
+    except SystemExit as ex:
+        check(not e.calls and "not by the job that asked (4243@hp-dgo)" in str(ex.code), "main(): another pid on that line — refused")
+    for k in ("desk", "docker"):
+        sys.modules.pop(k, None)
+    for k in ("LOCKS_DIR", "HOST_ROOT"):
+        os.environ.pop(k, None)
+
 # ── --apply: leftover containers, then images, then the cache — never forced ──────────────────────────────────────
 e = Engine()
 with tempfile.TemporaryDirectory() as tmp:

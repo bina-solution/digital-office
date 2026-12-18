@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+#: make-room — the declared cleanup for a heavy job under its disk floor (`prune --apply`), said in a few lines:  ./dgo machine make-room
+# A heavy job still under its floor once the dangling images and the build cache above its cap went back runs every
+# enabled app's make-room (lib.sh disk_admit → run_app_hooks), before it waits, warns or is refused (DGO-3625, msg
+# 5676). Here that is prune.py --apply (DGO-2874, the owner's standing yes: DGO-2737). The job holds the heavy-work slot
+# itself, so it passes the pid and host its heavy_admit wrote on the holder line (--held-by); prune.py checks them
+# against that line, and refuses another job's hold. Turned off (-docker_prune_keep_rollback), no machine container,
+# another job's slot: said, and the job goes on as before — this hook always exits 0. DGO_DISK_LABEL names the job, and
+# a line in the file DGO_ROOM_MADE names says that room was made.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+label="${DGO_DISK_LABEL:-this command}"
+if ! id="$(docker ps -q --filter "label=com.docker.compose.project=$(office_project)" \
+             --filter label=com.docker.compose.service=machine 2>/dev/null)"; then
+  say "${cy}machine: the declared cleanup cannot run before '${label}': the engine did not answer (docker ps) — it goes on without it (DGO-3625)${c0}"
+  exit 0
+fi
+id="${id%%$'\n'*}"
+if [ -z "${id}" ]; then
+  say "${cy}machine: the declared cleanup (\`./$(cli_name) machine prune --apply\`) cannot run before '${label}': no machine container is running — it goes on without it (DGO-3625)${c0}"
+  exit 0
+fi
+held=""
+[ "${DGO_HEAVY_HELD:-}" = 1 ] && [ -n "${DGO_HEAVY_PID:-}" ] && held="--held-by=${DGO_HEAVY_PID}@$(hostname 2>/dev/null)"
+say "${cy}machine: the declared cleanup runs before '${label}' — every image no container uses but each app's newest rollback tag, the stopped containers left behind, the build cache; it can take minutes (\`./$(cli_name) machine prune --apply\`, DGO-2874)${c0}"
+# docker exec straight into the one container compose's labels name, as dcx's short way does (_dcx_exec_direct)
+# bounded: prune.py's own engine calls stop at 540 s, and a hang past that is never the job's wait (the reader)
+TO="$(timeout_bin)"
+out="$(${TO:+$TO --kill-after=30 900} docker exec -i "${id}" python - --apply ${held:+"${held}"} \
+         < "$(npath "${SCRIPT_DIR}")/../prune.py" 2>&1)"; rc=$?
+if [ "${rc}" != 0 ]; then
+  say "${cy}machine: the declared cleanup did not run: $(printf '%s\n' "${out}" | grep . | tail -1) — '${label}' goes on without it (DGO-3625)${c0}"
+  exit 0
+fi
+# its summary — what went, and the engine's disk before and after, measured — not its list of images
+printf '%s\n' "${out}" | grep -E '^(stopped containers|images|build cache|disk free):' | while IFS= read -r l; do say "machine:   ${l}"; done
+[ -z "${DGO_ROOM_MADE:-}" ] || echo machine >> "${DGO_ROOM_MADE}"   # room was made: disk_admit measures it
+exit 0

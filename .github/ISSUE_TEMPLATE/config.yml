@@ -3,3 +3,6 @@ contact_links:
   - name: Report a security problem privately · דיווח פרטי על בעיית אבטחה
     url: https://github.com/bina-solution/digital-office/blob/main/.github/SECURITY.md
     about: Never in a public issue · אף פעם לא ב-issue פומבי
+  - name: Questions and ideas · שאלות ורעיונות
+    url: https://github.com/bina-solution/digital-office/discussions
+    about: A question or an idea goes to Discussions, where the next person finds the answer · שאלה או רעיון — ב-Discussions, שם הבא בתור ימצא את התשובה

@@ -1,6 +1,7 @@
 {{- /* An office beside this one on the same server (DGO-3588, context/dgo/offices-on-one-server.md): every name under
        its domain passes through this edge untouched — TLS by SNI to its own edge (it keeps its own certificates, by
-       DNS-01: this edge's own ACME router takes every HTTP-01 challenge), with a PROXY v2 header so it sees the real
+       TLS-ALPN-01 through this passthrough, EDGE_ACME_TLSALPN, or DNS-01: this edge's own ACME router takes every
+       HTTP-01 challenge), with a PROXY v2 header so it sees the real
        client and not this edge's private address (its edge trusts that header from here alone:
        EDGE_PROXY_PROTOCOL_FROM); plain HTTP (its redirect) by Host. EDGE_NEIGHBOURS="<domain>=<host>:<https
        port>:<http port> …"; empty, nothing is routed. Only a whole, well-formed entry is used: a template that fails to

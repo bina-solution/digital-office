@@ -7,7 +7,9 @@ Read: /registry/version.json (scripts/version_fact.py: `git describe` of this DG
 links its release-request page where it has bs-group), and the public repository's latest release from GitHub's API,
 no key: read only when a screen asks, kept 15 minutes (2 after a failure), an outage said in its own words with the
 last answer kept. The release's asset release.json (scripts/release/manifest.py: the core, each base tree, each app)
-is read once per tag.
+is read once per tag. When the API refuses (403/429: its 60 keyless calls an hour per address are spent — the HP's one
+address is shared by every app that asks GitHub), the release is read without it: github.com's /releases/latest
+redirects to the tag, and the list is that tag's download address; when it was published is then not known.
 
 Written: /data/release-choice.json — the office's choice («all»: everything the version brings · «chosen» with the apps
 · «later»), by whom and when, the same one-record pattern as bs-group's release-approval.json. Applying it is not here: the group's message and the
@@ -20,6 +22,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 REGISTRY = os.getenv("AZG_REGISTRY") or "/registry"
@@ -28,6 +31,8 @@ CHOICE = os.path.join(DATA, "release-choice.json")
 #: the public repository every DGO takes its releases from (push-public.sh's remote)
 REPO = os.getenv("AZG_RELEASE_REPO") or "bina-solution/digital-office"
 API = (os.getenv("AZG_GITHUB_API") or "https://api.github.com").rstrip("/")
+WEB = (os.getenv("AZG_GITHUB_WEB") or "https://github.com").rstrip("/")
+TAG_AT = re.compile(r"/releases/tag/([^/?#]+)$")
 ASSET = "release.json"                  # the name push-public.sh attaches it under
 SCHEMA = "dgo.release.v1"
 KEEP, KEEP_FAILED = 15 * 60, 2 * 60
@@ -77,6 +82,37 @@ def _get(url, timeout=10, limit=2_000_000):
         return json.loads(r.read(limit).decode("utf-8"))
 
 
+class _Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None                                       # the redirect is the answer: never followed
+
+
+def _where(url, timeout=10):
+    """Where `url` sends its reader (its Location), not followed; "" when it answers in place."""
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "dgo-azaria-group"})
+    try:
+        with urllib.request.build_opener(_Stay).open(req, timeout=timeout):
+            return ""
+    except urllib.error.HTTPError as e:
+        if e.code in (301, 302, 303, 307, 308):
+            return e.headers.get("Location") or ""
+        raise
+
+
+def _keyless(where):
+    """The latest release as the API would have said it, read without the API (neither address counts against its
+    limit): its tag from github.com's /releases/latest redirect, its list at the tag's download address (a 404 there:
+    no list attached). When it was published is not said here: "" (the teller waits from its first sight of it)."""
+    loc = str(where("%s/%s/releases/latest" % (WEB, REPO)) or "")
+    m = TAG_AT.search(loc)
+    if not m:
+        raise ValueError("github.com named no latest release (%r)" % loc[:120])
+    tag = urllib.parse.unquote(m.group(1))
+    return {"tag_name": tag, "name": tag, "html_url": "%s/%s/releases/tag/%s" % (WEB, REPO, tag), "published_at": "",
+            "assets": [{"name": ASSET, "browser_download_url": "%s/%s/releases/download/%s/%s" % (WEB, REPO, tag,
+                                                                                                    ASSET)}]}
+
+
 def _manifest(url, tag, fetch):
     """(release.json, its state): «ok», «none» (the release has no such asset yet), «unreachable» (its download failed:
     tried again in 2 minutes, the list alone) or «unreadable» (it is not this release's list: tried again with the
@@ -85,6 +121,10 @@ def _manifest(url, tag, fetch):
         return None, "none"
     try:
         doc = fetch(url)
+    except urllib.error.HTTPError as e:
+        # read without the API, the list's address is a guess until the asset is attached: a 404 is «none», read again
+        # with the release in 15 minutes, not every 2
+        return None, ("none" if e.code == 404 else "unreachable")
     except (OSError, ValueError, urllib.error.URLError):
         return None, "unreachable"
     part = lambda rows: isinstance(rows, list) and all(isinstance(r, dict) and isinstance(r.get("id"), str)  # noqa: E731
@@ -94,9 +134,10 @@ def _manifest(url, tag, fetch):
     return (doc, "ok") if ok else (None, "unreadable")
 
 
-def latest(now=None, get=None, want_list=True):
+def latest(now=None, get=None, want_list=True, where=None):
     """The public repository's latest release as last read, read again when older than KEEP (KEEP_FAILED after a
-    failure). Its list is read only for a DGO that shows it (`want_list`: not one on the release line)."""
+    failure). Its list is read only for a DGO that shows it (`want_list`: not one on the release line). `where` reads a
+    redirect (_where) for the read without the API."""
     now = now or time.time()
     with _lock:
         s = _seen
@@ -109,7 +150,15 @@ def latest(now=None, get=None, want_list=True):
                 s["listed"] = now
             return dict(s)
         try:
-            rel = fetch("%s/repos/%s/releases/latest" % (API, REPO))
+            try:
+                rel = fetch("%s/repos/%s/releases/latest" % (API, REPO))
+            except urllib.error.HTTPError as e:
+                if e.code not in (403, 429):
+                    raise
+                try:                                      # its keyless limit is spent here: read it from github.com
+                    rel = _keyless(where or _where)
+                except (OSError, ValueError, urllib.error.URLError) as k:
+                    raise ValueError("HTTP %s, and github.com: %s" % (e.code, getattr(k, "reason", k))) from k
             if not isinstance(rel, dict):
                 raise ValueError("the latest release is no object")
             tag = str(rel.get("tag_name") or "")
@@ -147,7 +196,7 @@ def _source_page():
     return ""
 
 
-def state(now=None, get=None):
+def state(now=None, get=None, where=None):
     """The card's state: «line» (this DGO takes its code from the release line, not from public releases — its origin is
     another repository than REPO), «waiting», «current», «unknown» (no version tag known here), «none» (no public
     release yet) or «unreadable» (GitHub never answered)."""
@@ -158,7 +207,7 @@ def state(now=None, get=None):
     # the HP, the Dell, vps1: they merge dgo-stable, and a public release is made FROM them — never offered TO them
     # (publishing tags the public copy, not this repository, so a version compare alone would)
     line = bool(origin) and origin.lower() != REPO.lower()
-    seen = latest(now, get, want_list=not line)
+    seen = latest(now, get, want_list=not line, where=where)
     rel = seen["latest"]
     out = {"lang": lang(), "repo": REPO, "mine": mine, "latest": rel, "manifest": None, "manifest_state": "",
            "checked": seen["at"], "read": seen["read"], "error": seen["error"], "detail": seen["detail"],

@@ -53,6 +53,8 @@
         "deleteRelease",
         "getReleaseByTag",
         "publishRelease",
+        "uploadReleaseAsset",
+        "downloadReleaseAsset",
         "rerunFailedJobs",
         "listMirrors",
         "createMirror",

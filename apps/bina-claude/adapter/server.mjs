@@ -32,6 +32,7 @@ import { createHomeFolder, recordsOf } from "./home-folder.mjs";
 import { capOf, createTurnQueue, maxAgeOf } from "./turn-queue.mjs";
 import { bounded, contextStep, shrink, textOf, windowOf } from "./records.mjs";
 import { BRIEF, createPool, isBrief, setOf, targetOf, wordsOf } from "./pool.mjs";
+import { PLANS_SOURCE, PRICES_SOURCE, WINDOW_MS, createTally, planPrice, rateFrom } from "./usage-cost.mjs";
 
 const PORT = Number(process.env.BINA_CLAUDE_ADAPTER_PORT || 3091);
 const STATE = process.env.BINA_CLAUDE_STATE || "/data/bina-claude";
@@ -157,6 +158,9 @@ function summary(rec, state) {
     // a session taken from the warm pool is named by its request, never by the pool's brief (DGO-3349)
     id: sid, title: (pool && pool.titleOf(sid)) || rec.title || "", running: !!state && MID_TURN.has(state.status), blank: false,
     waiting_for: (state && state.status === "waiting" && (state.waitingFor || "the owner")) || null,
+    // since when, and — a question (DGO-3597) — what it asks and its options, once read off its page (watchWaits)
+    waiting_since: (state && state.status === "waiting" && iso(Number(state.statusUpdatedAt) || 0)) || null,
+    ...(waitOf(sid, state) && waitOf(sid, state).question ? { question: waitOf(sid, state).question } : {}),
     created_at: iso(rec.createdAt), updated_at: iso(rec.lastActivityAt || rec.createdAt), preset: "claude-desktop",
     permissions: rec.permissionMode || null, model: rec.model ? { provider: "anthropic", model: rec.model } : null,
     effort: rec.effort || null, context: contextOf(rec),
@@ -481,6 +485,123 @@ function watchHung() {
     if (UNSENT.has(e.code)) tried.set(id, { since: h.since, at: t, again: Date.now() + 300000 });
     console.error(`[bina-claude] ${id} had no step for ${min} min: its turn could not be cancelled (${e.code || e.message})`);
   });
+}
+
+// ── a turn that waits on a person (DGO-3597; issues/a-claude-session-asked-a-question-only-the-official-app-answers-…) ──
+// Measured 2026-12-17: local_f857c51f's turn waited 5 h on a question — the CLI's own «Model switch» after a flagged
+// message, asked through AskUserQuestion — on the app's screen, which the owner never opens; nothing in the office
+// could answer it, stop it, or tell anyone. A wait is a live file's «waiting», and its `waitingFor` says on what: a
+// QUESTION («input needed», the CLI's word for AskUserQuestion and an MCP form) guards nothing and is the office's to
+// answer; anything else is an approval, the app's own check of a person, never pressed by a script (the driver refuses).
+// So each question is read off its page once (the drive's `question`), for the console to show and answer (`/answer`);
+// at BINA_CLAUDE_WAIT_MIN (10) it is answered with its first option — the recommended one, already checked on its card —
+// or cancelled when it has none; and every wait that long is a notice on the office's board (warning: kept, never rung),
+// read once the wait is over. One drive a round, never while the hand is busy: the senders' messages go first.
+const QUESTION = "input needed";
+const WAIT_MS = Math.max(60000, minutesOf("BINA_CLAUDE_WAIT_MIN", 10));
+const NOTICES = (process.env.NOTIFICATIONS_URL || "http://notifications:8977").replace(/\/+$/, "");
+// session → { since: its wait's start (ms), for: waitingFor, question, read, reads, tries, tried, next, outcome, notice }
+// — one wait is one start AND one thing waited on: a question that turned into an approval is another wait
+let waits = new Map();
+const sameWait = (w, state) => !!w && w.since === (Number(state.statusUpdatedAt) || 0) && w.for === (state.waitingFor || null);
+const waitOf = (sid, state) => {
+  const w = waits.get(sid);
+  return state && state.status === "waiting" && sameWait(w, state) ? w : null;
+};
+const ANSWER_TRIES = 3;
+async function noticeOf(path, body) {
+  const r = await fetch(`${NOTICES}${path}`, { method: "POST", headers: { "content-type": "application/json" },
+                                               body: JSON.stringify(body || {}), signal: AbortSignal.timeout(10000) });
+  if (!r.ok) throw new Error(`notifications answered ${r.status}`);
+  return r.json().catch(() => ({}));
+}
+// the wait, told on the board — what it waits on, and what the office did about it (Hebrew: the DGO's language)
+async function tellWait(id, w) {
+  const title = ((records().get(id) || {}).title || id).slice(0, 80), min = Math.round((Date.now() - w.since) / 60000);
+  const asked = String((w.question && w.question.question) || "?").slice(0, 300);
+  const body = w.for === QUESTION
+    ? `שאלה: «${asked}». ${w.outcome || "עוד לא נענתה."}`
+    : `ממתין לאישור (${w.for || "?"}). אישור הוא הבדיקה של היישום עצמו לאדם, ואף סקריפט לא לוחץ עליו: התור מוחזק עד שאדם יענה או יעצור את הסשן.`;
+  // …and its English twin (the board's own contract, DGO-3313)
+  const bodyEn = w.for === QUESTION
+    ? `Question: «${asked}». ${w.outcomeEn || "Not answered yet."}`
+    : `Waiting for an approval (${w.for || "?"}). An approval is the app's own check of a person, and no script presses it: the turn is held until a person answers or stops the session.`;
+  try {
+    const j = await noticeOf("/api/notifications", { source: APP_ID, source_id: `waiting-${id}-${w.since}`, level: "warning",
+                                                     title: `סשן Claude ממתין ${min} דקות: ${title}`, body,
+                                                     title_en: `A Claude session has waited ${min} min: ${title}`, body_en: bodyEn,
+                                                     link: `/a/bina/?s=${encodeURIComponent(id)}`, meta: { session: id, waiting_for: w.for } });
+    w.notice = typeof j.id === "number" ? j.id : true;
+    if (w.done && typeof j.id === "number") await noticeOf(`/api/notifications/${j.id}/read`);   // handled: on the board, read
+    console.error(`[bina-claude] ${id} waited ${min} min on ${w.for}: notice ${j.id ?? "?"} — ${w.outcome || "still waiting"}`);
+  } catch (e) {
+    console.error(`[bina-claude] ${id} waited ${min} min on ${w.for}: the notice failed (${e.message}); the next round tries again`);
+  }
+}
+// the drive's answers that pressed nothing: tried again later, never counted as done — and of them, those that say the
+// card is not what was read (gone, changed, its option not taken): the card is read again before the next try
+const PRESSED_NOTHING = new Set([...UNSENT, "no-card", "no-option", "not-waiting", "not-chosen"]);
+const CARD_CHANGED = new Set(["no-card", "no-option", "not-chosen"]);
+function watchWaits() {
+  const t = Date.now(), next = new Map();
+  for (const [id, s] of live()) {
+    if (s.status !== "waiting" || deadFile(s)) continue;
+    const had = waits.get(id);
+    next.set(id, sameWait(had, s) ? had : { since: Number(s.statusUpdatedAt) || 0, for: s.waitingFor || null, question: null,
+                                            read: false, reads: 0, tries: 0, tried: false, next: 0, outcome: null, notice: null, done: false });
+  }
+  for (const [id, w] of waits) {                     // a wait that ended (or turned into another): its notice is read
+    if (next.get(id) !== w && typeof w.notice === "number") noticeOf(`/api/notifications/${w.notice}/read`).catch(() => {});
+  }
+  waits = next;
+  // every wait past the limit is told: an approval at once; a question once the office did something about it — or,
+  // never read or never answered, 5 minutes later all the same: never silence
+  for (const [id, w] of next) {
+    if (!w.notice && t - w.since >= WAIT_MS && (w.for !== QUESTION || w.outcome || t - w.since >= WAIT_MS + 300000)) tellWait(id, w);
+  }
+  if (driving) return;
+  // a question is answered only once read (its options); one whose page showed no card three times has none
+  const due = [...next].find(([, w]) => w.for === QUESTION && w.read && !w.tried && t - w.since >= WAIT_MS && t >= w.next);
+  const unread = [...next].find(([, w]) => w.for === QUESTION && !w.read && t >= w.next);
+  const [id, w] = due || unread || [];
+  if (!id) return;
+  if (!due) {
+    w.next = t + 60000;                              // one read; a failed one again next round
+    drive(["question", id], "").then((j) => { w.question = j.question || null; w.read = true; }, (e) => {
+      if (e.code === "no-card" && ++w.reads >= 3) w.read = true;   // only the page's own «no card» says it has none
+      console.error(`[bina-claude] ${id} waits on a question its page did not show (${e.code || e.message})`);
+    });
+    return;
+  }
+  w.tried = true;
+  w.tries++;
+  const first = w.question && (w.question.options || [])[0];
+  const min = Math.round((t - w.since) / 60000);
+  // none: declined — `cancel <id> question`, which presses Esc only while it STILL waits on a question
+  (first ? drive(["answer", id], JSON.stringify({ option: first.label })) : drive(["cancel", id, "question"], "")).then((j) => {
+    w.done = true;
+    if (!first && !j.cancelled) {
+      w.outcome = `נסגרה מעצמה לפני שהלשכה ביטלה אותה.`;
+      w.outcomeEn = "It closed by itself before the DGO declined it.";
+    } else {
+      w.outcome = first ? `נענתה אוטומטית אחרי ${min} דקות באפשרות הראשונה, «${j.option || first.label}».`
+                        : `בוטלה אחרי ${min} דקות: לא היו לה אפשרויות.`;
+      w.outcomeEn = first ? `Answered automatically after ${min} min with its first option, «${j.option || first.label}».`
+                          : `Declined after ${min} min: it had no options.`;
+    }
+    console.error(`[bina-claude] ${id} waited ${min} min on a question: ${first ? `answered «${j.option || first.label}»`
+                                                                                 : j.cancelled ? "cancelled" : "it had closed by itself"}`);
+  }, (e) => {
+    // pressed nothing (the hand, its page not up): tried again in 5 min, the card read again first when it is not what
+    // was read; anything else, only after another WAIT_MS. At most ANSWER_TRIES: then the notice says so, and it waits
+    // for a person (the console, or the app) — never pressed again and again on a card that does not answer
+    w.tried = w.tries >= ANSWER_TRIES;
+    w.next = Date.now() + (PRESSED_NOTHING.has(e.code) ? 300000 : WAIT_MS);
+    if (CARD_CHANGED.has(e.code)) Object.assign(w, { read: false, reads: 0 });
+    w.outcome = `ניסיון ${w.tries} לענות נכשל (${e.code || e.message})${w.tried ? ": הלשכה הפסיקה לנסות, והשאלה מחכה לתשובה במסוף." : "."}`;
+    w.outcomeEn = `Try ${w.tries} to answer failed (${e.code || e.message})${w.tried ? ": the DGO stopped trying, and the question waits for an answer in the console." : "."}`;
+    console.error(`[bina-claude] ${id} waited ${min} min on a question: it could not be ${first ? "answered" : "declined"} (${e.code || e.message})`);
+  }).finally(() => tellWait(id, w));               // the same notice (its source_id), now with what was done
 }
 
 // ── the memory floor (DGO-3169): what the cap was for, kept without holding the owner ─────────────────────
@@ -1282,7 +1403,8 @@ function run(what, args, text) {
       // the account's limit is 402, never 429: the app TOOK that message (its line is in the session), and the group's
       // relay sends a 429 (or a 409) again — three copies of it (the third reader); עזריה reads 402 as a plan's refusal
       // (`restored`: the app keeps that session in a window it restored, nothing pressed — a state, not a driver failure)
-      else reject(was(new Fail(j && j.code === "usage-limit" ? 402 : j && ["busy", "waiting", "locked", "not-focused", "mode-unconfirmed", "restored"].includes(j.code) ? 409 : 502, (j && j.code) || "unknown",
+      // (a question's answer that pressed nothing — no card, no such option, no wait any more: DGO-3597 — is 409 too)
+      else reject(was(new Fail(j && j.code === "usage-limit" ? 402 : j && ["busy", "waiting", "locked", "not-focused", "mode-unconfirmed", "restored", "no-card", "no-option", "not-waiting", "not-chosen"].includes(j.code) ? 409 : 502, (j && j.code) || "unknown",
                                (j && j.error) || err.trim() || `the driver said nothing (is ${DESKTOP} running?) — the message may or may not have been delivered`)));
     });
     p.stdin.end(text);
@@ -1660,20 +1782,80 @@ export function planFrom(usage, history, org, now = Date.now(), refused = null) 
            five_hour: { pct: five, banner_seen: fiveRead && !!fh.banner_seen, read_ms: fiveAt, resets_ms: fiveReset,
                         ...(fiveRead && fh.banner ? { banner: fh.banner } : {}) } };
 }
-// the signed-in account's org: the one folder the app keeps its sessions under for that account
-function orgNow() {
+// the signed-in account's org: the one folder the app keeps its sessions under for that account — or, for an account
+// in more than one organization, the one of them the app's history sampled last (the HP's has two since 2026-12-11,
+// and with none chosen the plan read no history at all: DGO-3630). Never an org of another account.
+function orgNow(history) {
   try {
     const account = (readJsonFile(path.join(DESK, ".config/Claude/config.json")) || {}).lastKnownAccountUuid;
     const orgs = account ? fs.readdirSync(path.join(DESK, ".config/Claude/claude-code-sessions", account)) : [];
-    return orgs.length === 1 ? orgs[0] : null;
+    if (orgs.length < 2) return orgs[0] || null;
+    const last = (history && Array.isArray(history.samples) ? history.samples : [])
+      .filter((s) => s && orgs.includes(s.org) && Number.isFinite(s.t)).reduce((a, s) => (!a || s.t > a.t ? s : a), null);
+    return last ? last.org : null;
   } catch { return null; }
 }
+const historyNow = () => readJsonFile(path.join(DESK, ".config/Claude/plan-usage-history.json"));
 function planNow() {
   try {
-    return planFrom(readJsonFile(path.join(DESK, ".bina-claude-usage.json")),
-                    readJsonFile(path.join(DESK, ".config/Claude/plan-usage-history.json")), orgNow(), Date.now(),
+    const history = historyNow();
+    return planFrom(readJsonFile(path.join(DESK, ".bina-claude-usage.json")), history, orgNow(history), Date.now(),
                     readJsonFile(path.join(DESK, ".bina-claude-refused.json")));
   } catch { return null; }
+}
+
+// WHAT A SESSION COST (DGO-3630, usage-cost.mjs): its tokens at the API's list prices, and its share of the plan. The
+// transcripts written in the last WINDOW_MS are read in the background, COST_MB a tick — the HP had 579 MB of them in
+// a day and 2 GB in a week (2026-12-17), a scan the door must never stall on: its 72 h took 17 s of reading, and a
+// 16 MB tick held the loop up to 604 ms, so 4 MB a second; a session's own are read when it is asked for, at most
+// COST_ASK_MB at once (its figure is not known until they are: null, never a part) — 8, ~0.3 s of a loop every turn
+// of the office waits on (64 held it ~2.4 s a GET: the second reader); the rest is the background pump's.
+const PLAN_DECLARED = { name: process.env.BINA_CLAUDE_PLAN || "", month_usd: Number(process.env.BINA_CLAUDE_PLAN_USD || 0) };
+const COST_EVERY_MS = Number(process.env.BINA_CLAUDE_COST_EVERY_MS || 1000);
+const COST_MB = Number(process.env.BINA_CLAUDE_COST_MB || 4), COST_ASK_MB = Number(process.env.BINA_CLAUDE_COST_ASK_MB || 8);
+const tally = createTally();
+let costCaught = false, costLast = 0;
+const transcriptsAll = () => {
+  const root = path.join(DESK, ".claude/projects");
+  try {
+    return [...fs.globSync(path.join(root, "*", "*.jsonl")), ...fs.globSync(path.join(root, "*", "*", "subagents", "*.jsonl"))];
+  } catch { return []; }
+};
+// caught up, the transcripts are listed again every 30 s; behind, every tick reads on (main() starts it)
+function costTick() {
+  if (costCaught && Date.now() - costLast < 30000) return;
+  costLast = Date.now();
+  try { costCaught = tally.pump(transcriptsAll(), Date.now() - WINDOW_MS, COST_MB << 20); } catch { costCaught = false; }
+}
+// the plan's price and what an API dollar costs out of it, read again at most once a minute
+let shareMemo = { at: 0, v: null };
+function planShare() {
+  if (Date.now() - shareMemo.at < 60000) return shareMemo.v;
+  let v = null;
+  try {
+    const history = historyNow(), org = orgNow(history);
+    const samples = org && history && Array.isArray(history.samples) ? history.samples
+      .filter((s) => s && s.org === org && s.u && typeof s.u.sd === "number" && Number.isFinite(s.t))
+      .map((s) => ({ t: s.t, sd: s.u.sd, fh: s.u.fh })).sort((a, b) => a.t - b.t) : [];
+    const price = planPrice(PLAN_DECLARED, samples);
+    if (price) {
+      const rate = costCaught ? rateFrom(samples, tally.spent, price.month_usd) : null;
+      v = { ...price, source: PLANS_SOURCE, per_api_usd: rate ? Number(rate.per_api_usd.toPrecision(6)) : null,
+            ...(rate ? { quota_week_usd: Math.round(rate.quota_week_usd), climbed_pct: rate.climbed_pct,
+                         from: iso(rate.from_ms), to: iso(rate.to_ms) } : { reading: !costCaught }) };
+    }
+  } catch { v = null; }
+  shareMemo = { at: Date.now(), v };
+  return v;
+}
+// {usd, …} for a started session: 0 before its transcript has a line; null while its transcripts are being read
+function costOf(rec) {
+  const file = transcriptOf(rec);
+  const s = file ? tally.session([file, ...fs.globSync(path.join(file.replace(/\.jsonl$/, ""), "subagents", "*.jsonl"))], COST_ASK_MB << 20)
+    : { usd: 0, unpriced: [] };
+  if (!s) return null;
+  return { usd: Number(s.usd.toFixed(6)), currency: "USD", basis: "api-list-price", source: PRICES_SOURCE,
+           ...(s.unpriced.length ? { unpriced: s.unpriced } : {}), plan: planShare() };
 }
 // The New page put back as the drive found it (DGO-3491, the conductor 15:57Z: «the drive leaves the app as it found
 // it»): a start on another model answers `was`, the model the New page showed before — the app carries the one chosen
@@ -2467,7 +2649,8 @@ async function route(req, res, url) {
   }
   const rec = hit.rec;
   const id = rec.sessionId;
-  if (!verb && req.method === "GET") return summary(rec, live().get(id));
+  // one session read alone carries what it cost (DGO-3630) — never the list, which would read 88 transcripts
+  if (!verb && req.method === "GET") return { ...summary(rec, live().get(id)), cost: costOf(rec) };
   if (verb === "messages" && req.method === "POST") return takeMessage(rec, await json(req));
   if (verb === "upload" && req.method === "POST") return takeFile(req, url, id);
   if ((verb === "model" || verb === "mode") && req.method === "POST") return setComposer(rec, verb, await json(req));
@@ -2508,8 +2691,8 @@ async function route(req, res, url) {
     req.on("close", () => { pr.subs.delete(stream.send); stream.close(); });
     return null;
   }
-  // Esc on the session's running turn, as the owner stops one (desktop/drive cancel, DGO-1684). A session
-  // waiting on the owner is refused: Esc there would answer his question.
+  // Esc on the session's running turn, as the owner stops one (desktop/drive cancel, DGO-1684). A session waiting on
+  // an approval is refused — Esc there would answer it for a person; one waiting on a question is declined (DGO-3597).
   // its own window, now (DGO-3303): {open: true|false} — through the hand, waiting for it up to 30 s (a lane that knows
   // it will be busy; the measure). The window round opens and closes them by itself too.
   if (verb === "window" && req.method === "POST") {
@@ -2532,6 +2715,26 @@ async function route(req, res, url) {
     });
     return { id, cancelled: !!j.cancelled, ...(j.note ? { note: j.note } : {}) };
   }
+  // the question it waits on (DGO-3597), read off its page: the one watchWaits read, or now. Null when it waits on none
+  if (verb === "question" && req.method === "GET") {
+    const st = live().get(id), w = waitOf(id, st);
+    if (!st || st.status !== "waiting" || st.waitingFor !== QUESTION) return { id, waiting_for: (st && st.status === "waiting" && st.waitingFor) || null, question: null };
+    if (w && w.read) return { id, waiting_for: QUESTION, question: w.question };
+    const j = await drive(["question", id], "", { ms: 30000 });
+    if (w) Object.assign(w, { question: j.question || null, read: true });
+    return { id, waiting_for: QUESTION, question: j.question || null };
+  }
+  // …answered with one of its options, by its label, as a person answers it on the app's card: {option}. Never an
+  // approval — the driver refuses one, re-reading what the session waits on before every press
+  if (verb === "answer" && req.method === "POST") {
+    const b = (await json(req)) || {};
+    if (typeof b.option !== "string" || !b.option.trim()) throw new Fail(400, "no-option", "which option: {\"option\": \"<its label>\"}");
+    const j = await drive(["answer", id], JSON.stringify({ option: b.option.trim() }), { ms: CANCEL_WAIT_MS, first: true, owner: ownerOf(b) });
+    const w = waitOf(id, live().get(id)) || waits.get(id);
+    if (w) Object.assign(w, { tried: true, done: true, outcome: `נענתה מהמסוף: «${j.option}».`, outcomeEn: `Answered from the console: «${j.option}».` });
+    console.error(`[bina-claude] ${id}'s question was answered «${j.option}» through the door`);
+    return { id, answered: true, option: j.option };
+  }
   if (verb === "commands") return { commands: [] };
   if (verb === "goal") return { goal: null };
   if (verb === "subagents") return { subagents: [] };
@@ -2552,10 +2755,16 @@ function main() {
   if (WINDOWS_MOST) setInterval(() => { windowRound().catch(() => {}); }, Math.max(200, Number(process.env.BINA_CLAUDE_WINDOW_ROUND_MS ?? 30000) || 30000)).unref();
   setTimeout(askDead, 5000).unref();               // the dead live files, and whether the hand-off has its session
   setInterval(askDead, 60 * 1000).unref();
+  // what the transcripts spent, for a session's share of the plan (DGO-3630)
+  if (COST_EVERY_MS > 0) { setTimeout(costTick, 1000).unref(); setInterval(costTick, COST_EVERY_MS).unref(); }
   // the turns that stopped moving (DGO-3169): named, not counted, cancelled past their limit
   const hungEvery = Number(process.env.BINA_CLAUDE_HUNG_EVERY_MS) || 60000;   // tests: short
   setTimeout(watchHung, Math.min(hungEvery, 10000)).unref();
   setInterval(() => { try { watchHung(); } catch (e) { console.error(`[bina-claude] the hung-turn watch failed: ${e.message}`); } }, hungEvery).unref();
+  // …and the turns that wait on a person (DGO-3597): a question read, answered at its limit; every long wait told
+  if (process.env.BINA_CLAUDE_WAIT_WATCH !== "off") {
+    setInterval(() => { try { watchWaits(); } catch (e) { console.error(`[bina-claude] the waiting-turn watch failed: ${e.message}`); } }, hungEvery).unref();
+  }
   // the waker, half a round after the reaper: a cut session is the longest idle, the one the reaper ends first (DGO-2887)
   if (process.env.BINA_CLAUDE_WAKE_CUT !== "off") {
     setTimeout(() => setInterval(wakeCut, 5 * 60 * 1000).unref(), 150 * 1000).unref();

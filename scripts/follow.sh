@@ -139,7 +139,10 @@ STATE="${STATE_DIR}/state"
 SETTLE="${DGO_FOLLOW_SETTLE:-600}"      # seconds a service may still be "starting" after `dgo run`
 # seconds a file changed here must be untouched before it is LEFT WORK (take: kept in a commit, or unstaged)
 KEEP_AFTER="${DGO_FOLLOW_KEEP_AFTER:-21600}"
-UNIT=dgo-follow
+# the host timer's name: dgo-follow, or dgo-follow-<project> beside another office's on the same server (DGO-3588,
+# scripts/office_unit.py): with one fixed name, the second office's run rewrote the first's units with its own checkout
+UNIT="$(python3 "$(npath "${REPO_ROOT}")/scripts/office_unit.py" dgo-follow 2>/dev/null)" || UNIT=""
+UNIT="${UNIT:-dgo-follow}"
 DRY=0
 HEAL=0                                  # `dgo follow heal`: office_heal, and nothing after it
 APPS_START="?" MODEL_START="" SWITCHED=""   # a take's start, and its switches (note_switched): none, never inherited

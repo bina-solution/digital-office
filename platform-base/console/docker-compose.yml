@@ -3,7 +3,10 @@
 services:
   console:
     build: {context: ., dockerfile: Dockerfile}
-    image: digital-office-console
+    # an office beside another on the same engine names its local images (DGO_LOCAL_IMAGE_PREFIX=<its project>), or
+    # its build retags the other's console and that office's next `up` recreates onto it (DGO-3588). Unset, the
+    # name is today's to the byte: no office's config hash moves, and no `up --no-build` looks for a new name
+    image: ${DGO_LOCAL_IMAGE_PREFIX:-digital-office}-console
     container_name: console-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: console
     restart: unless-stopped

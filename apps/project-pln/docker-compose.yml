@@ -143,6 +143,12 @@ services:
       # The office's sign-in is app source too, mounted over the copy the Dockerfile wired into MIDDLEWARE: who may
       # enter Plane, and as whom, lands with the checkout at a recreate — not at the next Plane build (DGO-3333).
       - ./office_identity.py:/app/backend/plane/middleware/office_identity.py:ro
+      # The in-container edge too (DGO-3628): which host a file's link is signed for and fetched under is the
+      # Caddyfile's, and it lands with the checkout at a recreate — the HP ran one two changes older than the repo's.
+      # The app's directory, read-only, over /app/proxy (which holds only the Caddyfile in the image): a folder, not
+      # the one file, so a checkout that replaces the file is what the container sees (DGO-2111 root 13, G-lint
+      # single-file-bind).
+      - .:/app/proxy:ro
       # the office's language (locale.json, compiled from platform.state.yaml `language:`): which of the image's two
       # frontends Caddy serves, and the language of every account, project state and declared row Plane makes — an
       # English office's Plane is English, a Hebrew one's Hebrew (entrypoint.sh, bootstrap.py; DGO-3535, DGO-3313)

@@ -159,6 +159,17 @@
         # 15 s, not the 4 s default: on the loaded HP the broker answered after 4 s for minutes (19:44Z), and a lease
         # that times out fails the model call it was asked for (DGO-2758)
         timeoutMs: 15000
+# ── no paid external web search (DGO-3640, the owner, msg 5757) ──────────────────────────────
+# dsh-base mounts web-search-deepseek + web-deepseek-api by default, so the agent's web_search
+# calls DeepSeek's billed tools endpoint — and falls with 402 "Insufficient Balance" the moment the
+# provider's prepay runs out (2026-12-18, msg 5750). The owner: search belongs to the office's own
+# means (the office browser b42), never to a model provider's balance. Both rows are off here; the
+# agent searches through the office browser until a local search provider takes the seat.
+- id: web-search-deepseek
+  disabled: true
+- id: web-deepseek-api
+  disabled: true
+
 # ── no git snapshots around a turn (DGO-2758) ─────────────────────────────────────────────────
 # dsh-web-app mounts `workspace-changes`, which runs git over the whole session folder at every turn's
 # start and AWAITS another snapshot before the turn may end (`agent/turn-stopping`), each command allowed

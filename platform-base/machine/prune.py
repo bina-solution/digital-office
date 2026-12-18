@@ -5,6 +5,8 @@
                                    image no container uses except each app's newest rollback tag, then the build cache;
                                    the disk's free space before and after
     … --json                       the report as the API answers it
+    … --held-by=<pid>@<host>       the heavy-work slot is held by the job that asks, and by it only: the pid and host
+                                   heavy_admit wrote on the slot's holder line (lib.sh disk_admit, DGO-3625)
 
 The owner's standing yes covers exactly this, on every office (DGO-2737, msg 3125: «unused images (each app's newest
 rollback tag kept), build cache and stopped containers»), so it is on by default: `-docker_prune_keep_rollback` in
@@ -60,6 +62,20 @@ def leftover(c: dict) -> bool:
 
 class Busy(Exception):
     """The heavy-work slot is held: a build or a recreate may be between its new image and its container."""
+
+
+#: The slot's holder line as heavy_admit writes it (scripts/lib.sh): «<label> | pid <pid> on <host> | since <UTC>».
+HOLDER = re.compile(r"\| pid (\d+) on (\S*) \| since [^|]*$")
+
+
+def own_hold(heavy: dict, caller: str | None) -> bool:
+    """The slot is held by the job that asked for this cleanup, and by it only (DGO-3625): a heavy job under its disk
+    floor runs it from inside its own hold (lib.sh disk_admit, after heavy_admit), and passes the pid and host its
+    admission wrote on the holder line (`--held-by=<pid>@<host>`). The line must name exactly those; anyone else's hold,
+    a slot that cannot be read, or no caller at all is not its own — a build of another job may have made an image
+    whose container is not there yet."""
+    m = HOLDER.search(heavy.get("holder_line") or heavy.get("holder") or "")
+    return bool(caller and heavy.get("held") is True and m and f"{m.group(1)}@{m.group(2)}" == caller)
 
 
 def allowed_actions(declared: str, default=(ACTION,)) -> set[str]:
@@ -170,12 +186,17 @@ def _free(path) -> int | None:
         return None
 
 
-def run(api, dry_run: bool = True, heavy: dict | None = None, path=None) -> dict:
-    """The cleanup on the low-level docker API, and its report: what was (or would be) removed, what is kept and why."""
-    heavy = heavy or {}
-    if not dry_run and heavy.get("held"):
-        raise Busy(f"the heavy-work slot is held ({heavy.get('holder') or 'a build or a recreate'}): an image it just "
-                   "made may not have its container yet — run it again when the slot is free")
+def run(api, dry_run: bool = True, heavy: dict | None = None, path=None, caller: str | None = None) -> dict:
+    """The cleanup on the low-level docker API, and its report: what was (or would be) removed, what is kept and why.
+    `caller` is `<pid>@<host>` of a job that holds the slot itself (own_hold); its own hold does not stop it."""
+    own = own_hold(heavy or {}, caller)
+    heavy = {k: v for k, v in (heavy or {}).items() if k != "holder_line"}
+    if own:
+        heavy["own"] = True
+    elif not dry_run and heavy.get("held"):
+        raise Busy(f"the heavy-work slot is held ({heavy.get('holder') or 'a build or a recreate'})"
+                   + (f", and not by the job that asked ({caller})" if caller else "")
+                   + ": an image it just made may not have its container yet — run it again when the slot is free")
     # unknown is not free: only an office that never had a slot (desk.heavy_slot's own words) has nothing to wait for
     if not dry_run and heavy.get("held") is None and "no heavy-work slot" not in str(heavy.get("why")):
         raise Busy(f"the heavy-work slot cannot be read ({heavy.get('why') or 'no answer'}), so a build in progress "
@@ -243,7 +264,9 @@ def text(rep: dict) -> str:
     verb = "would remove" if dry else "removed"
     out = [f"machine prune — {'dry run: nothing was removed (--apply removes what is listed)' if dry else 'applied'}"]
     hv = rep["heavy"]
-    if hv.get("held"):
+    if hv.get("own"):
+        out.append(f"  the heavy-work slot is held by the job that asked for this cleanup ({hv.get('holder')})")
+    elif hv.get("held"):
         out.append(f"  the heavy-work slot is held now ({hv.get('holder')}): --apply waits for it")
     elif hv.get("held") is None:
         out.append(f"  the heavy-work slot: {hv.get('why') or 'not read'}")
@@ -278,23 +301,29 @@ def text(rep: dict) -> str:
 
 
 def main(argv: list[str]) -> None:
-    flags = set(argv)
-    if flags - {"--apply", "--json"}:
+    caller = next((a.split("=", 1)[1] for a in argv if a.startswith("--held-by=")), None)
+    flags = {a for a in argv if not a.startswith("--held-by=")}
+    if flags - {"--apply", "--json"} or (caller is not None and not re.fullmatch(r"\d+@\S*", caller)):
         sys.exit(__doc__)
     apply = "--apply" in flags
     if apply and ACTION not in allowed_actions(os.getenv("MACHINE_CLEANUP_ALLOWED_ACTIONS", "")):
         sys.exit(f"machine prune: this office turned it off (-{ACTION} in MACHINE_CLEANUP_ALLOWED_ACTIONS) — "
                  "nothing was removed")
     import docker
-    host = Path(os.getenv("HOST_ROOT", "/host/root"))
+    host, locks = Path(os.getenv("HOST_ROOT", "/host/root")), Path(os.getenv("LOCKS_DIR", "/data/locks"))
     try:
         import desk                      # the image's own, beside this file in /app (the hook runs `python -` there)
-        heavy = desk.heavy_slot(Path(os.getenv("LOCKS_DIR", "/data/locks")), host / "proc" / "locks")
+        heavy = desk.heavy_slot(locks, host / "proc" / "locks")
     except Exception:
         heavy = {"held": None, "why": "the heavy-work slot is not readable here"}
+    if caller:   # the holder line in full: heavy_slot keeps its first 300 characters, and a long label pushes the pid out
+        try:
+            heavy["holder_line"] = (locks / "heavy.holder").read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            pass
     client = docker.from_env(timeout=540)
     try:
-        rep = run(client.api, dry_run=not apply, heavy=heavy, path=free_path(client.api, host))
+        rep = run(client.api, dry_run=not apply, heavy=heavy, path=free_path(client.api, host), caller=caller)
     except Busy as e:
         sys.exit(f"machine prune: {e} — nothing was removed")
     finally:

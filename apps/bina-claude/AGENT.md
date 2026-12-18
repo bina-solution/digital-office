@@ -35,6 +35,12 @@ timeline's lane `bina_claude` (flow). Its sessions are office data on one volume
   turn waits, and once his has started one worker's turn yields (cancelled, a resume waits in the line). A busy turn
   with no step for `BINA_CLAUDE_HUNG_MIN` (20) is hung — in `/v1/health` `hung[]` and `agent list` with its last tool
   call, not counted — and gets Esc at `BINA_CLAUDE_HUNG_CANCEL_MIN` (60), the session kept.
+- **Nothing waits on the app's screen** (DGO-3597, the owner never opens it): the seeded settings deny `AskUserQuestion`
+  and set `switchModelsOnFlag` (no «Model switch» question). A question asked anyway (`waiting_for: input needed`) is
+  read off its page and shown in the console with its options, answered there (`POST /v1/sessions/<id>/answer
+  {option}`, `GET …/question`); at `BINA_CLAUDE_WAIT_MIN` (10) the adapter answers its first option, or cancels it when
+  it has none. An approval (any other `waiting_for`) is never pressed, answered or Esc'd by a script: past 10 min it is
+  a warning notice on the board. `dgo agent list` says `waiting <how long>  for: <what>`.
 - **A session the account's usage limit cut goes on by itself** (DGO-2887): every 5 minutes the adapter runs
   `wake-cut.py`, which sends each cut («You've hit your session limit · resets …») one message a minute after its
   reset, once, at most 3 in 10 minutes — never a stopped, archived or scheduled-task session, never a cut left over

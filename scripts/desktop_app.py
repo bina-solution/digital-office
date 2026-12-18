@@ -147,9 +147,12 @@ def plan(asset, installed, repo, *, ask_latest=latest, ask_published=published):
     elif ask_published(office, asset):
         offered = office
     else:
-        out["line"] = ("the desktop app: %s; none is published for this DGO's version %s yet (the public one is %s, "
-                       "older) — the next dgo run installs it once it is out"
-                       % (has, out["office"], pub or "not out"))
+        # a public «latest» that is not older but has no file for this system is said as that: v0.4.0 went public with
+        # no installer at all (DGO-3605), and the line called it «older» than this DGO's 0.4.0-rc.1
+        why = ("the public one, %s, has no installer for this system" % pub if pub and not newer(office, pub)
+               else "the public one is %s, older" % pub if pub else "the public one is not out")
+        out["line"] = ("the desktop app: %s; none is published for this DGO's version %s yet (%s) — the next dgo run "
+                       "installs it once it is out" % (has, out["office"], why))
         return out
     out.update(offered=offered, url=asset_url(offered, asset))
     if not installed or not parse(installed):

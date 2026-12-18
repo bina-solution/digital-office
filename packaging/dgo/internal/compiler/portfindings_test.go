@@ -87,12 +87,11 @@ func TestAnOverlayThatIsNotUTF8IsWrittenAgain(t *testing.T) {
 
 // DGO-628: a second render in a row leaves the edge's files alone — traefik's file provider reloads on
 // any write — where zz-serve.yaml, zz-https.yaml and remote.override.yml were written on every render.
+// The state is the test's own, never the checkout's: vps1's publishes a public domain, which a localhost
+// .env refuses to render (DGO-3632).
 func TestASecondRenderLeavesTheEdgesFilesAlone(t *testing.T) {
-	real, err := os.ReadFile(filepath.Join(repoRoot(t), stateName))
-	if err != nil {
-		t.Skip("this checkout has no platform.state.yaml")
-	}
-	dir := generatorTree(t, renderCase{name: "twice", state: withoutRemote(string(real)) + remoteShapes}, string(real))
+	state := stateHead + "  traefik: { enabled: true }\n" + remoteShapes
+	dir := generatorTree(t, renderCase{name: "twice", state: state}, state)
 	render := func() {
 		var out, said bytes.Buffer
 		if code := RenderCmd(dir, nil, &out, &said); code != 0 {

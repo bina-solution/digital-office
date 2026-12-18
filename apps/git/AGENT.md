@@ -55,15 +55,15 @@ Ops: `listMirrors`, `createMirror` (`source_account`+`repo`), `syncMirror` (`id`
 
 ## The screens: accounts and mirrors — the DISPLAY is Forgejo
 
-`/a/git-accounts/` has exactly two screens and neither shows a repository: `#/accounts` (the accounts
+`/a/git-accounts/` has two screens; neither shows a repository: `#/accounts` (the accounts
 the office acts with, each credential's PROBED state, the connect wizard) and `#/mirrors` (the declared
 copies, their forge origin, the sync). Everything that displays a repository — list, tree, file, issues,
 PRs, releases — is Forgejo, reached through the shell's own tile (module `git`, `external` → the forge
-host). That is the owner's direction: one open-source product instead of a second one written here.
+host). The owner's direction: one open-source product, not a second one written here.
 
-The API still answers `GET /api/repos?account=&q=` and `GET /api/repo?account=&repo=&ref=` (both cached
-briefly — providers count calls — and a failing account is reported BESIDE the others), and `listDir` is
-the op behind a file tree. They are for OTHER apps; this UI does not call them.
+The API still answers `GET /api/repos?account=&q=` and `GET /api/repo?account=&repo=&ref=` (cached
+briefly — providers count calls; a failing account is shown BESIDE the others), and `listDir` is the
+op behind a file tree — for OTHER apps; this UI does not call them.
 
 ## Ops, answers, remotes
 
@@ -80,10 +80,11 @@ a token** — there is none to find (contract §5a).
   drops it, GitHub answers a bare `HTTP 400` with an EMPTY body, and the failure is size-dependent —
   small repos clone, large ones cannot. Do not "tidy" that loop in `proxy.py`.
 - **Forgejo splits file create/update**: `POST …/contents/<path>` creates, `PUT` updates and needs the
-  blob `sha`. **`deleteRepo` on the forge is IMMEDIATE** — say it in a line first and keep a mirror of the repository before.
+  blob `sha`. **`deleteRepo` on the forge is IMMEDIATE** — say it first; keep a mirror before.
 - Asymmetries: `draft` is GitHub-only (Forgejo: a `Draft:` prefix, `approximated`); merge method is
   per-call on GitHub/Forgejo but a project SETTING on GitLab; `deleteRelease` never deletes the tag;
-  `publishRelease` (drafts too): GitHub only.
+  `publishRelease` (drafts too), `uploadReleaseAsset`/`downloadReleaseAsset` (base64; a taken name
+  needs `replace`): GitHub only.
 - A read-only account refuses writes with 403 (a decision, not a bug); on 429 wait, don't loop.
 - New REMOTE accounts are the owner's action in the UI; never paste a token on a command line — the
   forge is no exception. An expiring credential is not a broken one: read `state`/`reason` from

@@ -1,4 +1,4 @@
-# wsl-restart.ps1 - one checkpointed restart of WSL, so a .wslconfig change (memory, swap, reclaim) takes effect
+﻿# wsl-restart.ps1 - one checkpointed restart of WSL, so a .wslconfig change (memory, swap, reclaim) takes effect
 # without anyone at the machine. DGO-2621 / DGO-2620.
 #
 # WHY THIS EXISTS

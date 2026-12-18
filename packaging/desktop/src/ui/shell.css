@@ -307,14 +307,19 @@ button,input{font:inherit;color:inherit}
 .strip:has(.home:not([hidden])) #lead{margin-inline-start:auto}
 .strip:has(.home:not([hidden])) .at{margin-inline-end:auto}
 
-/* THE WINDOW'S HANDLE (DGO-3149): on Windows the app draws no title bar of the system's — its three buttons stand over
-   the top of whichever screen is there (main.js CAPTION; env(titlebar-area-*) say where they are), and the top of the
-   app's own screens is where the window is held, moved, snapped and double-clicked. A control there stays a control.
-   Wherever there is no overlay (macOS, Linux, a view the buttons do not reach) the env() values are their fallbacks
-   and none of this takes any room. */
+/* THE WINDOW'S HANDLE (DGO-3149; Linux and macOS since DGO-3600): the app draws no title bar of the system's — its
+   three buttons stand over the top of whichever screen is there (main.js CAPTION; env(titlebar-area-*) say where they
+   are: at the trailing side on Windows and Linux, at the leading side on macOS), and the top of the app's own screens
+   is where the window is held, moved, snapped and double-clicked. A control there stays a control.
+   Wherever there is no overlay (a view the buttons do not reach) the env() values are their fallbacks and none of this
+   takes any room. */
 body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(titlebar-area-height,0px);app-region:drag;z-index:2147483000;pointer-events:none}
 button,a,input,select,textarea,label,summary,[role="button"],[tabindex]{app-region:no-drag}
-.rail{padding-top:calc(12px + env(titlebar-area-height,0px))}
+/* the rail keeps the buttons' height clear by what main.js says (--caption-h, preload-shell.js): on a Mac the lights
+   stand on the rail's own side and cover all of its 64 px, so its env() is empty there and its first office sat under
+   them. The welcome's brand column, on that same side on a Mac, starts below them (its logo began where they end). */
+.rail{padding-top:calc(12px + var(--caption-h, env(titlebar-area-height,0px)))}
+html[data-lights="lead"] .brand{padding-top:calc(var(--caption-h, env(titlebar-area-height,0px)) + 8px)}
 /* the welcome's «Back» stands at the top's end: clear of the three buttons on whichever side they are (it stood under
    ▢ and ✕, measured on the test instance) — they are right of titlebar-area-x + width, or left of titlebar-area-x */
 html[dir="ltr"] .back{right:calc(16px + 100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw))}

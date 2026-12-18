@@ -39,6 +39,7 @@ are the margin. The place: DGO_SHABBAT_LAT / DGO_SHABBAT_LON / DGO_SHABBAT_TZ, T
 """
 import contextlib
 import datetime as dt
+import importlib.util
 import json
 import math
 import os
@@ -310,15 +311,28 @@ def _locked():
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
+def unit_name() -> str:
+    """dgo-shabbat, or dgo-shabbat-<project> beside another office's on the same server (scripts/office_unit.py,
+    DGO-3588: one fixed name let the second office's install rewrite the first's unit with its own checkout)."""
+    try:
+        spec = importlib.util.spec_from_file_location("office_unit", Path(__file__).resolve().parent / "office_unit.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.name(UNIT, ROOT, UNIT_DIR)
+    except Exception:                            # the name it always had: a run that cannot ask still installs
+        return UNIT
+
+
 def _kicker() -> str:
     """Who starts a declared run on this host: the timer, when it is enabled here — else nobody, and it is said. In a
     container the host's own unit dir is not this one's — unless a unit dir was named (DGO_SHABBAT_UNIT_DIR): then
     that dir is the answer, wherever it runs (the tests on the CI runner, itself a container; G72 on a170cc8ce)."""
+    unit = unit_name()
     if Path("/.dockerenv").exists() and not os.environ.get("DGO_SHABBAT_UNIT_DIR"):
-        return f"the host's {UNIT}.timer, where it is enabled (this ran in a container)"
-    if (UNIT_DIR / "timers.target.wants" / f"{UNIT}.timer").exists():
-        return f"{UNIT}.timer"
-    return f"nothing on this host: `dgo shabbat install` puts {UNIT}.timer here"
+        return f"the host's {unit}.timer, where it is enabled (this ran in a container)"
+    if (UNIT_DIR / "timers.target.wants" / f"{unit}.timer").exists():
+        return f"{unit}.timer"
+    return f"nothing on this host: `dgo shabbat install` puts {unit}.timer here"
 
 
 WORKED_MIN = 30
@@ -618,7 +632,8 @@ def install() -> int:
     sudo = [] if os.geteuid() == 0 else ["sudo", "-n"]
     owner = ROOT.owner()
     d = UNIT_DIR
-    for name, body in zip((f"{UNIT}.service", f"{UNIT}.timer"), units(ROOT, owner)):
+    unit = unit_name()
+    for name, body in zip((f"{unit}.service", f"{unit}.timer"), units(ROOT, owner)):
         if (d / name).exists() and (d / name).read_text() == body:
             continue
         try:
@@ -628,11 +643,11 @@ def install() -> int:
         if r is None or r.returncode != 0:
             print(f"shabbat: could not write {d / name} (needs root or passwordless sudo)")
             return 1
-    for cmd in (["systemctl", "daemon-reload"], ["systemctl", "enable", "--now", f"{UNIT}.timer"]):
+    for cmd in (["systemctl", "daemon-reload"], ["systemctl", "enable", "--now", f"{unit}.timer"]):
         if subprocess.run(sudo + cmd, capture_output=True).returncode != 0:
             print(f"shabbat: `{' '.join(cmd)}` failed")
             return 1
-    print(f"shabbat: {UNIT}.timer installed — every 5 minutes, as {owner}")
+    print(f"shabbat: {unit}.timer installed — every 5 minutes, as {owner}")
     return 0
 
 

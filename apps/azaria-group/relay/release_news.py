@@ -122,7 +122,9 @@ def message(st: dict, doc, list_state: str, card: str, code: str = "") -> tuple:
             lines += ["", w["partial"]]
     elif st["state"] == "waiting":
         lines.append(w["no_list"])
-    lines += ["", w["ask"] if st["state"] == "waiting" else w["told"] if st["state"] == "line" else ""]
+    if lines[-1]:                      # a line office told without a list has nothing after its head: one blank, not two
+        lines.append("")
+    lines.append(w["ask"] if st["state"] == "waiting" else w["told"] if st["state"] == "line" else "")
     text = "\n".join(lead + ln if ln else "" for ln in lines).rstrip()
     buttons = []                       # Telegram refuses the whole message for a button it cannot open: https only
     if st["state"] == "waiting" and card.startswith("https://"):
@@ -138,9 +140,13 @@ class ReleaseNews:
     state_fn(now) is server/release.py's state(); list_fn(now) its latest(want_list=True) — the list for an office the
     card shows none to (the release line, one already on it); post(method, fields) updates.telegram_send's poster."""
 
-    def __init__(self, state_fn, list_fn, post, path: str, card: str = "", clock=time.time, quiet=None, log=print):
+    def __init__(self, state_fn, list_fn, post, path: str, card: str = "", clock=time.time, quiet=None, log=print,
+                 echo=None):
         self.state_fn, self.list_fn, self.post, self.path, self.card = state_fn, list_fn, post, path, card
         self.clock, self.log = clock, log
+        # the message Telegram made, put on the group's stream (run.group_echo, as updates' and the reports'): a bot
+        # never hears itself, and without it the feed, `telegram history` and a reply to it miss it (v0.4.0, 17.12)
+        self.echo = echo or (lambda message: "")
         if quiet is None:
             window = reports.shabbat_window()
             quiet = lambda t: reports.in_shabbat(t, window)       # noqa: E731
@@ -196,7 +202,13 @@ class ReleaseNews:
             seen_now = self.list_fn(now) or {}
             same = (seen_now.get("latest") or {}).get("version") == v
             doc, ms = (seen_now.get("manifest"), seen_now.get("manifest_state") or "") if same else (None, "")
-        if ms not in ("ok", "partial") and now - _iso(rel.get("at")) < LIST_WAIT_S:
+        out = _iso(rel.get("at"))
+        found = self.doc.setdefault("found", {})       # read without GitHub's API, when it was published is not said:
+        if v not in found:                             # the time a read did say, else its first sight here — never
+            found[v] = out or now                      # 1970 (no wait at all), and never a later sight (a new wait)
+            self._save()
+        out = out or float(found[v])
+        if ms not in ("ok", "partial") and now - out < LIST_WAIT_S:
             return ""                                  # its list is attached minutes after the release is made
         text, buttons = message(st, doc, ms, self.card)
         tries = int(rec.get("tries") or 0) + 1
@@ -207,8 +219,9 @@ class ReleaseNews:
         fields = {"text": text[:4000], "link_preview_options": {"is_disabled": True}}
         if buttons:
             fields["reply_markup"] = buttons
+        made = None
         try:
-            self.post("sendMessage", fields)
+            made = self.post("sendMessage", fields)
             result = SENT
         except reports.Waits as e:                     # no group, no bot: not a try — said, and looked at again
             told[v] = dict(rec, next=now + EVERY_S)
@@ -224,7 +237,21 @@ class ReleaseNews:
             else:
                 told[v].update(next=now + RETRY_S)
         told[v]["result"] = result
+        if result == SENT:
+            self._after(v, told[v], made)
         self._save()
         if result != rec.get("result"):                # a wait said once, not every look
             self.log("release news: v%s — %s (%s)" % (v, result, st["state"]))
         return "%s: %s" % (v, result)
+
+    def _after(self, v: str, rec: dict, made) -> None:
+        """What the message that WENT leaves behind: its number in the group (the record) and its words on the group's
+        stream. Nothing here may raise — it went, and it is never sent again."""
+        try:
+            if isinstance(made, dict):
+                rec["msg"] = made.get("message_id")
+                why = self.echo(made)
+                if why:
+                    self.log("release news: v%s is msg %s in the group, not on its stream (%s)" % (v, rec["msg"], why))
+        except Exception as e:  # noqa: BLE001 — only what it left behind is missing, said in the log
+            self.log("release news: v%s went, its record did not (%s)" % (v, str(e)[:160]))

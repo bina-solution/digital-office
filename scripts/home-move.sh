@@ -49,15 +49,20 @@ win_path() { printf '\\\\wsl.localhost\\%s%s' "${WSL_DISTRO_NAME:-Ubuntu}" "$(pr
 
 # the office stopped, listed and started again, and run from a folder; scripts/test_home_move.sh hands a command of its
 # own instead of the engine (DGO_HOME_MOVE_DC)
+follow_unit() {                         # the name follow.sh gives this office's timer (DGO-3588)
+  local u; u="$(python3 "$(npath "${REPO_ROOT}")/scripts/office_unit.py" dgo-follow 2>/dev/null)" || u=""
+  printf '%s' "${u:-dgo-follow}"
+}
 office() {
   if [ -n "${DGO_HOME_MOVE_DC:-}" ]; then ${DGO_HOME_MOVE_DC} "$@"; return; fi
   case "$1" in
     running)     docker ps -q --filter "label=com.docker.compose.project=$(office_project)" | tr '\n' ' ' ;;
     stop-these)  shift; docker stop -t 60 "$@" >/dev/null ;;
     timers)
-      # the follow timers (scripts/follow.sh: dgo-follow, dgo-follow-heal), where systemd runs them
+      # this office's follow timers (scripts/follow.sh: dgo-follow, dgo-follow-heal — with its project's suffix beside
+      # another office's, scripts/office_unit.py), where systemd runs them
       { command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; } || return 0
-      local t; for t in dgo-follow dgo-follow-heal; do systemctl "$2" "${t}.timer" >/dev/null 2>&1 || true; done ;;
+      local t u; u="$(follow_unit)"; for t in "${u}" "${u}-heal"; do systemctl "$2" "${t}.timer" >/dev/null 2>&1 || true; done ;;
     start-these)
       # oldest first — the order they were made in, so what another joins (dgo-net's network namespace) is up before
       # it — and a second pass for what could not start yet; says what is still down
@@ -102,7 +107,8 @@ office() {
     follow-busy)
       # a follow cycle under way (a take's own `dgo run` from the OLD folder): the move waits for it, never races it
       { command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; } || return 1
-      systemctl is-active --quiet dgo-follow.service || systemctl is-active --quiet dgo-follow-heal.service ;;
+      local u; u="$(follow_unit)"
+      systemctl is-active --quiet "${u}.service" || systemctl is-active --quiet "${u}-heal.service" ;;
     *)           ( cd "${REPO_ROOT}" && dcx "$@" ) ;;
   esac
 }

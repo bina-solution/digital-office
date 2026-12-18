@@ -61,6 +61,17 @@ class Plan(unittest.TestCase):
         self.assertIn("0.3.12, older", p["line"])
         self.assertEqual(p["url"], "")
 
+    def test_a_newer_latest_with_no_installer_is_not_called_older(self):
+        # measured 2026-12-17 22:10Z: «latest» is v0.4.0, published with no file at all (DGO-3605); the HP is on
+        # v0.4.0-rc.1 +1122 — the line said «the public one is 0.4.0, older»
+        p = self.run_plan(("0.4.0-rc.1", 1122), "0.3.8-hp.9", latest="0.4.0", published=())
+        self.assertEqual((p["action"], p["url"]), ("none", ""))
+        self.assertIn("the public one, 0.4.0, has no installer for this system", p["line"])
+        self.assertNotIn("older", p["line"])
+        none_out = self.run_plan(("0.4.0", 0), "", latest="", published=())["line"]
+        self.assertIn("the public one is not out", none_out)
+        self.assertNotIn("older", none_out)       # it said «the public one is not out, older»
+
     def test_never_an_older_app_than_the_dgo(self):
         # 0.3.12 is the white window (DGO-3532): a DGO on 0.4.0 is not given it, installed or not
         for installed in ("", "0.3.8-hp.9"):

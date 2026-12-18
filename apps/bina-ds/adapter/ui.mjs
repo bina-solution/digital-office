@@ -254,8 +254,19 @@ const CLAUDE_SAYS = {
 // delivered the message, so it is said as «not known», and the words are not offered again (DGO-2044, second reader).
 const UNSENT = new Set(["no-text", "not-sent", "dropped", "stale", "locked", "busy", "waiting", "no-window", "no-app",
                         "no-app-session", "not-focused", "no-session", "no-exec", "too-large", "token", "account-refused"]);
+// What a refused answer to a Claude conversation's question means (DGO-3597)
+const ANSWER_SAYS = {
+  get "waiting"() { return L("Claude מחכה לאישור הרשאה, לא לתשובה. אישור הוא הבדיקה של היישום עצמו, ואף סקריפט לא לוחץ עליו.", "Claude is waiting for a permission approval, not an answer. An approval is the app's own check, and no script presses it."); },
+  get "not-waiting"() { return L("השאלה כבר נסגרה — Claude ממשיך.", "The question is already closed — Claude goes on."); },
+  get "no-option"() { return L("התשובה הזאת אינה אחת האפשרויות של השאלה.", "That answer is not one of the question's options."); },
+  get "no-card"() { return L("השאלה לא הוצגה ביישום Claude בזמן — אפשר לנסות שוב.", "The Claude app did not show the question in time — you can try again."); },
+  get "not-chosen"() { return L("האפשרות לא נבחרה ביישום Claude — אפשר לנסות שוב.", "The option was not chosen in the Claude app — you can try again."); },
+  get "locked"() { return L("Claude מטפל ברגע זה בהודעה אחרת — אפשר לענות בעוד רגע.", "Claude is handling another message right now — you can answer in a moment."); },
+  get "not-confirmed"() { return L("התשובה נשלחה, אבל Claude עדיין לא המשיך — אפשר לנסות שוב בעוד רגע.", "The answer was sent, but Claude has not gone on yet — try again in a moment."); },
+};
 // What a refused STOP means (a stop is not a message: «send again» would be wrong here); the screen says «לא נעצר: …»
 const CANCEL_SAYS = {
+  get "waiting"() { return ANSWER_SAYS.waiting; },
   get "locked"() { return L("Claude מטפל ברגע זה בהודעה אחרת — אפשר לעצור בעוד רגע.", "Claude is handling another message right now — you can stop in a moment."); },
   get "busy"() { return L("יישום Claude עסוק כרגע בשיחה אחרת — אפשר לעצור בעוד רגע.", "The Claude app is busy with another conversation — you can stop in a moment."); },
   get "dropped"() { return L("יישום Claude לא הציג את השיחה בזמן — אפשר לנסות שוב.", "The Claude app did not show the conversation in time — you can try again."); },
@@ -426,6 +437,8 @@ const contextOf = (c) => (c && Number.isFinite(c.used) && c.used >= 0 && Number.
   ? { used: Math.round(c.used), window: Math.round(c.window) } : null);
 function claudeRow(s, app) {
   return { id: s.id, engine: "claude", app: app.id, app_key: app.key || null, title: s.title || null, running: !!s.running, waiting: s.waiting_for || null,
+           // since when it waits, and — a question — what it asks and its options, read off its page by its door (DGO-3597)
+           waiting_since: s.waiting_since || null, question: s.question && Array.isArray(s.question.options) ? s.question : null,
            updated_at: s.updated_at || s.created_at || null, turns: s.turns ?? null, model: s.model || null, model_label: label(s.model), preset: "claude-desktop",
            // what the app's composer shows for it (DGO-2575): its effort and run mode — the app's record — and the context
            // it uses (null unless someone reads or follows it: the door's parser is current only then)
@@ -905,7 +918,20 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
 
   // The answer to what Azaria asked (ask_user_question): one item per question, by its id.
   async function answer(id, b) {
-    if (engineOf(id) === "claude") throw new UiError(501, AZARIA_ONLY());
+    if (engineOf(id) === "claude") {
+      // a Claude conversation's question, answered by one of its options (DGO-3597): its door picks it on the app's
+      // card, as a person would. An approval is never answered from here — the door refuses one
+      const option = typeof b.option === "string" ? b.option.trim() : "";
+      if (!option) throw new UiError(400, L("לא נבחרה תשובה", "No answer was chosen"));
+      const t = realOf(id) || id;
+      const r = await viaApp(t, typeof b.app === "string" ? b.app : null,
+                             (app) => claude(app, "POST", `/v1/sessions/${encodeURIComponent(t)}/answer`, { option })).catch((e) => {
+        if (e instanceof UiError && ANSWER_SAYS[e.code]) throw new UiError(e.status === 504 ? 504 : 409, ANSWER_SAYS[e.code], e.code);
+        throw e;
+      });
+      refreshList(true);
+      return { accepted: true, id, option: (r && r.option) || option };
+    }
     const callId = typeof b.call_id === "string" ? b.call_id : "";
     const answers = Array.isArray(b.answers) ? b.answers.map((a) => ({ id: String(a.id), selected: Array.isArray(a.selected) ? a.selected.map(String) : [],
       ...(typeof a.custom === "string" && a.custom.trim() ? { custom: a.custom.trim() } : {}) })) : [];

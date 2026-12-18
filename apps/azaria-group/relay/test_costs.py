@@ -128,6 +128,90 @@ class ARequestOnClaudeSaysSo(unittest.TestCase):
         self.assertIn("עלות עד כה: דרך Claude (מנוי)", desk.one_comment(rec, row))
 
 
+class ARequestOnClaudeIsPricedFromItsTokens(unittest.TestCase):
+    """DGO-3630, msg 5683: «ביחס לטוקנים, למחיר של התוכנית ולכמות שמקבלים, אפשר לחשב את המחיר». The Claude door
+    (usage-cost.mjs) says {usd: tokens at API list prices, plan: {…, per_api_usd}}: the request says both figures."""
+    CLAUDE = "local_54121aef-8dd3-4755-8013-6a39323d28d1"
+    PLAN = {"name": "Ultra", "month_usd": 200, "estimate": True, "why": "no-five-hour-limit", "per_api_usd": 0.05,
+            "source": "https://claude.com/pricing", "quota_week_usd": 920}
+
+    def door(self, usd, plan=None):
+        return {"usd": usd, "plan": self.PLAN if plan is None else plan}
+
+    def test_the_delta_of_the_tokens_and_its_share_of_the_plan(self):
+        r = FakeRedis()
+        costs.note(r, KEY, self.CLAUDE, self.door(10.0), 1.0)
+        got = costs.attach(r, KEY, lambda sid: self.door(12.5))
+        self.assertNotIn("usd", got)                          # no money moved: the subscription is paid anyway
+        self.assertEqual((got["api_usd"], got["sub_usd"]), (2.5, 0.125))
+        self.assertEqual(got["plan"]["name"], "Ultra")
+        self.assertNotIn("source", got["plan"])               # only PLAN_KEEP is kept on the row
+        self.assertIn("$2.5000 לפי מחירון ה-API", got["text"])
+        self.assertIn("$0.1250 מהמנוי", got["text"])
+        self.assertIn("הערכה לפי Ultra $200 לחודש", got["text"])
+
+    def test_with_no_rate_yet_the_share_is_said_as_not_measured(self):
+        r = FakeRedis()
+        costs.note(r, KEY, self.CLAUDE, self.door(1.0, {}), 1.0)
+        got = costs.attach(r, KEY, lambda sid: self.door(1.5, {}))
+        self.assertEqual(got["api_usd"], 0.5)
+        self.assertNotIn("sub_usd", got)
+        self.assertIn("החלק מהמנוי עוד לא נמדד", got["text"])
+
+    def test_freeze_keeps_the_plan_of_the_moment_the_lane_left(self):
+        r = FakeRedis()
+        costs.note(r, KEY, self.CLAUDE, self.door(1.0), 1.0)
+        costs.freeze(r, KEY, self.CLAUDE, self.door(3.0))
+        later = dict(self.PLAN, per_api_usd=0.5)
+        got = costs.attach(r, KEY, lambda sid: {"usd": 99.0, "plan": later})
+        self.assertEqual((got["api_usd"], got["sub_usd"]), (2.0, 0.1))
+
+    def test_a_promise_starts_from_nothing_and_counts_once_it_runs(self):
+        r = FakeRedis()
+        costs.note(r, KEY, "pending-97923934-7f91-4c5b-acb7-7070087b05f2", None, 1.0)
+        self.assertEqual(costs.attach(r, KEY, lambda sid: None)["via"], "claude")
+        self.assertEqual(costs.attach(r, KEY, lambda sid: self.door(0.75))["api_usd"], 0.75)
+
+    def test_the_words_in_english_and_a_declared_plan(self):
+        declared = {"name": "Max", "month_usd": 100, "estimate": False, "per_api_usd": 0.1}
+        got = costs.words({"api_usd": 1.0, "sub_usd": 0.1, "plan": declared}, "en")
+        self.assertEqual(got, "$1.0000 at API list prices · $0.1000 of the subscription (Max $100/month)")
+
+    def test_an_items_total_sums_both_figures(self):
+        import say_group
+        recs = [{"holder": "DGO-1", "cost": {"api_usd": 1.0, "sub_usd": 0.05, "plan": self.PLAN}},
+                {"holder": "DGO-1", "cost": {"api_usd": 2.0, "sub_usd": 0.10, "plan": self.PLAN}},
+                {"holder": "DGO-2", "cost": {"api_usd": 9.0, "sub_usd": 9.0}}]
+        got = say_group.item_total(recs, "DGO-1")
+        self.assertIn("$3.0000 לפי מחירון ה-API", got)
+        self.assertIn("$0.1500 מהמנוי", got)
+
+    def test_a_release_with_no_figure_is_closed_by_the_sessions_next_request(self):
+        # the second reader: a null at release (the door still reading the transcript) left the row open, and the
+        # request was charged the lane's NEXT request's work
+        r, nxt = FakeRedis(), "-1001234567890:5003"
+        costs.note(r, KEY, self.CLAUDE, self.door(1.0), 1.0)
+        costs.freeze(r, KEY, self.CLAUDE, None)
+        costs.note(r, nxt, self.CLAUDE, self.door(3.0), 2.0)          # the next request begins at 3.0
+        self.assertEqual(costs.attach(r, KEY, lambda sid: self.door(50.0))["api_usd"], 2.0)
+        self.assertEqual(costs.attach(r, nxt, lambda sid: self.door(3.5))["api_usd"], 0.5)
+
+    def test_the_last_rate_said_prices_a_row_whose_plan_had_none(self):
+        r = FakeRedis()
+        costs.note(r, KEY, self.CLAUDE, self.door(0.0), 1.0)
+        costs.freeze(r, KEY, self.CLAUDE, self.door(1.0))
+        costs.note(r, KEY, "local_other", self.door(0.0, {}), 2.0)
+        got = costs.attach(r, KEY, lambda sid: self.door(1.0, {"name": "Ultra", "month_usd": 200}))
+        self.assertEqual((got["api_usd"], got["sub_usd"]), (2.0, 0.1))
+
+    def test_the_door_answer_reaches_the_desk_as_said(self):
+        import relay_group
+        self.assertEqual(costs.said(self.door(2.0))[0], 2.0)
+        self.assertEqual(costs.said(1.5), (1.5, None))
+        self.assertEqual(costs.said(True), (None, None))
+        self.assertTrue(callable(relay_group.agent_cost))
+
+
 class ThePlaneCommentCarriesTheCostSoFar(unittest.TestCase):
     def test_one_comment_adds_the_cost_line_when_the_relay_attributed_one(self):
         rec = {"message_id": 5002, "cost": {"usd": 0.5, "text": "$0.5000"}}

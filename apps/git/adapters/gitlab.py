@@ -222,6 +222,14 @@ class GitLabAdapter:
         """Publishing a draft release is GitHub's here so far (DGO-2737): said, nothing sent."""
         raise GitError("פרסום טיוטת release נתמך כרגע רק ב-GitHub.", status=501, kind="unsupported")
 
+    def upload_release_asset(self, repo: str, tag: str, name: str, content: bytes, **fields) -> dict:
+        """A release's files are GitHub's here so far (DGO-3605): said, nothing sent."""
+        raise GitError("העלאת קובץ ל-release נתמכת כרגע רק ב-GitHub.", status=501, kind="unsupported")
+
+    def download_release_asset(self, repo: str, tag: str, name: str, **fields) -> dict:
+        """A release's files are GitHub's here so far (DGO-3605): said, nothing sent."""
+        raise GitError("הורדת קובץ מ-release נתמכת כרגע רק ב-GitHub.", status=501, kind="unsupported")
+
     def rerun_failed_jobs(self, repo: str, run_id: int) -> dict:
         """Actions runs are GitHub's here (DGO-2737): said, nothing sent."""
         raise GitError("הרצה חוזרת של משימות נכשלות נתמכת כרגע רק ב-GitHub.", status=501, kind="unsupported")

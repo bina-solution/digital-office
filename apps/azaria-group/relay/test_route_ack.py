@@ -137,6 +137,31 @@ class Reply(unittest.TestCase):
         self.assertEqual(json.loads(self.r.cmd("GET", route.ANS % (GROUP, 2668))),
                          [[6002, "היי, אני כאן."], [7001, "הדיסק תקין."]])
 
+    def test_a_cut_turn_says_so_and_never_no_answer_under_an_answer_already_sent(self):
+        # msg 5662: a turn cut before it finished is said in the DGO's language, and the desk has it again; when Words
+        # already sent his answer (the work-left hook sends the session on after it), only the rest was cut
+        pick = {"provider": "claude", "model": "claude-opus-5-5"}
+        route.conclude(Ctx(self.r, self.bot), self.data, "opus", pick, "s-1", "", None, "cut", "idle")
+        self.assertEqual(len(self.bot.said), 1)
+        self.assertIn("נקטע לפני שסיים לענות", self.bot.said[0][1])
+        self.bot.said.clear()
+        data = {"chat_id": GROUP, "message_id": 2669}
+        self.r.cmd("SET", route.ANS % (GROUP, 2669), json.dumps([[6003, "הנה הניתוח."]]), "EX", "60")
+        route.conclude(Ctx(self.r, self.bot), data, "opus", pick, "s-2", "", None, "cut", "idle")
+        self.assertEqual(len(self.bot.said), 1)
+        self.assertIn("שאר העבודה", self.bot.said[0][1])
+        self.assertNotIn("אין כאן תשובה", self.bot.said[0][1])
+
+    def test_a_turn_cut_after_only_its_own_opening_has_no_answer(self):
+        # the session's opening (OPEN_FIRST) went out, then its turn was cut: «בודק…» is no answer (the second reader)
+        pick = {"provider": "claude", "model": "claude-opus-5-5"}
+        self.r.cmd("SET", route.ANS % (GROUP, 2668), json.dumps([[6004, "בודק עכשיו את היומן."]]), "EX", "60")
+        route.conclude(Ctx(self.r, self.bot), self.data, "opus", pick, "s-3", "", None, "cut", "idle",
+                       opened="בודק עכשיו את היומן.")
+        self.assertEqual(len(self.bot.said), 1)
+        self.assertIn("נקטע לפני שסיים לענות", self.bot.said[0][1])
+        self.assertNotIn("שאר העבודה", self.bot.said[0][1])
+
     def test_without_a_first_reply_the_answer_is_replied_as_before(self):
         self.assertEqual(route.say(Ctx(self.r, self.bot), self.data, "answer"), 7001)
 
@@ -270,6 +295,71 @@ class LiveWords(unittest.TestCase):
         w.event("attempt.start", {})                                    # the next step began: that one was an answer
         self.assertEqual(self.bot.said, [(2700, route.RLM + ANSWER)])
 
+    def test_with_no_opening_asked_the_sessions_first_line_is_shown_before_its_tool(self):
+        # msg 5523: «@opus» showed nothing for 134–547 s, until its tools were done; told to open first (OPEN_FIRST), the
+        # session's first line is his first reply at once, and the rest of the answer comes below it, never doubled
+        w = self.words()
+        w.opening = "he"
+        w.event("turn.start", {})
+        w.event("attempt.start", {})
+        w.event("assistant", {"seq": 5, "text": "בודק עכשיו את הדלת של קלוד ואחזור עם המספרים."})
+        self.assertEqual(self.bot.said, [(2700, route.RLM + "בודק עכשיו את הדלת של קלוד ואחזור עם המספרים.")])
+        w.event("tool.call", {"seq": 5, "name": "bash"})
+        w.event("tool.result", {"seq": 6, "ok": True})
+        w.event("attempt.start", {})
+        w.event("assistant", {"seq": 7, "text": "בודק בינתיים עוד דבר."})   # not the first line: narration
+        w.event("tool.call", {"seq": 7, "name": "bash"})
+        w.event("tool.result", {"seq": 8, "ok": True})
+        w.event("assistant", {"seq": 9, "text": "בודק עכשיו את הדלת של קלוד ואחזור עם המספרים.\n\n" + ANSWER})
+        w.event("turn.end", {"seq": 10})
+        self.assertEqual([t for _, t in self.bot.said], [route.RLM + "בודק עכשיו את הדלת של קלוד ואחזור עם המספרים.",
+                                                         route.RLM + ANSWER])
+
+    def test_an_english_line_before_a_tool_is_no_opening_for_a_hebrew_reply(self):
+        w = self.words()
+        w.opening = "he"
+        w.event("attempt.start", {})
+        w.event("assistant", {"seq": 5, "text": "Let me check the item first."})
+        w.event("tool.call", {"seq": 5, "name": "bash"})
+        w.event("tool.result", {"seq": 6, "ok": True})
+        w.event("assistant", {"seq": 7, "text": "בודק עוד דבר אחד."})       # the opening was the first line or none
+        w.event("tool.call", {"seq": 7, "name": "bash"})
+        self.assertEqual(self.bot.said, [], "msg 5662: an English line about a tool is never his reply")
+
+    def test_a_first_step_that_called_a_tool_leaves_no_opening_for_the_next(self):
+        # the harness tells a step's tool before its text: that first line is narration, and so is the next step's
+        w = self.words()
+        w.opening = "he"
+        w.event("attempt.start", {})
+        w.event("delta", {"kind": "tool", "name": "bash"})
+        w.event("assistant", {"seq": 5, "text": "בודק…"})
+        w.event("tool.call", {"seq": 5, "name": "bash"})
+        w.event("tool.result", {"seq": 6, "ok": True})
+        w.event("attempt.start", {})
+        w.event("assistant", {"seq": 7, "text": "בודק עוד דבר אחד."})
+        w.event("tool.call", {"seq": 7, "name": "bash"})
+        self.assertEqual(self.bot.said, [])
+
+    def test_a_tool_before_any_words_leaves_no_opening(self):
+        # the Claude app's shape: a step that is only a tool call, then a Hebrew line before the next tool — narration
+        w = self.words()
+        w.opening = "he"
+        w.event("step.start", {"seq": 3})
+        w.event("tool.call", {"seq": 4, "name": "Bash"})
+        w.event("tool.result", {"seq": 5, "ok": True})
+        w.event("step.start", {"seq": 6})
+        w.event("assistant", {"seq": 7, "text": "מצאתי את הקובץ, עכשיו בודק את ההרשאות."})
+        w.event("step.end", {"seq": 8})
+        w.event("tool.call", {"seq": 9, "name": "Bash"})
+        self.assertEqual(self.bot.said, [])
+
+    def test_an_opening_that_is_the_whole_answer_is_sent_once(self):
+        w = self.words()
+        w.opening = "he"
+        w.event("assistant", {"seq": 3, "text": "היי, אני כאן."})
+        w.event("turn.end", {"seq": 4})
+        self.assertEqual(self.bot.said, [(2700, route.RLM + "היי, אני כאן.")])
+
     def test_a_short_answer_is_shown_once_its_step_is_known_as_one(self):
         w = self.words()
         w.event("attempt.start", {})
@@ -311,6 +401,16 @@ class LiveWords(unittest.TestCase):
         w.follow(lambda path: iter(lines), "s-1", until=10_000)
         self.assertEqual(self.bot.said, [(2700, route.RLM + "היי")], "the narration never, nothing after the turn's end")
 
+    def test_a_turn_cut_before_it_finished_posts_no_narration(self):
+        # msg 5662: the Claude app restarted while a session was writing its next tool call; the adapter closed the
+        # turn «idle», and its line about that tool went out as the answer to his Hebrew message
+        w = self.words()
+        w.event("step.start", {"seq": 11})
+        w.event("assistant", {"seq": 12, "text": "Analysis is ready. I'm recording it on DGO-2027, then answering him."})
+        w.event("step.end", {"seq": 13})
+        self.assertTrue(w.event("turn.end", {"seq": 14, "reason": "idle"}))
+        self.assertEqual(self.bot.said, [])
+
 
 class Outcome(unittest.TestCase):
     def test_the_answer_is_the_last_line_that_called_no_tool(self):
@@ -319,6 +419,27 @@ class Outcome(unittest.TestCase):
                {"type": "turn.end", "seq": 7, "reason": {"kind": "max-steps"}}]
         self.assertEqual(route.outcome(evs), ("answer", "היי, הכול תקין."))
         self.assertEqual(route.outcome(evs[:1] + evs[2:]), ("answer", "בודק…"))   # nothing else: better than nothing
+
+    def test_a_turn_cut_before_it_finished_is_no_answer(self):
+        # the Claude app's events, each block its own number (bina-claude adapter parse): msg 5662's turn
+        evs = [{"type": "turn.start", "seq": 1}, {"type": "step.start", "seq": 2},
+               {"type": "assistant", "seq": 3, "text": "Opened DGO-3621. Attaching his two photos to it."},
+               {"type": "step.end", "seq": 4}]
+        for why in ("idle", "interrupted", "cancelled"):
+            self.assertEqual(route.outcome(evs + [{"type": "turn.end", "seq": 5, "reason": why}]), ("cut", why))
+        # a finished turn — bina-ds says «done», the app «completed» — answers as before
+        for why in ("done", "completed"):
+            self.assertEqual(route.outcome(evs + [{"type": "turn.end", "seq": 5, "reason": why}])[0], "answer")
+        # the app's cap line ends its turn «idle» too: still read, so conclude says it as the limit
+        cap = [{"type": "turn.start", "seq": 1}, {"type": "assistant", "seq": 2,
+                                                  "text": "You've hit your weekly limit · resets Dec 20"},
+               {"type": "turn.end", "seq": 3, "reason": "idle"}]
+        self.assertEqual(route.outcome(cap), ("answer", "You've hit your weekly limit · resets Dec 20"))
+        # the app's own refusals end «idle» as well: a refusal, with its words — never a generic «cut»
+        for line in ("Prompt is too long", "API Error: getaddrinfo EAI_AGAIN api.anthropic.com",
+                     "Your organization has disabled Claude subscription access for Claude Code"):
+            got = route.outcome([cap[0], {"type": "assistant", "seq": 2, "text": line}, cap[2]])
+            self.assertEqual(got, ("error", {"message": line}), line)
 
 
 if __name__ == "__main__":

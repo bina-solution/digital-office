@@ -695,11 +695,11 @@ class Plane:
                 raise RuntimeError("no Plane project %s" % PROJECT)
         return self.pid
 
-    def find(self, ext: str):
+    def find(self, ext: str, source: str = "telegram"):
         """The item that carries this identity, or None (Plane answers the one item, or 404)."""
         try:
-            got = self.call("/projects/%s/issues/?external_source=telegram&external_id=%s"
-                            % (self.project(), urllib.parse.quote(ext)))
+            got = self.call("/projects/%s/issues/?external_source=%s&external_id=%s"
+                            % (self.project(), urllib.parse.quote(source), urllib.parse.quote(ext)))
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return None

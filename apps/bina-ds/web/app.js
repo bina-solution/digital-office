@@ -946,9 +946,21 @@
       ? `<div class="note warn" role="status"><b>${L("לא ידוע אם נשלח", "Not known whether sent")}</b><span>${esc(unsent.error || "")}${esc(again)}</span>${unsent.text ? `<span class="quote" dir="auto">«${esc(unsent.text.slice(0, 300))}»</span>` : ""}</div>`
       : `<div class="note err" role="alert"><b>${L("לא נשלח", "Not sent")}</b><span>${esc(unsent.error || "")}${unsent.back ? L(" ההודעה חזרה לתיבת הכתיבה.", " The message is back in the composer.") : ""}${esc(again)}</span>${!unsent.back && !unsent.fresh && unsent.text ? `<span class="quote" dir="auto">«${esc(unsent.text.slice(0, 300))}»</span>` : ""}</div>`));
     if (s && s.engine === "claude" && s.waiting) {
-      // an approval is answered where Claude asks it: the official app, or claude.ai/code — the same session
-      // through Remote Control, which also works from the phone
-      out.push(info("ask", `<div class="note ask"><b>${L("ממתין לך", "Waiting for you")}</b><span>${L("Claude מחכה לאישור או לתשובה.", "Claude is waiting for an approval or an answer.")} <a href="${esc(officialClaude(s.app))}" target="${outTarget}" rel="noopener">${L("פתיחה ביישום הרשמי", "Open in the official app")}</a> · <a href="https://claude.ai/code" target="_blank" rel="noopener">${L("או ב-claude.ai/code, גם מהטלפון", "or at claude.ai/code, from the phone too")}</a></span></div>`));
+      // Claude waits on a person (DGO-3597). Never a link away to the official app or claude.ai/code — the owner never
+      // opens them (msg 5569). A QUESTION («input needed») is answered right here: one tap on an option, which its door
+      // picks on the app's card; the first is the recommended one, and the office answers with it by itself at 10 min.
+      // An APPROVAL is the app's own check of a person: said, never pressed from here.
+      const q = s.question, asks = s.waiting === "input needed", busy = st.answering === s.id;
+      if (asks && q && (q.options || []).length) {
+        const opts = q.options.map((o) => `<button type="button" class="qopt" data-act="canswer" data-opt="${esc(o.label)}" aria-pressed="${!!o.chosen}" ${busy ? "disabled" : ""}><span dir="auto">${esc(o.label)}</span>${o.description ? `<small dir="auto">${esc(o.description)}</small>` : ""}</button>`).join("");
+        out.push(info(`cq${s.waiting_since || ""}`, `<div class="qcard" role="group" aria-label="${L("Claude שואל", "Claude asks")}"><div class="qhead">${ic("msg", "sm")}<b>${L("Claude שואל", "Claude asks")}</b><span class="qstate">${busy ? L("שולח את התשובה…", "Sending the answer…") : L("מחכה לתשובה שלך", "Waiting for your answer")}</span></div>
+          <div class="qitem"><p dir="auto">${esc(q.question || "")}</p><div class="qopts" role="group">${opts}</div></div>
+          <span class="qnote">${L("בלי תשובה תוך 10 דקות, הלשכה עונה באפשרות הראשונה.", "With no answer in 10 minutes, the office answers with the first option.")}</span></div>`));
+      } else {
+        out.push(info("ask", `<div class="note ask"><b>${L("ממתין", "Waiting")}</b><span>${asks
+          ? L("Claude שואל שאלה. היא תופיע כאן עם האפשרויות שלה בעוד רגע; בלי תשובה תוך 10 דקות, הלשכה עונה באפשרות הראשונה, ושאלה בלי אפשרויות היא מבטלת.", "Claude is asking a question. It shows here with its options in a moment; with no answer in 10 minutes, the office answers with the first option, and cancels a question that has none.")
+          : L("Claude מחכה לאישור הרשאה. אישור הוא הבדיקה של היישום עצמו, ואף סקריפט לא לוחץ עליו; אחרי 10 דקות זה נרשם בלוח ההתראות.", "Claude is waiting for a permission approval. An approval is the app's own check, and no script presses it; after 10 minutes it goes on the notice board.")}</span></div>`));
+      }
     }
     if (azaria) for (const call of s.questions || []) out.push({ k: "q", key: `q${call.call_id}`, call, busy: st.answering === call.call_id });
     if (azaria && Array.isArray(s.todos) && s.todos.length && s.todos.some((t) => t.status !== "completed")) out.push({ k: "todo", key: "todo", items: s.todos });
@@ -1774,6 +1786,19 @@
     st.answering = null; render(["body", "list", "top"]);
   }
 
+  // the answer to what a Claude conversation asks (DGO-3597): the option tapped, picked on the app's card by its door
+  async function answerClaude(option) {
+    const s = cur();
+    if (!s || !option || st.answering) return;
+    st.answering = s.id; render(["body"]);
+    try {
+      await api(`sessions/${encodeURIComponent(s.id)}/answer`, { method: "POST", body: JSON.stringify({ option, app: s.app }) });
+      s.waiting = null; s.question = null; s.running = true;
+      toast(L(`נענה: «${option}»`, `Answered: «${option}»`));
+    } catch (e) { toast(e.message); }
+    st.answering = null; render(["body", "list", "top"]);
+  }
+
   // a conversation's name and its place on the shelf — Azaria's harness keeps both; the list follows at once
   async function renameSave() {
     const id = st.popId, s = sessionOf(id), input = document.getElementById("rename-box");
@@ -2068,6 +2093,7 @@
       return;
     }
     if (a === "answer") return answerQuestion(b.dataset.qcall);
+    if (a === "canswer") return answerClaude(b.dataset.opt);
     if (a === "drawer") { st.drawer = true; return render([]); }
     if (a === "drawer-close") { st.drawer = false; return render([]); }
     if (a === "new") return open("new");

@@ -82,6 +82,14 @@ services:
     - --serversTransport.forwardingTimeouts.idleConnTimeout=600s
     - --certificatesresolvers.myresolver.acme.httpchallenge=true
     - --certificatesresolvers.myresolver.acme.httpchallenge.entrypoint=web
+    # AN OFFICE BEHIND ANOTHER'S EDGE takes its certificates by TLS-ALPN-01 (DGO-3588): the front's own ACME router
+    # (acme-http@internal, priority 9223372036854775807) answers every HTTP-01 on port 80, the neighbour's too, while
+    # on 443 the front passes the neighbour's names through by SNI untouched (config/neighbours.yaml). Measured
+    # 2026-12-17 against Pebble, through a front shaped like Examplen's: lego took «tls-alpn-01» (it is preferred when
+    # both are offered) and the certificate was issued in 9 s, served back through the front. ONLY a neighbour sets
+    # it: a front with it intercepts acme-tls/1 itself and its neighbour's challenge never arrives (measured:
+    # TLSV1_UNRECOGNIZED_NAME). false is the resolver as before (Examplen's edge with it: the same routers, no new error)
+    - --certificatesresolvers.myresolver.acme.tlschallenge=${EDGE_ACME_TLSALPN:-false}
     - --certificatesresolvers.myresolver.acme.email=${TRAEFIK_ACME_EMAIL:-person88.x@example.com}
     - --certificatesresolvers.myresolver.acme.storage=/etc/traefik/acme.json
     # ONE CERTIFICATE FOR THE WHOLE OFFICE (DGO-2614). `myresolver` orders a certificate per app address over HTTP-01,
@@ -219,7 +227,9 @@ services:
     build:
       context: ./socket-proxy
       dockerfile: Dockerfile
-    image: digital-office-socket-proxy:latest
+    # an office beside another on the same engine names its local images (DGO_LOCAL_IMAGE_PREFIX, platform-base/
+    # console's compose says why, DGO-3588); unset, the name is today's to the byte
+    image: ${DGO_LOCAL_IMAGE_PREFIX:-digital-office}-socket-proxy:latest
     container_name: docker-socket-proxy-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     volumes:

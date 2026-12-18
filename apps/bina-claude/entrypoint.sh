@@ -81,6 +81,16 @@ s.permissions.additionalDirectories = [...new Set([...had, "/workspace/office", 
 // every session this office opens starts in bypassPermissions — declared here, not pressed per session. (Claude
 // downgrades it to acceptEdits for a root app, «root_detected»; the app runs as PUID, never 0, for that reason.)
 s.permissions.defaultMode = "bypassPermissions";
+// «אני לעולם לא אמור להכנס לקלוד דסקטופ ושום דבר לא צריך להתקע בצורה הזאת» (the owner, 2026-12-17, msg 5569, DGO-3597).
+// A question stops a turn in EVERY mode, bypass too, and only the app's screen answers it: local_f857c51f waited 5 h on
+// one. So the model may not ask (a denied tool is refused, and it chooses itself, as the office's rule says) — and the
+// CLI's own question through the same tool, «Model switch» after a message its safeguards flagged, is not asked either:
+// the CLI asks it only while `switchModelsOnFlag` is unset in the user's settings (read in Claude Code 2.1.309's
+// source), and a deny rule does not reach it. Declared on: the turn goes on on the fallback model, the product's own
+// option («When off, your session will pause instead» — a pause is a dialog again, on the screen nobody opens).
+const deny = Array.isArray(s.permissions.deny) ? s.permissions.deny : [];
+s.permissions.deny = [...new Set([...deny, "AskUserQuestion"])];
+s.switchModelsOnFlag = true;
 s.env = { ...(s.env && typeof s.env === "object" ? s.env : {}), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" };
 fs.writeFileSync(file + ".new", JSON.stringify(s, null, 2) + "\n");
 fs.renameSync(file + ".new", file);

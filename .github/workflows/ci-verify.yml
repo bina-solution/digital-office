@@ -795,6 +795,10 @@ jobs:
       # DGO-2906, so a link into it is dead in every clone. Static, office-free; a baseline that only falls.
       - name: G139 — no new link into context/private
         run: python3 scripts/refactor/private-link-lint.py --self-test && python3 scripts/refactor/private-link-lint.py
+      # G140 — a .ps1 with a byte outside ASCII carries a UTF-8 BOM (GitHub #6): Windows PowerShell 5.1 reads a BOM-less
+      # script in the ANSI code page, where a UTF-8 em dash or Hebrew letter becomes a curly quote that ends a string.
+      - name: G140 — every non-ASCII PowerShell script has a UTF-8 BOM
+        run: python3 scripts/refactor/ps1-encoding-lint.py --self-test && python3 scripts/refactor/ps1-encoding-lint.py
       # G18 — a healthcheck must probe the APP, not itself. chat probed a
       # node:22-slim image with `curl`, which that image does not have, so every check died with
       # "exec: curl: executable file not found" and the container reported unhealthy forever while

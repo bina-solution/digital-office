@@ -699,6 +699,18 @@ def units(root: Path, owner: str) -> tuple:
     return svc, tim
 
 
+def unit_name(d: Path) -> str:
+    """dgo-progress, or dgo-progress-<project> beside another office's on the same server (scripts/office_unit.py,
+    DGO-3588: one fixed name let the second office's install rewrite the first's unit with its own checkout)."""
+    try:
+        spec = importlib.util.spec_from_file_location("office_unit", Path(__file__).resolve().parent / "office_unit.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.name(UNIT, ROOT, d)
+    except Exception:                            # the name it always had: a run that cannot ask still installs
+        return UNIT
+
+
 def install() -> int:
     if not (Path("/run/systemd/system").is_dir()):
         print("progress: this host has no systemd — the hourly measure is not installed here")
@@ -707,7 +719,8 @@ def install() -> int:
     owner = ROOT.owner()
     svc, tim = units(ROOT, owner)
     d = Path("/etc/systemd/system")
-    for name, body in ((f"{UNIT}.service", svc), (f"{UNIT}.timer", tim)):
+    unit = unit_name(d)
+    for name, body in ((f"{unit}.service", svc), (f"{unit}.timer", tim)):
         if (d / name).exists() and (d / name).read_text() == body:
             continue
         try:
@@ -717,11 +730,11 @@ def install() -> int:
         if r is None or r.returncode != 0:
             print(f"progress: could not write {d / name} (needs root or passwordless sudo)")
             return 1
-    for cmd in (["systemctl", "daemon-reload"], ["systemctl", "enable", "--now", f"{UNIT}.timer"]):
+    for cmd in (["systemctl", "daemon-reload"], ["systemctl", "enable", "--now", f"{unit}.timer"]):
         if subprocess.run(sudo + cmd, capture_output=True).returncode != 0:
             print(f"progress: `{' '.join(cmd)}` failed")
             return 1
-    print(f"progress: {UNIT}.timer installed — every hour at :02, as {owner}")
+    print(f"progress: {unit}.timer installed — every hour at :02, as {owner}")
     return 0
 
 

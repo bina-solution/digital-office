@@ -535,8 +535,8 @@ class Lanes:
                 usd = self.cost(str(ln.get("session") or ""))
             except Exception:                 # noqa: BLE001 — a door that cannot say leaves the row open, never kills
                 usd = None
-            if usd is not None:
-                costs.freeze(r, key, str(ln.get("session") or ""), usd)
+            # with no figure too: a Claude row is marked left, and the session's next request closes it (DGO-3630)
+            costs.freeze(r, key, str(ln.get("session") or ""), usd)
         if rest and key:
             t = self.clock()
             _, n, _ = rest_of(r.cmd("HGET", REST, key))
