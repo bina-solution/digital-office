@@ -4,6 +4,7 @@
     python3 scripts/refactor/plane-tests-lint.py              # run them; exit 1 if one fails
     python3 scripts/refactor/plane-tests-lint.py --strict     # …and if one could not be run here
     python3 scripts/refactor/plane-tests-lint.py --in-images  # …on an office: in its own app's image
+    python3 scripts/refactor/plane-tests-lint.py --reach      # the runner's load, and each measured budget's reach
     python3 scripts/refactor/plane-tests-lint.py --self-test
 
 WHY THIS EXISTS. The planes keep their unit tests beside their code — `platform/manager/test_*.py`,
@@ -309,7 +310,8 @@ def skipped_whole(returncode: int, out: str, whole: str) -> tuple[str, str] | No
 #: honours it up to G72_TIMEOUT_MAX_S, so a hang is still caught. scripts/test_follow_suite.py ran its two halves
 #: under its OWN 1200 s ceiling (1b9a66017), and G72's flat 900 s killed it first on two hosted runs on 2026-12-10
 #: (48490122654, 48515234004): two budgets for one file, and the gate's was the smaller (DGO-3095 cell 9.9). Its
-#: halves now share the budget it declares here, less a minute: one number for the file.
+#: halves then shared the budget it declared here, less a minute: one number for the file. The suite outgrew that
+#: ceiling too, on the loaded Dell (2026-12-20, DGO-3836), and is now three files of two parts each, each with its own.
 G72_TIMEOUT_S = 900
 G72_TIMEOUT_MAX_S = 1800
 _DECLARED_TIMEOUT = re.compile(r"^G72_TIMEOUT_S\s*=\s*(\d+)\s*(?:#.*)?$", re.M)
@@ -322,6 +324,90 @@ def budget(test: pathlib.Path) -> int:
     except OSError:
         return G72_TIMEOUT_S
     return min(int(m.group(1)), G72_TIMEOUT_MAX_S) if m else G72_TIMEOUT_S
+
+
+#: WHAT A BUDGET WAS MEASURED AGAINST (DGO-3836). A file that declares its own budget also says what it took on the
+#: line's runner: `G72_MEASURED = "<s> s at load <l> on <n> cores (<where, when>)"`. At the slow lane's start
+#: (scripts/ci/gates.sh) `--reach` reads the runner's load and memory and says, for each such file, what that
+#: measurement comes to at today's load, and OUT OF REACH when that is past the budget. v0.4.3's seventh candidate
+#: read red twice on a budget the Dell's load had put out of reach, each time two hours after the run began (2026-12-20).
+#: The scale is the load per core above 1, the 5-minute average: a run's share of a core shrinks as the queue for it
+#: grows. It is an estimate, never a verdict: nothing is skipped or held for it.
+_DECLARED_MEASURE = re.compile(r'^G72_MEASURED\s*=\s*"(\d+) s at load (\d+(?:\.\d+)?) on (\d+) cores', re.M)
+
+
+def runner_now() -> dict:
+    """This machine's load (1, 5 and 15 min), its cores, and the memory available to it, in MB (None: unreadable).
+
+    In a container the load and /proc/meminfo are the host's; the container's own limit is cgroup v2's memory.max,
+    and what is left of it is said beside the host's when it has one (the Dell's runner has 4 GB)."""
+    try:
+        load = tuple(float(x) for x in pathlib.Path("/proc/loadavg").read_text().split()[:3])
+    except (OSError, ValueError):
+        try:
+            load = os.getloadavg()
+        except (AttributeError, OSError):   # Windows has none; nor has a host that hides it
+            load = (0.0, 0.0, 0.0)
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+    avail = limit = used = None
+    try:
+        m = re.search(r"^MemAvailable:\s+(\d+) kB", pathlib.Path("/proc/meminfo").read_text(), re.M)
+        avail = int(m.group(1)) // 1024 if m else None
+    except OSError:
+        pass
+    try:
+        raw = pathlib.Path("/sys/fs/cgroup/memory.max").read_text().strip()
+        if raw.isdigit():
+            limit = int(raw) // 2**20
+            used = int(pathlib.Path("/sys/fs/cgroup/memory.current").read_text().strip()) // 2**20
+    except (OSError, ValueError):
+        limit = used = None
+    return {"load": load, "cores": cores, "avail_mb": avail, "limit_mb": limit, "used_mb": used}
+
+
+def reach(test: pathlib.Path, now: dict) -> tuple[str, str] | None:
+    """("in reach" | "OUT OF REACH" | "UNMEASURED", the line that says so) for a test file that declares a budget of its
+    own or a measurement; None for one that declares neither.
+
+    A budget of its own with no measurement beside it (or one this pattern cannot read) is UNMEASURED, and said: a
+    budget nobody measured is the shape that went red (the second reader of DGO-3836)."""
+    try:
+        src = test.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    m = _DECLARED_MEASURE.search(src)
+    if not m:
+        if _DECLARED_TIMEOUT.search(src):
+            return "UNMEASURED", (f"its own budget of {budget(test)} s was never measured: no line "
+                                  '`G72_MEASURED = "<s> s at load <l> on <n> cores (…)"` beside it')
+        return None
+    took, then_load, then_cores = int(m.group(1)), float(m.group(2)), int(m.group(3))
+    load, cores = now["load"][1], max(1, now["cores"])
+    need = took * max(1.0, load / cores) / max(1.0, then_load / max(1, then_cores))
+    limit = budget(test)
+    return ("in reach" if need <= limit else "OUT OF REACH"), (
+        f"{took} s at load {then_load:g} on {then_cores} cores comes to ~{need:.0f} s at load {load:g} on {cores}; "
+        f"its budget is {limit} s")
+
+
+def say_reach(repo: pathlib.Path, now: dict | None = None) -> int:
+    """`--reach`: the runner's load and memory, and each measured budget in or out of reach at that load. Exit 0."""
+    now = now or runner_now()
+    mem = f"{now['avail_mb']} MB of memory available" if now["avail_mb"] is not None else "memory unreadable"
+    if now["limit_mb"] is not None:
+        mem += f" (this container: {now['limit_mb'] - now['used_mb']} MB of its {now['limit_mb']} MB free)"
+    print(f"  the runner: load {' '.join(f'{x:g}' for x in now['load'])} (1, 5, 15 min) on {now['cores']} cores; {mem}")
+    for test in discover(repo):
+        got = reach(test, now)
+        if got is None:
+            continue
+        said, line = got
+        rel = test.relative_to(repo).as_posix()
+        print(f"  G72 budget {said}  {rel} — {line}")
+        if said != "in reach" and os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=G72 budget {said.lower()}::{rel}: {line} — it may be cut with every check passing; "
+                  "the runner's load or the missing measurement is the cause, not the change")
+    return 0
 
 
 def run(test: pathlib.Path, repo: pathlib.Path) -> tuple[str, str]:
@@ -988,6 +1074,40 @@ def self_test() -> int:
     res, alone = run_all(fake, pathlib.Path("/x"), 1, runner=runner)
     parallel += [res[fake[2]][0] == "FAIL" and alone == [] and max(calls.values()) == 1]
     ok = ok and all(parallel)
+    # …a measured budget's reach at the runner's load (--reach, DGO-3836): the measurement scaled by the load per core
+    # above 1, the budget capped as the run caps it; a budget of its own that nobody measured is said, never passed
+    # over; a file with neither says nothing
+    budgets: list = []
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    try:
+        measured, plain, over = tmp / "test_measured.py", tmp / "test_plain.py", tmp / "test_over.py"
+        bare, odd = tmp / "test_bare.py", tmp / "test_odd.py"
+        measured.write_text('G72_TIMEOUT_S = 1800\nG72_MEASURED = "600 s at load 8 on 4 cores (a stand-in)"\n',
+                            encoding="utf-8")
+        plain.write_text("G72_TIMEOUT_S = 1800\n", encoding="utf-8")
+        over.write_text('G72_TIMEOUT_S = 5000\nG72_MEASURED = "1000 s at load 2 on 4 cores (a stand-in)"\n',
+                        encoding="utf-8")
+        bare.write_text('if __name__ == "__main__":\n    print("fine")\n', encoding="utf-8")
+        odd.write_text('G72_TIMEOUT_S = 1800\nG72_MEASURED = "600 s at load 1.2.3 on 4 cores (a typo)"\n',
+                       encoding="utf-8")
+
+        def at(load: float) -> dict:
+            return {"load": (99.0, load, 0.0), "cores": 4, "avail_mb": 1, "limit_mb": None, "used_mb": None}
+        budgets = [reach(measured, at(8.0)) == ("in reach", "600 s at load 8 on 4 cores comes to ~600 s at load 8 on 4; "
+                                                            "its budget is 1800 s"),
+                   reach(measured, at(20.0))[0] == "in reach" and "~1500 s" in reach(measured, at(20.0))[1],
+                   reach(measured, at(28.0))[0] == "OUT OF REACH" and "~2100 s" in reach(measured, at(28.0))[1],
+                   "~300 s" in reach(measured, at(1.0))[1],      # a lighter runner than the measured one
+                   reach(plain, at(1.0)) == ("UNMEASURED", "its own budget of 1800 s was never measured: no line "
+                                                           '`G72_MEASURED = "<s> s at load <l> on <n> cores (…)"` beside it'),
+                   reach(odd, at(1.0))[0] == "UNMEASURED",       # a measurement it cannot read: said, no crash
+                   reach(bare, at(28.0)) is None,
+                   # the budget a file declares past G72's ceiling is the ceiling, here as in the run
+                   reach(over, at(8.0)) == ("OUT OF REACH", "1000 s at load 2 on 4 cores comes to ~2000 s at load 8 "
+                                                            f"on 4; its budget is {G72_TIMEOUT_MAX_S} s")]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    ok = ok and all(budgets)
     # …and the half that runs a test in its app's image: which image, and what its answer means
     built = {"apps/mail": "mail-all", "apps/mail/mailapi": "mailapi", "platform-base/console": "console"}
     image = [
@@ -1049,10 +1169,12 @@ def self_test() -> int:
     setup = ("_____ ERROR at setup of TestB.test_x _____\nE   RuntimeError: no db\n_____ TestA.test_x _____\nE   assert 1 == 2\n"
              "FAILED t.py::TestA::test_x\n")
     secret_id = case("FAIL", "test_browser42_signin_300ms_35x32_n8ns", tb + "AssertionError: REDIS_PASSWORD=S3cr3t99\n")
-    began = time.monotonic()
+    # the CPU this process spent, not the wall clock: a pattern that crawls crawls on the CPU, and a loaded runner
+    # stretches only the wall (at load 30 on the HP's 6 cores the wall clock passed 2 s once in four runs, DGO-3836)
+    began = time.process_time()
     for hard in ("key_" * 500, "token" * 400, "pass-" * 400, "9f" * 1000, "a://" * 500, "%" * 2000, "x@" * 1000):
         mask(hard)
-    quick = time.monotonic() - began
+    quick = time.process_time() - began
     real = pathlib.Path(tempfile.mkdtemp())
     try:
         (real / "test_real.py").write_text(
@@ -1097,7 +1219,7 @@ def self_test() -> int:
         mask("Authorization: ApiKey abc123") == "Authorization: «…»",
         mask("POSTGRES_PASSWORD=Xy7&kLm9;Qw") == "POSTGRES_PASSWORD=«…»",
         mask("expected 94ffa5224e1c0d3b5a6f7e8d9c0b1a2f3e4d5c6b here") == "expected 94ffa5224… here",
-        mask("mail to person23@example.com, call 054-1234567") == "mail to «…», call «…»",
+        mask("mail to person27@example.com, call 054-1234567") == "mail to «…», call «…»",
         all(mask(s) == s for s in (name, "/home/runner/work/digital-office/digital-office/.env", "KeyError: 'x'",
                                    "FAILED apps/x/test_token.py::test_token_is_read - assert 1 == 2", "no such key: office_name",
                                    "keys=3", "basic authentication failed", rule, "apps/project-pln/plans/v040b.yaml",
@@ -1206,10 +1328,11 @@ def self_test() -> int:
     print("\nplane-tests-lint self-test: "
           + ("16/16 outcomes told apart (planes, apps, self-tests, the map's tools, a live name, a refused loopback, a browser playwright has not, a test that says it could not run, a pytest module that skips itself, a failure beside a skip); a failing test fails the gate, an unrunnable one "
              f"only under --strict; {sum(parallel)}/{len(parallel)} several at a time; "
+             f"{sum(budgets)}/{len(budgets)} a measured budget's reach at the runner's load; "
              f"{sum(image)}/{len(image)} about a test's own image; "
              f"{sum(reasons)}/{len(reasons)} a failing test's own reason, masked"
              if ok else "FAILED — got " + str(got) + " · several at a time " + str(parallel)
-             + " · image cases " + str(image) + " · reason cases " + str(reasons)))
+             + " · budgets " + str(budgets) + " · image cases " + str(image) + " · reason cases " + str(reasons)))
     return 0 if ok else 1
 
 
@@ -1219,7 +1342,11 @@ def main() -> int:
     ap.add_argument("--in-images", action="store_true",
                     help="on an office: a test this machine cannot run is run in its own app's image")
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--reach", action="store_true",
+                    help="say the runner's load and memory, and each measured budget in or out of reach at that load")
     a = ap.parse_args()
+    if a.reach:
+        return say_reach(REPO)
     return self_test() if a.self_test else check(REPO, a.strict, a.in_images)
 
 

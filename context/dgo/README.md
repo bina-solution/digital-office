@@ -85,6 +85,7 @@ still-live n8n sync content moved into [n8n-cli.md](../private/docs/n8n-cli.md).
 | `browser42-handoff-from-domains.md` | What `apps/domains` needs from browser42 (2026-09-23): the MCP interface it uses, and the evidence for a solid link. |
 | `browser42-resource-and-load-report-2026-09-22.md` | browser42 and the office measured on 2026-09-22 (4 cores, 4.9 GiB): the 1456 MiB peak behind its compose limit. |
 | `captcha.md` | Human-verification challenges and the office browser (DGO-504): the measured Turnstile case, what passes in 2026, what we do. |
+| `dgo-on-the-host.md` | **The DGO on its host** (DGO-3690, 2026-12-18): what the product installs on Windows, macOS and Linux and where (by the code, and as measured on the HP), every outside dependency and which can go, which settings have a screen and which only a terminal, eleven findings, and the plan for one install and ONE Settings app with a «This computer» section; its simulation is `packaging/desktop/sim/host.html`. |
 | `central-business-system-keys.md` | The master table of every `.env` key (purpose, consumer, kind, required, default) and the recovery when `.env` is lost. |
 | `gmail-onboardin-imap-stmp.md` | Gmail for IMAP/SMTP automation by app password, no API/OAuth: what an account needs, and the `GMAIL_IMAP_*` keys. |
 

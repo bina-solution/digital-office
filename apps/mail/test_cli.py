@@ -257,13 +257,13 @@ class Send(unittest.TestCase):
     def test_what_it_cannot_send_as_asked_is_refused_before_anything_is_sent(self):
         for argv in (("send",), ("send", "not json"), ("send", '["dana@example.com"]'),
                      ("send", '{"to": "dana", "subject": "s", "body": "b"}'),
-                     ("send", '{"to": "person7@example.com, person51@example.com", "subject": "s", "body": "b"}'),
+                     ("send", '{"to": "person7@example.com, person55@example.com", "subject": "s", "body": "b"}'),
                      ("send", '{"to": ["dana@example.com"], "subject": "s", "body": "b"}'),
                      ("send", '{"to": "dana@example.com", "subject": "s", "body": ["line 1", "line 2"]}'),
                      ("send", '{"to": "dana@example.com", "subject": "s"}'),
-                     ("send", '{"to": "dana@example.com", "subject": "s", "body": "b", "cc": "person52@example.com"}'),
+                     ("send", '{"to": "dana@example.com", "subject": "s", "body": "b", "cc": "person56@example.com"}'),
                      ("send", '{"to": "dana@example.com", "subject": "s", "body": "b", "connection_id": "c"}'),
-                     ("send", '{"to": "person53@example.com", "to": "person54@example.com", "subject": "s", "body": "b"}'),
+                     ("send", '{"to": "person57@example.com", "to": "person58@example.com", "subject": "s", "body": "b"}'),
                      ("send", self.MAIL, "extra")):
             code, _, sent = self.send(*argv)
             self.assertNotEqual(code, 0, argv)

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#: flow — the chat's events (a question answered, one that failed), the last 10 and then live:  ./dgo ai-openwebui flow [-n N] [--once] [--json]
+# The app's stream on the office's event stream (flow.v1): the platform's reader, for `dgo:flow:ai-openwebui`.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec bash "${SCRIPT_DIR}/../../../platform-base/redis/hooks/flow" ai-openwebui "$@"

@@ -1,0 +1,349 @@
+/* «הטלפון» — the screen of apps/phone (DGO-3686): the device, its screen, a message or a call, and the log.
+ *
+ * Embedded under the console at /a/phone/: every address is relative (api/…), read off where the page is.
+ * What reaches a person — a message, a call — is confirmed with its facts first (to whom, what), never sent
+ * by one tap. A refusal is said in the owner's words with its cause: what he has not allowed names which,
+ * and where he allows it (the phone's own «הטלפון» screen, dgo://phone).
+ */
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var api = function (path) { return "api/" + path; };
+
+  // every name the engine speaks, in the office's words — the key stays in the title
+  var NET = { wifi: "Wi-Fi", cellular: "סלולרי", ethernet: "כבל", other: "רשת אחרת", none: "אין רשת" };
+  var OP = {
+    "sms.send": "שליחת SMS", "sms.list": "קריאת הודעות", call: "חיוג", "call.end": "ניתוק", calls: "יומן שיחות",
+    apps: "רשימת היישומים", "app.open": "פתיחת יישום", screen: "צילום מסך", "screen.read": "קריאת המסך",
+    tap: "הקשה", swipe: "גלילה", type: "הקלדה", key: "מקש", give: "מי שולט בטלפון"
+  };
+  var CODE = {
+    permission: "הבעלים לא אישר", rate: "יותר מדי בדקה", bridge: "היישום לא רץ בטלפון",
+    unsupported: "האנדרואיד הזה לא יכול", input: "בקשה שגויה", failed: "נכשל",
+    pending: "ממתין לאישור הרשת", busy: "הטלפון היה עסוק", asked: "התבקש, בלי תשובה"
+  };
+  // not failures: what happened is not known yet, and the row says so in its own colour
+  var UNSURE = {pending: true, asked: true};
+  var GIVES = [["sms", "הודעות SMS"], ["calls", "שיחות"], ["control", "שליטה בטלפון"]];
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function ltr(text, mono) { return el("span", "ltr" + (mono ? " mono" : ""), text); }
+  function note(where, kind, text) {
+    where.textContent = "";
+    if (text) where.appendChild(el("div", "note" + (kind ? " " + kind : ""), text));
+  }
+  function when(iso) {
+    var d = new Date(iso);
+    if (isNaN(d)) return "";
+    var p = function (n) { return (n < 10 ? "0" : "") + n; };
+    return p(d.getDate()) + "." + p(d.getMonth() + 1) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+
+  // one ask of the office: its JSON, or a sentence that names the cause
+  function ask(path, body) {
+    var opt = { headers: { Accept: "application/json" }, credentials: "same-origin" };
+    if (body !== undefined) {
+      opt.method = "POST";
+      opt.headers["Content-Type"] = "application/json";
+      opt.body = JSON.stringify(body);
+    }
+    return fetch(api(path), opt).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.ok) return j;
+        var e = new Error(j.error || ("הלשכה ענתה " + r.status));
+        e.code = j.code || "";
+        e.needs = j.needs || "";
+        throw e;
+      });
+    }, function () {
+      throw new Error("הלשכה שבטלפון לא ענתה. בדקו שהיישום פתוח ושיש קישור אליו.");
+    });
+  }
+  function busy(btn, on) {
+    btn.disabled = on;
+    if (on) { btn.dataset.say = btn.textContent; btn.textContent = "רגע…"; }
+    else if (btn.dataset.say) { btn.textContent = btn.dataset.say; }
+  }
+
+  // ── the device ─────────────────────────────────────────────────────────────────────────────────
+  function device() {
+    return ask("status").then(function (s) {
+      var body = $("device-body");
+      body.textContent = "";
+      var dl = el("dl");
+      var fact = function (k, v) { dl.appendChild(el("dt", "", k)); var dd = el("dd"); dd.appendChild(v); dl.appendChild(dd); };
+      fact("דגם", ltr(s.model || ""));
+      fact("אנדרואיד", ltr(String(s.android || "")));
+      if (s.battery != null) fact("סוללה", el("span", "", s.battery + "%" + (s.charging ? " · בטעינה" : "")));
+      fact("רשת", el("span", "", (NET[s.network] || s.network || "") + (s.operator ? " · " + s.operator : "")));
+      body.appendChild(dl);
+      var row = el("div", "row");
+      var a = s.allowed || {};
+      var missing = [];
+      GIVES.forEach(function (g) {
+        var c = el("span", "chip " + (a[g[0]] ? "ok" : "warn"), g[1] + (a[g[0]] ? " · מאושר" : " · ממתין לאישור"));
+        c.title = g[0];
+        row.appendChild(c);
+        if (!a[g[0]]) missing.push(g[1]);
+      });
+      body.appendChild(row);
+      if (missing.length) {
+        var n = el("div", "note");
+        n.appendChild(el("span", "", "הבעלים עוד לא אישר: " + missing.join(", ") + ". מאשרים בטלפון עצמו — "));
+        var link = el("a", "", "מסך «הטלפון» במכשיר");
+        link.href = "dgo://phone";
+        n.appendChild(link);
+        body.appendChild(n);
+      }
+    }).catch(function (e) {
+      var body = $("device-body");
+      body.textContent = "";
+      body.appendChild(el("div", "note bad", e.message));
+    });
+  }
+
+  // ── the screen ─────────────────────────────────────────────────────────────────────────────────
+  var shown = "";
+
+  // ── who controls the phone ───────────────────────────────────────────
+  // The offices this phone joined, how each one's link stands, and which of them were given the phone.
+  // Giving is confirmed with its facts; taking back is one tap — it only ever closes a door.
+  var giveTo = null;
+  function linkChip(st) {
+    if (!st) return el("span", "chip", "אין קישור");
+    if (st.up) return el("span", "chip ok", "מחובר");
+    var c = el("span", "chip warn", st.carried ? "מתחבר…" : "לא מחובר");
+    if (st.error) c.title = st.error;
+    return c;
+  }
+  function giveSettle() {
+    giveTo = null;
+    $("give-confirm").hidden = true;
+  }
+  function setGiven(office, on, btn) {
+    if (btn) busy(btn, true);
+    return ask("give", { office: office, on: on }).then(function () {
+      note($("give-note"), "ok", on ? "הלשכה קיבלה שליטה בטלפון." : "השליטה נלקחה מהלשכה.");
+    }, function (e) { note($("give-note"), "bad", e.message); }).then(function () {
+      if (btn) busy(btn, false);
+      giveSettle();
+      peers();
+      logRows();
+    });
+  }
+  function peers() {
+    return ask("give").then(function (j) {
+      var card = $("give");
+      if (j.remote) { card.hidden = true; return; } // seen from another office: decided on the phone alone
+      card.hidden = false;
+      var body = $("give-body");
+      body.textContent = "";
+      if (j.error) body.appendChild(el("div", "note bad", j.error));
+      var list = j.offices || [];
+      if (!list.length) {
+        body.appendChild(el("p", "", "הטלפון עוד לא צומד לאף לשכה. מצמדים ביישום «הרחבת הלשכה», ואז היא מופיעה כאן."));
+        return;
+      }
+      list.forEach(function (o) {
+        var row = el("div", "peer");
+        var who = el("div", "who");
+        who.appendChild(el("span", "name", o.label || o.office));
+        who.appendChild(ltr(o.office, true));
+        who.appendChild(linkChip(o.link));
+        if (o.given) who.appendChild(el("span", "chip ok", "שולטת בטלפון" + (o.since ? " מאז " + when(o.since * 1000) : "")));
+        row.appendChild(who);
+        var b = el("button", o.given ? "" : "main", o.given ? "להפסיק את השליטה" : "לתת שליטה");
+        b.type = "button";
+        b.addEventListener("click", function () {
+          note($("give-note"), "", "");
+          if (o.given) { setGiven(o.office, false, b); return; }
+          giveTo = o.office;
+          var facts = $("give-facts");
+          facts.textContent = "";
+          facts.appendChild(el("span", "", "לתת ללשכה «" + (o.label || o.office) + "» שליטה בטלפון? מי שעובד בה יוכל לשלוח SMS ולחייג מהמספר שלך, לפתוח יישומים ולראות את המסך. כל פעולה נרשמת ביומן."));
+          $("give-confirm").hidden = false;
+          $("give-yes").focus();
+        });
+        row.appendChild(b);
+        body.appendChild(row);
+      });
+    }).catch(function (e) {
+      $("give").hidden = false;
+      var body = $("give-body");
+      body.textContent = "";
+      body.appendChild(el("div", "note bad", e.message));
+    });
+  }
+  function shoot() {
+    var btn = $("shoot");
+    busy(btn, true);
+    return fetch(api("screen"), { credentials: "same-origin" }).then(function (r) {
+      if (!r.ok) {
+        return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || ("הלשכה ענתה " + r.status)); });
+      }
+      return r.blob();
+    }).then(function (png) {
+      if (shown) URL.revokeObjectURL(shown);
+      shown = URL.createObjectURL(png);
+      var img = el("img");
+      img.alt = "המסך של הטלפון";
+      img.src = shown;
+      var box = $("shot");
+      box.textContent = "";
+      box.appendChild(img);
+      note($("screen-note"), "", "");
+    }).catch(function (e) {
+      note($("screen-note"), "bad", e.message);
+    }).then(function () { busy(btn, false); logRows(); });
+  }
+  function key(name, btn) {
+    busy(btn, true);
+    ask("input", { action: "key", key: name }).then(function () {
+      return new Promise(function (ok) { setTimeout(ok, 700); }).then(shoot);
+    }, function (e) { note($("screen-note"), "bad", e.message); }).then(function () { busy(btn, false); });
+  }
+  function apps() {
+    var box = $("apps");
+    if (!box.hidden) { box.hidden = true; return; }
+    var btn = $("apps-show");
+    busy(btn, true);
+    ask("apps").then(function (j) {
+      box.textContent = "";
+      (j.apps || []).forEach(function (a) {
+        var b = el("button", "", a.name);
+        b.type = "button";
+        b.title = a.package;
+        b.addEventListener("click", function () {
+          busy(b, true);
+          ask("apps/open", { package: a.package }).then(function () {
+            return new Promise(function (ok) { setTimeout(ok, 1200); }).then(shoot);
+          }, function (e) { note($("screen-note"), "bad", e.message); }).then(function () { busy(b, false); });
+        });
+        box.appendChild(b);
+      });
+      if (!box.childNodes.length) box.appendChild(el("span", "muted", "הטלפון לא החזיר יישומים"));
+      box.hidden = false;
+    }, function (e) { note($("screen-note"), "bad", e.message); }).then(function () { busy(btn, false); });
+  }
+
+  // ── a message, a call ──────────────────────────────────────────────────────────────────────────
+  var pending = null;
+  function confirm(facts, run) {
+    pending = run;
+    var box = $("confirm-facts");
+    box.textContent = "";
+    facts.forEach(function (f) {
+      var line = el("div");
+      line.appendChild(el("span", "muted", f[0] + ": "));
+      line.appendChild(f[2] ? ltr(f[1], true) : el("span", "", f[1]));
+      box.appendChild(line);
+    });
+    $("confirm").hidden = false;
+    $("ask").hidden = true;
+  }
+  function settle() {
+    pending = null;
+    $("confirm").hidden = true;
+    $("ask").hidden = false;
+  }
+  function reach(path, body, done) {
+    var yes = $("yes");
+    busy(yes, true);
+    ask(path, body).then(function (j) {
+      note($("reach-note"), "ok", done(j));
+    }, function (e) {
+      note($("reach-note"), "bad", e.message);
+    }).then(function () { busy(yes, false); settle(); logRows(); });
+  }
+
+  // ── the log ────────────────────────────────────────────────────────────────────────────────────
+  function logRows() {
+    return ask("log?limit=30").then(function (j) {
+      var rows = $("log-rows");
+      rows.textContent = "";
+      (j.log || []).forEach(function (r) {
+        var tr = el("tr");
+        var cell = function (label, node, cls) {
+          var td = el("td", cls || "");
+          td.dataset.l = label;
+          td.appendChild(node);
+          tr.appendChild(td);
+        };
+        cell("מתי", ltr(when(r.at)), "when");
+        cell("מי ביקש", r.who === "local" ? el("span", "", "מהטלפון") : ltr(r.who || ""));
+        var op = el("span", "", OP[r.op] || r.op);
+        op.title = r.op;
+        cell("מה", op);
+        cell("על מה", r.what ? ltr(r.what, true) : el("span", "muted", ""));
+        var end = el("span", "chip " + (r.ok ? "ok" : UNSURE[r.code] ? "warn" : "bad"), r.ok ? "בוצע" : (CODE[r.code] || "נכשל"));
+        if (r.code) end.title = r.code;
+        cell("איך נגמר", end);
+        rows.appendChild(tr);
+      });
+      if (!rows.childNodes.length) {
+        var tr = el("tr"), td = el("td", "muted", "עוד לא התבקשה מהטלפון שום פעולה.");
+        td.colSpan = 5;
+        tr.appendChild(td);
+        rows.appendChild(tr);
+      }
+    }).catch(function (e) {
+      var rows = $("log-rows");
+      rows.textContent = "";
+      var tr = el("tr"), td = el("td", "", "");
+      td.colSpan = 5;
+      td.appendChild(el("div", "note bad", e.message));
+      tr.appendChild(td);
+      rows.appendChild(tr);
+    });
+  }
+
+  // ── wiring ─────────────────────────────────────────────────────────────────────────────────────
+  $("shoot").addEventListener("click", shoot);
+  $("key-home").addEventListener("click", function () { key("home", $("key-home")); });
+  $("key-back").addEventListener("click", function () { key("back", $("key-back")); });
+  $("apps-show").addEventListener("click", apps);
+  $("send").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var to = $("to").value.trim(), text = $("text").value.trim();
+    if (!to || !text) { note($("reach-note"), "", "צריך מספר והודעה."); return; }
+    confirm([["לשלוח SMS אל", to, true], ["ההודעה", text]], function () {
+      reach("sms/send", { to: to, text: text }, function (j) {
+        return "ההודעה נשלחה אל " + (j.to || to) + (j.parts > 1 ? " (" + j.parts + " חלקים)" : "") + ".";
+      });
+    });
+  });
+  $("call").addEventListener("click", function () {
+    var to = $("to").value.trim();
+    if (!to) { note($("reach-note"), "", "צריך מספר."); return; }
+    confirm([["לחייג מהטלפון אל", to, true]], function () {
+      reach("call", { to: to }, function (j) { return "הטלפון מחייג אל " + (j.calling || to) + "."; });
+    });
+  });
+  $("hangup").addEventListener("click", function () {
+    var btn = $("hangup");
+    busy(btn, true);
+    ask("call/end", {}).then(function (j) {
+      note($("reach-note"), j.ended ? "ok" : "", j.ended ? "השיחה נותקה." : "לא הייתה שיחה לנתק.");
+    }, function (e) { note($("reach-note"), "bad", e.message); }).then(function () { busy(btn, false); logRows(); });
+  });
+  $("yes").addEventListener("click", function () { if (pending) pending(); });
+  $("no").addEventListener("click", settle);
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape") return;
+    if (pending) settle();
+    if (giveTo) giveSettle();
+  });
+  $("give-yes").addEventListener("click", function () { if (giveTo) setGiven(giveTo, true, $("give-yes")); });
+  $("give-no").addEventListener("click", giveSettle);
+
+  device();
+  peers();
+  logRows();
+  setInterval(device, 15000);
+  setInterval(function () { if (!giveTo) peers(); }, 15000);
+})();

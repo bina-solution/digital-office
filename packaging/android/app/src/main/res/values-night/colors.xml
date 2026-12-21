@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- «Olive Grove» dark: theme-tokens.css's [data-theme=midnight] values (DGO-1723); the light ones and why
-         they are copied are in values/colors.xml. The icon's colours are the same in both. -->
-    <color name="bg">#141b0f</color>
-    <color name="surface">#1f2a17</color>
-    <color name="surface_2">#192213</color>
+         they are copied are in values/colors.xml. The icon's colours are the same in both. The dark ground is the
+         logo's deep green and the accent its mint (DGO-1593); gate G141 compares every value here (DGO-3609). -->
+    <color name="bg">#0f1915</color>
+    <color name="surface">#172620</color>
+    <color name="surface_2">#13201b</color>
     <color name="text">#f3f5f7</color>
-    <color name="muted">#a2a8a2</color>
-    <color name="line">#414a3b</color>
-    <color name="accent">#a5ba8c</color>
-    <color name="accent_ink">#1f2a17</color>
+    <color name="muted">#a9b6af</color>
+    <color name="line">#2d4239</color>
+    <color name="accent">#7ecfad</color>
+    <color name="accent_ink">#172620</color>
     <color name="ok">#a5ba8c</color>
     <color name="ok_soft">#384629</color>
     <color name="info">#7baae3</color>

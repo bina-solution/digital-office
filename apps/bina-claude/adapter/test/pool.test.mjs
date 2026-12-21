@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import net from "node:net";
+import http from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { BRIEF, createPool, isBrief, modeOf, setOf, targetOf, wordsOf } from "../pool.mjs";
@@ -169,7 +170,9 @@ const done = () => {
     const [meta, text] = unwrap(input);
     const n = fs.readdirSync(path.join(desk, ".claude", "sessions")).length + 1, id = "local_p" + n;
     fs.writeFileSync(path.join(desk, ".config/Claude/claude-code-sessions/x/y", id + ".json"),
-      JSON.stringify({ sessionId: id, cliSessionId: "cli-" + id, title: text.slice(0, 30), createdAt: Date.now(), permissionMode: "bypassPermissions", completedTurns: 1 }));
+      JSON.stringify({ sessionId: id, cliSessionId: "cli-" + id, title: text.slice(0, 30), createdAt: Date.now(), permissionMode: "bypassPermissions", completedTurns: 1,
+                       // the model set for it, else the app's own (FAKE_APP_MODEL; none recorded without it) — FAKE_RECORDED whatever was set
+                       model: process.env.FAKE_RECORDED || (meta.set || {}).model || process.env.FAKE_APP_MODEL || undefined }));
     fs.writeFileSync(path.join(desk, ".claude", "sessions", id + ".json"), JSON.stringify({ hostSessionId: id, status: "idle", startedAt: Date.now() }));
     turn(id, text, text.includes("opened in advance") ? "ready" : "an answer");
     log({ verb: "new", id, input, nowait: !!meta.nowait });
@@ -554,4 +557,55 @@ test("a new conversation the drive refused says its code and the drive's own wor
   const made = await a.call("/v1/sessions", { text: "היי אופוס" });
   assert.equal(made.status, 409, JSON.stringify(made.json));
   assert.ok(await a.until(() => /a new conversation refused \(cold; left-in-composer\): nothing was sent: the composer the link filled did not give the text back/.test(a.log())), a.log());
+});
+
+// THE OFFICE'S MODEL (DGO-3700): every start that names no model asks for it, so a session primed on another — the app's
+// own default, primed before the group's model was read — would never be taken, and would hold the pool's place: spent,
+// and the next one primed on the office's model, which such a start then takes.
+test("on the office's model: one primed on another is spent, the next primed on it, and a start that names none takes that one", async (t) => {
+  const g = { model: "off" };
+  const srv = http.createServer((req, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ azaria: { model: g.model } })); });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const a = await adapter(`${1200 * 1048576}\n${4096 * 1048576}`, {
+    BINA_CLAUDE_OFFICE_MODEL_URL: `http://127.0.0.1:${srv.address().port}/api/settings`, BINA_CLAUDE_OFFICE_MODEL_EVERY_MS: "200",
+    FAKE_APP_MODEL: "claude-fable-5-2" }, (desk) => {
+    const cat = path.join(desk, ".claude", "cache", "model-catalog");
+    fs.mkdirSync(cat, { recursive: true });
+    fs.writeFileSync(path.join(cat, "x-ccd.json"), JSON.stringify({ catalog: { config: { models: [
+      { id: "claude-opus-5-5", name: "Opus 5.5", section: "main" }, { id: "claude-fable-5-2", name: "Fable 5.2", section: "main" }] } } }));
+  });
+  t.after(() => { a.stop(); srv.close(); });
+  const news = () => a.calls().filter((c) => c.verb === "new");
+  assert.ok(await a.until(async () => ((await a.call("/v1/health")).json.pool || {}).primed === 1), "primed on the app's own: " + a.log());
+  const first = news()[0];
+  assert.deepEqual(setOf(first.input), {}, "no office model yet: primed as the page is");
+  g.model = "opus";                                           // the group's model read: Opus
+  // …by another reader first, as bina-ds's poll of the model list may (the reader): still no back-off — a change
+  for (let i = 0; i < 5; i++) { await a.call("/v1/models"); await sleep(60); }
+  assert.ok(await a.until(() => news().length === 2), "primed again: " + a.log());
+  assert.doesNotMatch(a.log(), /next priming in/, "a change of the office's model is no app's doing");
+  assert.match(a.log(), new RegExp(`${first.id} was primed on claude-fable-5-2, not on the office's claude-opus-5-5 — spent`));
+  assert.deepEqual(setOf(news()[1].input), { model: "claude-opus-5-5" }, "the next one on the office's model");
+  assert.ok(await a.until(async () => ((await a.call("/v1/health")).json.pool || {}).primed === 1), a.log());
+  const made = await a.call("/v1/sessions", { text: "hello from the owner" });
+  assert.equal(made.status, 201, JSON.stringify(made.json) + a.log());
+  assert.equal(made.json.id, news()[1].id, "the one primed on the office's model, never the spent one");
+});
+
+test("a priming the app recorded on another model than the office's it asked: spent once, and no priming a round after it", async (t) => {
+  const srv = http.createServer((req, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ azaria: { model: "opus" } })); });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const a = await adapter(`${1200 * 1048576}\n${4096 * 1048576}`, {
+    BINA_CLAUDE_OFFICE_MODEL_URL: `http://127.0.0.1:${srv.address().port}/api/settings`, FAKE_RECORDED: "claude-fable-5-2" }, (desk) => {
+    const cat = path.join(desk, ".claude", "cache", "model-catalog");
+    fs.mkdirSync(cat, { recursive: true });
+    fs.writeFileSync(path.join(cat, "x-ccd.json"), JSON.stringify({ catalog: { config: { models: [
+      { id: "claude-opus-5-5", name: "Opus 5.5", section: "main" }, { id: "claude-fable-5-2", name: "Fable 5.2", section: "main" }] } } }));
+  });
+  t.after(() => { a.stop(); srv.close(); });
+  const news = () => a.calls().filter((c) => c.verb === "new");
+  assert.ok(await a.until(() => /was primed on claude-fable-5-2, not on the office's claude-opus-5-5 — spent, shown to nobody; the app recorded it so: next priming in 10 min/.test(a.log())), a.log());
+  assert.deepEqual(setOf(news()[0].input), { model: "claude-opus-5-5" }, "it asked for the office's model");
+  await sleep(2000);                                         // rounds every 300 ms: none primes meanwhile
+  assert.equal(news().length, 1, "never a cold session a round: " + a.log());
 });

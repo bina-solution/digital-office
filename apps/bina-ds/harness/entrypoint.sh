@@ -118,7 +118,7 @@ git config --global user.email "${GIT_AUTHOR_EMAIL:-azaria@bina.local}" 2>/dev/n
 # …and the same identity in the environment, which outranks a command's own `-c user.name=…`: while
 # this file set one, the commits made on hp-dgo's own line (not from the shared one) carry Azaria under
 # seven more — «Bina Azaria (hp-laptop)» 11, azaria <azaria@solutions> 10, Azaria
-# <person13@example.com> 8, Azaria <person14@example.com> 4, azaria <azaria@office> 3, … — most
+# <person17@example.com> 8, Azaria <person18@example.com> 4, azaria <azaria@office> 3, … — most
 # first seen 2026-12-06/07 (DGO-3095, the analysis §6.5). dsh hands these to every tool process: its
 # scrub drops only /KEY|PASSWORD|SECRET|TOKEN/ and DSH_* names (dsh-subprocess). `--author` still wins,
 # and an office that names its committer apart keeps it.
@@ -192,6 +192,11 @@ const edges = [process.env.DSH_EDGE_HOST, "traefik-" + (process.env.DEPLOYMENT_N
 [ -n "${DSH_BIND_HOST}" ] || DSH_BIND_HOST=127.0.0.1
 export DSH_BIND_HOST
 printf '%s' "${DSH_BIND_HOST}" > /tmp/dsh-bind-host
+# The harness's settings writer lock (dsh-atomic-write `withFileLock`: `<profile>/package.json.lock`, its holder's pid
+# inside) and its takeover claims, left on the volume by a writer the container's stop cut short. The next life hands
+# out the same pids again, and a lock whose pid is alive is waited for, never taken over: every settings save — the
+# office's default model among them — would time out (DGO-3645). Nothing of this container writes yet: none is anyone's.
+rm -f "${PROFILE_DIR}/package.json.lock" "${PROFILE_DIR}"/package.json.lock.takeover-*
 # The adapter is a sibling process; if it dies the harness keeps serving the UI, and /v1/health
 # going dark is what reports it. It is restarted with the container, like the harness.
 node /opt/bina/adapter/server.mjs &

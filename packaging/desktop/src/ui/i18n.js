@@ -22,6 +22,9 @@
       downLocalText: 'היישום לא יודע איפה היא מותקנת, ולכן אינו יכול להפעיל אותה. הפעילו אותה מהתיקייה שלה (dgo run): החלון יעבור אליה לבד כשהיא תענה.',
       downTitle: (name) => `הלשכה ${name} לא עונה`, downText: 'הכתובת שלה לא ענתה. בדקו את החיבור לרשת ונסו שוב.',
       stillDown: 'עדיין אין תשובה.',
+      // an office whose first page has not come yet (DGO-3690): said where its view would be an empty white rectangle
+      openingLocalTitle: 'פותחים את הלשכה שעל המחשב הזה…', openingTitle: (name) => `פותחים את הלשכה ${name}…`,
+      openingText: 'ממתינים לדף הראשון שלה. אם לא תגיע תשובה, המסך הזה יגיד זאת ויציע מה לעשות.',
       checks: { folder: 'תיקייה', disk: 'מקום פנוי', memory: 'זיכרון', system: 'מערכת', wsl: 'WSL', version: 'גרסה' },
       pill: { ok: 'תקין', bad: 'חסר', none: 'לא נמדד', later: 'בקרוב', add: 'יותקן', checking: 'בודק', unfit: 'לא מתאים' },
       checkNeed: { disk: 'צריך לפחות 20 ג׳יגה פנויים', memory: 'צריך לפחות 8 ג׳יגה זיכרון', system: 'ההתקנה מהיישום מגיעה למערכת הזו בגרסה הבאה',
@@ -118,6 +121,8 @@
       downLocalText: 'The app does not know where it is installed, so it cannot start it. Start it from its own folder (dgo run): this window moves to it by itself when it answers.',
       downTitle: (name) => `The office ${name} does not answer`, downText: 'Its address did not answer. Check the network and try again.',
       stillDown: 'Still no answer.',
+      openingLocalTitle: 'Opening the DGO on this computer…', openingTitle: (name) => `Opening the DGO ${name}…`,
+      openingText: 'Waiting for its first page. If no answer comes, this screen says so and offers what to do.',
       checks: { folder: 'Folder', disk: 'Free space', memory: 'Memory', system: 'System', wsl: 'WSL', version: 'Version' },
       pill: { ok: 'OK', bad: 'Short', none: 'Not measured', later: 'Soon', add: 'Will install', checking: 'Checking', unfit: 'Not suitable' },
       checkNeed: { disk: 'needs at least 20 GB free', memory: 'needs at least 8 GB of memory', system: 'installing from the app comes to this system in the next version',

@@ -40,7 +40,7 @@ Read routes answer JSON; `GET …/events` and `GET /v1/watch` answer `text/event
 |---|---|---|
 | `GET /v1/health[?deep=1]` | — | `{ok, provider, version, harness, harness_ms, uptime_s, stream, [sessions, list_ms]}` — no token needed |
 | `GET /v1/sessions[?fresh=1]` | — | `{sessions:[summary]}` (cached 3 s unless `fresh`) |
-| `POST /v1/sessions` | `{text?, title?, preset?, cwd?, files?}` | `{id, preset}` — a session on the office checkout; `text` sent as its first message |
+| `POST /v1/sessions` | `{text?, title?, preset?, cwd?, files?, provider?, model?, effort?}` | `{id, preset}` — a session on the office checkout; `text` sent as its first message. The Claude door opens it on `model`, else on the office's model (the group's `azaria.model`, DGO-3700); the harness opens it on its default, and `dgo agent new --model` selects one there (`/model`) before the first message |
 | `GET /v1/sessions/{id}` | — | summary: `{id, title, running, blank, updated_at, preset, permissions, model, goal, todos, turns, tokens, queue}` — `model` is the one the NEXT turn runs on |
 | `POST /v1/sessions/{id}/messages` | `{text, steer?, files?}` | `202 {accepted}` — queued behind the running turn, or steered into it |
 | `GET /v1/sessions/{id}/messages?limit=N` | — | `{events:[…], has_more}` — the latest N messages as contract events, oldest first |

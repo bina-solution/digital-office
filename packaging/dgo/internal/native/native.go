@@ -35,12 +35,17 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/compiler"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/console"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/edge"
+	"github.com/bina-solution/digital-office/packaging/dgo/internal/extend"
+	"github.com/bina-solution/digital-office/packaging/dgo/internal/join"
+	"github.com/bina-solution/digital-office/packaging/dgo/internal/link"
+	"github.com/bina-solution/digital-office/packaging/dgo/internal/phone"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/serve"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/yamlish"
 )
@@ -94,7 +99,7 @@ func (m coreMachine) wake(root, domain string) func(string, bool) (string, bool)
 			return "", true
 		}
 		if why := m.Refused(); why != "" {
-			return why, true
+			return serve.ParseRefusal(why).Words, true // the app's words, as every other reader shows them (DGO-3611)
 		}
 		_ = m.Want()
 		return m.Step(), true
@@ -203,7 +208,8 @@ var coreServed = map[string]bool{"console": true, "app-management": true, "forwa
 // mirrored by the control plane once the machine said its enable was done), and every other enabled app
 // whose manifest runs it in containers (`compose`) and that the core does not answer itself — the core
 // office's own dgo-extend, computers, connections and notifications, which on every other office run in
-// containers too (DGO-1328: «הרחבת הלשכה» on the phone is the Mac's, in the phone's machine). The office's
+// containers too (DGO-1328; «הרחבת הלשכה»'s SCREEN and the phone's join are the core's own since DGO-2687 —
+// joinOf — so the machine's dgo-extend is not what the phone opens). The office's
 // half that runs in the machine; a state the core cannot read holds none — the control plane says why,
 // where it reads it.
 func machineApps(root string) []string { return machineAppsFor(root, false) }
@@ -599,6 +605,37 @@ type Core struct {
 	stop    chan struct{} // ends sayStatus…
 	done    chan struct{} // …which closes this as it returns
 	status  string        // the file it writes, removed when the core stops
+	unjoin  func()        // stops the phone's join loop (joinOf), or nil
+	unlink  func()        // takes the phone's tunnels down (internal/link), or nil
+}
+
+// joinOf is the phone's join of the herd (DGO-2687): the joiner, and dgo-extend's screen answered in this process
+// with it — the link is the core's own, so it comes up with the app, not with the machine. The phone joins by an
+// invite a person gives on its «צימוד לשכה» (join.Joiner.Take), or by what its app declares (DGO_JOIN, +
+// DGO_JOIN_PIN and DGO_JOIN_DIRECTION, as dgo-extend reads them). An identity the core cannot read is said in the
+// log and the phone starts without its join, «הרחבת הלשכה» the machine's as before (DGO-1328): the office first.
+func joinOf(root, dir string, logf func(string, ...any)) (*join.Joiner, map[string]http.Handler) {
+	decl, derr := join.ParseDeclaration(os.Getenv)
+	c := join.Config{Office: os.Getenv("DGO_OFFICE_ID"), Label: os.Getenv("DGO_OFFICE_LABEL"), Dir: filepath.Join(dir, "join"),
+		Decl: decl, DeclaredBy: "app", Logf: logf}
+	if c.Office == "" {
+		// the herd declares it so (apps/computers/herd.yaml `phone`) — and a herd with a second phone names it
+		// in the invite it mints for it: the phone that takes it is that office from then on (join.Config.Adopt)
+		c.Office, c.Adopt = "phone", true
+	}
+	if c.Label == "" {
+		c.Label = "הטלפון"
+	}
+	if derr != nil {
+		c.Invalid = derr.Error()
+	}
+	j, err := join.New(c)
+	if err != nil {
+		logf("the phone's join of the herd is off: %v", err)
+		return nil, nil
+	}
+	return j, map[string]http.Handler{"dgo-extend": extend.New(extend.Config{Root: root, Label: c.Label,
+		Door: os.Getenv("DGO_PHONE_DOOR"), Joiner: j})}
 }
 
 // local marks a request that came over one of the core's sockets as the local hop it is (above).
@@ -668,6 +705,12 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 		}
 	}
 	sock := func(name string) string { return filepath.Join(o.Dir, name) }
+	// A machine with no resolv.conf is a phone: Go's own resolver would ask 127.0.0.1:53, where nothing listens,
+	// and the core could reach nothing by name — not the door it joins the herd by, not the door its pairs are
+	// carried on. The app names the name servers of the network the phone is on (phone/names.go, DGO-3686).
+	if _, err := os.Stat("/etc/resolv.conf"); errors.Is(err, os.ErrNotExist) {
+		net.DefaultResolver = phone.Resolver(sock(phone.Socket))
+	}
 	gate := newMachineGate(sock(MachineFile), "signin."+o.Domain, logger.Printf)
 	m := coreMachine{gate: gate, wanted: sock(MachineWanted), refused: sock(MachineRefused)}
 	mergeShipped(root, logger.Printf) // after an update: the core apps the new APK brings
@@ -699,14 +742,52 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 	// the console container is the machine's console once it is up (a container app's screen under /a/), and
 	// before then a clear page, not the proxy's error; its rail shows the machine's tiles too (DGO-1328)
 	tiles := newMachineTiles(gate.get, sock(MachineTiles), "console."+o.Domain, logger.Printf)
-	// No in-process doors here (console.Config.Doors stays empty): hp-dgo's alerts and dgo-extend handlers
-	// (internal/notices, internal/extend, DGO-1328) would answer before the machine's console, and the machine
-	// runs those apps itself — its notices would never reach the phone, and a page before the machine is up
-	// would be a stub instead of the machine's own «not installed» answer (DGO-1723). The release that took both
-	// lines kept this one (DGO-969); the packages stay, ready for a phone with no machine.
+	// One in-process door: dgo-extend's (joinOf, DGO-2687) — the phone's link is the core's, and its screen is
+	// answered here, the machine up or not. No other: hp-dgo's alerts (internal/notices,
+	// DGO-1328) would answer before the machine's console, and the machine runs notifications itself — its notices
+	// would never reach the phone, and a page before the machine is up would be a stub instead of the machine's own
+	// «not installed» answer (DGO-1723). The release that took both lines kept this one (DGO-969).
+	joiner, doors := joinOf(root, o.Dir, logger.Printf)
+	// …and «הטלפון» (DGO-3686): the device itself, which no machine could ever answer for — the Android app holds
+	// the permissions and listens on a socket here, in the core's own directory; the door checks, counts and logs.
+	if doors == nil {
+		doors = map[string]http.Handler{}
+	}
+	phoneDir := filepath.Join(o.Dir, "phone")
+	if err := os.MkdirAll(phoneDir, 0o700); err != nil {
+		return nil, err
+	}
+	// …given to an office of the herd only by its owner, on the phone (phone/give.go): the offices are the ones
+	// the phone joined, and each one's line says how its tunnel stands (internal/link, started below).
+	var links atomic.Pointer[link.Links]
+	paired := func() []phone.Peer {
+		if joiner == nil {
+			return nil
+		}
+		records, _, err := joiner.Records()
+		if err != nil {
+			return nil
+		}
+		var out []phone.Peer
+		for id, rec := range records {
+			label, _ := rec["label"].(string)
+			out = append(out, phone.Peer{Office: id, Label: label})
+		}
+		return out
+	}
+	phoneDoor := phone.New(phone.Config{Root: root, Socket: sock(phone.Socket),
+		Log: filepath.Join(phoneDir, "log.jsonl"), Logf: logger.Printf,
+		Grants: filepath.Join(phoneDir, "given.json"), Paired: paired,
+		Links: func() map[string]any {
+			if l := links.Load(); l != nil {
+				return l.Status()
+			}
+			return nil
+		}})
+	doors["phone"] = phoneDoor
 	con, err := console.New(console.Config{Static: o.Static, Shell: shell, Upstream: o.Console,
 		Trusted: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, Lookup: lookup, Logf: logger.Printf,
-		Fallback: machineConsole(gate.get, serve.Absent(m), logger.Printf), More: tiles.get})
+		Fallback: machineConsole(gate.get, serve.Absent(m), logger.Printf), More: tiles.get, Doors: doors})
 	if err != nil {
 		return nil, err
 	}
@@ -763,6 +844,28 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 	// what the app's status screen reads, from now on (DGO-1723)
 	c.stop, c.done, c.status = make(chan struct{}), make(chan struct{}), filepath.Join(o.Dir, StatusFile)
 	go sayStatus(root, o.Dir, m, logger.Printf, c.stop, c.done)
+	if joiner != nil { // every listener bound: the phone's join runs (idle until something declares a door)
+		ctx, stop := context.WithCancel(context.Background())
+		c.unjoin = stop
+		go joiner.Run(ctx)
+		// …and its pairs stand: a tunnel for every office the phone joined, and on each the phone's catalog and
+		// door — «הטלפון» for an office its owner gave it to, nothing for any other (internal/link, DGO-3686)
+		tile, terr := phone.TileOf(root)
+		if terr != nil {
+			logger.Printf("the phone's tile was not read, so it is given to no office: %v", terr)
+		}
+		l := link.Start(link.Config{Office: joiner.Office, Label: map[string]string{"he": joiner.Label()},
+			Version: os.Getenv("DGO_APP_VERSION"), Key: joiner.TunnelKey(), Records: joiner.Records, Logf: logger.Printf,
+			Gives: func(office string) []link.App {
+				if terr != nil || !phoneDoor.Given(office) {
+					return nil
+				}
+				return []link.App{{Alias: "phone", ID: "phone", Title: tile.Title, Icon: tile.Icon, Group: tile.Group,
+					Desc: tile.Desc, Order: tile.Order, Handler: phoneDoor}}
+			}})
+		links.Store(l)
+		c.unlink = l.Close
+	}
 	// the office as it was: apps the machine runs for the owner bring the machine back with the core (a phone
 	// restarted, the app opened again) — asked for once here, every listener bound, and again by any of their
 	// hosts opened before it is up. Its plumbing alone does not (startApps, DGO-1818).
@@ -804,6 +907,14 @@ func edgeListener(addr, socket string) (edgeAt, error) {
 // Close stops the servers, the edge first, finishing the requests in flight until ctx ends; the first
 // that could not finish is the error.
 func (c *Core) Close(ctx context.Context) error {
+	if c.unlink != nil {
+		c.unlink()
+		c.unlink = nil
+	}
+	if c.unjoin != nil {
+		c.unjoin()
+		c.unjoin = nil
+	}
 	if c.stop != nil {
 		// its last write done (or 5 s: a proof it was asking ends in 3), then the file goes — a core that stopped
 		// is never said to be up by the file it left

@@ -309,6 +309,21 @@ class SecondReaderTests(unittest.TestCase):
         self.assertEqual(self.first(folder, "session.claude"), "local_new")
         self.assertTrue([f for f in os.listdir(folder) if f.startswith("session.bak-")])
 
+    def test_a_session_on_another_door_since_a_providers_limit_is_kept_across_a_restart(self):
+        # DGO-3217 (the second reader): the harness's session the limit moved the group to is no Claude id — set aside,
+        # the restart would open the group's session on the account that still shows «Need more usage?»
+        with open(os.environ["SESSION_FILE"], "w", encoding="utf-8") as fh:
+            fh.write("session-harness1\nlocal_old\n1\n\nazaria")
+        saved, os.environ["RELAY_ENGINE"] = run.relay_group.start_session, "claude"
+        run.relay_group.start_session = lambda *a, **k: self.fail("a session was opened on the refusing account")
+        try:
+            self.assertEqual(run.first_session({"group": {"title": "G", "chat_id": "-1"}}), "ok")
+        finally:
+            run.relay_group.start_session = saved
+            del os.environ["RELAY_ENGINE"]
+        with open(os.environ["SESSION_FILE"], encoding="utf-8") as fh:
+            self.assertEqual(fh.read().splitlines()[0], "session-harness1")
+
     def test_another_engines_session_is_set_aside_and_one_of_this_engines_opened(self):
         # DGO-3159 (the answerer's msg 3998): the Claude engine's file held the harness's id, and every message was
         # refused «no-session» — the relay keeps only an id the engine's own app gave

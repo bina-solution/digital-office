@@ -1483,7 +1483,9 @@ function homeBar(kinds) {
 // The phone's shell only (style.css `.ph`, `.pd`, `.pf`): the desk's «בית» and a console in a desk's window keep homeBody.
 // Its English is the folder's own, not the group's: DGO-3311 measured the group's then name «Office management» at 112px on a
 // tile of 84 at 375. One word is DGO, never office (msg 4691, DGO-3328).
-const PHONE_FOLDER = { name: "ניהול הלשכה", name_en: "DGO admin", kinds: ["computers", "security", "connections", ["apps", "app-management"],
+// «הטלפון» (apps/phone, DGO-3686) is beside «מחשבים»: on a phone it is that office's own machine, and in the herd the
+// phone that was given to this office — an app of the management group that only the drawer showed.
+const PHONE_FOLDER = { name: "ניהול הלשכה", name_en: "DGO admin", kinds: ["computers", "phone", "security", "connections", ["apps", "app-management"],
   "settings", "office-routes", "dgo-extend", "data-management", "alerts"] };
 const PHONE_GRID = ["dashboard", ["project-pln", "plane"], "my-docs", "drive", ["mail", "mailview"], "telegram", "meet", "n8n",
   PHONE_FOLDER, "bina-claude", "digital-assets", "sites"];
@@ -1670,7 +1672,9 @@ function paintNotes(box, d) {
     const src = String(n.source || ""), app = tiles.find((m) => kindOf(m) === (NOTE_KIND[src] || src)) || alerts;
     const own = String(n.link || "").match(/^\/?#\/[\w./-]*$/);   // a place in this console; anything else is the app's
     const href = own ? own[0].replace(/^\//, "") : app ? `#/m/${app.id}` : "";
-    const body = String(n.body || "").trim(), title = String(n.title || "").trim();
+    // its words in the office's language: `shown` from the notifications app (DGO-3678), else the words as written
+    const w = n.shown && typeof n.shown === "object" ? n.shown : n;
+    const body = String(w.body || "").trim(), title = String(w.title || "").trim();
     const hue = app ? GROUP_HUE[groupOf(app)] || "grey" : "mark";
     return `<a class="sh-note lt" data-hue="${hue}"${href ? ` href="${esc(href)}"` : ""}>` +
       `<span class="lt-ic" aria-hidden="true">${mIcon(app ? app.icon : "bell")}</span><span class="sh-note-tx">` +

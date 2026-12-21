@@ -837,8 +837,12 @@ class GoneOrCarriedByALane(unittest.TestCase):
         self.assertNotIn("ended", p, "a partial list (bina-ds without the Claude app's) ends nothing")
         calls.clear()
         p, told, _ = run(listed)
-        self.assertEqual(len(calls), 2, "both doors asked, once each: %s" % calls)
-        self.assertTrue(all(c[0].endswith("all=1") for c in calls), "archived sessions are sessions too")
+        listings = [c for c in calls if c[0].startswith("/v1/sessions")]
+        self.assertEqual(len(listings), 2, "both doors asked, once each: %s" % calls)
+        self.assertTrue(all(c[0].endswith("all=1") for c in listings), "archived sessions are sessions too")
+        self.assertEqual([c for c in calls if c not in listings],
+                         [("/v1/orphans", ("http://bina-claude:3091", "bc"))],
+                         "and the Claude door once for the work nobody carries (DGO-3671)")
         self.assertEqual((p.get("missing_since"), "ended" in p), (relay_group.iso(T), False),
                          "one sweep missed it: marked on the record, not ended")
         self.assertIn("promise overdue", told[0])
@@ -851,10 +855,190 @@ class GoneOrCarriedByALane(unittest.TestCase):
         self.assertEqual(("ended" in p, "missing_since" in p), (False, False), "a door that holds it: alive, kept")
         calls.clear()
         run(listed, by="")
-        self.assertEqual(calls, [], "no promise names its maker: no door is asked")
+        self.assertEqual([c for c in calls if c[0] != "/v1/orphans"], [],
+                         "no promise names its maker: no door is asked for its sessions")
         _, told, said = run(listed, held=frozenset({"%s:4658" % GROUP}))
         self.assertEqual((told, said.split(" (")[0]), ([], "nothing open"),
                          "lane-2's request and its sibling: the lane's")
+
+
+class DroppedWorker(unittest.TestCase):
+    """DGO-3670, measured on the HP 2026-12-18: the desk started a worker for DGO-3642 (msg 5720) and the Claude door
+    answered `pending-53002f31-…`, «#3 in line». The line dropped it «stale» at 02:28:56Z; at 06:5xZ the sweep still
+    listed «worker pending-53002f31: dgo agent orphans…» as only overdue. The promise named its worker in its words
+    only — no `by`. A promise of the door's line is asked of that door by its id, and the door's «dropped» ends it at
+    once: «the worker never started»."""
+
+    T = desk.parse_at("2026-12-18T02:35:00Z")
+    PID = "pending-53002f31"
+    WHAT = "worker pending-53002f31: dgo agent orphans, עבודה לא מחויבת של סשנים שנעלמו, ושורה בסוויפ (DGO-3642)"
+    DROPPED = {"id": "pending-53002f31-8627-441a-8533-5cfc876605fc", "title": "", "running": False, "blank": True,
+               "starting": False, "failed": "stale", "maybe": False, "failed_at": "2026-12-18T02:28:56.318Z",
+               "error": "never started: it waited 31 min in the line"}
+
+    def record(self, by=""):
+        rec = desk.take(desk.new_record(owner_msg(5720, "תתכונן לסיום השימוש בחשבון קלוד"), "2026-12-17T23:34:45Z"),
+                        ["DGO-3642"], at="2026-12-17T23:35:00Z")
+        desk.promise(rec, self.WHAT, hours=3, at="2026-12-18T01:59:05Z", by=by)
+        return rec
+
+    def test_the_worker_a_promise_names_is_its_maker_from_by_or_from_its_words(self):
+        self.assertEqual(desk.maker({"by": "worker pending-53002f31"}), self.PID)
+        self.assertEqual(desk.maker({"by": "", "what": self.WHAT}), self.PID, "the measured promise: its words only")
+        self.assertEqual(desk.maker({"by": "lane-2", "what": "lane-2 started worker PENDING-53002F31-8627"}),
+                         "pending-53002f31-8627")
+        for words in ("pending-53002f31 was dropped; re-sent as worker pending-9a1b2c3d",
+                      "worker pending-9a1b2c3d replaces pending-53002f31",
+                      "worker pending-9a1b2c3d, then worker local_c54675c9 checks it",
+                      "pending-53002f31 was dropped: the desk does it itself"):
+            self.assertEqual(desk.maker({"by": "", "what": words}), "",
+                             "two ids, or no «worker»: never guessed (the second reader) — %s" % words)
+        self.assertEqual(desk.maker({"by": "", "what": "worker local_c54675c9 on the Dell"}), "",
+                         "a session's id in the words is never read (DGO-3534): only a promise of the line")
+        self.assertEqual(desk.maker({"by": "worker local_c54675c9", "what": self.WHAT}), "local_c54675c9",
+                         "`by` names its maker first")
+        self.assertEqual(desk.makers(self.record()), {self.PID})
+
+    def test_a_dropped_worker_ends_its_promise_at_once_and_unknown_changes_nothing(self):
+        rec = self.record()
+        p = rec["promises"][-1]
+        self.assertEqual(desk.end_gone(rec, lambda sid: None, at="2026-12-18T02:30:00Z"), [],
+                         "the door could not say: nothing")
+        self.assertNotIn("missing_since", p)
+        why = "the worker never started: the Claude door's line dropped it"
+        ended = desk.end_gone(rec, lambda sid: why if sid == self.PID else None, at="2026-12-18T02:30:00Z")
+        self.assertEqual((len(ended), p.get("ended"), p.get("ended_why")), (1, "2026-12-18T02:30:00Z", why),
+                         "a drop the door says is no listing that may miss: ended at once, with why")
+        local = desk.take(desk.new_record(owner_msg(5800, "…"), "2026-12-18T02:00:00Z"), ["DGO-1"], at=T0)
+        desk.promise(local, "carries it", hours=1, at="2026-12-18T02:00:00Z", by="worker local_c54675c9")
+        desk.end_gone(local, lambda sid: "gone", at="2026-12-18T02:30:00Z")
+        lp = local["promises"][-1]
+        self.assertEqual((lp.get("missing_since"), "ended" in lp), ("2026-12-18T02:30:00Z", False),
+                         "a session missed by a listing still waits its hour (DGO-3534)")
+        desk.end_gone(local, lambda sid: None, at="2026-12-18T02:40:00Z")
+        self.assertEqual(lp.get("missing_since"), "2026-12-18T02:30:00Z", "a door that could not say keeps the mark")
+        self.assertIn("never started", desk.one_line(rec, self.T), "the sweep's line says why nobody carries it")
+
+    def test_the_sweep_asks_the_claude_door_by_id_and_says_the_worker_never_started(self):
+        import time as clock
+        import types
+
+        def run(answer):
+            calls = []
+
+            def door_json(method, path, body, token_path, timeout=60, door=None):
+                calls.append((path, door))
+                if path.startswith("/v1/sessions?"):
+                    return {"sessions": [{"id": "local_4e051a4b-299a-45d2-8ab0-49d9e05b0bb0"}]}
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+            r = FakeRedis()
+            desk.create(r, self.record())
+            told = []
+            now = types.SimpleNamespace(time=lambda: self.T, gmtime=clock.gmtime, strftime=clock.strftime)
+            with mock.patch.object(relay_group, "door_json", door_json), \
+                    mock.patch.object(relay_group, "time", now), \
+                    mock.patch.object(relay_group, "cli_door", lambda: ("http://bina-claude:3091", "bina-claude")), \
+                    mock.patch.object(relay_group, "commands", None), \
+                    mock.patch.object(relay_group, "agent_busy", lambda s, p: False), \
+                    mock.patch.object(relay_group, "log", lambda m: None), \
+                    mock.patch.object(relay_group, "tell_agent", lambda s, text, p, group=False: told.append(text)):
+                relay_group.sweep(r, "local_s", "", 1800)
+            return desk.load(r, GROUP, 5720)["promises"][-1], told, calls
+
+        p, told, calls = run(self.DROPPED)
+        self.assertIn(("/v1/sessions/" + self.PID, ("http://bina-claude:3091", "bina-claude")), calls,
+                      "asked of the Claude door, by the id its words name: %s" % calls)
+        self.assertIn("never started", p.get("ended_why", ""))
+        self.assertIn("2026-12-18T02:28:56", p.get("ended_why", ""), "with the drop's time")
+        self.assertIn("never started", told[0])
+        self.assertNotIn("promise overdue", told[0])
+        for alive in (dict(self.DROPPED, failed=None, starting=True, queued=True, queue=3),
+                      {"id": "local_4e051a4b-299a-45d2-8ab0-49d9e05b0bb0", "title": "the worker", "running": True},
+                      dict(self.DROPPED, failed="not-confirmed", maybe=True),
+                      ConnectionError('the agent door: HTTP 404 {"code":"no-session"}'),
+                      TimeoutError("timed out")):                  # a hung door: unknown, and asked no more this sweep
+            p, _, _ = run(alive)
+            self.assertEqual(("ended" in p, "missing_since" in p), (False, False), alive)
+
+
+class WorkNobodyCarries(unittest.TestCase):
+    """DGO-3671: uncommitted files whose writing session left every door get one line in the sweep, by item — found
+    on 2026-12-18 only by searching the transcripts by hand (DGO-3642)."""
+    ORPHANS = {"checkout": "/home/owner/MyDGO", "orphans": [
+        {"path": "apps/x/a.py", "session": "local_aaaaaaaa-1", "item": "DGO-3565"},
+        {"path": "apps/x/b.py", "session": "local_aaaaaaaa-1", "item": "DGO-3565"},
+        {"path": "apps/y/c.mjs", "session": "local_bbbbbbbb-2", "item": "DGO-3313"},
+        {"path": "notes.md", "session": None, "cli": "cccccccc-3", "item": None}]}
+
+    def test_the_line_counts_files_and_sessions_and_names_the_items(self):
+        line = desk.orphans_line(self.ORPHANS)
+        self.assertIn("4 files changed by 3 sessions that left every door", line)
+        self.assertIn("`./dgo agent orphans`", line)
+        self.assertIn("By item: DGO-3565 (2), DGO-3313 (1), no item (1)", line)
+        one = desk.orphans_line({"orphans": self.ORPHANS["orphans"][:1]})
+        self.assertIn("1 file changed by 1 session that", one, "counted, never «file(s)»")
+
+    def test_the_sweep_ends_with_the_line_and_without_it_when_none_or_the_door_cannot_say(self):
+        import time as clock
+        import types
+        T = 1797559200.0                                            # 2026-12-18T02:00:00Z
+
+        def sweep(answer):
+            def door_json(method, path, body, token_path, timeout=60, door=None):
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+            r = FakeRedis()
+            desk.create(r, desk.take(desk.new_record(owner_msg(5800, "…"), "2026-12-18T01:00:00Z"), ["DGO-1"],
+                                     at="2026-12-18T01:01:00Z"))
+            told = []
+            now = types.SimpleNamespace(time=lambda: T, gmtime=clock.gmtime, strftime=clock.strftime)
+            with mock.patch.object(relay_group, "door_json", door_json), \
+                    mock.patch.object(relay_group, "time", now), \
+                    mock.patch.object(relay_group, "cli_door", lambda: ("http://bina-claude:3091", "bc")), \
+                    mock.patch.object(relay_group, "commands", None), \
+                    mock.patch.object(relay_group, "agent_busy", lambda s, p: False), \
+                    mock.patch.object(relay_group, "log", lambda m: None), \
+                    mock.patch.object(relay_group, "tell_agent", lambda s, text, p, group=False: told.append(text)):
+                relay_group.sweep(r, "local_s", "", 1800)
+            self.assertEqual(len(told), 1, "one open request: one sweep")
+            return told[0]
+
+        self.assertTrue(sweep(self.ORPHANS).splitlines()[-1].startswith(
+            "· UNCOMMITTED WORK NOBODY CARRIES: 4 files"), "the last line of the sweep")
+        for nothing in ({"orphans": []}, {"orphans": None}, ["not", "a", "dict"], TimeoutError("hung")):
+            self.assertEqual(desk.orphans_line(nothing if isinstance(nothing, dict) else None), "", nothing)
+            text = sweep(nothing)
+            self.assertNotIn("NOBODY CARRIES", text, nothing)
+            self.assertIn("msg 5800", text.splitlines()[-1], "the sweep as before: its last line is the request's")
+
+    def test_the_relay_asks_the_claude_door_and_goes_on_without_it(self):
+        asked = []
+
+        def door(answer):
+            def call(method, path, body, token_path, timeout=60, door=None):
+                asked.append((method, path, door, timeout))
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+            return call
+
+        with mock.patch.object(relay_group, "cli_door", lambda: ("http://bina-claude:3091", "bc")):
+            with mock.patch.object(relay_group, "door_json", door(self.ORPHANS)):
+                self.assertEqual(relay_group.door_orphans(""), self.ORPHANS)
+            self.assertEqual(asked, [("GET", "/v1/orphans", ("http://bina-claude:3091", "bc"), 30)])
+            for cannot in (ConnectionError('the agent door: HTTP 404 {"code":"not-found"}'), TimeoutError("hung"),
+                           ValueError("not json"), {"error": "no-checkout"}, {"orphans": "x"}, None):
+                with mock.patch.object(relay_group, "door_json", door(cannot)):
+                    self.assertIsNone(relay_group.door_orphans(""), cannot)
+            bad = dict(self.ORPHANS, orphans=[None, "x", 3] + self.ORPHANS["orphans"])
+            with mock.patch.object(relay_group, "door_json", door(bad)):
+                got = relay_group.door_orphans("")
+            self.assertEqual(got["orphans"], self.ORPHANS["orphans"], "a row that is no record is dropped, the rest kept")
+        self.assertIn("4 files changed by 3 sessions", desk.orphans_line(bad), "one bad row never fails the sweep")
+        self.assertIn("2 files", desk.orphans_line({"orphans": [{"item": ["DGO-1"], "session": ["x"]}, {}]}))
 
 
 class WaitsOnHim(unittest.TestCase):

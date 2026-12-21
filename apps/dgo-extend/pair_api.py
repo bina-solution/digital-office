@@ -293,6 +293,16 @@ def own_label(home: dict) -> str:
     return (label if label not in UNNAMED else str(home.get("id") or ""))[:60]
 
 
+def own_label_en(home: dict) -> str:
+    """This office's English name beside `own_label`, for a screen in English — the English half of a label kept as a
+    {he, en} pair, or "" (the screen then shows `own_label`). EXW keeps {he: «exw-vps (Hostinger) — שרת Example Corp», en:
+    «… — Example Corp server»}, and its English office showed the Hebrew (DGO-3679). What travels to another office is
+    still `own_label`: this is only what a person reads here."""
+    label = home.get("label")
+    en = " ".join(str(label.get("en") or "").split())[:60] if isinstance(label, dict) else ""
+    return en if en and en not in UNNAMED and en != own_label(home) else ""
+
+
 class Pairing:
     """Both roles of a pairing, over a small set of PORTS the app supplies.
 
@@ -822,10 +832,24 @@ class Pairing:
                 return name[:60]
         return str(d["id"])
 
+    def _peer_label_en(self, d: dict) -> str:
+        """The English name beside `_peer_label`, for a screen in English, or "" (the screen then shows the label).
+        Which word it is, is the office's side (`english_label`: what the office publishes about itself, then the herd
+        file's name for an office that holds its key) — a pairing record keeps one string, and EXW's record of the HP
+        says only «המחשב הלבן» (DGO-3679)."""
+        english = getattr(self.ports, "english_label", None)
+        if not english:
+            return ""
+        try:
+            en = " ".join(str(english(d) or "").split())
+        except Exception:  # noqa: BLE001 — no English name is not a failure: the card shows its label
+            return ""
+        return en[:60] if en and en not in UNNAMED else ""
+
     def _self(self) -> dict:
         home = self.ports.home()
         name = own_label(home)
-        return {"id": home.get("id"), "label": name,
+        return {"id": home.get("id"), "label": name, "label_en": own_label_en(home),
                 # `named` is what lets a screen say "this office has no name yet" instead of showing
                 # an id as if somebody had chosen it
                 "named": bool(name) and name != str(home.get("id") or ""),
@@ -851,7 +875,8 @@ class Pairing:
                 continue
             t = d.get("tunnel") or {}
             link = (d.get("links") or [{}])[0]
-            items.append({"office": d["id"], "label": self._peer_label(d), "pair_id": d.get("pair_id"),
+            items.append({"office": d["id"], "label": self._peer_label(d), "label_en": self._peer_label_en(d),
+                          "pair_id": d.get("pair_id"),
                           "fingerprint": (d.get("identity") or {}).get("fingerprint"),
                           "direction": mirror(link.get("direction")), "slot": t.get("slot"),
                           "side": t.get("side"), "role": t.get("role"), "dial": t.get("dial"),
@@ -1220,6 +1245,22 @@ def selftest() -> list[str]:
     mac.records["hp-laptop"]["label"] = "הלשכה הזאת"
     if card() != "hp-laptop":
         problems.append("a peer that never had a name is shown by its id, never as „this office”")
+    # …and beside each name the English one, for a screen in English (DGO-3679): the app's side says it
+    # (`english_label`); an app with no such port, or one that fails, says none and the card shows the label
+    card_en = lambda: next(i for i in host.listing()["items"] if i["office"] == "hp-laptop")["label_en"]  # noqa: E731
+    if card_en() != "":
+        problems.append(f"with no English name known, a paired card's label_en is empty: {card_en()!r}")
+    mac.english_label = lambda d: "  Office   laptop " if d["id"] == "hp-laptop" else ""
+    if card_en() != "Office laptop":
+        problems.append(f"a paired card carries the English name the app's side gives, trimmed: {card_en()!r}")
+    mac.english_label = lambda d: 1 / 0
+    if card_en() != "":
+        problems.append("an English name that cannot be read is none, not a failure of the listing")
+    del mac.english_label
+    pair = Pairing(_MemoryPorts("office-w", {"he": "שרת WB", "en": "WB server"}, 1))
+    me_pair = pair.listing()["home"]
+    if me_pair["label"] != "שרת WB" or me_pair["label_en"] != "WB server" or pair.offer()["offer"].get("label") != "שרת WB":
+        problems.append(f"an office named in two languages shows its English half here, and still offers one name: {me_pair}")
     anon = Pairing(_MemoryPorts("office-f", "הלשכה הזאת", 1, listen={"endpoint": "10.0.0.7", "port": 51820}))
     if anon.offer()["offer"].get("label") != "office-f" or anon.listing()["home"]["named"]:
         problems.append("an unnamed office introduces itself by its id, and says it has no name")
@@ -1230,6 +1271,8 @@ def selftest() -> list[str]:
     named = anon.rename("  מחשב   נייד ")["home"]
     if named["label"] != "מחשב נייד" or not named["named"] or anon.offer()["offer"].get("label") != "מחשב נייד":
         problems.append(f"a name is stored trimmed and is what the next offer carries: {named}")
+    if named["label_en"] != "":
+        problems.append(f"a name given as one string has no English half beside it: {named}")
     unnamed_host = Pairing(_MemoryPorts("office-g", "הלשכה הזאת", 1, listen={"endpoint": "10.0.0.8", "port": 51820}))
     named_joiner = Pairing(_MemoryPorts("office-h", "H", 2))
     seen = unnamed_host.claim(named_joiner.offer()["text"])

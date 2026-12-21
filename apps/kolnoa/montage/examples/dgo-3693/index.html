@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="he" dir="rtl" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>הלשכה הדיגיטלית — שבעה יישומים, לשכה אחת (DGO-3693)</title>
+    <!--
+      A HyperFrames composition (0.10.4): one standalone root, one layer that lives the whole film, one paused
+      GSAP timeline.
+      Everything that moves is read from film.js — where each rendered line of the narration sits, and where
+      the office's speech engine heard each word (build_film.py). The screens in shots/ are the office's own,
+      taken at 390×844 from the public console the same day; nothing on them is drawn here.
+      No colour is written here: theme-tokens.css is the office's palette («Olive Grove»,
+      platform-base/bina-ui/theme-tokens.css, copied beside this file when the film is built), and every
+      surface names a token of it.
+    -->
+    <link rel="stylesheet" href="theme-tokens.css" />
+    <script src="gsap.min.js"></script>
+    <script src="film.js"></script>
+    <style>
+      @font-face { font-family: "Heebo"; src: url("fonts/Heebo.ttf"); font-weight: 100 900; }
+      @font-face { font-family: "Film Serif"; src: url("fonts/FrankRuehlCLM-BoldOblique.ttf"); font-weight: 700; font-style: italic; }
+      html, body { margin: 0; background: var(--bg); }
+      #root { position: relative; width: 1080px; height: 1920px; overflow: hidden; direction: rtl;
+              font-family: "Heebo", sans-serif; color: var(--ink);
+              --ink-08: color-mix(in srgb, var(--ink) 8.5%, transparent);
+              --ink-10: color-mix(in srgb, var(--ink) 10%, transparent);
+              --ink-24: color-mix(in srgb, var(--ink) 24%, transparent);
+              --ink-30: color-mix(in srgb, var(--ink) 30%, transparent);
+              --ink-60: color-mix(in srgb, var(--ink) 60%, transparent);
+              --glyph-14: color-mix(in srgb, var(--mark-glyph) 14%, transparent);
+              --glyph-90: color-mix(in srgb, var(--mark-glyph) 90%, transparent);
+              --card-60: color-mix(in srgb, var(--surface) 60%, transparent);
+              --card-85: color-mix(in srgb, var(--surface) 85%, transparent);
+              --deep-35: color-mix(in srgb, var(--media) 35%, transparent); }
+      #film { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; }
+      #base { position: absolute; inset: 0; background: var(--bg); }
+      .bg { position: absolute; inset: 0; opacity: 0; }
+      .grid { position: absolute; left: -180px; top: -180px; width: 1440px; height: 2280px; background-size: 90px 90px; }
+      #grid { background-image: linear-gradient(var(--ink-08) 2px, transparent 2px),
+                                linear-gradient(90deg, var(--ink-08) 2px, transparent 2px); }
+      #grid2 { opacity: 0; background-image: linear-gradient(var(--glyph-14) 2px, transparent 2px),
+                                             linear-gradient(90deg, var(--glyph-14) 2px, transparent 2px); }
+      #glow { position: absolute; left: -160px; top: 180px; width: 1400px; height: 1400px; border-radius: 700px;
+              background: radial-gradient(closest-side, var(--card-85), transparent); }
+
+      /* the picture keeps clear of what a phone draws over a short: nothing above 150 px, no words below 1700 */
+      #strip { position: absolute; top: 150px; left: 80px; width: 920px; height: 116px; display: flex; gap: 18px; direction: rtl; }
+      .slot { position: relative; display: block; width: 116px; height: 116px; flex: none; }
+      .slot .empty, .slot .full, .slot .ring { position: absolute; left: 0; top: 0; width: 116px; height: 116px;
+              border-radius: 32px; box-sizing: border-box; display: grid; place-items: center; }
+      .slot .empty { border: 4px dashed var(--ink-30); background: var(--card-60);
+              font-size: 44px; font-weight: 800; color: var(--ink-60); opacity: 0; }
+      .slot .full { opacity: 0; box-shadow: 0 12px 26px var(--ink-24); }
+      .slot .ring { left: -9px; top: -9px; width: 134px; height: 134px; border-radius: 40px; border: 5px solid var(--ink); opacity: 0; }
+      .slot svg { display: block; width: 62px; height: 62px; stroke: var(--mark-glyph); fill: none; stroke-width: 2;
+              stroke-linecap: round; stroke-linejoin: round; }
+
+      #stage { position: absolute; left: 245px; top: 310px; width: 590px; height: 1150px; }
+      .card { position: absolute; left: 0; top: 0; width: 590px; height: 1150px; border-radius: 62px; background: var(--surface);
+              border: 12px solid var(--surface); box-sizing: border-box; overflow: hidden; opacity: 0;
+              box-shadow: 0 44px 90px var(--ink-30), 0 0 0 2px var(--ink-10); }
+      .shot { position: absolute; left: 0; top: 0; width: 566px; height: 1225px; background-size: 566px 1225px;
+              background-repeat: no-repeat; }
+      .shot.m { opacity: 0; }
+
+      #cap { position: absolute; left: 30px; top: 1480px; width: 1020px; height: 220px; }
+      .phrase { position: absolute; left: 0; top: 0; width: 1020px; height: 220px; display: flex; flex-wrap: wrap;
+              justify-content: center; align-content: center; align-items: baseline; gap: 0 24px; opacity: 0; direction: rtl; }
+      .w { display: block; font-size: 86px; font-weight: 800; line-height: 1.12; opacity: 0; white-space: nowrap; }
+      .w.hi { font-family: "Film Serif", serif; font-style: italic; font-weight: 700; font-size: 104px; }
+      .phrase.dark .w { color: var(--mark-glyph); }
+      .phrase.dark .w.hi { color: var(--mark-accent); }
+
+      #close { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+      #num { position: absolute; left: 140px; top: 300px; width: 800px; height: 400px; text-align: center; direction: ltr;
+             font-size: 400px; font-weight: 900; line-height: 400px; color: var(--mark-glyph); opacity: 0; }
+      #sub { position: absolute; left: 90px; top: 720px; width: 900px; height: 110px; text-align: center;
+             font-size: 76px; font-weight: 700; line-height: 110px; color: var(--mark-accent); opacity: 0; }
+      #brand { position: absolute; left: 90px; top: 890px; width: 900px; height: 300px; opacity: 0; }
+      #mark { position: absolute; left: 370px; top: 0; width: 160px; height: 160px; border-radius: 40px; overflow: hidden;
+              box-shadow: 0 0 0 5px var(--glyph-90); }
+      #mark svg { display: block; width: 160px; height: 160px; }
+      /* the office's mark has these three colours and no other */
+      .mk-tile { fill: var(--mark-tile); }
+      .mk-glyph { fill: var(--mark-glyph); }
+      .mk-accent { fill: var(--mark-accent); }
+      #word { position: absolute; left: 0; top: 186px; width: 900px; height: 110px; text-align: center;
+              font-size: 92px; font-weight: 800; line-height: 110px; color: var(--mark-glyph); }
+      #cta { position: absolute; left: 290px; top: 1260px; width: 500px; height: 150px; border-radius: 75px;
+             background: var(--mark-accent); color: var(--ink); text-align: center; font-size: 82px; font-weight: 800;
+             line-height: 146px; opacity: 0; box-shadow: 0 24px 50px var(--deep-35); }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-width="1080" data-height="1920" data-duration="39.08">
+      <div id="film">
+        <div id="base"></div>
+        <div id="bgs"></div>
+        <div id="glow"></div>
+        <div id="grid" class="grid"></div>
+        <div id="grid2" class="grid"></div>
+        <div id="close">
+          <div id="num">7</div>
+          <div id="sub">אריחים במסך אחד</div>
+          <div id="brand">
+            <div id="mark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="215 215 570 570"><rect class="mk-tile" x="215" y="215" width="570" height="570"/><rect class="mk-glyph" x="286.25" y="643.42" width="427.5" height="71.25" rx="19.24"/><path class="mk-glyph" d="M305.49 287.17H694.51A19.24 19.24 0 0 1 713.75 306.41V552.93A19.24 19.24 0 0 1 694.51 572.17H305.49A19.24 19.24 0 0 1 286.25 552.93V306.41A19.24 19.24 0 0 1 305.49 287.17ZM376.74 358.42A19.24 19.24 0 0 0 357.5 377.66V481.68A19.24 19.24 0 0 0 376.74 500.92H623.26A19.24 19.24 0 0 0 642.5 481.68V377.66A19.24 19.24 0 0 0 623.26 358.42Z"/><rect class="mk-accent" x="428.75" y="394.04" width="142.5" height="71.25" rx="19.24"/></svg></div>
+            <div id="word">הלשכה הדיגיטלית</div>
+          </div>
+          <div id="cta">דברו איתנו</div>
+        </div>
+        <div id="strip"></div>
+        <div id="stage"></div>
+        <div id="cap"></div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var FILM = window.FILM, L = FILM.lines, END = FILM.seconds;
+        var T = L.map(function (l) { return l.start; });
+        var I = {
+          bot: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+          folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+          mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+          chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+          film: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/>',
+          monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
+          grid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>'
+        };
+        // one scene per slot, in the narration's order (lines 1..7): the ground's token and how strong it is laid
+        // on the page, the highlighted word's token, the slot's tile, its sign, and how far the screen travels
+        var S = [null,
+          { shot: "azaria", bg: "var(--plum)", o: 0.22, accent: "var(--plum)", tile: "var(--plum)", icon: I.bot, pan: 60 },
+          { shot: "drive", bg: "var(--lime)", o: 0.45, accent: "var(--lime-d)", tile: "var(--lime-d)", icon: I.folder, pan: 80 },
+          { shot: "mail", bg: "var(--sky)", o: 0.45, accent: "var(--sky-d)", tile: "var(--sky-d)", icon: I.mail, pan: 90 },
+          { shot: "openwebui", bg: "var(--mark-accent)", o: 0.5, accent: "var(--mark-tile)", tile: "var(--mark-tile)", icon: I.chat, pan: 40 },
+          { shot: "kolnoa", bg: "var(--olive)", o: 0.28, accent: "var(--olive-d)", tile: "var(--olive)", icon: I.film, pan: 90 },
+          { shot: "computers", bg: "var(--violet)", o: 0.26, accent: "var(--plum)", tile: "var(--violet)", icon: I.monitor, pan: 90 },
+          { shot: "home", bg: "var(--lime)", o: 0.45, accent: "var(--mark-tile)", tile: "var(--ink)", icon: I.grid, pan: 90 }
+        ];
+        function el(tag, cls, parent, html) {
+          var e = document.createElement(tag);
+          if (cls) e.className = cls;
+          if (html) e.innerHTML = html;
+          parent.appendChild(e);
+          return e;
+        }
+        var bgs = document.getElementById("bgs"), strip = document.getElementById("strip"),
+            stage = document.getElementById("stage"), cap = document.getElementById("cap");
+        var bg = [], slot = [], card = [], shot = [];
+        for (var k = 1; k <= 7; k++) {
+          bg[k] = el("div", "bg", bgs);
+          bg[k].style.background = S[k].bg;
+          var s = el("div", "slot", strip);
+          slot[k] = { empty: el("div", "empty", s, String(k)), full: el("div", "full", s, '<svg viewBox="0 0 24 24">' + S[k].icon + "</svg>"), ring: el("div", "ring", s) };
+          slot[k].full.style.background = S[k].tile;
+        }
+        bg[8] = el("div", "bg", bgs);
+        bg[8].style.background = "var(--mark-tile)";
+        // card 0: the opening — the seven screens, one after another, before the first is named
+        card[0] = el("div", "card", stage);
+        var flash = [];
+        for (k = 1; k <= 7; k++) {
+          flash[k] = el("div", "shot m", card[0]);
+          flash[k].style.backgroundImage = 'url("shots/' + S[k].shot + '.png")';
+        }
+        for (k = 1; k <= 7; k++) {
+          card[k] = el("div", "card", stage);
+          shot[k] = el("div", "shot", card[k]);
+          shot[k].style.backgroundImage = 'url("shots/' + S[k].shot + '.png")';
+        }
+
+        window.__timelines = window.__timelines || {};
+        var tl = gsap.timeline({ paused: true });
+        tl.fromTo("#grid", { x: 0, y: 0 }, { x: 90, y: 90, duration: END, ease: "none" }, 0);
+        tl.fromTo("#grid2", { x: 0, y: 0 }, { x: 90, y: 90, duration: END, ease: "none" }, 0);
+
+        // 0–T1: the seven empty slots are there from the first frame, and the seven screens flash through the card
+        for (k = 1; k <= 7; k++) {
+          tl.fromTo(slot[k].empty, { opacity: 1, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.3, ease: "back.out(2)" }, (k - 1) * 0.04);
+          var at = 0.3 + (k - 1) * 0.4;
+          tl.fromTo(flash[k], { opacity: 0 }, { opacity: 1, duration: 0.07 }, k === 1 ? 0 : at);   // the card never arrives empty
+          tl.fromTo(slot[k].empty, { scale: 1 }, { scale: 1.2, duration: 0.11, yoyo: true, repeat: 1, ease: "power2.out", immediateRender: false }, at);
+        }
+        tl.fromTo(card[0], { opacity: 0, y: 170, scale: 0.86, rotation: -4 }, { opacity: 1, y: 0, scale: 1, rotation: 0, duration: 0.5, ease: "back.out(1.35)" }, 0.1);
+        tl.to(card[0], { opacity: 0, y: -150, scale: 0.9, duration: 0.3, ease: "power2.in" }, T[1] - 0.1);
+
+        // the seven slots
+        for (k = 1; k <= 7; k++) {
+          var a = T[k], b = T[k + 1];
+          tl.fromTo(bg[k], { opacity: 0 }, { opacity: S[k].o, duration: 0.4, ease: "power1.out" }, a - 0.1);
+          tl.to(bg[k], { opacity: 0, duration: 0.4, ease: "power1.in" }, b - 0.1);
+          tl.fromTo(card[k], { opacity: 0, y: 170, scale: 0.86, rotation: k % 2 ? 5 : -5 }, { opacity: 1, y: 0, scale: 1, rotation: 0, duration: 0.5, ease: "back.out(1.35)" }, a - 0.06);
+          tl.fromTo(shot[k], { y: 0 }, { y: -S[k].pan, duration: b - a, ease: "none" }, a);
+          tl.to(card[k], { opacity: 0, y: -150, scale: 0.9, duration: 0.3, ease: "power2.in" }, b - 0.1);
+          tl.to(slot[k].empty, { opacity: 0, duration: 0.15 }, a);
+          tl.fromTo(slot[k].full, { opacity: 0, scale: 0.3 }, { opacity: 1, scale: 1, duration: 0.42, ease: "back.out(2.2)" }, a);
+          tl.fromTo(slot[k].ring, { opacity: 0, scale: 1.25 }, { opacity: 1, scale: 1, duration: 0.25, ease: "power2.out" }, a + 0.05);
+          tl.to(slot[k].ring, { opacity: 0, duration: 0.2 }, b - 0.1);
+        }
+
+        // the close: the number, the office, one call
+        var c = T[8], P = L[8].phrases, count = { n: 7 }, num = document.getElementById("num");
+        tl.fromTo(bg[8], { opacity: 0 }, { opacity: 1, duration: 0.5, ease: "power1.out" }, c - 0.1);
+        tl.fromTo("#grid2", { opacity: 0 }, { opacity: 1, duration: 0.5 }, c - 0.1);
+        tl.to("#glow", { opacity: 0.12, duration: 0.5 }, c - 0.1);
+        for (k = 1; k <= 7; k++) {
+          tl.fromTo(slot[k].full, { scale: 1 }, { scale: 1.16, duration: 0.14, yoyo: true, repeat: 1, ease: "power2.out", immediateRender: false }, c + 0.12 + (k - 1) * 0.06);
+        }
+        tl.fromTo(num, { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(1.6)" }, c);
+        tl.fromTo(count, { n: 7 }, { n: 50, duration: 0.95, ease: "power2.out", onUpdate: function () { num.textContent = String(Math.round(count.n)); } }, c + 0.02);
+        tl.fromTo("#sub", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.3, ease: "power2.out" }, P[1][0].s - 0.05);
+        tl.fromTo("#brand", { opacity: 0, y: 60, scale: 0.9 }, { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: "back.out(1.5)" }, P[2][0].s - 0.05);
+        tl.fromTo("#cta", { opacity: 0, scale: 0.5 }, { opacity: 1, scale: 1, duration: 0.45, ease: "back.out(2)" }, P[3][0].s - 0.05);
+        tl.fromTo("#cta", { scale: 1 }, { scale: 1.06, duration: 0.3, yoyo: true, repeat: 3, ease: "sine.inOut", immediateRender: false }, P[3][0].s + 0.7);
+
+        // the captions: a phrase at a time, each word when it is said
+        L.forEach(function (line, i) {
+          line.phrases.forEach(function (words, p) {
+            if (i === 8 && p === 3) return;                         // the call is the button
+            var ph = el("div", "phrase" + (i === 8 ? " dark" : ""), cap);
+            var next = line.phrases[p + 1];
+            var from = words[0].s - 0.04;
+            // a phrase is gone before the next one is there: two never share the line
+            var until = next && !(i === 8 && p === 2) ? next[0].s - 0.12
+                      : Math.min(line.end + 0.5, (L[i + 1] ? L[i + 1].start : END) - 0.14);
+            if (i === 8 && p === 2) until = END - 0.5;
+            tl.fromTo(ph, { opacity: 0 }, { opacity: 1, duration: 0.02 }, from);
+            tl.to(ph, { opacity: 0, duration: 0.06 }, until);
+            words.forEach(function (w) {
+              var e = el("div", "w" + (w.hi ? " hi" : ""), ph);
+              e.textContent = w.w;
+              if (w.hi && i >= 1 && i <= 7) e.style.color = S[i].accent;
+              if (w.hi && i === 0) e.style.color = "var(--mark-tile)";
+              tl.fromTo(e, { opacity: 0, y: 28, scale: 0.9 }, { opacity: 1, y: 0, scale: 1, duration: 0.16, ease: "back.out(2)" }, w.s - 0.03);
+            });
+          });
+        });
+        window.__timelines["main"] = tl;
+      })();
+    </script>
+  </body>
+</html>

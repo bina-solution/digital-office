@@ -84,6 +84,15 @@ function shellFile(url) {
   try { name = decodeURIComponent(u.pathname.slice(1)); } catch { return null; }
   return /^[\w-]+(\.[\w-]+)*$/.test(name) && SHELL_TYPES[path.extname(name)] ? path.join(UI, name) : null;
 }
+// …and they are read ONCE, as the app starts (DGO-3690): «the office is off» is the screen for exactly the moments when
+// something is stuck, so it comes whatever the disk or Node's four file threads are doing then — read per request,
+// a screen waited behind every question to a folder that did not answer. Every served file of src/ui, by its path.
+const shellFiles = new Map();
+function readShell() {
+  for (const name of fs.readdirSync(UI)) {
+    if (SHELL_TYPES[path.extname(name)]) shellFiles.set(path.join(UI, name), fs.readFileSync(path.join(UI, name)));
+  }
+}
 const ICONS = app.isPackaged ? path.join(process.resourcesPath, 'icons')
   : path.join(__dirname, '..', 'build', 'icons');   // the app's icons (scripts/app_icons.py renders them from the mark)
 const RAIL = 64;
@@ -163,6 +172,32 @@ const down = new Set();
 // this computer's office, whose view holds what its edge answered before the office was up (a 404, a 502, nothing):
 // loaded again when the office answers. Never a reason to hide an office that runs.
 let stale = false;
+// AN OFFICE'S VIEW IS ON SCREEN ONLY ONCE A PAGE OF IT HAS COME (DGO-3690). Until then the view is an empty white
+// rectangle, for as long as its address takes to answer. Measured on 0.4.2 in front of a frozen WSL — a port that
+// accepts and never says a byte: 17 s of white before «off» (the answer is only known after two 8 s questions), and
+// white for ever at any other office whose server does the same. So until its first page the app's own screen stands
+// there and says what it is waiting for («opening»), and an office whose first page has not come in OPEN_MS is one
+// that does not answer (`down`, with its «Try again»). `came`: the offices a page of which has come in this run.
+const came = new Set();
+const OPEN_MS = 20000;
+const openTimers = new Map();
+function openBegan(origin) {
+  if (came.has(origin) || openTimers.has(origin)) return;
+  openTimers.set(origin, setTimeout(() => {
+    openTimers.delete(origin);
+    if (came.has(origin) || down.has(origin)) return;
+    down.add(origin);
+    if (origin === local.ORIGIN) stale = true;       // loaded again when this computer's office answers (pollLocal)
+    layout(); broadcast();
+  }, OPEN_MS));
+}
+function pageCame(origin) {
+  clearTimeout(openTimers.get(origin));
+  openTimers.delete(origin);
+  if (came.has(origin)) return;
+  came.add(origin);
+  layout(); broadcast();
+}
 // «this computer's office» is one address (local.ORIGIN): another office at a localhost name — another port, a
 // second engine — is an office like any other, and what is known of this computer's says nothing about it
 const isHere = (origin) => origin === local.ORIGIN;
@@ -371,7 +406,8 @@ function save() {
 /**
  * What the app's own screen is on for, or '' when the office itself is on screen: 'add' (another office is asked for),
  * 'first' (no office yet), 'local' (this computer's office is the one on screen and it does not answer), 'down'
- * (the office on screen did not load). An office nobody has asked yet is not called stopped.
+ * (the office on screen did not load), 'opening' (no page of the office on screen has come yet: its view would be an
+ * empty rectangle). An office nobody has asked yet is not called stopped.
  */
 function welcomeMode() {
   // with no office yet the page is the first run whatever was pressed: it offers «only connect» itself, and
@@ -380,11 +416,13 @@ function welcomeMode() {
   if (state.adding) return 'add';
   if (!state.current) return '';
   if (isHere(state.current) && live.asked && !live.running) return 'local';
-  return down.has(state.current) ? 'down' : '';
+  if (down.has(state.current)) return 'down';
+  return came.has(state.current) ? '' : 'opening';
 }
 // What the first-run page was last loaded for — it reads it once, as it loads: its mode, and for «does not answer»
-// the office it names (two offices away at once: switching between them is another page, not the first one's words).
-const welcomeKey = () => { const m = welcomeMode(); return m === 'down' ? `down ${state.current}` : m; };
+// and «opening» the office it names (two offices away at once: switching between them is another page, not the first
+// one's words).
+const welcomeKey = () => { const m = welcomeMode(); return m === 'down' || m === 'opening' ? `${m} ${state.current}` : m; };
 let shownKey = '';
 
 const awayFrom = (url, origin) => {
@@ -609,7 +647,9 @@ function officeView(origin) {
     if (isMainFrame) loadCame(origin);          // an answer, if a failed one: the «slow» line has nothing more to say
     if (!isMainFrame || code === -3) return;
     if (here) { stale = true; pollLocal(); }
-    if (code === -379) return;
+    // …and an answer is a page that came, as did-navigate counts one with an HTTP error (it is not emitted for -379):
+    // without this an office whose / says 502 with no body stood at «opening», then at «does not answer»
+    if (code === -379) { if (!(here && !live.running)) pageCame(origin); return; }
     down.add(origin); layout(); broadcast();
   });
   // a navigation is seen where it BEGINS — the office's /logout (its page, or the press on it) whatever it ends at,
@@ -622,6 +662,9 @@ function officeView(origin) {
   v.webContents.on('render-process-gone', (_e, details) => pageDied(origin, v.webContents, details));
   v.webContents.on('did-navigate', (_e, url, status) => {
     loadCame(origin);                           // the page came: something of it is on screen
+    // …and from its first page on the view is the office's (pageCame) — but not what this computer's edge says before
+    // its office is up (a 404, a 502: `stale`, below), which is no page of the office
+    if (!(here && status >= 400 && !live.running)) pageCame(origin);
     noteSignIn(origin, url);
     if (here && status === 200) tryLocalKey(origin, url, v.webContents);   // (it catches everything itself)
     if (status >= 200 && status < 400) { if (here) stale = false; if (down.delete(origin)) { layout(); broadcast(); } }
@@ -646,6 +689,7 @@ function officeView(origin) {
     if (bare.has(origin) && state.current === origin && !strip.webContents.isDestroyed()) strip.webContents.send('dgo:offices', officesOut());
   });
   v.webContents.loadURL(`${origin}/`);
+  openBegan(origin);                            // its first page has OPEN_MS to come; the app's own screen stands till then
   win.contentView.addChildView(v);
   views.set(origin, v);
   return v;
@@ -671,11 +715,10 @@ function shellSession() {
   shellSes = session.fromPartition('shell', { cache: false });
   shellSes.setPermissionRequestHandler((_wc, _p, cb) => cb(false));
   shellSes.setPermissionCheckHandler(() => false);
-  shellSes.protocol.handle('app', async (req) => {
+  shellSes.protocol.handle('app', (req) => {
     const file = shellFile(req.url);
-    try {
-      if (file) return new Response(await fs.promises.readFile(file), { headers: { 'content-type': `${SHELL_TYPES[path.extname(file)]}; charset=utf-8` } });
-    } catch { /* not there: as any other name */ }
+    const body = file && shellFiles.get(file);    // held since the start (readShell): no disk, no file thread
+    if (body) return new Response(body, { headers: { 'content-type': `${SHELL_TYPES[path.extname(file)]}; charset=utf-8` } });
     note('[shell] 404', req.url.slice(0, 200));   // a screen's file that did not come is a line, never a silent blank
     return new Response('', { status: 404 });
   });
@@ -719,7 +762,7 @@ function layout() {
   const mode = welcomeMode();
   const showWelcome = !!mode;
   // beside an office that is off or away the rail stays: the other offices are one click from it
-  const showRail = state.offices.length >= 2 && (!showWelcome || mode === 'local' || mode === 'down');
+  const showRail = state.offices.length >= 2 && (!showWelcome || mode === 'local' || mode === 'down' || mode === 'opening');
   // the rail stands on the side the office's own menu is on: the right in Hebrew, the left in English
   const railAtZero = (t.dir === 'rtl') === MIRRORED_LOCALE.test(app.getLocale());
   const office = { x: showRail && railAtZero ? RAIL : 0, y: 0, width: showRail ? w - RAIL : w, height: h };
@@ -830,10 +873,28 @@ const officeFolder = () => (!local.installedAt(live.dir) && live.office ? live.o
 // «Open the office folder» (the owner, msg 5209, 2026-12-16: after installing he could not find it): the office's
 // own folder in the system's file manager — only a folder that exists and holds an office, never a path made up
 // from a record that pointed somewhere refused
-function openOfficeFolder() {
+// THE RECORD'S FOLDER IS NEVER ASKED ON THIS THREAD (DGO-3690). It may be on WSL's own disk (\\wsl.localhost\…), where
+// a question wakes the distro and waits for it — for ever while its machine is frozen. The menus asked it with
+// installedAt() every time they were built: measured on 0.4.2 with a folder that never answers, this process stopped
+// in that call (state D, not one context switch in 3 s) and the window was white for the whole run. So whether there
+// is a folder to open is asked off this thread, with a limit, one question at a time (local.installedAtSoon), when
+// the record is read and when the menu's entry is pressed; the menus show what was last heard.
+let folderThere = false;
+function folderIs(now) {
+  if (now === folderThere) return;
+  folderThere = now;
+  refreshTray();
+  if (win && !win.isDestroyed()) buildMenu();
+}
+async function refreshFolder() {
   const dir = officeFolder();
-  if (!dir || !local.installedAt(dir)) return;
-  shell.openPath(dir).catch(() => {});
+  // a folder that answers after the wait (a distro slow to wake) is heard when it does, if it is still the one named
+  const onLate = (there) => { if (officeFolder() === dir) folderIs(there); };
+  folderIs(!!dir && await local.installedAtSoon(dir, { onLate }));
+}
+async function openOfficeFolder() {
+  await refreshFolder();
+  if (folderThere) shell.openPath(officeFolder()).catch(() => {});
 }
 
 /** The office's own record, read again (its folder may have moved, or been recorded since the app started). */
@@ -841,11 +902,17 @@ async function refreshOffice() {
   const was = live.office && live.office.entry;
   live.office = await local.recorded({ onRefuse: (dir) => note('[record]', 'not a folder of this person — not run from:', dir) });
   if ((live.office && live.office.entry) !== was) { live.checks = null; refreshTray(); }
+  refreshFolder().catch(() => {});                 // in its own time: the caller never waits on a folder
 }
 
 // The computer's checks are measured when the first screen asks and after a run ends — not on every line of a run
 // (statfs, the cpus and the memory on the main thread, once per line, was the second reader's finding).
-function freshChecks() { live.checks = local.checks({ dir: officeFolder(), wsl: live.wsl, madeDistro: !!state.madeDistro }); return live.checks; }
+// `asks`: only the app's own folder (live.dir) is asked here; the record's is another program's word about a place.
+function freshChecks() {
+  const dir = officeFolder();
+  live.checks = local.checks({ dir, asks: dir === live.dir, wsl: live.wsl, madeDistro: !!state.madeDistro });
+  return live.checks;
+}
 // WSL on a Windows computer with no office yet (DGO-3530): asked as the first screen asks, in the background — wsl.exe
 // can take its minute on a busy computer, and the screen says «checking» meanwhile — so the screen says before
 // «Install» what the install will do: an administrator and a restart only where WSL itself is missing
@@ -982,7 +1049,9 @@ async function askLocal() {
     // its console did not load while it was off: loaded now, so the window goes from «off» to the office by itself
     if (live.running && (down.delete(local.ORIGIN) || stale)) {
       stale = false;
-      views.get(local.ORIGIN)?.webContents.loadURL(`${local.ORIGIN}/`);
+      const again = views.get(local.ORIGIN);
+      // loaded again is awaited again: «opening» never stands with no limit behind it (the second reader)
+      if (again) { again.webContents.loadURL(`${local.ORIGIN}/`); openBegan(local.ORIGIN); }
     }
     sendLocal();
     broadcast();
@@ -1053,6 +1122,7 @@ async function settle(r, during) {
   if (r.ok) live.pct = 100;
   if (!r.ok && during === 'install') { live.wsl = null; refreshWsl(); }   // the install may have changed WSL: asked again
   freshChecks();
+  refreshFolder().catch(() => {});                                       // an install made the folder the menus open
   await pollLocal();
   refreshVm();                                                           // the tray's figure, as soon as the office is up
   if (live.running) live.failed = null;                                  // it ended badly, and answers all the same
@@ -1066,17 +1136,26 @@ async function settle(r, during) {
 }
 
 /** «Install»: the office on this computer, by the app itself — the version's public tree and `./dgo run` (DGO-2510). */
-function installLocal() {
-  if (live.installing || live.starting || live.running) return localOut();
+async function installLocal() {
+  const busy = () => live.installing || live.starting || live.running;
+  if (busy()) return localOut();
   if (!local.SUPPORTED.has(process.platform)) { shell.openExternal(local.INSTALL_URL); return localOut(); }
   // never a second office beside one this computer has already recorded — off, or in a folder the app does not run
   // from: it would meet the first one's port and names (the second reader)
-  const recordedDir = () => { try { const d = JSON.parse(fs.readFileSync(local.recordFile(), 'utf8')).dir; return typeof d === 'string' && fs.existsSync(d); } catch { return false; } };
-  if (process.platform === 'win32' && !local.installedAt(live.dir) && (live.office || recordedDir())) {
+  // The record's folder may be on WSL's own disk, so it is asked off this thread, with the limit (DGO-3690): one that
+  // is late is recorded by its word; one that answers «not there» (its distro removed) is no office any more, and
+  // «Install» goes on — taken by its word alone it refused every press, with nothing left to start (the second reader)
+  const recordedDir = async () => {
+    let d;
+    try { d = JSON.parse(fs.readFileSync(local.recordFile(), 'utf8')).dir; } catch { return false; }
+    return typeof d === 'string' && !!d && (await local.thereSoon(d)) !== false;
+  };
+  if (process.platform === 'win32' && !local.installedAt(live.dir) && (live.office || await recordedDir())) {
     live.failed = { phase: 'check', reason: t.officeRecorded, during: 'install' };
     sendLocal();
     return localOut();
   }
+  if (busy()) return localOut();                       // a second press while the folder was asked: one install
   Object.assign(live, { installing: true, failed: null, phase: 'check', pct: 0, startedAt: Date.now() });
   state.setup = ''; save();
   sendLocal();
@@ -1227,7 +1306,7 @@ function refreshTray() {
     ...(newer.version ? [{ label: t.newVersion(newer.version), click: openDownload }, { type: 'separator' }] : []),
     { label: t.trayOpen, click: showWindow },
     ...(state.current && !state.adding ? [{ label: t.officeHome, click: () => { showWindow(); goHome(); } }] : []),
-    ...(officeFolder() && local.installedAt(officeFolder()) ? [{ label: t.openFolder, click: openOfficeFolder }] : []),
+    ...(folderThere ? [{ label: t.openFolder, click: openOfficeFolder }] : []),
     { type: 'separator' },
     ...out.offices.map((o) => ({
       label: `${o.local ? t.thisComputer : o.label}${o.badge ? ` (${o.badge})` : ''}`, type: 'radio',
@@ -1277,7 +1356,7 @@ function buildMenu() {
       { label: t.reload, accelerator: 'CmdOrCtrl+R', click: () => views.get(state.current)?.webContents.reload() },
       { label: t.back, accelerator: process.platform === 'darwin' ? 'Cmd+[' : 'Alt+Left', click: goBack },
       { label: t.officeHome, accelerator: process.platform === 'darwin' ? 'Cmd+Shift+H' : 'Alt+Home', click: goHome },
-      ...(officeFolder() && local.installedAt(officeFolder()) ? [{ label: t.openFolder, click: openOfficeFolder }] : []),
+      ...(folderThere ? [{ label: t.openFolder, click: openOfficeFolder }] : []),
       { type: 'separator' }, ...officeItems,
     ] },
     { role: 'viewMenu', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' },
@@ -1419,6 +1498,7 @@ app.whenReady().then(() => {
   settingsFile = path.join(app.getPath('userData'), 'offices.json');
   note('[start]', `version ${app.getVersion()}`, process.platform, process.arch, `electron ${process.versions.electron}`);
   probeSession = session.fromPartition('probe', { cache: false });
+  try { readShell(); } catch (e) { note('[shell]', 'the screens could not be read:', String(e && e.message || e).slice(0, 300)); }
   load();
   shownKey = welcomeKey();
   live.dgo = local.findDgo();

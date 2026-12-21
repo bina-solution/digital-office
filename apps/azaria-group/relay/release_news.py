@@ -20,8 +20,11 @@ THE RULES:
   that the version went out, where, and what it changes — every DGO on a public version is offered it in its own group.
   An office already on it (it took the version by itself, «current») is told it was updated.
 - Shabbat: nothing goes out (the office's clock, reports.in_shabbat); it is told when Shabbat ends. No emoji (msg 3903).
+- «אחר כך» on the card: the release stays (scripts/follow.sh reads the choice, DGO-3510 step 5b), and ONE reminder goes
+  out the next day at 09:00 of the office's clock (_remind) while that «later» stands.
 """
 import calendar
+import datetime
 import json
 import os
 import time
@@ -47,7 +50,9 @@ WORDS = {
            "partial": "הלשכה דילגה על גרסאות, והרשימה היא רק של הגרסה האחרונה — לכן אפשר רק «עדכן הכל».",
            "ask": "לעדכן הכל, רק את היישומים שבוחרים, או אחר כך — ב«עזריה בקבוצה › עדכונים».",
            "told": "כל לשכה שעל גרסה ציבורית מקבלת הודעה כזו בקבוצה שלה, והצעה לעדכן ב«עזריה בקבוצה › עדכונים».",
-           "choose": "עדכן הכל או בחר יישומים", "release": "הגרסה ב-GitHub", "sep": ", "},
+           "choose": "עדכן הכל או בחר יישומים", "release": "הגרסה ב-GitHub", "sep": ", ",
+           "remind": "תזכורת: %s מחכה לבחירה, והלשכה על %s. לעדכן הכל, רק את היישומים שבוחרים, או שוב אחר כך — "
+                     "ב«עזריה בקבוצה › עדכונים»."},
     "en": {"waiting": "A new DGO version: %s — this DGO is on %s", "line": "%s is out on the public repository %s",
            "current": "This DGO was updated to %s", "core": "Core: %s", "core_same": "Core: unchanged",
            "files": ("1 file", "%d files"), "base": "Base parts (%d): %s", "apps": "Apps that update (%d): %s",
@@ -59,8 +64,17 @@ WORDS = {
            "ask": "Update everything, only the apps you choose, or later — in «Azaria chat › Updates».",
            "told": "Every DGO on a public version gets this message in its own group, and the offer to update in "
                    "«Azaria chat › Updates».",
-           "choose": "Update all, or choose apps", "release": "The release on GitHub", "sep": ", "},
+           "choose": "Update all, or choose apps", "release": "The release on GitHub", "sep": ", ",
+           "remind": "A reminder: %s waits for a choice, and this DGO is on %s. Update everything, only the apps you "
+                     "choose, or later again — in «Azaria chat › Updates»."},
 }
+REMIND_AT = (9, 0)                   # «אחר כך» on the card: reminded the next day at 09:00 of the office's clock
+
+
+def remind_due(at: float, zone) -> float:
+    """When a «later» chosen at `at` is reminded: 09:00 of the office's clock on the day after it."""
+    d = datetime.datetime.fromtimestamp(at, zone).date() + datetime.timedelta(days=1)
+    return datetime.datetime(d.year, d.month, d.day, *REMIND_AT, tzinfo=zone).timestamp()
 
 
 def _iso(s: str) -> float:
@@ -141,9 +155,10 @@ class ReleaseNews:
     card shows none to (the release line, one already on it); post(method, fields) updates.telegram_send's poster."""
 
     def __init__(self, state_fn, list_fn, post, path: str, card: str = "", clock=time.time, quiet=None, log=print,
-                 echo=None):
+                 echo=None, zone=None):
         self.state_fn, self.list_fn, self.post, self.path, self.card = state_fn, list_fn, post, path, card
         self.clock, self.log = clock, log
+        self.zone = zone or reports.office_zone()[0]         # «אחר כך»'s reminder is at 09:00 of the office's clock
         # the message Telegram made, put on the group's stream (run.group_echo, as updates' and the reports'): a bot
         # never hears itself, and without it the feed, `telegram history` and a reply to it miss it (v0.4.0, 17.12)
         self.echo = echo or (lambda message: "")
@@ -182,6 +197,10 @@ class ReleaseNews:
         if not rel or st.get("state") not in ("waiting", "line", "current"):
             return ""
         v = rel["version"]
+        if st["state"] == "waiting":
+            said = self._remind(st, v, now)
+            if said:
+                return said
         told = self.doc.setdefault("told", {})
         seen = self.doc.get("seen")
         if seen is None:
@@ -243,6 +262,46 @@ class ReleaseNews:
         if result != rec.get("result"):                # a wait said once, not every look
             self.log("release news: v%s — %s (%s)" % (v, result, st["state"]))
         return "%s: %s" % (v, result)
+
+    def _remind(self, st: dict, v: str, now: float) -> str:
+        """«אחר כך» chosen on the card for the release that waits (DGO-3510 step 5b): ONE reminder, the next day at
+        09:00 of the office's clock, while the choice is still that «later». Marked by the choice's own time before it
+        goes, as the news is: a lost answer counts as sent, and a new «later» is a new reminder. No group or no bot, or
+        a «later» from Telegram itself (429, the network): looked at again, the mark undone."""
+        c = st.get("choice") or {}
+        if c.get("choice") != "later" or c.get("version") != v:
+            return ""
+        try:
+            at = float(c.get("at") or 0)
+        except (TypeError, ValueError):
+            return ""
+        rem = self.doc.setdefault("reminded", {})
+        if at <= 0 or rem.get(v) == at or now < remind_due(at, self.zone):
+            return ""
+        rem[v] = at
+        self._save()
+        code = language.office()
+        w = language.words(WORDS, code)
+        text = (RLM if code == "he" else LRM) + w["remind"] % (
+            _iso_ltr("v" + v, code), _iso_ltr("v" + str((st.get("mine") or {}).get("version") or "?"), code))
+        fields = {"text": text, "link_preview_options": {"is_disabled": True}}
+        if self.card.startswith("https://"):
+            fields["reply_markup"] = {"inline_keyboard": [[{"text": w["choose"], "url": self.card}]]}
+        made, result = None, SENT
+        try:
+            made = self.post("sendMessage", fields)
+        except reports.MaybeSent:
+            result = MAYBE
+        except Exception as e:  # noqa: BLE001 — Telegram's own words
+            result = (" ".join(str(e).split())[:160]) or "failed"
+            if isinstance(e, reports.Waits) or getattr(e, "kind", "") == "later":
+                rem.pop(v, None)                           # nothing went out: looked at again
+                self._save()
+                return ""
+        if result == SENT:
+            self._after(v, {}, made)
+        self.log("release news: v%s — the «later» reminder: %s" % (v, result))
+        return "%s: reminded (%s)" % (v, result)
 
     def _after(self, v: str, rec: dict, made) -> None:
         """What the message that WENT leaves behind: its number in the group (the record) and its words on the group's

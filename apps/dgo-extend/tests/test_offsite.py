@@ -90,8 +90,9 @@ def test_room_counts_what_is_taken():
             Path(t, name, "_data").mkdir(parents=True)
             Path(t, name, "_data", "f").write_bytes(os.urandom(mb << 20))
         Path(t, "metadata.db").write_bytes(b"x" * 1024)               # a file beside the volumes, not one
+        Path(t, "data").mkdir()
         # the script's own lines, pointed at this tree (the production path is not a knob)
-        here = part.replace("/var/lib/docker/volumes", t)
+        here = f"P={t}\n" + part.replace("/var/lib/docker/volumes", t)
         r = subprocess.run(["bash", "-c", "set -e\n" + here + 'echo "VOL=$vol_mb"'], capture_output=True, text=True,
                            timeout=30)
         got = int(re.search(r"VOL=(\d+)", r.stdout).group(1)) if "VOL=" in r.stdout else -1

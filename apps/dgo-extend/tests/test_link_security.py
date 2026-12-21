@@ -1878,15 +1878,16 @@ def _go_func(source: str, name: str) -> str:
 @claim("§9 · the carriers' door answers nothing to a connection that cannot name the pair")
 def c_carrier_answers_no_stranger():
     """§9: “That door answers nothing to a connection that cannot name the pair (a tag of both public
-    keys)”. Asked of `carrier/wire.go`, which decides it: the tag is a SHA-256 over BOTH public keys;
+    keys)”. Asked of `carrier/wire/wire.go`, which decides it (the link's wire is a package of its own
+    since the phone speaks it too, DGO-3686): the tag is a SHA-256 over BOTH public keys;
     `AcceptHandshake` reads that tag, resolves it through the plan's own `find`, and on an unknown tag
     returns BEFORE it writes anything. A stranger therefore gets silence, not an error page that
     confirms the port is a door."""
     problems = []
-    wire = (CARRIER / "wire.go").read_text(encoding="utf-8")
-    tag_fn = _go_func(wire, "pairTag")
+    wire = (CARRIER / "wire" / "wire.go").read_text(encoding="utf-8")
+    tag_fn = _go_func(wire, "PairTag")
     if not tag_fn:
-        return ["wire.go names no `pairTag`: the pair's name is not a function any more"]
+        return ["wire.go names no `PairTag`: the pair's name is not a function any more"]
     for half in ("dialerPub", "acceptorPub"):
         if half not in tag_fn:
             problems.append(f"the pair's tag must cover {half} too — §9: a tag of both public keys")
@@ -1914,12 +1915,12 @@ def c_carrier_answers_no_stranger():
 @claim("§9 · nobody is admitted to the carriers' door without proving a pair's private key")
 def c_carrier_needs_the_pair_key():
     """§9: “admits nobody who cannot prove a pair's private key (a static X25519 agreement, never
-    sent)”. Three measurements on `carrier/wire.go`: the shared secret is an X25519 agreement; the
+    sent)”. Three measurements on `carrier/wire/wire.go`: the shared secret is an X25519 agreement; the
     secret itself is never an argument to a write (only a constant-time proof of it crosses, one per
     direction, over both nonces); and `door.go`'s `/carry` upgrades and hands the connection to the
     carrier's handshake before a datagram flows."""
     problems = []
-    wire = (CARRIER / "wire.go").read_text(encoding="utf-8")
+    wire = (CARRIER / "wire" / "wire.go").read_text(encoding="utf-8")
     secret_fn = _go_func(wire, "pairSecret")
     if not secret_fn:
         return ["wire.go names no `pairSecret`: the pair's agreement is not a function any more"]
@@ -1941,8 +1942,8 @@ def c_carrier_needs_the_pair_key():
             problems.append(f"{fn} compares a proof without a constant-time comparison")
     door = (CARRIER / "door.go").read_text(encoding="utf-8")
     carry = _go_func(door, "carry")
-    if "acceptWS(w, r, src)" not in carry:
-        problems.append("`/carry` must upgrade through the carrier's own `acceptWS`")
+    if "wire.AcceptWS(w, r, src)" not in carry:
+        problems.append("`/carry` must upgrade through the carrier's own `wire.AcceptWS`")
     elif "d.c.handle(conn)" not in carry:
         problems.append("`/carry` must hand the connection to the carrier's handshake (`handle`)")
     return problems

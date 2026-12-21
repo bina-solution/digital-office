@@ -19,11 +19,18 @@
 //	GET  / and the screen's files    <root>/apps/dgo-extend/static
 //
 // What it is NOT: a second dgo-extend. Nothing here pairs, dials, writes a declaration or holds a key.
+//
+// The phone's core has a Joiner (internal/join, DGO-2687) beside it: GET /api/join answers that joiner's
+// state — the request waiting on the hub's screen, its fingerprint, the office it joined — and the invite a
+// person gives on «צימוד לשכה» joins the phone (POST /api/join/accept), as dgo-extend's own routes do.
+// Every other verb is still the sentence: the tunnel that carries the herd's apps is a step of its own.
 package extend
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -41,6 +48,16 @@ type Config struct {
 	Root  string // the office root: the screen's files
 	Label string // this office's name, as the console shows it ("" — not named)
 	Door  string // the business's door this phone opens its apps through (DGO_PHONE_DOOR), or ""
+	// Joiner is this phone's join of the herd (internal/join), or nil where the app declares none
+	Joiner Joiner
+}
+
+// Joiner is what the screen reads and asks of the phone's join (join.Joiner).
+type Joiner interface {
+	Status() map[string]any
+	Again() map[string]any
+	Take(ctx context.Context, text, direction string) (map[string]any, int, error)
+	Drop() map[string]any
 }
 
 type server struct {
@@ -53,6 +70,19 @@ func New(c Config) http.Handler { return &server{c: c, now: time.Now} }
 
 // Refusal is the one sentence every verb of linking answers on a phone, and the office's card shows.
 func (s *server) refusal() string {
+	if s.c.Joiner != nil {
+		st := s.c.Joiner.Status()
+		if joined, _ := st["joined"].(map[string]any); len(joined) > 0 {
+			return "הטלפון הצטרף לעדר: הזהות שלו והקישור נכתבו, וכרטיס ההצטרפות מראה אל מי. " +
+				"המנהרה שתביא את היישומים של העדר אל הטלפון היא השלב הבא, ועד אז אין כאן מה לצמד."
+		}
+		if st["state"] == "waiting" || st["state"] == "asking" {
+			return "הטלפון מבקש להצטרף לעדר — כרטיס ההצטרפות מראה את הבקשה ואת טביעת האצבע שלה, " +
+				"ומאשרים אותה במסך «הרחבת הלשכה» של הלשכה המארחת. עד אז אין כאן מה לצמד."
+		}
+		return "הטלפון הזה עוד אינו לשכה בעדר. מצרפים אותו בהזמנה: יוצרים אותה במסך «הרחבת הלשכה» של הלשכה המארחת, " +
+			"וסורקים או מדביקים אותה כאן, ב«צימוד לשכה». צימוד בהצעה ובקוד תשובה אינו אפשרי מהטלפון."
+	}
 	if s.c.Door != "" {
 		return "הטלפון הזה עוד אינו לשכה בעדר: הוא מגיע לעסק דרך הדלת שלו (`" + s.c.Door + "`), ושם כל הלשכות מחוברות. " +
 			"חיבור הטלפון כלשכה בפני עצמה — זהות ומנהרה משלו — הוא שלב נפרד, ועד אז אין כאן מה לצמד."
@@ -65,6 +95,9 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	get := r.Method == http.MethodGet || r.Method == http.MethodHead
 	if strings.HasPrefix(p, "/api/") {
+		if s.c.Joiner != nil && s.join(w, r) {
+			return
+		}
 		if !get {
 			reply(w, http.StatusConflict, map[string]any{"error": s.refusal()})
 			return
@@ -101,6 +134,37 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.NotFound(w, r)
+}
+
+// join answers the three verbs of the phone's own join, as dgo-extend's admin routes do (join_api.py
+// build_admin_router): «one code» given on «צימוד לשכה» (POST /api/join/accept {text, direction}), stopping it
+// (DELETE), and asking again (POST /api/join/again). Reports false for anything else.
+func (s *server) join(w http.ResponseWriter, r *http.Request) bool {
+	switch {
+	case r.URL.Path == "/api/join/again" && r.Method == http.MethodPost:
+		reply(w, http.StatusOK, s.c.Joiner.Again())
+	case r.URL.Path == "/api/join/accept" && r.Method == http.MethodDelete:
+		reply(w, http.StatusOK, s.c.Joiner.Drop())
+	case r.URL.Path == "/api/join/accept" && r.Method == http.MethodPost:
+		var b struct{ Text, Direction string }
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&b); err != nil {
+			reply(w, http.StatusBadRequest, map[string]any{"error": "לא הודבק קוד"})
+			return true
+		}
+		// not the page's request: a person who closes the page after the host granted a single-use invite must
+		// not lose its reply — the pass finishes, and the loop carries the rest
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 90*time.Second)
+		defer cancel()
+		out, code, err := s.c.Joiner.Take(ctx, b.Text, b.Direction)
+		if err != nil {
+			reply(w, code, map[string]any{"error": err.Error()})
+			return true
+		}
+		reply(w, code, out)
+	default:
+		return false
+	}
+	return true
 }
 
 // page writes the screen's index.html with a <base> of the app's prefix, or reports false: a regular file only.
@@ -148,8 +212,12 @@ func (s *server) api(w http.ResponseWriter, p string) {
 	case "/api/join":
 		// the join hub's door is the one OTHER offices join this one through, with an invitation or an approval
 		// here — a phone is no hub: no host, and the screen keeps the join card and «invite» away (loadJoin)
+		joiner := map[string]any{"state": "off", "joined": map[string]any{}}
+		if s.c.Joiner != nil {
+			joiner = s.c.Joiner.Status()
+		}
 		reply(w, http.StatusOK, map[string]any{"door": map[string]any{"host": "", "url": ""}, "requests": []any{},
-			"invites": []any{}, "joined": map[string]any{}, "joiner": map[string]any{"state": "off", "joined": map[string]any{}}})
+			"invites": []any{}, "joined": map[string]any{}, "joiner": joiner})
 	case "/api/map":
 		reply(w, http.StatusOK, map[string]any{
 			"home":  map[string]any{"id": "", "label": s.label(), "herd": "", "commit": "", "domain": "", "apps": []any{}, "machine": map[string]any{}},

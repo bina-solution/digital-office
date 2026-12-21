@@ -1,0 +1,24 @@
+{
+  "for": "ai",
+  "id": "openwebui",
+  "kind": "engine",
+  "service": "https://github.com/open-webui/open-webui",
+  "why_engine": "Open WebUI is open source and self-hostable, and it has no hosted service to bridge: the office runs upstream's own image (v0.14.2-slim, pinned by digest) and gives the four channels over that copy. The slim image, because the HP that runs it had 2.9 GB of disk above its floor and 1.8 GB of memory available on 2026-12-18: 0.78 GB on disk and 250 MiB at rest, measured, against the full image's 1.59 GB compressed.",
+  "ladder": [
+    {
+      "rung": "official-api",
+      "state": "in-use",
+      "evidence": "Open WebUI's documented HTTP API on its own port 8080 (docs.openwebui.com/reference/api): GET /health, GET /api/models, POST /api/chat/completions. Measured 2026-12-18 on the HP against the running engine: /health → {\"status\": true}; `./dgo ai-openwebui status --json` → {\"ok\": true, \"state\": \"up\", \"version\": \"0.14.2\", \"ollama\": \"http://ollama.portable-ubuntu:9004\", \"models\": 1} once deepseek-r1:1.5b was pulled into the Dell's Ollama (0 before: state up_no_models). Auth is the engine's own trusted-header sign-in behind the office's bridge (bridge/office_bridge.py), measured the same day on a throwaway copy from its loopback and from a second container: a user name signs in as <user>@office.internal with role user, a second person with no restart between, a request with no user name or with a forged X-Office-Email is refused 400, and the CLI's name (the engine's admin) is refused 400 from the network."
+    },
+    {
+      "rung": "webapp-api",
+      "state": "same",
+      "evidence": "the screen calls the same routes the official API documents (/api/models, /api/chat/completions, /api/v1/auths/signin) — there is no second, private API to observe. The CLI signs in the way the screen does, by the office's user-name header, from the container's own loopback."
+    },
+    {
+      "rung": "browser",
+      "state": "not-needed",
+      "evidence": "every action of the screen that the office needs has a route on the first rung; the office browser is not driven."
+    }
+  ]
+}

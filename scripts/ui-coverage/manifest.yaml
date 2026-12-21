@@ -133,6 +133,9 @@ hosts:
   # [2026-11-11] the office's Android phone as an app (DGO-1797 pkg 11, b158826e8): noVNC's page, embedded in
   # the shell behind the office's sign-in (`sso` in its app.json)
   android-emulator:   {env: ANDROID_EMULATOR_BASE_URL, local: android-emulator.localhost,  auth: authentik, tier: first_party}
+  # [2026-12-18] «הטלפון» (DGO-3686): the phone a DGO runs on, given to it — a framed tile of the Android app's own
+  # office (the native core answers it at /a/phone/), behind that office's sign-in. No other office runs it.
+  phone:              {env: PHONE_BASE_URL,            local: phone.localhost,             auth: authentik, tier: first_party}
   # [2026-11-12] Examplex, B2B ordering between suppliers and stores (DGO-1836, 39bb7fbeb): a framed tile in «עסק»
   # behind the office's sign-in (`sso` in its app.json)
   examplex:              {env: EXAMPLEX_BASE_URL,            local: examplex.localhost,             auth: authentik, tier: first_party}
@@ -207,6 +210,9 @@ single_view:
   # (server/screen/index.html: the state, start/stop, the live display), its probe in inventory.py. The phone's
   # screens are the phone's own; its apps and installs are addressed by apps/android-emulator/device.py
   android-emulator:   {path: "/", title: "אמולטור אנדרואיד — הטלפון של הלשכה"}
+  # [2026-12-18] «הטלפון» (DGO-3686): one page — the device, its screen, a message or a call, the log; no router
+  # (its probe in inventory.py keeps it so)
+  phone:              {path: "/", title: "הטלפון — הודעות, שיחות, יישומים והמסך"}
   # [2026-11-11] the InterNIC provider (b5e30566a): framed in the rail with a hosts row and NO view, so G78
   # refused on every office that runs it (masked on the MacBook behind android-emulator's missing row).
   # One page, no router: the smell probe over its own index.html is empty, and its probe in inventory.py

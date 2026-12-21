@@ -67,6 +67,13 @@ export const backoff = (tries) => Math.min(60000, 3000 * 2 ** Math.max(0, tries 
 // memory, and lane starts that never began. Delivered that late, a message reaches a session that no longer needs it:
 // the wrong session. An item older than the line's limit leaves it, never driven, and its sender is told «stale» —
 // nothing was sent. BINA_CLAUDE_LINE_MAX_AGE_MIN: whole minutes (30), «0» keeps everything as before.
+// A WORKER'S START IS NOT A LATE MESSAGE (DGO-3670). Measured 2026-12-18 on the HP: the desk's worker for DGO-3642
+// (`pending-53002f31`, #3 in line) was dropped «stale» at 02:28:56Z because four workers' turns ran past 30 min — nine
+// starts that day — and the desk's promise named a worker that would never run. A start makes a new session: late, it
+// reaches no session that moved on. So the time a worker's start (`new`, not the owner's: his never wait) waits only
+// for room — the cap full, or the memory floor — is not counted (`capped`, kept on the item and on disk); the limit
+// takes only a start that could have gone and did not. A message to a session keeps the short limit (DGO-3159), and
+// one that was a promise's later word keeps the wait it had as one when its start makes it a session's message.
 export const DEFAULT_MAX_AGE_MIN = 30;
 export function maxAgeOf(raw, log = () => {}) {
   const v = raw === undefined || raw === null ? "" : String(raw).trim();
@@ -89,8 +96,12 @@ export function maxAgeOf(raw, log = () => {}) {
 // moment a drive ends). Backed off, such an item lost every race to the senders that reach the hand directly: msg 2243's
 // test waited eight tries (minutes) behind back-to-back drives.
 // `room()`: whether the machine has the memory for a worker's turn now (DGO-3169) — the owner's never asks it.
+// `starts(item)`: whether a `new` item still starts a session — only then is its wait for room not counted (DGO-3670).
+// A later word of a promise whose start the account's limit refused goes into the session that start made (server.mjs
+// refusedTo): a message to a session, under the short limit (the second reader).
 export function createTurnQueue({ file, cap, active, start, retryable = () => false, owners = () => false, held = () => false,
                                   failed = () => {}, ready = () => true, blocked = () => {}, room = () => true,
+                                  starts = () => true,
                                   log = console.error, every = 3000, now = () => Date.now(), maxAge = 0 }) {
   let items = null;            // read from disk on first use
   let kept = {};               // promise (pending id) → { id: the session the line started it as, at }
@@ -98,7 +109,10 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
   let mine = {};               // app session → when the owner asked for its last turn (`own`): not counted, never yields
   let busy = false;
   let timer = null;
+  let looked = null;           // when the line last looked at room (capacity waits are counted between two looks)
+  let cappedSaved = 0;         // when the capacity waits were last written: once a minute at most while they grow
   const DAY = 86400000;
+  const LOOK_GAP = 60000;      // a gap between two looks longer than this is not known to have been a wait at the cap
 
   function save(next = items) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -182,6 +196,13 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
     trySave();
   }
   const keptOf = (promise) => { load(); const k = kept[promise]; return k && now() - k.at < DAY ? k.id : null; };
+  // every promise the line knows — waiting, kept, or given up on (a day): its reader finds one by its first hex too
+  // (DGO-3670: the desk wrote `pending-53002f31`, and the door answered «no session»)
+  const promises = () => {
+    load();
+    const all = [...items.map((x) => x.target), ...Object.keys(kept), ...gone.map((x) => x.target)];
+    return [...new Set(all.filter((x) => String(x).startsWith("pending-")))];
+  };
   const promiseOf = (session) => {
     load();
     for (const [k, v] of Object.entries(kept)) if (v.id === session && now() - v.at < DAY) return k;
@@ -225,39 +246,66 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
   const allows = (owner = false) => owner || (room() && mayStart({ cap, active: cap ? active() : 0,
                                                                    queued: cap ? startable().length : 0 }));
 
+  // The time a worker's start waited only for room (DGO-3670): between the last look and this one, while the cap was
+  // full or the machine below its floor, each worker's start not backed off and not being started waited for nothing
+  // else. Kept on the item (`capped`), written with the line's next write or once a minute while it grows: a restart
+  // loses a minute of it at most. A gap longer than LOOK_GAP (the adapter was down) is not known to have been such a wait.
+  function countCapped(t, full) {
+    const gap = looked === null ? 0 : Math.min(LOOK_GAP, Math.max(0, t - looked));
+    looked = t;
+    if (!full || !gap) return;
+    let grew = false;
+    for (const x of items) {
+      if (x.kind !== "new" || x.owner || x.sent || x.after > t || !starts(x)) continue;
+      x.capped = (x.capped || 0) + gap;
+      grew = true;
+    }
+    if (grew && t - cappedSaved >= LOOK_GAP) { cappedSaved = t; trySave(); }
+  }
+
   // What waited past the line's limit leaves it, never driven, and its sender is told «stale» (DEFAULT_MAX_AGE_MIN says
   // why). One being started now (`sent`) is the start's own, never touched here, and one its sender asked to `keep`
-  // (a wake) waits as long as it takes. Age counts from enqueue: a message held behind its own session's long turn
-  // goes stale too — its sender is told, and sends it again if it still holds.
+  // (a wake) waits as long as it takes. Age counts from enqueue, less what a worker's start waited only for room
+  // (`capped`, DGO-3670): a message held behind its own session's long turn goes stale — its sender is told, and sends
+  // it again if it still holds — and a start, only once it could have gone for the whole limit and did not.
   function dropStale() {
     if (!maxAge) return;
-    const t = now(), old = items.filter((x) => !x.sent && !x.keep && t - x.at > maxAge);
+    const t = now(), old = items.filter((x) => !x.sent && !x.keep && t - x.at - (x.capped || 0) > maxAge);
     if (!old.length) return;
     items = items.filter((x) => !old.includes(x));
     trySave();
     const lim = Math.round(maxAge / 60000);
     for (const x of old) {
-      const min = Math.round((t - x.at) / 60000);
-      log(`[bina-claude] ${x.kind} ${x.target} waited ${min} min in the line, past its ${lim}-min limit: given back to its sender, nothing sent`);
-      report(x, "stale", `not sent: it waited ${min} min in the line (the limit is ${lim}) — that late it would reach a session that has moved on`);
+      const min = Math.round((t - x.at) / 60000), held = Math.round((x.capped || 0) / 60000);
+      log(`[bina-claude] ${x.kind} ${x.target} waited ${min} min in the line${held ? ` (${held} of them for room)` : ""}, past its ${lim}-min limit: given back to its sender, nothing sent`);
+      report(x, "stale", x.kind === "new"
+        ? `never started: it waited ${min} min in the line, ${held} of them for a free slot — ${min - held} min it could have started and did not (the limit is ${lim})`
+        : `not sent: it waited ${min} min in the line (the limit is ${lim}) — that late it would reach a session that has moved on`);
     }
   }
 
   // One turn at most per tick, and never two ticks at once: a start is visible to `active()` only after it began.
   async function tick() {
     load();
+    // counted at every look, as before: the count is also where a delivered turn is seen running (server.mjs) — and
+    // read before the age limit, so what waited only for room is not counted against it (DGO-3670). While a start is
+    // under way a slot was free: no wait for room, and the next look counts from itself.
+    let running = 0, roomy = true;
+    if (items.length && !busy) {
+      running = cap ? active() : 0;
+      roomy = room();
+      countCapped(now(), (!!cap && running >= cap) || !roomy);
+    } else looked = null;
     dropStale();
     if (busy || !items.length) return null;
     const stuck = () => {
       try { blocked(); } catch (e) { log(`[bina-claude] the line's blocked hook failed: ${e.message}`); }
       return null;
     };
-    // counted at every look, as before: the count is also where a delivered turn is seen running (server.mjs)
-    const running = cap ? active() : 0;
     const [head] = startable();
     // none ready — all wait on their sessions: one may be a dead process's file — or a worker's turn at the cap, or
     // below the memory floor (the owner's come first, and wait for neither)
-    if (!head || (!head.owner && (!room() || !mayStart({ cap, active: running, queued: 0 })))) return stuck();
+    if (!head || (!head.owner && (!roomy || !mayStart({ cap, active: running, queued: 0 })))) return stuck();
     const t = now();
     busy = true;
     try {
@@ -296,7 +344,7 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
   }
 
   return {
-    enqueue, place, placeOf, count, qids, keep, keptOf, promiseOf, noteFailed, failedFor, typedFor, allows, tick, own, owned,
+    enqueue, place, placeOf, count, qids, keep, keptOf, promises, promiseOf, noteFailed, failedFor, typedFor, allows, tick, own, owned,
     length: () => load().length,
     // always, even with no cap: a line kept on disk under an earlier cap still starts
     start() {

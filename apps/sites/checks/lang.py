@@ -30,6 +30,7 @@ def office() -> str:
     return code if code in ("he", "en") else _FALLBACK
 
 
-def pick(he: str, en: str) -> str:
-    """The office's word: the English in an English office, the Hebrew in every other."""
-    return en if office() == "en" else he
+def pick(he: str, en: str, lang: str | None = None) -> str:
+    """The office's word: the English in an English office, the Hebrew in every other. `lang` names the language
+    instead, for words written in each language at once (a notice, DGO-3678)."""
+    return en if (lang or office()) == "en" else he

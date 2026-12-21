@@ -65,16 +65,26 @@ class Release(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.reg = os.path.join(self.tmp.name, "registry")
         os.makedirs(self.reg)
-        self.saved = (release.REGISTRY, release.CHOICE)
+        self.saved = (release.REGISTRY, release.CHOICE, release._get, release._where)
         release.REGISTRY, release.CHOICE = self.reg, os.path.join(self.tmp.name, "data", "release-choice.json")
+        # no test here reads the real GitHub — its API, or its pages behind a faked 403: a state() or a choose() whose
+        # last read went stale would, and would then pass or fail by whichever release is public that day (DGO-3520).
+        # The redirect reader itself is tested against a loopback server of the test's own, and that it may read.
+        where = release._where
+        release._get = self.the_real_github
+        release._where = lambda url, *a, **k: (where(url, *a, **k) if url.startswith("http://127.0.0.1:")
+                                               else self.the_real_github(url))
         release._seen.update(at=0.0, read=0.0, ok=False, latest=None, asset="", listed=0.0, manifest=None,
                              manifest_state="", error="", detail="")
         self.on("0.3.12")
         self.put("locale.json", {"active": "he"})
 
     def tearDown(self):
-        release.REGISTRY, release.CHOICE = self.saved
+        release.REGISTRY, release.CHOICE, release._get, release._where = self.saved
         self.tmp.cleanup()
+
+    def the_real_github(self, url, *a, **k):
+        raise AssertionError("this test asked the real GitHub for %s — a read its fake was not handed" % url)
 
     def put(self, name, doc):
         with open(os.path.join(self.reg, name), "w", encoding="utf-8") as f:
@@ -104,6 +114,21 @@ class Release(unittest.TestCase):
     def test_up_to_date(self):
         self.on("0.4.0", ahead=2)
         self.assertEqual(release.state(now=1000, get=GitHub())["state"], "current")
+
+    def test_a_release_taken_in_part_is_said_with_its_apps_and_still_offers_all(self):
+        # follow took the core and two apps of 0.4.0 (DGO-3510 step 5b): version.json's «part» names them; the version
+        # is still 0.3.12's, so the card still waits — «all» brings the rest
+        self.put("version.json", {"schema": "dgo.version.v1", "version": "0.3.12", "tag": "v0.3.12", "ahead": 1,
+                                  "commit": "a" * 40, "branch": "main", "origin": "bina-solution/digital-office",
+                                  "part": {"version": "0.4.0", "apps": ["mail", "drive"]}})
+        st = release.state(now=1000, get=GitHub())
+        self.assertEqual((st["state"], st["part"]), ("waiting", {"version": "0.4.0", "apps": ["mail", "drive"]}))
+        release._seen["at"] = release.time.time()                      # what the screen just read stays fresh
+        self.assertEqual(release.choose({"version": "0.4.0", "choice": "all"})["choice"], "all")
+        self.put("version.json", {"schema": "dgo.version.v1", "version": "0.3.12", "tag": "v0.3.12", "ahead": 1,
+                                  "commit": "a" * 40, "origin": "bina-solution/digital-office",
+                                  "part": {"version": "0.3.13", "apps": ["mail"]}})
+        self.assertIsNone(release.state(now=1000, get=GitHub())["part"])   # another release's part is not this one's
 
     def test_an_office_on_the_release_line_is_never_offered_a_release(self):
         """The HP: its code comes from the dev repository; publishing tags the PUBLIC copy, so after 0.4.0 is out the HP

@@ -127,3 +127,8 @@ nsis:
   shortcutName: הלשכה הדיגיטלית
   createStartMenuShortcut: true
   createDesktopShortcut: true
+  # «ההסרה משאירה קבצים» (the owner's Windows diagnosis, msg 5220, point 11): removing the app from Settings → Apps
+  # removes its settings in %APPDATA% too — never on an update, which runs the same uninstaller (the template's own
+  # ${isUpdated} guard). The office's folder (%USERPROFILE%\DigitalOffice) is the office's, never the app's: it stays.
+  # The updater's cache and a shortcut under the English name: build/installer.nsh customUnInstall
+  deleteAppDataOnUninstall: true

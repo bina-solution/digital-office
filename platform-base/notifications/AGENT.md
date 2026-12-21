@@ -20,6 +20,15 @@ DELETE /api/notifications/<id>          ·   POST /api/notifications/clear-read
 The same `source` + `source_id` updates one notice instead of adding another: give a recurring
 problem a stable `source_id`.
 
+**Languages (DGO-3313, DGO-3678).** Write a notice in every language at once, never in the office's language
+of the moment. Send `title`/`body` and their twin `title_<code>`/`body_<code>` (or `meta.<code>`) for each
+language of `push.LANGS`; today that is `title_en` beside the Hebrew. `lang` says what language `title`/`body`
+are in, and without it the board reads their letters. A read (GET) carries `shown`, the words in the
+`?lang=` asked for, else in the office's language. A notice with no words in that language is `folded`: its
+line names the language it was written in, and its own words open with the row. Nothing is rewritten or deleted.
+On EXW, 36 strings stayed Hebrew after the office went English because each poster chose one language when it
+wrote.
+
 **The stream.** A notice that is news is also an event on `dgo:flow:notifications` (flow.v1, through the
 ONE publisher flowpub): `notice.<level>`, `data.new` true when it is created; a notice that surfaces again
 is told at most every 15 minutes. A refresh with nothing new is not an event. The relay to the owner's group

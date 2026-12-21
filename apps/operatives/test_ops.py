@@ -128,6 +128,48 @@ class Where(unittest.TestCase):
                          "not reachable from this office")
         self.assertEqual(ops.where({"app": "browser42", "link": False}, {"browser42": True}, {}), "here")
 
+    def test_an_app_whose_verb_asks_the_herds_hub_is_reachable_where_the_hub_is(self):
+        """DGO-3686: a phone joins the hub alone, so on the HP `phone.sms` read «not reachable from this office»
+        although `./dgo phone` answered through `dgo via vps1`."""
+        phone = {"app": "phone", "herd": True}
+        seen = ops.herd_hub
+        try:
+            ops.herd_hub = lambda root="": "vps1"
+            self.assertEqual(ops.where(phone, {}, {}), "through vps1, the herd's hub")
+            # a link held here, or the app itself, comes first; an operative that never said `herd` gains nothing
+            self.assertEqual(ops.where(phone, {}, {"phone": [("phone-emu", "phone")]}), "via phone-emu (phone)")
+            self.assertEqual(ops.where(phone, {"phone": True}, {}), "here")
+            self.assertEqual(ops.where({"app": "n8n"}, {}, {}), "not reachable from this office")
+            self.assertEqual(ops.where({"app": "phone", "herd": True, "link": False}, {}, {}), "not reachable from this office")
+            shown = ops.show_text({**phone, "id": "phone.sms", "title": "t", "steps": "1. `./dgo phone sms send`", "check": "c"}, {}, {})
+            self.assertIn("./dgo phone sms send", shown)
+            self.assertNotIn("does not run from this office", shown)
+            ops.herd_hub = lambda root="": ""                    # the hub itself, or an office that holds no Computers app of it
+            self.assertEqual(ops.where(phone, {}, {}), "not reachable from this office")
+        finally:
+            ops.herd_hub = seen
+
+    def test_the_hub_is_the_herd_files_and_only_where_its_computers_app_is_held(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "apps", "computers"))
+            os.makedirs(os.path.join(root, ".generated", "registry"))
+            with open(os.path.join(root, "apps", "computers", "herd.yaml"), "w", encoding="utf-8") as f:
+                f.write("offices:\n  vps1: {}\nhub: vps1   # the public door\n")
+            seen = os.environ.get("DGO_OFFICE_ID")
+            try:
+                os.environ["DGO_OFFICE_ID"] = "hp-laptop"
+                self.assertEqual(ops.herd_hub(root), "")          # no Computers app of the hub here: `dgo via` has no way
+                open(os.path.join(root, ".generated", "registry", "remote.vps1.computers.json"), "w").close()
+                self.assertEqual(ops.herd_hub(root), "vps1")
+                os.environ["DGO_OFFICE_ID"] = "vps1"
+                self.assertEqual(ops.herd_hub(root), "")          # the hub does not ask itself
+            finally:
+                if seen is None:
+                    os.environ.pop("DGO_OFFICE_ID", None)
+                else:
+                    os.environ["DGO_OFFICE_ID"] = seen
+            self.assertEqual(ops.herd_hub(os.path.join(root, "nowhere")), "")
+
     def test_steps_keep_only_the_way_that_works_here(self):
         op = {"app": "mail", "steps": "1. Ask:\n   - here: `curl -s http://mailview:8976/x`\n"
                                       "   - linked: `./dgo remote <office> <alias> /x`\n2. Answer."}

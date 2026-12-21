@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>הלשכה הדיגיטלית · הדמיה: התקנה אחת והגדרות «המחשב הזה»</title>
+<link rel="stylesheet" href="../src/ui/shell.css"/>
+<!--
+  A PROPOSAL, SIMULATED — NOT BUILT (DGO-3690; the owner's rule: a display change comes back as an interactive
+  simulation and its screenshots, before it is built). The plan it draws: context/dgo/dgo-on-the-host.md.
+
+  Two things the product does not have today:
+    1. ONE install flow — one page that says what will be put on this computer and where, one «Install», no terminal.
+    2. «This computer», a section of the office's ONE Settings app (the six sections of DGO-2686 are the side bar's
+       first six): how the office sits in the host system — state and version, start-up, memory and disk, the folder,
+       everything it installed and where, repair, removal. The desktop app draws the same section when the office is
+       off, which is exactly when a console screen cannot.
+
+  The values are the HP's, measured 2026-12-18 before that day's repair (ci-artifacts/dgo-3690/host-q8…q10.out):
+  0.3.8 installed while 0.4.2 was out, WSL 2.1.5, three tasks running a copy of 12-02, C: at 21.3 of 475.7 GB,
+  the engine's disk 216 GB, 8 of 16 GB to the engine. Only the app's sheet (src/ui/shell.css) names a colour.
+
+  Serve the repository's root and open:  http://127.0.0.1:8197/packaging/desktop/sim/host.html
+  ?scene=install|installing|done|settings|installed|off|remove     &lang is not drawn: Hebrew only.
+-->
+<style>
+  body{margin:0;width:1440px;height:900px;overflow:hidden;background:var(--desk);position:relative}
+  .scenes{position:absolute;top:10px;inset-inline-end:10px;display:flex;gap:4px;z-index:5}
+  .scenes button{padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:var(--surface);cursor:pointer;font-size:12px;white-space:nowrap}
+  .scenes button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  .win{position:absolute;left:80px;top:46px;width:1280px;height:800px;border-radius:8px;overflow:hidden;box-shadow:var(--shadow-lg);background:var(--bg);border:1px solid var(--line)}
+  .wbar{height:32px;display:flex;align-items:center;gap:8px;padding:0 0 0 10px;background:var(--surface-2);border-bottom:1px solid var(--line);direction:ltr;font-size:12px}
+  .wbar .title{flex:1;direction:rtl;text-align:left;white-space:nowrap;overflow:hidden}
+  .wbar .ctl{width:46px;height:32px;display:grid;place-items:center;color:var(--muted)}
+  .tile{width:16px;height:16px;border-radius:4px;background:var(--mark-tile);flex:none}
+  .content{position:relative;width:1280px;height:768px}
+  .taskbar{position:absolute;left:0;right:0;bottom:0;height:48px;background:var(--surface-2);border-top:1px solid var(--line)}
+  .ltr{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
+  h1{margin:0;font-size:26px;font-weight:800;line-height:1.25}
+  .lead{margin:0;font-size:15px;line-height:1.6;color:var(--muted)}
+
+  /* the Settings app: a side bar and a pane (the desk form of DGO-2686) */
+  .hs{display:grid;grid-template-columns:232px minmax(0,1fr);height:100%}
+  .hs-nav{background:var(--surface-2);border-inline-end:1px solid var(--line);padding:18px 10px;display:flex;flex-direction:column;gap:2px}
+  .hs-nav b{font-size:18px;font-weight:800;padding:0 10px 12px}
+  .hs-nav span{padding:8px 10px;border-radius:8px;font-size:14px;color:var(--muted)}
+  .hs-nav span.now{background:var(--accent-soft);color:var(--ink);font-weight:700}
+  .hs-nav span.new::after{content:"חדש";margin-inline-start:8px;font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--lime-soft);color:var(--lime-d)}
+  .hs-pane{overflow:auto;padding:26px 36px 40px;display:flex;flex-direction:column;gap:16px}
+  .hs-head{display:flex;align-items:center;gap:12px}
+  .hs-head h1{flex:1}
+  .hs-group{background:var(--surface);border:1px solid var(--line);border-radius:12px}
+  .hs-group > h2{margin:0;padding:12px 16px 4px;font-size:12px;font-weight:700;color:var(--muted)}
+  .hs-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 16px;padding:11px 16px;border-top:1px solid var(--line);min-height:36px}
+  .hs-group > h2 + .hs-row{border-top:0}
+  .hs-row .k{font-size:14px;font-weight:600}
+  .hs-row .s{grid-column:1;font-size:12px;color:var(--muted);line-height:1.5}
+  .hs-row .c{grid-column:2;grid-row:1 / span 2;display:flex;align-items:center;gap:10px}
+  .hs-row .meter{grid-column:1 / -1;margin-top:4px}
+  .hs-row.warn .s{color:var(--plum-d)}
+  .sw{width:40px;height:24px;border-radius:999px;border:0;padding:0;background:var(--line);position:relative;cursor:pointer;flex:none}
+  .sw::after{content:"";position:absolute;top:3px;inset-inline-start:3px;width:18px;height:18px;border-radius:50%;background:var(--surface);transition:inset-inline-start .15s}
+  .sw[aria-checked="true"]{background:var(--accent)}
+  .sw[aria-checked="true"]::after{inset-inline-start:19px}
+  input[type=range]{width:200px;accent-color:var(--accent)}
+  .val{min-width:64px;text-align:end;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
+  .danger{color:var(--danger)}
+  .ask{position:absolute;inset:0;background:var(--scrim);display:grid;place-items:center;z-index:3}
+  .ask[hidden]{display:none}
+  .ask .box{width:560px;background:var(--surface);border-radius:14px;box-shadow:var(--shadow-lg);padding:24px;display:flex;flex-direction:column;gap:14px}
+  .ask h2{margin:0;font-size:20px}
+  .ask ul{margin:0;padding-inline-start:20px;font-size:13px;line-height:1.8;color:var(--muted)}
+  .ask label{display:flex;gap:8px;align-items:center;font-size:14px}
+  .ask .acts{display:flex;gap:10px;justify-content:flex-start}
+  .opts{display:flex;flex-direction:column;gap:0;background:var(--surface);border:1px solid var(--line);border-radius:9px}
+  .opts .hs-row:first-child{border-top:0}
+</style>
+</head>
+<body>
+<nav class="scenes" id="scenes"></nav>
+<div class="win">
+  <div class="wbar"><span class="tile"></span><span class="title" id="winTitle"></span><span class="ctl">—</span><span class="ctl">▢</span><span class="ctl">✕</span></div>
+  <div class="content" id="content"></div>
+  <div class="ask" id="ask" hidden></div>
+</div>
+<div class="taskbar"></div>
+
+<script>window.module = { exports: {} };          // offices.js is the main process's module: borrow its exports</script>
+<script src="../src/offices.js"></script>
+<script>window.officeRules = window.module.exports; delete window.module;</script>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+// this computer's office, by the app's one rule for a typed address (offices.js candidates, as local.js originFor
+// asks it): the computer drawn here is a Windows one, where the office's edge is on port 80. Never written by hand:
+// G95 fails on a console link written by hand.
+const HERE = window.officeRules.candidates('localhost')[0];
+const pace = Number(q.get('pace') || 1100);
+let walkNo = 0;
+const later = (ms, step) => { const mine = walkNo; setTimeout(() => { if (mine === walkNo) step(); }, ms); };
+
+// ── this computer, as measured on the HP on 2026-12-18 (before that day's repair) ────────────────────────────────
+const fresh = () => ({
+  running: true, version: '0.3.8', out: '0.4.2', updating: false, autoUpdate: false,
+  withComputer: true, atLogin: false, lid: true, lan: false,
+  mem: 8, memTotal: 16, cFree: 21.3, cTotal: 475.7, disk: 216, floor: 20,
+  folder: String.raw`\\wsl.localhost\Ubuntu\home\owner\MyDGO`,
+  repaired: false, repairing: false, docker: true, step: 0,
+});
+let host = fresh();
+
+// everything the office put on this computer: what, where, and its state (`bad` until «repair»)
+const installed = () => [
+  { k: 'היישום «הלשכה הדיגיטלית»', where: String.raw`C:\Users\user\AppData\Local\Programs\dgo-desktop`, bad: host.version !== host.out && `גרסה ${host.version} · יצאה ${host.out}`, ok: `גרסה ${host.version}` },
+  { k: 'מנוע הלשכה', where: 'Windows Subsystem for Linux · Ubuntu', bad: !host.repaired && 'גרסה 2.1.5 ממרץ 2024', ok: 'עדכני' },
+  { k: 'הדיסק של הלשכה', where: String.raw`C:\Users\user\AppData\Local\Packages\…\ext4.vhdx`, ok: `<span class="ltr">${host.disk} GB</span>` },
+  { k: 'הפעלה ושמירה · 3 משימות מתוזמנות', where: String.raw`Task Scheduler \ Platform-OS-Keepalive · Health · Shutdown`, bad: !host.repaired && 'רצות מעותק מ־2.12', ok: 'מעודכנות' },
+  { k: 'הגדרות המנוע', where: String.raw`C:\Users\user\.wslconfig`, ok: `רשת משותפת · <span class="ltr">${host.mem} GB</span>` },
+  { k: 'חומת האש · 2 כללים', where: 'Digital Office SSH 2222 · Digital Office tunnel (hp)', ok: 'פתוחים' },
+  { k: 'יומנים ומצב', where: String.raw`C:\Users\user\AppData\Local\platform-os`, ok: '9 קבצים' },
+  { k: 'רישום הלשכה', where: String.raw`C:\Users\user\.dgo\office.json`, ok: 'קיים' },
+  { k: 'נתוני היישום', where: String.raw`C:\Users\user\AppData\Roaming\Digital Office`, ok: 'קיים' },
+];
+const faults = () => installed().filter((r) => r.bad).length;
+
+const sw = (key, label) => `<button class="sw" role="switch" type="button" aria-checked="${host[key]}" aria-label="${label}" data-sw="${key}"></button>`;
+const row = (k, s, c, cls = '') => `<div class="hs-row ${cls}"><span class="k">${k}</span><span class="s">${s}</span><span class="c">${c}</span></div>`;
+const pill = (text, kind) => `<span class="pill ${kind}">${text}</span>`;
+const NAV = ['חשבונות', 'חיבורים', 'יישומים', 'מחשבים', 'מראה', 'עדכונים וגיבוי'];
+
+// ── «הגדרות › המחשב הזה» ───────────────────────────────────────────────────────────────────────────────────────
+function settings(only) {
+  const n = faults();
+  const state = host.running
+    ? row('הלשכה פועלת', 'המנוע עונה · הבדיקה האחרונה לפני דקה', pill('פועלת', 'ok') + '<button class="btn sm" data-do="stop">כיבוי…</button>')
+    : row('הלשכה כבויה', host.starting ? 'מפעילים מחדש את המנוע ואת הלשכה…' : 'המנוע לא עונה כבר 3 דקות. הלשכה תנסה להפעיל אותו מחדש בעצמה בעוד 2 דקות.',
+        host.starting ? pill('מפעילים…', 'later') : pill('לא עונה', 'bad') + '<button class="btn sm primary" data-do="start">הפעלה מחדש עכשיו</button>', 'warn');
+  const version = host.version === host.out
+    ? row(`גרסה ${host.version}`, 'זו הגרסה האחרונה', pill('עדכנית', 'ok'))
+    : row(`גרסה ${host.version}`, host.updating ? `מורידים את ${host.out}, בודקים את החתימה ומתקינים…` : `יצאה גרסה ${host.out}. היום היישום רק מודיע; כאן הוא מתקין.`,
+        host.updating ? pill('מעדכנים…', 'later') : pill(`יצאה ${host.out}`, 'bad') + '<button class="btn sm primary" data-do="update">עדכון</button>', 'warn');
+  const groups = {
+    state: `<section class="hs-group"><h2>מצב</h2>${state}${version}
+      ${row('לעדכן לבד', 'גרסה חדשה מותקנת בלילה, כשהלשכה פנויה', sw('autoUpdate', 'לעדכן לבד'))}</section>`,
+    start: `<section class="hs-group"><h2>הפעלה</h2>
+      ${row('להפעיל את הלשכה כשהמחשב נדלק', 'גם בלי שמישהו נכנס ל־Windows', sw('withComputer', 'להפעיל עם המחשב'))}
+      ${row('לפתוח את החלון בכניסה', 'היישום נפתח כשנכנסים למחשב', sw('atLogin', 'לפתוח בכניסה'))}
+      ${row('להמשיך לעבוד כשהמכסה סגור', 'המחשב לא נרדם כל עוד הוא מחובר לחשמל', sw('lid', 'מכסה סגור'))}</section>`,
+    room: `<section class="hs-group"><h2>משאבים</h2>
+      ${row('זיכרון ללשכה', `מתוך ${host.memTotal} GB במחשב. נכנס לתוקף בהפעלה הבאה של המנוע.`, `<input type="range" min="4" max="12" step="1" value="${host.mem}" data-range="mem" aria-label="זיכרון ללשכה"><span class="val ltr" id="memVal">${host.mem} GB</span>`)}
+      <div class="hs-row ${host.cFree < host.floor + 5 ? 'warn' : ''}"><span class="k">מקום בכונן C:</span><span class="s">פנויים <span class="ltr">${host.cFree} GB</span> מתוך <span class="ltr">${host.cTotal} GB</span>. מתחת ל־<span class="ltr">${host.floor} GB</span> הלשכה מתריעה ומפנה מקום בעצמה; ב־18.12 הכונן התמלא והמנוע קפא.</span><span class="c"><button class="btn sm" data-do="room">פינוי מקום</button></span>
+        <div class="meter"><span style="width:${(100 - 100 * host.cFree / host.cTotal).toFixed(1)}%"></span></div></div>
+      ${row('הדיסק של הלשכה', `<span class="ltr">${host.disk} GB</span> על כונן C:`, '<button class="btn sm" data-do="none">כיווץ</button>')}</section>`,
+    place: `<section class="hs-group"><h2>מיקום ורשת</h2>
+      ${row('תיקיית הלשכה', `<span class="ltr">${host.folder}</span>`, '<button class="btn sm" data-do="none">פתיחה</button><button class="btn sm" data-do="none">העברה…</button>')}
+      ${row('גישה מהרשת המקומית', 'מחשבים וטלפונים באותה רשת פותחים את הלשכה בכתובת של המחשב הזה', sw('lan', 'גישה מהרשת'))}</section>`,
+    list: `<section class="hs-group" id="list"><h2>מה הלשכה התקינה במחשב הזה</h2>
+      ${installed().map((r) => row(r.k, `<span class="ltr">${r.where}</span>`, r.bad ? pill(host.repairing ? 'מתקנים…' : r.bad, host.repairing ? 'later' : 'bad') : pill(r.ok, 'ok'), r.bad ? 'warn' : '')).join('')}
+      ${host.docker ? row('Docker Desktop 4.40 · לא של הלשכה', 'הלשכה לא משתמשת בו, והוא עולה עם המחשב ותופס זיכרון', pill('לא נדרש', 'none') + '<button class="btn sm" data-do="docker">לא להפעיל עם המחשב</button>') : ''}
+      ${row(n ? `${n} דברים דורשים תיקון` : 'הכול במקום', n ? 'תיקון אחד מעדכן את היישום, את המנוע ואת המשימות. בלי מסוף.' : 'נבדק עכשיו', n ? `<button class="btn sm primary" data-do="repair"${host.repairing ? ' disabled' : ''}>תיקון הכול</button>` : pill('תקין', 'ok'))}</section>`,
+    remove: `<section class="hs-group"><h2>הסרה</h2>
+      ${row('הסרת הלשכה מהמחשב', 'מסירה את כל מה שברשימה למעלה. הנתונים של הלשכה נשמרים, אלא אם תבחרו אחרת.', '<button class="btn sm danger" data-do="askRemove">הסרה…</button>')}</section>`,
+  };
+  const order = only || ['state', 'start', 'room', 'place', 'list', 'remove'];
+  $('winTitle').textContent = 'הגדרות — הלשכה שעל המחשב הזה';
+  $('content').innerHTML = `<div class="hs"><nav class="hs-nav"><b>הגדרות</b>${NAV.map((x) => `<span>${x}</span>`).join('')}<span class="now new">המחשב הזה</span></nav>
+    <div class="hs-pane"><div class="hs-head"><h1>המחשב הזה</h1>${pill('HP · Windows 11', 'none')}</div>
+    <p class="lead">איך הלשכה יושבת במחשב: מה מותקן ואיפה, כמה היא לוקחת, ומה קורה כשהמחשב נדלק. כל הגדרה כאן, אף אחת במסוף.</p>
+    ${order.map((g) => groups[g]).join('')}</div></div>`;
+}
+
+// ── the one install flow: one page that says everything, then progress, then the office ──────────────────────────
+const STEPS = ['היישום', 'מנוע הלשכה (WSL של Windows)', 'הלשכה עצמה · הורדה חתומה', 'הפעלה ושמירה · המשימות וחומת האש', 'הלשכה עולה'];
+function install(page) {
+  const side = ['בדיקה והחלטה', 'התקנה', 'הלשכה פועלת'].map((s, i) => `<li class="${i < page ? 'done' : i === page ? 'now' : ''}"><span class="n">${i + 1}</span><span><b>${s}</b></span></li>`).join('');
+  const pages = [
+    `<h1>התקנת הלשכה הדיגיטלית על המחשב הזה</h1>
+     <p class="lead">קובץ אחד, מסך אחד, לחיצה אחת. הנה מה שייכנס למחשב ואיפה. אפשר לשנות כל דבר אחר כך ב«הגדרות › המחשב הזה».</p>
+     <div class="facts">
+       <div class="fact"><span class="k">זיכרון</span><span class="v ltr">16 GB</span>${pill('מספיק', 'ok')}</div>
+       <div class="fact"><span class="k">מקום פנוי בכונן C:</span><span class="v ltr">21.3 GB</span>${pill('מספיק', 'ok')}<span class="need ahead">נדרשים 20 GB. הלשכה תתריע מתחת לזה.</span></div>
+       <div class="fact"><span class="k">מערכת</span><span class="v">Windows 11</span>${pill('מתאימה', 'ok')}</div>
+       <div class="fact"><span class="k">מנוע הלשכה (WSL של Windows)</span><span class="v">לא מותקן</span>${pill('יותקן', 'later')}<span class="need ahead">אישור מנהל אחד של Windows, ואולי הפעלה מחדש. ההתקנה תמשיך מעצמה.</span></div>
+     </div>
+     <div class="opts">
+       ${row('היישום', '<span class="ltr">C:\\Users\\user\\AppData\\Local\\Programs\\Digital Office</span> · <span class="ltr">113 MB</span>', pill('לכל משתמש בנפרד', 'none'))}
+       ${row('תיקיית הלשכה', '<span class="ltr">C:\\Users\\user\\DigitalOffice</span>', '<button class="btn sm" data-do="none">שינוי…</button>')}
+       ${row('להפעיל את הלשכה כשהמחשב נדלק', '3 משימות מתוזמנות של Windows, בתיקייה אחת משלהן', sw('withComputer', 'להפעיל עם המחשב'))}
+       ${row('לעדכן לבד', 'גרסה חדשה מותקנת בלילה', sw('autoUpdate', 'לעדכן לבד'))}
+     </div>`,
+    `<h1>מתקינים את הלשכה</h1><p class="lead">אין מה ללחוץ. אפשר להמשיך לעבוד במחשב.</p>
+     <ol class="timeline">${STEPS.map((s, i) => `<li class="${i < host.step ? 'done' : i === host.step ? 'now' : ''}"><span class="dot"></span><span>${s}</span><span class="took">${i < host.step ? 'הסתיים' : i === host.step ? 'עכשיו' : ''}</span></li>`).join('')}</ol>
+     <div class="meter"><span style="width:${Math.round(100 * host.step / STEPS.length)}%"></span></div>`,
+    `<h1>הלשכה פועלת</h1><p class="lead">היא תעלה עם המחשב ותתעדכן לבד. הכול ניתן לשינוי ב«הגדרות › המחשב הזה».</p>
+     <div class="facts">
+       <div class="fact"><span class="k">כתובת</span><span class="v ltr">${HERE}</span>${pill('עונה', 'ok')}</div>
+       <div class="fact"><span class="k">גרסה</span><span class="v ltr">0.4.2</span>${pill('עדכנית', 'ok')}</div>
+     </div>`,
+  ];
+  const bars = [
+    '<span class="barnote">אישור אחד של Windows · בלי מסוף · בלי להקליד פקודה</span><button class="btn primary" data-do="goInstall">התקנה</button>',
+    '<span class="barnote">ההתקנה ממשיכה גם אחרי הפעלה מחדש של המחשב</span>',
+    '<span class="barnote"></span><button class="btn" data-do="goSettings">הגדרות המחשב הזה</button><button class="btn primary" data-do="goSettings">פתיחת הלשכה</button>',
+  ];
+  $('winTitle').textContent = 'הלשכה הדיגיטלית — התקנה';
+  $('content').innerHTML = `<div class="setup"><aside class="brand"><div class="mark"><span class="tile" style="width:40px;height:40px;border-radius:10px"></span><span class="name"><b>הלשכה הדיגיטלית</b><small>התקנה אחת</small></span></div><ol class="steps">${side}</ol></aside>
+    <main class="work"><div class="scroll"><div class="page">${pages[page]}</div></div><div class="bar">${bars[page]}</div></main></div>`;
+}
+function installing() {
+  host.step = 0;
+  const tick = () => { host.step += 1; if (host.step >= STEPS.length) return show('done'); install(1); later(pace, tick); };
+  later(pace, tick);
+}
+
+function askRemove() {
+  $('ask').hidden = false;
+  $('ask').innerHTML = `<div class="box"><h2>להסיר את הלשכה מהמחשב הזה?</h2>
+    <ul>${installed().map((r) => `<li>${r.k}</li>`).join('')}</ul>
+    <label><input type="radio" name="keep" checked> לשמור את הנתונים של הלשכה (<span class="ltr">${host.disk} GB</span>) — אפשר להתקין שוב ולהמשיך</label>
+    <label><input type="radio" name="keep"> למחוק גם את הנתונים — אי אפשר לבטל</label>
+    <div class="acts"><button class="btn" data-do="closeAsk">ביטול</button><button class="btn danger" data-do="closeAsk">הסרה</button></div></div>`;
+}
+
+// ── the scenes, and what a press does ────────────────────────────────────────────────────────────────────────────
+// a scene: `begin` sets this computer's state once, `draw` draws it (and draws it again after every press)
+const SCENES = {
+  install: { label: '1 · התקנה אחת', begin() { host.autoUpdate = true; }, draw() { install(0); } },   // a new install updates itself unless told not to
+  installing: { label: '2 · מתקינים', begin() { installing(); }, draw() { install(1); } },
+  done: { label: '3 · מוכן', draw() { install(2); } },
+  settings: { label: '4 · הגדרות › המחשב הזה', draw() { settings(); } },
+  installed: { label: '5 · מה מותקן, ותיקון', draw() { settings(['list', 'remove']); } },
+  off: { label: '6 · הלשכה כבויה', begin() { host.running = false; }, draw() { settings(['state', 'start', 'room']); } },
+  remove: { label: '7 · הסרה', begin() { later(0, askRemove); }, draw() { settings(['list', 'remove']); } },
+};
+let sceneNow = 'install';
+function show(name) {
+  walkNo += 1; sceneNow = name; $('ask').hidden = true;
+  host = fresh();
+  if (SCENES[name].begin) SCENES[name].begin();
+  SCENES[name].draw();
+  $('scenes').innerHTML = Object.entries(SCENES).map(([k, s]) => `<button type="button" data-scene="${k}" aria-pressed="${k === name}">${s.label}</button>`).join('');
+}
+const redraw = () => { const y = document.querySelector('.hs-pane')?.scrollTop || 0; SCENES[sceneNow].draw(); const p = document.querySelector('.hs-pane'); if (p) p.scrollTop = y; };
+// after the install this computer is as the install left it: the version that is out, nothing to repair, the folder chosen
+const afterInstall = () => { show('settings'); Object.assign(host, { version: host.out, repaired: true, docker: false, autoUpdate: true, folder: String.raw`C:\Users\user\DigitalOffice` }); redraw(); };
+const DO = {
+  goInstall: () => show('installing'), goSettings: afterInstall,
+  update() { host.updating = true; redraw(); later(pace * 2, () => { host.updating = false; host.version = host.out; redraw(); }); },
+  repair() { host.repairing = true; redraw(); later(pace * 2, () => { host.repairing = false; host.repaired = true; host.version = host.out; redraw(); }); },
+  start() { host.starting = true; redraw(); later(pace * 2, () => { host.starting = false; host.running = true; redraw(); }); },
+  stop() { host.running = false; redraw(); },
+  room() { host.cFree = 28.3; redraw(); },                    // the fstrim of 12-18: 21.6 → 28.3 GB
+  docker() { host.docker = false; redraw(); },
+  askRemove, closeAsk() { $('ask').hidden = true; }, none() {},
+};
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.scene) return show(b.dataset.scene);
+  if (b.dataset.sw) { host[b.dataset.sw] = !host[b.dataset.sw]; b.setAttribute('aria-checked', host[b.dataset.sw]); return; }
+  if (b.dataset.do) DO[b.dataset.do]();
+});
+document.addEventListener('input', (e) => { if (e.target.dataset.range === 'mem') { host.mem = Number(e.target.value); $('memVal').textContent = `${host.mem} GB`; } });
+show(SCENES[q.get('scene')] ? q.get('scene') : 'install');
+</script>
+</body>
+</html>

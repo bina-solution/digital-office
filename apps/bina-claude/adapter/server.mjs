@@ -30,6 +30,7 @@ import { createWatch, desktopSignIn, desktopToken, logMark, startRefused } from 
 import { APP_ID, TILE, desktopContainer } from "./identity.mjs";
 import { createHomeFolder, recordsOf } from "./home-folder.mjs";
 import { capOf, createTurnQueue, maxAgeOf } from "./turn-queue.mjs";
+import { createWrites, changedOf, everyRecord, orphansOf, DEFAULT_DAYS as DEFAULT_WRITE_DAYS } from "./writes.mjs";
 import { bounded, contextStep, shrink, textOf, windowOf } from "./records.mjs";
 import { BRIEF, createPool, isBrief, setOf, targetOf, wordsOf } from "./pool.mjs";
 import { PLANS_SOURCE, PRICES_SOURCE, WINDOW_MS, createTally, planPrice, rateFrom } from "./usage-cost.mjs";
@@ -648,10 +649,11 @@ function yieldForOwner(target) {
   })().catch((e) => console.error(`[bina-claude] the yield failed: ${e.message}`)).finally(() => { yielding = false; });
 }
 
+const LINE_MAX_AGE = maxAgeOf(process.env.BINA_CLAUDE_LINE_MAX_AGE_MIN, (m) => console.error(m));
 const turns = createTurnQueue({
   file: path.join(STATE, "turn-queue.json"), cap: MAX_TURNS, active: activeTurns,
   every: Number(process.env.BINA_CLAUDE_LINE_EVERY_MS) || 3000,     // how often the line looks (tests: short)
-  maxAge: maxAgeOf(process.env.BINA_CLAUDE_LINE_MAX_AGE_MIN, (m) => console.error(m)),   // nothing waits for hours (DGO-3159)
+  maxAge: LINE_MAX_AGE,                               // nothing waits for hours (DGO-3159); a start's wait for room is not counted (DGO-3670)
   ready: (it) => {                                    // its session is not in a turn (a dead process's file is not one)
     const sid = sessionOf(it), s = sid && live().get(sid);
     // …nor about to be: a message of ours to it still in flight — its keys done, its line not yet seen (DGO-3303)
@@ -668,6 +670,9 @@ const turns = createTurnQueue({
   owners: (e) => e.code === "not-focused" || (e.code === "not-sent" && /composer is not empty/.test(String(e.message || ""))),
   blocked: () => { if (Date.now() - deadAskedAt > 60000) askDead(); },
   room,                                               // the memory floor: a worker's turn waits below it (DGO-3169)
+  // a promise's item still starts a session — not a later word for the session its refused start made (refusedTo): only
+  // a start's wait for room is not counted against the line's limit (DGO-3670, the second reader)
+  starts: (it) => { const pd = pending.get(it.target); return !(pd && pd.failed && pd.session); },
   start: async (it) => {
     if (it.kind === "new") {
       const pd = revived(it.target) || { at: Date.now(), start: null, id: null };   // after a restart: as find() reads it
@@ -770,11 +775,15 @@ function lineFailed(it, e) {
   // never turns.keep here (DGO-3091, the fifth reader): what waits for the promise stays under it, and the line sends
   // each to the session only when its words are not the start's (refusedTo) — a retry in another envelope never typed
 }
-const queuedNote = (place, inTurn = false) => (driving
+const queuedNote = (place, inTurn = false, start = false) => (driving
   ? `#${place} in line: another message is being typed into the app — this one goes by itself right after it`
   : inTurn ? `#${place} in line: this session is in a turn — the message goes by itself when that turn ends`
   : `#${place} in line: it goes by itself when a turn ends — at most ${MAX_TURNS} workers' turns run at ` +
-    `once on this office's Claude (BINA_CLAUDE_MAX_TURNS), and none below ${MIN_MB} MB of free memory`);
+    `once on this office's Claude (BINA_CLAUDE_MAX_TURNS), and none below ${MIN_MB} MB of free memory` +
+    // a new session's start is never dropped for that wait (DGO-3670): only for time it could have gone and did not
+    (start && LINE_MAX_AGE ? `. A new session waits for a free slot however long; dropped only after ` +
+      `${LINE_MAX_AGE / 60000} min it could have started and did not (BINA_CLAUDE_LINE_MAX_AGE_MIN) — ` +
+      "`dgo agent show <its id>` says where it stands" : ""));
 // A message to an app session (its route, and a promise's message whose session the line started while the message
 // was read). It waits in the line when a message to this session already waits there (it goes after it), when the
 // session is in its own turn (it goes when that turn ends — the owner's «שבת שלום» to «שישי» came back to his
@@ -909,6 +918,69 @@ function settingsOf(b, keys) {
   if (keys.includes("mode") && MODES.some((m) => m.id === b.mode)) o.mode = b.mode;
   return o;
 }
+// THE OFFICE'S MODEL (DGO-3700, msg 6014: «למה עברת להשתמש בפאבל בלי שהגדרתי לך»): a session this door opens with no
+// model named opens on the office's chosen one, and the New page is put back on it — never on what the app showed before,
+// its own default. Measured 2026-12-18 13:35–13:50Z: the group's model was opus, and five workers opened with `dgo agent
+// new` (no model) ran on claude-fable-5-2, each put-back returning the page to «Fable 5.2». The choice is the group's
+// `azaria.model` (DGO-3338, the one setting), read through the group app's own API (GET /api/settings, as its screen and
+// CLI read it) — a runtime setting («/model fable» at any message), so never an env fixed at the compile — and resolved
+// on this app's catalog as the group resolves it (route.py resolve, its Claude part): «claude/<id>» or an id as it is; a
+// family the newest of it («claude» is Sonnet's); nothing chosen the newest Opus (route.py DEFAULT_MODEL). Read at most
+// once a minute; none — the group not here, a model of another door, «off» — leaves both as before.
+const OFFICE_MODEL_URL = process.env.BINA_CLAUDE_OFFICE_MODEL_URL ?? "http://azaria-group:8080/api/settings";
+const OFFICE_MODEL_EVERY_MS = Number(process.env.BINA_CLAUDE_OFFICE_MODEL_EVERY_MS) || 60000;   // tests: short
+const FAMILIES = ["fable", "opus", "sonnet", "haiku"];
+export function modelNamed(word, models) {
+  let w = String(word || "").trim().toLowerCase();
+  w = w.startsWith("claude/") ? w.slice(7) : w === "claude" ? "sonnet" : w;
+  const exact = models.find((m) => String(m.id).toLowerCase() === w);
+  if (exact || !FAMILIES.includes(w)) return exact || null;
+  // the version its id's numbers make: claude-opus-5-5 over claude-opus-5 and claude-opus-4-8 (a date only breaks a tie)
+  const ver = (id) => { const n = id.split("-").filter((x) => /^\d+$/.test(x)); return [...n.filter((x) => x.length < 8), "|", ...n.filter((x) => x.length >= 8)]; };
+  const newer = (a, b) => { const x = ver(a.id), y = ver(b.id);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      if (x[i] === y[i]) continue;
+      if (x[i] === "|" || x[i] === undefined) return false;
+      if (y[i] === "|" || y[i] === undefined) return true;
+      return Number(x[i]) > Number(y[i]);
+    }
+    return false; };
+  return models.filter((m) => String(m.id).toLowerCase().split("-").includes(w)).reduce((a, m) => (!a || newer(m, a) ? m : a), null);
+}
+let officeRead = { at: 0, word: null, said: undefined };   // the group's word as last read (a read that failed keeps it)
+const officeNow = () => (officeRead.word ? modelNamed(officeRead.word, catalog()) : null);
+// a message's payload with `model` in its envelope's `set`, its other settings and files as they were
+function withModel(payload, model) {
+  const s = String(payload);
+  if (!s.startsWith(ENVELOPE)) return wrap(s, { set: { model } });
+  const nl = s.indexOf("\n"), meta = JSON.parse(s.slice(ENVELOPE.length, nl));
+  return `${ENVELOPE}${JSON.stringify({ ...meta, set: { ...(meta.set || {}), model } })}\n${s.slice(nl + 1)}`;
+}
+// One read at a time, its callers meanwhile waiting for it. Measured on the HP 2026-12-18 18:17Z at a load of 35: the
+// group answered in 0.7–2.1 s, and a 2 s limit lost the read after a restart — so 5 s, and a read that failed is asked
+// again in 10 s, not a minute later (its last word kept meanwhile)
+const OFFICE_MODEL_AGAIN_MS = Math.min(10000, OFFICE_MODEL_EVERY_MS);
+async function officeModel() {
+  if (OFFICE_MODEL_URL && OFFICE_MODEL_URL !== "off" && !officeRead.reading && Date.now() - officeRead.at > OFFICE_MODEL_EVERY_MS) {
+    officeRead.at = Date.now();
+    officeRead.reading = (async () => {
+      try {
+        const r = await fetch(OFFICE_MODEL_URL, { signal: AbortSignal.timeout(5000) });
+        const a = r.ok ? ((await r.json()) || {}).azaria : null;
+        if (!a || typeof a !== "object") throw new Error(`no settings (HTTP ${r.status})`);
+        officeRead.word = String(a.model || "").trim() || "opus";
+      } catch { officeRead.at = Date.now() - OFFICE_MODEL_EVERY_MS + OFFICE_MODEL_AGAIN_MS; }   // the last word kept
+    })().finally(() => { officeRead.reading = null; });
+  }
+  if (officeRead.reading) await officeRead.reading;
+  const m = officeNow(), said = m ? m.id : null;
+  if (said !== officeRead.said) {
+    officeRead.said = said;
+    console.error(m ? `[bina-claude] the office's model is «${officeRead.word}» → ${m.id} (${m.name}): a new session that names none starts on it, and the New page is put back on it`
+                    : `[bina-claude] the office's model is ${officeRead.word ? `«${officeRead.word}», not a model of this app` : "not read"}: a new session that names none starts on the app's own`);
+  }
+  return m;
+}
 // a message's files: receipts this door gave for THIS session, or for the promise it started from
 function receiptsOf(files, owners) {
   if (!Array.isArray(files) || !files.length) return [];
@@ -955,9 +1027,11 @@ async function setComposer(rec, verb, b) {
 // How a promise's start that the line gave up on ends it. One that may have been delivered keeps that answer for good
 // (`failed`, and a rejected start: a retry of the message gets it, never a second start), and a later message's «not
 // sent» never hides it. One that sent nothing is only said (`unsent`): the next message starts the promise as usual.
-function endPromise(pd, code, maybe, why, extra = {}) {
+// `at`: when the line gave it up — its read says it with its words (DGO-3670: a drop read «idle (blank)», no time)
+function endPromise(pd, code, maybe, why, extra = {}, at = Date.now()) {
   if (pd.failed) return;
-  if (!maybe) { pd.unsent = code; return; }
+  pd.endedAt = at;
+  if (!maybe) { pd.unsent = code; pd.unsentWhy = why; return; }
   pd.failed = code;
   pd.why = why;                                       // said with it in its read: one line, why (DGO-3491)
   // a refusal keeps the status the direct start answers: the app opened it on another model is 409 (DGO-3491), the
@@ -1062,12 +1136,24 @@ function revived(given) {
       // the account's limit refused: its session was in its 402, never kept — after a restart a later message of it is
       // «no-session», nothing typed: DGO-3091)
       const lost = ends.find((x) => x.maybe) || ends[ends.length - 1];
-      if (lost) endPromise(pd, lost.code, !!lost.maybe, `${given}'s start ended «${lost.code}»`);
+      if (lost) endPromise(pd, lost.code, !!lost.maybe, `${given}'s start ended «${lost.code}»`, {}, lost.at);
       if (!id && turns.typedFor(given)) pd.text = turns.typedFor(given);   // so a late session can still be adopted
       pending.set(given, pd);
     }
   }
   return pending.get(given) || null;
+}
+
+// A promise named by its first hex (`pending-53002f31`, as the desk wrote it, DGO-3670) → its whole id, when exactly
+// one promise of this door — in memory, or the line's on disk for a day — starts with it; the words as given otherwise
+// (a whole id, or an id nobody gave: find() says «no session» as before). Two that match are said, never guessed.
+function promiseNamed(given) {
+  if (!/^pending-[0-9a-f]{8}[0-9a-f-]*$/i.test(given) || pending.has(given)) return given;
+  const all = new Set([...pending.keys(), ...turns.promises()]);
+  if (all.has(given)) return given;
+  const hits = [...all].filter((id) => id.startsWith(given.toLowerCase()));
+  if (hits.length > 1) throw new Fail(409, "ambiguous", `${hits.length} promises start with ${given}`);
+  return hits[0] || given;
 }
 
 function find(given) {
@@ -1430,6 +1516,7 @@ const pool = POOL_MOST ? createPool({ statePath: path.join(STATE, "pool.json"), 
 // `priming`: a session asked for and not yet shown by the app — {said, at}; `primeBack`: no priming before then (a failed
 // one backs off); `warmText`: the request being sent into a warm session, so its retry is refused «locked», never queued
 let rounding = false, priming = null, primeBack = 0, warmText = null, poolMem = null;
+let poolHome = null;                              // the office's model the pool's last round saw (DGO-3700)
 const PRIME_SHOW_MS = 180000, PRIME_BACK_MS = 600000;
 // the app's container's memory (its cgroup) — the real limit, never the VM's /proc/meminfo
 // …counted as the machine counts what is available: memory.current charges the container its file cache too, which the
@@ -1538,6 +1625,21 @@ async function poolRound() {
     const recs = records();
     const gone = pool.retire(recs, live(), deadFile);
     if (gone.length) console.error(`[bina-claude] pool: ${gone.join(", ")} left the pool (archived, its record or process gone, or its brief never answered) — spent, shown to nobody`);
+    // one primed on another model than the office's is never taken by a start that names none (DGO-3700): spent, so
+    // the pool primes one on the office's (read at most once a minute: officeModel). The office's model the same as the
+    // POOL's last round saw (poolHome — never another reader's read, which a «/model» change reaches first: the
+    // reader), its priming asked for it: the app recorded another — primed again only after PRIME_BACK_MS, never a
+    // cold session a round (the reader)
+    const home = await officeModel(), app = !!home && poolHome === home.id;
+    poolHome = home ? home.id : null;
+    for (const id of home ? pool.primed() : []) {
+      const r = recs.get(id);
+      if (!r || !r.model || r.model === home.id) continue;
+      pool.spend(id);
+      if (app) primeBack = Date.now() + PRIME_BACK_MS;
+      console.error(`[bina-claude] pool: ${id} was primed on ${r.model}, not on the office's ${home.id} — spent, shown to nobody` +
+                    (app ? `; the app recorded it so: next priming in ${PRIME_BACK_MS / 60000} min` : ""));
+    }
     for (const r of recs.values()) {
       if (primedBy(r) || !strayBrief(r)) continue;
       pool.add(r.sessionId);
@@ -1578,7 +1680,8 @@ async function poolRound() {
     const words = `${BRIEF} (${crypto.randomUUID().slice(0, 8)})`;
     priming = { said: flatWords(words), at: Date.now() };
     try {
-      const j = await drive(["new"], wrap(words, { nowait: true }));
+      // primed on the office's model, as every start that names none (DGO-3700)
+      const j = await drive(["new"], wrap(words, { nowait: true, ...(home ? { set: { model: home.id } } : {}) }));
       if (j.id) { pool.add(j.id); priming = null; }           // a driver that waited for it
       else soon(20000);
     } catch (e) {
@@ -1634,6 +1737,10 @@ function tooLong(words) {
 }
 
 async function startSession(text, owner = false, { fromLine = false } = {}) {
+  // a start whose message names no model opens on the office's (DGO-3700) — one the line kept from before this door
+  // knew it too (a promise made while the group was not read, a restart's line): as last read, never waited for here
+  const om = setOf(text).model ? null : officeNow();
+  if (om) text = withModel(text, om.id);
   // the warm pool first: a primed session whose process is up and idle, in the settings asked — only while the hand is
   // free: behind another drive its send is refused «locked», the cold start after it too, and the session was spent
   // one read of the records for the take and the send: a second could miss the record mid-write (the second reader)
@@ -1827,6 +1934,48 @@ function costTick() {
   costLast = Date.now();
   try { costCaught = tally.pump(transcriptsAll(), Date.now() - WINDOW_MS, COST_MB << 20); } catch { costCaught = false; }
 }
+
+// ── whose uncommitted work nobody carries (DGO-3671) ───────────────────────────────────────────────────────────────
+// The index of the transcripts' writes (writes.mjs), read on WRITES_MB a tick and kept on disk; `/v1/orphans` asks the
+// checkout's `git status` and names each changed file whose last writer this door no longer holds. Measured on the HP
+// 2026-12-18: a week of transcripts (726, 1.9 GB) is read in 33 s at full speed — here 4 MB a second (the cost
+// tally's own budget: a larger tick holds the event loop), about 8 minutes once, then what is new; the index on disk
+// is ~0.4 MB.
+const WRITES_EVERY_MS = Number(process.env.BINA_CLAUDE_WRITES_EVERY_MS ?? 1000);
+const WRITES_MB = Number(process.env.BINA_CLAUDE_WRITES_MB) || 4;
+const WRITES_DAYS = Number(process.env.BINA_CLAUDE_WRITES_DAYS) || DEFAULT_WRITE_DAYS;
+const writes = createWrites({ file: path.join(STATE, "writes.json"), list: transcriptsAll, days: WRITES_DAYS,
+                              log: (m) => console.error(m) });
+let writesCaught = false, writesLast = 0;
+function writesTick() {                              // caught up, listed again every 30 s, as the cost's tally is
+  if (writesCaught && Date.now() - writesLast < 30000) return;
+  writesLast = Date.now();
+  try { writesCaught = writes.pump(WRITES_MB << 20); } catch (e) { writesCaught = false; console.error(`[bina-claude] the index of writes: ${e.message}`); }
+}
+// the checkout as the sessions name it: where this office keeps it, and the in-container path a session may use
+const ROOTS = [...new Set([OFFICE, "/workspace/office"])];
+const everyCache = new Map();
+async function orphansNow() {
+  let z;
+  try {
+    z = await new Promise((ok, no) => {
+      // --no-optional-locks: a status never takes .git/index.lock, so a session's commit in the checkout never meets it
+      const g = spawn("git", ["-C", OFFICE, "--no-optional-locks", "status", "--porcelain=v1", "-z", "-uall"],
+                      { stdio: ["ignore", "pipe", "pipe"] });
+      const out = [], err = [];
+      const t = setTimeout(() => { g.kill("SIGKILL"); no(new Error("git status took over 30 s")); }, 30000);
+      g.stdout.on("data", (d) => out.push(d));
+      g.stderr.on("data", (d) => err.push(d));
+      g.on("error", (e) => { clearTimeout(t); no(e); });
+      g.on("close", (code) => { clearTimeout(t); code === 0 ? ok(Buffer.concat(out).toString("utf8")) : no(new Error(Buffer.concat(err).toString("utf8").trim() || `git exited ${code}`)); });
+    });
+  } catch (e) { throw new Fail(503, "no-checkout", `the checkout ${OFFICE} could not be read: ${e.message}`); }
+  // this door holds a session of the signed-in account, archived ones too; any account's record still names it
+  const held = new Set([...records().values()].map((r) => r.cliSessionId).filter(Boolean));
+  const all = everyRecord(DESK, everyCache);
+  return { checkout: OFFICE, days: WRITES_DAYS, caught: writes.caught(), transcripts: writes.read(),
+           ...orphansOf({ changed: changedOf(z), roots: ROOTS, index: writes, held: (c) => held.has(c), who: (c) => all.get(c) || null }) };
+}
 // the plan's price and what an API dollar costs out of it, read again at most once a minute
 let shareMemo = { at: 0, v: null };
 function planShare() {
@@ -1865,6 +2014,7 @@ function costOf(rec) {
 // HOME: the model the New page showed before the office changed it — named by a LONE start's `was` only: a start that
 // ran beside another finds that other's model there, never the home one (the fourth reader: A's haiku, then B's `was`
 // «Haiku» put back after A's «Opus», and the page stayed on Haiku). Forgotten once put back with no start open.
+// The office's model, when there is one, is HOME whatever the page showed (DGO-3700): the app's own default never is.
 let homeModel = null, startsOpen = 0, restoring = 0;
 // A put-back that failed (the owner typing on the New page, the hand busy past its wait) is tried again, twice, a minute
 // apart; HOME is forgotten only once it is put back with no start open — and while one is owed the warm pool primes
@@ -1872,7 +2022,8 @@ let homeModel = null, startsOpen = 0, restoring = 0;
 const PUT_BACK_TRIES = 3, PUT_BACK_AGAIN_MS = Number(process.env.BINA_CLAUDE_PUT_BACK_AGAIN_MS || 60000);
 function putBack(was, overlapped, tries = 1) {
   if (!overlapped && homeModel === null) homeModel = was;
-  const name = homeModel || (overlapped ? null : was);
+  const office = officeNow();
+  const name = (office && office.name) || homeModel || (overlapped ? null : was);
   if (!name) return;
   restoring++;
   const done = () => { if (!startsOpen && restoring === 1) homeModel = null; };
@@ -2498,7 +2649,14 @@ async function route(req, res, url) {
   if (p === "/v1/login/cancel" && req.method === "POST") return loginCancel();
   if (p === "/v1/exec" && req.method === "POST") return await execDgo((await json(req)).argv);   // the group's «dgo …»
   // the app's own menus (DGO-2575): its model picker's catalog, its run modes, what a new session starts with
-  if (p === "/v1/models") return { default: { provider: "anthropic", model: "the app's choice" }, groups: [], models: catalog(), modes: MODES, composer: composerNow() };
+  if (p === "/v1/models") {
+    // the office's default: its chosen model on this app when there is one (DGO-3700), else the app's own choice — as
+    // last read, never waiting for the group (bina-ds reads this list within 5 s): the read refreshed behind the answer
+    officeModel().catch(() => {});
+    const om = officeNow();
+    return { default: { provider: "anthropic", model: om ? om.id : "the app's choice", ...(om ? { from: `the office's model «${officeRead.word}»` } : {}) },
+             groups: [], models: catalog(), modes: MODES, composer: composerNow() };
+  }
   if (p === "/v1/presets") return { presets: [{ id: "claude-desktop", name: "the Claude desktop app", isDefault: true, description: "sessions of the official app, on its screen" }] };
   // WHAT THIS DOOR OPENS (DGO-2905). The relay asks every door this question before it offers «@<model>»'s first words
   // (apps/azaria-group/relay/quick.py OPENING = "/v1/opening"): the providers whose opening it can stream, and whose
@@ -2507,6 +2665,8 @@ async function route(req, res, url) {
   // מקבל תגובה מיידית מקלוד»). A door that opens nothing for a provider says it by leaving it out, never by answering
   // the route away: quick.can() reads this list and nothing else.
   if (p === "/v1/opening") return { providers: ["claude"], balances: [] };
+  // the checkout's uncommitted files whose writer this door no longer holds, with its session and item (DGO-3671)
+  if (p === "/v1/orphans" && req.method === "GET") return orphansNow();
   if (p === "/v1/permissions") { const now = (composerNow() || {}).mode; return { permissions: MODES.map((m) => ({ ...m, isDefault: m.id === now })) }; }
   if (p === "/v1/sessions" && req.method === "GET") {
     const st = live();
@@ -2518,8 +2678,10 @@ async function route(req, res, url) {
   }
   if (p === "/v1/sessions" && req.method === "POST") {
     const b = await json(req);
-    // the model, effort and mode chosen for the new session: its composer is set to them before its first Return
-    const set = settingsOf(b, ["model", "effort", "mode"]);
+    // the model, effort and mode chosen for the new session: its composer is set to them before its first Return — the
+    // office's model when its caller names none (DGO-3700)
+    const set = settingsOf(b, ["model", "effort", "mode"]), om = await officeModel();   // read for its put-back too
+    if (!set.model && om) set.model = om.id;
     if (typeof b.text === "string" && b.text.trim()) {
       const payload = wrap(b.text.trim(), Object.keys(set).length ? { set } : {});
       tooLong(b.text.trim());                       // before any session is taken, or a place in the line (94ba0a314)
@@ -2533,7 +2695,7 @@ async function route(req, res, url) {
         const id = `pending-${crypto.randomUUID()}`;
         pending.set(id, { at: Date.now(), start: null, id: null, set, text: payload });
         const { place, qid } = turns.enqueue("new", id, payload, ownerOf(b));
-        return [202, { id, preset: "claude-desktop", queued: true, queue: place, qid, note: queuedNote(place) }];
+        return [202, { id, preset: "claude-desktop", queued: true, queue: place, qid, note: queuedNote(place, false, true) }];
       }
       return [201, { id: await startSession(payload, ownerOf(b)), preset: "claude-desktop" }];
     }
@@ -2549,7 +2711,7 @@ async function route(req, res, url) {
   }
   const m = /^\/v1\/sessions\/([^/]+)(?:\/([a-z]+))?$/.exec(p);
   if (!m) throw new Fail(404, "no-route", `no route ${req.method} ${p}`);
-  const given = decodeURIComponent(m[1]);
+  const given = promiseNamed(decodeURIComponent(m[1]));   // a promise by its first hex too (DGO-3670)
   const verb = m[2] || "";
   const hit = find(given);
   if (hit.pendingId) {
@@ -2599,7 +2761,7 @@ async function route(req, res, url) {
         throw new Fail(409, "no-session", `${given}'s start ended «${pd.failed}» and may have been delivered, so this ` +
                        "later message was not sent — find the session it may have become, or start a new one");
       }
-      delete pd.unsent;                                 // an earlier start that sent nothing is not this message's answer
+      delete pd.unsent; delete pd.endedAt;              // an earlier start that sent nothing is not this message's answer
       // at the cap, or a message of it already waits (it goes after it; a retry of the same keeps its place and id).
       // A start that may have been delivered keeps its answer in pd.start: a later message gets that answer. A sender
       // that cannot follow a line (`queue: false`) is never queued: it starts now, counted — unless a message of this
@@ -2611,7 +2773,7 @@ async function route(req, res, url) {
       if (!pd.start && pb.queue !== false && (turns.place(given) || driving || !turns.allows(ownerOf(pb)))) {
         if (!turns.place(given)) pd.text = text;        // the message that will start it (a later one waits behind)
         const { place, qid } = turns.enqueue("new", given, text, ownerOf(pb));
-        return [202, { accepted: true, queued: true, queue: place, qid, id: given, note: queuedNote(place) }];
+        return [202, { accepted: true, queued: true, queue: place, qid, id: given, note: queuedNote(place, false, true) }];
       }
       // what became of it is written beside the line too (a day): after a restart the promise still reads as the
       // session it became, or — a start that may have been delivered — as that, never started a second time
@@ -2619,7 +2781,7 @@ async function route(req, res, url) {
       if (!pd.start && ownerOf(pb)) pd.owner = true;    // a late session adopted for it is his too (adoptLate)
       if (!pd.start) pd.start = startSession(text, ownerOf(pb)).then((id) => { pd.id = id; turns.keep(given, id); return id; }, (e) => {
         if (UNSENT.has(e.code)) pd.start = null;
-        else { pd.failed = e.code || "unknown"; pd.why = e.message; turns.noteFailed(given, "direct", pd.failed, true, text); }
+        else { pd.failed = e.code || "unknown"; pd.why = e.message; pd.endedAt = Date.now(); turns.noteFailed(given, "direct", pd.failed, true, text); }
         // refused for the limit: its session is real (DGO-3091) — never its `id`, never turns.keep (the route above says why)
         if (e.session) { pd.session = e.session; if (e.resets_ms) pd.resets_ms = e.resets_ms; }
         throw e;
@@ -2637,9 +2799,12 @@ async function route(req, res, url) {
       const queue = turns.place(given), failed = pd && pd.failed;
       // a start the line gave up on having sent nothing: said while nothing of it waits or runs (`maybe` false)
       const unsent = pd && !failed && !queue && !pd.start ? pd.unsent : null;
+      // …and when the line gave it up, with its words: a drop read «idle (blank)» before, its time nowhere (DGO-3670)
+      const ended = (failed || unsent) && pd.endedAt ? { failed_at: new Date(pd.endedAt).toISOString() } : {};
       return { id: given, title: "", running: false, blank: true, preset: "claude-desktop", turns: 0,
                starting: !failed && !!(queue || (pd && pd.start)),
-               ...(failed ? { failed, maybe: true, ...(pd.why ? { error: pd.why } : {}) } : unsent ? { failed: unsent, maybe: false,
+               ...(failed ? { failed, maybe: true, ...ended, ...(pd.why ? { error: pd.why } : {}) } : unsent ? { failed: unsent, maybe: false,
+                   ...ended, ...(pd.unsentWhy ? { error: pd.unsentWhy } : {}),
                    ...(unsent === "account-refused" && pd.refused ? { refused: pd.refused } : {}) } : {}),
                // a start the account's limit refused: the session the app made of it, where a later message goes (DGO-3091)
                ...(failed && pd.session ? { session: pd.session } : {}),
@@ -2757,6 +2922,8 @@ function main() {
   setInterval(askDead, 60 * 1000).unref();
   // what the transcripts spent, for a session's share of the plan (DGO-3630)
   if (COST_EVERY_MS > 0) { setTimeout(costTick, 1000).unref(); setInterval(costTick, COST_EVERY_MS).unref(); }
+  // the transcripts' writes, for whose uncommitted work nobody carries (DGO-3671)
+  if (WRITES_EVERY_MS > 0) { setTimeout(writesTick, 2000).unref(); setInterval(writesTick, WRITES_EVERY_MS).unref(); }
   // the turns that stopped moving (DGO-3169): named, not counted, cancelled past their limit
   const hungEvery = Number(process.env.BINA_CLAUDE_HUNG_EVERY_MS) || 60000;   // tests: short
   setTimeout(watchHung, Math.min(hungEvery, 10000)).unref();

@@ -216,6 +216,8 @@ def env_for(c, door: str = ""):
     return {"AGENT_URL": url,
             "RELAY_AGENT_SERVICE": service,
             "RELAY_ENGINE": ENGINES[door],                  # the group's sessions on it, at the one door (DGO-3143)
+            # the office's Claude Desktop, whose enabled instances a provider's limit moves the group to (DGO-3217)
+            "RELAY_CLAUDE_APP": APPS["claude"],
             "RELAY_MODE": c["azaria"].get("mode") or "all",
             "RELAY_SETTINGS_FROM": "azaria-group",         # the screen then says its switches are obeyed
             "AGENT_TOKEN_FILE": "",                         # declared: the vault, never another app's volume
@@ -454,6 +456,12 @@ def first_session(c):
     path = os.environ["SESSION_FILE"]
     kept = relay_group.read_state(path)
     sid = (kept.splitlines() or [""])[0].strip() if kept else ""
+    fell = kept.splitlines()[4].strip() if kept and len(kept.splitlines()) > 4 else ""
+    if sid and fell:
+        # on another door since a provider's limit (DGO-3217, Answerer.door): neither this run's engine nor its default
+        # app holds it, and the chosen door may still refuse — kept; the relay asks the chosen door back by itself
+        log("the kept session %s is on %s since a provider's limit — kept" % (sid, fell))
+        return "ok"
     gone = "" if not kept or not relay_group.engine_holds(sid) else session_gone(sid)
     if kept and relay_group.engine_holds(sid) and not gone:
         return "ok"

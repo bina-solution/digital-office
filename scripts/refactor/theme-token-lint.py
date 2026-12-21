@@ -59,6 +59,8 @@ TARGETS = [
     "apps/examplex/static/examplex.css",
     # [2026-12-05] sms-019's screen (hp-dgo), taken by the HP's settling merge (DGO-1801): it carried the block, unlisted
     "apps/sms-019/static/index.html",
+    # [2026-12-18] «הטלפון» (DGO-3686): the phone a DGO runs on — its device, its screen, a message or a call, the log
+    "apps/phone/static/index.html",
     # [2026-12-12] the MCP app's screen, brought into the tree from an untracked directory (v040-004): it carried the
     # block all along and the gate said so the moment the file became tracked
     "apps/mcp/static/index.html",

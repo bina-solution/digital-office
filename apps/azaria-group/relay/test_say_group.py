@@ -226,6 +226,180 @@ class PhoneText(unittest.TestCase):
         self.assertEqual(say_group.phone_text("שלום\n```\n\n```\nעוד"), (self.RLM + "שלום\n" + self.RLM + "עוד", []))
 
 
+class OfficeFiles(unittest.TestCase):
+    """The owner, msg 5821 (DGO-3660): «הקישור של follow.sh לא עובד זה צריך לקחת אותי לקובץ ביישום קבצים של הלשכה דרך
+    הכונן של התקיית לשכה». The task updates of msg 5820 said «follow.sh» as plain words and Telegram linked them to the
+    web site follow.sh (.sh is a country's domain). A file of the office is said with its address in «קבצים» inside it."""
+    RLM = "‏"
+    #: the address measured opening scripts/follow.sh on a phone, from vps1's console (ci-artifacts/dgo-3660/try3)
+    FOLLOW = ("https://console.bina-solutions.digital-office.co.il/go/drive.hp-laptop/open/pc2NyaXB0cy9mb2xsb3cuc2g"
+              "?drive=drive_host-dgo")
+    TRACKED = ["scripts/follow.sh", "scripts/test_follow.sh", "AGENTS.md", "apps/a/app.py", "apps/b/app.py",
+               "apps/azaria-group/hooks/say"]
+
+    def setUp(self):
+        saved = (say_group.FILES, say_group.DRIVE, os.environ.get("DGO_OFFICE_ID"))
+        say_group.FILES, say_group.DRIVE = (lambda: self.TRACKED), (lambda: "drive_host-dgo")
+        os.environ["DGO_OFFICE_ID"] = "hp-laptop"
+
+        def back():
+            say_group.FILES, say_group.DRIVE = saved[0], saved[1]
+            if saved[2] is None:
+                os.environ.pop("DGO_OFFICE_ID", None)
+            else:
+                os.environ["DGO_OFFICE_ID"] = saved[2]
+        self.addCleanup(back)
+
+    def cut(self, text, e):
+        return text.encode("utf-16-le")[e["offset"] * 2:(e["offset"] + e["length"]) * 2].decode("utf-16-le")
+
+    def said(self, text, entities, kind="text_link"):
+        return [(self.cut(text, e), e.get("url")) for e in entities if e["type"] == kind]
+
+    def test_a_bare_name_one_tracked_file_has_opens_that_file_in_the_files_app(self):
+        text, entities = say_group.phone_text("ההחלטה איך follow.sh מחיל את הבחירה.")
+        self.assertEqual(text, self.RLM + "ההחלטה איך follow.sh מחיל את הבחירה.", "the words are as written")
+        self.assertEqual(self.said(text, entities), [("follow.sh", self.FOLLOW)])
+
+    def test_its_path_opens_the_same_file(self):
+        text, entities = say_group.phone_text("the script is scripts/follow.sh, and ./scripts/follow.sh too")
+        self.assertEqual(self.said(text, entities), [("scripts/follow.sh", self.FOLLOW),
+                                                     ("./scripts/follow.sh", self.FOLLOW)])
+
+    def test_a_hebrew_prefix_a_line_number_and_a_full_stop_are_not_part_of_the_name(self):
+        text, entities = say_group.phone_text("ב-follow.sh:12 ובקובץ AGENTS.md.")
+        self.assertEqual([s for s, _ in self.said(text, entities)], ["follow.sh", "AGENTS.md"])
+
+    def test_a_tracked_path_without_an_extension_links_too(self):
+        text, entities = say_group.phone_text("the verb is apps/azaria-group/hooks/say")
+        (shown, url), = self.said(text, entities)
+        self.assertEqual(shown, "apps/azaria-group/hooks/say")
+        self.assertIn("/go/drive.hp-laptop/open/p", url)
+
+    def test_a_web_address_stays_a_web_address(self):
+        msg = "see example.com and https://github.com/x/y/blob/main/scripts/follow.sh"
+        self.assertEqual(say_group.phone_text(msg), (msg, []))
+
+    def test_a_name_more_than_one_tracked_file_has_is_code_never_a_web_link(self):
+        text, entities = say_group.phone_text("the fix is in app.py")
+        self.assertEqual(self.said(text, entities), [])
+        self.assertEqual(self.said(text, entities, "code"), [("app.py", None)])
+
+    def test_without_the_drive_an_office_file_is_code_never_a_web_link(self):
+        say_group.DRIVE = lambda: ""
+        text, entities = say_group.phone_text("follow.sh")
+        self.assertEqual([(e["type"], self.cut(text, e)) for e in entities], [("code", "follow.sh")])
+
+    def test_a_bold_line_links_its_file_and_never_nests_code_in_the_bold(self):
+        # the Bot API: bold may contain any entity but pre and code
+        text, entities = say_group.phone_text("**follow.sh ו-app.py**")
+        self.assertEqual(sorted(e["type"] for e in entities), ["bold", "text_link"])
+
+    def test_a_block_and_an_items_address_are_left_alone(self):
+        url = "https://console.bina-solutions.digital-office.co.il/go/DGO-3660"
+        text, entities = say_group.phone_text(url + " follow.sh\n```\nbash scripts/follow.sh\n```")
+        self.assertEqual(self.said(text, entities), [("DGO-3660", url), ("follow.sh", self.FOLLOW)])
+        self.assertEqual([e["type"] for e in entities if e["type"] == "pre"], ["pre"])
+
+    def test_no_index_reachable_says_the_words_as_before(self):
+        say_group.FILES = lambda: []
+        self.assertEqual(say_group.phone_text("follow.sh"), ("follow.sh", []))
+
+    def test_an_e_mail_and_a_hashtag_are_not_files(self):
+        for msg in ("write to person15.x@example.com", "the tag #follow.sh"):
+            self.assertEqual(say_group.phone_text(msg), (msg, []), msg)
+
+    def test_the_end_of_exactly_one_tracked_path_names_that_file(self):
+        text, entities = say_group.phone_text("in hooks/say and in a/app.py, not in app.py")
+        self.assertEqual([s for s, _ in self.said(text, entities)], ["hooks/say", "a/app.py"])
+        self.assertIn("pYXBwcy9hL2FwcC5weQ", self.said(text, entities)[1][1], "apps/a/app.py, the one it ends")
+        self.assertEqual(self.said(text, entities, "code"), [("app.py", None)])
+
+    def test_a_files_own_path_names_it_though_a_deeper_copy_ends_the_same(self):
+        # the second reader: .claude-plugin/marketplace.json went as code, apps/mcp/plugin/.claude-plugin/… ends the same
+        self.TRACKED = self.TRACKED + ["deep/scripts/follow.sh", "apps/b/AGENTS.md"]
+        text, entities = say_group.phone_text("scripts/follow.sh and AGENTS.md")
+        self.assertEqual(self.said(text, entities), [("scripts/follow.sh", self.FOLLOW),
+                                                     ("AGENTS.md", self.FOLLOW.replace("pc2NyaXB0cy9mb2xsb3cuc2g",
+                                                                                       "pQUdFTlRTLm1k"))])
+
+    def test_a_drive_that_answers_broken_never_stops_the_message(self):
+        # the second reader: a reply http.client cannot read is no OSError — the send died with a traceback
+        import http.client
+        saved_api = say_group.api
+
+        def broken(*a, **k):
+            raise http.client.BadStatusLine("garbage")
+        say_group.api, say_group.DRIVE = broken, None
+        say_group._DRIVE.update(t=0.0, ttl=0, id="")
+        self.addCleanup(lambda: (setattr(say_group, "api", saved_api), say_group._DRIVE.update(t=0.0, ttl=0, id="")))
+        text, entities = say_group.phone_text("follow.sh")
+        self.assertEqual([(e["type"], self.cut(text, e)) for e in entities], [("code", "follow.sh")])
+        self.assertEqual(say_group._DRIVE["ttl"], say_group.DRIVE_MISS_S, "the miss is kept, not asked at every send")
+
+    def test_a_slow_drive_after_a_known_id_keeps_the_link(self):
+        # measured 18.12 14:2xZ in the live relay: one lookup in five took >3 s under memory pressure, and for the
+        # next minute every file the bot named went as code instead of its link (msg 5821)
+        saved_api = say_group.api
+
+        def slow(*a, **k):
+            raise TimeoutError("timed out")
+        say_group.api, say_group.DRIVE = slow, None
+        say_group._DRIVE.update(t=0.0, ttl=0, id="drive_host-dgo")
+        self.addCleanup(lambda: (setattr(say_group, "api", saved_api), say_group._DRIVE.update(t=0.0, ttl=0, id="")))
+        text, entities = say_group.phone_text("follow.sh")
+        self.assertEqual(self.said(text, entities), [("follow.sh", self.FOLLOW)])
+        self.assertEqual(say_group._DRIVE["ttl"], say_group.DRIVE_MISS_S, "asked again soon, the id kept meanwhile")
+
+    def test_a_drive_list_without_the_folder_forgets_the_id(self):
+        saved_api = say_group.api
+        say_group.api, say_group.DRIVE = (lambda *a, **k: {"connections": []}), None
+        say_group._DRIVE.update(t=0.0, ttl=0, id="drive_host-dgo")
+        self.addCleanup(lambda: (setattr(say_group, "api", saved_api), say_group._DRIVE.update(t=0.0, ttl=0, id="")))
+        text, entities = say_group.phone_text("follow.sh")
+        self.assertEqual([(e["type"], self.cut(text, e)) for e in entities], [("code", "follow.sh")])
+        self.assertEqual(say_group._DRIVE["id"], "", "a list that answers without the folder forgets it")
+
+    def test_one_message_links_at_most_files_max_files(self):
+        text, entities = say_group.phone_text("\n".join(["follow.sh"] * (say_group.FILES_MAX + 7)))
+        self.assertEqual(len(entities), say_group.FILES_MAX)
+
+
+class GitIndex(unittest.TestCase):
+    """The relay's image has no git: the tracked files are read from the index itself — what `git ls-files` lists, in
+    each of the index's versions."""
+
+    def test_the_index_read_without_git_is_what_git_ls_files_lists(self):
+        import shutil
+        import subprocess
+        import tempfile
+        if not shutil.which("git"):
+            self.skipTest("no git here to compare with")
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        names = ["scripts/follow.sh", "a/" + "deep-folder/" * 30 + "name.py", "שלום.md", "x", "apps/b/c/d.yaml"]
+        for n in names:
+            os.makedirs(os.path.join(d, os.path.dirname(n)), exist_ok=True)
+            with open(os.path.join(d, n), "w") as f:
+                f.write(n)
+
+        def git(*a):
+            return subprocess.run(["git", "-C", d, "-c", "core.quotepath=off", *a], check=True,
+                                  capture_output=True, text=True).stdout
+        git("init", "-q")
+        git("add", *names[:-1])
+        git("add", "-N", names[-1])               # intent-to-add: an extended entry, so the index is version 3
+        for version in ("3", "4", "2"):
+            if version == "2":
+                git("rm", "-q", "--cached", names[-1])
+            git("update-index", "--index-version", version)
+            want = sorted(git("ls-files", "-z").split("\0")[:-1])
+            self.assertEqual(sorted(say_group.tracked(os.path.join(d, ".git", "index"))), want, "version " + version)
+        # a split index lists only what changed since its shared index: no list rather than a wrong one (second reader)
+        git("update-index", "--split-index")
+        self.assertEqual(say_group.tracked(os.path.join(d, ".git", "index")), [])
+
+
 def png_head(w, h):
     """A PNG's first 24 bytes: the signature, IHDR's length and name, then width and height."""
     return b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + w.to_bytes(4, "big") + h.to_bytes(4, "big")

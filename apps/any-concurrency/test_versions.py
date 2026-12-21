@@ -116,6 +116,54 @@ class VersionsTest(unittest.TestCase):
         self.assertLess(versions._cache["at"], versions.time.time() - versions.TTL + versions.RETRY + 1)
         versions._cache.update(at=0.0, body=None, busy=False)
 
+    def test_a_client_office_follows_the_public_main(self):
+        """A client office (DGO-3540): origin is the public copy — main and dev only, one tagged commit per release —
+        and the office stands on office/<name>, its own commits over the release it took. Read as dgo-stable, its
+        card said «no remote here carries dgo-stable» and never offered the update (Kol BaRama, 2026-12-19)."""
+        saved = versions.GIT_DIR
+        with tempfile.TemporaryDirectory() as r:
+            sh(r, "init", "-q", "-b", "main")
+            env = dict(os.environ, GIT_AUTHOR_NAME="a", GIT_AUTHOR_EMAIL="a@b", GIT_COMMITTER_NAME="c",
+                       GIT_COMMITTER_EMAIL="c@d")
+
+            def commit(path, msg):
+                with open(os.path.join(r, path), "a", encoding="utf-8") as f:
+                    f.write(msg + "\n")
+                sh(r, "add", "-A")
+                sh(r, "commit", "-q", "-m", msg, env=env)
+                return sh(r, "rev-parse", "HEAD")
+
+            r12 = commit("VERSION", "DGO 0.3.12 — n8n starts")
+            sh(r, "tag", "-a", "v0.3.12", "-m", "0.3.12", env=env)      # annotated: read through its peeled commit
+            sh(r, "checkout", "-q", "-b", "office/examplen")
+            commit("own.txt", "the office's own fix")
+            sh(r, "checkout", "-q", "main")
+            r40 = commit("VERSION", "DGO v0.4.0 — the line 3131f028")
+            sh(r, "update-ref", "refs/follow/tags/v0.4.0", r40)          # where follow.sh keeps a fetched tag
+            r42 = commit("VERSION", "DGO v0.4.2 — the line f6db0136")
+            sh(r, "tag", "v0.4.2")
+            sh(r, "update-ref", "refs/remotes/origin/main", r42)
+            sh(r, "update-ref", "refs/remotes/origin/dev", r12)
+            sh(r, "checkout", "-q", "office/examplen")
+            versions.GIT_DIR = os.path.join(r, ".git")
+            try:
+                d = versions.read("office/examplen", "main")
+                self.assertEqual((d["remote"], d["follow"], d["line"]["label"]), ("origin", "main", "v0.4.2"))
+                me = next(o for o in d["offices"] if o["here"])
+                self.assertEqual((me["branch"], me["name"], me["from"]), ("office/examplen", "examplen", "local"))
+                self.assertEqual((me["holds"], me["behind"], me["batches_behind"], me["ahead"]), ("v0.3.12", 2, 2, 1))
+                self.assertEqual([b["label"] for b in d["batches"]], ["v0.4.2", "v0.4.0", "v0.3.12"])
+                self.assertEqual([b["here"] for b in d["batches"]], [False, False, True])
+                self.assertEqual(len(d["offices"]), 1)                   # origin/main and origin/dev are no offices
+                sh(r, "merge", "-q", "--no-edit", "v0.4.2", env=env)     # the office takes the release
+                versions.GIT_DIR = os.path.join(r, ".git")
+                me = next(o for o in versions.read("office/examplen", "main")["offices"] if o["here"])
+                self.assertEqual((me["holds"], me["behind"]), ("v0.4.2", 0))
+                with self.assertRaisesRegex(versions.GitError, "no remote here carries dgo-stable"):
+                    versions.read("office/examplen", "")                     # the old reading: the line is never found
+            finally:
+                versions.GIT_DIR = saved
+
     def test_no_line(self):
         saved = versions.GIT_DIR
         with tempfile.TemporaryDirectory() as r:

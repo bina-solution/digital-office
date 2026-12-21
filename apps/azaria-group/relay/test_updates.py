@@ -495,6 +495,26 @@ class Words(unittest.TestCase):
         self.assertEqual(updates.short_name("msg 4658 · שפת המוצר", 60), "שפת המוצר")
         self.assertEqual(len(updates.cut("א" * 100, 70)), 70)
 
+    def test_a_file_a_line_names_opens_in_the_files_app_never_on_the_web(self):
+        # the owner, msg 5821 (DGO-3660): msg 5820's line «DGO-3540 תגובה: …איך follow.sh מחיל את הבחירה…» linked to
+        # the web site follow.sh; the office's file is said with its address in «קבצים» inside it
+        import say_group
+        saved = (say_group.FILES, say_group.DRIVE, os.environ.get("DGO_OFFICE_ID"))
+        say_group.FILES, say_group.DRIVE = (lambda: ["scripts/follow.sh"]), (lambda: "drive_host-dgo")
+        os.environ["DGO_OFFICE_ID"] = "hp-laptop"
+        try:
+            msg = updates.compose([{"ref": "DGO-3540", "n_comments": 1,
+                                    "comments": ["ההחלטה איך follow.sh מחיל את הבחירה"]}], T0, T0 + 300, LINK)
+        finally:
+            say_group.FILES, say_group.DRIVE = saved[0], saved[1]
+            os.environ.pop("DGO_OFFICE_ID", None) if saved[2] is None else os.environ.update(DGO_OFFICE_ID=saved[2])
+        utf16 = msg["text"].encode("utf-16-le")
+        links = [(utf16[2 * e["offset"]:2 * (e["offset"] + e["length"])].decode("utf-16-le"), e["url"])
+                 for e in msg["entities"] if e["type"] == "text_link"]
+        self.assertEqual(links, [("DGO-3540", LINK + "DGO-3540"),
+                                 ("follow.sh", "https://console.bina-solutions.digital-office.co.il/go/drive.hp-laptop"
+                                               "/open/pc2NyaXB0cy9mb2xsb3cuc2g?drive=drive_host-dgo")])
+
     def test_the_poster_hands_back_the_message_telegram_made_and_never_the_token(self):
         calls = []
 

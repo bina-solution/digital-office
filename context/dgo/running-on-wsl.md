@@ -95,8 +95,11 @@ Desktop has no reason to ever touch (the former name, `/run/bbox-docker.sock`, i
 cli-108 — `scripts/lib.sh` `DGO_PROJECT_SOCK` / `DGO_FORMER_SOCK`):
 
 - `dgo run` provisions it (a `docker.service` drop-in adding `-H unix:///run/dgo-docker.sock`, and the former
-  path for one release).
-- `scripts/lib.sh` pins `DOCKER_HOST` to it for the CLI and every script.
+  path for one release). An office provisioned before cli-105 has the former socket alone until `dgo run` moves its
+  drop-in, as root or with passwordless sudo (`migrate_engine_name`; `dgo engine plan` says which it has) — the HP,
+  measured 2026-12-19, still had the former socket alone.
+- `scripts/lib.sh` pins `DOCKER_HOST` for the CLI and every script to the former path while it is a socket, else to
+  the new one (`dgo_default_sock`): the containers' mounts move together at cli-108, never one by one.
 - Every container that talks to Docker directly (traefik, machine, connections, app-management,
   any-concurrency, portainer) mounts `${BBOX_DOCKER_SOCK}` on the **host** side of its socket bind —
   the container-side path is unchanged, so nothing inside those services had to move.
@@ -128,7 +131,7 @@ rather than the API version.
 To check which engine anything is really talking to:
 
 ```bash
-wsl -d Ubuntu -u root -- bash -lc 'docker -H unix:///run/bbox-docker.sock info --format "{{.OperatingSystem}} running={{.ContainersRunning}}"'
+wsl -d Ubuntu -u root -- bash -lc 'for s in /run/dgo-docker.sock /run/bbox-docker.sock; do [ -S $s ] && echo "$s $(docker -H unix://$s info --format "{{.OperatingSystem}} running={{.ContainersRunning}}")"; done'
 ```
 
 `OperatingSystem: Docker Desktop` is the tell that something is pointed the wrong way.

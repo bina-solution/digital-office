@@ -215,6 +215,16 @@
         hardAfter: 6
         quietSeconds: 40
         providers: [deepseek-official]
+# ── a picture on a model without eyes is read by the same provider's model that has them (DGO-3644) ──
+# The owner, msgs 5740/5748: on glm-5.3 (text only) his screenshot was refused and the session moved to Gemini;
+# «לא ביקשתי שתשתמש בספק אחר». `image-reader` is asked by the three places the harness refuses a picture on such a
+# route (customize.sh, § "the same provider's eyes"): the same provider's first model in the catalog that declares
+# `image` reads it, the next one if that fails, and the conversation's model gets the reading in the image's place —
+# never another provider, and the session's model (and the office's default) stays as it is. Loaded by its path in
+# the image, like first-words.
+- insert:
+    - id: image-reader
+      name: '/opt/bina/plugins/image-reader/lib/index.js'
 # ── the automatic goal round loop: OFF (owner, 2026-11-03) ────────────────────────────────────
 # A goal used to keep itself going: the harness's round driver gave an active goal one more round
 # every time its agent went idle, and nothing in that loop asked whether the round it just paid for
@@ -300,6 +310,8 @@
 # 1M, 225/512 of glm-4.7's 204,800 — 20,000 kept, a summary of up to 32,768 tokens. A switch INTO one of
 # them from a conversation already past 90k is condensed first, by the model it leaves (the plugin's rule).
 # The windows are the sheet's (/data/dsh/profiles/bina); a window changed there needs its ratio here.
+# DGO-3644 added glm/glm-5v-turbo (Z.ai's vision model, 200K on its model card) and glm-coding/glm-5.4 (the
+# coding endpoint's own /models lists it) to the sheet: 0.45 of 200k, like glm-5.4.
 - id: compaction-basic
   config:
     headroomTokens: 1024
@@ -308,10 +320,12 @@
       - {provider: deepseek-official, model: deepseek-flash, thresholdRatio: 0.2384185791015625, retainTokens: 120000, headroomTokens: 65536, maxTokens: 65536}
       - {provider: deepseek-official, model: deepseek-v4-pro, thresholdRatio: 0.2384185791015625, retainTokens: 120000, headroomTokens: 65536, maxTokens: 65536}
       - {provider: glm, model: glm-5.4, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm, model: glm-5v-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
       - {provider: glm, model: glm-5.3, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
       - {provider: glm, model: glm-5.3-flash, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
       - {provider: glm, model: glm-5-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
       - {provider: glm, model: glm-4.7, thresholdRatio: 0.439453125, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm-coding, model: glm-5.4, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
       - {provider: glm-coding, model: glm-5.3, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
       - {provider: glm-coding, model: glm-5.3-flash, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
       - {provider: glm-coding, model: glm-5-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}

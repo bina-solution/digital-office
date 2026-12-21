@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- the office that ran before the phone restarted runs after it (Boot): a phone in the herd comes back by itself -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- the CPU kept on while the office runs (EngineService): a phone with its screen off sleeps it -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- whether the network is metered: the machine (~1 GB) is fetched on Wi-Fi, never on the owner's data plan -->
@@ -16,6 +18,25 @@
     <uses-permission android:name="android.permission.MANAGE_VIRTUAL_MACHINE" />
     <uses-permission android:name="android.permission.USE_CUSTOM_VIRTUAL_MACHINE" />
     <uses-feature android:name="android.software.virtualization_framework" android:required="false" />
+    <!-- «הטלפון» (DGO-3686): the phone itself, given to its office — each asked of the owner on PhoneActivity and
+         given by Android's own dialog, none used before he gives it (Phone answers "permission" by name). The
+         office sends a message and reads the last ones; places a call, ends it and reads the call log. A tablet
+         with no telephony installs the app all the same. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <!-- the apps a person can open on this phone (Phone.apps): Android 11+ shows an app only the packages it
+         says it looks for — every launcher entry, and nothing else of them -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <!-- usesCleartextTraffic: an office on this phone or on the local network answers on http
          (console.localhost:8080); the herd's public doors are https. -->
@@ -80,10 +101,50 @@
             </intent-filter>
         </activity>
 
+        <!-- «הטלפון» (DGO-3686): what the owner gives his office of this phone — messages, calls, its operation.
+             A page of the office reaches it as dgo://phone. -->
+        <activity
+            android:name=".PhoneActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dgo" android:host="phone" />
+            </intent-filter>
+        </activity>
+
+        <!-- «שליטה בטלפון» (DGO-3686): Android's one sanctioned way for an app to operate the device — open an
+             app, see and read the screen, tap and swipe. Off until the owner switches it on in the system's
+             accessibility settings; only the system may bind it. -->
+        <service
+            android:name=".PhoneControl"
+            android:exported="true"
+            android:label="@string/phone_control"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/phone_control" />
+        </service>
+
         <!-- the pairing code, typed into the notification while Settings' dialog stays open -->
         <receiver
             android:name=".Pairing$Code"
             android:exported="false" />
+
+        <!-- the office comes back with the phone, and after this app's own update (Boot, DGO-3686) -->
+        <receiver
+            android:name=".Boot"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- the status screen's «שיתוף לוג»: one file of the app's cache, read through a one-time grant -->
         <provider

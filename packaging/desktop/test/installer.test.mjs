@@ -138,3 +138,20 @@ test('the header above the progress page: 150×57, the mark on the page\'s white
   for (const [x, y] of [[0, 0], [149, 56], [10, 28]]) assert.deepEqual(h.at(x, y), token('--surface'), `(${x},${y})`);
   assert.deepEqual(h.at(75, 10), token('--mark-tile'), 'the mark\'s tile');
 });
+
+test('removing the app leaves nothing of it, and an update removes nothing (msg 5220, point 11)', () => {
+  assert.match(nsis, /^ {2}deleteAppDataOnUninstall: true$/m);
+  const un = code.match(/^!macro customUnInstall\n([\s\S]*?)^!macroend$/m)?.[1] ?? '';
+  assert.match(un, /RMDir \/r "\$LOCALAPPDATA\\dgo-desktop-updater"/);
+  assert.match(un, /Delete "\$SMPROGRAMS\\Digital Office\.lnk"/);
+  // an update runs this same uninstaller: every removal sits inside the one ${ifNot} ${isUpdated} block, which opens
+  // the macro and closes it
+  const lines = un.split('\n').map((l) => l.trim()).filter(Boolean);
+  assert.equal(lines[0], '${ifNot} ${isUpdated}');
+  assert.equal(lines.at(-1), '${endIf}');
+  // the cache dir is `<package name>-updater`: the name it is built from
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(`${pkg.name}-updater`, 'dgo-desktop-updater');
+  // the office's own folder is never the app's to remove
+  assert.doesNotMatch(un, /DigitalOffice/);
+});

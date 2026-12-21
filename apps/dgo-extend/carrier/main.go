@@ -13,7 +13,7 @@
 // WHAT IT IS NOT. It is not a second tunnel and not a second trust. WireGuard still encrypts and
 // authenticates every packet end to end, and this program never sees a plaintext byte: it is the
 // path, the role Tailscale's DERP plays over HTTPS. The TCP connection is authenticated by the pair's
-// own WireGuard keys anyway (wire.go), so a stranger on the LAN can neither take a pair's connection
+// own WireGuard keys anyway (wire/wire.go), so a stranger on the LAN can neither take a pair's connection
 // over nor learn which keys it carries.
 //
 // WHAT IT READS AND WRITES. The plan (`carry.json`) is rendered by the app (`net.carry_plan`) from the
@@ -45,6 +45,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/bina-solution/digital-office/apps/dgo-extend/carrier/wire"
 )
 
 // defaultPort is where an office that accepts takes its peers' connections (dgo-net publishes it).
@@ -67,7 +69,7 @@ type pairConfig struct {
 	Scan    []string `json:"scan"`     // IPv4 prefixes to search for the peer when those fail
 	Port    int      `json:"port"`     // the peer's carrier port when searching (default 51443)
 	// Relay is where this side dials when the peer is behind an HTTPS edge: `wss://link.<domain>/carry`
-	// (ws.go). A pair with a relay neither dials an address nor searches: the edge is the address.
+	// (wire/ws.go). A pair with a relay neither dials an address nor searches: the edge is the address.
 	Relay string `json:"relay,omitempty"`
 	// FallbackRelay is the herd's hub (`wss://link.<domain>/relay`, relay.go): where the pair meets its
 	// peer when its own way stays silent — a laptop away from the LAN its peer is on. "" = never.
@@ -156,11 +158,11 @@ type Carrier struct {
 	planPath, keyPath, statePath string
 
 	mu         sync.Mutex
-	keys       *Keys
+	keys       *wire.Keys
 	keyRaw     []byte
 	planSig    string
 	pairs      map[string]*pair
-	byTag      map[[tagLen]byte]*pair
+	byTag      map[[wire.TagLen]byte]*pair
 	refused    map[string]string
 	planErr    string
 	listen     string
@@ -180,7 +182,7 @@ type Carrier struct {
 	logged      map[string]bool
 	// relayTags are the other offices' pairs the door may join (planDoc.RelayTags); hub is where they
 	// meet (relay.go).
-	relayTags map[[tagLen]byte]bool
+	relayTags map[[wire.TagLen]byte]bool
 	hub       *relayHub
 }
 
@@ -191,9 +193,9 @@ const maxPerSource = 4
 // NewCarrier builds a carrier over the three files it reads and writes.
 func NewCarrier(planPath, keyPath, statePath string) *Carrier {
 	c := &Carrier{planPath: planPath, keyPath: keyPath, statePath: statePath,
-		pairs: map[string]*pair{}, byTag: map[[tagLen]byte]*pair{}, refused: map[string]string{},
+		pairs: map[string]*pair{}, byTag: map[[wire.TagLen]byte]*pair{}, refused: map[string]string{},
 		remembered: map[string]string{}, pending: make(chan struct{}, 32), doorPending: make(chan struct{}, 16),
-		relayTags: map[[tagLen]byte]bool{}, hub: newRelayHub(),
+		relayTags: map[[wire.TagLen]byte]bool{}, hub: newRelayHub(),
 		perSource: map[string]int{},
 		logged:    map[string]bool{}}
 	// Where each dialing pair last found its peer: the first place to look after a restart.
@@ -310,7 +312,7 @@ func (c *Carrier) reload() {
 		return
 	}
 	if !bytes.Equal(keyRaw, c.keyRaw) {
-		keys, err := NewKeys(keyRaw)
+		keys, err := wire.NewKeys(keyRaw)
 		if err != nil {
 			c.planErr = err.Error()
 			c.once(c.planErr)
@@ -369,10 +371,10 @@ func (c *Carrier) reload() {
 		}
 		log.Printf("%s ⇄ %s: carried (wireguard :%d ⇄ 127.0.0.1:%d), %s", iface, pc.Office, pc.WGPort, pc.UDPPort, role)
 	}
-	c.byTag = map[[tagLen]byte]*pair{}
+	c.byTag = map[[wire.TagLen]byte]*pair{}
 	for _, p := range c.pairs {
 		// The PEER dials this office, so the tag names the peer's key first.
-		c.byTag[pairTag(p.peerPub, c.keys.pub)] = p
+		c.byTag[wire.PairTag(p.peerPub, c.keys.Public())] = p
 	}
 }
 
@@ -404,7 +406,7 @@ func (c *Carrier) stopPairs() {
 		p.close()
 		delete(c.pairs, iface)
 	}
-	c.byTag = map[[tagLen]byte]*pair{}
+	c.byTag = map[[wire.TagLen]byte]*pair{}
 }
 
 // startListener binds c.listen; the caller holds c.mu.
@@ -491,7 +493,7 @@ func (c *Carrier) handle(conn net.Conn) {
 		return
 	}
 	var target *pair
-	_, err := AcceptHandshake(conn, keys, func(tag [tagLen]byte) []byte {
+	_, err := wire.AcceptHandshake(conn, keys, func(tag [wire.TagLen]byte) []byte {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if p := c.byTag[tag]; p != nil {

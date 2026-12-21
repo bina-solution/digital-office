@@ -2,14 +2,14 @@ package main
 
 // relay.go — the hub's relay (DGO-1097): two offices that cannot reach each other, both of which reach
 // the hub's link door over HTTPS, meet THERE. The door joins the two connections of one pair and copies
-// bytes between them. The pair's own handshake (wire.go) and WireGuard run end to end over the joined
+// bytes between them. The pair's own handshake (wire/wire.go) and WireGuard run end to end over the joined
 // connection, so the hub holds no key of the pair, sees no plaintext and routes nothing: its firewall's
 // `forward` chain stays `policy drop` (firewall.py, "no relay between two peers" at the IP layer). It is
 // the role Tailscale's DERP plays, for the MacBook away from home and the HP and the Dell left there
 // (the owner, 2026-11-01: «no matter where I am, everything keeps working»).
 //
-// THE PROTOCOL. `GET /relay?tag=<64 hex>&side=dial|accept`, upgraded to a websocket (ws.go). The tag is
-// the pair's own (`pairTag`: the dialer's key, then the acceptor's), so both ends name the same meeting
+// THE PROTOCOL. `GET /relay?tag=<64 hex>&side=dial|accept`, upgraded to a websocket (wire/ws.go). The tag is
+// the pair's own (`wire.PairTag`: the dialer's key, then the acceptor's), so both ends name the same meeting
 // without telling the hub anything it could not compute from two public keys. The door joins a `dial`
 // with an `accept` of the same tag, writes `relayMatched` to both, and from then on only copies. A side
 // that arrives first waits up to `parkFor` — longer when it asks (`&park=<s>`, up to `maxParkFor`) — pinged
@@ -54,6 +54,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/bina-solution/digital-office/apps/dgo-extend/carrier/wire"
 )
 
 // relayMatched is what the door says to both sides once it has joined them: from here on, the bytes are
@@ -110,25 +112,25 @@ func (j *joinedPair) close() {
 // relayHub is the door's meeting place: per tag, at most one waiting connection per side and one join.
 type relayHub struct {
 	mu      sync.Mutex
-	waiting map[[tagLen]byte]map[string]*parked
+	waiting map[[wire.TagLen]byte]map[string]*parked
 	count   int
 	bySrc   map[string]int
-	live    map[[tagLen]byte]*joinedPair
+	live    map[[wire.TagLen]byte]*joinedPair
 	joined  atomic.Uint64
 	refused atomic.Uint64
 }
 
 func newRelayHub() *relayHub {
-	return &relayHub{waiting: map[[tagLen]byte]map[string]*parked{}, bySrc: map[string]int{},
-		live: map[[tagLen]byte]*joinedPair{}}
+	return &relayHub{waiting: map[[wire.TagLen]byte]map[string]*parked{}, bySrc: map[string]int{},
+		live: map[[wire.TagLen]byte]*joinedPair{}}
 }
 
 // parseRelay reads the meeting a request names: its tag and its side.
-func parseRelay(r *http.Request) (tag [tagLen]byte, side string, ok bool) {
+func parseRelay(r *http.Request) (tag [wire.TagLen]byte, side string, ok bool) {
 	q := r.URL.Query()
 	side = q.Get("side")
 	raw, err := hex.DecodeString(q.Get("tag"))
-	if err != nil || len(raw) != tagLen || (side != "dial" && side != "accept") {
+	if err != nil || len(raw) != wire.TagLen || (side != "dial" && side != "accept") {
 		return tag, "", false
 	}
 	copy(tag[:], raw)
@@ -150,13 +152,13 @@ func (h *relayHub) full(src string) bool {
 }
 
 // meet takes conn into the meeting place of tag for the ordinary wait (parkFor).
-func (h *relayHub) meet(conn net.Conn, tag [tagLen]byte, side, src string) {
+func (h *relayHub) meet(conn net.Conn, tag [wire.TagLen]byte, side, src string) {
 	h.meetFor(conn, tag, side, src, parkFor)
 }
 
 // meetFor takes conn into the meeting place of tag: joined with the other side if it waits there, waiting
 // up to park otherwise. It returns at once; the join, or the wait, goes on in a goroutine of its own.
-func (h *relayHub) meetFor(conn net.Conn, tag [tagLen]byte, side, src string, park time.Duration) {
+func (h *relayHub) meetFor(conn net.Conn, tag [wire.TagLen]byte, side, src string, park time.Duration) {
 	h.mu.Lock()
 	place := h.waiting[tag]
 	if w := place[otherSide(side)]; w != nil {
@@ -202,7 +204,7 @@ func (h *relayHub) meetFor(conn net.Conn, tag [tagLen]byte, side, src string, pa
 
 // wait holds one side up to park, pinging it meanwhile, and lets it go with the ordinary close if nobody came
 // — or at once if its ping cannot be written: a side that is gone is never joined.
-func (h *relayHub) wait(tag [tagLen]byte, side string, p *parked, park time.Duration) {
+func (h *relayHub) wait(tag [wire.TagLen]byte, side string, p *parked, park time.Duration) {
 	end := time.NewTimer(park)
 	defer end.Stop()
 	ping := time.NewTicker(parkPingEvery)
@@ -236,27 +238,27 @@ func (h *relayHub) wait(tag [tagLen]byte, side string, p *parked, park time.Dura
 // pinged pings a side that waits; false when the ping cannot be written (the side is gone). A connection that is
 // not a websocket (a test's pipe) has nothing to ping and counts as there.
 func pinged(c net.Conn) bool {
-	ws, ok := c.(*wsConn)
+	ws, ok := c.(*wire.Conn)
 	if !ok {
 		return true
 	}
 	// not cleared after: a join that took the side meanwhile sets its own deadline before each write (splice)
-	_ = ws.SetWriteDeadline(time.Now().Add(writeTimeout))
-	return ws.writeFrame(opPing, nil) == nil
+	_ = ws.SetWriteDeadline(time.Now().Add(wire.WriteTimeout))
+	return ws.Ping() == nil
 }
 
-// letGo ends a side's time at the door with the close frame that says why (closeWith); a connection that is not
+// letGo ends a side's time at the door with the close frame that says why (CloseWith); a connection that is not
 // a websocket is just closed.
 func letGo(c net.Conn, code uint16, why string) {
-	if ws, ok := c.(*wsConn); ok {
-		ws.closeWith(code, why)
+	if ws, ok := c.(*wire.Conn); ok {
+		ws.CloseWith(code, why)
 		return
 	}
 	_ = c.Close()
 }
 
 // drop removes one waiting side; the caller holds h.mu.
-func (h *relayHub) drop(tag [tagLen]byte, side string) {
+func (h *relayHub) drop(tag [wire.TagLen]byte, side string) {
 	place := h.waiting[tag]
 	p := place[side]
 	if p == nil {
@@ -285,7 +287,7 @@ func (h *relayHub) waitingNow() int {
 
 // splice runs one join: each side is told it met the other, then bytes are copied both ways until either
 // end goes or the join carries nothing for relayIdle, and both are closed.
-func (h *relayHub) splice(tag [tagLen]byte, j *joinedPair) {
+func (h *relayHub) splice(tag [wire.TagLen]byte, j *joinedPair) {
 	defer func() {
 		j.close()
 		h.mu.Lock()
@@ -295,7 +297,7 @@ func (h *relayHub) splice(tag [tagLen]byte, j *joinedPair) {
 		h.mu.Unlock()
 	}()
 	for _, c := range []net.Conn{j.a, j.b} {
-		_ = c.SetWriteDeadline(time.Now().Add(writeTimeout))
+		_ = c.SetWriteDeadline(time.Now().Add(wire.WriteTimeout))
 		if _, err := io.WriteString(c, relayMatched); err != nil {
 			return
 		}
@@ -314,7 +316,7 @@ func copyIdle(dst, src net.Conn) {
 		_ = src.SetReadDeadline(time.Now().Add(relayIdle))
 		n, err := src.Read(buf)
 		if n > 0 {
-			_ = dst.SetWriteDeadline(time.Now().Add(writeTimeout))
+			_ = dst.SetWriteDeadline(time.Now().Add(wire.WriteTimeout))
 			if _, werr := dst.Write(buf[:n]); werr != nil {
 				return
 			}
@@ -343,7 +345,7 @@ func (d *door) relay(w http.ResponseWriter, r *http.Request, src string) {
 		http.Error(w, "the relay holds all it may now — try again shortly", http.StatusServiceUnavailable)
 		return
 	}
-	conn, err := acceptWS(w, r, src)
+	conn, err := wire.AcceptWS(w, r, src)
 	if err != nil {
 		return
 	}
@@ -361,22 +363,22 @@ func parkOf(r *http.Request) time.Duration {
 }
 
 // relays says whether the plan declares tag as a pair this office's door may join.
-func (c *Carrier) relays(tag [tagLen]byte) bool {
+func (c *Carrier) relays(tag [wire.TagLen]byte) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.relayTags[tag]
 }
 
 // relayTagsOf reads the plan's `relay_tags`; a tag that is not 64 hex is named and left out.
-func relayTagsOf(raw []string) (map[[tagLen]byte]bool, []string) {
-	out, bad := map[[tagLen]byte]bool{}, []string(nil)
+func relayTagsOf(raw []string) (map[[wire.TagLen]byte]bool, []string) {
+	out, bad := map[[wire.TagLen]byte]bool{}, []string(nil)
 	for _, s := range raw {
 		b, err := hex.DecodeString(s)
-		if err != nil || len(b) != tagLen {
+		if err != nil || len(b) != wire.TagLen {
 			bad = append(bad, s)
 			continue
 		}
-		var t [tagLen]byte
+		var t [wire.TagLen]byte
 		copy(t[:], b)
 		out[t] = true
 	}
@@ -388,9 +390,9 @@ func relayTagsOf(raw []string) (map[[tagLen]byte]bool, []string) {
 // go meanwhile (ctx) stops waiting at once.
 func (p *pair) viaRelay(ctx context.Context, base string, park time.Duration) (net.Conn, error) {
 	dialer := p.dials()
-	tag, side := pairTag(p.peerPub, p.keys.Public()), "accept"
+	tag, side := wire.PairTag(p.peerPub, p.keys.Public()), "accept"
 	if dialer {
-		tag, side = pairTag(p.keys.Public(), p.peerPub), "dial"
+		tag, side = wire.PairTag(p.keys.Public(), p.peerPub), "dial"
 	}
 	addr := fmt.Sprintf("%s?tag=%x&side=%s", base, tag[:], side)
 	if park > parkFor {
@@ -398,7 +400,7 @@ func (p *pair) viaRelay(ctx context.Context, base string, park time.Duration) (n
 	} else {
 		park = parkFor
 	}
-	c, err := dialWS(ctx, addr, relayDialTimeout)
+	c, err := wire.DialWS(ctx, addr, relayDialTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -416,10 +418,10 @@ func (p *pair) viaRelay(ctx context.Context, base string, park time.Duration) (n
 			return nil, fmt.Errorf("%s went silent: no ping for %s (the path died while this side waited)", base,
 				quiet.Round(time.Second))
 		}
-		if ws, ok := c.(*wsConn); ok {
+		if ws, ok := c.(*wire.Conn); ok {
 			// the door says how the wait ended — its close frame names the reason, from DGO-2247 on; an older door's
 			// close is 1000 with no reason whatever ended it, so only the reason is trusted
-			if code, why := ws.closedBy(); why == errNobodyCame.Error() {
+			if code, why := ws.ClosedBy(); why == errNobodyCame.Error() {
 				return nil, errNobodyCame
 			} else if why != "" {
 				return nil, fmt.Errorf("%s let this side go: %s (%d)", base, why, code)
@@ -440,9 +442,9 @@ func (p *pair) viaRelay(ctx context.Context, base string, park time.Duration) (n
 		return nil, fmt.Errorf("%s is not a relay this carrier speaks (%q)", base, got)
 	}
 	if dialer {
-		err = DialHandshake(c, p.keys, p.peerPub, 0)
+		err = wire.DialHandshake(c, p.keys, p.peerPub, 0)
 	} else {
-		_, err = AcceptHandshake(c, p.keys, func(t [tagLen]byte) []byte {
+		_, err = wire.AcceptHandshake(c, p.keys, func(t [wire.TagLen]byte) []byte {
 			if t == tag {
 				return p.peerPub
 			}
@@ -466,7 +468,7 @@ func (p *pair) viaRelay(ctx context.Context, base string, park time.Duration) (n
 // stale half. An older door never pings, and its wait stays bounded by parkFor. The returned func ends the watch
 // and says how long the silence was when it fired (0 = it did not).
 func watchSilence(c net.Conn) func() time.Duration {
-	ws, ok := c.(*wsConn)
+	ws, ok := c.(*wire.Conn)
 	if !ok {
 		return func() time.Duration { return 0 }
 	}
@@ -481,10 +483,10 @@ func watchSilence(c net.Conn) func() time.Duration {
 			case <-done:
 				return
 			case <-t.C:
-				if !ws.pinged.Load() {
+				if ws.Pings() == 0 {
 					continue
 				}
-				if quiet := time.Since(time.Unix(0, ws.heard.Load())); quiet > 3*every {
+				if quiet := time.Since(time.Unix(0, ws.Heard())); quiet > 3*every {
 					fired.Store(int64(quiet))
 					_ = ws.Conn.Close()
 					return

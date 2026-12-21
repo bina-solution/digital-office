@@ -428,6 +428,19 @@ func TestSetStateMatchesPython(t *testing.T) {
 			args: []string{"--app", "zz-kvm", "--state", "enabled", "--create"}, setup: hostApp("zz-kvm", `["/dev/null"]`)},
 		{name: "devices that are no list declare nothing", verb: "set-state",
 			args: []string{"--app", "zz-kvm", "--state", "enabled", "--create"}, setup: hostApp("zz-kvm", `"/dev/dgo-no-such-device"`)},
+		// --target-has (DGO-3686): a state written FOR another machine — a phone's office root, built on a
+		// workstation — names the devices that machine has; one that is not named is still asked of this machine
+		{name: "a state written for another machine names that machine's device", verb: "set-state",
+			args:  []string{"--app", "zz-kvm", "--state", "enabled", "--create", "--by", "office-root", "--target-has", "/dev/dgo-no-such-device"},
+			setup: hostApp("zz-kvm", `["/dev/null","/dev/dgo-no-such-device"]`)},
+		{name: "naming one of two missing devices leaves the other refused", verb: "set-state",
+			args:  []string{"--app", "zz-kvm", "--state", "enabled", "--create", "--target-has", "/dev/dgo-no-such-device"},
+			setup: hostApp("zz-kvm", `["/dev/dgo-no-such-device","/dev/dgo-no-such-device-2"]`)},
+		{name: "two devices, each named", verb: "set-state",
+			args: []string{"--app", "zz-kvm", "--state", "enabled", "--create", "--target-has", "/dev/dgo-no-such-device",
+				"--target-has=/dev/dgo-no-such-device-2"},
+			setup: hostApp("zz-kvm", `["/dev/dgo-no-such-device","/dev/dgo-no-such-device-2"]`)},
+		{name: "a device flag without its value", verb: "set-state", args: []string{"--app", "x", "--state", "enabled", "--target-has"}},
 	}
 	// main() prints str(UnicodeDecodeError) for a state file that is not UTF-8: the bytes CPython's
 	// decoder blames — a lead byte and the good continuations after it, or all of a sequence the file's

@@ -27,6 +27,16 @@ mkdir "${tmp}/copy" "${tmp}/root"
 git -C "${repo}" archive HEAD | tar -x -C "${tmp}/copy"
 cd "${tmp}/copy"
 cp platform.state.core.yaml platform.state.yaml
+# …and «הטלפון» (DGO-3686), the one core app only a phone has: the device given to its office. Added to the
+# phone's own state here, never to platform.state.core.yaml — that file is the core office of every other OS too,
+# where there is no phone to give (app.json requires_host: Android's /dev/binder).
+# It is written by the state's one writer, told what the machine this state is FOR has: this root is built on a
+# workstation, whose /dev says nothing about a phone's.
+grep -qE '^  phone:' platform.state.yaml && { echo "office-root.sh: the core state already names phone" >&2; exit 1; }
+"${dgo}" set-state --app phone --state enabled --create --by office-root --target-has /dev/binder > set-state.log 2>&1 \
+  || { cat set-state.log >&2; echo "office-root.sh: phone was not added to the phone's state" >&2; exit 1; }
+grep -qE '^  phone: +\{ state: enabled, by: office-root \}' platform.state.yaml \
+  || { echo "office-root.sh: the phone's state does not name phone as enabled" >&2; exit 1; }
 # no secret and no domain of the host's in reach: a phone's root is rendered for the phone alone
 N8N_ENCRYPTION_KEY_SECRET= OFFICE_DOMAIN= \
   CI_IDENTITY=forward-auth CI_ENV_FORCE=1 CI_DEPLOYMENT_NAME=local CI_EDGE_PORT=8080 bash scripts/ci-env.sh
@@ -51,8 +61,10 @@ cp platform-base/bina-ui/theme-tokens.css platform-base/bina-ui/bina-icons.js "$
 # THE SCREENS THE CORE ANSWERS ITSELF (DGO-1338). A phone has no container for «התראות» or «אפליקציות»: the
 # core answers both from its own process (native.go's doors, serve's own screen) and sends their pages from
 # this root — a root without them answered 404 for /a/alerts/ while its API said 200 (measured 2026-11-04 on
-# a clean emulator, 0.1.85). Each screen is its directory whole: the page, its css and its js.
-for d in platform-base/notifications/static platform-base/app-management/static; do
+# a clean emulator, 0.1.85). Each screen is its directory whole: the page, its css and its js. «הרחבת הלשכה»
+# too since DGO-2687 — the phone's join of the herd is the core's (native.go joinOf), and its «צימוד לשכה»
+# scans the hub's invite with the QR reader in vendor/ (648 KB in all).
+for d in platform-base/notifications/static platform-base/app-management/static apps/dgo-extend/static apps/phone/static; do
   [ -d "${d}" ] || { echo "office-root.sh: the core's screen ${d} is missing" >&2; exit 1; }
   mkdir -p "${root}/$(dirname "${d}")"
   cp -R "${d}" "${root}/${d}"

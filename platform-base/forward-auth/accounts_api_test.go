@@ -22,7 +22,7 @@ func accountsServer(t *testing.T) *server {
 	s, _, _ := tgServer(t, true)
 	s.accountsToken = []byte(accountsTestToken)
 	s.users.byName["agent"].unusable = true
-	s.users.byName["dana"] = &user{Name: "dana", Email: "person74@example.com", Display: "דנה", UID: "3",
+	s.users.byName["dana"] = &user{Name: "dana", Email: at("dana", "bina-solutions.co.il"), Display: "דנה", UID: "3",
 		Groups: []string{"people"}, hash: "x"}
 	s.users.byName["svc"] = &user{Name: "svc", Email: "svc@example.com", UID: "4", unusable: true, hash: unusablePrefix + "x"}
 	dir := t.TempDir()

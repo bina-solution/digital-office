@@ -4,7 +4,7 @@ package main
 // `link.<domain>` here, TLS terminated there), for the offices that can reach this one only over
 // HTTPS. It answers exactly four things:
 //
-//	GET  /carry        a carrier's connection, upgraded to a websocket (ws.go) and then handled like
+//	GET  /carry        a carrier's connection, upgraded to a websocket (wire/ws.go) and then handled like
 //	                   one accepted on the TCP port: the pair is proved before a datagram moves
 //	GET  /relay        one side of ANOTHER pair, met here by its other side (relay.go) — only the
 //	                   pairs the plan declares (`relay_tags`); this office takes no part in them
@@ -28,6 +28,8 @@ import (
 	"regexp"
 	"sync"
 	"time"
+
+	"github.com/bina-solution/digital-office/apps/dgo-extend/carrier/wire"
 )
 
 // joinPerMinute bounds the join requests one address may send: a joiner polls every few seconds
@@ -104,7 +106,7 @@ func (d *door) carry(w http.ResponseWriter, r *http.Request, src string) {
 		return
 	}
 	defer d.c.release(src, d.c.doorPending)
-	conn, err := acceptWS(w, r, src)
+	conn, err := wire.AcceptWS(w, r, src)
 	if err != nil {
 		return
 	}

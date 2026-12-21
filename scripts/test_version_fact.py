@@ -95,6 +95,20 @@ class Version(unittest.TestCase):
         f = version.fact(self.repo)
         self.assertEqual((f["version"], f["tag"], f["ahead"], f["describe"]), ("", "", 3, ""))   # every commit
 
+    def test_a_release_taken_in_part_is_said_until_a_whole_later_one(self):
+        # follow's release_build (DGO-3510 step 5b): one commit naming the release and its chosen apps
+        self.git("tag", "v0.4.0")
+        self.assertIsNone(version.fact(self.repo)["part"])
+        Path(self.repo, "b").write_text("2", encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "follow: take v0.5.0 in part\n\nRelease-Chosen: v0.5.0\nRelease-Apps: mail drive")
+        f = version.fact(self.repo)
+        self.assertEqual((f["version"], f["part"]), ("0.4.0", {"version": "0.5.0", "apps": ["mail", "drive"]}))
+        self.commit("c", "3")                                  # a session's commit on top: still in part
+        self.assertEqual(version.fact(self.repo)["part"]["version"], "0.5.0")
+        self.git("tag", "v0.5.0")                              # the whole release (here: a tag on top) ends it
+        self.assertIsNone(version.fact(self.repo)["part"])
+
     def test_written_only_where_compiled_and_readable_by_every_app(self):
         self.assertIsNone(version.write(self.repo))
         os.makedirs(os.path.join(self.repo, ".generated", "registry"))

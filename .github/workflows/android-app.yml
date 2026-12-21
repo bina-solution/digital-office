@@ -565,8 +565,12 @@ jobs:
       # and its sign-ins. The repository secret DGO_ANDROID_DEBUG_KEYSTORE (the keystore, base64) keeps
       # it for good; without it the cache keeps it — but GitHub drops a cache unread for 7 days, and then
       # a reinstall is the price. The store's build is signed by the owner's key (DGO-1073), never this one.
-      # Restored here, saved below only when this run MADE the key: the secret's never goes into a cache.
+      # Restored here; saved below when the key passed the pin and the cache did not hold it (the runner's own
+      # file): a key the cache lost comes back to it from the next run that has it. The secret's never goes into a
+      # cache. (Saved before only when this run MADE the key — which the pin refuses, so it never ran: the cache
+      # expired unread and run 50238227128 stopped on a new key, DGO-3520.)
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: cache
         with:
           path: ~/.android/debug.keystore
           key: dgo-android-debug-key
@@ -575,21 +579,23 @@ jobs:
         id: key
         env:
           KEYSTORE: ${{ secrets.DGO_ANDROID_DEBUG_KEYSTORE }}
+          CACHED: ${{ steps.cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           ks=~/.android/debug.keystore
           mkdir -p ~/.android
+          from=""
           if [ -n "${KEYSTORE}" ]; then
             printf '%s' "${KEYSTORE}" | base64 -d > "${ks}"
             echo "debug key: the repository's secret"
           elif [ -f "${ks}" ]; then
-            echo "debug key: the cache's"
+            [ "${CACHED}" = "true" ] && echo "debug key: the cache's" || { from=file; echo "debug key: the runner's own file"; }
           else
             # made HERE, at the path the cache keeps and the build is told (keytool's own errors kept)
             keytool -genkeypair -keystore "${ks}" -storepass android -keypass android -alias androiddebugkey \
               -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000 >/dev/null
             echo "made=1" >> "${GITHUB_OUTPUT}"
-            echo "debug key: a new one (saved to the cache after the build)"
+            echo "debug key: a new one (the pin below refuses it unless it is the owner's)"
           fi
           # the certificate's fingerprint (public): the same line on two runs = an APK that installs over the other
           # (awk reads to the end: a grep -m1 that left early would end keytool on SIGPIPE, and pipefail the step)
@@ -603,6 +609,8 @@ jobs:
           pinned=96DBB719FC416A55AB7329DE67ABA0E4372A37C2EF57F3C2824680CB7C2609FD
           have="$(printf '%s' "${fp##* }" | tr -d ':' | tr 'a-f' 'A-F')"
           [ "${have}" = "${pinned}" ] || { echo "::error::the debug key here is ${have}, the owner's phone has ${pinned}: an APK signed by it would not install over his"; exit 1; }
+          # the owner's key from the runner's own file, the cache without it: kept in the cache after the build
+          if [ "${from}" = file ]; then echo "keep=1" >> "${GITHUB_OUTPUT}"; echo "debug key: kept in the cache after the build"; fi
 
       # said here while the job can still write its log (a full disk kills the runner, log and all)
       - name: Room for the packaging
@@ -666,9 +674,9 @@ jobs:
           [ -n "${signer}" ] && [ "${signer}" = "${key}" ] || { echo "::error::signed by ${signer:-nothing}, the debug key is ${key:-unread}"; exit 1; }
           echo "signed by the debug key: ${signer}"
 
-      # the key this run made, kept for the next (a failed save is a warning: the next run's fingerprint
-      # line then differs, and that is where to look)
-      - if: steps.key.outputs.made == '1'
+      # the owner's key, back in the cache for the next run (a failed save is a warning: the next run then reads the
+      # runner's file again, or stops on the pin — and that is where to look)
+      - if: steps.key.outputs.keep == '1'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.android/debug.keystore

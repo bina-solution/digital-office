@@ -179,8 +179,9 @@
 
   // ── «גרסה חדשה» (DGO-3510, msg 4989): the version this DGO is on, the public one, what it changes, the office's choice.
   // Every word from the office's language (api/release → lang, the registry's locale.json; DGO-3486, msg 4834: «הכל נגזר
-  // מהשפה של הלשכה») — this table, never a fixed sentence. The buttons RECORD the choice (server/release.py); applying it
-  // is the plan's next step, and the card says so.
+  // מהשפה של הלשכה») — this table, never a fixed sentence. The buttons RECORD the choice (server/release.py); the office's
+  // follow applies it (scripts/follow.sh release_gate, DGO-3510 step 5b), and «לעדכן בלי לשאול» (release.auto) is read
+  // there too — so the switch is drawn only where follow reads it: never on an office of the release line.
   const RW = {
     he: {
       newVer: "גרסה חדשה", ver: "הגרסה של הלשכה", waits: "ממתינה לאישור שלך", upToDate: "מעודכנת", line: "קו הפיתוח",
@@ -206,7 +207,10 @@
       recorded: (when, by, what) => `נרשם${when ? " ב-" + when : ""}${by ? " (" + by + ")" : ""}: ${what}.`,
       didAll: "עדכן הכל — הליבה וכל היישומים", didChosen: (names) => `עדכן את הנבחרים — הליבה, ${names}`,
       didLater: "אחר כך",
-      notApplied: (v) => `ההחלה עצמה עוד לא בנויה, והלשכה נשארת על ${v} עד שתיבנה.`,
+      applies: "הלשכה מתעדכנת לבד במחזור העדכון הבא שלה (כל 30 דקות). אם משהו נכשל, היא חוזרת אחורה ואומרת זאת בקבוצה.",
+      staysLater: (v) => `הלשכה נשארת על ${v} עד שתבחר אחרת.`,
+      tookPart: (v, names) => `נלקחו מ-${v} הליבה ו${names}. שאר היישומים נשארים כמו שהם עד הגרסה הבאה, או עד «עדכן הכל».`,
+      autoName: "לעדכן בלי לשאול", autoSub: "גרסה ציבורית חדשה נלקחת לבד, כמו תיקון. כבוי: היא מחכה לבחירה כאן",
       stays: (v) => `עד שתבחר כאן, הלשכה נשארת על ${v}.`,
       latestIs: (v, d) => `${v} היא הגרסה האחרונה ברפו הציבורי${d ? " · פורסמה ב-" + d : ""}`,
       onLine: (n, pub, raw) => `${raw === 1 ? "שינוי אחד מאז" : n ? n + " שינויים מאז" : ""}${n && pub ? " · " : ""}` +
@@ -251,7 +255,10 @@
       recorded: (when, by, what) => `Recorded${when ? " " + when : ""}${by ? " (" + by + ")" : ""}: ${what}.`,
       didAll: "update all — the core and every app", didChosen: (names) => `update the chosen — the core, ${names}`,
       didLater: "later",
-      notApplied: (v) => `Applying it is not built yet, and this DGO stays on ${v} until it is.`,
+      applies: "This DGO updates by itself at its next update cycle (every 30 minutes). If anything fails, it goes back and says so in the group.",
+      staysLater: (v) => `This DGO stays on ${v} until you choose otherwise.`,
+      tookPart: (v, names) => `The core and ${names} of ${v} are in. The other apps stay as they are until the next version, or «Update all».`,
+      autoName: "Update without asking", autoSub: "A new public version is taken by itself, as a fix is. Off: it waits for a choice here",
       stays: (v) => `Until you choose here, this DGO stays on ${v}.`,
       latestIs: (v, d) => `${v} is the latest in the public repository${d ? " · published " + d : ""}`,
       onLine: (n, pub, raw) => `${raw === 1 ? "1 change since" : n ? n + " changes since" : ""}${n && pub ? " · " : ""}` +
@@ -364,14 +371,19 @@
         `<button class="btn ghost" type="button" data-ver="later" title="${esc(W.laterTitle)}"${lock}>${esc(W.later)}</button></div>`;
       const c = r.choice || {}, byId = {};
       apps.forEach((a) => { byId[a.id] = a; });
+      // taken in part already (follow, DGO-3510 step 5b): its apps by name, as the list names them
+      const part = r.part && r.part.version === L.version ? r.part : null;
+      const took = part ? (part.apps || []).map((id) => (byId[id] ? vname(byId[id]) : vtok(id))).join(", ") : "";
       if (c.choice) {
         const picked = (c.apps || []).map((id) => (byId[id] ? vname(byId[id]) : vtok(id)));
         const what = c.choice === "all" ? esc(W.didAll)
           : c.choice === "chosen" ? W.didChosen(picked.slice(0, 3).join(", ") + (picked.length > 3 ? " " + esc(W.more(vnum(picked.length - 3))) : ""))
           : esc(W.didLater);
-        b += `<p class="muted">${W.recorded(esc(vwhen(c.at)), c.by ? vtok(c.by) : "", what)} ${W.notApplied(vtok(m.version))}</p>`;
+        // what follows the record: taken in part already (version.json's «part»), the version waits, or follow applies it
+        const after = part ? W.tookPart(vtok(L.version), took) : c.choice === "later" ? W.staysLater(vtok(m.version)) : esc(W.applies);
+        b += `<p class="muted">${W.recorded(esc(vwhen(c.at)), c.by ? vtok(c.by) : "", what)} ${after}</p>`;
       } else {
-        b += `<p class="muted">${W.stays(vtok(m.version))}</p>`;
+        b += `<p class="muted">${part ? W.tookPart(vtok(L.version), took) : W.stays(vtok(m.version))}</p>`;
       }
     } else if (r.state === "current") {
       h = `${esc(W.ver)} ${vchip("ok", W.upToDate)}`;
@@ -395,6 +407,12 @@
     } else {
       b += vrow(m ? mineB : `<b>${esc(W.unreadable)}</b>`, m ? esc(W.unreadable) : "", "");
       b += `<p class="muted">${W.retry(esc(vwhen(r.checked)), r.detail ? vtok(r.detail) : "")}</p>`;
+    }
+    // «לעדכן בלי לשאול» (release.auto): only where follow reads it — an office on the public release, never the line's
+    if (r.state !== "line") {
+      const on = !!(settings && get(settings, "release.auto"));
+      b += vrow(`<b>${esc(W.autoName)}</b>`, esc(W.autoSub),
+        `<button class="sw${on ? " on" : ""}" type="button" data-set="release.auto" aria-label="${esc(W.autoName)}"></button>`);
     }
     if (r.error === "unreachable" && r.state !== "unreadable") {
       b += `<p class="muted">${W.stale(esc(vwhen(r.checked)), r.detail ? vtok(r.detail) : "", esc(vwhen(r.read)))}</p>`;

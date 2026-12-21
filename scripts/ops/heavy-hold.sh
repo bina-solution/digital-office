@@ -45,6 +45,12 @@ POLL_S="${HEAVY_HOLD_POLL_S:-5}"
 SAY_S="${HEAVY_HOLD_SAY_S:-60}"
 TAG="heavy-hold:"
 
+# THE LINE (heavy-queue.sh beside this file, DGO-3666): a holder waits its turn like heavy_admit's jobs — a freed slot
+# goes to the oldest live waiter. Where the file is not (a container that mounts this one alone, from before it), the
+# holder waits as it did before: in the kernel, first to take a free lock.
+# shellcheck source=/dev/null
+. "${HERE}/heavy-queue.sh" 2>/dev/null || true
+
 say() { printf 'heavy-hold: %s\n' "$*" >&2; }
 int() { case "${1:-}" in ''|*[!0-9]*) echo "${2}" ;; *) echo $((10#$1)) ;; esac; }
 
@@ -85,10 +91,35 @@ end_pid() {   # its own session and group (setsid): the group, then the pid, TER
 # the holder's name that ends with HEAVY_HOLD_WHILE's process or after HEAVY_HOLD_MAX_S. A starter that is gone by
 # the time the lock comes (it was killed while it waited) gets nothing held for it. The descriptor that holds the
 # lock is inherited through exec (bash sets no close-on-exec).
+# In line (heavy-queue.sh): while an older waiter is in line the lock is not even tried; first in line, it is waited
+# for a second at a time — taken the moment it is free, as the kernel's wait took it. The ticket is beaten every 5 s
+# and goes when the lock is taken, when the wait runs out, or when the starter is gone.
 hold() {
-  local fd
+  local fd t0 now beat=0 ticket="" q=0
   { exec {fd}>>"${LOCK}"; } 2>/dev/null || { exec {fd}<"${LOCK}"; } 2>/dev/null || { echo fail > "$2"; exit 3; }
-  flock -w "$1" "${fd}" || { echo fail > "$2"; exit 4; }
+  declare -F heavy_queue_join >/dev/null && q=1
+  t0="$(date +%s)"
+  while :; do
+    kill -0 "${4:-0}" 2>/dev/null || { [ "${q}" = 0 ] || heavy_queue_leave "${ticket}"; exit 0; }
+    if [ "${q}" = 1 ] && heavy_queue_ahead "${LOCKS}" "${ticket}" >/dev/null; then
+      sleep 1
+    elif flock -w 1 "${fd}"; then
+      break
+    fi
+    now="$(date +%s)"
+    if [ $(( now - t0 )) -ge "$1" ]; then
+      [ "${q}" = 0 ] || heavy_queue_leave "${ticket}"
+      echo fail > "$2"; exit 4
+    fi
+    if [ "${q}" = 1 ] && [ $(( now - beat )) -ge 5 ]; then
+      if [ -z "${ticket}" ]; then
+        ticket="$(heavy_queue_join "${LOCKS}" "$$" "$3")" || ticket=""
+        [ -n "${ticket}" ] || q=0             # no place can be kept: out of the line, waiting as before there was one
+      else heavy_queue_beat "${ticket}" "$$" "$3" || true; fi
+      beat="${now}"
+    fi
+  done
+  [ "${q}" = 0 ] || heavy_queue_leave "${ticket}"
   kill -0 "${4:-0}" 2>/dev/null || exit 0
   printf '%s\n' "$$" > "$2"
   exec -a "${TAG} $3" bash -c '
@@ -100,7 +131,7 @@ hold() {
 }
 
 start() {
-  local label="${1:-heavy job}" wait_s fw ready pid waited=0 said=0 old
+  local label="${1:-heavy job}" wait_s fw ready pid waited=0 said=0 old line
   wait_s="$(int "${2:-}" 10800)"
   # the holder waits at least 2 s: a status probe (here, heavy_slot_status, `flock -n … true`) takes a free lock for
   # an instant, and a zero wait lost the slot to it — measured: «stayed busy for 0 s — held by: free»
@@ -131,7 +162,13 @@ start() {
       rm -f "${ready}"; say "the holder ended without a word — the slot is not held"; return 1
     fi
     if [ $(( waited - said )) -ge "$(int "${SAY_S}" 60)" ]; then
-      say "waiting for the heavy-job slot (one at a time on this machine) — held by: $(status)"
+      # the line as a whole, this job's own ticket in it: «first in line» when the oldest is this job
+      line=""
+      if declare -F heavy_queue_ahead >/dev/null && line="$(heavy_queue_ahead "${LOCKS}")"; then
+        if [ "${line#* }" = "${label}" ]; then line="; first in line (${line%% *} waiting)"
+        else line="; in line: ${line%% *} waiting (first: ${line#* })"; fi
+      fi
+      say "waiting for the heavy-job slot (one at a time on this machine) — held by: $(status)${line}"
       said="${waited}"
     fi
     sleep 1; waited=$(( waited + 1 ))

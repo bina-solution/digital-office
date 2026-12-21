@@ -15,10 +15,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bina-solution/digital-office/apps/dgo-extend/carrier/wire"
 )
 
 func relayTag(dialer, acceptor *office) string {
-	t := pairTag(dialer.keys.Public(), acceptor.keys.Public())
+	t := wire.PairTag(dialer.keys.Public(), acceptor.keys.Public())
 	return hex.EncodeToString(t[:])
 }
 
@@ -182,15 +184,15 @@ func TestTheDoorJoinsOnlyTheDeclaredPairs(t *testing.T) {
 // The hub's app renders the tags its door may join (net.relay_tags), the carriers compute them: one vector
 // in both test suites (net.py's selftest holds the same) keeps the two from naming a pair differently.
 func TestTheAppAndTheCarrierNameAPairAlike(t *testing.T) {
-	tag := pairTag(bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32))
+	tag := wire.PairTag(bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32))
 	if got := hex.EncodeToString(tag[:]); got != "278350ca866de1baf4e1c29395b2a3d24c1e42de9c8b4fba4097f515560a7bb1" {
-		t.Fatalf("pairTag(dialer 0x01…, acceptor 0x02…) = %s", got)
+		t.Fatalf("wire.PairTag(dialer 0x01…, acceptor 0x02…) = %s", got)
 	}
 }
 
 func TestANewerSideReplacesTheOneThatWaitsAndAWaitEnds(t *testing.T) {
 	h := newRelayHub()
-	var tag [tagLen]byte
+	var tag [wire.TagLen]byte
 	first, firstFar := net.Pipe()
 	h.meet(first, tag, "accept", "10.0.0.1")
 	second, secondFar := net.Pipe()
@@ -239,7 +241,7 @@ func TestANewerSideReplacesTheOneThatWaitsAndAWaitEnds(t *testing.T) {
 	}
 
 	lone, loneFar := net.Pipe()
-	h.meet(lone, [tagLen]byte{1}, "dial", "10.0.0.4")
+	h.meet(lone, [wire.TagLen]byte{1}, "dial", "10.0.0.4")
 	_ = loneFar.SetReadDeadline(time.Now().Add(parkFor + 2*time.Second))
 	if _, err := loneFar.Read(make([]byte, 1)); err != io.EOF {
 		t.Fatalf("a side nobody joins is let go after parkFor (closed): %v", err)
@@ -258,13 +260,13 @@ func TestTheHubBoundsWhatOneAddressHoldsAndEndsASilentJoin(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		c, far := net.Pipe()
 		fars = append(fars, far)
-		h.meet(c, [tagLen]byte{byte(10 + i)}, "accept", "203.0.113.7")
+		h.meet(c, [wire.TagLen]byte{byte(10 + i)}, "accept", "203.0.113.7")
 	}
 	if !h.full("203.0.113.7") || h.full("198.51.100.1") {
 		t.Fatal("an address that holds its share is full; another address is not")
 	}
 	extra, extraFar := net.Pipe()
-	h.meet(extra, [tagLen]byte{12}, "accept", "203.0.113.7")
+	h.meet(extra, [wire.TagLen]byte{12}, "accept", "203.0.113.7")
 	_ = extraFar.SetReadDeadline(time.Now().Add(time.Second))
 	if _, err := extraFar.Read(make([]byte, 1)); err != io.EOF || h.waitingNow() != 2 || h.refused.Load() != 1 {
 		t.Fatalf("one more side from the same address is refused and counted: %v, waiting %d", err, h.waitingNow())
@@ -274,7 +276,7 @@ func TestTheHubBoundsWhatOneAddressHoldsAndEndsASilentJoin(t *testing.T) {
 	relayIdle = 300 * time.Millisecond
 	t.Cleanup(func() { relayIdle = idle })
 	d, dFar := net.Pipe()
-	h.meet(d, [tagLen]byte{10}, "dial", "198.51.100.1")
+	h.meet(d, [wire.TagLen]byte{10}, "dial", "198.51.100.1")
 	got := make([]byte, len(relayMatched))
 	for _, far := range []net.Conn{fars[0], dFar} {
 		_ = far.SetReadDeadline(time.Now().Add(2 * time.Second))

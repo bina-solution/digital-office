@@ -14,7 +14,7 @@ import copy
 BINA = {
     'name': 'בינה סולושנס', 'name_en': 'Bina Solutions', 'tax_status': 'patur', 'company_id': '300000015',
     'street': 'אסף שמחוני 19', 'city': 'פתח תקווה', 'phone': '050-000-0001',
-    'email': 'person11-x@example.com', 'website': 'bina-solutions.co.il', 'mark': 'i0',
+    'email': 'person14-x@example.com', 'website': 'bina-solutions.co.il', 'mark': 'i0',
     'signatory': 'ישראל ישראלי', 'signatory_title': 'בינה סולושנס',
 }
 
@@ -269,11 +269,11 @@ SIGN_CERTIFICATE = _d(
     doc_type='SIGN_CERTIFICATE', doc_id='AG-2026-00007',
     certificate={
         'envelope': 'env_7f3a91c2', 'title': 'הסכם שירות — קבוצת אורן בע״מ', 'number': 'AG-2026-00007', 'pages': 4,
-        'sender': 'בינה סולושנס · person11-x@example.com',
+        'sender': 'בינה סולושנס · person14-x@example.com',
         'sha_before': '9c41e7a0b5d2f38e61c0a9d47f2b8e15c3d6a970e48b21f5d9a63c07e1b4f8a2',
         'sha_after': '2b7d0e94c1a6f35b80e2d7c49a1f6b3e05c8d2a7f94e61b0c3a5d8e72f1b9c46',
         'signers': [
-            {'name': 'ישראל ישראלי', 'role': 'הספק · בינה סולושנס', 'email': 'person11-x@example.com',
+            {'name': 'ישראל ישראלי', 'role': 'הספק · בינה סולושנס', 'email': 'person14-x@example.com',
              'method': 'כניסה ללשכה הדיגיטלית (SSO)', 'when': '19/11/2026 14:05', 'ip': '10.20.0.4'},
             {'name': 'דנה לוי', 'role': 'הלקוח · קבוצת אורן בע״מ', 'email': 'dana@oren-group.example', 'phone': '052-•••-•417',
              'method': 'קישור אישי + קוד חד־פעמי ב-SMS', 'when': '19/11/2026 14:32', 'ip': '93.184.216.3'},

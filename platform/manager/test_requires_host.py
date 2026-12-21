@@ -91,6 +91,22 @@ class RequiresHost(unittest.TestCase):
                                            "machine does not have — not enabled, nothing written")
         self.assertEqual(rc.STATE.read_text(encoding="utf-8"), STATE_TEXT)
 
+    def test_a_state_written_for_another_machine_names_that_machines_devices(self):
+        # a phone's office root is built on a workstation: the phone has the device, this machine does not
+        self.app("zz-kvm", {"devices": [MISSING, "/dev/dgo-no-such-device-2"]})
+        with self.assertRaises(ValueError) as e:                 # naming one of two leaves the other refused
+            rc.set_disposition("zz-kvm", "enabled", target_has=[MISSING])
+        self.assertIn("/dev/dgo-no-such-device-2", str(e.exception))
+        self.assertNotIn(MISSING + ",", str(e.exception))
+        self.assertEqual(rc.STATE.read_text(encoding="utf-8"), STATE_TEXT)
+        self.assertTrue(rc.set_disposition("zz-kvm", "enabled", by="office-root",
+                                           target_has=[MISSING, "/dev/dgo-no-such-device-2"]))
+        self.assertIn("zz-kvm: { state: enabled, by: office-root }", rc.STATE.read_text(encoding="utf-8"))
+        # and it is the call's alone: the next enable, without it, is asked of this machine again
+        self.assertTrue(rc.set_disposition("zz-kvm", "disabled"))
+        with self.assertRaises(ValueError):
+            rc.set_disposition("zz-kvm", "enabled")
+
     def test_disabling_or_archiving_asks_nothing_of_the_host(self):
         self.app("zz-kvm", {"devices": [MISSING]})
         self.assertFalse(rc.set_disposition("zz-kvm", "disabled"))       # already so

@@ -9,7 +9,7 @@ alone and securely, on the computers you own or rent — with mail, documents an
 projects, files, chat and an AI agent. Open source and self-hosted. By BINA Solutions —
 [digital-office.co.il](https://digital-office.co.il).**
 
-[Live demo](https://digital-office.co.il/demo.html) · [Download](https://digital-office.co.il/download.html) · [Discussions](https://github.com/bina-solution/digital-office/discussions) · [Community chat](https://community.bina-solutions.digital-office.co.il/#/home) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) · AGPL-3.0
+[Live demo](https://digital-office.co.il/en/demo.html) · [Download](https://digital-office.co.il/en/download.html) · [Discussions](https://github.com/bina-solution/digital-office/discussions) · [Community chat](https://community.bina-solutions.digital-office.co.il/#/home) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) · AGPL-3.0
 
 DGO runs a small business's office on machines it owns or rents — a server, a laptop, or a Mac. Almost every app
 is a container, the whole set is compiled from declarations, and one command brings it up. The office's data stays
@@ -39,7 +39,7 @@ says what it is (`app.json`) and how it is operated (`AGENT.md`).
 
 ## Install
 
-**The app — download, the official way:** [digital-office.co.il/download.html](https://digital-office.co.il/download.html)
+**The app — download, the official way:** [digital-office.co.il/en/download.html](https://digital-office.co.il/en/download.html)
 has the latest desktop app for Windows, macOS and Linux, and the Android app (beta), with each file's size, SHA-256
 and install steps. To run the office itself on a server, use the command below.
 

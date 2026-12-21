@@ -1,4 +1,7 @@
-package main
+// Package wire is what a DGO link carries, written once (DGO-2687 S3): the carrier (`dgo-carry`, this module's
+// main) and the phone's core (packaging/dgo, which imports it) speak the same bytes — the handshake and the frames
+// here, the websocket door in ws.go. wire_spec_test.go holds them to their spec byte for byte.
+package wire
 
 // wire.go — what crosses the TCP connection: a three-message handshake, then framed datagrams.
 //
@@ -39,22 +42,26 @@ import (
 const (
 	magic        = "DGOCARR1"
 	nonceLen     = 32
-	tagLen       = 32
+	TagLen       = 32
 	proofLen     = 32
-	helloLen     = len(magic) + tagLen + nonceLen
+	helloLen     = len(magic) + TagLen + nonceLen
 	replyLen     = len(magic) + nonceLen + proofLen
-	frameData    = 1
-	framePing    = 2
-	framePong    = 3
-	frameHeadLen = 3
+	FrameData    = 1
+	FramePing    = 2
+	FramePong    = 3
+	FrameHeadLen = 3
 	// A WireGuard datagram is at most the interface MTU plus its 32-byte header (1420 + 32 by
 	// default); a UDP datagram can never exceed 65535, which is what the 2-byte length can say.
-	maxDatagram = 65535
+	MaxDatagram = 65535
 )
 
-// handshakeTimeout bounds the dialer's whole exchange. A peer on a LAN answers in milliseconds and one
+// HandshakeTimeout bounds the dialer's whole exchange. A peer on a LAN answers in milliseconds and one
 // across a relay in well under a second; a connection that has said nothing for this long is not a peer.
-var handshakeTimeout = 10 * time.Second
+var HandshakeTimeout = 10 * time.Second
+
+// WriteTimeout bounds a write on a carried connection (a session's flush, a close frame): a peer that takes
+// longer is a dead path.
+var WriteTimeout = 15 * time.Second
 
 // acceptTimeout bounds the ACCEPTING side's exchange, and is shorter: a real dialer sends its hello the
 // moment it connects, while anything that connects and says nothing holds one of the few slots an
@@ -81,17 +88,18 @@ func NewKeys(raw []byte) (*Keys, error) {
 // Public is the key the peer has on record for this office.
 func (k *Keys) Public() []byte { return k.pub }
 
-func pairTag(dialerPub, acceptorPub []byte) [tagLen]byte {
+// PairTag names a pair without naming either key: what an acceptor finds the pair by.
+func PairTag(dialerPub, acceptorPub []byte) [TagLen]byte {
 	h := sha256.New()
 	h.Write([]byte("dgo-carry/1 tag\x00"))
 	h.Write(dialerPub)
 	h.Write(acceptorPub)
-	var t [tagLen]byte
+	var t [TagLen]byte
 	copy(t[:], h.Sum(nil))
 	return t
 }
 
-func pairSecret(k *Keys, peerPub []byte, tag [tagLen]byte) ([]byte, error) {
+func pairSecret(k *Keys, peerPub []byte, tag [TagLen]byte) ([]byte, error) {
 	pk, err := ecdh.X25519().NewPublicKey(peerPub)
 	if err != nil {
 		return nil, fmt.Errorf("the peer's WireGuard key is not an X25519 key: %w", err)
@@ -116,9 +124,9 @@ func proofOf(secret []byte, role string, nd, na []byte) []byte {
 }
 
 // DialHandshake runs the dialer's half on a fresh connection to the office holding peerPub, within
-// `limit` (0 = handshakeTimeout).
+// `limit` (0 = HandshakeTimeout).
 func DialHandshake(c net.Conn, k *Keys, peerPub []byte, limit time.Duration) error {
-	tag := pairTag(k.pub, peerPub)
+	tag := PairTag(k.pub, peerPub)
 	secret, err := pairSecret(k, peerPub, tag)
 	if err != nil {
 		return err
@@ -128,7 +136,7 @@ func DialHandshake(c net.Conn, k *Keys, peerPub []byte, limit time.Duration) err
 		return err
 	}
 	if limit <= 0 {
-		limit = handshakeTimeout
+		limit = HandshakeTimeout
 	}
 	_ = c.SetDeadline(time.Now().Add(limit))
 	defer c.SetDeadline(time.Time{})
@@ -156,7 +164,7 @@ func DialHandshake(c net.Conn, k *Keys, peerPub []byte, limit time.Duration) err
 
 // AcceptHandshake runs the acceptor's half. `find` maps a tag to the peer key of the pair it names
 // (nil when this office holds no such pair); the returned key says which pair the connection is.
-func AcceptHandshake(c net.Conn, k *Keys, find func(tag [tagLen]byte) []byte) ([]byte, error) {
+func AcceptHandshake(c net.Conn, k *Keys, find func(tag [TagLen]byte) []byte) ([]byte, error) {
 	_ = c.SetDeadline(time.Now().Add(acceptTimeout))
 	defer c.SetDeadline(time.Time{})
 	hello := make([]byte, helloLen)
@@ -166,9 +174,9 @@ func AcceptHandshake(c net.Conn, k *Keys, find func(tag [tagLen]byte) []byte) ([
 	if string(hello[:len(magic)]) != magic {
 		return nil, errHandshake
 	}
-	var tag [tagLen]byte
-	copy(tag[:], hello[len(magic):len(magic)+tagLen])
-	nd := hello[len(magic)+tagLen:]
+	var tag [TagLen]byte
+	copy(tag[:], hello[len(magic):len(magic)+TagLen])
+	nd := hello[len(magic)+TagLen:]
 	peerPub := find(tag)
 	if peerPub == nil {
 		return nil, errHandshake
@@ -198,17 +206,18 @@ func AcceptHandshake(c net.Conn, k *Keys, find func(tag [tagLen]byte) []byte) ([
 	return peerPub, nil
 }
 
-func appendFrame(dst []byte, kind byte, payload []byte) []byte {
-	var head [frameHeadLen]byte
+// AppendFrame appends one frame — kind, its length, payload — to dst.
+func AppendFrame(dst []byte, kind byte, payload []byte) []byte {
+	var head [FrameHeadLen]byte
 	head[0] = kind
 	binary.BigEndian.PutUint16(head[1:], uint16(len(payload)))
 	dst = append(dst, head[:]...)
 	return append(dst, payload...)
 }
 
-// readFrame reads one frame into buf (which must hold maxDatagram bytes) and returns its payload.
-func readFrame(r *bufio.Reader, buf []byte) (byte, []byte, error) {
-	var head [frameHeadLen]byte
+// ReadFrame reads one frame into buf (which must hold MaxDatagram bytes) and returns its payload.
+func ReadFrame(r *bufio.Reader, buf []byte) (byte, []byte, error) {
+	var head [FrameHeadLen]byte
 	if _, err := io.ReadFull(r, head[:]); err != nil {
 		return 0, nil, err
 	}
@@ -217,7 +226,7 @@ func readFrame(r *bufio.Reader, buf []byte) (byte, []byte, error) {
 		return 0, nil, err
 	}
 	switch head[0] {
-	case frameData, framePing, framePong:
+	case FrameData, FramePing, FramePong:
 		return head[0], buf[:n], nil
 	}
 	return 0, nil, fmt.Errorf("unknown frame type %d", head[0])

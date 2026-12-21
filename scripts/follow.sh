@@ -450,12 +450,15 @@ push_branch() {   # sha → DGO_BRANCH where this cycle fetched from (never forc
   # push when origin's branch, as this cycle fetched it, already IS that commit (a take of the office's own branch is a
   # fast-forward to it): an office with no right to push — a client office on the public release — would otherwise be
   # refused every cycle and told so every cycle (DGO-1819).
-  NO_BRANCH=""
+  NO_BRANCH="" NO_PUSH=""
   [ "$(git rev-parse -q --verify "refs/remotes/origin/${BRANCH}")" = "$1" ] && return 0
   # …nor when origin's branch already CONTAINS it: a session pushed HEAD on top of a verified take before its pending push
   # ran (the HP pushes its branch all day), and pushing the older merge would be refused as a non-fast-forward every
   # cycle, its row never cleared (the second reader of DGO-2145)
   git merge-base --is-ancestor "$1" "refs/remotes/origin/${BRANCH}" 2>/dev/null && return 0
+  # …nor ever where the office follows its OWN branch (a main that follows the public main): what is here and not there is
+  # this office's own (a release taken in part, release_build), and the public release takes no push (DGO-3510 step 5b)
+  if [ "${FOLLOW}" = "${BRANCH}" ]; then NO_PUSH=1; return 0; fi
   # «here» on the host is an address, and a take that recreated the git app gave it a new one: asked again (DGO-3131)
   [ "${VIA_USED}" != here ] || SRC="$(here_url "${HERE_PATH}")"
   # …nor when origin has no such branch: a client office on a branch of its own (office/examplen) that follows the public
@@ -1460,6 +1463,10 @@ install_timer() {
   # session watching (scripts/progress.py, DGO-3113). Its own unit, so a follow that is not declared still measures.
   [ ! -f "${REPO_ROOT}/scripts/progress.py" ] || python3 "$(npath "${REPO_ROOT}")/scripts/progress.py" install >/dev/null 2>&1 \
     || say "${cy}could not install the hourly progress timer (scripts/progress.py install)${c0}"
+  # …and the release publisher's: the owner's «אשר ופרסם» publishes by itself where the release page is (DGO-3510)
+  [ ! -f "${REPO_ROOT}/scripts/release/publish-approved.py" ] \
+    || python3 "$(npath "${REPO_ROOT}")/scripts/release/publish-approved.py" install >/dev/null 2>&1 \
+    || say "${cy}could not install the release publisher's timer (scripts/release/publish-approved.py install)${c0}"
   # …and the run clock's: a run whose window opened is started by the office itself (scripts/shabbat.py, DGO-3118)
   [ ! -f "${REPO_ROOT}/scripts/shabbat.py" ] || python3 "$(npath "${REPO_ROOT}")/scripts/shabbat.py" install >/dev/null 2>&1 \
     || say "${cy}could not install the run clock's timer (scripts/shabbat.py install)${c0}"
@@ -1786,6 +1793,12 @@ rollback() {   # prev merged target why — back to the commit before the take, 
   local retried=""; [ "$(st_get FAILED_RETRIED)" = "${tgt}" ] && retried="${tgt}"
   st_set FAILED_TARGET "${tgt}" FAILED_AT "$(date -u '+%F %T UTC')" FAILED_HEAD "" FAILED_KIND unhealthy FAILED_RETRIED "${retried}"
   office_run rollback || rc=$?
+  # a RELEASE that failed is said in the group too, once (release_gate named it): the owner chose it there
+  if [ -n "${REL_VER}" ]; then
+    local was; was="$(version_at "${prev}")"; was="${was:-$(short "${prev}")}"
+    group_say "העדכון ל-${REL_VER} נכשל, והלשכה חזרה ל-${was}: ${why}. הוא ינוסה שוב פעם אחת בעוד ${DGO_FOLLOW_RETRY_H:-6} שעות, ואחר כך מחכה לגרסה חדשה יותר או לבחירה אחרת ב«עזריה בקבוצה › עדכונים»." \
+      "The update to ${REL_VER} failed, and this DGO is back on ${was}: ${why}. It is tried once more in ${DGO_FOLLOW_RETRY_H:-6} hours, then it waits for a newer version or another choice in «Azaria chat › Updates»."
+  fi
   # the copy this take took is the one nobody can re-create: the retention keeps it BROKEN_DAYS, not RETENTION_DAYS
   # (DGO-3006 — `mark` writes it into the copy's own manifest, and a failure here costs that window and nothing else)
   # npath: python.exe is a native binary and cannot open an MSYS-form /c/Users/... path, so on Windows this line
@@ -2094,6 +2107,254 @@ refuse_predicted() {   # target what — the predicted take refused, the checkou
   finish failed "the take of $(short "$1") would conflict in ${files}— not attempted"
 }
 
+# ── a RELEASE: a patch by itself, a new version by the owner's choice (DGO-3510 step 5b, DGO-3540) ──────────────
+# Where the office follows the public release (DGO_FOLLOW=main: a client's office/<name> taking its tags, or a main
+# that follows itself), two of the owner's words meet (lane-1's decision on DGO-3510, 2026-12-17 13:55Z): «כל לשכה
+# לוקחת תיקון בעצמה» (msg 4823) and «בקבלת גרסה חדשה … יציע לעדכן הכל או מה שרוצים בעזריה בקבוצה › עדכונים» (msg 4989).
+# So a PATCH inside the office's version (0.4.0 → 0.4.1) is taken as every release was. A new MINOR (0.4 → 0.5, or a
+# major) waits for the choice the card «גרסה חדשה» records (apps/azaria-group/server/release.py: release-choice.json in
+# the app's own store — a volume on an office whose data has not moved, so it is ASKED of the app, as its `say` hook
+# asks it, never read from data/): «all» takes the tag as any take does; «chosen» takes the core and the chosen apps
+# only (release_build); «later», or no choice yet, stays. An office that switched «לעדכן בלי לשאול» on (release.auto)
+# takes a minor by itself; one with no azaria-group has nobody to ask, and takes as before. The line (dgo-stable)
+# never comes here. The design, written before it was built: DGO-3540, 2026-12-18.
+REL_HOW="" REL_VER="" REL_APPS="" REL_AT="" REL_WHY="" REL_FINAL=""
+declare -a REL_STAGES=() TAKE_STAGES=()
+on_release() { [ "${FOLLOW}" = main ]; }   # the public release's branch (.env.ex), as green_shas reads it
+rel_minor() { [[ "$1" =~ ^v?([0-9]+)\.([0-9]+)\.[0-9]+$ ]] && echo "${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"; }
+rel_newer() {   # a b → 0 when release a is newer than release b
+  [ "${1#v}" != "${2#v}" ] && [ "$(printf '%s\n%s\n' "${1#v}" "${2#v}" | sort -V | tail -1)" = "${1#v}" ]
+}
+version_at() {   # commit → the newest release vX.Y.Z whose tag is in its history; nothing when none is (a pre-release is none)
+  git for-each-ref --merged "$1" --format='%(refname:lstrip=-1)' 'refs/follow/tags/v*' 'refs/tags/v*' 2>/dev/null \
+    | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -uV | tail -1
+}
+tag_at() {   # commit → the release vX.Y.Z whose tag IS this commit (lightweight or annotated); nothing when none is
+  local c; c="$(git rev-parse -q --verify "$1^{commit}")" || return 0
+  git for-each-ref --points-at "${c}" --format='%(refname:lstrip=-1)' 'refs/follow/tags/v*' 'refs/tags/v*' 2>/dev/null \
+    | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -uV | tail -1
+}
+chosen_here() {   # → «vX.Y.Z app…»: the release this office took IN PART (release_build's one commit on its first-parent
+  # line), when it is newer than every release tag in HEAD's history — a whole take of a later version ends it
+  local c body v apps tag
+  c="$(git log --first-parent -n 1 --format=%H --grep='^Release-Chosen: v' HEAD 2>/dev/null)"
+  [ -n "${c}" ] || return 0
+  body="$(git log -1 --format=%B "${c}")"
+  v="$(sed -n 's/^Release-Chosen: //p' <<<"${body}" | head -1)"; apps="$(sed -n 's/^Release-Apps: //p' <<<"${body}" | head -1)"
+  [ -n "$(rel_minor "${v}")" ] || return 0
+  tag="$(version_at HEAD)"
+  [ -z "${tag}" ] || rel_newer "${v}" "${tag}" || return 0
+  printf '%s %s\n' "${v}" "${apps}"
+}
+app_on() { checkout_apps 2>/dev/null | grep -qxF -- "$1"; }   # the checkout declares this app on
+group_on() { app_on azaria-group; }                             # …the app whose card asks the owner
+group_choice() {   # → five lines: release.auto (1|0), the choice's version, its kind, its time (epoch), its apps; fails unread
+  local out
+  if [ -n "${DGO_FOLLOW_GROUP_CMD:-}" ]; then out="$("${DGO_FOLLOW_GROUP_CMD}")" || return 1
+  else
+    # the app's own reader of its settings, in its own container (apps/azaria-group/hooks/say does the same)
+    out="$(cd "${REPO_ROOT}" && dcx exec -T azaria-group python -c 'import json, sys
+sys.path.insert(0, "/app/server")
+import server
+try:
+    with open("/data/release-choice.json", encoding="utf-8") as f:
+        choice = json.load(f)
+except FileNotFoundError:
+    choice = {}
+print(json.dumps({"auto": bool((server.load_settings().get("release") or {}).get("auto")), "choice": choice}))' \
+      </dev/null 2>/dev/null)" || return 1
+  fi
+  python3 -c 'import json, re, sys
+d = json.loads(sys.argv[1])
+c = d.get("choice") if isinstance(d.get("choice"), dict) else {}
+apps = c.get("apps") if isinstance(c.get("apps"), list) else []
+ok = [a for a in apps if isinstance(a, str) and re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", a)]
+at = c.get("at")
+print(1 if d.get("auto") is True else 0)
+print(str(c.get("version") or "").lstrip("v"))
+# an app name that is no app id makes the whole choice none: it is never taken as a path
+print(c.get("choice") if c.get("choice") in ("all", "chosen", "later") and len(ok) == len(apps) else "")
+print(int(at) if isinstance(at, (int, float)) and not isinstance(at, bool) and at > 0 else 0)
+print(" ".join(ok))' "${out}" 2>/dev/null
+}
+release_gate() {   # target → REL_HOW (take · chosen, with REL_APPS and REL_AT · wait), REL_VER and REL_WHY: what this
+  # office does with a target of the public release. Anything but a release on the public branch: take, as before.
+  local tgt="$1" here part pv="" papps="" ans auto=0 cver="" ckind="" cat=0 capps="" mine=""
+  REL_HOW=take REL_VER="" REL_APPS="" REL_AT="" REL_WHY=""
+  on_release || return 0
+  git fetch -q --prune "${SRC}" "+refs/tags/v*:refs/follow/tags/v*" 2>/dev/null || true
+  # the release IS the target's own tag. push-public moves main and refs/green/main first, and the GitHub release tags
+  # it after: until then the newest tag in its history is the version before it, and a new minor would pass for a
+  # patch of it (the second reader). So a target with no tag of its own — or tags that could not be read — waits.
+  REL_VER="$(tag_at "${tgt}")"
+  if [ -z "${REL_VER}" ]; then
+    REL_HOW=wait REL_WHY="$(short "${tgt}") on ${FOLLOW} has no release tag of its own yet: it waits for its tag, which names its version"
+    return 0
+  fi
+  here="$(version_at HEAD)"; part="$(chosen_here)"
+  [ -z "${part}" ] || { pv="${part%% *}"; papps="${part#* }"; [ "${papps}" != "${part}" ] || papps=""; here="${pv}"; }
+  if group_on && ans="$(group_choice)"; then
+    { read -r auto; read -r cver; read -r ckind; read -r cat; read -r capps; } <<<"${ans}"
+    [ "${cver}" = "${REL_VER#v}" ] && mine=1
+  else
+    ans=""
+  fi
+  if [ -n "${here}" ] && [ "$(rel_minor "${here}")" = "$(rel_minor "${REL_VER}")" ]; then
+    # a patch inside the office's own version: taken by itself (msg 4823) — in part, with the same apps, where the
+    # office took that version in part, unless the owner has since chosen again for this very release
+    [ -n "${part}" ] || { REL_WHY="a patch of ${here}: taken by itself"; return 0; }
+    if [ -n "${mine}" ] && [ "${ckind}" = all ]; then REL_WHY="the owner chose «all» for ${REL_VER}"; return 0; fi
+    if [ -n "${mine}" ] && [ "${ckind}" = chosen ] && [ -n "${capps}" ]; then
+      REL_HOW=chosen REL_APPS="${capps}" REL_AT="${cat}" REL_WHY="the owner chose these apps of ${REL_VER}"; return 0
+    fi
+    REL_HOW=chosen REL_APPS="${papps}" REL_AT="$(git log -1 --format=%ct "${tgt}")"
+    REL_WHY="a patch of ${pv}, which this office took in part: the same apps"; return 0
+  fi
+  # a new version: the owner's choice
+  if ! group_on; then REL_WHY="${REL_VER} is a new version, and this office has no azaria-group to offer it in: taken as before"; return 0; fi
+  if [ -z "${ans}" ]; then
+    REL_HOW=wait REL_WHY="${REL_VER} is a new version, and azaria-group did not answer what the owner chose (is it up?)"; return 0
+  fi
+  if [ "${auto}" = 1 ]; then REL_WHY="${REL_VER} is a new version, taken by itself: release.auto is on"; return 0; fi
+  case "${mine}:${ckind}" in
+    1:all) REL_WHY="the owner chose «all» for ${REL_VER}" ;;
+    1:chosen)
+      if [ -n "${capps}" ]; then REL_HOW=chosen REL_APPS="${capps}" REL_AT="${cat}" REL_WHY="the owner chose these apps of ${REL_VER}"
+      else REL_HOW=wait REL_WHY="${REL_VER}: the owner's choice names no app"; fi ;;
+    1:later) REL_HOW=wait REL_WHY="${REL_VER} waits: the owner chose «later»" ;;
+    *) REL_HOW=wait REL_WHY="${REL_VER} is a new version: it waits for the owner's choice in «עזריה בקבוצה › עדכונים»" ;;
+  esac
+}
+rel_index_from() {   # index rev path… — these paths in the index as rev has them (gone where rev has none)
+  # (-f: a private index never matches the checkout, and --cached leaves every file on disk as it is)
+  local idx="$1" rev="$2"; shift 2
+  GIT_INDEX_FILE="${idx}" git --literal-pathspecs rm -r -q -f --cached --ignore-unmatch -- "$@" >/dev/null || return 1
+  git --literal-pathspecs ls-tree -r "${rev}" -- "$@" | GIT_INDEX_FILE="${idx}" git update-index --index-info
+}
+release_build() {   # target version apps when → REL_STAGES («<label> <commit>»: the core, then app by app, each stage a
+  # commit on the one before it) and REL_FINAL, the ONE commit they become; 1 with REL_WHY when it cannot be built.
+  # The release IN PART (DGO-3540's design): the merge of HEAD and the target, with every apps/<x>/ not chosen as HEAD
+  # has it. One commit on HEAD, never a merge: a merge would mark the apps left out as taken and reverted, and the
+  # next version would never bring them; as a plain commit, the next whole take merges over it and its conflicts on
+  # what was taken settle as content the line itself carried (carried()). Its dates are the choice's, so the same
+  # choice is the same commit: a failed one waits (FAILED_TARGET), a new choice is a new try. A stage that changes
+  # nothing is left out; no stage at all is a release already in.
+  local tgt="$1" ver="$2" apps="$3" when="$4" out rc merged p app bad="" idx left=() a tree prev_tree prev_c c
+  REL_STAGES=() REL_FINAL="" REL_WHY=""
+  out="$(git merge-tree --write-tree --name-only --no-messages HEAD "${tgt}" 2>/dev/null)"; rc=$?
+  case "${rc}" in 0|1) ;; *) REL_WHY="git could not merge ${ver} into ${BRANCH} in its object store (merge-tree exit ${rc})"; return 1 ;; esac
+  merged="$(head -1 <<<"${out}")"
+  idx="$(mktemp "${TMPDIR:-/tmp}/follow-release-index.XXXXXX")" || return 1
+  GIT_INDEX_FILE="${idx}" git read-tree "${merged}" || { rm -f "${idx}"; REL_WHY="its merged tree cannot be read"; return 1; }
+  # each conflict as a take settles it: the line's own content (carried) is the target's, this office's own is HEAD's,
+  # a file the target stops tracking that this office keeps (kept) leaves the index as the target has it — the file on
+  # disk is take()'s to keep; in an app left out it is HEAD's anyway, below. Anything else stops it, as a take's does.
+  KEPT="$(untracked_by "${tgt}")"
+  while IFS= read -r p; do
+    [ -n "${p}" ] || continue
+    app=""; case "${p}" in apps/*/*) app="${p#apps/}"; app="${app%%/*}" ;; esac
+    [ -n "${app}" ] && ! grep -qxF -- "${app}" <<<"${apps// /$'\n'}" && continue
+    case "$(settle_kind "${p}" "${tgt}")" in
+      carried|kept) rel_index_from "${idx}" "${tgt}" "${p}" || bad+="${p} " ;;
+      mine|state) rel_index_from "${idx}" HEAD "${p}" || bad+="${p} " ;;
+      *) bad+="${p} " ;;
+    esac
+  done < <(sed '1d;/^$/d' <<<"${out}")
+  KEPT=""
+  if [ -n "${bad}" ]; then rm -f "${idx}"; REL_WHY="${ver} conflicts here in ${bad}"; return 1; fi
+  merged="$(GIT_INDEX_FILE="${idx}" git write-tree)" || { rm -f "${idx}"; REL_WHY="its tree cannot be written"; return 1; }
+  # the core: every app as HEAD has it
+  while IFS= read -r a; do [ -n "${a}" ] && left+=("${a}"); done < <({ git ls-tree -d --name-only HEAD apps/; git ls-tree -d --name-only "${tgt}" apps/; } 2>/dev/null | sort -u)
+  [ "${#left[@]}" = 0 ] || rel_index_from "${idx}" HEAD "${left[@]}" || { rm -f "${idx}"; REL_WHY="its core cannot be put together"; return 1; }
+  local -x GIT_AUTHOR_NAME="dgo-follow (${OFFICE})" GIT_COMMITTER_NAME="dgo-follow (${OFFICE})"
+  local -x GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-$(git config user.email || echo "follow@${OFFICE}.invalid")}"
+  local -x GIT_COMMITTER_EMAIL="${GIT_AUTHOR_EMAIL}" GIT_AUTHOR_DATE="@${when} +0000" GIT_COMMITTER_DATE="@${when} +0000"
+  prev_tree="$(git rev-parse "HEAD^{tree}")"; prev_c="$(git rev-parse HEAD)"
+  for a in core ${apps}; do
+    [ "${a}" = core ] || rel_index_from "${idx}" "${merged}" "apps/${a}" || { rm -f "${idx}"; REL_WHY="apps/${a} cannot be taken"; return 1; }
+    tree="$(GIT_INDEX_FILE="${idx}" git write-tree)" || { rm -f "${idx}"; REL_WHY="a stage's tree cannot be written"; return 1; }
+    [ "${tree}" != "${prev_tree}" ] || continue
+    c="$(printf 'follow: %s in part, stage %s\n\nRelease-Stage: %s %s\n' "${ver}" "${a}" "${ver}" "${a}" | git commit-tree "${tree}" -p "${prev_c}")" \
+      || { rm -f "${idx}"; REL_WHY="a stage's commit cannot be made"; return 1; }
+    REL_STAGES+=("${a} ${c}"); prev_tree="${tree}"; prev_c="${c}"
+  done
+  rm -f "${idx}"
+  [ "${#REL_STAGES[@]}" -gt 0 ] || return 0
+  REL_FINAL="$(printf 'follow: take %s in part, the core and %s; the other apps stay until the next version\n\nRelease-Chosen: %s\nRelease-Apps: %s\n' \
+    "${ver}" "${apps}" "${ver}" "${apps}" | git commit-tree "${prev_tree}" -p HEAD)" || { REL_WHY="its commit cannot be made"; return 1; }
+}
+group_say() {   # text_he text_en — one message in the office's group, in its language (`dgo azaria-group say`), once per
+  # distinct text; never fails the cycle: on Shabbat, or with the group down, the notice row still says it
+  local text="$1" key
+  [ "$(python3 -c 'import json, sys
+try:
+    print(str(json.load(open(sys.argv[1], encoding="utf-8")).get("active") or "he")[:2])
+except Exception:
+    print("he")' "${REPO_ROOT}/.generated/registry/locale.json" 2>/dev/null)" = en ] && text="$2"
+  [ "${DRY}" = 1 ] && { say "would say in the group: ${text}"; return 0; }
+  group_on || return 0
+  key="$(printf '%s' "${text}" | cksum | cut -d' ' -f1)"
+  [ "$(st_get GROUP_SAID)" = "${key}" ] && return 0
+  if [ -n "${DGO_FOLLOW_SAY_CMD:-}" ]; then "${DGO_FOLLOW_SAY_CMD}" "${text}" || return 0
+  elif ! taken "$(office_cmd)" azaria-group say "${text}" </dev/null >/dev/null 2>>"${STATE_DIR}/log"; then
+    logline "the group was not told (its say refused: Shabbat, or the group is down): ${text}"; return 0
+  fi
+  st_set GROUP_SAID "${key}"
+}
+release_take() {   # target what — the chosen apps of a release (release_gate said «chosen»): built, then taken in stages
+  local tgt="$1" here rc=0
+  here="$(version_at HEAD)"; here="${here:-$(short HEAD)}"
+  if ! release_build "${tgt}" "${REL_VER}" "${REL_APPS}" "${REL_AT:-$(git log -1 --format=%ct "${tgt}")}"; then
+    tell "לא ניתן לעדכן את הנבחרים של ${REL_VER} — ${OFFICE}" "Taking the core and ${REL_APPS} of ${REL_VER} into ${BRANCH}: ${REL_WHY}. Nothing moved; ${BRANCH} is unchanged. «עדכן הכל» takes it as a merge, where a session can settle it." \
+      "Cannot take the chosen apps of ${REL_VER} — ${OFFICE}"
+    group_say "לא הצלחתי לעדכן את הנבחרים מ-${REL_VER}: ${REL_WHY}. הלשכה נשארת על ${here}, ושום דבר לא זז." \
+      "I could not update the chosen apps of ${REL_VER}: ${REL_WHY}. This DGO stays on ${here}; nothing moved."
+    finish failed "the chosen apps of ${REL_VER}: ${REL_WHY}"; return 1
+  fi
+  if [ "${#REL_STAGES[@]}" = 0 ]; then
+    finish current "${REL_VER} in part: the core and ${REL_APPS} are in ${BRANCH}; the other apps wait for the next version"
+    [ "${DRY}" = 1 ] || all_clear "${REL_VER}: the core and ${REL_APPS} are in ${BRANCH}"
+    return 0
+  fi
+  say "${REL_VER} in part (${REL_WHY}): $(printf '%s\n' "${REL_STAGES[@]}" | awk '{print $1}' | paste -sd' ' -), as $(short "${REL_FINAL}")"
+  TAKE_STAGES=("${REL_STAGES[@]}")
+  take "${REL_FINAL}" "$2" || rc=$?
+  TAKE_STAGES=()
+  if [ "${DRY}" != 1 ] && [ "$(st_get LAST_RESULT)" = took ]; then
+    group_say "הלשכה עודכנה ל-${REL_VER} בחלקה: הליבה ו-${REL_APPS}. שאר היישומים נשארים כמו שהם עד הגרסה הבאה." \
+      "This DGO took ${REL_VER} in part: the core and ${REL_APPS}. The other apps stay as they are until the next version."
+  fi
+  return "${rc}"
+}
+own_releases_only() {   # → 0 when every commit HEAD holds that origin/BRANCH lacks is follow's own for a release: a part
+  # (release_build's Release-Chosen commit) or follow's merge of a later release over one (its other parents on origin's
+  # line) — a main that follows itself and took a part, then a whole later version (the second reader). A session's
+  # commit, or a merge of anything else, is none: that is a real divergence.
+  local c n=0 p
+  local -a ps
+  while IFS= read -r c; do
+    [ -n "${c}" ] || continue
+    read -r -a ps <<<"$(git rev-list --parents -n 1 "${c}")"
+    if [ "${#ps[@]}" -gt 2 ]; then
+      git log -1 --format=%s "${c}" | grep -q '^follow: take ' || return 1
+      for p in "${ps[@]:2}"; do git merge-base --is-ancestor "${p}" "origin/${BRANCH}" || return 1; done
+    else
+      git log -1 --format=%B "${c}" | grep -q '^Release-Chosen: v' || return 1
+    fi
+    n=$((n + 1))
+  done < <(git rev-list "origin/${BRANCH}..HEAD")
+  [ "${n}" -gt 0 ]
+}
+release_or_take() {   # target what — a release's target through release_gate, anything else (and «all») as a take
+  release_gate "$1"
+  case "${REL_HOW}" in
+    wait) finish waiting "${REL_WHY}"; return 0 ;;
+    chosen) release_take "$1" "$2"; return ;;
+  esac
+  [ -z "${REL_WHY}" ] || say "${REL_VER}: ${REL_WHY}"
+  take "$1" "$2"
+}
+
 take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
   local tgt what="$2" changed dirty overlap rest added present apps_before apps_after before after bad prev merged out rc conflicts
   tgt="$(git rev-parse "$1")" || return 1
@@ -2290,6 +2551,14 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
         "kept:${OFFICE}:$(short HEAD)" "Kept work that was left uncommitted — ${OFFICE}" || true
     fi
   fi
+  # A RELEASE IN STAGES was built on the HEAD of its moment (release_build: every stage and the one commit on it). A
+  # commit this take just made above (the left work, the office's state) moves HEAD off it: the core is then no
+  # fast-forward, and the one commit would drop that commit (the second reader). Not taken now: the next cycle builds
+  # it again on the new HEAD — no failure, nothing said in the group.
+  if [ "${#TAKE_STAGES[@]}" -gt 0 ] && [ "$(git rev-parse HEAD)" != "$(git rev-parse -q --verify "${tgt}^1")" ]; then
+    finish skipped "${BRANCH} moved to $(short HEAD) after ${REL_VER:-the release} was built in part on its parent: built again on it next cycle"
+    return 0
+  fi
   # THE FILES THE TARGET STOPS TRACKING that this office keeps: copied aside now, put back after the merge (KEPT)
   KEPT="$(untracked_by "${tgt}")"
   # …and the take predicted again where HEAD moved since (its own commits above, or a session's): the very merge below
@@ -2306,7 +2575,9 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
   # recorded BEFORE the merge: a cycle killed from here on is settled by the next one (recover)
   st_set TAKING "${prev} ${tgt}" TAKING_WHAT "${what}" MERGED "" VERIFIED "" BEFORE "$(printf '%s' "${before}" | tr '\n' ';')"
   span "merging $(short "${tgt}") into ${BRANCH}"
-  if ! out="$(git merge -q --no-edit -m "follow: take ${what} $(short "${tgt}") into ${BRANCH} (${GATES} green)" "${tgt}" 2>&1)" \
+  # a release taken in part (release_take) lands its first stage, the core, here: a fast-forward of HEAD
+  local into="${tgt}"; [ "${#TAKE_STAGES[@]}" = 0 ] || into="${TAKE_STAGES[0]#* }"
+  if ! out="$(git merge -q --no-edit -m "follow: take ${what} $(short "${tgt}") into ${BRANCH} (${GATES} green)" "${into}" 2>&1)" \
      && ! { conflicts="$(git diff --name-only --diff-filter=U)"; [ -n "${conflicts}" ] && [ "${what}" = "${FOLLOW}" ] \
             && settle_carried "${tgt}" "${conflicts}"; }; then
     local files gd; files="$(git diff --name-only --diff-filter=U | tr '\n' ' ')"; gd="$(git rev-parse --absolute-git-dir)"
@@ -2373,7 +2644,9 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
   # BEFORE ANYTHING IS RECREATED: the scoped copy of what this take can damage, and the old copies pruned by their
   # retention (DGO-3006). Nothing has run yet at this point, so a copy that cannot be taken is undone by bringing
   # ${BRANCH} back to where it was — never by a recreate on a copy-less take.
-  if ! pre_update_backup "${prev}" "${merged}"; then
+  # (a release in stages: the copy covers all it will move, the one commit the stages become — not the core alone)
+  local scope="${merged}"; [ "${#TAKE_STAGES[@]}" = 0 ] || scope="${tgt}"
+  if ! pre_update_backup "${prev}" "${scope}"; then
     if reset_keep "${prev}" 2>/dev/null; then
       st_set TAKING "" MERGED "" BEFORE ""
       tell "עדכון לא בוצע — לא נלקח גיבוי — ${OFFICE}" "The take of ${what} $(short "${tgt}") was NOT run: the scoped backup before it could not be taken (data/follow/backup-*.log says where). Nothing was recreated, and ${BRANCH} is back at $(short "${prev}"). The next cycle tries again." \
@@ -2391,12 +2664,49 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
   # ready-made images (images_pull): pulled, and the rest built — then the run builds nothing again; else as always
   rc=0
   span "bringing the office up on $(short "${tgt}")"
-  if images_pull "${tgt}"; then DGO_PREBUILT=1 office_run take || rc=$?; else office_run take || rc=$?; fi
+  # (a release in stages names no commit the line proved, so nothing is pulled for it)
+  if [ "${#TAKE_STAGES[@]}" = 0 ] && images_pull "${tgt}"; then DGO_PREBUILT=1 office_run take || rc=$?; else office_run take || rc=$?; fi
   if after="$(settle)"; then note_switched; bad="$(lost "${before}" "${after}")"; else bad="the services cannot be read"; fi
   [ "${rc}" = 0 ] || bad="${bad:+${bad}$'\n'}dgo run exited ${rc}"
   if [ -n "${bad}" ]; then
     rollback "${prev}" "${merged}" "${tgt}" "${bad//$'\n'/, }${SWITCHED:+; switched during the take: ${SWITCHED//$'\n'/, }}"
     return 1
+  fi
+  # A RELEASE IN STAGES (release_take): the core is up and healthy; now app by app — its folder, a run of its own
+  # services, and every service healthy before the next. Any stage that fails rolls the WHOLE take back to prev: the
+  # stages become one commit, or none of them stays. Then the stages become that one commit (same tree: no file moves).
+  local stage s_app s_commit s_svcs
+  for stage in "${TAKE_STAGES[@]:1}"; do
+    s_app="${stage%% *}" s_commit="${stage#* }"
+    span "bringing ${s_app} up on $(short "${s_commit}")"
+    # the files this stage stops tracking that the office keeps: aside and back around it, as around the merge above
+    KEPT="$(untracked_by "${s_commit}")"
+    if ! keep_aside; then
+      keep_back; KEPT=""
+      rollback "${prev}" "${merged}" "${tgt}" "${s_app}: this office's own copies of what it stops tracking could not be set aside"; return 1
+    fi
+    if ! git merge -q --ff-only "${s_commit}" >/dev/null 2>&1; then
+      keep_back; KEPT=""
+      rollback "${prev}" "${merged}" "${tgt}" "${s_app}: git could not move ${BRANCH} to its stage"; return 1
+    fi
+    keep_back; KEPT=""
+    merged="${s_commit}"; st_set MERGED "${merged}"
+    s_svcs=""; app_on "${s_app}" && s_svcs="$(app_services "${s_app}" | awk '{print $2}' | paste -sd' ' -)"
+    rc=0
+    # shellcheck disable=SC2086 — service names, one word each
+    [ -z "${s_svcs}" ] || office_rebuild ${s_svcs} || rc=$?
+    if after="$(settle)"; then note_switched; bad="$(lost "${before}" "${after}")"; else bad="the services cannot be read"; fi
+    [ "${rc}" = 0 ] || bad="${bad:+${bad}$'\n'}dgo run of ${s_app} exited ${rc}"
+    if [ -n "${bad}" ]; then
+      rollback "${prev}" "${merged}" "${tgt}" "${s_app}: ${bad//$'\n'/, }${SWITCHED:+; switched during the take: ${SWITCHED//$'\n'/, }}"
+      return 1
+    fi
+  done
+  if [ "${#TAKE_STAGES[@]}" -gt 0 ] && [ "${merged}" != "${tgt}" ]; then
+    # a session's commit on top of the last stage is its own: never reset away (rollback() holds the same rule)
+    if [ "$(git rev-parse HEAD)" != "${merged}" ]; then moved_on_top "${tgt}"; return 1; fi
+    reset_keep "${tgt}" 2>/dev/null || { rollback "${prev}" "${merged}" "${tgt}" "its stages could not become one commit"; return 1; }
+    merged="${tgt}"; st_set MERGED "${merged}"
   fi
   st_set VERIFIED "${merged}"     # healthy: what recover() trusts, origin's ref being no proof for an own-branch take
   # WHAT WAS MERGED IS WHAT RUNS (DGO-1356). A service whose image is older than its own build files runs the code
@@ -2450,6 +2760,7 @@ take() {   # ref what — merge ref into BRANCH, run, verify, push or roll back
   # the merge itself, not HEAD: a commit landing between the check above and the push is never pushed unchecked
   if push_branch "${merged}"; then
     [ -z "${NO_BRANCH}" ] || held="origin has no ${BRANCH} (this office's own: nothing to push)"
+    [ -z "${NO_PUSH}" ] || held="this office follows its own ${BRANCH}: what it took is its own, never pushed"
     st_set TAKING "" MERGED "" BEFORE "" FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" PUSH_PENDING ""
     finish took "${what} $(short "${tgt}") into ${BRANCH} at $(short HEAD), healthy, ${held:-pushed}${VIA_USED:+, through ${VIA_USED}}${SWITCHED:+; switched during the take: ${SWITCHED//$'\n'/, }}"
     [ "${rebuilt}" = 0 ] || told_took "${what}" "${tgt}"   # a failed rebuild's row names the take, and stays open
@@ -2475,6 +2786,12 @@ recover() {   # an open take from a cycle that did not finish → 0 to go on, 1 
   if [ -z "${merged}" ] && [ "${head}" != "${prev}" ] \
      && { [ "${head}" = "${tgt}" ] || { [ "$(git rev-parse -q --verify "${head}^1")" = "${prev}" ] \
                                          && [ "$(git rev-parse -q --verify "${head}^2")" = "${tgt}" ]; }; }; then
+    merged="${head}"
+  fi
+  # …and a release taken in stages (release_take), stopped on one of its stage commits or on the one commit they become:
+  # that is the take's, never verified (VERIFIED is written only after the last stage) — so it is rolled back below
+  if [ "${head}" != "${prev}" ] && [ "${head}" != "${merged}" ] && git merge-base --is-ancestor "${prev}" "${head}" 2>/dev/null \
+     && { [ "${head}" = "${tgt}" ] || git log -1 --format=%B "${head}" | grep -q '^Release-Stage: v'; }; then
     merged="${head}"
   fi
   if [ -n "${merged}" ] && [ "${head}" = "${merged}" ]; then
@@ -2713,7 +3030,18 @@ cycle() {
     if [ "${up}" = 0 ] || [ "${up}" -gt 1 ] || [ "${down}" -gt 1 ]; then
       finish skipped "git could not read ${BRANCH} against origin/${BRANCH} (exit ${up}/${down}) — not a divergence"; return 0
     fi
-    if [ "${down}" = 0 ]; then take "origin/${BRANCH}" "origin/${BRANCH}"; return; fi
+    # a main that follows the public main: its new commit is a release — a patch by itself, a new version by the
+    # owner's choice (release_gate)
+    if [ "${down}" = 0 ]; then
+      if [ "${FOLLOW}" = "${BRANCH}" ]; then release_or_take "origin/${BRANCH}" "origin/${BRANCH}"; else take "origin/${BRANCH}" "origin/${BRANCH}"; fi
+      return
+    fi
+    # …and one that took a release IN PART holds follow's own commit for it on top of origin's line (release_build):
+    # the next release merges over it, as a take of the line does, never «diverged» — only when every commit here that
+    # origin lacks is such a commit, or follow's own merge of a later release over it (own_releases_only)
+    if [ "${FOLLOW}" = "${BRANCH}" ] && on_release && own_releases_only; then
+      release_or_take "origin/${BRANCH}" "${FOLLOW}"; return
+    fi
     tell "לא ניתן לעקוב: הענף של המשרד התפצל — ${OFFICE}" "${BRANCH} here and origin/${BRANCH} have each moved since they last met. A session must join them; nothing was merged." \
       "Cannot follow: the office's branch has diverged — ${OFFICE}"
     finish blocked "${BRANCH} diverged from origin/${BRANCH}"; return 1
@@ -2745,7 +3073,7 @@ cycle() {
       || { st_set FAILED_TARGET "" FAILED_AT "" FAILED_HEAD "" FAILED_KIND "" FAILED_RETRIED ""; all_clear "${FOLLOW} $(short "${target}") is in ${BRANCH}"; }
     return 0
   fi
-  take "${target}" "${FOLLOW}"
+  if on_release; then release_or_take "${target}" "${FOLLOW}"; else take "${target}" "${FOLLOW}"; fi
 }
 
 case "${1:-}" in

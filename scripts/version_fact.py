@@ -54,7 +54,26 @@ def fact(repo):
         "branch": git(repo, "symbolic-ref", "-q", "--short", "HEAD") or "",
         "at": git(repo, "log", "-1", "--format=%cI", commit) or "",
         "origin": origin_of(repo),
+        "part": part_of(repo, commit, tag),
     }
+
+
+def vkey(v):
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)$", v or "")
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def part_of(repo, commit, tag):
+    """The release this DGO took IN PART — scripts/follow.sh's release_build: ONE commit on its first-parent line whose
+    message says «Release-Chosen: vX.Y.Z» and «Release-Apps: <app> …» (DGO-3510 step 5b) — while it is newer than the
+    tag HEAD is described from (a whole take of a later version ends it): {"version", "apps"}, or None. `version`
+    stays the tag's: the core and those apps are the release's, the other apps are not."""
+    body = git(repo, "log", "--first-parent", "-n", "1", "--format=%B", "--grep=^Release-Chosen: v", commit) or ""
+    v = next((x.split(":", 1)[1].strip() for x in body.splitlines() if x.startswith("Release-Chosen:")), "")
+    apps = next((x.split(":", 1)[1].split() for x in body.splitlines() if x.startswith("Release-Apps:")), [])
+    if vkey(v) is None or (vkey(tag) is not None and vkey(v) <= vkey(tag)):
+        return None
+    return {"version": v[1:] if v.startswith("v") else v, "apps": apps}
 
 
 def origin_of(repo):

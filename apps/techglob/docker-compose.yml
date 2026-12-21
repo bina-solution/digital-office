@@ -16,8 +16,9 @@ services:
       - PYTHONUNBUFFERED=1
       - TECHGLOB_PORT=8973
       - TECHGLOB_DATA=/data
-      # the public address; when the site has a domain of its own it is named here, and in the site's record on vps1
-      - TECHGLOB_BASE_URL=${TECHGLOB_BASE_URL:-https://techglob.staging.digital-office.co.il}
+      # the public address; when the site has a domain of its own it is named here, and in the site's record on vps1:
+      # techglob.co.il since it went live — its canonical, sitemap and robots name it, so Google indexes it (msg 5835)
+      - TECHGLOB_BASE_URL=${TECHGLOB_BASE_URL:-https://techglob.co.il}
       # Israel's clock: 6 in the morning, 6 in the afternoon, and the last run tops the day up to the floor of 10
       - TECHGLOB_RUN_TIMES=${TECHGLOB_RUN_TIMES:-06:30,15:30,20:30}
       - TECHGLOB_PER_RUN=${TECHGLOB_PER_RUN:-6}

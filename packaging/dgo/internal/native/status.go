@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/compiler"
+	"github.com/bina-solution/digital-office/packaging/dgo/internal/serve"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/yamlish"
 )
 
@@ -37,11 +38,12 @@ type Part struct {
 }
 
 // Containers is the machine as the app reports it: "off"; "wanted" (asked, nothing heard yet); "step" (on its way —
-// fetched, unpacked, starting: Step says how far); "up" (its edge proved its token); or "refused" (Refused says why,
-// as the app wrote it).
+// fetched, unpacked, starting: Step says how far); "up" (its edge proved its token); or "refused" (Code says why —
+// serve's Refused* codes, what a reader switches on — and Refused is the app's own words, DGO-3611).
 type Containers struct {
 	State   string `json:"state"`
 	Step    string `json:"step,omitempty"`
+	Code    string `json:"code,omitempty"`
 	Refused string `json:"refused,omitempty"`
 }
 
@@ -68,7 +70,8 @@ func readStatus(root, dir string, m coreMachine, now time.Time, c *appsCache) St
 	case port > 0:
 		s.Containers.State = "up"
 	case refused != "":
-		s.Containers = Containers{State: "refused", Refused: refused}
+		r := serve.ParseRefusal(refused)
+		s.Containers = Containers{State: "refused", Code: r.Code, Refused: r.Words}
 	case step != "":
 		s.Containers = Containers{State: "step", Step: step}
 	case booting: // its QEMU holds the port, its edge has not proved itself yet: the boot

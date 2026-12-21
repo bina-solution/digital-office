@@ -34,6 +34,7 @@ import json
 import logging
 import os
 import queue
+import re
 import sqlite3
 import threading
 import time
@@ -321,6 +322,15 @@ def api_test():
 # and mounted read-only (docker-compose.yml). Read at most every 5 s; no file, or one that does not read, is Hebrew.
 _lang_seen = {"at": 0.0, "lang": "he"}
 
+#: The languages a notice is written and read in: reconcile.LANGUAGES' codes (context/dgo/platform-language.md,
+#: «Adding a language»). Each has its name in each language, and the line a reader in it gets for a notice that has
+#: no words in it. A language whose letters are its own also has those letters, which is how a row that never said
+#: its language is known (DGO-3678). Latin letters are no language's own: they are also code, a GlitchTip exception.
+LANGS = {
+    "he": {"name": {"he": "עברית", "en": "Hebrew"}, "folded": "התראה שנכתבה ב{name}", "letters": re.compile(r"[א-ת]")},
+    "en": {"name": {"he": "אנגלית", "en": "English"}, "folded": "A notice written in {name}", "letters": None},
+}
+
 
 def office_lang():
     if time.time() - _lang_seen["at"] < 5:
@@ -328,21 +338,99 @@ def office_lang():
     lang = "he"
     try:
         with open(os.environ.get("NOTIFICATIONS_LOCALE", "/registry/locale.json"), encoding="utf-8") as f:
-            if (json.load(f) or {}).get("active") == "en":
-                lang = "en"
-    except (OSError, ValueError, AttributeError):
+            active = (json.load(f) or {}).get("active")
+            if known(active):
+                lang = active
+    except (OSError, ValueError, AttributeError, TypeError):
         pass
     _lang_seen.update(at=time.time(), lang=lang)
     return lang
 
 
+#: what is not words: an address, a mail, a path (a URL's letters would outvote a short Hebrew sentence), and a name in
+#: typographic quotes («…», „…”, “…”): a site's or a file's name is not the language of the sentence around it.
+#: (Not ASCII quotes: Hebrew writes its abbreviations with them, סה"כ.)
+_NOT_WORDS = re.compile(r"\S+://\S+|\S+@\S+\.\S+|[\w.-]+/[\w./-]+|«[^»]*»|„[^”“]*[”“]|“[^”]*”")
+_LATIN = re.compile(r"[A-Za-z]")
+
+
+def known(code):
+    """Is `code` a language of LANGS? (Anything else, a list or a dict included, is not.)"""
+    return isinstance(code, str) and code in LANGS
+
+
+def language_of(text):
+    """The language whose own letters are most of `text`'s letters, addresses aside, or None when Latin letters are
+    as many. An English sentence that names a Hebrew file is English, and a Hebrew sentence that names Redis is
+    Hebrew. Latin letters are counted, never claimed: they are also code."""
+    text = _NOT_WORDS.sub(" ", text if isinstance(text, str) else "")
+    best, most = None, len(_LATIN.findall(text))
+    for code, spec in LANGS.items():
+        n = len(spec["letters"].findall(text)) if spec["letters"] is not None else 0
+        if n > most:
+            best, most = code, n
+    return best
+
+
+def _has_letters(text):
+    return bool(_LATIN.search(text)) or any(s["letters"] is not None and s["letters"].search(text)
+                                             for s in LANGS.values())
+
+
+def lang_of(title, body, meta):
+    """The language a notice's own words are in: the one its poster said (meta.lang), else its title's (its body's,
+    when the title has no letters at all), else None. Words of no language (an exception, a name, a number) read
+    the same in every language."""
+    said = meta.get("lang") if isinstance(meta, dict) else None
+    if known(said):
+        return said
+    title = title if isinstance(title, str) else ""
+    office = meta.get("office") if isinstance(meta, dict) else None
+    if isinstance(office, str) and office and title.startswith(f"{office} · "):   # a linked office's name is no word
+        title = title[len(office) + 3:]
+    title = _NOT_WORDS.sub(" ", title)
+    return language_of(title) if _has_letters(title) else language_of(body)
+
+
+def words_in(title, body, meta, lang):
+    """A notice's words as a reader in `lang` reads them (DGO-3678): {title, body, lang, written, folded}.
+
+    - its own words, when they are in `lang`;
+    - else, for its title and for its body each, its twin in `lang` (meta.<lang>, app.py);
+    - else, when its own words are in no language, those words (a body in another language aside);
+    - else, for the title, a line in `lang` that names the language it was written in, and no body.
+    A twin is shown only when it is not in another language, and, when the notice's own words are in one, not those
+    same words again: a poster that put a reason written in one language into both. `folded` says that something of
+    the notice's own words is not shown: the screen shows them, as they were written, only when the row is opened.
+    Nothing is lost, and nothing in another language is shown unasked.
+    `written` is the language of the notice's own words (None when they are in none)."""
+    meta = meta if isinstance(meta, dict) else {}
+    lang = lang if known(lang) else "he"
+    title, body = (title if isinstance(title, str) else ""), (body if isinstance(body, str) else "")
+    own = lang_of(title, body, meta)
+    if own == lang:
+        return {"title": title, "body": body, "lang": lang, "written": own, "folded": False}
+    twin = meta.get(lang) if isinstance(meta.get(lang), dict) else {}
+
+    def fits(text):
+        return (isinstance(text, str) and bool(text.strip()) and language_of(text) in (None, lang)
+                and (own is None or text not in (title, body)))
+
+    t = twin.get("title") if fits(twin.get("title")) else (title if own is None else None)
+    b = twin.get("body") if fits(twin.get("body")) else (body if own is None and fits(body) else "")
+    if t is None:
+        t = LANGS[lang]["folded"].format(name=LANGS[own]["name"][lang])
+        office = meta.get("office")
+        if isinstance(office, str) and office:           # a linked office's notice still says where it comes from
+            t = f"{office} · {t}"
+        return {"title": t, "body": b, "lang": lang, "written": own, "folded": True}
+    return {"title": t, "body": b, "lang": lang, "written": own, "folded": bool(body.strip()) and not b}
+
+
 def in_language(title, body, meta, lang):
-    """A notice's words in `lang`: its English twin (meta.en, app.py) in an English office, each word that has
-    one; the Hebrew otherwise."""
-    en = (meta or {}).get("en") if isinstance(meta, dict) else None
-    if lang != "en" or not isinstance(en, dict):
-        return title, body
-    return (en.get("title") or title), (en.get("body") or body)
+    """A notice's (title, body) in `lang`, as words_in() reads them: what a phone is rung with."""
+    w = words_in(title, body, meta, lang)
+    return w["title"], w["body"]
 
 
 def message(title, body, url, tag, level, nid=None, quiet=False, lang="he"):

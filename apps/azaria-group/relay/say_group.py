@@ -17,11 +17,13 @@
 #              TELEGRAM_BOT_LABEL («בוט טלגרם ראשי»)
 # Exit: 0 posted · 2 bad usage · 3 the vault or Telegram refused (its own words) · 4 no such chat in the office.
 import argparse
+import base64
 import hashlib
 import json
 import os
 import re
 import socket
+import struct
 import sys
 import time
 import urllib.error
@@ -390,9 +392,13 @@ def reply_to(message_id: str) -> dict:
     return {"message_id": int(message_id), "allow_sending_without_reply": True}
 
 
-def post_file(tok: str, chat: str, path: str, caption: str, for_msg: str = "") -> dict:
+def post_file(tok: str, chat: str, path: str, caption: str, for_msg: str = "", silent: bool = False) -> dict:
     """ONE upload as the bot: `sendVideo` for a video, `sendPhoto` for an image (upload_kind), `sendDocument`
     for anything else.
+
+    `silent` is --silent, as the text path keeps it (`disable_notification`): until DGO-3707 an upload never
+    carried it, so a file sent «silently» in Shabbat passed the hook's guard — which says «his phone does not
+    ring» — and rang it.
 
     Why it is here (DGO-1338): the owner was promised the office's tutorial videos and the only way to hand
     him one was this file sitting in drive — the bot could write text, and the app's own `/api/send` writes
@@ -414,6 +420,9 @@ def post_file(tok: str, chat: str, path: str, caption: str, for_msg: str = "") -
     if for_msg:
         parts.append((f'--{edge}\r\nContent-Disposition: form-data; name="reply_parameters"\r\n\r\n'
                       f"{json.dumps(reply_to(for_msg))}\r\n").encode("utf-8"))
+    if silent:
+        parts.append((f'--{edge}\r\nContent-Disposition: form-data; name="disable_notification"\r\n\r\n'
+                      "true\r\n").encode("utf-8"))
     parts.append((f'--{edge}\r\nContent-Disposition: form-data; name="{kind}"; filename="{name}"\r\n'
                   f"Content-Type: application/octet-stream\r\n\r\n").encode("utf-8"))
     parts.append(blob)
@@ -583,6 +592,194 @@ def item_links(body: str, base: str, keys=()):
     return said, sorted(links)
 
 
+#: THE OFFICE'S FILES OPEN IN ITS FILES APP (DGO-3660). The owner, msg 5821: «הקישור של follow.sh לא עובד זה צריך לקחת
+#: אותי לקובץ ביישום קבצים של הלשכה דרך הכונן של התקיית לשכה». The task updates of msg 5820 said «follow.sh» as plain
+#: words, and Telegram links a word that ends in a country's domain as a web address (.sh is Saint Helena's, .py
+#: Paraguay's, .md Moldova's): his tap opened the web site follow.sh. A file of the office is now said with its address
+#: in «קבצים» inside it, opened from «תיקיית DGO», the drive whose root is the checkout (measured opening on a phone,
+#: ci-artifacts/dgo-3660/try3). A file of the office is a path git tracks, or a bare name exactly one tracked file has.
+#: A name more than one tracked file has goes as code, which Telegram never links, so it never opens a stranger's site
+#: either. A word no tracked file has (example.com) is left as it was.
+#: A word that may be a file: a path (`scripts/follow.sh`, `./scripts/follow.sh`, `.claude/launch.json`) or a bare
+#: name (`follow.sh`). It is never inside a word, an address or an e-mail (the character before it) and never the head
+#: of a longer path or name, nor an e-mail's own name (the one after). A Hebrew prefix («ב-follow.sh»), a line number
+#: after it (`:12`) and a sentence's full stop are not part of it.
+_SEG = r"\.?[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?"
+FILE_WORD = re.compile(r"(?<![A-Za-z0-9_./@:~\\$=+#])(?:\./)?" + _SEG + r"(?:/" + _SEG + r")*"
+                       r"(?![A-Za-z0-9_/@-]|\.[A-Za-z0-9_])")
+#: at most this many files are linked in one message: one entity each, and Telegram's count of entities is not ours to
+#: find out on the owner's message (the second reader); a message naming more says the rest as it was written
+FILES_MAX = 50
+#: the git directory of the checkout: the relay's compose mounts it at /repo.git (the .git directory alone, never the
+#: checkout's .env); run from the checkout, the one this file is in
+GIT_DIR = os.environ.get("AZG_GIT_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
+                                                        ".git")
+#: «קבצים» on the office's network: its /connections is the drives' list (apps/drive/app.json's endpoint)
+DRIVE_URL = (os.environ.get("DRIVE_URL") or "http://drive:8975").rstrip("/")
+#: the drive_host drive whose root is the checkout, «תיקיית DGO» (apps/drive-host/hostfs.py: /roots/<drive id>, `dgo`)
+CHECKOUT_DRIVE = "dgo"
+DRIVE_S, DRIVE_MISS_S = 600, 60      # the drives' list is asked again after this; after a miss, sooner
+FILES = None     # a test's tracked paths (a function → a list); None = the checkout's git index
+DRIVE = None     # a test's connection id (a function → str); None = asked of «קבצים»
+_INDEX = {"key": None, "files": ((), {})}
+_DRIVE = {"t": 0.0, "ttl": 0, "id": ""}
+
+
+def tracked(index: str) -> list:
+    """The paths in a git index, version 2, 3 or 4: what `git ls-files` lists, read without git (the relay's image has
+    none). [] when it is not an index this reads."""
+    with open(index, "rb") as f:
+        data = f.read()
+    if data[:4] != b"DIRC" or len(data) < 12:
+        return []
+    version, count = struct.unpack(">II", data[4:12])
+    if version not in (2, 3, 4):
+        return []
+    fixed = 40 + _hash_len(os.path.dirname(index)) + 2           # the stat fields, the object's hash, the flags
+    pos, prev, out = 12, b"", set()
+    for _ in range(count):
+        flags, = struct.unpack(">H", data[pos + fixed - 2:pos + fixed])
+        at = pos + fixed + (2 if version >= 3 and flags & 0x4000 else 0)   # an extended entry's second flags
+        if version == 4:                   # the path is the previous one less N bytes, then its own end (git's varint)
+            c = data[at]
+            at += 1
+            strip = c & 127
+            while c & 128:
+                c = data[at]
+                at += 1
+                strip = ((strip + 1) << 7) | (c & 127)
+            end = data.index(b"\0", at)
+            name = prev[:len(prev) - strip] + data[at:end]
+            pos = end + 1
+        else:                              # NUL-ended, padded to a multiple of eight bytes
+            end = data.index(b"\0", at)
+            name = data[at:end]
+            pos += (at - pos + len(name) + 8) & ~7
+        prev = name
+        if not name.endswith(b"/"):        # a sparse index's folder is not a file
+            out.add(name.decode("utf-8", "replace"))
+    # a split index holds only what changed since its shared one, and a sparse index leaves whole folders out: either
+    # is not the list of the office's files, and a name it shows once may be shared — no list, rather than a wrong one
+    while pos + 8 <= len(data) - (fixed - 42):                   # the extensions, up to the index's own checksum
+        if data[pos:pos + 4] in (b"link", b"sdir"):
+            return []
+        pos += 8 + struct.unpack(">I", data[pos + 4:pos + 8])[0]
+    return sorted(out)
+
+
+def _hash_len(git_dir: str) -> int:
+    """20 bytes an object's hash, 32 in a repository of SHA-256 objects (its config, or its main one's in a worktree)."""
+    for d in (git_dir, os.path.join(git_dir, "..", "..")):
+        try:
+            with open(os.path.join(d, "config"), encoding="utf-8", errors="replace") as f:
+                if re.search(r"^\s*objectformat\s*=\s*sha256\b", f.read(), re.I | re.M):
+                    return 32
+        except OSError:
+            pass
+    return 20
+
+
+def office_files() -> tuple:
+    """(paths, names): the checkout's tracked paths, and each bare name → every tracked path that ends in it. Read again
+    only when the index changed. ((), {}) where no index is reachable: then nothing is linked and nothing is said as
+    code, and the words go as they did before."""
+    if FILES is not None:
+        return _by_name(FILES() or ())
+    git = GIT_DIR
+    try:
+        if os.path.isfile(git):                      # a worktree's .git: «gitdir: <its folder>», maybe relative to it
+            with open(git, encoding="utf-8") as f:
+                git = os.path.join(os.path.dirname(git), f.read().split("gitdir:", 1)[1].strip())
+        st = os.stat(os.path.join(git, "index"))
+        key = (git, st.st_mtime_ns, st.st_size)
+        if _INDEX["key"] != key:
+            _INDEX.update(key=key, files=_by_name(tracked(os.path.join(git, "index"))))
+    except (OSError, IndexError, ValueError, struct.error):
+        return (), {}
+    return _INDEX["files"]
+
+
+def _by_name(paths) -> tuple:
+    names = {}
+    for p in paths:
+        names.setdefault(p.rsplit("/", 1)[-1], []).append(p)
+    return frozenset(paths), names
+
+
+def checkout_drive() -> str:
+    """The connection id of «תיקיית DGO» as the office's «קבצים» lists it (engine drive_host, drive `dgo`):
+    `drive_host-dgo` on the HP, read from the list and never written here. "" when «קבצים» does not answer or has
+    no such drive: a file is then said as code, never as a web link."""
+    if DRIVE is not None:
+        return DRIVE() or ""
+    now = time.time()
+    if now - _DRIVE["t"] < _DRIVE["ttl"]:
+        return _DRIVE["id"]
+    cid = ""
+    try:
+        for c in (api(DRIVE_URL + "/connections", timeout=3) or {}).get("connections") or []:
+            if c.get("engine") == "drive_host" and c.get("profile_id") == CHECKOUT_DRIVE and c.get("id"):
+                cid = str(c["id"])
+                break
+    except Exception:  # noqa: BLE001 — whatever «קבצים» answers (a broken reply is http.client's, not an OSError), the
+        # message goes. A drive that did not answer in time keeps the id it gave last (one lookup in five took >3 s
+        # under memory pressure, 18.12, and a minute of file names went as code, msg 5821); with none known, code.
+        _DRIVE.update(t=now, ttl=DRIVE_MISS_S)
+        return _DRIVE["id"]
+    _DRIVE.update(t=now, ttl=DRIVE_S if cid else DRIVE_MISS_S, id=cid)   # a list without the folder: it is gone
+    return cid
+
+
+def file_address(path: str) -> str:
+    """The file at `path` in the checkout, opened in «קבצים» on the main console: /go/drive.<office>/open/<the
+    drive's id of it>?drive=<the connection>. The id is hostfs.py's: `p` and the path's urlsafe base64, unpadded.
+    Without `drive=` the drive answers «הקובץ אינו קיים» (measured, DGO-3660). "" when the connection is not known."""
+    cid = checkout_drive()
+    if not cid:
+        return ""
+    import commands                        # the main console, as every address the relay gives says it (DGO-1433)
+    office = (os.environ.get("DGO_OFFICE_ID") or "").strip().lower()
+    fid = "p" + base64.urlsafe_b64encode(path.encode("utf-8")).decode("ascii").rstrip("=")
+    return "%s/go/drive%s/open/%s?drive=%s" % (commands.CONSOLE, "." + office if office else "", fid,
+                                               urllib.parse.quote(cid, safe=""))
+
+
+def file_links(line: str, taken=()) -> list:
+    """[(offset, length, url)] in UTF-16 units: each file of the office `line` names (FILE_WORD), `url` its address in
+    «קבצים», or "" for a name more than one tracked file has, or when the drive is not known (said as code). A word
+    names a file when it is its path, or the end of exactly one tracked path: `follow.sh`, `relay/updates.py`. Never
+    inside a web address, nor over a span already linked (`taken`: (offset, length) pairs, UTF-16). Whatever goes
+    wrong here, [] — a file's link is never the reason a message does not go."""
+    try:
+        return _file_links(line, taken)
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _file_links(line: str, taken) -> list:
+    words = [m for m in FILE_WORD.finditer(line) if "/" in m.group(0) or "." in m.group(0)[1:]]
+    if not words:
+        return []
+    paths, names = office_files()
+    if not paths:
+        return []
+    web = [(m.start(), m.end()) for m in LINK.finditer(line)]
+    out = []
+    for m in words:
+        if any(s <= m.start() < e for s, e in web):
+            continue
+        word = m.group(0)[2:] if m.group(0).startswith("./") else m.group(0)
+        hits = [word] if word in paths else [         # its own path first: a deeper copy that ends the same is another
+            p for p in names.get(word.rsplit("/", 1)[-1], ()) if p.endswith("/" + word)]
+        if not hits:
+            continue                       # no tracked file has it: a word, or a web address — left as written
+        a, n = utf16(line[:m.start()]), utf16(m.group(0))
+        if any(a < s + ln and s < a + n for s, ln in taken):
+            continue
+        out.append((a, n, file_address(hits[0]) if len(hits) == 1 else ""))
+    return out
+
+
 def phone_text(text: str):
     """The message as a phone shows it right → (text, entities). The owner, msg 1943, on a list sent as plain text:
     «זה לא נראה טוב ולא ברור» — Telegram lays out each line by its FIRST strong character, so a Hebrew line that
@@ -593,13 +790,15 @@ def phone_text(text: str):
     no right-to-left mark and without the fences themselves — the owner, msg 3375: a calculation block written that
     way arrived as literal backticks with its numbers scrambled in the RTL line, «הפירמוט לא יצא טוב». An item's
     console address is said as its ref with the address inside it (a `text_link`), and the message's other refs link
-    to the same console (item_links; msg 5535, DGO-3591). Anything else is sent as it was written."""
+    to the same console (item_links; msg 5535, DGO-3591). A file of the office is said with its address in «קבצים»
+    inside it (file_links; msg 5821, DGO-3660). Anything else is sent as it was written."""
     shown = ITEM_URL.sub(lambda m: m.group(2), text)          # the language of what is SHOWN: an address is a ref now
     hebrew = len(HEBREW.findall(shown)) >= max(1, len(LATIN.findall(shown)))
     first = ITEM_URL.search(text)
     base = first.group(1) if first else ""
     keys = {m.group(2).rsplit("-", 1)[0] for m in ITEM_URL.finditer(text)}
     out, entities, at = [], [], 0
+    files_left = FILES_MAX
     lines = text.split("\n")
     i = 0
     while i < len(lines):
@@ -632,6 +831,13 @@ def phone_text(text: str):
         lead = RLM if hebrew and body and not body.startswith((RLM, LRM)) else ""    # a marked line keeps its own
         for off, n, url in links:
             entities.append({"type": "text_link", "offset": at + utf16(lead) + off, "length": n, "url": url})
+        files = file_links(body, [(o, n) for o, n, _ in links])[:files_left]          # the office's files (DGO-3660)
+        files_left -= len(files)
+        for off, n, url in files:
+            if url:
+                entities.append({"type": "text_link", "offset": at + utf16(lead) + off, "length": n, "url": url})
+            elif not bold:                 # the Bot API: bold may contain any entity but pre and code
+                entities.append({"type": "code", "offset": at + utf16(lead) + off, "length": n})
         if bold:
             entities.append({"type": "bold", "offset": at + utf16(lead) + utf16(mark), "length": utf16(body) - utf16(mark)})
         piece = lead + body
@@ -899,7 +1105,7 @@ def _main(argv) -> int:
         tok = bot_token(args.bot)
         chat = chat_id_of(args.chat, args.chat_id)
         text = with_cost(text, chat, args.for_msg, 1024)      # a caption's limit
-        res = post_file(tok, chat, args.attach, text, args.for_msg)
+        res = post_file(tok, chat, args.attach, text, args.for_msg, silent=args.silent)
         remember_session((res.get("chat") or {}).get("id") or chat, res.get("message_id"))
         if _ONCE is not None:
             _ONCE.sent(res.get("message_id"), res if args.announce else None)
@@ -927,7 +1133,7 @@ def _main(argv) -> int:
         sys.exit("say-group: %s — nothing was sent" % internal(text))
     for _path, _alt in _pictures:
         try:
-            got = post_file(tok, chat, _path, _alt[:1024], args.for_msg or "")
+            got = post_file(tok, chat, _path, _alt[:1024], args.for_msg or "", silent=args.silent)
         except SystemExit as e:            # Telegram refused the picture: the words still go, with the path said
             print("say-group: %s was not sent as a picture (%s) — left in the text" % (os.path.basename(_path), e))
             text = (text.rstrip() + "\n![%s](%s)" % (_alt, _path)).strip()

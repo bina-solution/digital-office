@@ -182,7 +182,7 @@ def test_the_dgos_language_is_read_from_the_compiled_locale_and_is_hebrew_withou
 def test_an_empty_proof_never_takes_the_next_paragraph_and_a_proof_stops_at_the_trailers():
     assert p.trailer("x\n\nProof:\n\nCloses: DGO-1\n") == ([], "")
     assert p.trailer("x\n\nProof: \n\nCloses: DGO-1\nCo-Authored-By: a <b>") == ([], "")
-    assert p.trailer("x\r\n\r\nProof: 17 tests pass\r\nCloses: DGO-1\r\nCo-Authored-By: C <person91@example.com>\r\n") == \
+    assert p.trailer("x\r\n\r\nProof: 17 tests pass\r\nCloses: DGO-1\r\nCo-Authored-By: C <person88@example.com>\r\n") == \
         (["DGO-1"], "17 tests pass"), "CRLF, and the proof written inside the trailer block"
 
 

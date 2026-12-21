@@ -19,6 +19,7 @@ is the declaration. This app has no service, port or screen: it is the index and
 
 - here, when its app is enabled;
 - `via <office> (<alias>)`, when a linked office publishes the app;
+- `through <hub>, the herd's hub`, when the operative says `herd: true` (its verb asks the hub by itself);
 - not reachable, otherwise.
 
 An operative marked `link: false` (the browser's `page` and `shot`, `n8n.status`) works only where

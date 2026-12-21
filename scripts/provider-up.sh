@@ -19,8 +19,22 @@
 # and an exit, or a container restarting again and again, as failed. A hook that fails is said and fails nothing.
 # Exit 0: up. 1: not up (the last lines say why). 3: up, and one of its hooks failed (said). 2: usage.
 #
-# Sourced, it only defines provider_hook, wait_up and bring_up: the caller supplies REPO, dc, say, TIMEOUT, POLL and
-# bad, as app-update.sh does.
+# Sourced, it only defines provider_hook, wait_up, bring_up and waits_said: the caller supplies REPO, dc, say, TIMEOUT,
+# POLL and bad, as app-update.sh does.
+
+# waits_said <log> <command…> — a build's output goes into <log> (its tail is shown when it fails), and the lines lib.sh
+# says while the build WAITS — for the heavy slot, in its line, for the host's or the VM's memory — or starts anyway
+# reach the caller's own output as they come (DGO-3666). Kept only in the log, they left `dgo update console` at
+# «== console» and nothing else for 28 minutes, a wait that looked like a hang. Its status is the command's. grep reads
+# the build (a bash `read` takes a byte per call: a build log of megabytes slowed its own build); and once grep is gone
+# (the caller's output closed) `cat` drains the rest, so tee never takes a SIGPIPE into the build it writes the log of.
+waits_said() {
+  local log="$1" re="\] (waiting[ :]|starting ')" l
+  shift
+  "$@" 2>&1 | tee "${log}" \
+    | { grep --line-buffered -E "${re}" | while IFS= read -r l; do printf '  %s\n' "${l}"; done; cat > /dev/null; }
+  return "${PIPESTATUS[0]}"
+}
 
 provider_hook() {   # root aid verb → 0 when the app has no such hook or it succeeded
   local hook="${REPO}/$1/$2/hooks/$3" rc
@@ -66,7 +80,7 @@ bring_up() {   # root aid seconds service… → 0 when its containers are up; t
   if [ "${PROVIDER_UP_BUILD:-always}" != missing ]; then
     log="$(mktemp)"
     # </dev/null: this runs inside the loop that reads the plan, and a command that reads stdin would eat it
-    if ! dc build "$@" >"${log}" 2>&1 </dev/null; then
+    if ! waits_said "${log}" dc build "$@" </dev/null; then
       say "  build FAILED — last lines:"; tail -5 "${log}" | sed 's/^/    /'; rm -f "${log}"; return 1
     fi
     rm -f "${log}"

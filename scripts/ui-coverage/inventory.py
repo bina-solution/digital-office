@@ -708,6 +708,8 @@ def x_single_view(man) -> list[dict]:
         "meet-zoom": "apps/meet-zoom/static/index.html",
         # [2026-11-13] the phone's own screen (state, start/stop, the live display) replaced noVNC's page: one view
         "android-emulator": "apps/android-emulator/server/screen/index.html",
+        # [2026-12-18] «הטלפון» (DGO-3686): one page, no router — the device, its screen, a message, the log
+        "phone": "apps/phone/static/app.js",
         # [2026-11-14] Azaria's own screen (EXU-64): one list, one conversation (`?s=` is data).
         "bina": "apps/bina-ds/web/app.js",
         # [2026-12-12] the local models (DGO-3266): one page — the models held, which are loaded, the memory in use;

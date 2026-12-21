@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -8,6 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -92,14 +96,21 @@ func TestAbsentAsksForTheMachineAndShowsItsProgress(t *testing.T) {
 				`<p class="raw" dir="ltr">the office&#39;s machine is being fetched: 34%</p>`}, nil},
 		{"unpacking", page, absentMachine{step: "the office's machine is being unpacked: 7%"}, 1,
 			[]string{"<h1>פורסים את מכונת הלשכה: 7%</h1>", `value="7"`}, nil},
-		{"refused: metered", page, absentMachine{refused: "the machine is 1 GB to fetch and the phone's network is metered: on Wi-Fi it is fetched — open the app again there"}, 0,
+		{"refused: metered", page, absentMachine{refused: refusalLine(Refusal{Code: RefusedMetered, GB: 1,
+			Words: "the machine is 1 GB to fetch and the phone's network is metered: on Wi-Fi it is fetched — open the app again there"})}, 0,
 			[]string{"<h1>מכונת הלשכה לא עולה כרגע</h1>", "והמכונה (1 GB) מורדת רק ברשת Wi-Fi", "the phone&#39;s network is metered", `http-equiv="refresh"`},
-			[]string{"<progress"}},
-		{"refused: no room", page, absentMachine{refused: "the phone has 3 GB free, and the machine needs 11 GB"}, 0,
+			[]string{"<progress", "&#34;code&#34;"}},
+		{"refused: no room", page, absentMachine{refused: refusalLine(Refusal{Code: RefusedNoRoom, FreeGB: 3, NeedGB: 11,
+			Words: "the phone has 3 GB free, and the machine needs 11 GB"})}, 0,
 			[]string{"פנויים 3 GB, והמכונה צריכה 11 GB"}, nil},
+		// DGO-3611: the numbers are the refusal's own, never read out of its words
+		{"refused: no room, its words saying other numbers", page, absentMachine{refused: refusalLine(Refusal{Code: RefusedNoRoom,
+			FreeGB: 2, NeedGB: 9, Words: "the phone has 3 GB free, and the machine needs 11 GB"})}, 0,
+			[]string{"פנויים 2 GB, והמכונה צריכה 9 GB"}, []string{"פנויים 3 GB"}},
 		// DGO-1723: «מכולות» is the owner's to install — the page says so in Hebrew and points to the one place that
 		// installs them; no raw English, no bar, and it asks nothing (a page that reloads never starts a 2 GB fetch)
-		{"refused: «מכולות» not installed", page, absentMachine{refused: "containers are not installed: the owner installs them from the status screen"}, 0,
+		{"refused: «מכולות» not installed", page, absentMachine{refused: refusalLine(Refusal{Code: RefusedNotInstalled,
+			Words: "containers are not installed: the owner installs them from the status screen"})}, 0,
 			[]string{"<h1>היישום הזה רץ על «מכולות»</h1>", "עוד לא מותקנות בטלפון הזה", `<a class="door" href="dgo://status" target="_top">התקנת מכולות</a>`},
 			[]string{`class="raw"`, "containers are not installed", "<progress"}},
 		{"refused, in words the page does not know", page, absentMachine{refused: "something new <b>"}, 0,
@@ -174,7 +185,7 @@ func TestAbsentSaysAMachineUpOrAnAskThatFailed(t *testing.T) {
 // and opens the door at the top of the window — never «install a new version». Without a door, or with one
 // that is no https URL, the page is as before; and a refusal of another kind (a metered network) keeps its own.
 func TestAbsentOpensTheDoorOnAPhoneWithNoMachine(t *testing.T) {
-	const noMachine = "this app carries no machine (DGO-1089): a container app cannot start"
+	noMachine := refusalLine(Refusal{Code: RefusedNoMachine, Words: "this app carries no machine (DGO-1089): a container app cannot start"})
 	page := func(door, refused string) string {
 		t.Setenv("DGO_PHONE_DOOR", door)
 		r := httptest.NewRequest(http.MethodGet, "/a/alerts/", nil)
@@ -195,9 +206,93 @@ func TestAbsentOpensTheDoorOnAPhoneWithNoMachine(t *testing.T) {
 			t.Errorf("door %q is no door: the page changed:\n%s", door, p)
 		}
 	}
-	metered := "the machine is 1 GB to fetch and the phone's network is metered: on Wi-Fi it is fetched — open the app again there"
+	metered := refusalLine(Refusal{Code: RefusedMetered, GB: 1,
+		Words: "the machine is 1 GB to fetch and the phone's network is metered: on Wi-Fi it is fetched — open the app again there"})
 	if p := page("https://console.staging.digital-office.co.il/", metered); strings.Contains(p, `class="door"`) {
 		t.Errorf("a metered network is not «no machine»: the door was offered:\n%s", p)
+	}
+	// DGO-3611: the code decides, not the words — words that read like «no machine» under another code open no door
+	if p := page("https://console.staging.digital-office.co.il/", refusalLine(Refusal{Code: RefusedFetchFailed,
+		Words: "this app carries no machine"})); strings.Contains(p, `class="door"`) {
+		t.Errorf("a failed fetch whose words say «carries no machine» was taken for no machine:\n%s", p)
+	}
+}
+
+// refusalLine is the app's refusal as NativeService writes it (Office.Refusal.line): one line of JSON.
+func refusalLine(r Refusal) string {
+	b, err := json.Marshal(r)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
+// The app's refusal codes are one set on both sides (DGO-3611): Office.java's Refusal constants are serve's
+// Refused* — a code the app writes that this core does not know is told only as raw words, and a code the core
+// knows that the app never writes is a dead branch. Every code but «not installed» (said on its own) has its Hebrew.
+func TestRefusalCodesAreTheAppsOwn(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "..", "android", "app", "src", "main", "java", "il", "co",
+		"digitaloffice", "app", "Office.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.Index(string(src), "static final class Refusal {")
+	if start < 0 {
+		t.Fatal("Office.java has no Refusal class")
+	}
+	body := string(src[start:])
+	end := strings.Index(body, "final String code")
+	if end < 0 {
+		t.Fatal("Office.java's Refusal has no `final String code` field: where its constants end is not known")
+	}
+	body = body[:end]
+	app := map[string]bool{}
+	for _, m := range regexp.MustCompile(`static final String [A-Z0-9_]+ = "([a-z0-9_]+)";`).FindAllStringSubmatch(body, -1) {
+		app[m[1]] = true
+	}
+	core := map[string]bool{}
+	for _, c := range []string{RefusedNotInstalled, RefusedNoMachine, RefusedOwnOffice, RefusedCrashLoop, RefusedBackground,
+		RefusedNoEngine, RefusedMetered, RefusedNoRoom, RefusedOffline, RefusedFetchFailed} {
+		core[c] = true
+		if c != RefusedNotInstalled && absentSays[c] == nil {
+			t.Errorf("code %q has no Hebrew on the waiting page", c)
+		}
+	}
+	if len(app) < 10 {
+		t.Fatalf("read %d codes in Office.java's Refusal: a reader that finds nothing proves nothing", len(app))
+	}
+	for c := range app {
+		if !core[c] {
+			t.Errorf("the app writes %q, which this core does not know", c)
+		}
+	}
+	for c := range core {
+		if !app[c] {
+			t.Errorf("this core knows %q, which the app never writes", c)
+		}
+	}
+	if len(absentSays) != len(core)-1 {
+		t.Errorf("absentSays says %d codes, the core has %d besides «not installed»", len(absentSays), len(core)-1)
+	}
+}
+
+// A refusal line: the app's JSON, or — from an app older than the codes — its words alone, of no known code.
+func TestParseRefusal(t *testing.T) {
+	for _, c := range []struct {
+		line string
+		want Refusal
+	}{
+		{"", Refusal{}},
+		{`{"code":"no_room","words":"the phone has 3 GB free","free_gb":3,"need_gb":11}`,
+			Refusal{Code: RefusedNoRoom, Words: "the phone has 3 GB free", FreeGB: 3, NeedGB: 11}},
+		{`{"code":"metered","words":"1 GB to fetch","gb":1}`, Refusal{Code: RefusedMetered, Words: "1 GB to fetch", GB: 1}},
+		{"the phone has 3 GB free, and the machine needs 11 GB", Refusal{Words: "the phone has 3 GB free, and the machine needs 11 GB"}},
+		{`{"words":"no code"}`, Refusal{Words: `{"words":"no code"}`}},
+		{`{"code":"no_room"`, Refusal{Words: `{"code":"no_room"`}},
+	} {
+		if got := ParseRefusal(c.line); got != c.want {
+			t.Errorf("ParseRefusal(%q) = %+v, want %+v", c.line, got, c.want)
+		}
 	}
 }
 

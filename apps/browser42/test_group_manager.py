@@ -1268,7 +1268,7 @@ class GoogleLoginFlowTests(unittest.TestCase):
     names selectors, never the account or the password."""
 
     PASSWORD = "Zq9-THEREALPASSWORD-of-this-test"
-    ACCOUNT = "person15.x@example.com"
+    ACCOUNT = "person19.x@example.com"
 
     class Page:
         # where each stage of the sign-in is: the address page, the password page, «Choose an account», landed,

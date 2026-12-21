@@ -31,7 +31,8 @@ DB = os.path.join(DATA, "techglob.db")
 NEWSFLOW = os.environ.get("NEWSFLOW_URL", "http://newsflow:8991").rstrip("/")
 DEEPSEEK = os.environ.get("TECHGLOB_LLM_URL", "https://api.deepseek.com/chat/completions")
 MODEL = os.environ.get("TECHGLOB_MODEL", "deepseek-chat")
-BASE = os.environ.get("TECHGLOB_BASE_URL", "https://techglob.staging.digital-office.co.il").rstrip("/")
+# the site's own domain: its canonical, sitemap and robots name it, so Google indexes techglob.co.il, not staging (msg 5835)
+BASE = os.environ.get("TECHGLOB_BASE_URL", "https://techglob.co.il").rstrip("/")
 UA = f"Mozilla/5.0 (compatible; techglob/1.0; +{BASE}/about.html)"
 
 #: newsflow's categories that are technology news, and the site section each one suggests

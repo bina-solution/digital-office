@@ -231,7 +231,8 @@ FAMILIES = ("fable", "opus", "sonnet", "haiku")
 #: «/» menu routes now (spoken: «היי glm», «היי coding»), from the catalog itself, so a provider connected later needs no
 #: line here (DGO-3550: «היי glm» went to Opus, msg 5341). Never any other Latin word: «היי Moshe» is a greeting to a
 #: person. A Hebrew word is heard by its sound (heard): «היי גלם» is GLM with no line here either (DGO-3551). It routes
-#: THAT message; the group's default model changes only by «הגדר מודל <שם>» / «set model <name>» (commands.SET_MODEL).
+#: THAT message; the group's default model changes only by «הגדר מודל <שם>» / «set model <name>» (commands.SET_MODEL),
+#: or «הגדר ספק <שם>» with one of the words below (commands.SET_PROVIDER, DGO-3681).
 HEBREW_MODELS = {
     "opus": "opus", "sonnet": "sonnet", "fable": "fable", "haiku": "haiku", "claude": "sonnet",
     "gemini": "gemini", "deepseek": "ds", "ds": "ds",
@@ -645,7 +646,7 @@ def runs_on(pick: dict, doc) -> str:
 #: lanes (lanes.py) and the group's own session (run.py) — whose door is DERIVED from it (door_of), never chosen. It
 #: replaced eight homes that erased one another (§3.3): `azaria.door`, this redis key (LEGACY_KEY: run.py moves it once
 #: into the setting and deletes it), the screen's `door-chosen`, `GROUP_DEFAULT_MODEL`.
-LEGACY_KEY = "REDACTED-value-1"
+LEGACY_KEY = "dgo:desk:route-model:%s"
 #: THE OWNER'S RULE, msg 4031 (2026-12-10, DGO-3143): «אמרתי מפורש שאין הגבלה על הסשנים אז אם אני שולח הודעה שלא מגיבה על
 #: הודעה קיימת זה פשוט יוצר סשן חדש». With no model chosen, a plain message is a route's like any chosen one: a NEW
 #: session of its own, answered at once (the door never holds it, `lane: "group"`) — never a line behind the answerer's
@@ -1118,8 +1119,10 @@ def keep_default(door, before: dict, pick: dict, pause=time.sleep, tries: int = 
         if not k:
             return "lost"
         try:
+            # `default: True`: a door that keeps a session's select off the default (bina-ds DGO-3645) puts it back only
+            # when asked; an older one saves every select, this one too
             door("POST", "/v1/sessions/%s/model" % k, dict(
-                {"provider": before["provider"], "model": before["model"]},
+                {"provider": before["provider"], "model": before["model"], "default": True},
                 **({"effort": before["reasoningEffort"]} if before.get("reasoningEffort") else {})))
         finally:
             try:
@@ -1454,7 +1457,7 @@ EARLY_S = 120                    # an opening no route took within this is let g
 #: The route's own lease stays what it was — taken by whichever of the reader and the loop comes first — and that route,
 #: in this same process, finds the opening shown (take_early) and continues it. Not the lease itself: a reader holding
 #: it before its route existed let a loop that skipped the message lose it when that route then failed (second reader).
-OPENED_KEY = "REDACTED-value-2"
+OPENED_KEY = "dgo:desk:route-opened:%s:%s"
 
 
 class _Voice:

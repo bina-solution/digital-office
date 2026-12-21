@@ -1,0 +1,89 @@
+{
+  "id": "ai-openwebui",
+  "title": {
+    "he": "צ׳אט עם מודלים",
+    "en": "Open WebUI"
+  },
+  "layer": 3,
+  "people": "admins",
+  "accounts": {
+    "users": "bridge",
+    "bridge": "bridge/office_bridge.py",
+    "test": "test_ai_openwebui.py"
+  },
+  "kind": "service",
+  "page": "ai",
+  "version": "0.1.0",
+  "summary": {
+    "he": "Open WebUI — מסך צ׳אט מלא מעל המודלים של הלשכה (Ollama): שיחות, היסטוריה ובחירת מודל, על המחשב שלך ובלי מנוי. כל חשבון של הלשכה נכנס בלי סיסמה",
+    "en": "Open WebUI — a full chat screen over the office's own models (Ollama): conversations, history and a model picker, on your machine and with no subscription. Every office account opens it with no password"
+  },
+  "capabilities": [
+    {
+      "name": "ai-chat",
+      "type": "protocol",
+      "endpoint": "http://ai-openwebui:8080",
+      "required_ops": ["state", "models", "chat"]
+    }
+  ],
+  "ops": [
+    {"id": "state", "method": "GET", "path": "/health", "access": "read", "verb": "status",
+     "summary": {"he": "האם המסך למעלה, איזו גרסה, לאיזה Ollama הוא פונה וכמה מודלים הוא רואה", "en": "is the screen up, which version, which Ollama it asks and how many models it sees"}},
+    {"id": "models", "method": "GET", "path": "/api/models", "access": "read", "verb": "models",
+     "summary": {"he": "המודלים שהצ׳אט מציע", "en": "the models the chat offers"}},
+    {"id": "chat", "method": "POST", "path": "/api/chat/completions", "access": "write", "verb": "ask",
+     "summary": {"he": "שאלה אחת למודל, דרך אותו נתיב שהמסך קורא לו", "en": "one question to a model, through the route the screen itself calls"}}
+  ],
+  "use": [
+    {"capability": "identity", "strength": "requires", "after": true},
+    {"capability": "llm-local", "strength": "wants", "after": false, "dependency": "weak"},
+    {"capability": "kv", "strength": "wants", "after": false, "dependency": "weak"}
+  ],
+  "connections": [],
+  "compose": "docker-compose.yml",
+  "agent": {
+    "context": "AGENT.md",
+    "order": 86
+  },
+  "routing": [
+    {
+      "host": "ai-openwebui",
+      "port": 8080,
+      "auth": "sso",
+      "middlewares": ["ai-openwebui-embed"],
+      "module": {
+        "group": "בינה מלאכותית",
+        "icon": "message",
+        "embed": false,
+        "external": true,
+        "alias": "ai-openwebui",
+        "id": "ai-openwebui",
+        "name": "צ׳אט עם מודלים",
+        "desc": "Open WebUI — צ׳אט מלא מעל המודלים המקומיים של הלשכה, במקום מנוי לצ׳אט בענן",
+        "order": 31
+      },
+      "sso": {
+        "slug": "ai-openwebui",
+        "display_name": "Open WebUI",
+        "default_host": "ai-openwebui.localhost",
+        "base_url_env": "AI_OPENWEBUI_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://ai-openwebui:8080/health",
+      "interval": "60s"
+    }
+  },
+  "data": {
+    "paths": ["data/ai-openwebui/state"],
+    "on_uninstall": "keep"
+  },
+  "resources": {
+    "cpus": "1",
+    "memory": "768M"
+  }
+}

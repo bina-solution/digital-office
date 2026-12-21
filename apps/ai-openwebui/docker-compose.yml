@@ -1,0 +1,89 @@
+# «צ׳אט עם מודלים» — Open WebUI (github.com/open-webui/open-webui), the chat screen over the office's own models.
+# ONE service, the engine itself, upstream's image untouched and pinned by digest. The SLIM image on purpose: 0.78 GB
+# on disk against the full one's 4–5 GB, and about 300 MiB at rest — it carries no torch, no embedding model and no
+# Whisper, so chat against Ollama is whole and document search (RAG) is not here (AGENT.md says how it would be).
+#
+# WHICH OLLAMA: AI_OPENWEBUI_OLLAMA_URL in .env, else the office's own (OLLAMA_INTERNAL_URL, http://ollama:11434).
+# An office whose models run on a linked office (the HP: the Dell's) names that office's door there —
+# http://ollama.<office>:<link port>, as .generated/registry/remote.<office>.ollama.json gives it.
+#
+# WHO SIGNS IN: nobody types a password. The office's sign-in stands in front of every route (app.json `auth: sso`,
+# admins only), and the office's user name becomes the person's own Open WebUI account on the first open — by this
+# office's edge and by a link's door alike (the hub's console): bridge/office_bridge.py wraps the engine's app, and
+# writes the one header the engine trusts from `x-authentik-username`. No port is published: only the office's
+# network reaches 8080, a forged name there opens a plain `user`'s chat, and the engine's admin is the container's own.
+services:
+  ai-openwebui:
+    image: ghcr.io/open-webui/open-webui:v0.14.2-slim@sha256:47559367977a7e68ad67d1cb44680f578b87f619f2ea378cf7aa164bd7d7a482
+    container_name: ai-openwebui-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: ai-openwebui
+    restart: unless-stopped
+    # upstream's start.sh, serving the office's bridge around the engine's app (bridge/start-office.sh says how)
+    entrypoint: ["bash", "/opt/dgo/start-office.sh"]
+    environment:
+      - PYTHONPATH=/opt/dgo
+      - OLLAMA_BASE_URL=${AI_OPENWEBUI_OLLAMA_URL:-${OLLAMA_INTERNAL_URL:-http://ollama:11434}}
+      # only the office's own models: no cloud endpoint is asked, and none is offered in the screen
+      - ENABLE_OPENAI_API=false
+      # the office's account IS the account (the bridge app.json `accounts` declares; test_ai_openwebui.py holds it).
+      # These two names are written by office_bridge.py alone — a caller's own copy is removed there
+      - WEBUI_AUTH=true
+      - WEBUI_AUTH_TRUSTED_EMAIL_HEADER=X-Office-Email
+      - WEBUI_AUTH_TRUSTED_NAME_HEADER=X-Office-Name
+      # the caller's address is the socket's own, never what a header says: the bridge keeps the engine's admin to
+      # the loopback, and uvicorn would otherwise believe any X-Forwarded-For (start.sh's default is `*`)
+      - FORWARDED_ALLOW_IPS=127.0.0.1
+      # a person is a plain `user`: they chat with every model the office holds (BYPASS_MODEL_ACCESS_CONTROL — a
+      # `user` otherwise sees none until an admin shares one) and cannot add Functions, the Python the server runs.
+      # `pending`, upstream's default, is a locked screen nobody in the office could open
+      - DEFAULT_USER_ROLE=user
+      - BYPASS_MODEL_ACCESS_CONTROL=true
+      - AI_OPENWEBUI_ACCOUNT_DOMAIN=${AI_OPENWEBUI_ACCOUNT_DOMAIN:-office.internal}
+      # this file is the declaration: a setting changed in the admin screen does not outlive a restart
+      - ENABLE_PERSISTENT_CONFIG=false
+      # the session key is made once, in the app's own store — never in .env and never in the image's layer
+      - WEBUI_SECRET_KEY_FILE=/app/backend/data/.webui_secret_key
+      # nothing leaves the office: no model fetched from Hugging Face, no version check, no telemetry
+      - OFFLINE_MODE=true
+      - ENABLE_VERSION_UPDATE_CHECK=false
+      - ANONYMIZED_TELEMETRY=false
+      - DO_NOT_TRACK=true
+      - SCARF_NO_ANALYTICS=true
+      # the CLI's own user name (cli.py signs in as it on the container's loopback; it is the engine's admin, and
+      # the bridge honours the name from the loopback only), and the flow
+      - AI_OPENWEBUI_CLI_ACCOUNT=${AI_OPENWEBUI_CLI_ACCOUNT:-dgo-cli}
+      - AI_OPENWEBUI_DEFAULT_MODEL=${AI_OPENWEBUI_DEFAULT_MODEL:-}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    volumes:
+      - ../../data/ai-openwebui/state:/app/backend/data
+      # the office's sign-in in front of the engine, and the start that puts it there — read-only
+      - ./bridge/office_bridge.py:/opt/dgo/office_bridge.py:ro
+      - ./bridge/start-office.sh:/opt/dgo/start-office.sh:ro
+      # the office's one flow publisher (flow.v1), read-only
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+    labels:
+      # the console may frame the screen, and no other site (app.json names this middleware on the route)
+      - traefik.http.middlewares.ai-openwebui-embed.headers.contentsecuritypolicy=frame-ancestors 'self' http://${CONSOLE_BASE_URL} https://${CONSOLE_BASE_URL}
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 768M
+        reservations:
+          cpus: '0.05'
+          memory: 128M
+    networks: [traefik-network]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=5)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+networks:
+  traefik-network:
+    external: true

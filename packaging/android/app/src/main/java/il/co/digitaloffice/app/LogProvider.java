@@ -38,6 +38,9 @@ public class LogProvider extends ContentProvider {
 
     @Override
     public boolean onCreate() {
+        // a provider is created when the app's process starts, before any of its screens: the one place from
+        // which every screen of the office is counted from its first moment (Screens, DGO-3686)
+        Screens.watch(getContext());
         return true;
     }
 

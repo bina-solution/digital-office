@@ -30,6 +30,7 @@ Every app of this release, from its own manifest (`app.json` — its title, in E
 |---|---|---|
 | [`accounting`](accounting/) | Accounting · הנהלת חשבונות | The business's books in one place: journal, ledger, VAT, allocation numbers and the Israeli uniform structure — beside the full Israeli accounting course |
 | [`accounts`](accounts/) | Accounts · חשבונות | The office's accounts: each one's user name, the entity it is — where everything about the person is kept — its permissions, and its ways in |
+| [`ai-openwebui`](ai-openwebui/) | Open WebUI · צ׳אט עם מודלים | Open WebUI — a full chat screen over the office's own models (Ollama): conversations, history and a model picker, on your machine and with no subscription. Every office account opens it with no password |
 | [`android-emulator`](android-emulator/) | Android emulator · אמולטור אנדרואיד | An Android phone emulated in the office: seen and used from its screen, APKs installed on it, kept cool by the machine's heat |
 | [`any-concurrency`](any-concurrency/) | Any Concurrency · כל מקביל | Deployment-wide concurrency observability |
 | [`apitools`](apitools/) | API Tools · כלי מסמכים | OCR, value extraction, Hebrew speech-to-text and the document ledger |
@@ -84,6 +85,7 @@ Every app of this release, from its own manifest (`app.json` — its title, in E
 | [`ollama`](ollama/) | Ollama · מודלים מקומיים | Run local LLMs on your own hardware |
 | [`openhands`](openhands/) | OpenHands · סוכן קוד | Autonomous coding agent |
 | [`operatives`](operatives/) | Operative Collective · אוסף האופרטיבים | Every action the office can do, as one short plain-text recipe each: where it runs, and the one a request needs |
+| [`phone`](phone/) | Phone · הטלפון | The phone this DGO runs on, in the DGO's hands: its SMS, its calls, its installed apps and its screen — only what the owner allowed on the device, every act in a log |
 | [`portainer`](portainer/) | Portainer · ניהול מכולות | Docker container management |
 | [`project-pln`](project-pln/) | Projects · ניהול פרויקטים | Self-hosted Plane — projects, work items, cycles and modules, with no cloud dependency |
 | [`raphael`](raphael/) | Raphael · רפאל | The guardian agent's automations — scheduled n8n scans that trigger Raphael only on an anomaly. Owns no container; the agent itself is a bina-ds preset. |

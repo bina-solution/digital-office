@@ -116,7 +116,7 @@ func (s *server) down(w http.ResponseWriter, r *http.Request, again bool) bool {
 		s.machine.Forget()
 	}
 	if why := s.machine.Refused(); why != "" {
-		reply(w, http.StatusServiceUnavailable, object("ok", false, "error", refusalSaid(why)))
+		reply(w, http.StatusServiceUnavailable, object("ok", false, "error", refusalSaid(ParseRefusal(why))))
 		return true
 	}
 	if err := s.machine.Want(); err != nil {
@@ -130,13 +130,49 @@ func (s *server) down(w http.ResponseWriter, r *http.Request, again bool) bool {
 	return true
 }
 
+// The app's refusals by code (NativeService writes them through Office.Refusal, whose constants these are — a Go
+// test reads Office.java and fails on a code one side has and the other has not, DGO-3611).
+const (
+	RefusedNotInstalled = "not_installed" // «מכולות» not installed: the owner's step, on the status screen (DGO-1723)
+	RefusedNoMachine    = "no_machine"    // this APK carries no machine and names none to fetch (DGO-1089)
+	RefusedOwnOffice    = "own_office"    // the machine's own office runs on this phone (its notification stops it)
+	RefusedCrashLoop    = "crash_loop"    // the machine ended within two minutes of starting, three times running
+	RefusedBackground   = "background"    // Android did not let a foreground start while the app was out of view
+	RefusedNoEngine     = "no_engine"     // no QEMU in this APK, and AVF cannot run the machine here yet
+	RefusedMetered      = "metered"       // GB to fetch, and the phone's network is a data plan
+	RefusedNoRoom       = "no_room"       // FreeGB free, NeedGB needed
+	RefusedOffline      = "offline"       // the phone is on no network
+	RefusedFetchFailed  = "fetch_failed"  // the fetch or the unpack failed (what came down stays)
+)
+
+// Refusal is the app's reason it could not start the machine (run/machine-refused): one line of JSON whose Code
+// every reader switches on, and the app's own English Words, shown as a raw line and never read to learn why
+// (DGO-3611 — they were, by a regex here and another in Office.java, each with its own Hebrew). A line that is
+// not such JSON (an app older than the code) is a refusal of no known code, its text the words.
+type Refusal struct {
+	Code   string `json:"code"`
+	Words  string `json:"words"`
+	GB     int    `json:"gb,omitempty"`
+	FreeGB int    `json:"free_gb,omitempty"`
+	NeedGB int    `json:"need_gb,omitempty"`
+}
+
+// ParseRefusal reads the app's refusal line; "" is no refusal (the zero Refusal).
+func ParseRefusal(line string) Refusal {
+	var r Refusal
+	if strings.HasPrefix(line, "{") && json.Unmarshal([]byte(line), &r) == nil && r.Code != "" {
+		return r
+	}
+	return Refusal{Words: line}
+}
+
 // refusalSaid is the app's refusal as the owner's dialog shows it: «מכולות» not installed (DGO-1723) is no failure
 // but a step of his, said in Hebrew with where to take it; any other refusal is the app's own words, as before.
-func refusalSaid(why string) string {
-	if notInstalled.MatchString(why) {
+func refusalSaid(r Refusal) string {
+	if r.Code == RefusedNotInstalled {
 		return "היישום הזה רץ על «מכולות», שעוד לא מותקנות בטלפון הזה. מתקינים אותן פעם אחת במסך מצב הלשכה (dgo://status)."
 	}
-	return why
+	return r.Words
 }
 
 // enableInMachine is a container app's enable on the phone's core: handed to the machine's app-management
@@ -172,7 +208,7 @@ func (s *server) disableInMachine(w http.ResponseWriter, r *http.Request) bool {
 	if port == 0 {
 		s.waiting.take(aid) // the owner wants it off: an enable asked before the machine was up is not handed on
 		if why := s.machine.Refused(); why != "" {
-			reply(w, http.StatusServiceUnavailable, object("ok", false, "error", refusalSaid(why)))
+			reply(w, http.StatusServiceUnavailable, object("ok", false, "error", refusalSaid(ParseRefusal(why))))
 			return true
 		}
 		if err := s.machine.Want(); err != nil {

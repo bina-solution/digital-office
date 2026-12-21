@@ -493,3 +493,89 @@ test("an item being started is the start's own: the limit never takes it from un
   await going;
   assert.deepEqual(failed, [], "nothing reported stale");
 });
+
+// DGO-3670, measured on the HP 2026-12-18: the desk's worker for DGO-3642 (`pending-53002f31`, #3 in line) was dropped
+// «stale» at 02:28:56Z because four workers' turns ran longer than the line's 30 min — and 8 more starts that day. A
+// worker's start waits for a free slot however long the cap holds it: only the time it COULD have started counts.
+test("a worker's start is never stale for waiting at the cap; a message to a session keeps the short limit (DGO-3670)", async () => {
+  const file = tmpFile();
+  let t = 1_000_000, running = 1;
+  const started = [], failed = [];
+  const q = createTurnQueue({ file, cap: 1, active: () => running, log: quiet, now: () => t, maxAge: 30 * 60000,
+                              start: async (it) => { started.push(it.target); return {}; },
+                              failed: (it, e) => failed.push([it.target, e.code]) });
+  q.enqueue("new", "pending-desk", "the worker's brief");
+  q.enqueue("send", "local_busy", "a message to a running session");
+  for (let i = 0; i < 120; i++) { t += 60000; await q.tick(); }     // two hours at the cap, a look a minute
+  assert.deepEqual(failed, [["local_busy", "stale"]], "the message goes stale as before (DGO-3159); the start does not");
+  const [kept] = onDisk(file);
+  assert.equal(kept.target, "pending-desk");
+  assert.ok(kept.capped >= 119 * 60000, `the cap's wait is kept on disk, for a restart: ${kept.capped}`);
+  running = 0;                                                       // a slot frees
+  await q.tick();
+  assert.deepEqual(started, ["pending-desk"], "it starts the moment a slot is free");
+});
+
+test("a later word for a session a refused start made is a message: the short limit, at the cap too (DGO-3670)", async () => {
+  const file = tmpFile();
+  let t = 1_000_000;
+  const failed = [];
+  const q = createTurnQueue({ file, cap: 1, active: () => 1, log: quiet, now: () => t, maxAge: 30 * 60000,
+                              starts: (it) => it.target !== "pending-refused", start: async () => ({}),
+                              failed: (it, e) => failed.push([it.target, e.code]) });
+  q.enqueue("new", "pending-refused", "a later word: it goes into the session the refused start made");
+  q.enqueue("new", "pending-start", "a start");
+  for (let i = 0; i < 31; i++) { t += 60000; await q.tick(); }
+  assert.deepEqual(failed, [["pending-refused", "stale"]]);
+});
+
+test("the memory floor holds a worker's start as the cap does: not stale for that wait (DGO-3670)", async () => {
+  const file = tmpFile();
+  let t = 1_000_000, roomy = false;
+  const failed = [], started = [];
+  const q = createTurnQueue({ file, cap: 4, active: () => 0, room: () => roomy, log: quiet, now: () => t, maxAge: 30 * 60000,
+                              start: async (it) => { started.push(it.target); return {}; },
+                              failed: (it, e) => failed.push([it.target, e.code]) });
+  q.enqueue("new", "pending-floor", "a brief");
+  for (let i = 0; i < 90; i++) { t += 60000; await q.tick(); }
+  assert.deepEqual(failed, []);
+  roomy = true;
+  await q.tick();
+  assert.deepEqual(started, ["pending-floor"]);
+});
+
+test("a worker's start that could have gone and did not is stale after the limit, said «never started» (DGO-3670)", async () => {
+  const file = tmpFile();
+  let t = 1_000_000;
+  const failed = [];
+  const q = createTurnQueue({ file, cap: 1, active: () => 0, log: quiet, now: () => t, maxAge: 30 * 60000,
+                              retryable: () => true, start: async () => refuse("no-app"),
+                              failed: (it, e) => failed.push([it.target, e.code, e.message]) });
+  q.enqueue("new", "pending-away", "a brief");
+  for (let i = 0; i < 31; i++) { t += 60000; await q.tick(); }     // a free slot all along: the app was away
+  assert.deepEqual(failed.map((f) => f.slice(0, 2)), [["pending-away", "stale"]]);
+  assert.match(failed[0][2], /never started/, failed[0][2]);
+});
+
+test("a later message of a promise keeps the cap's wait when its start makes it a session's message (DGO-3670)", async () => {
+  const file = tmpFile();
+  let t = 1_000_000, running = 1;
+  const started = [], failed = [];
+  let q = null;
+  q = createTurnQueue({ file, cap: 1, active: () => running, log: quiet, now: () => t, maxAge: 30 * 60000,
+                        start: async (it) => {
+                          started.push([it.kind, it.target, it.text]);
+                          if (it.kind === "new") q.keep(it.target, "local_made");
+                          return {};
+                        },
+                        failed: (it, e) => failed.push([it.target, e.code]) });
+  q.enqueue("new", "pending-p", "the brief");
+  q.enqueue("new", "pending-p", "a second word for it");
+  for (let i = 0; i < 90; i++) { t += 60000; await q.tick(); }
+  running = 0;
+  await q.tick();                                                    // its start: the second is now a message to local_made
+  t += 60000;
+  await q.tick();
+  assert.deepEqual(failed, [], "the second word waited for the cap too — never stale the moment its session is made");
+  assert.deepEqual(started, [["new", "pending-p", "the brief"], ["send", "local_made", "a second word for it"]]);
+});

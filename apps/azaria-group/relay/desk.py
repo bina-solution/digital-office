@@ -554,16 +554,35 @@ def carried(rec: dict, t: float) -> list:
             if not p.get("kept") and not p.get("superseded") and not p.get("ended") and parse_at(p.get("due")) > t]
 
 
-#: the session that made a promise, as `--by` declares it for a worker the desk started: «worker <sid>», or the id
-MAKER = re.compile(r"(?:worker\s+)?(local_[0-9a-f]{8}[0-9a-f-]*)", re.I)
+#: the session that made a promise, as `--by` declares it for a worker the desk started: «worker <sid>», or the id — a
+#: session (`local_…`), or a promise of the Claude door's line (`pending-…`, a worker started at its cap: DGO-3670)
+MAKER = re.compile(r"(?:worker\s+)?((?:local_|pending-)[0-9a-f]{8}[0-9a-f-]*)", re.I)
+#: a worker of the Claude door's line in a promise's words: «worker pending-53002f31: dgo agent orphans…» (msg 5720)
+LINE_PROMISE = re.compile(r"\bworker\s+(pending-[0-9a-f]{8}[0-9a-f-]*)", re.I)
+#: every session or promise id the words name: a worker is read from them only when it is the one id they name
+ANY_ID = re.compile(r"\b(?:local_|pending-)[0-9a-f]{8}", re.I)
 
 
 def maker(p: dict) -> str:
-    """The session of THIS office that made a promise, when its `by` names one; "" otherwise. Never read out of the
-    promise's words: «worker local_c54675c9 on the Dell …» (msg 4663) names a session of another office, which this
-    office's doors never held — read against the HP's list it looked gone, and it was alive on the Dell (DGO-3534)."""
-    m = MAKER.fullmatch(str(p.get("by") or "").strip()) if isinstance(p, dict) else None
-    return m.group(1).lower() if m else ""
+    """The session of THIS office that made a promise, when its `by` names one; else a promise of the Claude door's line
+    its words name; "" otherwise. A SESSION is never read out of the promise's words: «worker local_c54675c9 on the
+    Dell …» (msg 4663) names a session of another office, which this office's doors never held — read against the HP's
+    list it looked gone, and it was alive on the Dell (DGO-3534). A promise of the line (`pending-…`) is: it is asked of
+    the door by its id, never looked for in a list, and only that door's own «dropped» ends it — an id it never gave
+    is unknown, never a death. Msg 5720's promise named its worker in its words only, and the line had dropped it four
+    hours before the sweep that still called it «overdue» (DGO-3670). Only as «worker pending-…», and only when it is
+    the one id the words name: «pending-53002f31 was dropped; re-sent as worker pending-9a1b…» names the dead one too,
+    and is never guessed (the second reader) — a promise that would end at once on its predecessor's drop."""
+    if not isinstance(p, dict):
+        return ""
+    m = MAKER.fullmatch(str(p.get("by") or "").strip())
+    if m:
+        return m.group(1).lower().rstrip("-")
+    what = str(p.get("what") or "")
+    w = LINE_PROMISE.search(what)
+    if not w or len({i.lower() for i in ANY_ID.findall(what)}) != 1:
+        return ""
+    return w.group(1).lower().rstrip("-")
 
 
 def _owed(rec: dict) -> list:
@@ -589,20 +608,24 @@ def end_gone(rec: dict, gone, at: str = "", wait_s: float = MISSING_S) -> list:
     """The promises still owed whose maker session no longer exists end by themselves, each with its reason
     (`ended_why`): the request is then one nobody carries, handed over when it idles, not «promise overdue» at the
     head of every sweep for ever — the only way out was a new promise, the move the sweep forbids (DGO-3534).
-    `gone(sid)`: the reason when the office's doors answered and none holds that session, "" when one does — asked only
-    when every door answered: unknown is never a death. The first listing that misses it marks it (`missing_since`),
-    one `wait_s` later that misses it still ends it, and one that holds it clears the mark. Returns the promises it
-    ended."""
+    `gone(sid)`: the reason when the office's doors answered and none holds that session, "" when one does, None when
+    they could not say — unknown is never a death, and changes nothing. The first listing that misses it marks it
+    (`missing_since`), one `wait_s` later that misses it still ends it, and one that holds it clears the mark. A promise
+    of the Claude door's line (`pending-…`) is no listing that may miss: its reason is that door's own «dropped», and
+    it ends at once — «the worker never started» (DGO-3670). Returns the promises it ended."""
     stamp, out = at or now(), []
     for p in _owed(rec):
         sid = maker(p)
         if not sid:
             continue
-        why = str(gone(sid) or "").strip()
+        why = gone(sid)
+        if why is None:
+            continue
+        why = str(why or "").strip()
         if not why:
             p.pop("missing_since", None)
             continue
-        if parse_at(stamp) - parse_at(p.setdefault("missing_since", stamp)) >= wait_s:
+        if sid.startswith("pending-") or parse_at(stamp) - parse_at(p.setdefault("missing_since", stamp)) >= wait_s:
             p["ended"], p["ended_why"] = stamp, why[:300]
             out.append(p)
     return out
@@ -672,6 +695,12 @@ def one_line(rec: dict, t: float, width: int = 110) -> str:
     late = overdue(rec, t)
     if late:
         bits.append("promise overdue: «%s»" % late[0]["what"][:60])
+    elif rec.get("state") in OPEN and not carried(rec, t):
+        # a promise its maker can no longer keep (end_gone): why nobody carries it — «the worker never started» (DGO-3670)
+        dead = [p for p in rec.get("promises") or [] if isinstance(p, dict) and p.get("ended_why")
+                and not p.get("kept") and not p.get("superseded")]
+        if dead:
+            bits.append("nobody carries it: «%s»" % str(dead[-1]["ended_why"])[:90])
     if waits_on_him(rec, t):
         bits.append("WAITS ON HIM: «%s»" % str(rec["blocked"].get("needs") or "")[:60])
     return "  ".join(bits) + "  «" + text + "»"
@@ -679,7 +708,7 @@ def one_line(rec: dict, t: float, width: int = 110) -> str:
 
 def sweep_text(recs: list, t: float, limit: int = 8) -> str:
     """The message the sweep sends the answerer. Short, in the order to work, and with the one rule that the
-    thread proved is not obvious: a reply is not progress."""
+    thread proved is not obvious: a reply is not progress. The relay adds orphans_line under it (DGO-3671)."""
     # No capacity gate here any more: «at most two workers, nothing while the load is above 8» held on a machine that is
     # always above 8, so every request became «waiting for capacity» and nothing moved (DGO-2620, 592 promises on 65
     # requests). The relay's lanes (lanes.py) carry the long work; the lanes' one guard is the machine's free memory.
@@ -697,6 +726,31 @@ def sweep_text(recs: list, t: float, limit: int = 8) -> str:
     if len(recs) > limit:
         lines.append("· … and %s more: ./dgo telegram desk list" % (len(recs) - limit))
     return "\n".join(lines)
+
+
+def plural(n: int, one: str, many: str) -> str:
+    return "%d %s" % (n, one if n == 1 else many)
+
+
+def orphans_line(orphans) -> str:
+    """The sweep's line for the checkout's uncommitted files whose writing session left every door (the Claude door's
+    `/v1/orphans`, DGO-3671), by item — "" when there are none or the door could not say. Measured 2026-12-18 (DGO-3642):
+    after the account switch the desk found lane-2's, e01fc967's and lane-3's uncommitted work only by searching the
+    transcripts by hand."""
+    rows = (orphans or {}).get("orphans") if isinstance(orphans, dict) else None
+    rows = [o for o in rows if isinstance(o, dict)] if isinstance(rows, list) else []
+    if not rows:
+        return ""
+    by = {}
+    for o in rows:
+        by.setdefault(str(o.get("item") or "no item"), []).append(o)
+    items = sorted(by.items(), key=lambda kv: -len(kv[1]))
+    shown = ", ".join("%s (%s)" % (k, len(v)) for k, v in items[:6]) + (", …" if len(items) > 6 else "")
+    sessions = {str(o.get("session") or o.get("cli")) for o in rows}
+    return ("· UNCOMMITTED WORK NOBODY CARRIES: %s changed by %s that left every door — `./dgo agent orphans` names "
+            "each with its session and item. Give each to its item (a note there, for whoever carries it next) or "
+            "commit it on its item; never leave it, never revert it blind (DGO-3671). By item: %s"
+            % (plural(len(rows), "file", "files"), plural(len(sessions), "session", "sessions"), shown))
 
 
 # ── redis (the relay's RESP client, passed in) ────────────────────────────────────────────────────────────────

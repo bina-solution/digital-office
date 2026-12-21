@@ -27,10 +27,11 @@ if need or not bash4 or not Path("/proc/self").is_dir():
     sys.exit(1)
 
 # ON THE CI, ONLY WHEN WHAT IT TESTS CHANGED SINCE THE LAST GREEN (scripts/ci/since_green.py; 36 s of G72's one
-# `scripts/` worker on batches 114 and 115): the three suites, the lib.sh they source, the two ops scripts they run, and
-# the thresholds heavy-ready.sh sources
+# `scripts/` worker on batches 114 and 115): the three suites, the lib.sh they source, the two ops scripts they run, the
+# line both keep (heavy-queue.sh, DGO-3666) and the thresholds heavy-ready.sh sources
 SUBJECTS = ("scripts/test_heavy_suites.py", *(f"scripts/{s}" for s in SUITES), "scripts/lib.sh",
-            "scripts/ops/heavy-ready.sh", "scripts/ops/heavy-hold.sh", "scripts/ops/admission-thresholds.sh")
+            "scripts/ops/heavy-ready.sh", "scripts/ops/heavy-hold.sh", "scripts/ops/heavy-queue.sh",
+            "scripts/ops/admission-thresholds.sh")
 _spec = importlib.util.spec_from_file_location("since_green", HERE / "ci" / "since_green.py")
 since_green = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(since_green)

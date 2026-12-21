@@ -913,7 +913,7 @@ def _local(tag: str) -> str:
 
 
 def upnp(ip: str) -> dict | None:
-    msg = ("M-SEARCH * HTTP/1.1\r\nHOST: 93.184.216.28:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\n"
+    msg = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\n"
            "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n").encode()
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.settimeout(2.5)

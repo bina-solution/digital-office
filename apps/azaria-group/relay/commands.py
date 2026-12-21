@@ -116,6 +116,12 @@ BAN = re.compile(r"^\s*חסום(?![\w])\s*[:\-–]?\s*(?P<ip>\S+)?\s*$")  # @i18
 #: too (the second reader): a miss would go on as a plain message and he would believe the model was set.
 SET_MODEL = re.compile(r"^\s*(?:הגדר|תגדיר|קבע|תקבע|set)\s+(?:את\s+ה?|the\s+)?(?:מודל|model)(?![\w])\s*[:\-–]?\s*"  # @i18n-ok
                        r"(?:to\s+|ל(?=\S))?(?P<name>דיפ סיק|[^\s.!?]*)\s*[.!?]*\s*$", re.I)  # @i18n-ok
+#: «הגדר ספק אופוס» / «set provider opus» (msg 5961, DGO-3681): the group's own lines call who answers «הספק», so he
+#: says it too — and it went on as a plain message, the miss above. But «ספק» is a supplier as well («הגדר ספק פז», in
+#: an office of invoices), so with this word only his fixed words for a model (model_word) are the command; anything
+#: else — «הגדר ספק גוגל», «הגדר ספק» alone — stays his plain message, never a names line in its place.
+SET_PROVIDER = re.compile(r"^\s*(?:הגדר|תגדיר|קבע|תקבע|set)\s+(?:את\s+ה?|the\s+)?(?:ספק|provider)(?![\w])\s*[:\-–]?\s*"  # @i18n-ok
+                          r"(?:to\s+|ל(?=\S))?(?P<name>דיפ סיק|[^\s.!?]*)\s*[.!?]*\s*$", re.I)  # @i18n-ok
 #: What the commands say, in the DGO's language (DGO-3486, msg 4834) — never the language of the command word, which
 #: is Hebrew whatever the DGO's language (TASK…SET_MODEL), so a line about one quotes it as he typed it. `mark` opens a
 #: reply's line; `open` opens a line that had no mark (none in Hebrew; in English an LRM, so a line that holds a Hebrew
@@ -214,6 +220,18 @@ def is_ip(s: str) -> bool:
         return True
     except ValueError:
         return False
+
+
+def model_word(name) -> bool:
+    """Is the word one of his fixed words for a model (SET_PROVIDER)? route.HEBREW_MODELS — «אופוס», «סונט», «דיפ סיק»,
+    «ג'מיני», «opus», «gemini», «ds»… (route.named) — or «off»/«עזריה». Never the catalog: its names are a company's as
+    often as a model's — «הגדר ספק גוגל» is heard as «google» and would move the whole group to Gemini (the second
+    reader, DGO-3681), and a local route's words are a client's («exampleu»). A provider connected later is set by
+    «הגדר מודל <שם>», which asks the catalog. No network, no catalog state: parse runs for every message."""
+    n = str(name or "").strip().lstrip("/@＠").rstrip(".:,;!?")
+    if not n or route is None:
+        return False
+    return bool(route.named(n)) or n.lower() in route.OFF or n in route.OFF
 
 
 def access() -> tuple:
@@ -315,6 +333,9 @@ def parse(data: dict):
         return "model", s[1]
     m = SET_MODEL.match(text)
     if m and route is not None:                  # «הגדר מודל <שם>» / «set model <name>» (msg 4613): the same
+        return "model", m.group("name")
+    m = SET_PROVIDER.match(text)
+    if m and model_word(m.group("name")):        # «הגדר ספק אופוס» (msg 5961): the same, for a model's name only
         return "model", m.group("name")
     m = TASK.match(text)
     if m:

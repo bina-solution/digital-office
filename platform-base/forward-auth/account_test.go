@@ -206,9 +206,9 @@ func TestTheProfileIsOneWordAndAnEmail(t *testing.T) {
 	c := signedIn(t, s, "dana")
 	_, tok := page(t, s, accountPath, c)
 	for _, bad := range []url.Values{
-		{"token": {tok}, "do": {"profile"}, "display": {"דנה כהן"}, "email": {"person71@example.com"}},
+		{"token": {tok}, "do": {"profile"}, "display": {"דנה כהן"}, "email": {at("dana", "x.co")}},
 		{"token": {tok}, "do": {"profile"}, "display": {"דנה"}, "email": {"not an email"}},
-		{"token": {tok}, "do": {"profile"}, "display": {""}, "email": {"person71@example.com"}},
+		{"token": {tok}, "do": {"profile"}, "display": {""}, "email": {at("dana", "x.co")}},
 	} {
 		if w := post(s, accountPath, here, c, bad); w.Code != http.StatusBadRequest {
 			t.Fatalf("%v: %d", bad, w.Code)
@@ -220,21 +220,21 @@ func TestTheProfileIsOneWordAndAnEmail(t *testing.T) {
 		t.Fatalf("a new display name: %d, shown: %v", w.Code, strings.Contains(w.Body.String(), "דנה-כהן"))
 	}
 	// the email is where sign-in codes go: changed only with the current password, and never to another person's
-	if w := post(s, accountPath, here, c, url.Values{"token": {tok}, "do": {"profile"}, "display": {"דנה"}, "email": {"person71@example.com"}}); w.Code != http.StatusBadRequest {
+	if w := post(s, accountPath, here, c, url.Values{"token": {tok}, "do": {"profile"}, "display": {"דנה"}, "email": {at("dana", "x.co")}}); w.Code != http.StatusBadRequest {
 		t.Fatalf("an email changed with no password: %d", w.Code)
 	}
 	if w := post(s, accountPath, here, c, url.Values{"token": {tok}, "do": {"profile"}, "display": {"דנה"}, "email": {"OWNER@localhost"}, "current": {testPassword}}); w.Code != http.StatusBadRequest {
 		t.Fatalf("the owner's email taken: %d", w.Code)
 	}
-	if w := post(s, accountPath, here, c, url.Values{"token": {tok}, "do": {"profile"}, "display": {"דנה"}, "email": {"person71@example.com"}, "current": {testPassword}}); w.Code != http.StatusOK {
+	if w := post(s, accountPath, here, c, url.Values{"token": {tok}, "do": {"profile"}, "display": {"דנה"}, "email": {at("dana", "x.co")}, "current": {testPassword}}); w.Code != http.StatusOK {
 		t.Fatalf("an email changed with the password: %d", w.Code)
 	}
 	st, _ := loadUsers(usersFile)
-	if u := st.byName["dana"]; u.Display != "דנה" || u.Email != "person71@example.com" {
+	if u := st.byName["dana"]; u.Display != "דנה" || u.Email != at("dana", "x.co") {
 		t.Fatalf("saved: %+v", u)
 	}
 	// a name that a mark turns around where it is read is no name
-	if w := post(s, accountPath, here, c, url.Values{"token": {tok}, "do": {"profile"}, "display": {"דנה‮אבג"}, "email": {"person71@example.com"}}); w.Code != http.StatusBadRequest {
+	if w := post(s, accountPath, here, c, url.Values{"token": {tok}, "do": {"profile"}, "display": {"דנה‮אבג"}, "email": {at("dana", "x.co")}}); w.Code != http.StatusBadRequest {
 		t.Fatalf("a display name with a direction mark: %d", w.Code)
 	}
 }
@@ -273,7 +273,7 @@ func TestAMixedCaseAccountCanBeManagedAndAgentCannotBeInvited(t *testing.T) {
 	if st, _ := loadUsers(usersFile); !st.byName["Dana.Levi"].admin() {
 		t.Fatal("the mixed-case account did not become an admin")
 	}
-	if w := post(s, membersPath, here, c, url.Values{"token": {tok}, "do": {"invite"}, "user": {"agent"}, "email": {"person53@example.com"}}); w.Code != http.StatusBadRequest {
+	if w := post(s, membersPath, here, c, url.Values{"token": {tok}, "do": {"invite"}, "user": {"agent"}, "email": {at("a", "x.co")}}); w.Code != http.StatusBadRequest {
 		t.Fatalf("inviting «agent»: %d", w.Code)
 	}
 }
@@ -293,7 +293,7 @@ func TestAnInvitationFromThePageIsALinkThatOpens(t *testing.T) {
 	s, _ := accountOffice(t, "")
 	c := signedIn(t, s, "owner")
 	_, tok := page(t, s, membersPath, c)
-	w := post(s, membersPath, here, c, url.Values{"token": {tok}, "do": {"invite"}, "user": {"yossi"}, "email": {"person72@example.com"}, "display": {"יוסי"}})
+	w := post(s, membersPath, here, c, url.Values{"token": {tok}, "do": {"invite"}, "user": {"yossi"}, "email": {at("yossi", "x.co")}, "display": {"יוסי"}})
 	m := regexp.MustCompile(`value="(http://auth\.localhost/invite\?code=[^"]+)"`).FindStringSubmatch(w.Body.String())
 	if w.Code != http.StatusOK || m == nil {
 		t.Fatalf("the invitation: %d, link found %v", w.Code, m != nil)
@@ -307,7 +307,7 @@ func TestAnInvitationFromThePageIsALinkThatOpens(t *testing.T) {
 		t.Fatal("the invitations file keeps the code itself")
 	}
 	// a name already in the office is refused; revoking the open one ends it
-	if w := post(s, membersPath, here, c, url.Values{"token": {tok}, "do": {"invite"}, "user": {"dana"}, "email": {"person73@example.com"}}); w.Code != http.StatusBadRequest {
+	if w := post(s, membersPath, here, c, url.Values{"token": {tok}, "do": {"invite"}, "user": {"dana"}, "email": {at("d", "x.co")}}); w.Code != http.StatusBadRequest {
 		t.Fatalf("inviting dana again: %d", w.Code)
 	}
 	if w := post(s, membersPath, here, c, url.Values{"token": {tok}, "do": {"uninvite"}, "user": {"yossi"}}); w.Code != http.StatusOK {

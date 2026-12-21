@@ -12,7 +12,7 @@ folder an app writes into is marked (`system`) and cannot be renamed, moved or d
 ```bash
 ./dgo drive profile list                        # every drive: what it is, and the default (*)
 ./dgo drive -p admin ls /הקלטות                  # -p names a drive: profile id, address, name or connection id
-./dgo drive -p person30@example.com files list /עבודה        # …a Google account by its address
+./dgo drive -p person34@example.com files list /עבודה        # …a Google account by its address
 ./dgo drive -p admin folders list / · tree / --depth 2 · file "/מסמכים/x.pdf" · storage
 ./dgo drive find הקלטה                           # names that hold a text, with their paths
 ./dgo drive get "/הקלטות/הקלטה חדשה 3.m4a" ci-artifacts/   # to this machine (streams; any size)

@@ -413,6 +413,10 @@ body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:14p
 .desc{color:var(--muted);font-size:13px;margin-top:4px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 /* (two lines are what a row shows of a text; a press on the row shows the whole of it - `onRowClick`) */
 .item.whole .desc{display:block;-webkit-line-clamp:unset;overflow:visible}
+/* a notice written in another language (DGO-3678): its own words, opened with the row and not before */
+.orig{display:none}
+.item.whole .orig{display:block;margin-top:6px;padding-inline-start:10px;border-inline-start:2px solid var(--line);color:var(--muted);font-size:13px;overflow-wrap:anywhere;unicode-bidi:plaintext}
+.orig-t{font-weight:700;color:var(--ink)}
 .meta{display:flex;align-items:center;gap:9px;margin-top:9px;font-size:12px;color:var(--muted);flex-wrap:wrap}
 .tag{font-size:11px;font-weight:700;border-radius:6px;padding:2px 8px;white-space:nowrap;background:var(--surface-2);border:1px solid var(--line);color:var(--muted)}
 .tag.src{color:var(--accent-d);background:var(--accent-soft);border-color:transparent}
@@ -2536,9 +2540,14 @@ function itemHtml(n){
   var proj=meta.project?'<span class="tag proj">'+esc(meta.project)+'</span>':"";
   var cnt=(meta.count&&Number(meta.count)>1)?'<span class="cnt">×<span class="num">'+esc(meta.count)+'</span></span>':"";
   var open=n.link?'<a class="open" href="'+esc(n.link)+'"'+opens(n.link)+' onclick="event.stopPropagation()">'+L("פתח במקור","Open the original")+'</a>':"";
-  // its words in the office's language: the English twin (meta.en, app.py) where the notice carries one (DGO-3313)
-  var en=(meta.en&&typeof meta.en==="object")?meta.en:{}, title=L(n.title,en.title||""), text=L(n.body||"",en.body||"");
+  // its words as this screen's language reads them: `shown` (app.py, push.words_in, DGO-3678). That is its own words,
+  // its twin, or a line naming the language it was written in, whose words open with the row (`.orig`). A board too
+  // old to say `shown` is read as before: the English twin (meta.en) where it has one (DGO-3313).
+  var w=(n.shown&&typeof n.shown==="object")?n.shown:null, en=(meta.en&&typeof meta.en==="object")?meta.en:{};
+  var title=w?w.title:L(n.title,en.title||""), text=w?w.body:L(n.body||"",en.body||"");
   var desc=text?'<div class="desc">'+linked(text)+'</div>':"";
+  if(w&&w.folded)desc+='<div class="orig" lang="'+esc(w.written||"")+'" dir="auto">'+
+    (n.title!==title?'<div class="orig-t">'+linked(n.title)+'</div>':"")+(n.body?'<div class="orig-b">'+linked(n.body)+'</div>':"")+'</div>';
   return ''+
   '<div class="item lv-'+b+(read?"":" unread")+(OPENED[n.id]?" whole":"")+'" data-id="'+n.id+'" onclick="onRowClick(event,'+n.id+','+(read?"1":"0")+')">'+
     '<div class="ava '+b+'">'+ic(srcIcon(n.source))+'</div>'+
@@ -2612,7 +2621,7 @@ async function withOpen(items){
   var ids=Object.keys(OPENED).filter(function(id){return OPENED[id]&&!here[id];});
   if(!ids.length)return items;
   var rows=await Promise.all(ids.map(function(id){
-    return fetch("api/notifications/"+id,{headers:{Accept:"application/json"}})
+    return fetch("api/notifications/"+id+"?lang="+viewLang(),{headers:{Accept:"application/json"}})
       .then(function(r){return r.status===404?null:r.ok?r.json():OPENED[id];}).catch(function(){return OPENED[id];});}));
   rows.forEach(function(n,i){
     if(!OPENED[ids[i]])return;   // (folded, or its list left, while its answer was on its way: the answer does not open it again)
@@ -2629,10 +2638,12 @@ async function withOpen(items){
    keep new notifications out of it for good; its numbers do not wait at all. */
 var MARKED=0;                    // when a soft read first met a mark it did not draw over
 function listKey(){return state.read+"|"+state.level+"|"+(state.source||"");}
+// the language this screen reads in (bina-lang.js): the board answers each notice's words in it (`shown`, DGO-3678)
+function viewLang(){try{return encodeURIComponent((window.BinaLang&&window.BinaLang.lang)||"");}catch(e){return "";}}
 async function load(soft){
   var list=document.getElementById("list"), asked=listKey();
   try{
-    var qs=["limit=200"];
+    var qs=["limit=200","lang="+viewLang()];
     if(state.read==="unread")qs.push("unread=1");
     if(state.level!=="all")qs.push("level="+state.level);
     if(state.source)qs.push("source="+encodeURIComponent(state.source));
@@ -2696,8 +2707,9 @@ function onRowClick(ev,id,isRead){
   var mark=getSelection();
   if(ev.target.closest("a,button")||(mark&&String(mark)))return;      // (a link or a button in the row is its own press)
   var row=ev.currentTarget, text=row.querySelector(".desc"), was=!!OPENED[id];
-  if(was&&ev.target.closest(".desc"))return;
-  if(was||(text&&text.scrollHeight>text.clientHeight+1)){
+  if(was&&ev.target.closest(".desc,.orig"))return;
+  // (a notice written in another language opens too: its own words are what the press shows, DGO-3678)
+  if(was||(text&&text.scrollHeight>text.clientHeight+1)||row.querySelector(".orig")){
     OPENED[id]=!was&&(DRAWN.filter(function(n){return n.id===id;})[0]||true);
     row.classList.toggle("whole",!was);
     showRoute(!was?String(id):"");          // the address names the alert that is open

@@ -150,7 +150,11 @@ row, and no translation table in the shell.
 
 1. A row in `reconcile.LANGUAGES` (`label`, `label_en`, `dir`).
 2. A row in `bina-lang.js`'s `DIRS` and dictionary code.
-3. That is the compile half. The UI half is the copy: every `data-lang-*` pair and every `L(he, en)`
+3. A row in `platform-base/notifications/push.py`'s `LANGS`. It holds the language's name in each
+   language, the line a notice without words in it is read with, and its own letters when it has
+   them. A notice is stored with words in every language its poster knows, and read in the office's
+   language at the time of reading (DGO-3678).
+4. That is the compile half. The UI half is the copy: every `data-lang-*` pair and every `L(he, en)`
    call is a two-language fact, so a third language means revisiting them (or moving to keyed
    dictionaries). The switcher itself needs no change — it renders whatever `available` says.
 

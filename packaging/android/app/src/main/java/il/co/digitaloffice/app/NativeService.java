@@ -124,6 +124,7 @@ public class NativeService extends Service {
         if (Build.VERSION.SDK_INT >= 34) startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(2, n);
         if (intent != null && STOP.equals(intent.getAction())) {
+            Boot.stopped(this, true);    // its owner stopped it: no restart of the phone and no update brings it back
             synchronized (LOCK) {
                 if (stopping) return START_NOT_STICKY;
                 stopping = true;
@@ -205,6 +206,7 @@ public class NativeService extends Service {
 
     private void run() {
         Process a = null, c = null;
+        Phone phone = null;   // «הטלפון» (DGO-3686): the core's way to the device, open while this core runs
         coreFailed(this).delete();   // a new start: the last one's reason is no longer what is true (DGO-1817)
         try {
             File files = getFilesDir();
@@ -212,6 +214,14 @@ public class NativeService extends Service {
             if (log.length() > (1 << 20)) log.renameTo(new File(files, "native.log.1"));   // one MiB, and the one before it
             File office = unpackRoot(files);
             File run = own(new File(files, "run"));
+            try {
+                phone = Phone.open(this, run);
+            } catch (IOException | RuntimeException e) {
+                // the office first: without its bridge «הטלפון» answers that the app does not run, and says so there
+                try (OutputStream o = new FileOutputStream(log(this), true)) {
+                    o.write(("\n[the app] the phone's bridge did not open: " + e + "\n").getBytes(StandardCharsets.UTF_8));
+                }
+            }
             if (!EngineService.running()) EngineService.timesFile(this).delete();   // this start's stages, measured anew
             // what an earlier core left (an ask it made in its last second, a process killed mid-unpack):
             // this one asks anew, for itself
@@ -258,6 +268,10 @@ public class NativeService extends Service {
                     .directory(files).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log(this)));
             dgo.environment().put("DGO_OFFICE_ROOT", office.getAbsolutePath());
             dgo.environment().put("TMPDIR", getCacheDir().getAbsolutePath());
+            // The herd's doors are HTTPS (DGO-3686): the core verifies them against Android's own roots, which Go
+            // looks for only where a Linux keeps them. And the version this app is, for the catalog its pairs read.
+            dgo.environment().put("SSL_CERT_DIR", "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts");
+            dgo.environment().put("DGO_APP_VERSION", BuildConfig.VERSION_NAME);
             // The business's door (DGO-1332): an app this phone cannot run is opened THERE, with one tap
             // (serve.PhoneDoor). Compiled in from DGO_PHONE_DOOR; empty on a phone of no herd, and then the
             // absence page says the plain fact and nothing is offered.
@@ -303,6 +317,7 @@ public class NativeService extends Service {
         } finally {
             end(c);   // one of them ended (or never started): the other serves nothing alone
             end(a);
+            if (phone != null) phone.close();
             boolean last;
             synchronized (LOCK) {
                 if (c == null) starting = false;
@@ -332,21 +347,24 @@ public class NativeService extends Service {
         synchronized (LOCK) {
             if (stopping) return;   // the core is in its last seconds: nothing is started behind it
         }
-        String refused = null;
+        Office.Refusal refused = null;
         if (EngineService.running() && EngineService.behindCore()) {
             say(run, null, "the machine is running already, behind the core");
             return;
         } else if (EngineService.running()) {
-            refused = "the machine's own office is running on this phone: stop it from its notification first";
+            refused = new Office.Refusal(Office.Refusal.OWN_OFFICE,
+                    "the machine's own office is running on this phone: stop it from its notification first");
         } else if (!EngineService.installed(this)) {
-            refused = "this app carries no machine (DGO-1089): a container app cannot start";
+            refused = new Office.Refusal(Office.Refusal.NO_MACHINE,
+                    "this app carries no machine (DGO-1089): a container app cannot start");
         } else if (!EngineService.guest(this).exists()) {
             // «מכולות» is the owner's to install (DGO-1723): the core asks for the machine at every start while
             // the office has apps that run in it, and a phone that only opened the app must not fetch ~2 GB for it
             if (!Office.chosen(this)) {
-                refused = Office.NOT_INSTALLED;
+                refused = notInstalled();
             } else if (!Guest.inApk(this) && !Guest.fetchable()) {
-                refused = "the machine is not on this phone yet (DGO-1089): a container app cannot start";
+                refused = new Office.Refusal(Office.Refusal.NO_MACHINE,
+                        "the machine is not on this phone yet (DGO-1089): a container app cannot start");
             } else if (!Guest.busy()) {
                 new Thread(() -> unpackThenStart(run)).start();
                 return;
@@ -357,7 +375,13 @@ public class NativeService extends Service {
             refused = startMachine();
             bootFiles();
         }
-        say(run, refused, refused != null ? refused : "the machine is starting, behind the core");
+        say(run, refused, refused != null ? null : "the machine is starting, behind the core");
+    }
+
+    /** «מכולות» not installed: the owner's step, on the status screen (DGO-1723) — no failure. */
+    private static Office.Refusal notInstalled() {
+        return new Office.Refusal(Office.Refusal.NOT_INSTALLED,
+                "containers are not installed: the owner installs them from the status screen");
     }
 
     /**
@@ -384,7 +408,6 @@ public class NativeService extends Service {
      */
     private void unpackThenStart(File run) {
         File step = new File(run, "machine-step");
-        int[] last = {-1};
         boolean[] mine = {true};   // a Busy one leaves the running unpack's step alone
         // a core runs (or is starting: the one that asked may have been restarted meanwhile), and no stop
         // …and the owner still wants «מכולות»: «עצירת ההתקנה» removes the choice, and the fetch stops (DGO-1723)
@@ -397,35 +420,23 @@ public class NativeService extends Service {
                 .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "dgo:unpack");
         awake.setReferenceCounted(false);
         awake.acquire(6 * 60 * 60 * 1000L);   // a slow network's fetch and the slowest phone's unpack: never held for good
-        // out of the APK when it carries the machine, else fetched in pieces (DGO-1089): 0–49 fetching
+        // out of the APK when it carries the machine, else fetched in pieces (DGO-1089); the core writes the step
         boolean fetched = !Guest.inApk(this);
-        java.util.function.IntConsumer progress = p -> {
-            if (p == last[0]) return;
-            last[0] = p;
-            String said = !fetched ? "the office's machine is being unpacked: " + p + "%"
-                    : p < 50 ? "the office's machine is being fetched: " + (p * 2) + "%"
-                    : "the office's machine is being unpacked: " + ((p - 50) * 2) + "%";
-            try {
-                place(step, said, false);
-            } catch (IOException ignored) {
-                // a step the wizard does not see is a step, not a failure
-            }
-        };
         try {
-            if (fetched) Guest.fetch(this, ours, progress);
-            else Guest.unpack(this, true, ours, progress);
+            if (fetched) Guest.fetch(this, step, ours);
+            else Guest.unpack(this, true, step, ours, null);
             step.delete();
             if (!ours.getAsBoolean()) {
                 say(run, null, "the machine is unpacked; no core runs now, so it is not started");
                 return;
             }
-            String refused = startMachine();
-            say(run, refused, refused != null ? refused : "the machine is unpacked and starting, behind the core");
+            Office.Refusal refused = startMachine();
+            say(run, refused, refused != null ? null : "the machine is unpacked and starting, behind the core");
         } catch (Guest.Busy e) {
             mine[0] = false;   // another unpack is under way: its end starts the machine, or says why not
         } catch (Guest.Cancelled e) {
             if (!Office.chosen(this)) {
-                say(run, Office.NOT_INSTALLED, "the owner stopped the install of «מכולות»: what came down stays");
+                say(run, notInstalled(), "the owner stopped the install of «מכולות»: what came down stays");
             } else {
                 say(run, null, "the machine's unpack stopped with the core");
                 // …or the owner chose again while this one was stopping: its ask found this one busy and returned,
@@ -437,14 +448,13 @@ public class NativeService extends Service {
                 }
             }
         } catch (Guest.Absent e) {
-            say(run, "the machine is not on this phone yet (DGO-1089): a container app cannot start", null);
-        } catch (Guest.Metered e) {
-            say(run, "the machine is " + Math.max(1, (e.left + (1L << 29)) >> 30) + " GB to fetch and the phone's network is metered:"
-                    + " on Wi-Fi it is fetched — open the app again there", null);
-        } catch (Guest.NoRoom e) {
-            say(run, "the phone has " + (e.free >> 30) + " GB free, and the machine needs " + ((e.need + (1L << 30) - 1) >> 30) + " GB", null);
+            say(run, new Office.Refusal(Office.Refusal.NO_MACHINE,
+                    "the machine is not on this phone yet (DGO-1089): a container app cannot start"), null);
+        } catch (Guest.Refused e) {   // the core's own refusal, its code and its numbers (no_room, metered, offline…)
+            say(run, e.refusal, null);
         } catch (Exception e) {
-            say(run, "the machine could not be " + (fetched ? "fetched or unpacked: " : "unpacked: ") + e, null);
+            say(run, new Office.Refusal(Office.Refusal.FETCH_FAILED,
+                    "the machine could not be " + (fetched ? "fetched or unpacked: " : "unpacked: ") + e), null);
         } finally {
             if (mine[0]) step.delete();
             awake.release();
@@ -452,14 +462,17 @@ public class NativeService extends Service {
     }
 
     /** EngineService behind the core; null, or why Android did not let it start now. */
-    private String startMachine() {
+    private Office.Refusal startMachine() {
         // an APK with no QEMU (x86_64, DGO-1723) has AVF alone, and EngineService runs AVF only where all four of
         // its checks are green (Virt): asked before that — the grant not given, the kernel not here, a failed boot
         // of this APK — the machine would end at once and read as a crash loop below. The first check that is
         // not green is the answer, and the ask after it is green starts it (wantMachine fetches the kernel).
         if (!EngineService.hasQemu(this)) {
             Virt.Choice c = Virt.choose(this);
-            if (!c.hardware) return "this app has no QEMU, and AVF cannot run the machine here yet: " + c.why;
+            if (!c.hardware) {
+                return new Office.Refusal(Office.Refusal.NO_ENGINE,
+                        "this app has no QEMU, and AVF cannot run the machine here yet: " + c.why);
+            }
         }
         // a machine that ends right after it starts, again and again (its disk, QEMU), is not started a fourth
         // time — every ask would boot it anew, and the waiting page asks every few seconds. A start is asked only
@@ -485,8 +498,8 @@ public class NativeService extends Service {
             soon = lastStart > 0 && now - lastStart < 2 * 60 * 1000L;
             if (looped || soon && quick >= 2) {
                 looped = true;
-                return "the office's machine ended within two minutes of starting, three times running (stopped, "
-                        + "or failed: its console log says why) — open the app again to try once more";
+                return new Office.Refusal(Office.Refusal.CRASH_LOOP, "the office's machine ended within two minutes of "
+                        + "starting, three times running (stopped, or failed: its console log says why) — open the app again to try once more");
             }
         }
         try {
@@ -497,7 +510,8 @@ public class NativeService extends Service {
             }
             return null;
         } catch (RuntimeException e) {   // Android 12+ refuses a foreground start while the app is not in view
-            return "Android did not let the machine start now (" + e.getClass().getSimpleName() + "): open the app and it starts";
+            return new Office.Refusal(Office.Refusal.BACKGROUND,
+                    "Android did not let the machine start now (" + e.getClass().getSimpleName() + "): open the app and it starts");
         }
     }
 
@@ -556,18 +570,15 @@ public class NativeService extends Service {
     private static String lastSaid;   // the log's last line from here: the wizard's polls ask again and again
 
     /**
-     * The refusal the control plane answers the wizard with (run/machine-refused, or none) — one short line,
-     * as the core reads it — and the log's line, once while it says the same.
+     * The refusal the control plane answers the wizard with (run/machine-refused, or none) — one line of JSON, its
+     * code and its words (Office.Refusal, DGO-3611), as the core reads it — and the log's line (the refusal's words
+     * when none is given), once while it says the same.
      */
-    private void say(File run, String refused, String line) {
-        if (refused != null) {
-            refused = refused.replaceAll("\\s+", " ").trim();
-            if (refused.length() > 300) refused = refused.substring(0, 300) + "…";
-        }
+    private void say(File run, Office.Refusal refused, String line) {
         File refusedFile = new File(run, "machine-refused");
         try {
             if (refused != null) {
-                place(refusedFile, refused, true);
+                place(refusedFile, refused.line(), true);
                 synchronized (LOCK) {
                     if (looped) refusalPlaced = true;   // a held loop's refusal, on the disk: its going is an ask again
                 }
@@ -580,7 +591,7 @@ public class NativeService extends Service {
         } catch (IOException ignored) {
             // the log below says it
         }
-        String said = line != null ? line : refused;
+        String said = line != null ? line : refused.words;
         synchronized (LOCK) {
             if (said.equals(lastSaid)) return;
             lastSaid = said;

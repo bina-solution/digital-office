@@ -7,7 +7,6 @@ package main
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,33 +15,27 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/bina-solution/digital-office/apps/dgo-extend/carrier/wire"
 )
 
-// frames reads a server's frames off a dialed websocket, raw, until its close frame: the pings that came first,
-// then the close's code and reason.
-func frames(t *testing.T, ws *wsConn) (pings int, code uint16, why string) {
+// frames reads a server's frames off a dialed websocket until its close frame: the pings that came first (each
+// answered on the way), then the close's code and reason. The frames themselves are the wire package's to read
+// (wire/ws.go); here they are what it heard.
+func frames(t *testing.T, ws *wire.Conn) (pings int, code uint16, why string) {
 	t.Helper()
-	for {
-		var h [2]byte
-		if _, err := io.ReadFull(ws.r, h[:]); err != nil {
-			t.Fatalf("the door ends a wait with a close frame, not a broken connection: %v", err)
-		}
-		payload := make([]byte, h[1]&0x7f)
-		if _, err := io.ReadFull(ws.r, payload); err != nil {
-			t.Fatal(err)
-		}
-		switch h[0] & 0x0f {
-		case opPing:
-			pings++
-		case opClose:
-			if len(payload) < 2 {
-				t.Fatalf("a close frame that says no code: %q", payload)
-			}
-			return pings, binary.BigEndian.Uint16(payload), string(payload[2:])
-		default:
-			t.Fatalf("nothing but pings comes before a wait's end: frame %#x", h[0])
-		}
+	n, err := ws.Read(make([]byte, 1))
+	if n > 0 {
+		t.Fatalf("nothing but pings comes before a wait's end: %d bytes of data", n)
 	}
+	if err != io.EOF {
+		t.Fatalf("the door ends a wait with a close frame, not a broken connection: %v", err)
+	}
+	code, why = ws.ClosedBy()
+	if code == 0 {
+		t.Fatal("a close frame that says no code")
+	}
+	return int(ws.Pings()), code, why
 }
 
 func TestAWaitAtTheHubIsPingedAndEndsAsAnOrdinaryEnd(t *testing.T) {
@@ -54,24 +47,24 @@ func TestAWaitAtTheHubIsPingedAndEndsAsAnOrdinaryEnd(t *testing.T) {
 	hub, relay := hubDoor(t, tag)
 	ask := relay + "?tag=" + tag + "&side=dial&park=2" // twice the test's parkFor
 
-	first, err := dialWS(context.Background(), ask, relayDialTimeout)
+	first, err := wire.DialWS(context.Background(), ask, relayDialTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer first.Close()
-	second, err := dialWS(context.Background(), ask, relayDialTimeout)
+	second, err := wire.DialWS(context.Background(), ask, relayDialTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer second.Close()
 	began := time.Now()
 	_ = first.SetReadDeadline(time.Now().Add(3 * time.Second))
-	if _, code, why := frames(t, first.(*wsConn)); code != closeReplaced {
+	if _, code, why := frames(t, first.(*wire.Conn)); code != closeReplaced {
 		t.Fatalf("the side a newer one replaced is told so (%d), not left to guess: %d %q", closeReplaced, code, why)
 	}
 
 	_ = second.SetReadDeadline(time.Now().Add(5 * time.Second))
-	pings, code, why := frames(t, second.(*wsConn))
+	pings, code, why := frames(t, second.(*wire.Conn))
 	waited := time.Since(began)
 	if code != closeNobodyCame || why != errNobodyCame.Error() {
 		t.Fatalf("a wait nobody joined ends with the ordinary close (1000, %q): %d %q", errNobodyCame, code, why)
@@ -94,7 +87,7 @@ func TestASideThatIsGoneIsLetGoAndNeverJoined(t *testing.T) {
 	hp, mac := newOffice(t), newOffice(t)
 	tag := relayTag(hp, mac)
 	hub, relay := hubDoor(t, tag)
-	c, err := dialWS(context.Background(), relay+"?tag="+tag+"&side=dial&park=30", relayDialTimeout)
+	c, err := wire.DialWS(context.Background(), relay+"?tag="+tag+"&side=dial&park=30", relayDialTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +168,7 @@ func TestAPairWhosePeerIsAwayWaitsLongerAndIsMetTheMomentItComes(t *testing.T) {
 	}
 }
 
-// vps1 may run an older door than the carriers that wait there. It ends every wait the same way — wsConn.Close,
+// vps1 may run an older door than the carriers that wait there. It ends every wait the same way — wire.Conn's Close,
 // close 1000 with no reason — whether nobody came (after parkFor) or it let the side go at once (replaced, full).
 // A carrier that asks for a longer wait reads the first as the wait that ended and the second as a door that let
 // it go, by how long it was held, as before: never a let-go read as «nobody came», redialed at once.
@@ -188,7 +181,7 @@ func TestACarrierThatAsksForALongWaitReadsAnOlderDoorRight(t *testing.T) {
 		case asked <- r.URL.Query().Get("park"):
 		default:
 		}
-		c, err := acceptWS(w, r, "198.51.100.9")
+		c, err := wire.AcceptWS(w, r, "198.51.100.9")
 		if err != nil {
 			return
 		}
@@ -231,12 +224,12 @@ func TestASideWhosePathDiesWhileItWaitsComesAgainAtOnce(t *testing.T) {
 		case came <- time.Now():
 		default:
 		}
-		c, err := acceptWS(w, r, "198.51.100.9")
+		c, err := wire.AcceptWS(w, r, "198.51.100.9")
 		if err != nil {
 			return
 		}
-		_ = c.(*wsConn).writeFrame(opPing, nil) // a door that pings…
-		_, _ = io.Copy(io.Discard, c)           // …and then nothing reaches the side: its path is gone
+		_ = c.(*wire.Conn).Ping()     // a door that pings…
+		_, _ = io.Copy(io.Discard, c) // …and then nothing reaches the side: its path is gone
 	}))
 	t.Cleanup(dead.Close)
 	_, mac, _, macPair := awayPair(t, "", "")

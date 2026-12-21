@@ -104,7 +104,13 @@ func TestAContainerAppIsEnabledInTheMachine(t *testing.T) {
 		t.Fatalf("the job, the app refusing the machine: %d %s", a.Status, a.Body)
 	}
 	// DGO-1723: «מכולות» not installed is said in Hebrew, with where to install them — never the app's English
-	m.refused = "containers are not installed: the owner installs them from the status screen"
+	// DGO-3611: a coded refusal reaches the owner's dialog as the app's words — never its JSON line
+	m.refused = refusalLine(Refusal{Code: RefusedNoRoom, FreeGB: 3, NeedGB: 11, Words: "the phone has 3 GB free, and the machine needs 11 GB"})
+	if a := ask(s, job); a.Status != http.StatusServiceUnavailable || !strings.Contains(string(a.Body), "the machine needs 11 GB") ||
+		strings.Contains(string(a.Body), "free_gb") {
+		t.Fatalf("the job, a coded refusal: %d %s", a.Status, a.Body)
+	}
+	m.refused = refusalLine(Refusal{Code: RefusedNotInstalled, Words: "containers are not installed: the owner installs them from the status screen"})
 	if a := ask(s, job); a.Status != http.StatusServiceUnavailable {
 		t.Fatalf("the job, «מכולות» not installed: %d %s", a.Status, a.Body)
 	} else {

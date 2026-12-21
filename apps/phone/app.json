@@ -1,0 +1,110 @@
+{
+  "id": "phone",
+  "title": {
+    "he": "הטלפון",
+    "en": "Phone"
+  },
+  "layer": 3,
+  "people": "admins",
+  "core": true,
+  "kind": "service",
+  "page": "base",
+  "version": "0.1.0",
+  "summary": {
+    "he": "הטלפון שהלשכה רצה עליו, בידי הלשכה: הודעות SMS, שיחות, היישומים שמותקנים בו והמסך שלו — רק מה שהבעלים אישר במכשיר, וכל פעולה ביומן",
+    "en": "The phone this DGO runs on, in the DGO's hands: its SMS, its calls, its installed apps and its screen — only what the owner allowed on the device, every act in a log"
+  },
+  "capabilities": [
+    {
+      "name": "phone",
+      "type": "service",
+      "interface": "phone.v1",
+      "endpoint": "http://phone:8080",
+      "contract": "platform-service.v1",
+      "required_ops": [
+        "status",
+        "sms-send",
+        "call",
+        "apps",
+        "screen"
+      ]
+    }
+  ],
+  "ops": [
+    {"id": "status", "method": "GET", "path": "/api/status", "access": "read", "verb": "status", "ui": "המכשיר",
+     "summary": {"he": "הטלפון עכשיו: דגם, סוללה, רשת, ומה הבעלים אישר", "en": "the phone now: model, battery, network, and what its owner allowed"}},
+    {"id": "sms-list", "method": "GET", "path": "/api/sms", "access": "read", "verb": "messages",
+     "summary": {"he": "ההודעות האחרונות (limit, box: all · inbox · sent)", "en": "the last messages (limit, box: all · inbox · sent)"}},
+    {"id": "sms-send", "method": "POST", "path": "/api/sms/send", "access": "write", "verb": "sms", "ui": "הודעה ושיחה › לשלוח הודעה",
+     "summary": {"he": "שליחת SMS מהטלפון {to, text} — מגיע לאדם", "en": "send an SMS from the phone {to, text} — it reaches a person"}},
+    {"id": "sms-show", "method": "POST", "path": "/api/sms/show", "access": "write", "verb": "sms",
+     "summary": {"he": "פתיחת השיחה עם מספר {to} ביישום ההודעות של הטלפון", "en": "open the conversation with a number {to} in the phone's messages app"}},
+    {"id": "calls", "method": "GET", "path": "/api/calls", "access": "read", "verb": "calls",
+     "summary": {"he": "יומן השיחות", "en": "the call log"}},
+    {"id": "call", "method": "POST", "path": "/api/call", "access": "write", "verb": "call", "ui": "הודעה ושיחה › לחייג",
+     "summary": {"he": "חיוג מהטלפון {to} — מגיע לאדם", "en": "place a call from the phone {to} — it reaches a person"}},
+    {"id": "call-end", "method": "POST", "path": "/api/call/end", "access": "write", "verb": "hangup", "ui": "הודעה ושיחה › לנתק",
+     "summary": {"he": "ניתוק השיחה", "en": "end the call"}},
+    {"id": "apps", "method": "GET", "path": "/api/apps", "access": "read", "verb": "apps", "ui": "המסך › יישומים",
+     "summary": {"he": "היישומים שאפשר לפתוח בטלפון", "en": "the apps a person can open on the phone"}},
+    {"id": "app-open", "method": "POST", "path": "/api/apps/open", "access": "write", "verb": "open", "ui": "המסך › יישומים › שם היישום",
+     "summary": {"he": "פתיחת יישום בטלפון {package}", "en": "open an app on the phone {package}"}},
+    {"id": "screen", "method": "GET", "path": "/api/screen", "access": "read", "verb": "screen", "ui": "המסך › לצלם",
+     "summary": {"he": "המסך של הטלפון עכשיו, PNG (as=json: אותה תמונה בתוך התשובה)", "en": "the phone's screen now, a PNG (as=json: the same picture inside the answer)"}},
+    {"id": "screen-text", "method": "GET", "path": "/api/screen/text", "access": "read", "verb": "read",
+     "summary": {"he": "מה שכתוב על המסך, ואיפה", "en": "what is written on the screen, and where"}},
+    {"id": "input", "method": "POST", "path": "/api/input", "access": "write", "verb": "tap", "ui": "המסך › בית · חזרה",
+     "summary": {"he": "הקשה, גלילה, הקלדה או מקש (tap · swipe · type · key)", "en": "a tap, a swipe, typed text or a key (tap · swipe · type · key)"}},
+    {"id": "log", "method": "GET", "path": "/api/log", "access": "read", "verb": "log", "ui": "היומן",
+     "summary": {"he": "מי ביקש מה מהטלפון, ואיך זה נגמר", "en": "who asked what of the phone, and how it ended"}}
+  ],
+  "cli": {
+    "fallback": "cli"
+  },
+  "use": [
+    {"capability": "ui-kit", "strength": "wants", "after": false, "dependency": "weak"},
+    {"capability": "identity", "strength": "wants", "after": false, "dependency": "weak"}
+  ],
+  "connections": [],
+  "compose": null,
+  "requires_host": {
+    "devices": ["/dev/binder"]
+  },
+  "routing": [
+    {
+      "host": "phone",
+      "port": 8080,
+      "auth": "sso",
+      "emit_labels": false,
+      "module": {
+        "group": "ניהול הלשכה",
+        "icon": "phone",
+        "embed": true,
+        "alias": "phone",
+        "id": "phone",
+        "name": "הטלפון",
+        "desc": "הודעות, שיחות, יישומים והמסך של הטלפון הזה",
+        "order": 11,
+        "url": "http://phone:8080"
+      },
+      "sso": {
+        "slug": "phone",
+        "display_name": "Phone",
+        "default_host": "phone.localhost",
+        "base_url_env": "PHONE_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": {
+    "structural": "auto"
+  },
+  "data": {
+    "volumes": [],
+    "on_uninstall": "keep"
+  },
+  "agent": {
+    "context": "AGENT.md",
+    "order": 22
+  }
+}

@@ -21,9 +21,9 @@ HEADERS = {
 
 # Credential IDs (from the database)
 CREDS = {
-    "googleSheetsOAuth2Api": {"id": "e2knIZpw8YF0QBAB", "name": "Google Sheets person10.x@example.com"},
-    "googleDriveOAuth2Api": {"id": "KirWFwoFdEFmnN0R", "name": "Google Drive person10.x@example.com"},
-    "gmailOAuth2": {"id": "exampleCred00001", "name": "Gmail person10.x@example.com"},
+    "googleSheetsOAuth2Api": {"id": "e2knIZpw8YF0QBAB", "name": "Google Sheets person13.x@example.com"},
+    "googleDriveOAuth2Api": {"id": "KirWFwoFdEFmnN0R", "name": "Google Drive person13.x@example.com"},
+    "gmailOAuth2": {"id": "exampleCred00001", "name": "Gmail person13.x@example.com"},
     "googlePalmApi": {"id": "6mfcsdRaqQ4IdQ8Y", "name": "ai-studio-bs-extraction"},
     "redis": {"id": "BoJE1odVZ6MBcpax", "name": "Redis Local Account"},
     "postgres": {"id": "tJ195ajNq1kQveRG", "name": "N8N DB"},

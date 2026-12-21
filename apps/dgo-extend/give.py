@@ -66,6 +66,8 @@ _DOOR_PATH_RE = re.compile(r"^/(?:[A-Za-z0-9._~-]+/)*[A-Za-z0-9._~-]*\Z")
 
 #: (key, doc), read and replaced as ONE value: a thread can never pair one call's key with another call's doc
 _cache: dict = {"entry": (None, {})}
+#: The last document read whole, per path: what an I/O error that is not «there is none» answers (DGO-2618)
+_last_good: dict = {}
 _said: set = set()
 #: A herd file changed less than this long ago is read again on every call, and what is read then is never stored
 #: under its key (load_herd: «racily clean»).
@@ -81,13 +83,20 @@ def _once(what: str, *args) -> None:
 
 
 def load_herd(path: Path | None = None) -> dict:
-    """The herd file, or {} — when there is none, and when it cannot be read for ANY reason (a date YAML refuses,
-    bytes that are not UTF-8): one bad commit to it must cost the floor, never every catalog answer."""
+    """The herd file, or {} — when there is none, and when what it holds cannot be taken (a date YAML refuses,
+    bytes that are not UTF-8): one bad commit to it must cost the floor, never every catalog answer.
+
+    An I/O error that is not «there is none» (EIO, a stale mount) is no bad commit: it answers the last document
+    this process read whole from that path, and {} only when it never read one. Taking EIO as {} shrank the give
+    floor, and with it the link plan and the door's route table, while the HP's C: flapped (DGO-2618)."""
     p = Path(path or HERD_FILE)
     try:
         st = p.stat()
-    except OSError:
+    except FileNotFoundError:
         return {}
+    except OSError as e:
+        _once("the herd file %s cannot be read (%s) — its last good read answers", p, type(e).__name__)
+        return _last_good.get(str(p), {})
     # The key is the file's identity and both of its clocks. Even so, a file written again within the kernel's file-clock
     # granularity, at the same size, keeps its mtime, ctime and size — git's «racily clean». Measured in test_clients:
     # one 19-character PIN for another, within one tick, and the joiner kept the old PIN (vps1, G72 at 8307508c5;
@@ -106,12 +115,24 @@ def load_herd(path: Path | None = None) -> dict:
     if cached_sig == sig:
         return cached_doc
     try:
-        doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+        text = p.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    except UnicodeDecodeError as e:                     # what it holds: a bad commit, see the docstring
+        _once("the herd file %s cannot be read (%s: %s) — no app is given by it", p, type(e).__name__, str(e)[:200])
+        text = None
+    except OSError as e:                                # the read failed, not the file: its last good read answers
+        _once("the herd file %s cannot be read (%s) — its last good read answers", p, type(e).__name__)
+        return _last_good.get(str(p), {})
+    try:
+        doc = (yaml.safe_load(text) or {}) if text is not None else {}
     except Exception as e:                              # noqa: BLE001 — see the docstring
         _once("the herd file %s cannot be read (%s: %s) — no app is given by it", p, type(e).__name__, str(e)[:200])
         doc = {}
     doc = doc if isinstance(doc, dict) and isinstance(doc.get("offices"), dict) else {}
     _cache["entry"] = (None if racy else sig, doc)
+    if doc:
+        _last_good[str(p)] = doc
     return doc
 
 

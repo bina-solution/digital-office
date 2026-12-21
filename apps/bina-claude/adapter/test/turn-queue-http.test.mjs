@@ -607,3 +607,33 @@ test("a turn with no step for 20 min is hung: named by its last tool call, not c
   assert.equal(a.calls().filter((c) => c.verb === "cancel").length, 1, "cancelled once; local_m untouched");
   assert.equal((await a.call("GET", "/v1/sessions/local_h")).status, 200, "the session stays");
 });
+
+// DGO-3670, measured on the HP 2026-12-18: the line dropped the desk's worker `pending-53002f31-…` «stale» at
+// 02:28:56Z, the adapter restarted at 03:41:53Z, and `dgo agent show pending-53002f31` answered «the app has no session»
+// — the same words as an id that never was; its full id read «idle (blank)». A promise is found by its first 8 hex too,
+// and its read says the drop with its time.
+test("a promise the line dropped reads as dropped, with its time — by its short id too, after a restart (DGO-3670)", async (t) => {
+  const first = await adapter({ cap: 1, busy: 1 });
+  first.stop();
+  const pid = "pending-53002f31-8627-441a-8533-5cfc876605fc", at = Date.now() - 3600000;
+  fs.writeFileSync(path.join(first.state, "turn-queue.json"), JSON.stringify({ v: 1, items: [], kept: {}, owner: {},
+    failed: [{ target: pid, qid: "034592c1-0000-4000-8000-000000000000", code: "stale", maybe: false, at }] }));
+  const a = await adapter({ cap: 1, root: first.root });
+  t.after(a.stop);
+  for (const asked of [pid, "pending-53002f31"]) {
+    const r = await a.call("GET", `/v1/sessions/${asked}`);
+    assert.equal(r.status, 200, `${asked}: ${JSON.stringify(r.json)}`);
+    assert.deepEqual([r.json.id, r.json.failed, r.json.maybe, r.json.starting, r.json.failed_at],
+                     [pid, "stale", false, false, new Date(at).toISOString()], asked);
+  }
+  const none = await a.call("GET", "/v1/sessions/pending-99999999");
+  assert.equal(none.status, 404, "an id the line never gave is still «no session»");
+});
+
+test("a new session queued at the cap is told it waits for a free slot however long (DGO-3670)", async (t) => {
+  const a = await adapter({ cap: 1, busy: 1 });
+  t.after(a.stop);
+  const r = await a.call("POST", "/v1/sessions", { text: "a worker's brief" });
+  assert.equal(r.status, 202, a.log());
+  assert.match(r.json.note, /waits for a free slot however long/, r.json.note);
+});

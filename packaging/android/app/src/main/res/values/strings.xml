@@ -27,4 +27,18 @@
     <string name="webview_update">עדכון</string>
     <string name="webview_continue">להמשיך בכל זאת</string>
     <string name="webview_no_store">אין בטלפון חנות או דפדפן שיפתחו את העדכון</string>
+    <!-- «הטלפון» (DGO-3686): what the owner gives his office of this phone (PhoneActivity), and the accessibility
+         service's own name and words in the system's settings (PhoneControl) -->
+    <string name="phone_title">הטלפון</string>
+    <string name="phone_lead">הלשכה שבטלפון יכולה להפעיל את הטלפון עצמו בשבילך: לשלוח הודעה, לחייג, לפתוח יישום ולהראות את המסך. היא עושה רק את מה שאתה נותן כאן, רק למי שמורשה להשתמש בלשכה שלך, וכל פעולה נרשמת ביומן של «הטלפון».</string>
+    <string name="phone_sms">הודעות SMS</string>
+    <string name="phone_sms_desc">לשלוח הודעה מהמספר שלך ולקרוא את ההודעות האחרונות.</string>
+    <string name="phone_calls">שיחות</string>
+    <string name="phone_calls_desc">לחייג, לנתק, ולקרוא את יומן השיחות.</string>
+    <string name="phone_control">שליטה בטלפון</string>
+    <string name="phone_control_desc">לפתוח יישומים, לצלם את המסך, לקרוא מה שכתוב עליו, להקיש ולגלול.</string>
+    <string name="phone_control_about">הלשכה הדיגיטלית מפעילה את הטלפון כשמבקשים ממנה: פותחת יישום, מצלמת את המסך, קוראת מה שכתוב עליו, מקישה וגוללת. היא פועלת רק לפי בקשה של מי שמורשה בלשכה שלך, וכל בקשה נרשמת ביומן של «הטלפון». כשהמתג כבוי, שום דבר מזה לא נעשה.</string>
+    <string name="phone_give">לאשר</string>
+    <string name="phone_given">מאושר</string>
+    <string name="phone_foot">אנדרואיד שואל אותך בעצמו על כל אחד מהם. לביטול: הקשה על «מאושר» פותחת את ההגדרות של היישום, ושם מבטלים.</string>
 </resources>

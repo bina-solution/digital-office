@@ -659,12 +659,118 @@ func cutBrief(text, aid, rel string) string {
 		fmt.Sprintf("\n\n[… cut at the %d-byte budget — the rest is in apps/%s/%s]", maxBriefBytes, aid, rel)
 }
 
+// asciiLower is s.translate(ASCII_LOWER): A–Z to a–z and nothing else — the one case fold both twins make alike.
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}, s)
+}
+
+// whereYouRun is where_you_run() (DGO-3636, msg 5735: «המחשב הלבן זה המחשב שאתה רץ עליו»): which office and machine
+// the agent runs on — this office's id (DGO_OFFICE_ID), the herd's office it is in apps/computers/herd.yaml (its id or
+// an alias, ASCII letters in any case, and no other herd in DGO_HERD: the rule .env.ex declares and herd_enable_guard
+// applies, the WireGuard key being in dgo-extend's volume), every name people call that machine (its labels, its id,
+// its aliases) and the index's section that says so. A herd file that cannot be read names no office; a reader gap is
+// said, as herdOffices says it.
+func whereYouRun(repo string, env *dotenv) (*yamlish.Map, error) {
+	me := pyval.Strip(env.value("DGO_OFFICE_ID"))
+	doc, err := loadYAML(filepath.Join(repo, "apps", "computers", "herd.yaml"))
+	if isGap(err) {
+		return nil, err
+	}
+	m, _ := doc.(*yamlish.Map)
+	if err != nil {
+		m = nil
+	}
+	herd := ""
+	if s, ok := get(m, "herd").(string); ok {
+		herd = pyval.Strip(s)
+	}
+	declared := pyval.Strip(env.value("DGO_HERD"))
+	other := me != "" && declared != "" && herd != "" && asciiLower(declared) != asciiLower(herd)
+	offices, _ := get(m, "offices").(*yamlish.Map)
+	found, labels, names := "", []string{}, []string{}
+	if me != "" && !other && offices != nil {
+		for _, oid := range offices.Keys() {
+			o, isMap := get(offices, oid).(*yamlish.Map)
+			_, isString := offices.TypedKey(oid).(string) // `7:` is no id: isinstance(oid, str)
+			if !isString || !herdName.MatchString(oid) || !isMap {
+				continue
+			}
+			ids := []string{oid}
+			if list, ok := get(o, "aliases").([]any); ok {
+				for _, a := range list {
+					if s, ok := a.(string); ok && herdName.MatchString(s) {
+						ids = append(ids, s)
+					}
+				}
+			}
+			if !slices.Contains(ids, asciiLower(me)) {
+				continue
+			}
+			said := []any{get(o, "label")}
+			if label, ok := said[0].(*yamlish.Map); ok {
+				said = []any{get(label, "he"), get(label, "en")}
+			}
+			for _, s := range said {
+				if s, ok := s.(string); ok && pyval.Strip(s) != "" && !slices.Contains(labels, pyval.Strip(s)) {
+					labels = append(labels, pyval.Strip(s))
+				}
+			}
+			for _, n := range append(slices.Clone(labels), ids...) {
+				if !slices.Contains(names, n) {
+					names = append(names, n)
+				}
+			}
+			found = oid
+			break
+		}
+	}
+	lines := []string{"## איפה אתה רץ — where you run", ""}
+	switch {
+	case me == "":
+		lines = append(lines, "- This office declares no herd id (`DGO_OFFICE_ID` in .env is empty), so which machine you run on"+
+			" is not known here — do not guess it.")
+	case other:
+		lines = append(lines, "- This office's herd id is `"+me+"` (`DGO_OFFICE_ID` in .env), and it declares the herd «"+declared+"»"+
+			" (`DGO_HERD`), not apps/computers/herd.yaml's «"+herd+"»: it is none of that file's offices, so no"+
+			" other name for this machine is known here.")
+	case found == "":
+		lines = append(lines, "- This office's herd id is `"+me+"` (`DGO_OFFICE_ID` in .env). It is not one of the herd's offices"+
+			" in apps/computers/herd.yaml, so no other name for this machine is known here.")
+	default:
+		named := ""
+		if len(labels) > 0 {
+			named = ", named «" + labels[0] + "»"
+			if len(labels) > 1 {
+				named += " (" + labels[1] + ")"
+			}
+		}
+		lines = append(lines, "- This office's herd id is `"+me+"` (`DGO_OFFICE_ID` in .env): the herd's office `"+found+"` in"+
+			" apps/computers/herd.yaml"+named+".",
+			"- The names people call this machine: "+strings.Join(names, " · ")+" — whoever says one of them means the"+
+				" machine you run on.")
+	}
+	var herdOffice any // None where no office is this one
+	if found != "" {
+		herdOffice = found
+	}
+	said := make([]any, len(names))
+	for i, n := range names {
+		said[i] = n
+	}
+	return ordered("office", me, "herd_office", herdOffice, "names", said, "text", strings.Join(lines, "\n")), nil
+}
+
 // renderAgentContext is render_agent_context(): the brief of every enabled app that declares one, and of
 // every app this office uses through a linked office that publishes it (DGO-2822: its title says that
 // office, its endpoint is the link door), in (agent.order, id) order, with what its manifest says
 // mechanically printed from the manifest — one Markdown file the agent reads every session, and the same
-// as JSON.
-func renderAgentContext(gen string, cat *Catalog, order []string, served []remoteEntry, st *State) error {
+// as JSON; and, before the apps, which office and machine the agent runs on (whereYouRun, DGO-3636).
+func renderAgentContext(repo, gen string, cat *Catalog, order []string, served []remoteEntry, st *State, env *dotenv) error {
 	reg := filepath.Join(gen, "registry")
 	if err := mkdir(reg); err != nil {
 		return err
@@ -788,6 +894,12 @@ func renderAgentContext(gen string, cat *Catalog, order []string, served []remot
 		fmt.Sprintf("%d app(s) with a brief: %s", len(sorted), listed),
 		"",
 	)
+	// which office and machine the agent runs on (DGO-3636), before the apps: the index said what is installed, never where
+	where, err := whereYouRun(repo, env)
+	if err != nil {
+		return err
+	}
+	lines = append(lines, strings.Split(pyval.Str(get(where, "text")), "\n")...)
 	apps := []any{}
 	for _, r := range sorted {
 		title, err := dict(get(r.doc, "title"), r.aid+": title")
@@ -885,7 +997,7 @@ func renderAgentContext(gen string, cat *Catalog, order []string, served []remot
 		return err
 	}
 	return write(filepath.Join(reg, "agent-context.json"), yamlish.IndentJSON(ordered(
-		"generated_by", "platform/manager/reconcile.py", "apps", apps))+"\n")
+		"generated_by", "platform/manager/reconcile.py", "where", where, "apps", apps))+"\n")
 }
 
 // ── sorted(), as Python compares ────────────────────────────────────────────────────────────────────

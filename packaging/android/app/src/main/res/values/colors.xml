@@ -8,15 +8,17 @@
 
     <!-- The app's screens (DGO-1723): «Olive Grove», the one palette — these are platform-base/bina-ui/
          theme-tokens.css's own values, named after its tokens, light here and dark in values-night. Android cannot
-         read the CSS, so they are its copy: a token that changes there changes here too. -->
+         read the CSS, so they are its copy: a token that changes there changes here too, and gate G141
+         (scripts/refactor/android-palette-lint.py) fails while it has not — the accent stayed olive for a month after
+         the palette's accent became the logo's tile (DGO-1593 → DGO-3609). -->
     <color name="bg">#f3f5f7</color>
     <color name="surface">#ffffff</color>
     <color name="surface_2">#f9fafb</color>
     <color name="text">#1f2a17</color>
     <color name="muted">#6a7068</color>
     <color name="line">#dcdfde</color>
-    <color name="accent">#56693f</color>
-    <color name="accent_ink">#f3f5f7</color>
+    <color name="accent">#1b5e4a</color>
+    <color name="accent_ink">#fbfcfc</color>
     <color name="ok">#56693f</color>
     <color name="ok_soft">#e7eae4</color>
     <color name="info">#2a6fc4</color>

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: ask — one question to a model through Open WebUI's own chat route; exit 1 with the state when refused:  ./dgo ai-openwebui ask "<text>" [--model M] [--json]
+# Pipes the app's own CLI (apps/ai-openwebui/cli.py) into the engine's container (../where.sh).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+owui_cli ask "$@"

@@ -336,7 +336,7 @@ for svc in "$@"; do
   fi
   say "== ${svc}"
   log="$(mktemp)"
-  if ! dc build "${svc}" >"${log}" 2>&1; then
+  if ! waits_said "${log}" dc build "${svc}"; then
     say "  build FAILED — last lines:"; tail -5 "${log}" | sed 's/^/    /'; bad=1; rm -f "${log}"; continue
   fi
   rm -f "${log}"

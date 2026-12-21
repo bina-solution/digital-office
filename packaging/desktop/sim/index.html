@@ -16,7 +16,7 @@
 
   Serve the repository's root and open this page (frames of one origin):
       python3 -m http.server 8197 --bind 127.0.0.1   →   http://127.0.0.1:8197/packaging/desktop/sim/
-  ?scene=first|connect|offices|tray|off|away|lost|which|whichAway|usage|whichKey|whichKeyAgain|slow|winFirst|winUbuntu|winRestart|winResume|winDone|winFile|winSetupBefore|winSetup|winSetupCompare
+  ?scene=first|connect|offices|tray|off|away|lost|which|whichAway|usage|whichKey|whichKeyAgain|slow|opening|winFirst|winUbuntu|winRestart|winResume|winDone|winFile|winSetupBefore|winSetup|winSetupCompare
                                                 the scene to start in (the buttons on top switch it too);
                                                 off / lost / away: an office already in the window that does not
                                                 answer — this computer's (recorded: «Start»; not recorded: «Try
@@ -110,6 +110,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ── the app's state, as main.js keeps it ─────────────────────────────────────────────────────────────────────────
 const sim = { offices: [], current: null, adding: false, badges: {}, signedIn: new Set(), local: { running: false, installed: true, starting: false },
   down: new Set(), os: 'mac',     // down: the offices whose console did not load (main.js `down`); os: the computer drawn
+  opening: new Set(),             // the offices whose first page has not come yet (main.js: the ones not in `came`)
   key: null, slow: new Set(),     // key: the app entering this computer's office by itself (main.js keyState); slow: pages slow to come
   use: { reading: null, measuring: false, error: '', measuredAt: 0 } };   // what the office here uses (main.js `use`)
 const listeners = {};
@@ -121,10 +122,11 @@ function welcomeMode() {
   if (sim.adding) return 'add';
   if (!sim.current) return '';
   if (sim.current === here() && !sim.local.running) return 'local';
-  return sim.down.has(sim.current) ? 'down' : '';
+  if (sim.down.has(sim.current)) return 'down';
+  return sim.opening.has(sim.current) ? 'opening' : '';      // main.js keeps the offices whose page CAME; here, the ones still awaited
 }
-// main.js welcomeKey(): the mode, and for «does not answer» the office it names
-const welcomeKey = () => { const m = welcomeMode(); return m === 'down' ? `down ${sim.current}` : m; };
+// main.js welcomeKey(): the mode, and for «does not answer» and «opening» the office it names
+const welcomeKey = () => { const m = welcomeMode(); return m === 'down' || m === 'opening' ? `${m} ${sim.current}` : m; };
 let shownKey = '';
 
 function officesOut() {
@@ -302,7 +304,7 @@ function render() {
   const mode = welcomeMode();
   const welcome = !!mode;
   // beside an office that is off or away the rail stays (main.js layout())
-  const railOn = sim.offices.length >= 2 && (!welcome || mode === 'local' || mode === 'down');
+  const railOn = sim.offices.length >= 2 && (!welcome || mode === 'local' || mode === 'down' || mode === 'opening');
   if (welcome && welcomeKey() !== shownKey) loadWelcome();                // the page reads its mode once, as it loads
   $('welcome').style.display = welcome ? '' : 'none';
   $('welcome').style.width = `${railOn ? 1216 : 1280}px`;
@@ -422,6 +424,13 @@ const SCENES = {
   slow: { label: '16 · עונה לאט', run() {
     hereOffice(); sim.signedIn.add(HERE_WIN); sim.slow.add(HERE_WIN); render();
   } },
+  // THE FIRST PAINT (DGO-3690, the HP's white window of 12-18): until an office's first page comes, the app's own
+  // screen says it is opening it — never a blank window. The scene walks a computer whose engine is frozen and does not
+  // answer: «opening» → «installed and off», with «Start» (&pace=<ms> a step, 2600; &stay=1: the first screen only).
+  opening: { label: '16ב · פותחים', run() {
+    const mine = hereOffice(); sim.opening.add(HERE_WIN); render();
+    if (q.get('stay') !== '1') walk(mine, Number(q.get('pace') || 2600) * 2, () => { sim.opening.delete(HERE_WIN); sim.local.running = false; render(); });
+  } },
   // INSTALLING ON WINDOWS (DGO-3530, the owner's msg 5209 and his report, msg 5220): the first screen asks WSL before
   // «Install» and says what the install will do — an administrator and a restart only where WSL is missing. 17: no WSL
   // (&wsl=noDistro|theirs|silent: the other answers; &onedrive=1: a folder inside OneDrive) — «Install» walks to the
@@ -468,7 +477,7 @@ function hereOffice() {
 }
 function walk(mine, ms, step) { setTimeout(() => { if (mine === sceneNow) step(); }, ms); }
 function reset() {
-  Object.assign(sim, { offices: [], current: null, adding: false, badges: {}, signedIn: new Set(), down: new Set(), os: 'mac',
+  Object.assign(sim, { offices: [], current: null, adding: false, badges: {}, signedIn: new Set(), down: new Set(), opening: new Set(), os: 'mac',
     key: null, slow: new Set(), wsl: 'ours', wslShown: 'ours', winFolder: String.raw`C:\Users\shlomi\MyDGO`, resume: false });
   sceneNow += 1;                                 // a step of an earlier scene's walk that comes due now does nothing
   window.dgoSetup.hide();                        // the installer's scenes draw over the desktop (sim/setup.js)

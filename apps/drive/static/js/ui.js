@@ -192,10 +192,10 @@
         <div class="dlg-h"><b>${L("העברה אל…", "Move to…")}</b><button class="icbtn" title=${L("סגירה", "Close")} onClick=${close}>${ic("x")}</button></div>
         <div class="crumbs dlg-crumbs">
           <button class="crumb" onClick=${() => setAt("")}>${L("הקבצים שלי", "My files")}</button>
-          ${trail.map((f) => html`<span class="crumb-sep">${ic("chevron", "sm")}</span><button class="crumb" onClick=${() => setAt(f.id)}><bdi>${f.name}</bdi></button>`)}
+          ${trail.map((f) => html`<span class="crumb-sep">${ic("chevron", "sm")}</span><button class="crumb" onClick=${() => setAt(f.id)}><bdi>${F.shownName(f)}</bdi></button>`)}
         </div>
         <div class="dlg-b">
-          ${kids.length ? kids.map((f) => html`<button class="mi" key=${f.id} onClick=${() => setAt(f.id)}>${ic("folder", "sm")}<span class="lbl ell"><bdi>${f.name}</bdi></span>${ic("chevron", "sm flip")}</button>`)
+          ${kids.length ? kids.map((f) => html`<button class="mi" key=${f.id} onClick=${() => setAt(f.id)}>${ic("folder", "sm")}<span class="lbl ell"><bdi>${F.shownName(f)}</bdi></span>${ic("chevron", "sm flip")}</button>`)
             : html`<div class="empty compact"><span>${L("אין כאן תיקיות", "No folders here")}</span></div>`}
         </div>
         <div class="dlg-f">
@@ -235,7 +235,7 @@
     const folder = it.kind === "folder";
     const path = extra && (extra.path || "");
     return html`<aside class="fx-details" aria-label=${L("פרטים", "Details")}>
-      <div class="det-h"><span class="th">${ic(folder ? "folder" : T.icon(it), "sm")}</span><b><bdi>${it.name}</bdi></b>
+      <div class="det-h"><span class="th">${ic(folder ? "folder" : T.icon(it), "sm")}</span><b><bdi>${F.shownName(it)}</bdi></b>
         <button class="icbtn" title=${L("סגירה", "Close")} onClick=${close}>${ic("x")}</button></div>
       <div class="det-prev" onClick=${() => F.views.open(it)}><${Thumb} it=${it} size=${512} big /></div>
       <dl class="facts">
@@ -244,7 +244,7 @@
         ${folder && html`<dt>${L("קבצים", "Files")}</dt><dd class="num">${it.count || 0}</dd>`}
         <dt>${L("נוצר", "Created")}</dt><dd>${fmtWhen(it.created || it.last)}</dd>
         ${it.opened && html`<dt>${L("נפתח לאחרונה", "Last opened")}</dt><dd>${fmtWhen(it.opened)}</dd>`}
-        ${it.system && html`<dt>${L("נכתב על ידי", "Written by")}</dt><dd>${it.system}</dd>`}
+        ${it.system && html`<dt>${L("נכתב על ידי", "Written by")}</dt><dd>${F.systemName(it.system)}</dd>`}
       </dl>
       ${path && html`<div><div class="det-label">${L("נתיב לסוכנים", "Path for agents")}</div>
         <div class="copyline"><code title=${path}>${String(path).split("/").map((seg, i) => i ? html`/<bdi>${seg}</bdi>` : seg)}</code><button class="icbtn" title=${L("העתקה", "Copy")} onClick=${() => F.copyText(path)}>${ic("copy", "sm")}</button></div></div>`}

@@ -181,6 +181,16 @@ def no_emoji(text: str) -> str:
         return text
 
 
+def file_links(line: str) -> list:
+    """The office's files a line names, each with its address in «קבצים» (say_group.file_links, DGO-3660): Telegram
+    would otherwise link «follow.sh» to the web site follow.sh (msg 5820, 5821)."""
+    try:
+        import say_group
+        return say_group.file_links(line)
+    except Exception:  # noqa: BLE001 — a file's link is never the reason the updates do not go
+        return []
+
+
 def name_of_title(title: str, ref: str) -> str:
     """The item's name as the stream's own title carries it, when Plane did not answer: «נפתח KNST-30: <name>» or
     «DGO-1651 · <name> → בוצע»."""
@@ -244,6 +254,10 @@ def compose(items: list, start: float, end: float, link_base: str, zone=None, zo
             break
         entities.append({"type": "text_link", "offset": u16(text) + 2, "length": u16(it["ref"]),
                          "url": link_base + it["ref"]})
+        at = u16(text + row) - u16(line)
+        for off, n_, url in file_links(line):          # a file the line names opens in «קבצים» (DGO-3660, msg 5821)
+            entities.append({"type": "text_link", "offset": at + off, "length": n_, "url": url} if url else
+                            {"type": "code", "offset": at + off, "length": n_})
         text += row
         lines.append(it["ref"])
         for kind, said_ in parts_of(it, w):

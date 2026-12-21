@@ -3,7 +3,8 @@
 Everything the office UI can do with a session is a verb here, with the same words:
 
   dgo agent list                                 the sessions (running / idle, title, goal)
-  dgo agent new  [-t title] [-p preset] [-f file]… [-F] <text|->   a session, first message sent
+  dgo agent new  [-t title] [-p preset] [--model provider/model[@effort]] [-f file]… [-F] <text|->
+      a session, first message sent — on the office's model unless --model names another (DGO-3700)
   dgo agent send [--steer] [-f file]… [-F] <id> <text|->            queue a message (or steer into the running turn)
   dgo agent follow <id> [--history N] [--thinking] [-v]             live: tool calls, results, text as they happen
   dgo agent watch                                every session live, one screen
@@ -14,6 +15,8 @@ Everything the office UI can do with a session is a verb here, with the same wor
   dgo agent model <id> [--set provider/model[@effort] [--default]] · models · presets · preset <id> <name>
       --set is for that session; the office's default model (new sessions) stays, unless --default
   dgo agent upload <id> <file> · subagents <id> · search <query>
+  dgo agent orphans                              uncommitted files whose writing session left every door, with
+      its item — the Claude door's (`--app bina-claude` by default; DGO-3671)
   dgo agent login [--force] · whoami · doctor    the connection, and a hop-by-hop trace with timings
 
 A LINKED office's agent, over the link (DGO-32) — the offices are the owner's, and the agent of one
@@ -32,7 +35,7 @@ ANOTHER agent app of this office, by id (DGO-1074) — every verb, the same cont
 
 The agent's work items live in the office's project tool (Plane, apps/project-pln) and are his:
   dgo agent tasks [list|show|start|done|comment|take] …   his tasks — `dgo project-pln tasks --as <agent>`, one implementation
-  dgo agent do <DGO-12> [more words] [-s <id>] [-F]      hand him a work item: "complete task @project-pln/DGO-12" (a new session, or -s into one)
+  dgo agent do <DGO-12> [more words] [-s <id>] [--model …] [-F]   hand him a work item: "complete task @project-pln/DGO-12" (a new session, or -s into one)
 The agent's name may come first (`dgo agent azaria tasks list`); it selects whose tasks — default: the office agent.
 
 <id> may be a unique prefix (a10c). "-" reads the text from stdin so a long brief keeps its lines:
@@ -145,7 +148,8 @@ def cmd_list(c: Client, a) -> int:
         goal = s.get("goal") or {}
         gtxt = f" ◎ {goal.get('phase')} {goal.get('rounds', 0)}/{goal.get('max_rounds', '?')}" if goal else ""
         q = f" ✉{s['queue']}" if s.get("queue") else ""
-        turns = dim(f"  {s.get('turns', 0)} turns")
+        # a count only where the door has one: bina-ds's list rows carry none (null), never a made-up 0 (DGO-3645)
+        turns = dim(f"  {s['turns']} turns") if s.get("turns") is not None else ""
         stuck = f"  last: {one_line(s['hung'].get('last_tool') or '?', 70)}" if s.get("running") and s.get("hung") \
             else f"  for: {one_line(s['waiting_for'], 40)}" if s.get("running") and s.get("waiting_for") else ""
         out(f"{cyan(s['id'][:20])}  {state_of(s):<18} {when(s.get('updated_at')):>12}  {bold(one_line(s.get('title') or '(untitled)', 60))}"
@@ -161,15 +165,31 @@ def cmd_show(c: Client, a) -> int:
         jout(s); return 0
     out(f"{bold(s['id'])}")
     out(f"  title       {s.get('title') or '(untitled)'}")
+    # a promise of a door's line (bina-claude `pending-…`): waiting, starting, or what the line made of it — never read
+    # as a fresh session's «idle (blank)», which hid a drop and its time (DGO-3670)
+    promise = str(s.get("id") or "").startswith("pending-")
+    gave_up = promise and s.get("failed") and not s.get("starting")
     state = (f"waiting {waited(s)} for {s['waiting_for']}".replace("  ", " ") if s.get("running") and s.get("waiting_for")
-             else "running" if s.get("running") else "idle")
-    out(f"  state       {state}{'  (blank)' if s.get('blank') else ''}   updated {when(s.get('updated_at'))}")
+             else "running" if s.get("running")
+             else f"queued #{s.get('queue') or '?'} in the line" if promise and s.get("queued")
+             else "starting" if promise and s.get("starting")
+             else ("may have started — not known" if s.get("maybe") else "never started") if gave_up
+             else "idle")
+    out(f"  state       {state}{'  (blank)' if s.get('blank') and not promise else ''}   updated {when(s.get('updated_at'))}")
+    if gave_up:
+        at = str(s.get("failed_at") or "")
+        at = f" at {at[:10]} {at[11:19]}Z" if len(at) >= 19 else ""
+        said = (f"its start ended «{s['failed']}»{at} — may have been delivered, never started again: look for its session"
+                if s.get("maybe") else f"dropped from the line: {s['failed']}{at}, never started — nothing was sent")
+        out(f"  start       {said}")
+        if s.get("error"):
+            out(f"              {dim(one_line(s['error'], 120))}")
     q = s.get("question") or {}
     if q:                                  # what it asks, read off its page (bina-claude, DGO-3597)
         out(f"  question    {one_line(q.get('question') or '', 120)}")
         for o in q.get("options") or []:
             out(f"    {'▸' if o.get('chosen') else '·'} {o.get('label')}{dim(' — ' + one_line(o['description'], 80)) if o.get('description') else ''}")
-    out(f"  turns       {s.get('turns', 0)}    queued messages {s.get('queue', 0)}")
+    out(f"  turns       {s['turns'] if s.get('turns') is not None else '—'}    queued messages {s.get('queue', 0)}")
     if s.get("preset") or s.get("permissions"):
         out(f"  preset      {s.get('preset') or '—'}    permissions {s.get('permissions') or '—'}")
     m = s.get("model") or {}
@@ -188,6 +208,42 @@ def cmd_show(c: Client, a) -> int:
             mark = {"completed": green("✓"), "in_progress": yellow("▸")}.get(td.get("status"), dim("·"))
             out(f"    {mark} {one_line(td.get('content', ''), 110)}")
     out(f"  cwd         {s.get('cwd') or '—'}")
+    return 0
+
+
+def counted(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def cmd_orphans(c: Client, a) -> int:
+    """The checkout's uncommitted files whose last writing session is in no door any more (the Claude door's
+    `/v1/orphans`): by session, with its item — what the desk found on 2026-12-18 only by searching transcripts by hand
+    after an account switch (DGO-3642, DGO-3671)."""
+    o = c.call("GET", "/v1/orphans")
+    if a.json:
+        jout(o); return 0
+    rows = o.get("orphans") or []
+    out(f"{bold(counted(len(rows), 'uncommitted file', 'uncommitted files'))} in {o.get('checkout') or '?'} whose writing "
+        f"session left every door — of {o.get('changed', 0)} changed: {o.get('held', 0)} written by a session this door "
+        f"holds, {o.get('unknown', 0)} by no session's file tool in the last {counted(o.get('days') or 0, 'day', 'days')}"
+        + (f", {o['later']} changed after their last file-tool write (a shell, git, another app) or gone"
+           if o.get("later") else ""))
+    if not o.get("caught"):
+        out(yellow(f"  the door is still reading its transcripts ({o.get('transcripts', 0)} so far): the list may be short"))
+    by = {}
+    for r in rows:
+        by.setdefault(r.get("cli") or "?", []).append(r)
+    for cli_id, files in by.items():                      # newest write first: the door sorts its rows so
+        f = files[0]
+        who = f.get("session") or f"transcript {cli_id}"
+        acct = f"  account {str(f['account'])[:8]}" if f.get("account") else ""
+        out(f"\n{cyan(f.get('item') or 'no item')}  {who}  {bold(one_line(f.get('title') or '(untitled)', 60))}"
+            f"{dim(acct + '  last write ' + when(f.get('at')))}")
+        for x in files:
+            out(f"  {x.get('status') or '??':>2} {x.get('path')}")
+    if rows:
+        out(dim("\nGive each to its item (a note there for whoever carries it next) or commit it on its item; "
+                "never revert it blind."))
     return 0
 
 
@@ -250,6 +306,46 @@ def _through_line(c: Client, sent, sid: str, follow: bool) -> Optional[str]:
         raise
 
 
+def model_spec(spec: str, flag: str) -> dict:
+    """`provider/model[@effort]` — the one spelling of `model --set` and `new`/`do --model` → {provider, model, effort?}."""
+    effort = None
+    if "@" in spec:
+        spec, effort = spec.rsplit("@", 1)
+    if "/" not in spec:
+        raise AgentError(f"{flag} takes provider/model[@effort]", 2)
+    prov, model = spec.split("/", 1)
+    return {"provider": prov, "model": model, **({"effort": effort} if effort else {})}
+
+
+def _open(c: Client, body: dict, spec) -> dict:
+    """POST /v1/sessions, on the model `--model` names (DGO-3700) — none: the door's, which is the office's model. The
+    Claude door takes it in the same call (its first message starts the session on it); a door whose session exists at
+    once (the harness) has it selected before the first message. A model the door's catalog does not list is refused
+    here: a door drops a model it does not know, and the session would open on another in silence."""
+    want = model_spec(spec, "--model") if spec else {}
+    app_ids = harness_ids = set()
+    if want:
+        try:
+            doc = c.call("GET", "/v1/models") or {}
+        except AgentError:
+            doc = {}                               # not read: the door decides
+        app_ids = {m.get("id") for m in doc.get("models") or [] if isinstance(m, dict)} - {None}
+        harness_ids = {m.get("id") for g in doc.get("groups") or [] if isinstance(g, dict)
+                       for m in g.get("models") or [] if isinstance(m, dict)} - {None}
+        if (app_ids or harness_ids) and want["model"] not in app_ids | harness_ids:
+            raise AgentError(f"{want['model']!r} is not a model of this door (`dgo agent models` lists them)", 2)
+    r = c.call("POST", "/v1/sessions", body | want)
+    if want and str(r.get("id") or "").startswith("pending-"):
+        # a promise: the Claude app opens it at its first message, and drops a model it does not have — a harness's, on a
+        # door whose engine is the Claude app (the reader). Refused here: nothing was sent
+        if app_ids and want["model"] not in app_ids:
+            raise AgentError(f"this door opens the session in the Claude app, which has no {want['model']!r} — "
+                             "nothing was sent", 2)
+    elif want:
+        c.call("POST", f"/v1/sessions/{r['id']}/model", want)
+    return r
+
+
 def cmd_new(c: Client, a) -> int:
     text = text_arg(a.text)
     body = {"cwd": a.cwd} if a.cwd else {}
@@ -257,7 +353,7 @@ def cmd_new(c: Client, a) -> int:
         body["title"] = a.title
     if a.preset:
         body["preset"] = a.preset
-    r = c.call("POST", "/v1/sessions", body)
+    r = _open(c, body, a.model)
     sid = r["id"]
     files = _upload_all(c, sid, a.file)
     sent = c.call("POST", f"/v1/sessions/{sid}/messages", {"text": text, "files": files})
@@ -384,7 +480,7 @@ def cmd_watch(c: Client, a) -> int:
         out(bold(f"office agent — {len(board)} sessions   ") + dim(time.strftime("%H:%M:%S")))
         for s in sorted(board.values(), key=lambda x: (not x.get("running"), x.get("updated_at") or ""), reverse=False):
             goal = s.get("goal") or {}
-            turns = dim(f"{s.get('turns', 0)} turns")
+            turns = dim(f"{s['turns']} turns") if s.get("turns") is not None else ""
             queue = yellow(f"  ✉{s['queue']}") if s.get("queue") else ""
             phase = dim(f"  ◎ {goal.get('phase')}") if goal else ""
             out(f"{cyan(s['id'][:20])}  {state_of(s):<18} {bold(one_line(s.get('title') or '(untitled)', 50)):<52} {turns}{queue}{phase}")
@@ -409,6 +505,8 @@ def cmd_watch(c: Client, a) -> int:
                 elif key == "goal":
                     g = (val or {}).get("goal") or {}
                     s["goal"] = {"objective": g.get("objective"), "phase": g.get("phase"), "rounds": (val or {}).get("roundsStarted"), "max_rounds": g.get("maxGoalRounds")} if g else None
+                elif key == "sessionStats":
+                    s["turns"] = (val or {}).get("turns")
                 elif key == "turnOutline":
                     s["turns"] = len(val or [])
                 elif key == "sessionListMetadata":
@@ -512,15 +610,11 @@ def cmd_goal(c: Client, a) -> int:
 def cmd_model(c: Client, a) -> int:
     sid = sid_of(c, a.id)
     if a.set:
-        spec = a.set
-        effort = None
-        if "@" in spec:
-            spec, effort = spec.rsplit("@", 1)
-        if "/" not in spec:
-            raise AgentError("--set takes provider/model[@effort]", 2)
-        prov, model = spec.split("/", 1)
-        # The harness's selection also rewrites the office's default model; a current adapter puts it back unless
-        # --default, and says so. An older adapter says nothing, so the default is read before and after (DGO-1731).
+        want = model_spec(a.set, "--set")
+        prov, model, effort = want["provider"], want["model"], want.get("effort")
+        # The harness's selection also rewrites the office's default model; a current adapter keeps the harness from
+        # saving it unless --default (DGO-3645), and says what the harness names after. An older adapter put back only
+        # the file («restored») or said nothing, so the default is read here before and after as well (DGO-1731).
         was = _office_default(c)
         r = c.call("POST", f"/v1/sessions/{sid}/model", {"provider": prov, "model": model,
                                                           **({"effort": effort} if effort else {}),
@@ -687,12 +781,14 @@ def cmd_do(c: Client, a) -> int:
     if a.text:
         text += "\n" + " ".join(a.text)
     if a.session:
+        if a.model:
+            raise AgentError("--model is for a new session (a going one: dgo agent model <id> --set …)", 2)
         sid = sid_of(c, a.session)
         sent = c.call("POST", f"/v1/sessions/{sid}/messages", {"text": text, "steer": False, "files": []})
         if not a.json:
             out(f"queued for {sid}: {text.splitlines()[0]}")
     else:
-        r = c.call("POST", "/v1/sessions", {"title": ref} | ({"preset": a.preset} if a.preset else {}))
+        r = _open(c, {"title": ref} | ({"preset": a.preset} if a.preset else {}), a.model)
         sid = r["id"]
         sent = c.call("POST", f"/v1/sessions/{sid}/messages", {"text": text, "files": []})
         sid = (sent.get("id") if isinstance(sent, dict) else None) or sid
@@ -817,9 +913,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("list", aliases=["ls"], help="the sessions"); p.add_argument("--all", action="store_true", help="include blank sessions"); p.add_argument("--fresh", action="store_true"); p.set_defaults(fn=cmd_list)
     p = sub.add_parser("show", help="one session's summary"); sid(p); p.set_defaults(fn=cmd_show)
+    p = sub.add_parser("orphans", help="uncommitted files whose writing session left every door, with its item "
+                                       "(the Claude door's; DGO-3671)")
+    p.set_defaults(fn=cmd_orphans, door_app="bina-claude")
     for name, aliases in (("new", ["ask", "create"]),):
         p = sub.add_parser(name, aliases=aliases, help="a new session, first message sent")
         p.add_argument("-t", "--title"); p.add_argument("-p", "--preset"); p.add_argument("--cwd")
+        p.add_argument("--model", help="provider/model[@effort] — else the office's model (DGO-3700)")
         p.add_argument("-f", "--file", action="append", default=[], help="attach a file (repeatable)")
         p.add_argument("-F", "--follow", action="store_true", help="stay attached until the turn ends")
         p.add_argument("--thinking", action="store_true"); p.add_argument("-v", "--verbose", action="store_true")
@@ -865,6 +965,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("do", help="hand the agent a work item: complete task @project-pln/<REF>")
     p.add_argument("ref", help="the work item, like DGO-12"); p.add_argument("-s", "--session", help="into this session instead of a new one")
     p.add_argument("-p", "--preset"); p.add_argument("-F", "--follow", action="store_true"); p.add_argument("--thinking", action="store_true"); p.add_argument("-v", "--verbose", action="store_true")
+    p.add_argument("--model", help="provider/model[@effort] — else the office's model (DGO-3700)")
     p.add_argument("text", nargs="*", help="more words for him"); p.set_defaults(fn=cmd_do)
     p = sub.add_parser("login", help="obtain and cache the action token"); p.add_argument("--force", action="store_true"); p.set_defaults(fn=cmd_login)
     p = sub.add_parser("whoami", help="where this CLI points"); p.set_defaults(fn=cmd_whoami)
@@ -886,6 +987,8 @@ def main(argv=None) -> int:
         ap.print_help(); return 2
     if getattr(a, "agent", None) in (None, DEFAULT_AGENT):
         a.agent = agent
+    if not a.app and getattr(a, "door_app", None):
+        a.app = a.door_app                    # a verb one door answers: `orphans` is the Claude app's (DGO-3671)
     try:
         # An office with NO link to this one at all (a client's server before its pair exists): the same command
         # on its own machine, through this office's Computers app (over_computer.py, DGO-1684). A linked office

@@ -439,9 +439,12 @@ def poll_glitchtip_once():
             "firstSeen": issue.get("firstSeen"),
             "lastSeen": issue.get("lastSeen"),
         }
+        named = issue.get("title") or (issue.get("metadata") or {}).get("value")
+        if not named:              # the board's own word for an issue with no text, in each language (DGO-3678)
+            meta.update(lang="he", en={"title": "An error"})
         _id, created = create_notification(
             SOURCE_GLITCHTIP,
-            issue.get("title") or (issue.get("metadata") or {}).get("value") or "שגיאה",
+            named or "שגיאה",
             source_id=str(issue.get("id")),
             body=issue.get("culprit") or "",
             level=(issue.get("level") or "error"),
@@ -521,15 +524,24 @@ def list_notifications():
         limit = 100
     args.append(limit)
     with _db() as c:
-        rows = [_row(r) for r in c.execute(q, args).fetchall()]
+        rows = [_shown(_row(r)) for r in c.execute(q, args).fetchall()]
     return jsonify(notifications=rows, count=len(rows))
+
+
+def _shown(d):
+    """The row with `shown`: its words in the language the reader asked for (`?lang=`), else the office's
+    (push.words_in, DGO-3678). A row written before the board kept a language is read by its letters."""
+    lang = request.args.get("lang")
+    d["shown"] = push.words_in(d.get("title"), d.get("body"), d.get("meta"),
+                               lang if push.known(lang) else push.office_lang())
+    return d
 
 
 @app.get("/api/notifications/<int:nid>")
 def get_notification(nid):
     with _db() as c:
         r = c.execute("SELECT * FROM notifications WHERE id=?", (nid,)).fetchone()
-    return (jsonify(_row(r)) if r else (jsonify(error="not_found"), 404))
+    return (jsonify(_shown(_row(r))) if r else (jsonify(error="not_found"), 404))
 
 
 #: the link's door, by CONTAINER name (`<name>-<deployment>`): apps/computers/caller.py DOOR_HOPS, the same rule.
@@ -583,31 +595,44 @@ def _from_office():
 # The screen and the phones show the one in the office's language. A notice with Hebrew words and no twin is WARNED
 # in this app's log, once per source — never refused: a poster that has not learned English yet still reaches the
 # board, and the board says who it is.
-_HEBREW_LETTER = re.compile(r"[א-ת]")
+#
+# A notice is READ in the office's language, not written in it (DGO-3678). The board keeps the language of the
+# notice's own words (`meta.lang`: the poster's `lang`, else the language whose letters they carry), and keeps a twin
+# for every language the office knows (push.LANGS: `title_<code>`/`body_<code>`, or `meta.<code>`). Every read
+# (GET) carries `shown`: the words in the language asked for (`?lang=`, else the office's), from push.words_in. A
+# notice with no words in that language is shown as a line that names the language it was written in, and its own
+# words open with the row. On EXW, 36 strings stayed Hebrew after the office went English, because each poster had
+# chosen one language when it wrote. Nothing is rewritten or deleted for it.
 _UNTWINNED = set()
 
 
-def _twin(b, meta):
-    """The English twin a poster sent — top-level `title_en`/`body_en`, else `meta.en` — as {title, body} with only
-    the non-empty strings, or None."""
-    sent = meta.get("en") if isinstance(meta, dict) and isinstance(meta.get("en"), dict) else {}
+def _twins(b, meta):
+    """The twins a poster sent, {code: {title, body}} with only the non-empty strings: for each language of
+    push.LANGS, top-level `title_<code>`/`body_<code>`, else `meta.<code>`."""
     got = {}
-    for k in ("title", "body"):
-        v = b.get(f"{k}_en")
-        if not (isinstance(v, str) and v.strip()):
-            v = sent.get(k)
-        if isinstance(v, str) and v.strip():
-            got[k] = v
-    return got or None
+    for code in push.LANGS:
+        sent = meta.get(code) if isinstance(meta, dict) and isinstance(meta.get(code), dict) else {}
+        twin = {}
+        for k in ("title", "body"):
+            v = b.get(f"{k}_{code}")
+            if not (isinstance(v, str) and v.strip()):
+                v = sent.get(k)
+            if isinstance(v, str) and v.strip():
+                twin[k] = v
+        if twin:
+            got[code] = twin
+    return got
 
 
-def _warn_untwinned(source, title, body):
-    """Said once per source (this process): Hebrew words with no English twin read as Hebrew in an English office."""
-    if source in _UNTWINNED or not _HEBREW_LETTER.search(f"{title or ''} {body or ''}"):
+def _warn_untwinned(source, title, body, lang, twins):
+    """Said once per source (this process): words in one language with no twin in another are read folded there."""
+    missing = [c for c in push.LANGS if c != lang and c not in twins]
+    if source in _UNTWINNED or lang is None or not missing:
         return
     _UNTWINNED.add(source)
-    app.logger.warning("notice from %r has Hebrew words and no English twin (title_en/body_en): an English "
-                       "office reads it in Hebrew (DGO-3313)", source)
+    app.logger.warning("notice from %r has %s words and no %s twin (title_<code>/body_<code>): an office in that "
+                       "language reads it folded (DGO-3313, DGO-3678)", source, push.LANGS[lang]["name"]["en"],
+                       "/".join(push.LANGS[c]["name"]["en"] for c in missing))
 
 
 @app.post("/api/notifications")
@@ -630,17 +655,22 @@ def post_notification():
                                  or not all(isinstance(s, str) and s.strip() for s in resolves)):
         return jsonify(error="resolves is a list of up to 50 source_ids"), 400
     title, source_id, meta, link = b["title"], b.get("source_id"), b.get("meta"), b.get("link", "")
-    # the English twin goes into meta.en (only there: a malformed `meta.en` is not kept), or a warning is logged
+    # each twin goes into meta.<code> (only there: a malformed one is not kept), and the language of the notice's own
+    # words into meta.lang; a source with words and no twin is warned
     meta = dict(meta or {})
-    twin = _twin(b, meta)
-    meta.pop("en", None)
-    if twin:
-        meta["en"] = twin
+    twins = _twins(b, meta)
+    for code in push.LANGS:
+        meta.pop(code, None)
+    meta.update(twins)
+    said = next((v for v in (b.get("lang"), meta.pop("lang", None)) if push.known(v)), None)
+    lang = said or push.lang_of(title, b.get("body", ""), {})
+    if lang:
+        meta["lang"] = lang
     office = _from_office()
     if office is None:
         return jsonify(error="the link's door named no valid office"), 403
-    if not twin:      # after the door's check: a refused notice does not use up its source's one warning
-        _warn_untwinned(b["source"], title, b.get("body", ""))
+    # after the door's check: a refused notice does not use up its source's one warning
+    _warn_untwinned(b["source"], title, b.get("body", ""), lang, twins)
     if office:
         # A board-less office's notice, carried here over the link (the MacBook's and the Dell's, DGO-2111 root 2).
         # Its episodes are its own: its ids never meet this office's same-named one. It says where it comes from.
@@ -651,8 +681,9 @@ def post_notification():
         source_id = f"{office}:{source_id}" if source_id else None
         resolves = [f"{office}:{s}" for s in resolves] if resolves else resolves
         title = f"{office} · {title}"
-        if isinstance(meta.get("en"), dict) and meta["en"].get("title"):     # its twin names the office too
-            meta["en"] = dict(meta["en"], title=f"{office} · {meta['en']['title']}")
+        for code in twins:                                                   # each twin names the office too
+            if meta[code].get("title"):
+                meta[code] = dict(meta[code], title=f"{office} · {meta[code]['title']}")
         link = link if str(link or "").startswith(("http://", "https://")) else ""
     nid, created = create_notification(
         b["source"], title, source_id=source_id, body=b.get("body", ""),

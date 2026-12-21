@@ -404,6 +404,10 @@ const giveText = (g) => {
   return doors ? `${apps} · ${doorsText(doors)}` : apps;
 };
 const giveTitle = (g) => [...g.apps.filter((a) => a.given).map((a) => a.name), ...(g.doors || [])].join(" · ");
+// An office's name as a person reads it (DGO-3679): `label` stays the data a dialog and a record carry, `label_en` is the
+// English name the server gives beside it when it knows one (pair_api, `_peer_names`, /api/map) — EXW's English office
+// showed «המחשב הלבן» and its own «… — שרת Example Corp» — and a name with no English half is shown as it is.
+const officeName = (o, id) => L((o && o.label) || id || "", (o && o.label_en) || "");
 async function loadSelf() {
   // an office on older code has no "giving" answer: the card is drawn without that cell
   const [p, g] = await Promise.all([api("api/pair"), api("api/pair/giving").catch(() => null)]);
@@ -416,7 +420,7 @@ async function loadSelf() {
   const only = !l && p.dial_only ? p.dial_only : null;
   $("self").innerHTML = `${SELF.named ? "" : `<div class="callout warn"><b>${L("ללשכה הזאת עוד אין שם.", "This office has no name yet.")}</b> ${L("עד שתקבל שם היא מופיעה בלשכות אחרות לפי המזהה שלה.", "Until it gets one, other offices show it by its ID.")}</div>`}
     <div class="meta">
-      ${SELF.named ? `<div><div class="k">${L("שם", "Name")}</div><div class="v">${esc(SELF.label)}</div></div>` : ""}
+      ${SELF.named ? `<div><div class="k">${L("שם", "Name")}</div><div class="v">${esc(officeName(SELF, SELF.id))}</div></div>` : ""}
       <div><div class="k">${L("מזהה", "ID")}</div><div class="v"><span class="tok">${esc(SELF.id || "")}</span></div></div>
       <div><div class="k">${L("טביעת זהות", "Fingerprint")}</div><div class="v"><span class="tok">${esc(SELF.fingerprint || "")}</span></div></div>
       <div><div class="k">${L("כתובת למנהרה", "Tunnel address")}</div><div class="v" id="reachCell">${l ? `<span class="tok">${esc(l.endpoint)}:${esc(l.port)}</span>` : L("אין — רק מחייגת", "None — it only dials out")}</div></div>
@@ -532,10 +536,10 @@ function pairedCard(p, link, giving) {
   const apps = ((link || {}).apps || []).filter((a) => !a.hidden).length;
   const mark = officeMark(link);
   return `<div class="ocard"${mark.hue}><div class="top">
-      <div><h4>${mark.animal}${esc(p.label || p.office)}</h4>
+      <div><h4>${mark.animal}${esc(officeName(p, p.office))}</h4>
         <div class="small muted">${L("לשכה מצומדת", "Paired office")}${p.paired_at ? L(" · מאז ", " · since ") + when(p.paired_at) : ""}</div></div>
       <div class="rowacts"><span class="pill ${cls}" title="${esc(why)}">${text}</span>
-        <button class="btn danger sm" type="button" data-unpair="${esc(p.office)}" data-label="${esc(p.label || p.office)}" data-fp="${esc(p.fingerprint || "")}"
+        <button class="btn danger sm" type="button" data-unpair="${esc(p.office)}" data-label="${esc(officeName(p, p.office))}" data-fp="${esc(p.fingerprint || "")}"
           title="${L("מסיר את הקישור מהלשכה הזו: הרשומה, האסימון, העמית במנהרה והאריחים שלה", "Removes the link from this office: the record, the token, the tunnel peer and its tiles")}">${L("ביטול צימוד", "Unpair")}</button></div></div>
       <div class="meta">
         <div><div class="k">${L("מה הקישור מאפשר", "What the link allows")}</div><div class="v">${esc(DIR_HE[p.direction] || "")}</div></div>
@@ -673,7 +677,7 @@ async function showMap() {
 function renderMap(r) {
   const home = MAP.home || {};
   const own = home.herd || "";
-  const nodes = [{ office: home.id, label: home.label || home.id, herd: own, home: true, state: "up",
+  const nodes = [{ office: home.id, label: home.label || home.id, label_en: home.label_en, herd: own, home: true, state: "up",
                    apps: home.apps || [], machine: home.machine || {}, commit: home.commit || "", shared: [] },
                  ...(MAP.items || []).map((i) => ({ ...i, herd: i.herd || own })),
                  // the herd file's client offices no link reaches HERE (DGO-2026), each in its own herd
@@ -714,8 +718,8 @@ function mapNode(n, on) {
     : [mapDir(n.direction), n.transport ? n.transport.toUpperCase() : ""].filter(Boolean).join(" · ");
   const apps = (n.apps || []).filter((a) => !a.hidden).length;
   return `<button type="button" class="onode${n.home ? " home" : ""}" data-mnode="${esc(n.office)}" aria-pressed="${on}"${mark.hue}
-      title="${L("פתיחת הפרטים של", "Open the details of")} ${esc(n.label || n.office)}">
-    <span class="top"><span class="nm">${mark.animal}${esc(n.label || n.office)}</span><span class="pill ${cls}">${text}</span></span>
+      title="${L("פתיחת הפרטים של", "Open the details of")} ${esc(officeName(n, n.office))}">
+    <span class="top"><span class="nm">${mark.animal}${esc(officeName(n, n.office))}</span><span class="pill ${cls}">${text}</span></span>
     <span class="ln${n.state === "up" ? " ok" : ""}">${esc(link)}</span>
     ${n.state === "unlinked" ? "" /* no link yet: nothing given, no machine — its server line above says it all */
       : `<span class="ft"><span>${mapMachine(n.machine) || L("המחשב לא נמסר לכאן", "The computer was not reported here")}</span><span>${apps === 1 ? L("יישום אחד", "one app") : L(`<span class="num">${apps}</span> יישומים`, `<span class="num">${apps}</span> apps`)}</span></span>`}
@@ -733,12 +737,12 @@ function mapSide(n, appId, own) {
   const box = app ? `<div class="appbox">
       <div class="hpanel-h"><h5>${esc(app.title || app.alias)}</h5><span class="tok">${esc(app.alias)}</span></div>
       <div>${esc(app.desc || L("היישום לא מסר תיאור", "The app gave no description"))}</div>
-      <div class="meta">${cell(L("רץ על", "Runs on"), esc(n.label || n.office))}${cell(L("גרסה", "Version"), versionCell(commit))}
+      <div class="meta">${cell(L("רץ על", "Runs on"), esc(officeName(n, n.office)))}${cell(L("גרסה", "Version"), versionCell(commit))}
         ${cell(L("דלת API", "API door"), app.api ? L("יש — סוכן ו-CLI מלשכה מקושרת", "Yes — an agent and the CLI from a linked office") : L("מסך בלבד", "Screen only"))}${cell(L("מי רואה אותו", "Who sees it"), n.herd === own ? L("הלשכות של העדר", "The herd's offices") : L("רק אנחנו, דרך הקישור", "Only us, through the link"))}</div></div>`
     : `<div class="small muted">${L("בחרו יישום כדי לראות מה יש בו, באיזו גרסה הוא רץ ואם יש לו דלת API.", "Choose an app to see what is in it, which version it runs and whether it has an API door.")}</div>`;
-  const hops = (n.shared || []).map((s) => `<div class="hop"><b>${esc(s.label || s.office)}</b> ${L("נתנה לה:", "gave it:")} ${esc((s.apps || []).map((a) => a.title || a.alias).join(" · ") || L("כלום", "nothing"))}</div>`).join("");
+  const hops = (n.shared || []).map((s) => `<div class="hop"><b>${esc(officeName(s, s.office))}</b> ${L("נתנה לה:", "gave it:")} ${esc((s.apps || []).map((a) => a.title || a.alias).join(" · ") || L("כלום", "nothing"))}</div>`).join("");
   return `<aside class="map-side" aria-label="${L("פרטי הלשכה שנבחרה", "The chosen office's details")}">
-    <div class="hpanel-h"><h4>${esc(n.label || n.office)}</h4><span class="pill ${n.herd === own ? "ok" : "unset"}">${esc(n.herd || L("העדר של הלשכה הזאת", "This office's herd"))}</span></div>
+    <div class="hpanel-h"><h4>${esc(officeName(n, n.office))}</h4><span class="pill ${n.herd === own ? "ok" : "unset"}">${esc(n.herd || L("העדר של הלשכה הזאת", "This office's herd"))}</span></div>
     <div class="meta">
       ${cell(L("המחשב", "Computer"), esc([m.hostname, m.arch].filter(Boolean).join(" · ") || L("לא נמסר לכאן", "Not reported here")))}
       ${cell(L("מערכת ומשאבים", "System and resources"), mapMachine(m) || L("לא נמסר לכאן", "Not reported here"))}

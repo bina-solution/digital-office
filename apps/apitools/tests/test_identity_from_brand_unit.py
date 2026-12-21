@@ -33,7 +33,7 @@ SHA = 'c' * 64
 BRAND = {}
 BASE = {'name': 'בינה סולושנס', 'name_en': 'Bina Solutions', 'legal_name': 'ישראל ישראלי',
         'entity_type': 'עוסק פטור', 'business_number': '300000015',
-        'address': 'אסף שמחוני 19, פתח תקווה', 'phone': '+972 50-000-0001', 'email': 'person11-x@example.com',
+        'address': 'אסף שמחוני 19, פתח תקווה', 'phone': '+972 50-000-0001', 'email': 'person14-x@example.com',
         'website': 'https://bina-solutions.co.il/', 'signatory': 'ישראל ישראלי', 'signatory_title': 'בעלים',
         'color': '#002e5f', 'color_secondary': '#00bfff',
         # the address «זהות» names itself by — unreachable from here, as from another office
@@ -108,7 +108,7 @@ class TestIdentityFromBrand(unittest.TestCase):
                          ('בינה סולושנס', 'Bina Solutions', '300000015', 'patur'))
         self.assertEqual((b['street'], b['city'], b['zip']), ('אסף שמחוני 19', 'פתח תקווה', ''))
         self.assertEqual((b['phone'], b['email'], b['website']),
-                         ('050-000-0001', 'person11-x@example.com', 'bina-solutions.co.il'))
+                         ('050-000-0001', 'person14-x@example.com', 'bina-solutions.co.il'))
         self.assertEqual((b['signatory'], b['signatory_title']), ('ישראל ישראלי', 'בעלים'))
         self.assertEqual(float(b['vat_pct']), 0.0)                      # an עוסק פטור charges no VAT
         self.assertTrue(b['onboarded'])
@@ -169,7 +169,7 @@ class TestIdentityFromBrand(unittest.TestCase):
         self.assertEqual(entities.brand().get('colour', {}), {})        # the tones go with the colour
         self.assertEqual(b['bank_name'], 'בנק ישן')                      # never held: untouched
         self._use(self.url, BASE)
-        self.assertEqual(entities.get_business()['email'], 'person11-x@example.com')
+        self.assertEqual(entities.get_business()['email'], 'person14-x@example.com')
 
     def test_6_the_kind_of_business_is_read_as_a_person_types_it(self):
         for typed, kind in (('עוסק פטור', 'patur'), ('פטור', 'patur'), ('עוסק מורשה', 'murshe'),
@@ -188,7 +188,7 @@ class TestIdentityFromBrand(unittest.TestCase):
         b = entities.get_business()
         self.assertEqual(b['identity']['source'], 'mirror')
         self.assertEqual((b['name'], b['company_id'], b['email']),
-                         ('בינה סולושנס', '300000015', 'person11-x@example.com'))
+                         ('בינה סולושנס', '300000015', 'person14-x@example.com'))
         self.assertTrue(entities.issuer_party()['logo'].startswith('data:image/png;base64,'))
         with self.assertRaises(entities.IdentityHeld):
             entities.save_business({'company_id': '111'})

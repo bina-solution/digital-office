@@ -20,8 +20,8 @@
 // minted by entrypoint.sh into the volume and never leaves the container except through the
 // operator's own `dgo agent login` (which reads it via the engine — the same trust as docker).
 import { createServer } from "node:http";
-import { randomUUID, timingSafeEqual } from "node:crypto";
-import { closeSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createUi } from "./ui.mjs";
 import { createEngines } from "./engine.mjs";
@@ -142,6 +142,13 @@ const mux = new Mux();
 // ── sessions ────────────────────────────────────────────────────────────────────
 // The text of a queued message (DGO-3502): a prompt's content is parts — text, and files/images by receipt.
 const queueText = (parts) => (parts || []).map((p) => (typeof p === "string" ? p : p?.type === "text" ? String(p.text || "") : "")).join("").trim();
+// How many turns a conversation has had (DGO-3645, msg 5763): the harness's own count (`sessionStats`), else its outline.
+// A list row has no true count, so it gives none — null, never a made-up 0: «0 turns» on all 943 rows, the glm session's
+// own 8 answers included, was read as «a balance that ran out» (msg 5736). Harness 0.2.x leaves both out of the summary
+// `session/list` carries (`summary: false`), and the copy the control stream's baseline brings is never brought up to
+// date here (its deltas come as `changes`, which Live.apply does not read — measured 2026-12-18 on a throwaway harness:
+// 1 turn in the harness, 0 in the model). One session's read asks the harness for its count (the route below).
+const turnsOf = (v) => (Number.isInteger(v?.sessionStats?.turns) ? v.sessionStats.turns : Array.isArray(v?.turnOutline) ? v.turnOutline.length : null);
 const summary = (s) => {
   const v = s.projections?.values || {};
   const goal = v.goal?.goal;
@@ -163,7 +170,7 @@ const summary = (s) => {
     // be continued — the screen answers and retries from here (EXU-64)
     questions: (v.userQuestions?.active || []).map((q) => ({ call_id: q.callId, state: q.state, questions: q.questions })),
     can_retry: !!v.conversationContinuation,
-    turns: (v.turnOutline || []).length,
+    turns: null,                 // no true count in a list row (turnsOf, above); `GET /v1/sessions/<id>?fresh=1` asks the harness
     tokens: v.tokenUsage || null,
     // the money this conversation has cost, folded by the cost-meter plugin (DGO-3507): usd + office currency
     cost: v.costMeter || null,
@@ -330,7 +337,8 @@ const ui = createUi({ listSessions, snapshotEvents: (id, limit) => snapshotEvent
                       archived: () => { shelf.ensure(); return shelf.archived; },
                       setArchived: (ids) => { shelf.archived = new Set(ids || []); },
                       follow: (res, id, q) => follow(res, id, q), upload: uploadTo,
-                      officeEngine: () => engines.current() });
+                      officeEngine: () => engines.current(),
+                      selectModel: (id, m) => selectSessionModelSoon(rpc, id, m) });
 
 // a file or an image the person attached, handed to the harness for a session → its receipt (rc.3 takes a
 // prompt's file parts by receipt; an image's receipt enters the message as that image)
@@ -501,144 +509,220 @@ function sse(res) {
 // errand, a test, `dgo agent model <id> --set`. Until now the office's default moved with it, unseen. Measured
 // on the HP 2026-11-11: two such calls (03:5x and 07:2x UTC) moved it from qwen3:1.7b to DeepSeek and then to the
 // Dell's qwen3:4b, so every new session started on whatever the last caller tried. So the door puts the default
-// back after it selects, unless the request asks for the office's default too (`default: true`). The web picker
-// is untouched: a person who chooses there still chooses the default, as the harness means.
+// back after it selects, unless the request asks for the office's default too (`default: true`). The harness's own
+// web picker is untouched: a person who chooses there still chooses the default, as the harness means. Azaria's
+// screen (ui.mjs) chooses one conversation's model, and goes through this guard (selectSessionModelSoon, DGO-3645).
 // Harness 0.2.x keeps that default somewhere else (DGO-3188): not in `$DSH_HOME/settings.yaml`, which it no longer
 // has, but as a row of the profile's patch layer, `$DSH_HOME/profiles/<profile>/cordis.patch.yml` — `- id:
 // agent-default-model` with the values under its `config:` (tools/llm-routes.mjs reads it there, EXU-64). Until
 // then this guard read «no default» before and after every selection, answered `kept`, and put nothing back:
 // on the HP, 2026-12-10 05:47, one `--set` moved the office's default to the Dell's 16k route for two hours.
+// And then the put-back reached the FILE and not the harness (DGO-3645, msg 5763). Harness 0.2.x holds the default in
+// memory as well: its config editor (dsh-config-editor `edit`) sets the plugin's config first and writes the layer
+// after, both under ITS writer lock, `<profile>/package.json.lock` (dsh-atomic-write `withFileLock`). The door wrote the
+// layer back under another lock, and the harness's watcher (dsh-hmr `watchConfig`) reloads only a text that differs
+// from the one it loaded last — the put-back was that very text. So the door said «restored» while every new session
+// started on the session's model: on the HP, 2026-12-18 04:53–06:12Z, the layer named glm/glm-5.4 and the harness
+// glm-coding/glm-5.3-flash, until a hand edit of the layer made it reload; a glm-5.3 session in the group moved the
+// whole office to Gemini the same way (msg 5744). Now nothing is put back, because nothing is saved: the door holds the
+// harness's own writer lock across a session's selection. The harness waits for that lock 2 s (DEFAULT_LOCK_WAIT_MS),
+// gives up, and saves nothing — not in memory, not in the layer — and logs «model selection changed for the Session but
+// the default was not saved». What the answer says of the default is read off the harness's catalog, the default a new
+// session really starts on, before and after; never off the file. While the door holds the lock, every other settings
+// write of the harness waits too (2 s, then fails): 3.5 s a selection, a selection a few times a day. A request with
+// `default: true` takes no lock: the harness saves it, as asked. A save that waited past the hold (the harness busy)
+// is seen in the catalog after the door lets go, and the default is put back the way an operator does it; the door
+// watches 10 s more behind its answer, for a save later still, before the next selection may take the lock.
 
-/** The `agent-default-model` entry of a settings document: the index of its first line and of the line after
- *  it, and the provider, model and effort it names; null when the document has none. Block and flow form, and
- *  the 0.2.x row of the profile's layer (`- id: agent-default-model` at the start of a line, its config indented
- *  under it). The block is its key line and the indented lines under it (blank lines inside it
- *  included, blank lines after it not). Pure. */
-function defaultEntry(settingsText) {
-  const lines = String(settingsText || "").split("\n");
-  const at = lines.findIndex((l) => /^agent-default-model:/.test(l) || /^- id: ["']?agent-default-model["']?\s*$/.test(l));
-  if (at < 0) return null;
-  const flow = /^agent-default-model:\s*\{([^}]*)\}/.exec(lines[at]);
-  let to = at + 1, body;
-  if (flow) body = flow[1].split(",");
-  else {
-    for (let i = at + 1; i < lines.length && /^(\s|$)/.test(lines[i]); i++) if (lines[i].trim()) to = i + 1;
-    body = lines.slice(at + 1, to);
-  }
-  const val = (key) => {
-    for (const l of body) {
-      const m = new RegExp(`^\\s*${key}:\\s*(?:"([^"]*)"|'([^']*)'|([^\\s#"',}][^\\s#,}]*))`).exec(l.replace(/\r$/, ""));
-      if (m) return m[1] ?? m[2] ?? m[3];
-    }
-    return "";
-  };
-  return { from: at, to, provider: val("provider"), model: val("model"), effort: val("reasoningEffort") };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// the harness's writer lock: `withFileLock(join(profile.dir, "package.json"))`, a `wx` sibling holding its owner's pid
+const HARNESS_LOCK = () => `${process.env.DSH_HOME || "/data/dsh"}/profiles/${process.env.DSH_PROFILE || "bina"}/package.json.lock`;
+// how long the lock is held after the harness answers: its background save waits 2 s for it, then gives up
+const MODEL_HOLD_MS = 3500;
+// how long the door waits for the lock when one of the harness's own writes holds it (those take milliseconds)
+const LOCK_WAIT_MS = 5000;
+// how long the default is read after the lock is let go: a save that waited past the hold (its process was busy) takes
+// the lock within 200 ms of it (the harness's longest retry), and is then reported, not hidden
+const LATE_SAVE_MS = 1000;
+// how long a selection that asked to be the default is read for, until the harness's background save lands
+const ASKED_SAVE_MS = 5000;
+// how long the default is watched behind a selection's answer, inside its turn (the next selection waits for it): a
+// save that waited longer still (the harness busy for seconds), or a put-back whose own save was late
+const GUARD_MS = 10000;
+
+/** Whether the lock's record (`<pid>\n`) names a writer that is gone: the harness's `holderExited`, except that this
+ *  door's own pid counts as gone — the door asks for the lock only while it holds none (one selection at a time), so
+ *  its pid there is a door's of an earlier life of this container, whose pids a restart hands out again. */
+function lockHolderGone(record) {
+  if (!/^\d+\n$/.test(record)) return false;
+  const pid = Number(record.trim());
+  if (pid === 0 || pid > 2147483647) return false;
+  if (pid === process.pid) return true;
+  try { process.kill(pid, 0); return false; } catch (e) { return e.code === "ESRCH"; }
 }
 
-/** The settings document with the office's default as it was BEFORE a session's selection, or null when
- *  nothing is to be written: the entry does not name what this call selected (the harness did not write it, or
- *  somebody chose since, and theirs stands), or it already says what it said before. `beforeText` "" is a
- *  document that had no default, and its entry is taken out again. The other lines are kept as they are,
- *  comments included. Pure. */
-function keepDefault(afterText, beforeText, selected) {
-  const now = defaultEntry(afterText), was = defaultEntry(beforeText);
-  if (!now || now.provider !== selected.provider || now.model !== selected.model) return null;
-  if (was && was.provider === now.provider && was.model === now.model && was.effort === now.effort) return null;
-  const lines = String(afterText).split("\n");
-  lines.splice(now.from, now.to - now.from, ...(was ? String(beforeText).split("\n").slice(was.from, was.to) : []));
-  return lines.join("\n");
-}
-
-// where the office's default is kept: the profile's layer under harness 0.2.x (DGO-3188), else settings.yaml (0.1.x);
-// a layer that is there but cannot be opened stays the answer, so its read fails and the guard says «unknown»
-const SETTINGS_FILE = () => { const h = process.env.DSH_HOME || "/data/dsh", layer = `${h}/profiles/${process.env.DSH_PROFILE || "bina"}/cordis.patch.yml`; try { closeSync(openSync(layer, "r")); return layer; } catch (e) { return e.code === "ENOENT" ? `${h}/settings.yaml` : layer; } };
-const readSettings = () => { try { return readFileSync(SETTINGS_FILE(), "utf8"); } catch (e) { return e.code === "ENOENT" ? "" : null; } };
-
-/** What became of the office's default after a session's selection, and its putting back. The document is
- *  written the way the harness writes it: under its `<file>.lock` sibling (O_EXCL, at most 2 s), renamed
- *  into place, mode 0600 (tools/llm-routes.mjs `edit`). The harness may write the selection a moment after it
- *  answers, so the entry is read for up to 1 s until it differs from before. The answer says only what was
- *  measured: "kept" (the entry is the one from before), "restored" (it named this selection and was put back),
- *  "changed" with why (asked for; or it names something else, somebody else's, left as it is; or it could not
- *  be written), "unknown" with why (the document could not be read, or it names the default in a form
- *  defaultEntry does not read — a flow-form row, say: never «kept» for what was not seen, DGO-3188). */
-async function keepOfficeDefault(beforeText, selected, asked = false) {
-  const file = SETTINGS_FILE(), lock = `${file}.lock`, was = defaultEntry(beforeText);
-  const same = (a, b) => (!a && !b) || (!!a && !!b && a.provider === b.provider && a.model === b.model && a.effort === b.effort);
-  const said = (e) => (e ? `${e.provider}/${e.model}${e.effort ? `@${e.effort}` : ""}` : "no default");
-  const theirs = (e) => ({ default: "changed", why: `the default names ${said(e)}, not this selection; left as it is` });
-  const unread = { default: "unknown", why: "the office's settings could not be read after the selection" };
-  const unseen = (t) => !defaultEntry(t) && /agent-default-model/.test(String(t || ""));
-  const odd = { default: "unknown", why: "the office's settings name the default in a form this door does not read" };
-  const names = (e) => !!e && e.provider === selected.provider && e.model === selected.model;
-  if (unseen(beforeText)) return odd;
-  // the selection IS the default from before: whatever the harness writes, nothing moves (no 1 s wait)
-  if (names(was) && (was.effort || "") === (selected.effort || "")) return { default: "kept" };
-  let text = readSettings();
-  for (let i = 0; i < 5 && text !== null && same(defaultEntry(text), was); i++) {
-    await new Promise((r) => setTimeout(r, 200)); text = readSettings();
-  }
-  if (text === null) return unread;
-  if (unseen(text)) return odd;
-  const now = defaultEntry(text);
-  if (same(now, was)) return { default: "kept" };
-  if (asked) return names(now) ? { default: "changed", why: "asked" } : theirs(now);
-  if (keepDefault(text, beforeText, selected) === null) return theirs(now);
-  let fd = null;
-  for (let wait = 25, until = Date.now() + 2000; fd === null; wait = Math.min(wait * 2, 400)) {
-    try { fd = openSync(lock, "wx"); } catch (e) {
-      if (e.code !== "EEXIST" || Date.now() > until) return { default: "changed", why: `the settings lock was not taken (${e.code})` };
-      await new Promise((r) => setTimeout(r, wait));
-    }
-  }
+/** The harness's `takeOverExitedLock`, on the same claim file: contenders that read the same dead record serialize on
+ *  `<lock>.takeover-<sha256(record)[:16]>`, and under it the record is read again before the lock is removed — so the
+ *  door never removes a lock the harness took after the dead one, nor the harness the door's. → whether it removed it. */
+function takeOverGoneLock(lock) {
+  const read = () => { try { return readFileSync(lock, "utf8"); } catch { return undefined; } };
+  const record = read();
+  if (record === undefined || !lockHolderGone(record)) return false;
+  const claim = `${lock}.takeover-${createHash("sha256").update(record).digest("hex").slice(0, 16)}`;
+  try { writeFileSync(claim, `${process.pid}\n`, { flag: "wx", mode: 0o600 }); } catch { return false; }
   try {
-    const fresh = readSettings();
-    if (fresh === null) return unread;
-    if (unseen(fresh)) return odd;
-    if (same(defaultEntry(fresh), was)) return { default: "kept" };
-    const out = keepDefault(fresh, beforeText, selected);
-    if (out === null) return theirs(defaultEntry(fresh));
-    const tmp = `${file}.adapter.${process.pid}`;
-    try {
-      writeFileSync(tmp, out, { mode: 0o600 });
-      renameSync(tmp, file);
-    } catch (e) {
-      rmSync(tmp, { force: true });
-      return { default: "changed", why: `the default could not be put back (${e.code || e.message})` };
+    if (read() !== record || !lockHolderGone(record)) return false;
+    try { rmSync(lock, { force: true }); return true; } catch { return false; }
+  } finally { try { rmSync(claim, { force: true }); } catch {} }
+}
+
+/** Take the harness's writer lock the way the harness takes it: `wx`, its holder's pid on the one line, a lock whose
+ *  holder is gone taken over (takeOverGoneLock). → the path to give back (releaseHarnessLock); throws 409 when a live
+ *  writer holds it past the wait, and then nothing is selected (a selection without it would move the office's default). */
+async function takeHarnessLock() {
+  const lock = HARNESS_LOCK();
+  for (let wait = 20, until = Date.now() + LOCK_WAIT_MS; ; wait = Math.min(wait * 2, 200)) {
+    try { writeFileSync(lock, `${process.pid}\n`, { flag: "wx", mode: 0o600 }); return lock; } catch (e) {
+      if (e.code !== "EEXIST") throw new Fail(500, "model/settings-lock", `the harness's settings lock could not be taken (${e.code || e.message}); nothing was selected`);
     }
-    return { default: "restored" };
+    if (takeOverGoneLock(lock)) continue;
+    if (Date.now() >= until) {
+      let holder = "?";
+      try { holder = readFileSync(lock, "utf8").trim() || "?"; } catch {}
+      throw new Fail(409, "model/settings-busy", `the harness's settings are being written (pid ${holder} holds ${lock}); nothing was selected — try again`);
+    }
+    await sleep(wait);
+  }
+}
+function releaseHarnessLock(lock) {
+  try { rmSync(lock, { force: true }); } catch (e) { console.error(`[model] the harness's settings lock ${lock} was not removed (${e.code || e.message})`); }
+}
+
+/** The harness's default model — what a new session starts on — as {provider, model, effort}, or null unread. Its
+ *  calls (and the selection's) are given short timeouts: some run while the door holds the harness's settings. */
+async function harnessDefault(call) {
+  try {
+    const d = (await call("session/modelCatalog", {}, 10000))?.default;
+    return d && d.provider && d.model ? { provider: String(d.provider), model: String(d.model), effort: d.reasoningEffort ? String(d.reasoningEffort) : null } : null;
+  } catch { return null; }
+}
+
+/** Put the office's default back the way an operator does (`--set … --default`, on a session of its own): a blank
+ *  session, `before` selected on it with no lock held — the harness saves it as the default — read until the catalog
+ *  names it, the session archived. For a save that came after the hold (its harness busy): without it, a selection
+ *  from Azaria's screen, answered before, would leave the whole office on one conversation's model, said only in a
+ *  log. → the put-back session's id once the harness took its selection (its save is then on its way), or "" when
+ *  none was made (no session opened, the selection refused — the door's log says which). */
+async function putDefaultBack(call, before) {
+  const back = (e) => e && e.provider === before.provider && e.model === before.model && (e.effort || null) === (before.effort || null);
+  let k = "", made = false;
+  try {
+    k = String((await call("session/create", { request: { cwd: OFFICE } }, 20000))?.sessionId || "");
+    if (!k) throw new Error("the harness opened no session");
+    await call("session/rename", { request: { sessionId: k, title: "DGO-3645: the office's default model, put back after a late save" } }, 10000).catch(() => {});
+    await call("session/selectModel", { request: { sessionId: k, provider: before.provider, model: before.model, ...(before.effort ? { reasoningEffort: before.effort } : {}) } }, 20000);
+    made = true;
+    for (const until = Date.now() + ASKED_SAVE_MS; !back(await harnessDefault(call)) && Date.now() < until;) await sleep(250);
+  } catch (e) {
+    console.error(`[model] the office's default was not put back to ${before.provider}/${before.model} (${e.message})`);
   } finally {
-    closeSync(fd);
-    rmSync(lock, { force: true });
+    if (k) await call("workspace/archiveSession", { request: { sessionId: k } }, 10000).catch(() => {});
+  }
+  return made ? k : "";
+}
+
+/** Behind a selection's answer, inside its turn: the catalog read every 500 ms for GUARD_MS, and the default put back
+ *  if it comes to name the selection after all. A put-back whose own save is still on its way (`pending`) is waited
+ *  for, not repeated: only a default seen back and then moved again is put back again, twice at most. A person who
+ *  picks this very model in the harness's own picker within those 10 s is read as the late save (accepted: a
+ *  selection's own model, in seconds, from the one picker that saves). */
+async function guardDefault(call, before, sel, pending, id) {
+  const back = (e) => e.provider === before.provider && e.model === before.model && (e.effort || null) === (before.effort || null);
+  const names = (e) => e.provider === sel.provider && e.model === sel.model && (!sel.effort || e.effort === sel.effort);
+  let tries = 0;
+  for (const until = Date.now() + GUARD_MS; Date.now() < until; await sleep(500)) {
+    const now = await harnessDefault(call);
+    if (!now) continue;
+    if (back(now)) { pending = false; continue; }
+    if (pending || tries >= 2 || !names(now)) continue;
+    tries += 1;
+    const k = await putDefaultBack(call, before);
+    pending = !!k;                                   // made: its save is on its way; not made: tried again, once
+    console.error(`[model] session ${id} on ${sel.provider}/${sel.model}: the harness saved it as the office's default after the answer — ${k ? `put back on ${k}, archived` : "not put back yet (the line above says why)"}`);
   }
 }
 
-/** Select one session's model and keep the office's default unless `b.default === true` (A SESSION'S MODEL IS ITS
- *  OWN). One selection at a time in this process: two overlapping ones would each read the other's model as
- *  «before», and the last put-back would leave the office on a session's model (the second reader). `call` is the
- *  harness's RPC. The answer is the route's. */
+/** Select one session's model; the office's default moves only when `b.default === true` (A SESSION'S MODEL IS ITS
+ *  OWN). One selection at a time in this process, so two never hold the lock or read «before» across each other.
+ *  `call` is the harness's RPC; `selected(err)`, when given, is told as soon as the harness has selected (null) or
+ *  refused (its error), before the hold. The answer is the route's, and its `default` says only what was measured:
+ *  "kept" (the harness names the default from before), "restored" with why (the harness saved this selection after
+ *  the hold all the same, and the default was put back — putDefaultBack), "changed" with why ("asked"; somebody
+ *  else's choice, left as it is; or a late save whose put-back did not land), "unknown" with why (the catalog could
+ *  not be read, or a save that was asked for had not landed). */
 let modelTurn = Promise.resolve();
-function selectSessionModel(call, id, b) {
-  const run = modelTurn.then(() => selectOne(call, id, b));
-  modelTurn = run.catch(() => {});
+function selectSessionModel(call, id, b, selected) {
+  let behind = null;   // the watch behind its answer (guardDefault): the turn ends with it, not with the answer
+  const run = modelTurn.then(() => selectOne(call, id, b, selected, (p) => { behind = p; }));
+  modelTurn = run.then(() => behind, () => behind).catch(() => {});
   return run;
 }
-async function selectOne(call, id, b) {
-  const before = readSettings();
-  const sel = { provider: String(b.provider), model: String(b.model), effort: b.effort ? String(b.effort) : "" };
-  try {
-    await call("session/selectModel", { request: { sessionId: id, provider: b.provider, model: b.model, ...(b.effort ? { reasoningEffort: b.effort } : {}) } });
-  } catch (e) {
-    // the harness may have written the default before it failed or timed out: put it back all the same (the bench's
-    // `finally`), then answer the error as before
-    if (before !== null && b.default !== true) await keepOfficeDefault(before, sel).catch(() => {});
-    throw e;
+/** The same for Azaria's screen (ui.mjs): answered once the harness has selected or refused, while the hold and the
+ *  reading of the default go on behind it — the person's first message does not wait the 3.5 s. (A selection made
+ *  seconds after another still waits for that one's turn to end, its watch included: up to 10 s more.) */
+function selectSessionModelSoon(call, id, b) {
+  return new Promise((resolve, reject) => {
+    selectSessionModel(call, id, b, (e) => (e ? reject(e) : resolve(null))).then(resolve, reject);
+  });
+}
+async function selectOne(call, id, b, selected = () => {}, behind = () => {}) {
+  const asked = b.default === true;
+  const sel = { provider: String(b.provider), model: String(b.model), effort: b.effort ? String(b.effort) : null };
+  const request = { sessionId: id, provider: b.provider, model: b.model, ...(b.effort ? { reasoningEffort: b.effort } : {}) };
+  const said = (e) => `${e.provider}/${e.model}${e.effort ? `@${e.effort}` : ""}`;
+  const same = (a, c) => a.provider === c.provider && a.model === c.model && (a.effort || null) === (c.effort || null);
+  const names = (e) => e.provider === sel.provider && e.model === sel.model && (!sel.effort || e.effort === sel.effort);
+  const select = async () => {
+    try { await call("session/selectModel", { request }, 20000); } catch (e) { selected(e); throw e; }
+    selected(null);
+  };
+  let before = await harnessDefault(call), now, back = null;
+  if (asked) {
+    await select();
+    // the harness saves in the background: read until it names the selection
+    now = await harnessDefault(call);
+    for (const until = Date.now() + ASKED_SAVE_MS; now && !names(now) && Date.now() < until;) { await sleep(250); now = await harnessDefault(call); }
+  } else {
+    // under the lock even when the selection is the default's own model: a person's choice in the harness's own picker
+    // a moment before would otherwise be saved over
+    const lock = await takeHarnessLock();
+    try {
+      before = (await harnessDefault(call)) || before;   // read again under the lock: no save of the harness lands now
+      try { await select(); } finally {
+        // held through the harness's background save even when the call failed: it may have selected before it did
+        await sleep(MODEL_HOLD_MS);
+      }
+    } finally { releaseHarnessLock(lock); }
+    now = await harnessDefault(call);
+    for (const until = Date.now() + LATE_SAVE_MS; now && before && same(now, before) && Date.now() < until;) { await sleep(250); now = (await harnessDefault(call)) || now; }
+    if (now && before && !same(now, before) && names(now)) {          // saved all the same, after the hold: put back
+      back = await putDefaultBack(call, before);
+      now = (await harnessDefault(call)) || now;
+    }
+    // …and watched behind the answer, for a save later still and for a put-back whose own save is late — not for the
+    // default's own model, whose save is the default it has (the next selection then need not wait)
+    if (before && !same(before, sel)) behind(guardDefault(call, before, sel, !!back && !(now && same(now, before)), id));
   }
-  const kept = before === null ? { default: "unknown", why: "the office's settings could not be read before the selection" }
-    : await keepOfficeDefault(before, sel, b.default === true);
-  const e = defaultEntry(readSettings() || "");
-  return { id, provider: b.provider, model: b.model, effort: b.effort || null, ...kept,
-    office_default: e ? { provider: e.provider, model: e.model, effort: e.effort || null } : null };
+  const late = `the harness saved this selection as the office's default after the door let its settings go (${MODEL_HOLD_MS / 1000} s)`;
+  const kept = !now ? { default: "unknown", why: "the harness's model catalog could not be read after the selection" }
+    : asked ? (!names(now) ? { default: "unknown", why: `asked, but after ${ASKED_SAVE_MS / 1000} s the default still names ${said(now)}` }
+      : before && same(now, before) ? { default: "kept" } : { default: "changed", why: "asked" })
+    : !before ? { default: "unknown", why: "the harness's model catalog could not be read before the selection" }
+    : same(now, before) ? (back ? { default: "restored", why: `${late}; put back (on ${back}, archived)` } : { default: "kept" })
+    : names(now) ? { default: "changed", why: `${late}; ${back ? `the put-back on ${back} had not landed — watched behind this answer` : "it could not be put back yet (the door's log says why) — tried again behind this answer"}` }
+    : { default: "changed", why: `the default names ${said(now)}, not this selection; left as it is` };
+  if (!asked && kept.default !== "kept" && kept.default !== "unknown") console.error(`[model] session ${id} on ${said(sel)}: the office's default — ${kept.default}: ${kept.why}`);
+  return { id, provider: b.provider, model: b.model, effort: b.effort || null, ...kept, office_default: now };
 }
 
 // ── routes ──────────────────────────────────────────────────────────────────────
@@ -731,6 +815,10 @@ async function route(req, res) {
   if (!sub && req.method === "GET") {
     const s = (await listSessions(q.get("fresh") === "1")).find((x) => x.id === id);
     if (!s) throw new Fail(404, "session", `no session ${id}`);
+    // its turns, counted by the harness for this one session (read without activating it, as `subagents` below) — on a
+    // fresh read (`?fresh=1`: `dgo agent show`, which reads the whole list afresh anyway) or when asked (`?turns=1`);
+    // never on the cached read the relay makes every second while a turn runs
+    if (s.turns === null && (q.get("fresh") === "1" || q.get("turns") === "1")) s.turns = turnsOf((await rpc("session/projections", { request: { sessionId: id } }, 3000).catch(() => null))?.values);
     return [200, s];
   }
   if (sub === "messages" && req.method === "POST") {

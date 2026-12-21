@@ -110,6 +110,40 @@ class News(unittest.TestCase):
         self.assertEqual(self.later(self.news()), "")
         self.assertEqual(len(self.post.sent), 1)
 
+    def test_later_is_reminded_once_the_next_day_at_nine_of_the_offices_clock(self):
+        # «אחר כך» chosen on the card (DGO-3510 step 5b): follow keeps the version, and ONE reminder goes out the next
+        # day at 09:00 office time — none before it, none twice, a new «later» a new one; a refusal is tried again
+        import datetime
+        zone = datetime.timezone(datetime.timedelta(hours=2))            # Jerusalem in December
+        n = release_news.ReleaseNews(lambda now: self.st, lambda now: self.listed, self.post, self.path, card=CARD,
+                                     clock=lambda: self.now, quiet=lambda t: self.shabbat, log=lambda *_: None, zone=zone)
+        self.assertEqual(n.tick(), "0.4.0: " + reports.SENT)             # the release itself, told
+        chose = T0 + 600                                                 # 11:43 office time, 17.12
+        self.st = dict(state(), choice={"version": "0.4.0", "choice": "later", "apps": [], "at": chose})
+        due = release_news.remind_due(chose, zone)
+        self.assertEqual(datetime.datetime.fromtimestamp(due, zone).strftime("%Y-%m-%d %H:%M"), "2026-12-18 09:00")
+        self.now = due - 60
+        self.assertEqual(self.later(n, 0), "")                           # not before nine
+        self.assertEqual(len(self.post.sent), 1)
+        self.now = due - release_news.EVERY_S + 1
+        self.post.fail = reports.Waits("no group")                       # nothing went out: looked at again
+        self.assertEqual(self.later(n), "")
+        self.post.fail = None
+        self.assertEqual(self.later(n), "0.4.0: reminded (%s)" % reports.SENT)
+        (method, f) = self.post.sent[-1]
+        self.assertIn("תזכורת", f["text"])
+        self.assertIn("v0.3.12", f["text"])
+        self.assertEqual(f["reply_markup"]["inline_keyboard"][0][0]["url"], CARD)
+        self.assertEqual(self.later(n), "")                              # once
+        self.assertEqual(self.later(self.news()), "")                    # …a new process too
+        self.st = dict(state(), choice={"version": "0.4.0", "choice": "later", "apps": [], "at": self.now})
+        self.now += 26 * 3600
+        self.assertEqual(self.later(n), "0.4.0: reminded (%s)" % reports.SENT)   # a new «later», a new reminder
+        self.st = dict(state(), choice={"version": "0.4.0", "choice": "all", "apps": [], "at": self.now})
+        self.now += 26 * 3600
+        self.assertEqual(self.later(n), "")                              # chosen otherwise: no reminder
+        self.assertEqual(len(self.post.sent), 3)
+
     def test_the_first_look_of_a_line_office_records_the_release_out_there_and_tells_the_next(self):
         self.st = state("line", "0.3.12")
         n = self.news()

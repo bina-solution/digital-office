@@ -234,5 +234,59 @@ fs.writeFileSync(file, s.replace(anchor, patched))
 console.log('customize: patched (lowest thinking level for an always-thinking model) ' + file)
 JS
 
+# ── the same provider's eyes: a picture on a model that takes none is read by one that does ────────
+# DGO-3644 (msgs 5740/5748/5763): on glm-5.3, declared `input: [text]`, the owner's screenshot hit read_image →
+# IMAGE_UNSUPPORTED_MODEL, and the session moved the work to Gemini — though glm-5.4 and glm-5.3-flash, the same
+# provider's models, read that picture correctly (measured 2026-12-18). Stock dsh refuses a picture on such a route
+# in three places: the prompt's admission (session-controller, «does not support image input»), the read_image tool
+# (tool-fs), and the dispatch, which swaps every image of the history for a placeholder line (dsh-llm). Each now
+# asks the office's reader (plugins/image-reader) first: the two gates let the picture in when the reader says the
+# same provider has a model that reads it, and the dispatch hands its messages to the reader, which puts that
+# model's reading where each image was. Only a route that DECLARES its input without `image` is asked about — one
+# that declares nothing goes on as shipped. Without the plugin mounted (or BINA_IMAGE_READER_DISABLED=1) the hook
+# is absent and all three behave exactly as shipped; a reader that fails leaves the harness's placeholder.
+FSTOOL="$(find "$ROOT/node_modules/.pnpm" -path '*/node_modules/@deepseek-ai/dsh-tool-fs/lib/index.js' | head -1)"
+LLMCORE="$(find "$ROOT/node_modules/.pnpm" -path '*/node_modules/@deepseek-ai/dsh-llm/lib/index.js' | head -1)"
+SESSCTL="$(find "$ROOT/node_modules/.pnpm" -path '*/node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js' | head -1)"
+for f in "$FSTOOL" "$LLMCORE" "$SESSCTL"; do [ -n "$f" ] || { echo "customize: a file of the image reader's seams is missing under $ROOT" >&2; exit 1; }; done
+node - "$FSTOOL" "$LLMCORE" "$SESSCTL" <<'JS'
+const fs = require('node:fs')
+const [fsTool, llmCore, sessCtl] = process.argv.slice(2)
+const HOOK = 'globalThis[Symbol.for("bina.image-reader")]'
+const seams = [
+  { file: fsTool, what: 'read_image asks the reader',
+    anchor: '\tif (active.inputModalities === void 0 || !active.inputModalities.includes("image")) throw new ImageInputError(',
+    patched: '\t// bina-ds customization (DGO-3644): the same provider\'s model that sees reads it (plugins/image-reader).\n' +
+      `\tif (active.inputModalities !== void 0 && !active.inputModalities.includes("image") && ${HOOK} !== void 0 && await ${HOOK}.reads(provider, model)) return;\n` +
+      '\tif (active.inputModalities === void 0 || !active.inputModalities.includes("image")) throw new ImageInputError(' },
+  { file: llmCore, what: 'the dispatch puts the reading where the image was',
+    anchor: 'if (modelInfo.inputModalities !== void 0 && !modelInfo.inputModalities.includes("image") && projectedMessages.some((message) => contentHasImage(message.content))) projectedMessages = projectImagesForTextModel(projectedMessages);',
+    patched: 'if (modelInfo.inputModalities !== void 0 && !modelInfo.inputModalities.includes("image") && projectedMessages.some((message) => contentHasImage(message.content))) {\n' +
+      '\t\t\t\t\t// bina-ds customization (DGO-3644): each image the same provider\'s model that sees could read becomes its reading.\n' +
+      `\t\t\t\t\tif (${HOOK} !== void 0) try { projectedMessages = await ${HOOK}.project(projectedMessages, { provider: resolvedOptions.provider, model: resolvedOptions.model, signal: resolvedOptions.signal }); } catch {}\n` +
+      '\t\t\t\t\tprojectedMessages = projectImagesForTextModel(projectedMessages);\n' +
+      '\t\t\t\t}' },
+  { file: sessCtl, what: 'a prompt with a picture asks the reader',
+    anchor: 'if (model.inputModalities !== void 0 && !model.inputModalities.includes("image")) throw new RemoteError("session/attachment-invalid", ',
+    patched: `if (model.inputModalities !== void 0 && !model.inputModalities.includes("image") && !(${HOOK} !== void 0 && await ${HOOK}.reads(current.provider, current.model))) throw new RemoteError("session/attachment-invalid", ` },
+]
+for (const { file, what, anchor, patched } of seams) {
+  const s = fs.readFileSync(file, 'utf8')
+  if (s.includes(patched)) { console.log(`customize: already applied (${what}) ${file}`); continue }
+  const count = s.split(anchor).length - 1
+  if (count !== 1) { console.error(`customize: image-reader anchor (${what}) matched ${count} times in ${file}`); process.exit(1) }
+  fs.writeFileSync(file, s.replace(anchor, patched))
+  console.log(`customize: patched (${what}) ${file}`)
+}
+// Each seam awaits, so it must sit in an async function: a release that moves an anchor into a plain one would
+// make the module a SyntaxError at import — every session down, not one feature. The build refuses it here.
+for (const { file, what } of seams) {
+  try { require('node:child_process').execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' }) } catch (error) {
+    console.error(`customize: after the image-reader seam (${what}) ${file} does not parse:\n${String(error.stderr ?? error.message)}`)
+    process.exit(1)
+  }
+}
+JS
+
 # The interface's language is no longer patched here: 0.2.x made the active language the `locale`
 # row's own config, so the office's Hebrew default is DECLARED in harness/profile/cordis.patch.yml.

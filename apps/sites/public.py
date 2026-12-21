@@ -801,6 +801,16 @@ def _fetch_bundle(background: bool = False) -> dict | None:
     except (requests.RequestException, ValueError) as e:
         with _bundle_lock:
             _bundle_cache["error"] = f"{type(e).__name__}"
+    except Exception as e:
+        # An error nobody expected is remembered as any failure is, before `busy` clears. The forced ask (its
+        # caller waits) still raises it; the background one ends quietly: a daemon thread still printing its
+        # traceback when the process ends aborts the interpreter («_enter_buffered_busy: could not acquire lock
+        # for <stderr> at interpreter shutdown») — test_public_bundle.py did, 3 runs of 48 on the loaded Dell, and
+        # v0.4.3's fourth candidate went red on it (G72, DGO-3520).
+        with _bundle_lock:
+            _bundle_cache["error"] = f"{type(e).__name__}"
+        if not background:
+            raise
     finally:
         # Whatever happened, the next ask is allowed again — an error nobody expected must not leave the
         # bundle frozen with `busy` set. Only the background ask owns `busy`; a forced one leaves it alone.

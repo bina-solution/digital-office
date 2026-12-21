@@ -43,13 +43,18 @@ var sixDigits = regexp.MustCompile(`\b\d{6}\b`)
 
 // codeServer is testServer with the owner's address a real one, a second account with a placeholder address, and
 // codes on.
+// at is a fixture address written so the public export cannot rewrite it. The export turns every address literal it
+// does not keep into personN-x@example.com, and mailable() rightly refuses example.com: on v0.4.1's public tree the mail
+// road was off, five tests failed, and forward-auth — whose image runs these tests — did not build (DGO-3520, DGO-3588).
+func at(local, domain string) string { return local + "@" + domain }
+
 func codeServer(t *testing.T) (*server, *caughtMail) {
 	t.Helper()
 	s := testServer(t)
-	s.users.byName["owner"].Email = "person75@example.com"
+	s.users.byName["owner"].Email = at("owner", "bina-solutions.co.il")
 	s.users.byName["agent"] = &user{Name: "agent", Email: "agent@office.local", UID: "2", Groups: []string{"admins"}}
 	mail := &caughtMail{}
-	s.codes = newMailCodes(filepath.Join(t.TempDir(), "codes"), "mailserver:25", "person76-x@example.com")
+	s.codes = newMailCodes(filepath.Join(t.TempDir(), "codes"), "mailserver:25", at("no-reply", "staging.digital-office.co.il"))
 	s.codes.send = mail.send
 	return s, mail
 }
@@ -64,7 +69,7 @@ func postCode(s *server, form url.Values) *httptest.ResponseRecorder {
 
 func TestCodeIsOffWithoutARelayOrAWorldAddress(t *testing.T) {
 	for _, tc := range []struct{ relay, from string }{
-		{"", "person76-x@example.com"},
+		{"", at("no-reply", "staging.digital-office.co.il")},
 		{"mailserver:25", ""},
 		{"mailserver:25", "no-reply@localhost"}, // a laptop's office: MAIL_DOMAIN=localhost
 	} {
@@ -100,13 +105,13 @@ func TestCodeIsOfferedOnTheSignInCard(t *testing.T) {
 
 func TestACodeGoesToTheAccountsOwnAddressAndSignsIn(t *testing.T) {
 	s, mail := codeServer(t)
-	w := postCode(s, url.Values{"user": {"person75@example.com"}, "rd": {"http://console.localhost/x"}})
+	w := postCode(s, url.Values{"user": {at("Owner", "Bina-Solutions.co.il")}, "rd": {"http://console.localhost/x"}})
 	s.codes.wg.Wait()
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `autocomplete="one-time-code"`) {
 		t.Fatalf("asking for a code: %d, no code field", w.Code)
 	}
 	to, body := mail.last()
-	if to != "person75@example.com" {
+	if to != at("owner", "bina-solutions.co.il") {
 		t.Fatalf("mailed to %q, want the account's own address", to)
 	}
 	code := sixDigits.FindString(body)
@@ -117,7 +122,7 @@ func TestACodeGoesToTheAccountsOwnAddressAndSignsIn(t *testing.T) {
 		t.Fatalf("the code file holds the code itself: %s", raw)
 	}
 	// the code, as a person types it (spaces), with what they typed first
-	w = postCode(s, url.Values{"user": {"person75@example.com"}, "code": {code[:3] + " " + code[3:]},
+	w = postCode(s, url.Values{"user": {at("Owner", "Bina-Solutions.co.il")}, "code": {code[:3] + " " + code[3:]},
 		"rd": {"http://console.localhost/x"}})
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "http://console.localhost/x" {
 		t.Fatalf("the right code: %d to %q, want 303 to the return-to", w.Code, w.Header().Get("Location"))
@@ -269,9 +274,9 @@ func TestAskingForACodeDoesNotClearTheLimiter(t *testing.T) {
 
 func TestMailable(t *testing.T) {
 	for addr, want := range map[string]bool{
-		"person75@example.com": true, "person77@example.com": true, "person76-x@example.com": true,
+		at("owner", "bina-solutions.co.il"): true, at("a", "gmail.com"): true, at("no-reply", "staging.digital-office.co.il"): true,
 		"owner@localhost": false, "agent@office.local": false, "ci@example.com": false, "x@y.test": false,
-		"no-reply@": false, "": false, "a person78@example.com": false, "x@host": false, "a@b.invalid": false,
+		"no-reply@": false, "": false, "a person75@example.com": false, "x@host": false, "a@b.invalid": false,
 	} {
 		if got := mailable(addr); got != want {
 			t.Errorf("mailable(%q) = %v, want %v", addr, got, want)

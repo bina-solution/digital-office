@@ -38,6 +38,7 @@ type Args struct {
 	Create, JSON                     bool
 	LangGiven                        bool     // --lang was given: Python's None (omitted: say the language) is not ""
 	Roots, Exclude                   []string // --for (dest `roots`) and --exclude: one entry per use
+	TargetHas                        []string // --target-has: a device of the machine the state is FOR, one per use
 	AllowShrink                      string   // --allow-shrink: the reason a person gave for a smaller office
 	AllowShrinkGiven                 bool     // …given at all: Python's None (nobody said it) is not ""
 }
@@ -67,6 +68,9 @@ var options = []option{
 		store: func(a *Args, v string) { a.By = v }},
 	{names: []string{"--create"}, help: "set-state: append the entry if the app has none yet (install path)",
 		store: func(a *Args, _ string) { a.Create = true }},
+	{names: []string{"--target-has"}, metavar: "DEVICE", help: "set-state: a device of the machine this state is " +
+		"written FOR, when that is not this one: a phone's office root built on a workstation (repeatable)",
+		store: func(a *Args, v string) { a.TargetHas = append(a.TargetHas, v) }},
 	{names: []string{"--json"}, help: "plan: print one JSON document (apps, remote, plan) instead of the table. " +
 		"Diagnostics move to stderr, so stdout is the document and nothing else.",
 		store: func(a *Args, _ string) { a.JSON = true }},

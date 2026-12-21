@@ -6,8 +6,10 @@ The owner, 2026-11-26 (msg 1949, DGO-2612): «איך כל העדכונים שע�
 
 THE SAME READING AS `dgo versions status` (packaging/dgo/internal/versions, DGO-2138), so the screen and the verb never
 disagree:
-  - the line is <remote>/dgo-stable on the remote where it is newest (a tie: more «-dgo» branches, then the name);
-  - an office is a `<name>-dgo` branch, its newest copy on any remote, and THIS office its own local branch;
+  - the line is <remote>/<DGO_FOLLOW> (dgo-stable when it is empty) on the remote where it is newest (a tie: more
+    «-dgo» branches, then the name) — a client office follows the public copy's main (DGO-3540);
+  - an office is a `<name>-dgo` branch, its newest copy on any remote, and THIS office its own local branch, whatever
+    its name (a client's is office/<name>); a release tag (vX.Y.Z) names the commit it marks, and counts as published;
   - an office holds the newest first-parent commit of the line its tip reaches; behind = the line's first-parent commits
     after it (one `rev-list --count` per office); ahead = its commits not on the line yet.
 ON TOP, for the screen:
@@ -38,6 +40,7 @@ TTL = float(os.environ.get("VERSIONS_TTL", "300"))
 RETRY = 30.0             # a failed reading is asked again this soon: on drvfs git's EIO comes in bursts (2026-12-03)
 STUCK = 900.0            # a background reading older than this is given up on, and the next ask starts another
 BATCH_RE = re.compile(r"^(?:line: |\S+ → dgo-stable, )?batch (\d+)\b")   # scripts/version.py's
+TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")                            # scripts/version.py's: a release
 AUTHOR_OFFICE = re.compile(r"\(([A-Za-z0-9._-]+)\)\s*$")                 # «Bina Claude (hp-laptop)»
 # A branch as a person names its office (AGENTS.md's table of offices and branches; DGO-2026's client herds). A branch
 # not named here is shown by its own name, so a new office never needs this map to appear.
@@ -75,12 +78,32 @@ def git(*args: str, ok_codes: tuple[int, ...] = (0,)) -> str:
     raise GitError(f"git {args[0]}: {(p.stderr or p.stdout).strip()[:200]}")
 
 
-def label(subject: str, sha: str) -> str:
+def label(subject: str, sha: str, tags: dict[str, str] | None = None) -> str:
     m = BATCH_RE.match(subject)
-    return f"batch {m.group(1)}" if m else sha[:9]
+    if m:
+        return f"batch {m.group(1)}"
+    return (tags or {}).get(sha) or sha[:9]
 
 
-def line_remote() -> str:
+def release_tags() -> dict[str, str]:
+    """commit → its release tag (vX.Y.Z), the newest when one commit carries several. The public line's first-parent
+    chain is one exported commit per release, each tagged (bina-solution/digital-office main, measured 2026-12-19:
+    v0.3.12 → v0.4.0 → v0.4.1 → v0.4.2), so a tag is what names the release an office holds. Read where follow.sh keeps
+    the ones it fetches too (refs/follow/tags, its tag_at), as it does."""
+    out: dict[str, tuple[tuple[int, ...], str]] = {}
+    for ln in git("for-each-ref", "--format=%(objectname)\t%(*objectname)\t%(refname:lstrip=-1)",
+                  "refs/follow/tags/v*", "refs/tags/v*").splitlines():
+        sha, peeled, name = (ln.split("\t") + ["", ""])[:3]
+        m = TAG_RE.match(name)
+        if not m:
+            continue
+        key, c = tuple(int(x) for x in m.groups()), peeled or sha
+        if c not in out or key > out[c][0]:
+            out[c] = (key, name)
+    return {c: v[1] for c, v in out.items()}
+
+
+def line_remote(line: str = LINE) -> str:
     when: dict[str, int] = {}
     offices: dict[str, int] = {}
     for ln in git("for-each-ref", "--format=%(refname)\t%(committerdate:unix)", "refs/remotes/").splitlines():
@@ -89,12 +112,12 @@ def line_remote() -> str:
         remote, _, branch = rest.partition("/")
         if not branch or "/" in branch:
             continue
-        if branch == LINE:
+        if branch == line:
             when[remote] = int(t or 0)
         elif branch.endswith("-dgo"):
             offices[remote] = offices.get(remote, 0) + 1
     if not when:
-        raise GitError("no remote here carries dgo-stable: the line was never fetched")
+        raise GitError(f"no remote here carries {line}: the line was never fetched")
     return sorted(when, key=lambda r: (-when[r], -offices.get(r, 0), r))[0]
 
 
@@ -109,11 +132,11 @@ def office_tips(here: str) -> list[dict[str, Any]]:
             branch = f[0].removeprefix("refs/heads/")
             if not here or branch != here:
                 continue                       # a local branch speaks only for this office
-            src = "local"
+            src = "local"                      # …whatever its name: a client's is office/<name> (DGO-3540)
         else:
             src, _, branch = f[0].removeprefix("refs/remotes/").partition("/")
-        if not branch.endswith("-dgo") or "/" in branch:
-            continue
+            if not branch.endswith("-dgo") or "/" in branch:
+                continue
         t = int(f[2] or 0)
         cur = best.get(branch)
         if cur is None or (cur["from"] != "local" and (src == "local" or t > cur["at"])):
@@ -152,8 +175,10 @@ def area_of(path: str) -> tuple[str, str]:
     return "other", parts[0]
 
 
-def office_of(tip: dict[str, Any], here: str, line_ref: str, chain: list[dict[str, Any]]) -> dict[str, Any]:
-    name, office_id, kind = NAMES.get(tip["branch"], (tip["branch"].removesuffix("-dgo"), "", "other"))
+def office_of(tip: dict[str, Any], here: str, line_ref: str, chain: list[dict[str, Any]],
+              tags: dict[str, str] | None = None) -> dict[str, Any]:
+    name, office_id, kind = NAMES.get(tip["branch"],
+                                      (tip["branch"].removeprefix("office/").removesuffix("-dgo"), "", "other"))
     o: dict[str, Any] = {"branch": tip["branch"], "name": name, "office": office_id, "kind": kind,
                          "from": tip["from"], "tip": tip["sha"][:9], "tip_at": iso(tip["at"]),
                          "here": tip["branch"] == here, "holds": "", "holds_sha": "", "holds_at": "",
@@ -167,10 +192,10 @@ def office_of(tip: dict[str, Any], here: str, line_ref: str, chain: list[dict[st
             ln = git("log", "--first-parent", f"--skip={k}", "-n", "1", "--format=%H\t%ct\t%s", line_ref)
             sha, t, subject = (ln.split("\t", 2) + ["", ""])[:3]
             if len(sha) >= 9:
-                held = {"sha": sha, "at": int(t or 0), "subject": subject, "label": label(subject, sha)}
+                held = {"sha": sha, "at": int(t or 0), "subject": subject, "label": label(subject, sha, tags)}
         if held:
             o.update(holds=held["label"], holds_sha=held["sha"][:9], holds_at=iso(held["at"]), behind=k,
-                     batches_behind=sum(1 for c in chain[:k] if BATCH_RE.match(c["subject"])))
+                     batches_behind=sum(1 for c in chain[:k] if c["published"]))
         o["ahead"] = int(git("rev-list", "--count", f"{line_ref}..{tip['sha']}") or 0)
     except GitError as e:                       # one unreadable office never fails the others
         o["error"] = str(e)
@@ -178,17 +203,23 @@ def office_of(tip: dict[str, Any], here: str, line_ref: str, chain: list[dict[st
 
 
 def read(here: str, follow: str) -> dict[str, Any]:
-    remote = line_remote()
-    line_ref = f"refs/remotes/{remote}/{LINE}"
+    # The line is the branch this office follows (DGO_FOLLOW), as scripts/version.py reads it: dgo-stable for the herd,
+    # main of the public copy for a client office. Read as dgo-stable always, every client's card said «המעקב לא נקרא —
+    # no remote here carries dgo-stable» and never offered the update (Kol BaRama, 2026-12-19, DGO-3540).
+    line = follow or LINE
+    remote = line_remote(line)
+    line_ref = f"refs/remotes/{remote}/{line}"
+    tags = release_tags()
     chain = []
     for ln in git("log", "--first-parent", "-n", str(DEPTH), "--format=%H\t%ct\t%an\t%s", line_ref).splitlines():
         sha, t, author, subject = (ln.split("\t", 3) + ["", "", ""])[:4]
         if len(sha) >= 9:
             chain.append({"sha": sha, "at": int(t or 0), "author": author, "subject": subject,
-                          "label": label(subject, sha)})
+                          "label": label(subject, sha, tags),
+                          "published": bool(BATCH_RE.match(subject)) or sha in tags})   # a batch, or a release
     if not chain:
         raise GitError(f"the line {line_ref} has no commits")
-    offices = [office_of(t, here, line_ref, chain) for t in office_tips(here)]
+    offices = [office_of(t, here, line_ref, chain, tags) for t in office_tips(here)]
     offices.sort(key=lambda o: (not o["here"], o["kind"] != "herd", o["name"].lower()))
 
     me = next((o for o in offices if o["here"]), None)
@@ -202,7 +233,7 @@ def read(here: str, follow: str) -> dict[str, Any]:
         m = AUTHOR_OFFICE.search(c["author"])
         if m:
             carried.add(m.group(1))
-        if not BATCH_RE.match(c["subject"]):
+        if not c["published"]:
             continue
         summary = BATCH_RE.sub("", c["subject"]).lstrip(" :—-–").strip()
         batches.append({"label": c["label"], "sha": c["sha"][:9], "at": iso(c["at"]), "summary": summary,

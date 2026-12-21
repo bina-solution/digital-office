@@ -99,6 +99,9 @@ services:
       # the host memory guard's own percent (scripts/ops/host-memory-guard.sh): a lane opens only with room for one
       # more session above it (relay/lanes.py guard_floor_mb, DGO-3587)
       HOST_MEMORY_GUARD_PERCENT: ${HOST_MEMORY_GUARD_PERCENT:-5}
+      # the checkout's git directory, mounted below: the office's files a message names open in «קבצים»
+      # (relay/say_group.py file_links, DGO-3660)
+      AZG_GIT_DIR: /repo.git
       HOME: /tmp
       TZ: ${TZ:-Asia/Jerusalem}
     tmpfs:
@@ -112,6 +115,9 @@ services:
       # the office's language (locale.json, compiled from platform.state.yaml `language:`): the language a reply is
       # written in (relay/language.py, DGO-3486, msg 4834)
       - ../../.generated/registry:/registry:ro
+      # the .git directory alone, as bs-group reads it (the checkout's .env is never in reach): its index is the list
+      # of the office's files, read without git (relay/say_group.py tracked, DGO-3660, msg 5821)
+      - ../../.git:/repo.git:ro
     networks:
       - traefik-network
     # healthy while the loop passes (or waits as it said it would, or idles with its reason) — azg-101

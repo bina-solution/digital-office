@@ -3032,11 +3032,17 @@ HERD_FILE = Path(os.environ.get("DGO_HERD_FILE", "/herd/herd.yaml"))
 def _herd_doc() -> dict:
     """The herd file, or {} — when there is none, and when it cannot be read for ANY reason: it is read inside
     every tunnel render and every catalog answer, and one bad commit to it (a date YAML refuses, bytes that are
-    not UTF-8, nesting too deep) must cost the herd's relay, never every render (second reader, DGO-1355)."""
+    not UTF-8, nesting too deep) must cost the herd's relay, never every render (second reader, DGO-1355).
+    An I/O error that is not «there is none» (EIO, a stale mount) is no bad commit: it answers the last file read
+    whole (_HERD_GOOD), as give.load_herd does — taken as {}, it shrank what the tunnel and the door derive while
+    the HP's C: flapped (DGO-2618)."""
     try:
         doc = yaml.safe_load(HERD_FILE.read_text(encoding="utf-8")) or {}
     except FileNotFoundError:
         return {}
+    except OSError as e:
+        log.warning("the herd file %s cannot be read (%s) — its last good read answers", HERD_FILE, type(e).__name__)
+        return _HERD_GOOD["doc"] or {}
     except Exception as e:                              # noqa: BLE001 — see the docstring
         log.warning("the herd file %s cannot be read (%s: %s) — nothing is derived from it",
                     HERD_FILE, type(e).__name__, str(e)[:200])
@@ -3526,25 +3532,61 @@ def _peer_label(decl: dict, cat: dict, oid: str, ctx: tuple | None = None) -> st
     itself «Dell» on 11-13 and stayed «Portable» here. Then the declaration's label — for an office declared here it
     is the owner's word — and the id last. A placeholder is no name (pair_api.UNNAMED: an office nobody named calls
     itself «הלשכה הזאת», as Examplex's did)."""
+    return _peer_names(decl, cat, oid, ctx)[0]
+
+
+def _peer_names(decl: dict, cat: dict, oid: str, ctx: tuple | None = None) -> tuple[str, str]:
+    """(`_peer_label`'s name, the English one beside it) — the second "" when none is known, and a screen in English
+    then shows the first (DGO-3679). Each English name comes from where its name came from: the herd file's pair, the
+    office's catalog's pair. A client line's label is the owner's one string, and keeps it. A declaration's label is
+    one string too (a pairing takes one word), so beside it stands the herd file's English for an office that holds
+    the key the file writes for it (`_herd_en`)."""
     import clients
     import give
     doc, me, home = ctx or _herd_ctx()
     if me:
         if give.herd_peer(doc, home, decl):
-            entry = (doc.get("offices") or {}).get(give.entry_of(doc, oid))
+            name = give.entry_of(doc, oid)
+            entry = (doc.get("offices") or {}).get(name)
             label = clients.label_text((entry if isinstance(entry, dict) else {}).get("label"))
             if label:
-                return label
+                return label, _en_of(give.herd_label(doc, name))
         cid = clients.entry_for(doc, decl)
         if cid and clients.declared(doc)[cid]["label"]:
-            return clients.declared(doc)[cid]["label"]
+            return clients.declared(doc)[cid]["label"], ""
     raw = (cat or {}).get("label")
     own = clients._text(raw.get("he") or raw.get("en")) if isinstance(raw, dict) else clients._text(raw)
     own = "" if own in pair_api.UNNAMED else own
     if own and str(decl.get("kind") or "") == declaration.PAIRED:
-        return own
+        return own, _en_of(raw) or _herd_en(decl, doc)
     rec = str(decl.get("label") or "").strip()
-    return (rec if rec not in pair_api.UNNAMED else "") or own or oid
+    if rec and rec not in pair_api.UNNAMED:
+        return rec, _herd_en(decl, doc)
+    return own or oid, (_en_of(raw) if own else "") or _herd_en(decl, doc)
+
+
+def _en_of(pair) -> str:
+    """The English half of a {he, en} name when it is a word of its own, or "": a catalog publishes a one-string name
+    under both keys (catalog.build), and an English that repeats the Hebrew is no English name."""
+    import clients
+    if not isinstance(pair, dict):
+        return ""
+    en = clients._text(pair.get("en"))
+    return en if en and en != clients._text(pair.get("he")) and en not in pair_api.UNNAMED else ""
+
+
+def _herd_en(decl: dict, doc: dict | None = None) -> str:
+    """The herd file's English name for the office `decl` describes, when the record holds the key the file writes
+    for that name — or "" (DGO-3679). One end is enough for a NAME, which grants nothing (what is GIVEN is decided by
+    both ends, give.herd_peer): EXW, a client's office, knows the HP only by its pairing's «המחשב הלבן», and its
+    record of it holds the key the herd file writes beside {he: המחשב הלבן, en: HP}."""
+    import give
+    doc = give.load_herd() if doc is None else doc
+    entry = give.entry_of(doc, str(decl.get("id") or "")) if doc else ""
+    key = give._herd_key(doc, entry) if entry else ""
+    if not key or give._key(decl.get("identity")) != key:
+        return ""
+    return _en_of(give.herd_label(doc, entry))
 
 
 @app.post("/api/link/herd")
@@ -3627,6 +3669,7 @@ def api_link():
         # the TCP path, as the carrier measured it: `{}` when nothing does, None for a UDP pair
         carry = (carried.get(f"wg{int((d.get('tunnel') or {}).get('slot') or 0)}") or {}
                  if transport == "tcp" else None)
+        label, label_en = _peer_names(d, cat, oid, herd_ctx)
         items.append({"office": oid, "declared": bool(link),
                       "delivery": delivery,
                       # the TUNNEL itself, measured where its interface lives — absent when nothing
@@ -3654,8 +3697,9 @@ def api_link():
                       "machine": d.get("machine"),
                       # The name a PERSON reads (the tooltip and the phone tile print it): the herd
                       # file's word for an office of ours or a client, then what a paired office calls
-                      # itself now, then the declaration's label, then the id (`_peer_label`).
-                      "label": _peer_label(d, cat, oid, herd_ctx),
+                      # itself now, then the declaration's label, then the id (`_peer_label`) — and the
+                      # English name beside it, which a screen in English shows (`_peer_names`, DGO-3679).
+                      "label": label, "label_en": label_en,
                       # The HERD it belongs to (DGO-1003), by the same order: the owner's mark on this
                       # record (an office whose code publishes none — EXW's), then what the office says
                       # about itself, else none — the screen groups an office with no herd with its own.
@@ -3825,7 +3869,7 @@ def api_map():
         oid = str(i.get("office") or "")
         cat = stored.get(oid) or {}
         shared, _dropped = catalog.shared_sections(cat, home.get("id") or "")
-        items.append({**{k: i.get(k) for k in ("office", "label", "herd", "kind", "direction", "state",
+        items.append({**{k: i.get(k) for k in ("office", "label", "label_en", "herd", "kind", "direction", "state",
                                                "state_error", "transport", "endpoint", "commit", "mark")},
                       "handshake_age_s": (i.get("tunnel") or {}).get("handshake_age_s"),
                       "apps": _map_apps(cat.get("apps"), hidden.get(oid) or ()),
@@ -3833,6 +3877,7 @@ def api_map():
                       "shared": [{"office": s.get("office"),
                                   "label": ((s.get("label") or {}).get("he") if isinstance(s.get("label"), dict)
                                             else s.get("label")) or s.get("office"),
+                                  "label_en": _en_of(s.get("label")),
                                   "commit": s.get("commit") or "",
                                   "apps": _map_apps(s.get("apps"))} for s in shared],
                       "machine": machines.get(oid) or {}})
@@ -3847,7 +3892,8 @@ def api_map():
         for item in items:
             item["herd"] = item.get("herd") or UNHERDED
     own = build_catalog()
-    return {"home": {"id": home.get("id"), "label": _home_label(home).get("he"), "herd": ours or _home_herd(),
+    names = _home_label(home)
+    return {"home": {"id": home.get("id"), "label": names.get("he"), "label_en": _en_of(names), "herd": ours or _home_herd(),
                      "commit": _home_commit(), "domain": home.get("domain"),
                      "apps": _map_apps(own.get("apps")), "machine": machines.get("local") or {}},
             "items": items, "clients": unlinked, "at": int(time.time())}
@@ -4773,6 +4819,12 @@ class _PairPorts:
         if isinstance(label, dict):
             label = label.get("he") or label.get("en") or ""
         return str(label)
+
+    def english_label(self, d: dict) -> str:
+        """The English name beside a paired office's label (pair_api._peer_label_en, DGO-3679): the English half of what
+        it publishes about itself, then the herd file's for an office that holds the key the file writes (`_herd_en`)."""
+        cat = catalog.load_all(STATE_DIR).get(str(d.get("id") or "").strip().lower()) or {}
+        return _en_of(cat.get("label")) or _herd_en(d)
 
     def compile(self) -> dict:
         """Project now and compile, so an unpaired office's tiles and routes leave with it

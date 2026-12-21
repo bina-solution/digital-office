@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """dgo via — run a dgo command on a LINKED office, in that office's own checkout (DGO-1092).
 
-    dgo via <office> [--timeout S] [--put FILE]… <dgo args…>   e.g.  dgo via vps1 project-pln tasks show DGO-12
+    dgo via <office> [--timeout S] [--put FILE]… [--stdin] <dgo args…>   e.g.  dgo via vps1 project-pln tasks show DGO-12
 
 `--put FILE` carries one of THIS machine's files to the other office first (to a temporary directory
 there, removed after the command, under its own name), and every argument that names FILE — or `@FILE`,
 the shape of `--comment @<file>` — is rewritten to that path: a plan file written here and not
 committed, the files a work item is given (`tasks attach`), the text of a long comment.
+
+`--stdin` hands what is piped into this call to the verb there, as ITS standard input (DGO-3686): the body of a
+request that must not be read in a process list or a log on either machine — a message a phone is to send
+(`… | dgo via vps1 --stdin remote <phone> phone /api/sms/send -X POST -d @-`). It never goes to the job door.
 
 Why: offices are paired two by two, so an office reaches only the offices it has a live pair with.
 A laptop away from home has no pair that answers to the offices at home, but the herd's hub
@@ -48,6 +52,9 @@ DEFAULT_TIMEOUT = 300          # the Computers app allows up to 600 s (apps/comp
 # or the office's reports file (YAML packs 4-5x) fits with room to grow; a photo for `tasks attach`
 # mostly does not, and is refused here, in words, rather than cut there.
 MAX_WIRE = 120 << 10
+# What `--stdin` may carry: the Computers app's own cap on a command's standard input (apps/computers/app.py
+# STDIN_MAX), less the JSON's escaping. It is the request's body, not an argument, so MAX_WIRE does not bind it.
+MAX_PIPED = 900 << 10
 
 # Where the office's checkout is: the working directory of the compose project its own `computers`
 # service was started from. One docker query on that machine; no path is written down per office.
@@ -57,6 +64,9 @@ WHERE = ("W=$(docker inspect --format '{{index .Config.Labels \"com.docker.compo
          "$(docker ps -q --filter label=com.docker.compose.service=computers | head -1) 2>/dev/null); "
          "[ -n \"$W\" ] && [ -x \"$W/bbox\" ] || { echo 'via: no bbox checkout found on this office' >&2; exit 97; }; "  # until cli-108
          "cd \"$W\" && ")
+# …and the verb is run there by that same old name, for the same reason. Written once: what asks «which command was
+# sent» (test_via_door.py) reads it here, and never spells the name a second time.
+FAR = "BBOX_VIA=1 ./bbox "  # until cli-108 (WHERE)
 
 
 DOOR_APP = "ci-runner"          # the app whose job door runs a named job (apps/ci-runner/door.py)
@@ -152,7 +162,7 @@ def door(office: str, words: list, timeout: int) -> tuple[int | None, str]:
 
 
 def usage(code: int = 2) -> int:
-    sys.stderr.write("usage: dgo via <office> [--timeout S] [--put FILE]… <dgo args…>\n")
+    sys.stderr.write("usage: dgo via <office> [--timeout S] [--put FILE]… [--stdin] <dgo args…>\n")
     return code
 
 
@@ -160,8 +170,19 @@ def main(argv: list) -> int:
     if not argv or argv[0] in ("-h", "--help"):
         return usage(0 if argv else 2)
     office, rest = argv[0], argv[1:]
-    timeout, puts = DEFAULT_TIMEOUT, []
-    while rest[:1] in (["--timeout"], ["--put"]) and len(rest) > 1:
+    timeout, puts, piped = DEFAULT_TIMEOUT, [], None
+    while rest[:1] in (["--timeout"], ["--put"], ["--stdin"]) and len(rest) > 1:
+        if rest[0] == "--stdin":
+            # what is piped into this call is the verb's standard input THERE: the body of a message, a key. It
+            # rides the Computers app's `stdin` — how a secret reaches a machine (apps/computers/app.py): never the
+            # command line, which the far machine's process list shows, and never its log, which keeps one word
+            if piped is None:            # read once: a second `--stdin` would read an ended pipe and send nothing
+                if sys.stdin.isatty():
+                    sys.stderr.write("via: --stdin sends what is piped into this call, and nothing is piped\n")
+                    return 2
+                piped = sys.stdin.read()
+            rest = rest[1:]
+            continue
         if rest[0] == "--timeout":
             try:
                 timeout = max(1, min(600, int(rest[1])))
@@ -173,7 +194,7 @@ def main(argv: list) -> int:
     if not rest:
         return usage()
     door_why = ""
-    if (not puts and (os.environ.get("DGO_VIA_DOOR") or os.environ.get("BBOX_VIA_DOOR") or "on").lower() != "off"   # until cli-108
+    if (not puts and piped is None and (os.environ.get("DGO_VIA_DOOR") or os.environ.get("BBOX_VIA_DOOR") or "on").lower() != "off"   # until cli-108
             and _door_published(office)
             and _door_verb(rest)):
         got, door_why = door(office, rest, timeout)
@@ -196,18 +217,32 @@ def main(argv: list) -> int:
         there[f] = dst
     rest = [there[a] if a in there else "@" + there[a[1:]] if a[:1] == "@" and a[1:] in there else a
             for a in rest]
-    command = WHERE + "".join(s + " && " for s in staged) + "BBOX_VIA=1 ./bbox " + shlex.join(rest)  # until cli-108 (WHERE)
+    command = WHERE + "".join(s + " && " for s in staged) + FAR + shlex.join(rest)
     if there:
         command = (f"umask 077; trap 'rm -rf {run}' EXIT; trap 'exit 129' HUP INT TERM; " + command)
-    body = json.dumps({"command": command, "timeout": timeout}, ensure_ascii=False)
-    if len(body.encode()) > MAX_WIRE:
-        sys.stderr.write(f"via: the command is {len(body.encode()) >> 10} KiB{' with its files' if there else ''}, "
+    ask = {"command": command, "timeout": timeout}
+    # The command is one argument on the way (MAX_WIRE); what is piped is not — it travels as the request's body,
+    # and the Computers app takes MAX_PIPED of standard input.
+    wire = len(json.dumps(ask, ensure_ascii=False).encode())
+    if wire > MAX_WIRE:
+        sys.stderr.write(f"via: the command is {wire >> 10} KiB{' with its files' if there else ''}, "
                          f"more than the {MAX_WIRE >> 10} KiB one argument can carry through the link — "
                          "send it when the direct link is back\n")
         return 2
+    if piped is not None:
+        if len(piped.encode()) > MAX_PIPED:
+            sys.stderr.write(f"via: {len(piped.encode()) >> 10} KiB were piped in, more than the "
+                             f"{MAX_PIPED >> 10} KiB a command there takes as its standard input\n")
+            return 2
+        ask["stdin"] = piped
+    body = json.dumps(ask, ensure_ascii=False)
     call = [sys.executable, os.path.join(REPO, "scripts", "remote.py"), office, "computers",
             "/api/computers/computer_local-local/exec", "--timeout", str(timeout + 30),
             "-H", "Content-Type: application/json", "--data-raw=" + body]
+    sent = None
+    if piped is not None:
+        # …and not this machine's process list either: the whole request goes to the link's caller on ITS stdin
+        call, sent = call[:-1] + ["-d", "@-"], body
     # An office whose apps are being recreated (a deploy) answers its link proxy's 502/503/504 AT ONCE:
     # the request never reached the app, so asking again cannot run anything twice. A late one may have
     # run the command already, and is reported, never repeated (measured 2026-11-01 12:34 on vps1: its
@@ -215,7 +250,7 @@ def main(argv: list) -> int:
     for attempt in range(3):
         began = time.monotonic()
         try:
-            p = subprocess.run(call, capture_output=True, text=True)
+            p = subprocess.run(call, capture_output=True, text=True, **({"input": sent} if sent is not None else {}))
         except OSError as e:
             sys.stderr.write(f"via: could not start the call to {office} ({e})\n")
             return 2

@@ -29,7 +29,7 @@ def check(cond, what):
 PEOPLE = {"dgo_session=dana": {"username": "dana", "uid": "u-dana", "groups": "people", "name": "Dana"},
           "dgo_session=owner": {"username": "akadmin", "uid": "u-owner", "groups": "admins", "name": "Owner"}}
 CONNS = {"active": "mail_imap_app_password-env", "connections": [
-    {"id": "mail_imap_app_password-env", "protocol": "mail_imap_app_password", "account_hint": "person49@example.com"},
+    {"id": "mail_imap_app_password-env", "protocol": "mail_imap_app_password", "account_hint": "person53@example.com"},
     {"id": "mail_imap_local-7", "protocol": "mail_imap_local", "account_hint": "dana@office.test"}]}
 CALLS = []
 

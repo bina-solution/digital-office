@@ -797,6 +797,14 @@ def _iso(ms) -> Optional[str]:
         return None
 
 
+def _turns_of(v: dict):
+    """How many turns: the harness's `sessionStats`, else its `turnOutline`, else None (the adapter's `turnsOf`)."""
+    n = (v.get("sessionStats") or {}).get("turns")
+    if isinstance(n, int) and not isinstance(n, bool):
+        return n
+    return len(v["turnOutline"]) if isinstance(v.get("turnOutline"), list) else None
+
+
 def harness_summary(s: dict) -> dict:
     """One harness session as agent.v1's row — the adapter's `summary()` (apps/bina-ds/adapter/server.mjs)."""
     v = ((s.get("projections") or {}).get("values")) or {}
@@ -810,7 +818,8 @@ def harness_summary(s: dict) -> dict:
         "model": (v.get("modelSelection") or {}).get("next") or (v.get("modelSelection") or {}).get("lastUsed"),
         "goal": {"objective": goal.get("objective"), "phase": goal.get("phase"), "rounds": (v.get("goal") or {}).get("roundsStarted"),
                  "max_rounds": goal.get("maxGoalRounds")} if goal else None,
-        "todos": v.get("todos") or None, "turns": len(v.get("turnOutline") or []), "tokens": v.get("tokenUsage") or None,
+        # the harness's own count where the row carries it; 0.2.x's list carries neither (DGO-3645): None, never a made-up 0
+        "todos": v.get("todos") or None, "turns": _turns_of(v), "tokens": v.get("tokenUsage") or None,
         "queue": len(inbox.get("next-turn") or []) + len(inbox.get("next-step") or []), "stale": False,
     }
 
@@ -1088,7 +1097,14 @@ class HarnessFallback:
             s = next((x for x in self.items(fresh) if x.get("sessionId") == sid), None)
             if not s:
                 raise AgentError(f"no session {sid}", 4, http=404)
-            return harness_summary(s)
+            row = harness_summary(s)
+            # one session's count, asked of the harness on a fresh read or when asked (the adapter's, DGO-3645)
+            if row["turns"] is None and (fresh or (q.get("turns") or [""])[0] == "1"):
+                try:
+                    row["turns"] = _turns_of((self.rpc("session/projections", {"request": {"sessionId": sid}}) or {}).get("values") or {})
+                except AgentError:
+                    pass
+            return row
         if sub == "messages" and method == "POST":
             self.prompt(sid, b.get("text"), b.get("files"), bool(b.get("steer")))
             return {"accepted": True, "id": sid}

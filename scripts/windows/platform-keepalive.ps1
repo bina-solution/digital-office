@@ -63,7 +63,11 @@ param(
     # three root-level Platform-OS-* tasks of earlier installs are removed once the folder's are verified.
     [string]$TaskFolder = '\Digital Office\',
     [int]$MinContainers = 20,
-    [int]$MinFreeGB = 20
+    [int]$MinFreeGB = 20,
+    # the health check's own session probe may take this long, and a VM that lost its disk AGAIN after a restart is
+    # restarted at most once in this many minutes (DGO-3687: Invoke-WslBounded, Get-LostDisk, Restart-DeadVm)
+    [int]$ProbeSeconds = 60,
+    [int]$RestartEveryMinutes = 60
 )
 
 $ErrorActionPreference = 'Stop'
@@ -165,6 +169,153 @@ function Get-GuestMemory {
         if (((Get-Date).ToUniversalTime() - (Get-Item -LiteralPath $f).LastWriteTimeUtc).TotalSeconds -gt 300) { return $null }
         return (Get-Content -LiteralPath $f -Raw -ErrorAction Stop | ConvertFrom-Json)
     } catch { return $null }
+}
+
+function Invoke-WslBounded {
+    # ONE wsl.exe CALL THAT CANNOT HOLD THE TICK (DGO-3687). Measured 2026-12-18 on the HP: from 10:40Z the health
+    # check's first wsl.exe call (`wsl.exe -d <distro> -u root -e /bin/true`) never came back - the VM was there and dead -
+    # so no tick reached the line that says NO-SESSION. Task Scheduler ended each task at its 4 minutes, but not its
+    # PowerShell: 35 of them sat on that one call until the VM was shut down by hand at 13:29Z (Windows PowerShell log,
+    # one id 400 per tick and no id 403 before 13:29:09Z). Nothing was written for 2 h 50 min.
+    # The exit code when wsl.exe answers in time; $null when it does not, and then the whole tree is ended (wsl.exe
+    # starts a second wsl.exe, and that one is what waits on the VM). No stream is read: under 'Stop' a native
+    # command's stderr is a terminating error (see Install-GuestGuard), and nothing here needs its words.
+    param([string[]]$WslArgs, [int]$Seconds = 60)
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = 'wsl.exe'
+        $psi.Arguments = (@($WslArgs | ForEach-Object { if ("$_" -match '\s') { '"' + $_ + '"' } else { "$_" } }) -join ' ')
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        # this call has a time of its own, so the run's limit leaves it alone (DGO-3690, wsl-limit.ps1): the restart
+        # of a dead VM below is three such calls, and nothing may end one of them early and call that its answer
+        try { if ($script:WslLimit) { $script:WslLimit.Said["own$($p.Id)"] = $true } } catch { }
+        if ($p.WaitForExit($Seconds * 1000)) { return [int]$p.ExitCode }
+    } catch { return -1 }       # wsl.exe could not be started at all: a refusal, as its own non-zero exit is
+    try {
+        $kill = New-Object System.Diagnostics.ProcessStartInfo
+        $kill.FileName = 'taskkill.exe'
+        $kill.Arguments = '/PID ' + $p.Id + ' /T /F'
+        $kill.UseShellExecute = $false
+        $kill.CreateNoWindow = $true
+        $null = [System.Diagnostics.Process]::Start($kill).WaitForExit(15000)
+    } catch { }                 # no answer stays no answer, whether or not its tree could be ended
+    return $null
+}
+
+function Get-LostDisk {
+    # DID WINDOWS TAKE THE DISK AWAY FROM THE VM THAT RUNS NOW (DGO-3687)? Measured 2026-12-18 10:39:38Z on the HP:
+    #   Ntfs/Operational 141   "An operation failed because the disk was full" - C: showed 5.39 GB free, all of it
+    #                          NTFS's own reserve; a request for 1 MB was refused
+    #   VHDMP-Operational 126  I/O failed with status 0xC000007F on ...\ext4.vhdx
+    #   VHDMP-Operational 11   "Surface for VHD ...\ext4.vhdx is invalidated and will be removed (unsurfaced)"
+    # The distro's disk is a sparse file on C:; when it cannot grow, Windows removes it from the VM. The VM is not
+    # stopped - it stays, with no disk, and nothing in it can write again (the same pair on 2026-12-12 18:08Z). So
+    # every wsl.exe call hangs, the anchor's task stays Running, and a keepalive that only STARTS a stopped distro has
+    # nothing to do. Only a new VM gets the disk back.
+    # Asked of Windows' own log, never of the guest, and of no process: the same log writes id 17 ("has been
+    # surfaced") each time the disk is given to a VM, so the disk is lost exactly when the NEWEST of the two that
+    # names THIS distro's disk (WSL's own record of it, as platform-disk-facts.ps1 reads it) is id 11. Measured:
+    # 12-16 02:39:53Z id 17, 12-18 10:39:38Z id 11, 12-18 13:29:12Z id 17 (the new VM). Newest by the log's own
+    # record number, not by the clock: a clock set back between the two would put the id 17 before the id 11 and
+    # call a working VM lost. The path is looked for, never the message's words - those follow Windows' language.
+    # AND THE LOSS MUST BE OF THE VM THAT RUNS NOW: its process (vmmemWSL) was created BEFORE that id 11. The log
+    # alone is not enough, measured: after the loss of 2026-12-12 18:08Z it wrote nothing at all until Windows was
+    # started again on 12-16, so the VM that was started on 12-13 04:53Z has no id 17 - for three days of an office
+    # that worked, the newest record was a removal, and on 12-13 no new session got in three times (exit -1, gone
+    # by itself in minutes). A restart on those two would have been three outages. The process's creation is read
+    # through CIM: Get-Process gives no StartTime for it to a user who is not elevated.
+    # $null when the disk is whole, when the log holds neither, when no such process is found (an earlier WSL names
+    # it vmmem, as every other VM's), and when anything cannot be read: no answer is never a reason to restart an
+    # office.
+    param($AsOf = $null)        # a past moment, to read what a tick then would have seen; by default now
+    try {
+        $vhd = ''
+        foreach ($k in @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss' -ErrorAction Stop)) {
+            $p = Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue
+            if ($p -and $p.DistributionName -eq $Distro -and $p.BasePath) {
+                $name = if ($p.VhdFileName) { [string]$p.VhdFileName } else { 'ext4.vhdx' }
+                $vhd = Join-Path (([string]$p.BasePath) -replace '^\\\\\?\\', '') $name
+            }
+        }
+        if (-not $vhd) { return $null }
+        $q = @{ LogName = 'Microsoft-Windows-VHDMP-Operational'; Id = 11, 17 }
+        if ($AsOf) { $q.EndTime = $AsOf }
+        # no event at all is an error to Get-WinEvent: caught below, $null
+        $last = @(Get-WinEvent -FilterHashtable $q -ErrorAction Stop |
+                  Where-Object {
+                      $said = [string]$_.Message + ' ' + ((@($_.Properties) | ForEach-Object { [string]$_.Value }) -join ' ')
+                      $said.IndexOf($vhd, [StringComparison]::OrdinalIgnoreCase) -ge 0
+                  } | Sort-Object RecordId | Select-Object -Last 1)
+        if ($last.Count -eq 0 -or $last[0].Id -ne 11) { return $null }
+        $vm = @(Get-CimInstance Win32_Process -Filter "Name='vmmemWSL'" -ErrorAction Stop | Sort-Object CreationDate | Select-Object -Last 1)
+        if ($vm.Count -eq 0 -or -not $vm[0].CreationDate -or $vm[0].CreationDate -ge $last[0].TimeCreated) { return $null }
+        $status = if ([string]$last[0].Message -match '0x[0-9A-Fa-f]{8}') { $Matches[0] } else { 'no status' }
+        return [pscustomobject]@{ At = $last[0].TimeCreated; Vhd = $vhd; Status = $status }
+    } catch { return $null }
+}
+
+function Restart-DeadVm {
+    # THE ONE RESTART THIS SIDE DOES BY ITSELF (DGO-3687), and only when two things are true together: no new
+    # session gets into the VM within its time (the caller asked, Invoke-WslBounded), and Windows removed the disk
+    # of the VM that runs now (Get-LostDisk: its log, and the VM's own process). Never on "no new session" alone:
+    # on 2026-11-22 the office ran for 53 hours while no session got in (DGO-2188), and a restart there would have
+    # been the outage. Never on the log alone: a VM that answers is never shut down here, whatever a log says.
+    # `wsl --shutdown` ends the dead VM (measured 12-18 13:28:23Z by hand: exit 0 in 45 s, and C: got 5.8 GB back -
+    # the dead VM's swap file), the distro is started again, and the anchor's task is started as wsl-restart.ps1
+    # starts it; the containers come back by their own restart policy, as after a reboot. No checkpoint first: there
+    # is no disk to write one to.
+    # A NEW LOSS AFTER A RESTART IS ANSWERED ONCE IN $RestartEveryMinutes: while C: is still full the new VM loses
+    # its disk again, and a restart every tick would be a crash of every database every five minutes. The stamp is
+    # the time of the last attempt. It is written BEFORE the shutdown, so a tick that dies half way cannot make the
+    # next one faster, and AGAIN after it: a C: with not one byte left takes no stamp, and the shutdown is what
+    # gives C: room. A loss OLDER than the stamp is the same one, not yet answered - that shutdown gave no answer,
+    # or the distro did not start: it is tried again in every tick in which no session gets in.
+    # Returns what was said and whether a restart was done. Write-Log's echo is thrown away here: it would become
+    # part of that answer.
+    param($Lost)
+    $ErrorActionPreference = 'Continue'
+    $full = if ($Lost.Status -eq '0xC000007F') { ' - C: was full' } else { '' }
+    $what = "Windows removed the disk of the running VM at $($Lost.At.ToString('yyyy-MM-dd HH:mm:ss')) ($($Lost.Status) on $($Lost.Vhd))$full, and no new session gets into it"
+    $stamp = Join-Path $LogDir 'vm-restart.stamp'
+    $no = ''
+    try {
+        if (Test-Path -LiteralPath $stamp) {
+            $stampAt = (Get-Item -LiteralPath $stamp).LastWriteTimeUtc
+            $ago = [int]((Get-Date).ToUniversalTime() - $stampAt).TotalMinutes
+            if ($Lost.At.ToUniversalTime() -gt $stampAt -and $ago -lt $RestartEveryMinutes) {
+                $no = "$what; it was restarted $ago min ago and lost its disk again, so it is NOT restarted before $RestartEveryMinutes min have passed: C: has to be given room"
+            }
+        }
+    } catch { }
+    if ($no) {
+        Write-Log "DISK LOST  $no" | Out-Null
+        return [pscustomobject]@{ Done = $false; Said = $no }
+    }
+    $mark = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '  ' + $what
+    try {
+        if (-not (Test-Path $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
+        Set-Content -LiteralPath $stamp -Value $mark -Encoding utf8 -ErrorAction Stop
+    } catch { }
+    Write-Log "DISK LOST  $what - restarting it (wsl --shutdown)" | Out-Null
+    $free0 = [math]::Round((Get-PSDrive -Name C).Free / 1GB, 1)
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $down = Invoke-WslBounded -WslArgs @('--shutdown') -Seconds 90
+    Write-Log ("  wsl --shutdown: " + $(if ($null -eq $down) { 'no answer in 90 s' } else { "exit $down" }) + " after $([int]$sw.Elapsed.TotalSeconds) s") | Out-Null
+    Start-Sleep -Seconds 5
+    try { Set-Content -LiteralPath $stamp -Value $mark -Encoding utf8 -ErrorAction Stop } catch { }
+    $free1 = [math]::Round((Get-PSDrive -Name C).Free / 1GB, 1)
+    $up = Invoke-WslBounded -WslArgs @('-d', $Distro, '-u', 'root', '-e', '/bin/true') -Seconds $ProbeSeconds
+    # the anchor by its own place and name, and the earlier root-level name for an office not moved into the folder
+    $kept = Get-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -ErrorAction SilentlyContinue
+    if ($kept) { Start-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -ErrorAction SilentlyContinue }
+    else { Start-ScheduledTask -TaskName 'Platform-OS-Keepalive' -ErrorAction SilentlyContinue }
+    $did = "restarted by the health check: wsl --shutdown " + $(if ($null -eq $down) { 'gave no answer in 90 s' } else { "exit $down" }) +
+           ", the distro's start " + $(if ($null -eq $up) { "gave no answer in $ProbeSeconds s" } else { "exit $up" }) +
+           ", $([int]$sw.Elapsed.TotalSeconds) s in all; C: $free0 GB free before, $free1 GB after the shutdown"
+    Write-Log "RESTARTED  $did" | Out-Null
+    return [pscustomobject]@{ Done = $true; Said = "$what; $did" }
 }
 
 function Invoke-Keepalive {
@@ -484,17 +635,19 @@ function Invoke-GracefulShutdown {
                   --filter "label=com.docker.compose.project.working_dir=$wd" --format '{{.Names}} {{.Image}}' 2>$null
         $dbs = @($rows | Where-Object { $_ -match '^\S+ (\S+/)?postgres:\S+$' } | ForEach-Object { ($_ -split ' ')[0] })
     } catch { Write-Log "  could not list the databases: $_" }
+    $done = 0       # the ones that answered: a call the run's limit ended (DGO-3690) is listed, not checkpointed
     foreach ($c in $dbs) {
         try {
             $r = & wsl.exe -d $Distro -u root -e docker -H unix:///run/bbox-docker.sock exec $c `
                     sh -c 'psql -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-${POSTGRES_USER:-postgres}} -tAc CHECKPOINT' 2>&1
+            if ($LASTEXITCODE -eq 0) { $done++ }
             Write-Log ("  {0}: {1} at {2}s" -f $c, (($r | Out-String).Trim()), $sw.Elapsed.TotalSeconds.ToString('0.0'))
         } catch {
             Write-Log ("  {0}: failed - {1}" -f $c, $_)
         }
     }
     $sw.Stop()
-    Write-Log "SHUTDOWN checkpointed $($dbs.Count) database(s) in $($sw.Elapsed.TotalSeconds.ToString('0.0'))s"
+    Write-Log "SHUTDOWN checkpointed $done of $($dbs.Count) database(s) in $($sw.Elapsed.TotalSeconds.ToString('0.0'))s"
 }
 
 function Write-HostFacts {
@@ -563,9 +716,34 @@ function Invoke-PowerHold {
 }
 
 function Invoke-HealthCheck {
-    Write-HostFacts     # first, and on every tick: it must not depend on anything below succeeding
-    Invoke-PowerHold    # second, for the same reason - a host that sleeps takes the office with it
-    Invoke-DiskTrim     # third: a full C: stops the VM from outside (DGO-625, DGO-1393)
+    # THE DEAD VM BEFORE ANYTHING ELSE (DGO-3687). The three calls below find the office through MOVED-TO.txt, and
+    # on an office that lives in the guest that is a \\wsl.localhost path: a question to the guest with no time of
+    # its own. So the one question that has a time comes first, and with it the one state this check ends by itself:
+    # a VM that no new session gets into AND whose disk Windows removed (C: full) answers nothing and never will -
+    # it is restarted in this tick, not after the 2 h 50 min of 2026-12-18. These need wsl.exe, the registry,
+    # Windows' log and C: alone, and catch their own errors. What they found is said below, where the state is written.
+    # The probe has a time of its own (Invoke-WslBounded): a VM that is there and dead holds this call for ever, and
+    # a tick that never comes back says nothing. $ProbeSeconds is twice what WSL takes to refuse by itself (the
+    # exit -1 of 2026-12-13 came 33 s into the tick), so its own answer is still the one that is read.
+    $sessionExit = -1; $dead = $null
+    try {
+        $sessionExit = Invoke-WslBounded -WslArgs @('-d', $Distro, '-u', 'root', '-e', '/bin/true') -Seconds $ProbeSeconds
+        if ($sessionExit -ne 0) {
+            $lost = Get-LostDisk
+            if ($lost) { $dead = Restart-DeadVm -Lost $lost }
+        }
+    } catch { }
+    $hostSide = {
+        Write-HostFacts     # on every tick: it must not depend on anything below succeeding
+        Invoke-PowerHold    # second, for the same reason - a host that sleeps takes the office with it
+        Invoke-DiskTrim     # third: a full C: stops the VM from outside (DGO-625, DGO-1393)
+    }
+    # WHEN NO SESSION GOT IN, THE OFFICE'S FOLDER WAITS UNTIL THE ALERT IS WRITTEN (DGO-3690). On an office that lives
+    # in the guest these three reach its folder through \\wsl.localhost - a question to the same VM that just gave no
+    # answer, and one with no time of its own. Asked first, such a tick could be held there and never say NO-SESSION
+    # (whether that read blocks or fails fast against a frozen VM is not measured, so the alert does not depend on
+    # it). On every other tick the order is as it was.
+    if ($sessionExit -eq 0) { & $hostSide }
     # WHY: nothing told anyone the platform was down. The 2026-08-12 outage ran 4h37m and was found
     # by chance. This writes to the Windows EVENT LOG (durable, survives the session, greppable)
     # rather than only to a file nobody opens, and raises a desktop notification on transition.
@@ -593,12 +771,14 @@ function Invoke-HealthCheck {
         # When none gets in, the census reads 0 containers and this check said "only 0 containers running" for 53
         # hours of an office that was running (2026-11-22). Asked first, and named as what it is - with what the
         # guest's own guard last measured, which reaches this side without wsl.exe.
-        & wsl.exe -d $Distro -u root -e /bin/true 2>$null | Out-Null
-        $sessionExit = $LASTEXITCODE
+        # It was asked at the top of this tick (DGO-3687), and so was Windows' log about the VM's disk: what was
+        # done about a disk that is gone, or why it was not, is the finding.
+        if ($dead) { throw ('DISK-LOST ' + $dead.Said) }
         if ($sessionExit -ne 0) {
             $g = Get-GuestMemory
             $said = if ($g) { " the guest's guard, at its last pass: $($g.blocks) free 512 KB block(s), $($g.fails_2m) failed allocation(s) in 2 min" } else { " the guest's guard has written nothing for five minutes" }
-            throw "NO-SESSION no new wsl.exe session gets into '$Distro' (exit $sessionExit): nothing can be asked of the office from Windows, whether or not it runs;$said"
+            $how = if ($null -eq $sessionExit) { "no answer in $ProbeSeconds s" } else { "exit $sessionExit" }
+            throw "NO-SESSION no new wsl.exe session gets into '$Distro' ($how): nothing can be asked of the office from Windows, whether or not it runs;$said"
         }
         # a session got in: the guest's own guard is put there, or put there again when its file changed. HERE,
         # because this check is the task that runs on a timer (Install-GuestGuard says why); it catches its own errors.
@@ -657,31 +837,77 @@ function Invoke-HealthCheck {
             }
         }
     } catch {
-        # the one failure that is a finding of its own, said as what it is (see the top of the try)
-        $why = if ("$_" -like 'NO-SESSION *') { "$_".Substring(11) } else { "health check itself failed: $_" }
+        # the two failures that are findings of their own, said as what they are (see the top of the try)
+        $why = if ("$_" -like 'NO-SESSION *') { "$_".Substring(11) }
+               elseif ("$_" -like 'DISK-LOST *') { "$_".Substring(10) }
+               else { "health check itself failed: $_" }
+    }
+    # A CALL THE RUN'S LIMIT HAD TO END IS THE FINDING (DGO-3690). The VM answered the probe and then stopped
+    # answering: every reading after that is an ended call's empty output, not a number - it would say "only 0
+    # containers" of an office nobody could ask. Not after a restart of a dead VM: that one says its own words.
+    $cut = Get-WslCut
+    if ($cut -gt 0 -and -not $dead) {
+        $why = "the WSL VM stopped answering in the middle of this check: $cut wsl.exe call(s) had no answer and were ended at the run's limit, so nothing read after that is a reading"
     }
 
     $now = if ($why) { 'unhealthy' } else { 'healthy' }
-    # WRITTEN THROUGH A TEMPORARY FILE, so a machine that goes down mid-write leaves the previous state
-    # or none - never the empty file that silenced this check for 45 days.
-    $tmp = $stateFile + '.tmp'
-    Set-Content -Path $tmp -Value $now -Encoding utf8
-    Move-Item -Path $tmp -Destination $stateFile -Force
+    # WHAT IS WRITTEN FROM HERE ON CAN FAIL, AND A TICK WITH NO SESSION STILL OWES ITS HOST-SIDE ACTS (DGO-3690): they
+    # wait for the alert, so they are in the finally - an error below costs the tick its words, not its power hold.
+    try {
+        # WRITTEN THROUGH A TEMPORARY FILE, so a machine that goes down mid-write leaves the previous state
+        # or none - never the empty file that silenced this check for 45 days.
+        # A STATE THAT CANNOT BE WRITTEN IS NO REASON TO SAY NOTHING (DGO-3690). A C: with no room is how the VM of
+        # 2026-12-18 was lost, and on such a C: this write is the first to fail: it ended the tick before a word of
+        # it was said. The alert now goes out anyway - and again at the next tick, for as long as nothing can keep
+        # that it was said. A recovery is the other way round: it is announced on the tick that can keep it.
+        $tmp = $stateFile + '.tmp'
+        $kept = $false
+        try {
+            Set-Content -Path $tmp -Value $now -Encoding utf8
+            Move-Item -Path $tmp -Destination $stateFile -Force
+            $kept = $true
+        } catch { }
 
-    $pipe = if ($execs -ge 0) { "$execs executions in 15 min" } else { 'no n8n pipeline on this office' }
-    if ($now -ne $prev) {
-        if ($now -eq 'unhealthy') {
-            Write-Log "ALERT  $why"
-            Write-EventLogEntry -Level Warning -Message "INDOX platform UNHEALTHY: $why"
-            Show-Toast -Title 'INDOX platform is DOWN' -Body $why
-        } elseif ($prev -eq 'unknown') {
-            # A first look is not a recovery: nothing was reported down, so nothing is announced.
-            Write-Log "FIRST CHECK  healthy - $count containers, $pipe"
-        } else {
-            Write-Log "RECOVERED  $count containers, $pipe"
-            Write-EventLogEntry -Level Information -Message "INDOX platform recovered: $count containers, $pipe"
-            Show-Toast -Title 'INDOX platform recovered' -Body "$count containers, $pipe"
+        $pipe = if ($execs -ge 0) { "$execs executions in 15 min" } else { 'no n8n pipeline on this office' }
+        # A RESTART IS SAID EVEN WHEN THE STATE DID NOT CHANGE (DGO-3687): C: under its floor comes before C: full, so
+        # the office is already 'unhealthy' when its disk goes (on 2026-12-18 it had been for two days), and the one
+        # act this check does by itself would reach no event log.
+        $acted = [bool]($dead -and $dead.Done)
+        # AN OFFICE THAT CANNOT BE ASKED IS SAID EVEN WHEN THE STATE DID NOT CHANGE (DGO-3690). C: under its floor
+        # makes the office 'unhealthy' for days (2026-12-16 to 12-18), and a VM that then stops answering changes
+        # nothing in that word: no line, no event, no toast - one more way for a dead VM to be met in silence. So
+        # beside the state is kept whether the finding is that nothing can be asked at all ('deaf': no session got
+        # in, or a call had to be ended), and entering that from any other state is a transition of its own. Said
+        # once: the next tick finds 'deaf' already there. A file that cannot be read or written is no reason to stop
+        # checking.
+        $deaf = [bool]($why -and (($sessionExit -ne 0) -or ($cut -gt 0)))
+        $kindFile = Join-Path $LogDir 'health.kind'
+        $wasDeaf = $false
+        try { if (Test-Path -LiteralPath $kindFile) { $wasDeaf = (("" + (Get-Content -LiteralPath $kindFile -Raw -ErrorAction Stop)).Trim() -eq 'deaf') } } catch { }
+        $nowDeaf = ($deaf -and -not $wasDeaf)
+        if ($now -ne $prev -or $acted -or $nowDeaf) {
+            if ($now -eq 'unhealthy') {
+                # The log line and the event each by itself: both are files on C:, and a C: with no room must not
+                # stop the toast. The toast is not caught: one that fails and cannot even write that it did ends
+                # the tick, the kind below is then not kept, and the alert is said again at the next tick.
+                try { Write-Log "ALERT  $why" } catch { }
+                try { Write-EventLogEntry -Level Warning -Message "INDOX platform UNHEALTHY: $why" } catch { }
+                Show-Toast -Title 'INDOX platform is DOWN' -Body $why
+            } elseif ($prev -eq 'unknown') {
+                # A first look is not a recovery: nothing was reported down, so nothing is announced.
+                Write-Log "FIRST CHECK  healthy - $count containers, $pipe"
+            } else {
+                Write-Log "RECOVERED  $count containers, $pipe"
+                if ($kept) {
+                    Write-EventLogEntry -Level Information -Message "INDOX platform recovered: $count containers, $pipe"
+                    Show-Toast -Title 'INDOX platform recovered' -Body "$count containers, $pipe"
+                }
+            }
         }
+        # Kept only once it was said: an alert that an error above cut short is said again at the next tick.
+        try { Set-Content -LiteralPath $kindFile -Value $(if ($deaf) { 'deaf' } else { 'asked' }) -Encoding utf8 -ErrorAction Stop } catch { }
+    } finally {
+        if ($sessionExit -ne 0) { & $hostSide }     # last when no session got in: what there is to say is already written
     }
 }
 
@@ -714,10 +940,35 @@ function Show-Toast {
     }
 }
 
+function Get-WslCut {
+    # how many wsl.exe calls of this run its limit had to end so far (wsl-limit.ps1); 0 when there is no limit
+    try { if ($script:WslLimit) { return [int]$script:WslLimit.Said.Ended } } catch { }
+    return 0
+}
+
+function Invoke-Limited {
+    # EVERY wsl.exe CALL OF A RUN HAS THE RUN'S TIME, NOT ITS OWN FOR EVER (DGO-3690; wsl-limit.ps1 says how). The
+    # health check's first call is bounded by itself (DGO-3687); the ones after it, whose output is read, were not, and
+    # neither were the shutdown's nor the keepalive's. $Seconds is under the task's own limit (Health 4 min, Shutdown
+    # 1 min), so the run still writes its line before Task Scheduler ends it. $EndAt is the run's own end: a run held
+    # by what is not a wsl.exe call (a read of the office's folder through \\wsl.localhost) is ended then, with its
+    # line written - for the health check before the next tick starts. A copy of these scripts that has no
+    # wsl-limit.ps1 beside it, or one that came out wrong (copied on a day C: is full), runs as it did before:
+    # the limit is never a reason for a tick not to run.
+    param([int]$Seconds, [int]$EndAt = 0, [string]$What, [scriptblock]$Run)
+    $limit = $null
+    try {
+        $lib = Join-Path $PSScriptRoot 'wsl-limit.ps1'
+        if (Test-Path -LiteralPath $lib) { . $lib; $limit = Start-WslLimit -Seconds $Seconds -EndAt $EndAt -LogFile $LogFile -What $What }
+    } catch { $limit = $null }
+    $script:WslLimit = $limit       # the run reads what the limit had to end (Get-WslCut); $null with no limit
+    try { & $Run } finally { if ($limit) { Stop-WslLimit $limit } }
+}
+
 if     ($Install)     { Install-Task }
 elseif ($Uninstall)   { Uninstall-Task }
 elseif ($Status)      { Show-Status }
-elseif ($Shutdown)    { Invoke-GracefulShutdown }
-elseif ($HealthCheck) { Invoke-HealthCheck }
+elseif ($Shutdown)    { Invoke-Limited -Seconds 50  -EndAt 58  -What 'shutdown'  -Run { Invoke-GracefulShutdown } }
+elseif ($HealthCheck) { Invoke-Limited -Seconds 225 -EndAt 290 -What 'health'    -Run { Invoke-HealthCheck } }
 elseif ($HostFacts)   { Write-HostFacts }
-else                  { Invoke-Keepalive }
+else                  { Invoke-Limited -Seconds 600 -EndAt 660 -What 'keepalive' -Run { Invoke-Keepalive } }   # a cold start is minutes

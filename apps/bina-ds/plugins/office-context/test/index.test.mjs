@@ -91,6 +91,20 @@ test('the live registry renders: every app has a line', () => {
   assert.equal(renderIndex(doc, '/nowhere').split('\n- ').length - 1, 1)
 })
 
+// DGO-3636 (msg 5735: «המחשב הלבן זה המחשב שאתה רץ עליו»): the index says which office and machine the agent runs on —
+// the compiler's own words (agent-context.json `where.text`), carried as they are, after the apps.
+test('the index ends with where the agent runs, as the compiler wrote it', () => {
+  const where = { office: 'hp-laptop', herd_office: 'white-laptop', names: ['המחשב הלבן', 'HP'],
+    text: '## איפה אתה רץ — where you run\n\n- This office\'s herd id is `hp-laptop`.\n- The names people call this machine: המחשב הלבן · HP' }
+  const text = renderIndex({ apps: [{ id: 'a', title: 'א', brief: 'Does A.' }], where }, '/nowhere')
+  assert.ok(text.endsWith(`- **א** \`a\` — Does A. · brief: \`apps/a/AGENT.md\`\n\n${where.text}\n`), text)
+  // a twin compiled before it, or one whose `where` carries no text, renders as it did
+  const before = renderIndex({ apps: [] }, '/nowhere')
+  for (const odd of [undefined, null, {}, { text: 7 }, { text: '' }, 'text']) {
+    assert.equal(renderIndex({ apps: [], where: odd }, '/nowhere'), before, JSON.stringify(odd))
+  }
+})
+
 // DGO-3117: a second row gives Azaria the office's memory index whole, as Claude starts with it.
 const MEMORY = '- [The office moved](office-moved.md) — the checkout is /home/x/MyDGO now\n- [Gates](gates.md) — one at a time\n'
 

@@ -112,6 +112,32 @@ const isFile = async (p) => { try { return (await fs.promises.stat(p)).isFile();
 const LATE = Symbol('late');
 const within = (promise, ms) => Promise.race([promise, new Promise((r) => setTimeout(() => r(LATE), ms))]);
 
+// ONE QUESTION AT A TIME TO A FOLDER THAT MAY NOT ANSWER (DGO-3690). `within` ends the WAIT for a question, never the
+// question: a stat on \\wsl.localhost\… while the WSL machine is frozen stays on one of the four threads Node reads
+// files with (libuv's pool) for as long as the folder is silent. Four such questions — the first screen asks at every
+// load, «Try again» at every press — and nothing in the app could read a file any more. So a path whose answer is
+// still in the air is not asked again: every caller shares that one question, and hears LATE as soon as ITS wait is
+// spent — at once, when the question is already older than the wait.
+const inAir = new WeakMap();                       // the asking function → Map(path → { answer, since })
+function askOnce(ask, p) {
+  let paths = inAir.get(ask);
+  if (!paths) { paths = new Map(); inAir.set(ask, paths); }
+  let q = paths.get(p);
+  if (!q) {
+    q = { since: Date.now() };
+    q.answer = Promise.resolve().then(() => ask(p)).finally(() => { if (paths.get(p) === q) paths.delete(p); });
+    paths.set(p, q);
+  }
+  return q;
+}
+const askedWithin = (ask, p, waitMs) => { const q = askOnce(ask, p); return within(q.answer, Math.max(0, waitMs - (Date.now() - q.since))); };
+/**
+ * Whether a folder is on a place that answers when IT likes — a WSL distro's own disk, a share (\\…): asking wakes
+ * the distro and waits for it, and for ever while its machine is frozen. Such a folder is never asked on the main
+ * thread (a synchronous question there stops the whole app: its window, its tray, every screen — DGO-3690).
+ */
+const mayNotAnswer = (dir) => /^[\\/]{2}/.test(String(dir || ''));      // \\server\… and //server/…: Windows reads both as one
+
 /**
  * Whether a folder the record names is one the app may run an office's entry from (DGO-2843, the review's H1): on
  * Windows inside the user's own profile, or on a WSL distro's own disk (\\wsl.localhost\<distro>\, \\wsl$\<distro>\);
@@ -151,7 +177,7 @@ async function recorded({ env = process.env, platform = process.platform, read =
   for (const d of dirs) {
     for (const name of entryNames(platform)) {
       const entry = P.join(d, name);
-      const there = await within(exists(entry), waitMs);
+      const there = await askedWithin(exists, entry, waitMs);
       // `guessed`: the folder did not answer in time and its entry is the first name's guess — never pinned on
       if (there === LATE) return { dir: rec.dir, entry: P.join(d, entryNames(platform)[0]), guessed: true };
       if (there) return { dir: rec.dir, entry };
@@ -273,6 +299,38 @@ function installedAt(dir) {
   return fs.existsSync(path.join(dir, MARK)) && fs.existsSync(path.join(dir, commandIn(dir)));
 }
 
+/**
+ * installedAt() for a folder that may not answer — the one the office's record names, on WSL's own disk: asked off the
+ * main thread, one question at a time (askOnce), and «no» when it has not answered within `waitMs`. Asked with
+ * installedAt() as the tray's menu was built, a frozen WSL stopped the whole app (DGO-3690, measured on 0.4.2).
+ */
+const holdsOffice = async (dir) => {
+  const there = (p) => fs.promises.access(p).then(() => true, () => false);
+  if (!(await there(path.join(dir, MARK)))) return false;
+  for (const name of entryNames('')) if (await there(path.join(dir, name))) return true;    // the script, as installedAt() finds it
+  return false;
+};
+async function installedAtSoon(dir, { waitMs = 2500, holds = holdsOffice, onLate } = {}) {
+  if (typeof dir !== 'string' || !dir) return false;
+  const q = askOnce(holds, dir);
+  const heard = await within(q.answer, Math.max(0, waitMs - (Date.now() - q.since)));
+  // «no» for now is not the answer: a distro that takes longer than the wait to wake does answer, and the caller is
+  // told when it does (the second reader: the menu's entry stayed away for the rest of the run)
+  if (heard === LATE && onLate) q.answer.then((there) => onLate(there === true), () => onLate(false));
+  return heard === true;
+}
+
+/**
+ * Is there anything at this path — asked like installedAtSoon(): off the main thread, one question at a time. True,
+ * false, or null when it has not answered within `waitMs`: the caller decides what a late folder means.
+ */
+const pathThere = (p) => fs.promises.access(p).then(() => true, () => false);
+async function thereSoon(p, { waitMs = 2500, there = pathThere } = {}) {
+  if (typeof p !== 'string' || !p) return false;
+  const heard = await askedWithin(there, p, waitMs);
+  return heard === LATE ? null : heard === true;
+}
+
 /** «macOS 15 · Apple M2», from what Node knows (Darwin 20 is macOS 11 … Darwin 24 is 15, Darwin 25 is 26). */
 function systemName(platform, release, cpuModel) {
   const major = Number(String(release).split('.')[0]) || 0;
@@ -313,11 +371,13 @@ function wslCheck(w, madeDistro = false) {
  */
 function checks({ platform = process.platform, dir = officeDir(), statfs = fs.statfsSync, totalmem = os.totalmem(),
   release = os.release(), cpus = os.cpus(), home = os.homedir(), macTools = hasMacTools({ platform }),
-  exists = fs.existsSync, env = process.env, wsl = null, madeDistro = false } = {}) {
+  exists = fs.existsSync, env = process.env, wsl = null, madeDistro = false, asks = true } = {}) {
   let free = null;
   // a folder on WSL's own disk (\\wsl.localhost\…) is not asked here: the question starts the distro, and waits for it
-  // on the main thread — its room is the room of the disk WSL's own disk is a file on, the user's
-  const at = /^\\\\/.test(dir) || !exists(dir) ? home : dir;
+  // on the main thread — its room is the room of the disk WSL's own disk is a file on, the user's. Nor is any folder
+  // the caller says not to ask (`asks: false` — the one the office's record names, another program's word about a
+  // place: DGO-3690): the room said is the user's own disk's.
+  const at = !asks || mayNotAnswer(dir) || !exists(dir) ? home : dir;
   try { const s = statfs(at); free = Number(s.bavail) * Number(s.bsize); } catch { /* unmeasurable */ }
   const out = {
     // written in full on Windows: «~\DigitalOffice» is Unix shorthand that a person looking at C:\Users\… in
@@ -766,4 +826,4 @@ module.exports = { ORIGIN, INSTALL_URL, SUPPORTED, running, comesUp, findDgo, st
   commandIn, checks, systemName, download, runLines, phaseOf, setupLink, install, startIn, hasMacTools, PHASES, MARK,
   recordFile, recorded, trustedPlace, startOffice, readTasklist, machineMemory, readUsage, usage, verb,
   LATEST_URL, DOWNLOAD_PAGE, latestFrom, versionNewer, wslState, installWsl, officeVerb, WSL_DISTRO, REFUSED,
-  REPO_URL, gitClone, findOnPath, inOneDrive, wslCheck, gitProgress, pathDirs };
+  REPO_URL, gitClone, findOnPath, inOneDrive, wslCheck, gitProgress, pathDirs, mayNotAnswer, installedAtSoon, thereSoon };

@@ -10,6 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import net from "node:net";
+import http from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { officeEnv } from "./office.mjs";
@@ -250,4 +251,95 @@ test("a start that waited in the line and came back on another model: 409, its r
   assert.deepEqual([retry.status, retry.json && retry.json.code], [409, "model-mismatch"], JSON.stringify(retry.json));
   await sleep(500);
   assert.equal(a.calls().filter((c) => c.verb === "new").length, 2, "one start each, never a second for the refused one");
+});
+
+// THE OFFICE'S MODEL (DGO-3700, msg 6014: «למה עברת להשתמש בפאבל בלי שהגדרתי לך»): a start that names no model starts
+// on the group's (`azaria.model`, read from the group app's GET /api/settings, resolved on the app's catalog), and the
+// New page is put back on it — never on the app's own default the page showed before. The group plays its settings on
+// a port of its own; `model` may change under the door, as «/model …» changes it.
+async function groupAt(model) {
+  const g = { model };
+  const srv = http.createServer((req, res) => {
+    const ok = req.url === "/api/settings";
+    res.writeHead(ok ? 200 : 404, { "content-type": "application/json" });
+    res.end(JSON.stringify(ok ? { on: true, azaria: { on: true, model: g.model } } : { ok: false }));
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  g.url = `http://127.0.0.1:${srv.address().port}/api/settings`;
+  g.close = () => srv.close();
+  return g;
+}
+
+test("the group's word on the app's catalog, as the group resolves it: a family's newest, an id as it is, another door's none", async () => {
+  const { modelNamed } = await import("../server.mjs");
+  const ids = ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1",
+               "claude-haiku-4-5-20251001", "claude-sonnet-5", "claude-opus-5", "claude-opus-4-8", "claude-sonnet-4-6"];
+  const ms = ids.map((id) => ({ id, name: id }));
+  const named = (w) => (modelNamed(w, ms) || {}).id || null;
+  assert.deepEqual(["opus", "Opus", "fable", "sonnet", "haiku", "claude"].map(named),
+                   ["claude-opus-5-5", "claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-sonnet-5-5"]);
+  assert.deepEqual(["claude/claude-opus-4-8", "claude-fable-5-1"].map(named), ["claude-opus-4-8", "claude-fable-5-1"]);
+  assert.deepEqual(["off", "azaria", "ds", "deepseek-official/deepseek-v4-pro", "", "gpt"].map(named), [null, null, null, null, null, null]);
+  assert.equal((modelNamed("haiku", [{ id: "claude-haiku-4-5" }, { id: "claude-haiku-4-5-20251001" }]) || {}).id,
+               "claude-haiku-4-5-20251001", "a date only breaks a tie");
+});
+
+test("a start that names no model starts on the office's model, follows «/model» at the next read, and /v1/models says it", async (t) => {
+  const g = await groupAt("opus");
+  const a = await adapter({ BINA_CLAUDE_OFFICE_MODEL_URL: g.url, BINA_CLAUDE_OFFICE_MODEL_EVERY_MS: "200" });
+  t.after(() => { a.stop(); g.close(); });
+  const r = await a.call("/v1/sessions", { text: "היי" });
+  assert.equal(r.status, 201, JSON.stringify(r.json) + a.log());
+  assert.equal(a.calls()[0].asked, "claude-opus-5-5", "the group's «opus»: the newest Opus of the app's catalog");
+  const m = await a.call("/v1/models");
+  assert.deepEqual([m.json.default.model, m.json.default.from], ["claude-opus-5-5", "the office's model «opus»"]);
+  assert.match(a.log(), /the office's model is «opus» → claude-opus-5-5 \(Opus 5\.5\)/);
+  const named = await a.call("/v1/sessions", { text: "היי הייקו", model: "claude-haiku-5-5" });
+  assert.equal(named.status, 201, JSON.stringify(named.json));
+  assert.equal(a.calls().filter((c) => c.verb === "new")[1].asked, "claude-haiku-5-5", "a model named is the caller's");
+  g.model = "haiku";                                          // «/model haiku» in the group
+  await sleep(300);
+  const after = await a.call("/v1/sessions", { text: "עוד אחת" });
+  assert.equal(after.status, 201, JSON.stringify(after.json));
+  assert.equal(a.calls().filter((c) => c.verb === "new")[2].asked, "claude-haiku-5-5", "the group's new choice, at the next read");
+});
+
+test("the New page is put back on the office's model, never on the app's own default it showed before", async (t) => {
+  const g = await groupAt("opus");
+  const a = await adapter({ BINA_CLAUDE_OFFICE_MODEL_URL: g.url, FAKE_WAS: "Fable 5.2" });
+  t.after(() => { a.stop(); g.close(); });
+  const r = await a.call("/v1/sessions", { text: "היי הייקו", model: "claude-haiku-5-5" });
+  assert.equal(r.status, 201, JSON.stringify(r.json) + a.log());
+  assert.ok(await a.until(() => a.calls().some((c) => c.verb === "restore")), "asked: " + a.log());
+  assert.equal(a.calls().find((c) => c.verb === "restore").name, "Opus 5.5", "the office's, not «Fable 5.2»");
+  assert.ok(await a.until(() => /the New page put back on Opus 5\.5/.test(a.log())), a.log());
+});
+
+test("a group's model this app has not («ds»), or none read: a start that names none goes as before, the page put back as found", async (t) => {
+  const g = await groupAt("ds");
+  const a = await adapter({ BINA_CLAUDE_OFFICE_MODEL_URL: g.url, FAKE_WAS: "Fable 5.2" });
+  t.after(() => { a.stop(); g.close(); });
+  const r = await a.call("/v1/sessions", { text: "היי" });
+  assert.equal(r.status, 201, JSON.stringify(r.json) + a.log());
+  assert.equal(a.calls()[0].asked, undefined, "no model asked: the app's own");
+  assert.ok(await a.until(() => a.calls().some((c) => c.verb === "restore")), "asked: " + a.log());
+  assert.equal(a.calls().find((c) => c.verb === "restore").name, "Fable 5.2", "put back as found");
+  assert.equal((await a.call("/v1/models")).json.default.model, "the app's choice");
+  assert.match(a.log(), /the office's model is «ds», not a model of this app/);
+});
+
+test("a start whose message names no model goes on the office's as last read — a promise made before the group was read too", async (t) => {
+  const g = await groupAt("off");
+  const a = await adapter({ BINA_CLAUDE_OFFICE_MODEL_URL: g.url, BINA_CLAUDE_OFFICE_MODEL_EVERY_MS: "200" });
+  t.after(() => { a.stop(); g.close(); });
+  const p = await a.call("/v1/sessions", {});                 // a promise: its settings fixed now, «off» — none
+  assert.match(p.json.id, /^pending-/, JSON.stringify(p.json));
+  g.model = "opus";
+  await sleep(300);
+  await a.call("/v1/models");                                 // a read (as the pool's round, a request) learns «opus»
+  assert.ok(await a.until(async () => (await a.call("/v1/models")).json.default.model === "claude-opus-5-5"), a.log());
+  const r = await a.call(`/v1/sessions/${p.json.id}/messages`, { text: "היי" });
+  assert.ok([201, 202].includes(r.status), JSON.stringify(r.json) + a.log());   // at once, or through the line
+  assert.ok(await a.until(() => a.calls().some((c) => c.verb === "new")), a.log());
+  assert.equal(a.calls().find((c) => c.verb === "new").asked, "claude-opus-5-5", "the office's model, though its promise had none");
 });

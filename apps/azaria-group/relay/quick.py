@@ -256,7 +256,12 @@ class Quick:
         """warm() on a thread of its own, one at a time: the reader that calls it never waits on the door or a host."""
         if self.warming is not None and self.warming.is_alive():
             return
-        self.warming = threading.Thread(target=self.warm, daemon=True, name="quick-warm")
+        # Not a daemon: the interpreter waits for a warm in progress before it tears itself down — each of its I/O is
+        # bounded (FIRST_S a socket operation, the vault's token 20 s, DNS by the resolver). A daemon thread still
+        # inside the TLS line to Telegram when the process ended crashed the interpreter at shutdown («Segmentation
+        # fault» after «OK») — test_route_ack.py did 15 runs of 48 on the loaded Dell, and v0.4.3's sixth candidate
+        # went red on it (G72, DGO-3520).
+        self.warming = threading.Thread(target=self.warm, daemon=False, name="quick-warm")
         self.warming.start()
 
     def stream(self, pick: dict, system: str, text: str):

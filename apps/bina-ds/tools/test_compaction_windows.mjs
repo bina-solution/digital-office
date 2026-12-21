@@ -138,8 +138,9 @@ for (const model of DS_MODELS) {
 // and the plugin reserves 0. Without these rows the trigger was 0.8 of the window — 160,000 / 800,000 — and
 // the summary cap the global's 1,024 tokens, which a reasoning model's summary overruns (it fails closed).
 const SESSION_START = 31317;   // the largest first step measured: session-9fae6794 (glm-5.4), 2026-12-18 01:23Z — system, tools, one message
-const GLM = { "glm-5.4": 200000, "glm-5.3": 1000000, "glm-5.3-flash": 1000000, "glm-5-turbo": 200000, "glm-4.7": 204800 };
-const GLM_TARGETS = [...Object.keys(GLM).map((m) => ["glm", m]), ...["glm-5.3", "glm-5.3-flash", "glm-5-turbo", "glm-4.7"].map((m) => ["glm-coding", m])];
+// DGO-3644 added glm-5v-turbo (glm route; 200K on Z.ai's model card) and glm-5.4 on the coding route to the sheet.
+const GLM = { "glm-5.4": 200000, "glm-5v-turbo": 200000, "glm-5.3": 1000000, "glm-5.3-flash": 1000000, "glm-5-turbo": 200000, "glm-4.7": 204800 };
+const GLM_TARGETS = [...Object.keys(GLM).map((m) => ["glm", m]), ...["glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-5-turbo", "glm-4.7"].map((m) => ["glm-coding", m])];
 for (const [provider, model] of GLM_TARGETS) {
   const window = GLM[model];
   const s = spec(provider, model, window, 0);

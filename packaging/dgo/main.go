@@ -35,6 +35,7 @@ import (
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/console"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/edge"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/engine"
+	"github.com/bina-solution/digital-office/packaging/dgo/internal/machine"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/native"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/serve"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/store"
@@ -95,6 +96,7 @@ var children = map[string]func(root string, args []string, stderr io.Writer) int
 	"console": console.Main, // the shell's files and file-only routes; DGO_CONSOLE=container hands them all back
 	"control": serve.Main,   // app-management's routes; DGO_CONTROL_PLANE=container hands them all back
 	"edge":    edge.Main,    // the edge where there is no traefik: by host, gated through forward-auth (DGO-1090)
+	"machine": machine.Main, // the phone's machine fetched and unpacked, through the app's unmetered proxy (DGO-3613)
 	"native":  native.Main,  // the phone's core in one process: edge, console, control, on its own sockets (DGO-1090)
 }
 

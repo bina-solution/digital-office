@@ -12,8 +12,9 @@ address is shared by every app that asks GitHub), the release is read without it
 redirects to the tag, and the list is that tag's download address; when it was published is then not known.
 
 Written: /data/release-choice.json — the office's choice («all»: everything the version brings · «chosen» with the apps
-· «later»), by whom and when, the same one-record pattern as bs-group's release-approval.json. Applying it is not here: the group's message and the
-update itself are the plan's next step (DGO-3510 with DGO-3540).
+· «later»), by whom and when, the same one-record pattern as bs-group's release-approval.json. Applying it is not here:
+scripts/follow.sh reads it (release_gate, DGO-3510 step 5b) — with settings.json's release.auto — and takes the version,
+or the core and the chosen apps only, recorded as one commit that version.json then names as its «part».
 """
 import json
 import os
@@ -211,7 +212,7 @@ def state(now=None, get=None, where=None):
     rel = seen["latest"]
     out = {"lang": lang(), "repo": REPO, "mine": mine, "latest": rel, "manifest": None, "manifest_state": "",
            "checked": seen["at"], "read": seen["read"], "error": seen["error"], "detail": seen["detail"],
-           "next": "", "page": "", "choice": {}}
+           "next": "", "page": "", "choice": {}, "part": None}
     if not line and rel is not None and mk is not None and mk > vkey(rel["version"]):
         line = True                                           # ahead of every public release: on the line, said or not
     if line:
@@ -235,6 +236,10 @@ def state(now=None, get=None, where=None):
         rec = _read(CHOICE, {}) or {}
         if rec.get("version") == rel["version"]:
             out["choice"] = rec
+        # taken IN PART already (follow's release_build, version_fact's «part»): the core and these apps are in
+        part = (mine or {}).get("part")
+        if isinstance(part, dict) and part.get("version") == rel["version"]:
+            out["part"] = part
     else:
         out["state"] = "current"                              # on it, or on a tag pushed before its release was made
     return out

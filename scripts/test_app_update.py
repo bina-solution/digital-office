@@ -110,8 +110,8 @@ case "$1 ${2:-}" in
     if [ "${3:-}" = -q ]; then awk -v s="$4" '$1 == s {print "cid-" s; exit}' "${STUB}/ps"
     else [ -f "${STUB}/ps.rc" ] && exit "$(cat "${STUB}/ps.rc")"; cat "${STUB}/ps"; fi ;;
   "ps -q") ;;
-  build*)
-    shift; exit "$(cat "${STUB}/build.rc.$1" 2>/dev/null || echo 0)" ;;
+  build*)   # what the build says (${STUB}/build.out.<svc>: lib.sh's waiting lines among the build's own), then its rc
+    shift; cat "${STUB}/build.out.$1" 2>/dev/null; exit "$(cat "${STUB}/build.rc.$1" 2>/dev/null || echo 0)" ;;
   "up -d")
     shift 2; rc=0; svcs=()
     for a in "$@"; do case "${a}" in -*|[0-9]*) ;; *) svcs+=("${a}") ;; esac; done
@@ -351,6 +351,33 @@ def the_update(tmp):
     o.run("drive")
     check("a provider whose build fails holds the update too",
           o.said("build FAILED") and o.said("nothing updated") and not o.logged("dc build drive") and o.rc == 1, o.out)
+
+    # 4b. A build that waits says so while it waits (DGO-3666, and issues/dgo-update-says-nothing-while-its-build-…):
+    #     `dgo update console` printed «== console» and then nothing for 28 minutes, its build waiting in line for the
+    #     heavy slot — lib.sh said so every minute, into the temp file the update keeps for a failure's tail.
+    waits = ("[dgo] waiting for the heavy-job slot in line — 1 waiting before 'compose build drive', the first: gates: 1000"
+             " — held by: gates: 1000 in /probe (pid 9)\n#5 [2/3] RUN apt-get install -y curl\n"
+             "[dgo] waiting for memory before 'compose build drive': 900 MB available, 1200 MB wanted\n"
+             "[dgo] starting 'compose build drive' with 900 MB available (waited 10800s)\n")
+    o = Office(tmp, "waits")
+    o.put("build.out.drive", waits)
+    o.put("build.out.drive-local", "[dgo] waiting for the host's memory before 'compose build drive-local': Windows has"
+          " 803 MB free, 1500 MB wanted (data/power/host.json)\nStep 1/4 : FROM python:3.12-slim\n")
+    o.run("drive")
+    check("a provider's build says its wait too (provider-up.sh, which the update sources)",
+          o.said("  [dgo] waiting for the host's memory before 'compose build drive-local'")
+          and not o.said("FROM python"), o.out)
+    check("a build's waiting lines reach the update's own output, under its «== <app>»",
+          o.said("== drive\n  [dgo] waiting for the heavy-job slot in line — 1 waiting before 'compose build drive'")
+          and o.said("  [dgo] waiting for memory before 'compose build drive'")
+          and o.said("  [dgo] starting 'compose build drive' with 900 MB available"), o.out)
+    check("…and nothing else the build says, and the update goes on as before",
+          not o.said("apt-get install") and o.said("nothing to apply") and o.rc == 0, o.out)
+    o = Office(tmp, "waitsfail")
+    o.put("build.out.drive", waits)
+    o.put("build.rc.drive", "1")
+    o.run("drive")
+    check("a build that fails still shows its last lines", o.said("build FAILED") and o.said("apt-get install"), o.out)
 
     # 5. The wait is as long as the provider's own first start (its progress_deadline_seconds, as app-management
     #    waits), not the update's 240 s; a run-once service that finished counts as done; one that failed holds.

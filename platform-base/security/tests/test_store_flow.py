@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory() as d:
     store.flowpub = pub
     s.event("ban", "warn", "93.184.216.4 נחסם", "על ידי dana@example.com", "93.184.216.4", "jail:edge")
     s.event("certs", "info", "התעודות חודשו")
-    s.event("attempt", "warn", "93.184.216.57 ניסה להיכנס", "dana", "93.184.216.57")      # a person's sign-in: never told
+    s.event("attempt", "warn", "93.184.216.45 ניסה להיכנס", "dana", "93.184.216.45")      # a person's sign-in: never told
     s.event("address", "info", "כתובת אושרה", "", "9.9.9.9")
     for _ in range(5):
         s.event("fault", "error", "הלולאה ingest נכשלה", "Traceback …")         # a loop failing every pass

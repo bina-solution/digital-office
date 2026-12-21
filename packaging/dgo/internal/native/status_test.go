@@ -76,6 +76,9 @@ func TestTheStatusSaysWhatRuns(t *testing.T) {
 		{MachineFile, "40123 " + strings.Repeat("k", 32) + "\n", Containers{State: "step", Step: "the office's machine is starting"}},
 		{MachineStep, "the office's machine is being unpacked: 40%\n", Containers{State: "step", Step: "the office's machine is being unpacked: 40%"}},
 		{MachineRefused, "the phone has 3 GB free, and the machine needs 10 GB\n", Containers{State: "refused", Refused: "the phone has 3 GB free, and the machine needs 10 GB"}},
+		// the app's coded refusal (DGO-3611): its code for the reader to switch on, its words beside it
+		{MachineRefused, `{"code":"no_room","words":"the phone has 3 GB free, and the machine needs 10 GB","free_gb":3,"need_gb":10}` + "\n",
+			Containers{State: "refused", Code: "no_room", Refused: "the phone has 3 GB free, and the machine needs 10 GB"}},
 	} {
 		if err := os.WriteFile(filepath.Join(dir, c.file), []byte(c.body), 0o600); err != nil {
 			t.Fatal(err)

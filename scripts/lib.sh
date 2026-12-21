@@ -1555,8 +1555,29 @@ heavy_admit() {
     done
   fi
   exec {fd}>>"${dir}/heavy" || return 0
+  # THE LINE (scripts/ops/heavy-queue.sh, DGO-3666): a job that has to wait takes a ticket, and a freed slot goes to the
+  # oldest live waiter — a job that finds one in line does not even try the lock. Before it, whoever took the lock first
+  # after a release won: on 2026-12-18 a `dgo update` lost two releases in a row to gate runs that started one after
+  # another. Held back by the line is what heavy.first holds back (heavy_held_back), and never a recreate (its pass beside
+  # a gate run, below, stays as it is); every waiter takes a ticket, so the builds behind a waiting recreate wait their
+  # turn. DGO_HEAVY_POLL_S (whole seconds, 1–30): how often a waiter looks — under the line's freshness window
+  # (HEAVY_QUEUE_FRESH_S, 45), so a waiter's own beat never goes stale between two looks.
+  # The ticket names THIS shell: its pid is taken here, never inside the `$(…)` that joins (a subshell of its own).
+  local poll="${DGO_HEAVY_POLL_S:-10}" ticket="" ahead="" queue=0 inline=0 self="${BASHPID:-$$}"
+  case "${poll}" in '' | *[!0-9]*) poll=10 ;; *) poll=$(( 10#${poll} )) ;; esac      # «08» is 8, never an octal error
+  [ "${poll}" -ge 1 ] || poll=10
+  [ "${poll}" -le 30 ] || poll=30
+  declare -F heavy_queue_join >/dev/null || { . "${_LIB_DIR:-}/ops/heavy-queue.sh"; } 2>/dev/null || true
+  declare -F heavy_queue_join >/dev/null && queue=1
+  [ "${queue}" = 1 ] && [ "${3:-}" != recreate ] && heavy_held_back "${need}" && inline=1
   while :; do
-    if flock -n "${fd}"; then
+    ahead=""
+    if [ "${inline}" = 1 ] && ahead="$(heavy_queue_ahead "${dir}" "${ticket}")"; then
+      if [ $(( waited - said )) -ge 60 ]; then
+        say "waiting for the heavy-job slot in line — ${ahead%% *} waiting before '${label}', the first: ${ahead#* } — held by: $(cat "${dir}/heavy.holder" 2>/dev/null || echo '?')" >&2
+        said="${waited}"
+      fi
+    elif flock -n "${fd}"; then
       heavy_first_waits "${dir}" "${need}" || break
       flock -u "${fd}"                         # …a follow cycle waits for the slot: it goes first (heavy_first_begin)
       if [ $(( waited - said )) -ge 60 ]; then
@@ -1575,12 +1596,24 @@ heavy_admit() {
       said="${waited}"
     fi
     if [ "${waited}" -ge "${limit}" ]; then
+      [ "${queue}" = 0 ] || heavy_queue_leave "${ticket}"
+      [ -z "${ahead}" ] \
+        || die "the heavy-job slot was still waited for in line after ${limit}s — ${ahead%% *} waiting before '${label}', the first: ${ahead#* } — held by: $(cat "${dir}/heavy.holder" 2>/dev/null || echo '?')"
       heavy_first_waits "${dir}" "${need}" \
         && die "the heavy-job slot went to a follow cycle first in line, still waited for after ${limit}s — $(cut -d' ' -f3- "${dir}/heavy.first" 2>/dev/null)"
       die "the heavy-job slot is still busy after ${limit}s — held by: $(cat "${dir}/heavy.holder" 2>/dev/null || echo '?')"
     fi
-    sleep 10; waited=$(( waited + 10 ))
+    if [ "${queue}" = 1 ]; then              # a place in line from the first wait, beaten at every look
+      if [ -z "${ticket}" ]; then
+        ticket="$(heavy_queue_join "${dir}" "${self}" "${label}")" || ticket=""
+        # no place can be kept here (a directory it cannot write): out of the line, waiting as before there was one —
+        # never deferring to every ticket, those that came after it too
+        [ -n "${ticket}" ] || { queue=0; inline=0; }
+      else heavy_queue_beat "${ticket}" "${self}" "${label}" || true; fi
+    fi
+    sleep "${poll}"; waited=$(( waited + poll ))
   done
+  [ "${queue}" = 0 ] || heavy_queue_leave "${ticket}"
   while avail="$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo 2>/dev/null)"; [ -n "${avail}" ] && [ "${avail}" -lt "${need}" ]; do
     if [ $(( waited - said )) -ge 60 ]; then
       say "waiting for memory before '${label}': ${avail} MB available, ${need} MB wanted" >&2
@@ -1648,10 +1681,15 @@ heavy_first_end() {     # the cycle is over: its beat stops and its word goes
   return 0
 }
 
+heavy_held_back() {     # <need MB> — may THIS job be held back for one that goes first (heavy.first, the line)? Not the
+  # follow cycle's own jobs, and not a job smaller than a build: a heal must not wait for a take
+  [ "${DGO_HEAVY_FIRST:-}" = 1 ] && return 1
+  [ "${1:-0}" -ge "${DGO_HEAVY_MIN_MB:-1200}" ] 2>/dev/null
+}
+
 heavy_first_waits() {   # <locks dir> <need MB> — must THIS job, finding the slot free, let a waiting follow go first?
   local f="$1/heavy.first" beat start label now
-  [ "${DGO_HEAVY_FIRST:-}" = 1 ] && return 1
-  [ "${2:-0}" -ge "${DGO_HEAVY_MIN_MB:-1200}" ] 2>/dev/null || return 1
+  heavy_held_back "${2:-0}" || return 1
   [ -f "${f}" ] || return 1
   read -r beat start label < "${f}" 2>/dev/null || return 1
   case "${beat}${start}" in ''|*[!0-9]*) return 1 ;; esac

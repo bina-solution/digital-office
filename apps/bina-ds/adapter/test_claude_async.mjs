@@ -177,6 +177,11 @@ const next = await call("POST", `/ui/sessions/${pid}/messages`, { text: "המש�
 check([next.status, next.data.id, next.data.background], [202, real, true], "a message under the promise's id is taken at once and names the started id");
 await until(() => posts(`/v1/sessions/${real}/messages`) === 1);
 check([posts(`/v1/sessions/${real}/messages`), posts(`/v1/sessions/${pid}/messages`)], [1, 1], "…and is handed to the app under the started id");
+// a stop while a message is still being handed over is refused (409, by design): the app having RECEIVED it is not
+// the door having heard its answer — wait for what the stop itself checks (the message's `sending`, under the started
+// id). Without this the stop raced the hand-off on a loaded runner: «got [409,0]» in CI at load 26–28 on the Dell
+// (v0.4.3's seventh candidate, 2026-12-20) and 2 runs in 6 at a quarter of a CPU on the HP (DGO-3520).
+await until(async () => !(await read(real)).data.sending);
 const stop = await call("POST", `/ui/sessions/${pid}/cancel`, {});
 check([stop.status, posts(`/v1/sessions/${real}/cancel`)], [202, 1], "stopping under the promise's id stops the started conversation");
 const followed = await call("GET", `/ui/sessions/${pid}/stream?since=-1`);

@@ -183,6 +183,23 @@ def linked_apps() -> dict[str, list[tuple[str, str]]]:
     return {app: [(office, alias or app)] for app, (_, office, alias, _, _) in picked.items() if office}
 
 
+def herd_hub(root: str = "") -> str:
+    """The herd's hub (apps/computers/herd.yaml `hub:`) when this office is not it and holds the hub's
+    Computers app, else "". That app is what `dgo via <hub>` runs through: the herd's two-hop, to an office
+    that is linked to the hub and not to this one. A phone is such an office — it can dial only the public
+    door (DGO-3686: on the HP `phone.sms` read «not reachable from this office» while `./dgo phone` answered)."""
+    root = root or ROOT
+    try:
+        with open(os.path.join(root, "apps", "computers", "herd.yaml"), encoding="utf-8") as f:
+            m = re.search(r"(?m)^hub:[ \t]*([a-z][a-z0-9-]{1,30})[ \t]*(?:#.*)?$", f.read())
+    except OSError:
+        return ""
+    hub = m.group(1) if m else ""
+    if not hub or hub == office_id():
+        return ""
+    return hub if os.path.exists(os.path.join(root, ".generated", "registry", f"remote.{hub}.computers.json")) else ""
+
+
 def where(op: dict, enabled: dict, linked: dict) -> str:
     app = op.get("app", "")
     if app == "operatives" or enabled.get(app):
@@ -192,6 +209,12 @@ def where(op: dict, enabled: dict, linked: dict) -> str:
     # office that publishes browser42 serves its live view, not its CLI)
     if via and op.get("link") is not False:
         return "via " + ", ".join(f"{office} ({alias})" for office, alias in via)
+    # `herd: true`: the app's own verb finds its office anywhere in the herd — asked through the hub when no
+    # office linked HERE holds it. Whether one does right now is the verb's answer, in its own words.
+    if op.get("herd") is True and op.get("link") is not False:
+        hub = herd_hub()
+        if hub:
+            return f"through {hub}, the herd's hub"
     return "not reachable from this office"
 
 
@@ -232,6 +255,8 @@ def problems(ops: list[dict]) -> list[str]:
             out.append(f"{p}: adds is for an operative that acts (it only adds something new)")
         if not isinstance(op.get("link", True), bool):
             out.append(f"{p}: link is true or false")
+        if not isinstance(op.get("herd", False), bool):
+            out.append(f"{p}: herd is true or false")
         if not isinstance(op.get("inputs", {}) or {}, dict):
             out.append(f"{p}: inputs is a map of name → what to put there")
         for key in ("title", "title_he", "check"):

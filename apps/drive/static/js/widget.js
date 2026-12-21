@@ -23,7 +23,7 @@
   const isSound = (f) => T.isMedia(f) === "audio";
   const newest = (a, b) => String(b.taken || b.created || "").localeCompare(String(a.taken || a.created || ""));
   function placeName(r) {
-    if (r.view === "folder") { const f = F.data.folderPath(r.id).slice(-1)[0]; return f ? f.name : L("הקבצים שלי", "My files"); }
+    if (r.view === "folder") { const f = F.data.folderPath(r.id).slice(-1)[0]; return f ? F.shownName(f) : L("הקבצים שלי", "My files"); }
     if (r.view === "search") return L("חיפוש", "Search") + (r.q ? " · " + r.q : "");
     const t = F.shell.TITLES[r.view] || F.shell.TITLES.home;
     return L(t[0], t[1]);
@@ -45,7 +45,7 @@
     const r = state.route, S = F.shell, out = [];
     if (r.view === "folder" && r.id) {
       const up = F.data.folderPath(r.id).slice(-2, -1)[0];
-      out.push({ icon: "folder", label: L("לתיקייה ", "Up to ") + (up ? up.name : L("הקבצים שלי", "My files")), run: () => F.go({ view: "folder", id: up ? up.id : "" }) });
+      out.push({ icon: "folder", label: L("לתיקייה ", "Up to ") + (up ? F.shownName(up) : L("הקבצים שלי", "My files")), run: () => F.go({ view: "folder", id: up ? up.id : "" }) });
     }
     const files = state.list.files;
     if (face !== "list") out.push({ icon: "list", label: L("הצגה כרשימה", "Show as a list"), run: () => choose("list") });
@@ -174,7 +174,7 @@
     const click = (e) => { if (e.target.closest("button")) return; if (swiped.current) { swiped.current = false; return; } open(); };
     const stop = (e) => e.stopPropagation();
     const m = it.meta || {};
-    const where = (F.data.folderPath(it.folder || "").slice(-1)[0] || {}).name;
+    const where = F.shownName(F.data.folderPath(it.folder || "").slice(-1)[0]);
     const caption = video ? F.splitName(it.name)[0]
       : [fmtWhen(it.taken || it.created), state.route.view !== "folder" ? where : ""].filter(Boolean).join(" · ");
     const sub = [n > 1 ? L(`${i + 1} מתוך ${n}`, `${i + 1} of ${n}`) : "", video && m.duration ? fmtDur(m.duration) : ""].filter(Boolean).join(" · ");

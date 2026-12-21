@@ -15,6 +15,8 @@ WORKDIR /src
 # go.mod first, sources second: an edit to a .go file does not invalidate the module layer.
 COPY go.mod ./
 COPY *.go ./
+# the wire itself (handshake, frames, websocket), a package of its own: the phone's core speaks it too (DGO-2687)
+COPY wire/ ./wire/
 # The tests run HERE, on every build: they drive real sockets on loopback (a handshake, a datagram
 # both ways, a dialer that comes back, a dialer that searches), so an image that exists is one whose
 # path was proved on the machine that built it.
@@ -23,7 +25,7 @@ RUN CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -trimpath -
 
 FROM scratch
 COPY --from=build /out/dgo-carry /dgo-carry
-# The roots a pair that rides another office's HTTPS door verifies that door's TLS with (ws.go). From
+# The roots a pair that rides another office's HTTPS door verifies that door's TLS with (wire/ws.go). From
 # the build stage's own bundle — which, built in a cloud sandbox, already holds the sandbox proxy's CA
 # (scripts/lib.sh shadows every base with it); DGO_CARRY_CA adds one at run time anywhere else.
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

@@ -128,18 +128,18 @@
     const folder = it.kind === "folder";
     const meta = folder ? (it.count ? F.count(it.count, ["קובץ אחד", "1 file"], ["קבצים", "files"]) : "") : [sizeOf(it), fmtWhen(it.created)].filter(Boolean).join(" · ");
     return html`<div class=${"lr" + (sel ? " sel" : "") + (ctx ? " ctx" : "") + (playing ? " playing" : "")} role="row" aria-selected=${sel} ...${h}>
-      <div class=${"th" + (folder ? " folder" : "")} title=${it.system ? L("היישום «" + it.system + "» שומר לכאן", "The «" + it.system + "» app saves here") : null}><${U.Thumb} it=${it} size=${96} />
+      <div class=${"th" + (folder ? " folder" : "")} title=${it.system ? L("היישום «" + it.system + "» שומר לכאן", "The «" + F.systemName(it.system) + "» app saves here") : null}><${U.Thumb} it=${it} size=${96} />
         ${T.isMedia(it) === "audio" && html`<span class="play">${ic(playing ? "pause" : "play", "sm")}</span>`}
         <${Check} it=${it} on=${sel} /></div>
       <div class="name">
-        <div class="fname"><${U.Name} name=${it.name} />${it.starred && html`<span class="star" title=${L("מסומן בכוכב", "Starred")}>${ic("star", "sm")}</span>`}
+        <div class="fname"><${U.Name} name=${F.shownName(it)} />${it.starred && html`<span class="star" title=${L("מסומן בכוכב", "Starred")}>${ic("star", "sm")}</span>`}
 </div>
         <div class="meta">${meta}</div>
       </div>
       <div class="c-date">${fmtWhen(it.created || it.last)}</div>
       <div class="c-size num">${folder ? "" : sizeOf(it)}</div>
       <button class="rowact" data-act="menu" title=${L("פעולות", "Actions")} aria-label=${L("פעולות", "Actions")}
-        onClick=${(e) => { e.stopPropagation(); itemMenu(it, e, it.name); }}>${ic("more", "sm")}</button>
+        onClick=${(e) => { e.stopPropagation(); itemMenu(it, e, F.shownName(it)); }}>${ic("more", "sm")}</button>
     </div>`;
   }
   function Card({ it, list }) {
@@ -153,8 +153,8 @@
       <div class=${"pic" + (folder ? " folder" : doc ? " doc" : "")}><${U.Thumb} it=${it} size=${384} big />
         ${dur ? html`<span class="badge">${k === "video" ? ic("play", "sm") : ic("music", "sm")}${fmtDur(dur)}</span>` : ""}
         <${Check} it=${it} on=${sel} /></div>
-      <div class="body"><div class="fname"><${U.Name} name=${it.name} /></div>
-        <button class="rowact" data-act="menu" title=${L("פעולות", "Actions")} onClick=${(e) => { e.stopPropagation(); itemMenu(it, e, it.name); }}>${ic("more", "sm")}</button></div>
+      <div class="body"><div class="fname"><${U.Name} name=${F.shownName(it)} /></div>
+        <button class="rowact" data-act="menu" title=${L("פעולות", "Actions")} onClick=${(e) => { e.stopPropagation(); itemMenu(it, e, F.shownName(it)); }}>${ic("more", "sm")}</button></div>
       <div class="sub">${folder ? (it.count ? F.count(it.count, ["קובץ אחד", "1 file"], ["קבצים", "files"]) : L("תיקייה", "Folder")) : [sizeOf(it), fmtWhen(it.created)].filter(Boolean).join(" · ")}</div>
     </div>`;
   }
@@ -255,11 +255,11 @@
       it.count && F.count(it.count, ["קובץ אחד", "1 file"], ["קבצים", "files"])].filter(Boolean).join(" · ");
     return html`<div class=${"fcard" + (sel ? " sel" : "") + (ctx ? " ctx" : "")} ...${h}>
       <div class="th folder">${ic(it.system ? "folder-input" : "folder", "sm")}</div>
-      <div class="t"><b><bdi>${it.name}</bdi></b><span>${what
+      <div class="t"><b><bdi>${F.shownName(it)}</bdi></b><span>${what
         // «ריקה» only where it is KNOWN to hold nothing — an account that does not count its folders' files (Google:
         // count null, drive-google) said «ריקה» under a drive that holds thousands (EXU-77)
         || (it.count === 0 ? L("ריקה", "Empty") : it.drive ? L("אחסון משותף", "Shared drive") : "")}</span></div>
-      <button class="rowact show" data-act="menu" title=${L("פעולות", "Actions")} onClick=${(e) => { e.stopPropagation(); itemMenu(it, e, it.name); }}>${ic("more", "sm")}</button>
+      <button class="rowact show" data-act="menu" title=${L("פעולות", "Actions")} onClick=${(e) => { e.stopPropagation(); itemMenu(it, e, F.shownName(it)); }}>${ic("more", "sm")}</button>
     </div>`;
   }
 

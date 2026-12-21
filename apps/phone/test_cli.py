@@ -1,0 +1,264 @@
+"""`dgo phone …`: each verb is the call it should be, and an answer reads as what happened (DGO-3686).
+
+    python3 -m unittest apps/phone/test_cli.py
+"""
+import base64
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cli  # noqa: E402
+
+
+class Plan(unittest.TestCase):
+    def test_every_verb_is_its_own_call(self):
+        for args, path, body in [
+            (["status"], "/api/status", None),
+            (["sms", "send", "5556", "שלום", "מהלשכה"], "/api/sms/send", {"to": "5556", "text": "שלום מהלשכה"}),
+            (["sms", "5556", "hi"], "/api/sms/send", {"to": "5556", "text": "hi"}),
+            (["sms", "list", "5", "sent"], "/api/sms?limit=5&box=sent", None),
+            (["messages"], "/api/sms?limit=20&box=all", None),
+            (["sms", "show", "5556"], "/api/sms/show", {"to": "5556"}),
+            (["call", "+972501234567"], "/api/call", {"to": "+972501234567"}),
+            (["hangup"], "/api/call/end", {}),
+            (["calls", "3"], "/api/calls?limit=3", None),
+            (["apps"], "/api/apps", None),
+            (["open", "com.android.settings"], "/api/apps/open", {"package": "com.android.settings"}),
+            (["screen"], "/api/screen?as=json", None),
+            (["read"], "/api/screen/text", None),
+            (["tap", "540", "1200"], "/api/input", {"action": "tap", "x": 540, "y": 1200}),
+            (["swipe", "1", "2", "3", "4"], "/api/input", {"action": "swipe", "x1": 1, "y1": 2, "x2": 3, "y2": 4}),
+            (["type", "two", "words"], "/api/input", {"action": "type", "text": "two words"}),
+            (["key", "home"], "/api/input", {"action": "key", "key": "home"}),
+            (["log", "7"], "/api/log?limit=7", None),
+        ]:
+            _, got_path, got_body, _ = cli.plan(args)
+            self.assertEqual((got_path, got_body), (path, body), args)
+
+    def test_a_message_from_stdin_keeps_its_text_whole(self):
+        text = "it's \"quoted\"\nשורה שנייה"
+        _, path, body, _ = cli.plan(["sms", "send"], stdin=io.StringIO(json.dumps({"to": "5556", "text": text})))
+        self.assertEqual((path, body), ("/api/sms/send", {"to": "5556", "text": text}))
+
+    def test_a_wrong_call_is_usage_and_nothing_is_planned(self):
+        for args in ([], ["sms", "send", "5556"], ["call"], ["tap", "1"], ["tap", "a", "b"], ["key", "power"],
+                     ["open"], ["status", "now"], ["shell", "id"], ["calls", "many"]):
+            with self.assertRaises(cli.Usage, msg=args):
+                cli.plan(args, stdin=io.StringIO("not json"))
+        # a message from stdin is two strings: a null is never sent as the word «None»
+        for doc in ({"to": "5556", "text": None}, {"to": 5556, "text": "x"}, {"to": "5556", "text": ""}, ["5556", "x"]):
+            with self.assertRaises(cli.Usage, msg=doc):
+                cli.plan(["sms", "send"], stdin=io.StringIO(json.dumps(doc)))
+
+
+class Where(unittest.TestCase):
+    def test_the_phone_is_the_one_linked_office_that_publishes_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            def put(name, doc):
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    json.dump(doc, f)
+            put("remote.examplef.drive.json", {"app": "drive", "remote": {"office": "examplef"}})
+            self.assertEqual(cli.phones(d), [])
+            with self.assertRaises(cli.Away):
+                cli.pick("", cli.phones(d))
+            put("remote.owner-phone.phone.json", {"app": "phone", "remote": {"office": "owner-phone"}})
+            self.assertEqual(cli.pick("", cli.phones(d)), "owner-phone")
+            put("remote.test-phone.phone.json", {"app": "phone", "remote": {"office": "test-phone"}})
+            with self.assertRaises(cli.Usage):
+                cli.pick("", cli.phones(d))
+            self.assertEqual(cli.pick("test-phone", cli.phones(d)), "test-phone")
+            # another app that took the alias is not a phone — and naming its office does not make it one
+            put("remote.other.phone.json", {"app": "softphone", "remote": {"office": "other"}})
+            self.assertEqual(cli.phones(d), ["owner-phone", "test-phone"])
+            for on in ("other", "monday"):
+                with self.assertRaises(cli.Away, msg=on):
+                    cli.pick(on, cli.phones(d))
+
+
+class Flags(unittest.TestCase):
+    def run_main(self, argv):
+        seen = {}
+
+        def plan(args, stdin=None):
+            seen["args"] = args
+            raise cli.Usage("stop here")
+        real, cli.plan = cli.plan, plan
+        err, sys.stderr = sys.stderr, io.StringIO()
+        try:
+            code = cli.main(argv)
+        finally:
+            cli.plan, sys.stderr = real, err
+        return code, seen.get("args")
+
+    def test_what_follows_the_verb_is_the_verbs_own(self):
+        # a message that holds the words of a flag is sent as written, to the phone that was named before it
+        code, args = self.run_main(["--on", "owner-phone", "sms", "send", "5556", "see", "you", "--on", "monday", "--json"])
+        self.assertEqual(args, ["sms", "send", "5556", "see", "you", "--on", "monday", "--json"])
+        self.assertEqual(code, 2)
+
+    def test_an_unknown_flag_before_the_verb_is_usage(self):
+        code, args = self.run_main(["--to", "x", "status"])
+        self.assertEqual((code, args), (2, None))
+
+
+class Ask(unittest.TestCase):
+    def run_as(self, stdout="", stderr="", code=0):
+        seen = {}
+
+        def run(argv, **kw):
+            seen["argv"], seen["input"] = argv, kw.get("input")
+            return subprocess.CompletedProcess(argv, code, stdout=stdout, stderr=stderr)
+        return seen, run
+
+    def test_a_post_goes_out_as_json_and_the_answer_comes_back(self):
+        seen, run = self.run_as(json.dumps({"status": 200, "body": json.dumps({"ok": True, "sent": True, "to": "5556"})}))
+        status, d = cli.ask("test-phone", "/api/sms/send", {"to": "5556", "text": "שלום"}, run=run)
+        self.assertEqual((status, d["to"]), (200, "5556"))
+        argv = seen["argv"]
+        self.assertEqual(argv[2:6], ["test-phone", "phone", "/api/sms/send", "--json"])
+        self.assertEqual(argv[argv.index("-X") + 1], "POST")
+        # the body rides stdin: a message is never an argument a process list shows
+        self.assertEqual(argv[argv.index("-d") + 1], "@-")
+        self.assertEqual(json.loads(seen["input"]), {"to": "5556", "text": "שלום"})
+        self.assertNotIn("שלום", " ".join(argv))
+
+    def test_a_refusal_keeps_its_status_and_sentence(self):
+        _, run = self.run_as(json.dumps({"status": 403, "body": json.dumps({"ok": False, "code": "permission",
+                                                                              "needs": "sms", "error": "לא אושר"})}), code=1)
+        status, d = cli.ask("test-phone", "/api/sms/send", {"to": "1", "text": "x"}, run=run)
+        self.assertEqual((status, d["code"], d["needs"]), (403, "permission", "sms"))
+
+    def test_a_phone_that_is_off_did_not_answer_it_did_not_refuse(self):
+        """The link's own 502 (no `code`: not the phone's word) read «הטלפון סירב (502)» when the phone was off."""
+        for status, body in ((502, "this office has no route to phone-emu right now"), (504, ""), (503, "{}")):
+            _, run = self.run_as(json.dumps({"status": status, "body": body}), code=1)
+            with self.assertRaises(cli.Away) as e:
+                cli.ask("phone-emu", "/api/sms/send", {"to": "1", "text": "x"}, run=run)
+            self.assertIn("לא ענה", str(e.exception))
+            self.assertIn(str(status), str(e.exception))
+        # the phone's own word under the same status stays the phone's: «failed», «pending», «bridge»
+        for status, code in ((502, "failed"), (504, "pending"), (503, "bridge")):
+            _, run = self.run_as(json.dumps({"status": status, "body": json.dumps({"ok": False, "code": code, "error": "x"})}), code=1)
+            self.assertEqual(cli.ask("phone-emu", "/api/status", run=run)[1]["code"], code)
+
+    def test_no_link_is_away_with_the_last_line_said(self):
+        _, run = self.run_as("", "dgo remote: test-phone is not a linked office\n", code=3)
+        with self.assertRaises(cli.Away) as e:
+            cli.ask("test-phone", "/api/status", run=run)
+        self.assertIn("not a linked office", str(e.exception))
+
+
+class ThroughTheHub(unittest.TestCase):
+    """A phone only dials, so it is linked to the herd's hub; an office with no link of its own asks it there."""
+
+    LISTING = {"home": {"office": "vps1"}, "offices": [
+        {"office": "phone-emu", "apps": [{"alias": "phone", "app": "phone"}]},
+        {"office": "hp-laptop", "apps": [{"alias": "bina", "app": "bina-ds"}, {"alias": "phone", "app": "softphone"}]},
+        {"office": "empty"}]}
+
+    def listing(self, stdout=None, code=0):
+        calls = []
+
+        def run(argv, **kw):
+            calls.append(argv)
+            return subprocess.CompletedProcess(argv, code, stdout=json.dumps(self.LISTING) if stdout is None else stdout, stderr="")
+        return calls, run
+
+    def test_the_hub_is_the_herd_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            herd = os.path.join(d, "herd.yaml")
+            with open(herd, "w", encoding="utf-8") as f:
+                f.write("offices:\n  vps1: {}\n  hub: not-this-one\nhub: vps1   # the public office\n")
+            self.assertEqual(cli.hub(herd), "vps1")
+            with open(herd, "w", encoding="utf-8") as f:
+                f.write("offices: {}\n")
+            self.assertEqual(cli.hub(herd), "")
+            self.assertEqual(cli.hub(os.path.join(d, "none.yaml")), "")
+
+    def test_a_phone_linked_here_is_asked_here_and_the_hub_is_never_asked(self):
+        calls, run = self.listing()
+        self.assertEqual(cli.route("", ["owner-phone"], "vps1", run), (["owner-phone"], ""))
+        self.assertEqual(cli.route("owner-phone", ["owner-phone", "test-phone"], "vps1", run), (["owner-phone", "test-phone"], ""))
+        self.assertEqual(calls, [])
+
+    def test_with_no_phone_linked_here_the_hubs_phones_are_the_ones(self):
+        calls, run = self.listing()
+        self.assertEqual(cli.route("", [], "vps1", run), (["phone-emu"], "vps1"))
+        self.assertTrue(calls[0][1].endswith("via.py"))
+        self.assertEqual((calls[0][2], calls[0][-2:]), ("vps1", ["remote", "--json"]))
+        # --on names a phone this office has no link to: the hub's
+        self.assertEqual(cli.route("phone-emu", ["owner-phone"], "vps1", run), (["phone-emu"], "vps1"))
+        # an office neither holds as a phone — another app under the alias is no phone there either
+        for on in ("monday", "hp-laptop"):
+            self.assertEqual(cli.route(on, ["owner-phone"], "vps1", run), (["owner-phone"], ""), on)
+
+    def test_no_hub_or_a_hub_that_does_not_answer_leaves_what_is_here(self):
+        calls, run = self.listing()
+        self.assertEqual(cli.route("", [], "", run), ([], ""))
+        self.assertEqual(calls, [])
+        for said in ("", "via: vps1 could not be asked\n", "[1, 2]"):
+            _, run = self.listing(stdout=said, code=2)
+            self.assertEqual(cli.route("", [], "vps1", run), ([], ""), said)
+
+        def late(argv, **kw):
+            raise subprocess.TimeoutExpired(argv, 1)
+        self.assertEqual(cli.route("", [], "vps1", late), ([], ""))
+
+    def test_through_the_hub_the_body_is_piped_all_the_way(self):
+        seen, run = Ask().run_as(json.dumps({"status": 200, "body": json.dumps({"ok": True, "to": "5556"})}))
+        status, d = cli.ask("phone-emu", "/api/sms/send", {"to": "5556", "text": "שלום"}, run=run, through="vps1")
+        self.assertEqual((status, d["to"]), (200, "5556"))
+        argv = seen["argv"]
+        at = argv.index("remote")
+        self.assertTrue(argv[1].endswith("via.py"))
+        self.assertEqual(argv[2], "vps1")
+        self.assertIn("--stdin", argv[:at])
+        self.assertEqual(argv[at + 1:at + 5], ["phone-emu", "phone", "/api/sms/send", "--json"])
+        self.assertEqual(argv[argv.index("-d") + 1], "@-")
+        self.assertEqual(json.loads(seen["input"]), {"to": "5556", "text": "שלום"})
+        self.assertNotIn("שלום", " ".join(argv))
+        # a read pipes nothing, and says so: the hub's verb is given no stdin to wait on
+        seen, run = Ask().run_as(json.dumps({"status": 200, "body": "{}"}))
+        cli.ask("phone-emu", "/api/status", run=run, through="vps1")
+        self.assertNotIn("--stdin", seen["argv"])
+        self.assertIsNone(seen["input"])
+
+    def test_what_the_hub_printed_before_the_answer_is_not_the_answer(self):
+        _, run = Ask().run_as("perf-profile: note\n" + json.dumps({"status": 200, "body": json.dumps({"ok": True})}))
+        self.assertEqual(cli.ask("phone-emu", "/api/status", run=run, through="vps1"), (200, {"ok": True}))
+
+
+class Say(unittest.TestCase):
+    def test_status_says_what_is_allowed_and_what_is_not(self):
+        lines = cli.say("status", {"model": "Google sdk_gphone64", "android": "15", "battery": 83, "charging": True,
+                                   "network": "wifi", "allowed": {"sms": True, "calls": False, "control": True}})
+        self.assertIn("סוללה 83% · בטעינה", lines[0])
+        self.assertEqual(lines[1], "מותר: SMS, שליטה בטלפון")
+        self.assertIn("שיחות", lines[2])
+
+    def test_the_screenshot_is_saved_and_the_answer_loses_its_base64(self):
+        png = b"\x89PNG\r\n\x1a\n" + bytes(64)
+        with tempfile.TemporaryDirectory() as d:
+            doc = {"ok": True, "png": base64.b64encode(png).decode(), "bytes": len(png), "width": 1080, "height": 2400}
+            file = cli.save("test-phone", doc, os.path.join(d, "s.png"))
+            with open(file, "rb") as f:
+                self.assertEqual(f.read(), png)
+            self.assertNotIn("png", doc)
+            self.assertEqual(doc["file"], file)
+            with self.assertRaises(cli.Away):
+                cli.save("test-phone", {"png": base64.b64encode(b"<html>").decode()}, os.path.join(d, "x.png"))
+
+    def test_the_screen_text_gives_each_thing_its_centre(self):
+        lines = cli.say("read", {"package": "com.android.settings", "items": [
+            {"text": "Network", "at": [0, 100, 1080, 300], "press": True}, {"label": "Search", "at": [10, 10, 30, 30], "edit": True}]})
+        self.assertEqual(lines[1].strip(), "לחיץ [540,200]  Network")
+        self.assertEqual(lines[2].strip(), "שדה [20,20]  Search")
+
+
+if __name__ == "__main__":
+    unittest.main()

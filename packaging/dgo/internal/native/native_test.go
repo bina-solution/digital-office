@@ -562,7 +562,7 @@ func TestContainerAppsOpenFromTheMachinesConsole(t *testing.T) {
 		}
 		b, _ := io.ReadAll(r.Body)
 		got <- seen{r.Host, r.URL.Path, r.Header.Get("X-authentik-username"), r.Header.Get("Cookie"), string(b), signed}
-		_, _ = io.WriteString(w, "the machine's dgo-extend\n")
+		_, _ = io.WriteString(w, "the machine's n8n\n")
 	}))
 	t.Cleanup(machine.Close)
 
@@ -590,8 +590,12 @@ func TestContainerAppsOpenFromTheMachinesConsole(t *testing.T) {
 		return res.StatusCode, string(b)
 	}
 
-	if code, body := do("GET", "/a/dgo-extend/", ""); code != http.StatusServiceUnavailable {
+	// (n8n here: «הרחבת הלשכה» is the core's own door since DGO-2687 — the phone's link comes up with the app)
+	if code, body := do("GET", "/a/n8n/", ""); code != http.StatusServiceUnavailable {
 		t.Fatalf("before the machine is up: %d %.200q, want the page that waits for it", code, body)
+	}
+	if code, body := do("GET", "/a/dgo-extend/api/join", ""); code != http.StatusOK || !strings.Contains(body, `"joiner"`) {
+		t.Fatalf("«הרחבת הלשכה» before the machine is up is the core's: %d %.200q", code, body)
 	}
 	// the rail before the machine is up asks it nothing, and waits on nothing
 	if code, body := do("GET", "/api/modules", ""); code != http.StatusOK || strings.Contains(body, `"id":"n8n"`) {
@@ -601,11 +605,11 @@ func TestContainerAppsOpenFromTheMachinesConsole(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, MachineFile), []byte(fmt.Sprintf("%d %s\n", port, token)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, body := do("POST", "/a/dgo-extend/api/pair", `{"code": "123"}`); code != http.StatusOK || body != "the machine's dgo-extend\n" {
-		t.Fatalf("the machine up: %d %q, want its dgo-extend's answer", code, body)
+	if code, body := do("POST", "/a/n8n/api/pair", `{"code": "123"}`); code != http.StatusOK || body != "the machine's n8n\n" {
+		t.Fatalf("the machine up: %d %q, want its n8n's answer", code, body)
 	}
 	s := <-got
-	if s.host != "console.localhost:8080" || s.path != "/a/dgo-extend/api/pair" || s.user != "owner" || !s.signed ||
+	if s.host != "console.localhost:8080" || s.path != "/a/n8n/api/pair" || s.user != "owner" || !s.signed ||
 		strings.Contains(s.cookie, "dgo_session") || !strings.Contains(s.cookie, "other=1") || s.body != `{"code": "123"}` {
 		t.Fatalf("what the machine was sent: %+v", s)
 	}
@@ -724,5 +728,46 @@ func TestTheCoreRefusesAnOpenDirectoryAndNoRoot(t *testing.T) {
 	o.Dir = "relative"
 	if _, err := Open(t.TempDir(), o, log.New(io.Discard, "", 0)); err == nil {
 		t.Fatal("a relative directory was taken")
+	}
+}
+
+// «הרחבת הלשכה» is the core's own door, with the phone's joiner beside it (DGO-2687): idle until an invite is
+// given on its screen or its app declares the herd's door, and asking that door once one is.
+func TestThePhonesJoinIsTheCoresOwn(t *testing.T) {
+	for _, k := range []string{"DGO_JOIN", "DGO_JOIN_PIN", "DGO_JOIN_DIRECTION", "DGO_OFFICE_ID", "DGO_OFFICE_LABEL"} {
+		t.Setenv(k, "")
+	}
+	j, doors := joinOf(t.TempDir(), t.TempDir(), t.Logf)
+	if j == nil || doors["dgo-extend"] == nil {
+		t.Fatalf("no DGO_JOIN: the screen is still the core's: %v %v", j, doors)
+	}
+	if st := j.Step(context.Background()); st["state"] != "off" || j.Status()["declared_by"] != "" {
+		t.Fatalf("nothing declared, nothing asked: %v", j.Status())
+	}
+
+	t.Setenv("DGO_JOIN", "https://link.staging.digital-office.co.il")
+	t.Setenv("DGO_JOIN_DIRECTION", "use")
+	dir := t.TempDir()
+	j, doors = joinOf(t.TempDir(), dir, t.Logf)
+	if j == nil || doors["dgo-extend"] == nil || len(doors) != 1 {
+		t.Fatalf("declared: %v %v", j, doors)
+	}
+	st := j.Status()
+	if st["office"] != "phone" || st["declared_by"] != "app" || st["state"] != "off" {
+		t.Fatalf("the phone's join before its first pass: %v", st)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "join", "identity.json")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("the phone's identity is kept in its own directory, 0600: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	doors["dgo-extend"].ServeHTTP(rec, httptest.NewRequest("GET", "/api/join", nil))
+	if !strings.Contains(rec.Body.String(), j.Identity().Fingerprint) {
+		t.Fatalf("the screen shows the fingerprint the hub compares: %s", rec.Body.String())
+	}
+
+	t.Setenv("DGO_JOIN", "http://link.staging.digital-office.co.il") // not https: said, never asked
+	j, _ = joinOf(t.TempDir(), t.TempDir(), t.Logf)
+	if st := j.Step(context.Background()); st["state"] != "invalid" || st["error"] == "" {
+		t.Fatalf("a declaration the core cannot read: %v", st)
 	}
 }

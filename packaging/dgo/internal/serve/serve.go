@@ -44,7 +44,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -561,10 +560,12 @@ func Absent(m Machine) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		page := wantsPage(r)
 		why, refused, up := "", false, false
+		var rf Refusal
 		var asked error
 		if m != nil {
-			if why = m.Refused(); why != "" {
-				refused = true
+			if raw := m.Refused(); raw != "" {
+				refused, rf = true, ParseRefusal(raw)
+				why = rf.Words
 			} else {
 				if port, _ := m.Up(); port > 0 {
 					up = true // the machine runs: it is this app's container that does not answer yet
@@ -583,14 +584,14 @@ func Absent(m Machine) http.Handler {
 			reply(w, http.StatusServiceUnavailable, object("error", "machine_absent", "message", absentEnglish, "detail", why))
 			return
 		}
-		head, said, pct := absentHebrew(why, refused, up, m != nil)
+		head, said, pct := absentHebrew(why, rf, refused, up, m != nil)
 		if asked != nil {
 			head, said, pct, why = "מכונת הלשכה לא התבקשה", "הבקשה לא נכתבה, והסיבה למטה. הדף ינסה שוב בעוד 5 שניות.", -1, asked.Error()
 		}
 		// a phone with no machine and a door to the business's offices (DGO-1328): the app is not missing here,
 		// it runs THERE — said so, with the door one tap away, never «install a new version»
 		door := ""
-		if d := phoneDoor(); d != "" && refused && noMachine.MatchString(why) {
+		if d := phoneDoor(); d != "" && refused && rf.Code == RefusedNoMachine {
 			door = fmt.Sprintf(`<p><a class="door" href="%s" target="_top">פתיחה בלשכות של העסק, דרך הדלת</a></p>`, html.EscapeString(d))
 			head = "היישום הזה רץ בלשכות של העסק"
 			said = "בטלפון הזה אין מכונה, ואין צורך בה: היישומים של העסק נפתחים דרך הדלת, בלשכה שבה הם רצים."
@@ -605,7 +606,7 @@ func Absent(m Machine) http.Handler {
 		}
 		// «מכולות» not installed (DGO-1723): nothing failed, so no raw words — the one way on, the phone's own
 		// status screen, where the owner's button installs them (a link never installs anything by itself)
-		if refused && notInstalled.MatchString(why) {
+		if refused && rf.Code == RefusedNotInstalled {
 			raw = `<p><a class="door" href="dgo://status" target="_top">התקנת מכולות</a></p>`
 		}
 		body := fmt.Sprintf(absentPage, html.EscapeString(head), bar, html.EscapeString(said), door+raw)
@@ -627,13 +628,6 @@ const (
 	absentAgain  = `<p class="again">הדף מתעדכן לבד כל 5 שניות.</p>`
 )
 
-// noMachine is the app's refusal for an APK that carries no machine and names none to fetch.
-var noMachine = regexp.MustCompile(`not on this phone yet|carries no machine`)
-
-// notInstalled is the app's refusal while the owner has not installed «מכולות» (Office.NOT_INSTALLED, DGO-1723):
-// the machine is fetched only by the owner's button on the status screen, never by a page that loads itself.
-var notInstalled = regexp.MustCompile(`containers are not installed`)
-
 // PhoneDoor is phoneDoor for the core's other apps (internal/extend says it on «הרחבת הלשכה»).
 func PhoneDoor() string { return phoneDoor() }
 
@@ -647,34 +641,33 @@ func phoneDoor() string {
 	return d
 }
 
-// absentSays are the app's refusals (NativeService's say), each matched by words of its own and told in
-// Hebrew: the owner reads Hebrew, and the app's English stays beside it as a raw token. GB counts are
-// carried over from the app's sentence. A refusal not here is told as one, with its raw words.
-var absentSays = []struct {
-	match *regexp.Regexp
-	he    string
-}{
-	{regexp.MustCompile(`(\d+) GB to fetch and the phone's network is metered`),
-		"הטלפון על חבילת גלישה, והמכונה ($1 GB) מורדת רק ברשת Wi-Fi. חברו את הטלפון לרשת Wi-Fi ופתחו את היישום שוב."},
-	{regexp.MustCompile(`phone has (\d+) GB free, and the machine needs (\d+) GB`),
-		"אין בטלפון מספיק מקום: פנויים $1 GB, והמכונה צריכה $2 GB. פנו מקום ופתחו את היישום שוב."},
-	{regexp.MustCompile(`not on this phone yet|carries no machine`),
-		"הגרסה הזו של היישום הותקנה בלי המכונה ובלי כתובת להורדתה, ולכן יישום שרץ במכונה לא יכול לעלות. צריך להתקין גרסה חדשה."},
-	{regexp.MustCompile(`own office is running on this phone`),
-		"המשרד של המכונה עצמה כבר רץ בטלפון הזה. עצרו אותו מההתראה שלו, ואז פתחו כאן שוב."},
-	{regexp.MustCompile(`three times running`),
-		"המכונה נעצרה מיד אחרי שעלתה, שלוש פעמים ברצף. פתחו את היישום שוב כדי לנסות פעם נוספת."},
-	{regexp.MustCompile(`on no network`),
-		"הטלפון לא מחובר לרשת עכשיו. פתחו את היישום שוב כשהוא מחובר לרשת Wi-Fi."},
-	{regexp.MustCompile(`could not be (fetched|unpacked)`),
-		"ההורדה או הפריסה של המכונה נכשלה. מה שכבר ירד נשמר; פתחו את היישום שוב כדי להמשיך."},
+// absentSays are the app's refusals (NativeService's say) by their code, each told in Hebrew: the owner reads
+// Hebrew, and the app's English words stay beside it as a raw token. GB counts are the refusal's own numbers.
+// A code not here (an app older than the codes, or newer than this core) is told as one, with its raw words.
+var absentSays = map[string]func(Refusal) string{
+	RefusedMetered: func(r Refusal) string {
+		return fmt.Sprintf("הטלפון על חבילת גלישה, והמכונה (%d GB) מורדת רק ברשת Wi-Fi. חברו את הטלפון לרשת Wi-Fi ופתחו את היישום שוב.", r.GB)
+	},
+	RefusedNoRoom: func(r Refusal) string {
+		return fmt.Sprintf("אין בטלפון מספיק מקום: פנויים %d GB, והמכונה צריכה %d GB. פנו מקום ופתחו את היישום שוב.", r.FreeGB, r.NeedGB)
+	},
+	RefusedNoMachine:   fixedSay("הגרסה הזו של היישום הותקנה בלי המכונה ובלי כתובת להורדתה, ולכן יישום שרץ במכונה לא יכול לעלות. צריך להתקין גרסה חדשה."),
+	RefusedOwnOffice:   fixedSay("המשרד של המכונה עצמה כבר רץ בטלפון הזה. עצרו אותו מההתראה שלו, ואז פתחו כאן שוב."),
+	RefusedCrashLoop:   fixedSay("המכונה נעצרה מיד אחרי שעלתה, שלוש פעמים ברצף. פתחו את היישום שוב כדי לנסות פעם נוספת."),
+	RefusedOffline:     fixedSay("הטלפון לא מחובר לרשת עכשיו. פתחו את היישום שוב כשהוא מחובר לרשת Wi-Fi."),
+	RefusedFetchFailed: fixedSay("ההורדה או הפריסה של המכונה נכשלה. מה שכבר ירד נשמר; פתחו את היישום שוב כדי להמשיך."),
+	RefusedNoEngine:    fixedSay("בטלפון הזה אין עדיין מנוע שיכול להריץ את המכונה."),
+	RefusedBackground:  fixedSay("Android לא נתן למכונה לעלות כשהיישום ברקע. פתחו את היישום והיא עולה."),
 }
+
+// fixedSay is a refusal's Hebrew that carries no number.
+func fixedSay(he string) func(Refusal) string { return func(Refusal) string { return he } }
 
 // absentHebrew is the page in Hebrew — its heading, the sentence under it, and the percent its bar shows
 // (-1: no bar) — from what the app says: its refusal, or its step ("the office's machine is being fetched:
 // 34%", "… being unpacked: 12%", NativeService's unpackThenStart), or nothing yet (asked, or starting); up:
 // the machine runs, and the app's own container is what has not answered yet.
-func absentHebrew(why string, refused, up, asked bool) (head, said string, pct int) {
+func absentHebrew(why string, rf Refusal, refused, up, asked bool) (head, said string, pct int) {
 	pct = -1
 	if s, ok := strings.CutSuffix(strings.TrimSpace(why), "%"); ok && !refused {
 		i := len(s)
@@ -687,14 +680,12 @@ func absentHebrew(why string, refused, up, asked bool) (head, said string, pct i
 	}
 	const opens = "היישום ייפתח כאן לבד כשהמכונה מוכנה."
 	switch {
-	case refused && notInstalled.MatchString(why):
+	case refused && rf.Code == RefusedNotInstalled:
 		return "היישום הזה רץ על «מכולות»",
 			"«מכולות» עוד לא מותקנות בטלפון הזה. מתקינים אותן פעם אחת, במסך מצב הלשכה — ואז היישום נפתח כאן מעצמו.", -1
 	case refused:
-		for _, s := range absentSays {
-			if g := s.match.FindStringSubmatchIndex(why); g != nil {
-				return "מכונת הלשכה לא עולה כרגע", string(s.match.ExpandString(nil, s.he, why, g)), -1
-			}
+		if s := absentSays[rf.Code]; s != nil {
+			return "מכונת הלשכה לא עולה כרגע", s(rf), -1
 		}
 		return "מכונת הלשכה לא עולה כרגע", "היישום אומר למה, במילים שלו:", -1
 	case up:

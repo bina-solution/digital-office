@@ -145,6 +145,7 @@ jobs:
           [ -n "$list" ] || { echo "::error::read ZERO apps, so nothing would have been built" >&2; exit 1; }
           json="[$(printf '"%s",' $list | sed 's/,$//')]"
           echo "apps=$json" >> "$GITHUB_OUTPUT"
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
           echo "image set ($(printf '%s\n' $list | wc -l)): ${list// /, }"
 
       - name: The overlay names the same set
@@ -152,10 +153,17 @@ jobs:
         # documents, and its service list is hand-written — so the two drift the day an app is added.
         # They drifted: `archify` was in the matrix and missing there. Compared here so the next one
         # fails loudly instead of quietly rebuilding on every machine that opted in.
+        # The images this workflow never builds (the skip above: apitools and n8n come from their own runner's
+        # digital-office/ path) are no part of the comparison. In the public copy the export renames that path to
+        # this repository's, and v0.4.2's public run failed on exactly them: the overlay 53, the matrix 51 (DGO-3520).
+        env:
+          SKIP: ${{ steps.set.outputs.skip }}
         run: |
           set -euo pipefail
           grep -oE '^ +image: ghcr\.io/bina-solution/digital-office/[a-z0-9-]+' platform/profiles/ci-images.yml \
-            | sed 's|.*/||' | sort -u > /tmp/overlay.txt
+            | sed 's|.*/||' | sort -u | while read -r id; do
+                case " ${SKIP:-} " in *" $id "*) ;; *) echo "$id" ;; esac
+              done > /tmp/overlay.txt
           echo '${{ steps.set.outputs.apps }}' | tr -d '[]"' | tr ',' '\n' | sed '/^$/d' | sort -u > /tmp/matrix.txt
           if ! diff -u /tmp/overlay.txt /tmp/matrix.txt; then
             echo "::error file=platform/profiles/ci-images.yml::the overlay and the image matrix disagree (above)" >&2

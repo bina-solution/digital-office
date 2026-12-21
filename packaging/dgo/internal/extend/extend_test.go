@@ -1,7 +1,9 @@
 package extend
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -123,5 +125,69 @@ func TestNothingOnTheScreenOffersWhatIsRefused(t *testing.T) {
 	_, out, _ = do(t, s, "GET", "/api/map")
 	if out["home"].(map[string]any)["label"] != "הטלפון הזה" && newExtend(t, "").c.Label == "" {
 		t.Fatalf("map: %v", out)
+	}
+}
+
+type fakeJoiner struct {
+	status           map[string]any
+	again, drops     int
+	took, tookToward string
+}
+
+func (f *fakeJoiner) Status() map[string]any { return f.status }
+func (f *fakeJoiner) Again() map[string]any  { f.again++; return map[string]any{"state": "asking"} }
+func (f *fakeJoiner) Drop() map[string]any   { f.drops++; return f.status }
+func (f *fakeJoiner) Take(_ context.Context, text, direction string) (map[string]any, int, error) {
+	if !strings.HasPrefix(text, "DGOJOIN1:") {
+		return nil, 400, errors.New("זה אינו קוד הזמנה")
+	}
+	f.took, f.tookToward = text, direction
+	return f.status, 200, nil
+}
+
+func TestAPhoneThatJoinsShowsItsJoin(t *testing.T) {
+	s := newExtend(t, "")
+	f := &fakeJoiner{status: map[string]any{"state": "off", "joined": map[string]any{}}}
+	s.c.Joiner = f
+	code, out, _ := do(t, s, "GET", "/api/pair")
+	if code != 409 || !strings.Contains(out["error"].(string), "בהזמנה") {
+		t.Fatalf("a phone not joined yet says how it joins: %d %v", code, out)
+	}
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/api/join/accept", strings.NewReader(`{"text":"DGOJOIN1:abc","direction":"use"}`)))
+	if rec.Code != 200 || f.took != "DGOJOIN1:abc" || f.tookToward != "use" {
+		t.Fatalf("POST /api/join/accept: %d %s (took %q %q)", rec.Code, rec.Body, f.took, f.tookToward)
+	}
+	rec = httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/api/join/accept", strings.NewReader(`{"text":"DGOPAIR1:abc"}`)))
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "אינו קוד הזמנה") {
+		t.Fatalf("an offer given where an invite is asked: %d %s", rec.Code, rec.Body)
+	}
+	if code, _, _ := do(t, s, "DELETE", "/api/join/accept"); code != 200 || f.drops != 1 {
+		t.Fatalf("DELETE /api/join/accept: %d (dropped %d)", code, f.drops)
+	}
+
+	f.status = map[string]any{"state": "waiting", "fingerprint": "AAAA-BBBB-CCCC-DDDD", "declared_by": "screen",
+		"hub": "https://link.staging.digital-office.co.il", "joined": map[string]any{}}
+	code, out, _ = do(t, s, "GET", "/api/join")
+	if me, _ := out["joiner"].(map[string]any); code != 200 || me["state"] != "waiting" || me["fingerprint"] != "AAAA-BBBB-CCCC-DDDD" {
+		t.Fatalf("GET /api/join: %d %v", code, out)
+	}
+	if code, _, _ := do(t, s, "POST", "/api/join/again"); code != 200 || f.again != 1 {
+		t.Fatalf("POST /api/join/again: %d (asked %d)", code, f.again)
+	}
+	code, out, _ = do(t, s, "POST", "/api/pair/offer")
+	if code != 409 || !strings.Contains(out["error"].(string), "מבקש להצטרף") {
+		t.Fatalf("a verb of pairing while the request waits: %d %v", code, out)
+	}
+	f.status["joined"] = map[string]any{"vps1": map[string]any{"hub": "https://link.staging.digital-office.co.il"}}
+	code, out, _ = do(t, s, "GET", "/api/pair")
+	if code != 409 || !strings.Contains(out["error"].(string), "הצטרף לעדר") || !strings.Contains(out["error"].(string), "המנהרה") {
+		t.Fatalf("a joined phone's card says what is and what is not yet: %d %v", code, out)
+	}
+
+	s.c.Joiner = nil // a phone with no join: again is one more refused verb, as before
+	if code, _, _ := do(t, s, "POST", "/api/join/again"); code != 409 {
+		t.Fatalf("POST /api/join/again with no joiner: %d", code)
 	}
 }

@@ -87,6 +87,8 @@ services:
       # platform's files, never copies — and the desk reading, read-only
       - ../../data/.locks:/data/locks
       - ../../scripts/ops/heavy-hold.sh:/opt/dgo/heavy-hold.sh:ro
+      # the slot's line, which the holder keeps beside heavy_admit's jobs (DGO-3666): sourced from beside it
+      - ../../scripts/ops/heavy-queue.sh:/opt/dgo/heavy-queue.sh:ro
       - ../../scripts/ops/heavy-ready.sh:/opt/dgo/heavy-ready.sh:ro
       - ../../data/power:/data/power:ro
       # the office's checkout, for the job door's worker, READ-ONLY: the door's v1 verbs only read, and a job step —

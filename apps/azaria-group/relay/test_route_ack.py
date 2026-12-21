@@ -353,6 +353,74 @@ class LiveWords(unittest.TestCase):
         w.event("tool.call", {"seq": 9, "name": "Bash"})
         self.assertEqual(self.bot.said, [])
 
+    def glm_turn(self, w, first, last):
+        """One turn in the bina-ds door's own order (measured on the HP 2026-12-18 03:05Z, glm/glm-5.4, the door's SSE):
+        the first step's text deltas, then its tool call's delta, and only then its whole text and its tool call."""
+        w.event("turn.start", {"seq": 28})
+        w.event("step.start", {"seq": 30})
+        w.event("user", {"seq": 31, "text": "בדוק שוב."})
+        w.event("attempt.start", {})
+        for i in range(0, len(first), 4):
+            w.event("delta", {"kind": "text", "text": first[i:i + 4]})
+        w.event("delta", {"kind": "tool", "name": "bash", "text": ""})
+        w.event("attempt.finish", {"reason": "tool-calls"})
+        w.event("assistant", {"seq": 33, "text": first})
+        yield
+        w.event("tool.call", {"seq": 33, "name": "bash"})
+        w.event("attempt.end", {})
+        w.event("tool.call", {"seq": 34, "name": "bash"})
+        w.event("tool.result", {"seq": 37, "ok": True})
+        w.event("step.end", {"seq": 38})
+        w.event("step.start", {"seq": 39})
+        w.event("attempt.start", {})
+        w.event("delta", {"kind": "text", "text": last})
+        w.event("attempt.finish", {"reason": "stop"})
+        w.event("assistant", {"seq": 40, "text": last})
+        w.event("attempt.end", {})
+        w.event("step.end", {"seq": 41})
+        w.event("turn.end", {"seq": 42, "reason": {"kind": "completed"}})
+
+    def test_a_glm_sessions_opening_before_its_tool_is_shown_at_once(self):
+        # msg 5730 (DGO-3635): the door streams the tool call's delta before the step's whole text, and that delta made
+        # the step narration — «צודק — בדקתי רק…» never reached the group, only the turn's last words did, 48 s later
+        opening = "צודק — בדקתי רק את הקונטיינר שלי ולא את קלוד. בודק עכשיו את כל סשני הקלוד הרצים."
+        w = self.words()
+        w.opening = "he"
+        turn = self.glm_turn(w, opening, ANSWER)
+        next(turn)
+        self.assertEqual(self.bot.said, [(2700, route.RLM + opening)], "its opening, the moment its text is known")
+        next(turn, None)
+        self.assertEqual([t for _, t in self.bot.said], [route.RLM + opening, route.RLM + ANSWER])
+
+    def test_a_glm_line_before_its_tool_with_no_opening_asked_stays_narration(self):
+        w = self.words()
+        turn = self.glm_turn(w, NARRATION, ANSWER)
+        next(turn)
+        next(turn, None)
+        self.assertEqual(self.bot.said, [(2700, route.RLM + ANSWER)], "his msg 2671: «בודק…» is not his answer")
+
+    def test_a_claude_sessions_opening_before_its_tool_is_shown_at_once(self):
+        # the Claude door's order (bina-claude adapter, parse): each block a record of its own — the text's step, then the
+        # tool call's step — and no deltas
+        opening = "בודק עכשיו את הדלת של קלוד ואחזור עם המספרים."
+        w = self.words()
+        w.opening = "he"
+        w.event("turn.start", {"seq": 1})
+        w.event("user", {"seq": 2, "text": "בדוק שוב."})
+        w.event("step.start", {"seq": 3})
+        w.event("assistant", {"seq": 4, "text": opening})
+        self.assertEqual(self.bot.said, [(2700, route.RLM + opening)])
+        w.event("step.end", {"seq": 5})
+        w.event("step.start", {"seq": 6})
+        w.event("tool.call", {"seq": 7, "name": "Bash"})
+        w.event("step.end", {"seq": 8})
+        w.event("tool.result", {"seq": 9, "ok": True})
+        w.event("step.start", {"seq": 10})
+        w.event("assistant", {"seq": 11, "text": ANSWER})
+        w.event("step.end", {"seq": 12})
+        w.event("turn.end", {"seq": 13, "reason": "completed"})
+        self.assertEqual([t for _, t in self.bot.said], [route.RLM + opening, route.RLM + ANSWER])
+
     def test_an_opening_that_is_the_whole_answer_is_sent_once(self):
         w = self.words()
         w.opening = "he"

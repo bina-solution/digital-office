@@ -24,6 +24,21 @@
 param([string]$Distro = 'Ubuntu', [int]$MinFreeGB = 20, [switch]$Run, [string]$Why = '')
 
 $ErrorActionPreference = 'Stop'
+# The trim itself (-Run, a process of its own) has a time and an end (DGO-3690, wsl-limit.ps1), from its first line:
+# one that waits on a frozen VM for ever - on fstrim, or on its own state file, which on an office that lives in the
+# guest is read and written through \\wsl.localhost - would stop every later trim, since two never run at once, on
+# the very day C: is full. 30 minutes for fstrim: the HP's trim of its 216 GB disk took 183 s on 2026-12-18. A copy
+# of these scripts with no wsl-limit.ps1 beside it, or with one that came out wrong, trims as it did before.
+$TrimLimit = $null
+if ($Run) {
+    try {
+        $lib = Join-Path $PSScriptRoot 'wsl-limit.ps1'
+        if (Test-Path -LiteralPath $lib) {
+            . $lib
+            $TrimLimit = Start-WslLimit -Seconds 1800 -EndAt 1860 -What 'fstrim' -LogFile (Join-Path (Join-Path $env:LOCALAPPDATA 'platform-os') 'keepalive.log')
+        }
+    } catch { $TrimLimit = $null }
+}
 # the office's folder, which after `dgo home move` is NOT the folder these scripts stay in (office-repo.ps1, DGO-2019)
 . (Join-Path $PSScriptRoot 'office-repo.ps1')
 $Power = Join-Path (Get-OfficeRepoFrom -ScriptPath $PSCommandPath) 'data\power'
@@ -76,6 +91,7 @@ if ($Run) {
     # the VM this trim reached, kept only when it worked: a trim that failed right after a VM start is tried again
     if ($s['exit'] -eq 0) { $s['vm_started'] = Get-VmKey }
     try { Write-State $s } catch { }
+    if ($TrimLimit) { Stop-WslLimit $TrimLimit }
     return
 }
 

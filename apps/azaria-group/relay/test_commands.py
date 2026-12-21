@@ -235,6 +235,35 @@ class SetModel(unittest.TestCase):
         for text in ("היי אופוס", "@opus מה קורה", "תגדיר לי מודל עסקי לחברה", "set model opus now please"):
             self.assertIsNone(commands.SET_MODEL.match(text), text)
 
+    def test_set_provider_with_a_models_name_is_the_same_command(self):     # msg 5961, DGO-3681: «הגדר ספק אופוס»
+        p = lambda text: commands.parse(ev(1, text)["data"])          # noqa: E731
+        for text, name in (("הגדר ספק אופוס", "אופוס"), ("תגדיר ספק דיפ סיק", "דיפ סיק"), ("set provider opus", "opus"),
+                           ("הגדר את הספק: סונט", "סונט"), ("קבע ספק ds", "ds"), ("הגדר ספק לאופוס", "אופוס"),
+                           ("הגדר ספק off", "off")):
+            self.assertEqual(p(text), ("model", name), text)
+
+    def test_set_provider_with_a_suppliers_name_stays_his_message(self):     # «ספק» is a supplier too: never eaten
+        p = lambda text: commands.parse(ev(1, text)["data"])          # noqa: E731
+        # the HP's catalog as the relay holds it (GET /v1/models, 2026-12-17): its names are companies' too, and a
+        # local route's words a client's — the second reader: «הגדר ספק גוגל» was heard as «google» and set Gemini
+        live = {"default": {"provider": "deepseek-official", "model": "deepseek-v4-pro"},
+                "routableProviders": ["deepseek-official", "glm", "google-gemini", "dgo-ollama-exampleu"],
+                "groups": [{"id": "deepseek-official", "name": "DeepSeek", "models": [{"id": "deepseek-v4-pro"}]},
+                           {"id": "glm", "name": "GLM · Z.ai", "models": [{"id": "glm-5.3"}]},
+                           {"id": "google-gemini", "name": "Google Gemini", "models": [{"id": "gemini-3.8-flash"}]},
+                           {"id": "dgo-ollama-exampleu", "name": "exampleu", "models": [{"id": "qwen3.5:4b"}]}]}
+        for doc in (None, live):
+            commands.route._CACHE.update(doc=doc, at=commands.route.time.time())
+            try:
+                for text in ("הגדר ספק פז", "הגדר ספק", "קבע ספק חדש לחשבוניות", "הגדר ספקים אופוס", "הספק לא עונה",
+                             "הגדר ספק גוגל", "הגדר ספק google", "set provider google", "הגדר ספק exampleu",
+                             "הגדר ספק גלם"):
+                    self.assertIsNone(p(text), (text, bool(doc)))
+                self.assertEqual(p("הגדר ספק אופוס"), ("model", "אופוס"))
+            finally:
+                commands.route._CACHE.update(doc=None, at=0.0)
+        self.assertIsNone(commands.parse(ev(1, "הגדר ספק אופוס", out=False)["data"]))   # nobody the office named
+
 
 class Task(unittest.TestCase):
     def setUp(self):

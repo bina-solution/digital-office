@@ -86,6 +86,13 @@ const one = home(office.concat([kind("computers", "מחשבים")]));
 check("one app of the folder's list is that app's own tile, and no folder", [ids(part(one, "ph-grid")).includes("computers"),
   one.includes("pf-tile"), one.includes('id="phoneFolder"')], [true, false, false]);
 check("an office running none of the folder's list has no folder", [html.includes("pf-tile"), html.includes('id="phoneFolder"')], [false, false]);
+// «הטלפון» (DGO-3686) is the folder's, beside «מחשבים»: measured on the Android app 2026-12-18, the console's /api/modules
+// listed it and the home did not draw it — only the drawer did
+const core = [kind("computers", "מחשבים"), kind("connections", "סודות"), kind("apps", "יישומים"), kind("settings", "הגדרות מסוף"),
+  kind("dgo-extend", "הרחבת הלשכה"), kind("alerts", "התראות"), kind("phone", "הטלפון")];
+const ch = home(core);
+check("a phone's own office: «הטלפון» is in the folder, right after the computers",
+  ids(ch.slice(ch.indexOf('class="pf-grid"'))).slice(0, 7), ["computers", "phone", "connections", "apps", "settings", "dgo-extend", "alerts"]);
 
 // AN ENGLISH OFFICE (DGO-3311, EXW's phone): the folder, the drawer's search and headings in English, and the drawer's
 // apps by the English names their tiles show — not by the Hebrew ones underneath

@@ -1,4 +1,4 @@
-package main
+package wire
 
 // ws.go — the TCP path over HTTPS. A pair's connection rides a WebSocket (RFC 6455) when the side
 // that dials can reach the world only through an HTTP proxy on port 443: a Claude cloud sandbox
@@ -65,9 +65,9 @@ type wsAddr string
 func (a wsAddr) Network() string { return "ws" }
 func (a wsAddr) String() string  { return string(a) }
 
-// wsConn is a net.Conn whose bytes travel as websocket frames over another connection (a TLS one,
+// Conn is a net.Conn whose bytes travel as websocket frames over another connection (a TLS one,
 // or the edge's plain one). Deadlines, Close and LocalAddr are the underlying connection's.
-type wsConn struct {
+type Conn struct {
 	net.Conn
 	r      *bufio.Reader // the underlying reads; may hold bytes read past the upgrade's head
 	client bool          // a client masks every frame it sends, a server never does (§5.1)
@@ -81,22 +81,31 @@ type wsConn struct {
 	// closeCode and closeWhy: what the other end's close frame said (§7.4); 0 = it sent none.
 	closeCode uint16
 	closeWhy  string
-	// heard is when the last frame of any kind arrived (unix ns), and pinged whether a ping ever did: what tells a
-	// side that waits at the hub its path is alive between the door's pings (relay.go).
-	heard  atomic.Int64
-	pinged atomic.Bool
+	// heard is when the last frame of any kind arrived (unix ns), and pings how many pings did: what tells a
+	// side that waits at the hub its path is alive between the door's pings (the carrier's relay.go).
+	heard atomic.Int64
+	pings atomic.Int64
 
 	wmu sync.Mutex
 }
 
-func (c *wsConn) RemoteAddr() net.Addr {
+// Heard is when the last frame of any kind arrived, in unix ns (0 = none yet).
+func (c *Conn) Heard() int64 { return c.heard.Load() }
+
+// Pings is how many pings the other end sent (each was answered).
+func (c *Conn) Pings() int64 { return c.pings.Load() }
+
+// Ping sends a ping, with the write deadline the caller set.
+func (c *Conn) Ping() error { return c.writeFrame(opPing, nil) }
+
+func (c *Conn) RemoteAddr() net.Addr {
 	if c.remote != nil {
 		return c.remote
 	}
 	return c.Conn.RemoteAddr()
 }
 
-func (c *wsConn) Read(p []byte) (int, error) {
+func (c *Conn) Read(p []byte) (int, error) {
 	c.rmu.Lock()
 	defer c.rmu.Unlock()
 	for c.left == 0 {
@@ -120,7 +129,7 @@ func (c *wsConn) Read(p []byte) (int, error) {
 
 // nextFrame reads frame heads until a data frame with a payload begins, answering control frames
 // on the way. The caller holds rmu.
-func (c *wsConn) nextFrame() error {
+func (c *Conn) nextFrame() error {
 	var h [2]byte
 	if _, err := io.ReadFull(c.r, h[:]); err != nil {
 		return err
@@ -177,7 +186,7 @@ func (c *wsConn) nextFrame() error {
 			_ = c.writeFrame(opClose, payload) // the closing handshake, best effort
 			return io.EOF
 		case opPing:
-			c.pinged.Store(true)
+			c.pings.Add(1)
 			return c.writeFrame(opPong, payload)
 		case opPong:
 			return nil
@@ -194,39 +203,39 @@ func (c *wsConn) nextFrame() error {
 	return nil
 }
 
-func (c *wsConn) Write(p []byte) (int, error) {
+func (c *Conn) Write(p []byte) (int, error) {
 	if err := c.writeFrame(opBinary, p); err != nil {
 		return 0, err
 	}
 	return len(p), nil
 }
 
-func (c *wsConn) writeFrame(op byte, p []byte) error {
+func (c *Conn) writeFrame(op byte, p []byte) error {
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
 	return c.writeFrameLocked(op, p)
 }
 
-// closeWith ends the connection the way the protocol ends one (§7.1.2): a close frame that says why, then the
-// close. The frame is best effort — a peer that is gone gets writeTimeout, not more.
-func (c *wsConn) closeWith(code uint16, why string) {
+// CloseWith ends the connection the way the protocol ends one (§7.1.2): a close frame that says why, then the
+// close. The frame is best effort — a peer that is gone gets WriteTimeout, not more.
+func (c *Conn) CloseWith(code uint16, why string) {
 	if len(why) > 123 {
 		why = why[:123] // a control frame's payload is 125 bytes at most, two of them the code
 	}
-	_ = c.SetWriteDeadline(time.Now().Add(writeTimeout))
+	_ = c.SetWriteDeadline(time.Now().Add(WriteTimeout))
 	_ = c.writeFrame(opClose, append(binary.BigEndian.AppendUint16(nil, code), why...))
 	_ = c.Conn.Close() // not c.Close: that would say a second close, 1000 with no reason
 }
 
-// closedBy is what the other end's close frame said, once a read returned: its code (0 = no close frame came, the
+// ClosedBy is what the other end's close frame said, once a read returned: its code (0 = no close frame came, the
 // connection just ended) and its reason.
-func (c *wsConn) closedBy() (uint16, string) {
+func (c *Conn) ClosedBy() (uint16, string) {
 	c.rmu.Lock()
 	defer c.rmu.Unlock()
 	return c.closeCode, c.closeWhy
 }
 
-func (c *wsConn) writeFrameLocked(op byte, p []byte) error {
+func (c *Conn) writeFrameLocked(op byte, p []byte) error {
 	f := make([]byte, 0, 14+len(p))
 	f = append(f, 0x80|op)
 	var mask byte
@@ -263,7 +272,7 @@ func (c *wsConn) writeFrameLocked(op byte, p []byte) error {
 
 // Close says goodbye when nothing is being written at that moment, and closes the connection. A
 // writer stuck on a dead path holds wmu; waiting for it would make Close as slow as the dead path.
-func (c *wsConn) Close() error {
+func (c *Conn) Close() error {
 	if c.wmu.TryLock() {
 		_ = c.Conn.SetWriteDeadline(time.Now().Add(time.Second))
 		_ = c.writeFrameLocked(opClose, []byte{0x03, 0xe8}) // 1000: normal closure
@@ -290,9 +299,9 @@ func hasToken(h http.Header, name, token string) bool {
 	return false
 }
 
-// proxyFor is the proxy the environment names for an address (HTTPS_PROXY, HTTP_PROXY, NO_PROXY —
+// ProxyFor is the proxy the environment names for an address (HTTPS_PROXY, HTTP_PROXY, NO_PROXY —
 // net/http's own reading of them), or nil. A variable so a test can point it at its own proxy.
-var proxyFor = func(u *url.URL) (*url.URL, error) {
+var ProxyFor = func(u *url.URL) (*url.URL, error) {
 	return http.ProxyFromEnvironment(&http.Request{URL: u})
 }
 
@@ -317,10 +326,10 @@ func rootCAs() *x509.CertPool {
 	return pool
 }
 
-// dialWS opens a connection to a carrier behind an HTTPS edge (`wss://link.example.org/carry`;
+// DialWS opens a connection to a carrier behind an HTTPS edge (`wss://link.example.org/carry`;
 // `ws://` only where nothing needs TLS, a test), through the proxy the environment names. The whole
 // opening — proxy, TLS, upgrade — has `timeout`.
-func dialWS(ctx context.Context, raw string, timeout time.Duration) (net.Conn, error) {
+func DialWS(ctx context.Context, raw string, timeout time.Duration) (net.Conn, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return nil, err
@@ -339,7 +348,7 @@ func dialWS(ctx context.Context, raw string, timeout time.Duration) (net.Conn, e
 
 	web := *u
 	web.Scheme = map[bool]string{true: "https", false: "http"}[secure]
-	proxy, err := proxyFor(&web)
+	proxy, err := ProxyFor(&web)
 	if err != nil {
 		return nil, fmt.Errorf("the proxy setting: %w", err)
 	}
@@ -362,6 +371,11 @@ func dialWS(ctx context.Context, raw string, timeout time.Duration) (net.Conn, e
 	if dl, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(dl)
 	}
+	// A caller that gives up — its tunnel was closed — does not wait out a door that took the connection and
+	// then stalls: the deadline alone held it for the whole timeout (DGO-3686, the second reader).
+	tcp := conn
+	stop := context.AfterFunc(ctx, func() { _ = tcp.Close() })
+	defer stop()
 	fail := func(e error) (net.Conn, error) {
 		_ = conn.Close()
 		return nil, e
@@ -425,13 +439,18 @@ func dialWS(ctx context.Context, raw string, timeout time.Duration) (net.Conn, e
 		return fail(fmt.Errorf("%s answered 101 without a valid websocket handshake", raw))
 	}
 	_ = stream.SetDeadline(time.Time{})
-	return &wsConn{Conn: stream, r: rb, client: true, remote: wsAddr(u.Host)}, nil
+	if !stop() {
+		// the caller gave up at the very moment the door answered: the connection is already closed, and
+		// handing it back with no error would read as a door that «does not hold this pair»
+		return fail(ctx.Err())
+	}
+	return &Conn{Conn: stream, r: rb, client: true, remote: wsAddr(u.Host)}, nil
 }
 
-// acceptWS answers the upgrade a carrier asked for and returns the connection it became. `source`
+// AcceptWS answers the upgrade a carrier asked for and returns the connection it became. `source`
 // is the address the peer is known by (the edge's X-Real-Ip). A request that is not a websocket
 // upgrade is answered 400 here, and nothing is returned.
-func acceptWS(w http.ResponseWriter, r *http.Request, source string) (net.Conn, error) {
+func AcceptWS(w http.ResponseWriter, r *http.Request, source string) (net.Conn, error) {
 	key := r.Header.Get("Sec-WebSocket-Key")
 	nonce, kerr := base64.StdEncoding.DecodeString(key)
 	if r.Method != http.MethodGet || !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") ||
@@ -464,17 +483,17 @@ func acceptWS(w http.ResponseWriter, r *http.Request, source string) (net.Conn, 
 		_ = conn.Close()
 		return nil, err
 	}
-	return &wsConn{Conn: conn, r: brw.Reader, client: false, remote: wsAddr(source)}, nil
+	return &Conn{Conn: conn, r: brw.Reader, client: false, remote: wsAddr(source)}, nil
 }
 
-// tcpOf finds the TCP connection under a carried one, so a session can tune it (no delay, keepalive)
+// TCPOf finds the TCP connection under a carried one, so a session can tune it (no delay, keepalive)
 // whichever way it arrived.
-func tcpOf(c net.Conn) *net.TCPConn {
+func TCPOf(c net.Conn) *net.TCPConn {
 	for {
 		switch x := c.(type) {
 		case *net.TCPConn:
 			return x
-		case *wsConn:
+		case *Conn:
 			c = x.Conn
 		case *tls.Conn:
 			c = x.NetConn()

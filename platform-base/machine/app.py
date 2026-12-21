@@ -215,7 +215,47 @@ DISK_ERROR_PCT = float(os.environ.get("MACHINE_DISK_ERROR_PCT", "92"))
 NOTIFY_URL = (os.environ.get("MACHINE_NOTIFY_URL") or "http://notifications:8977/api/notifications").rstrip("/")
 _disk_alarm_state: dict[str, Any] = {"over": False}
 
+# ── a notice is written in both languages (DGO-3678) ───────────────────────────────────────────────────────────────
+# Each alarm was written in the office's language of the moment (`_t`) and in it alone. On EXW, a notice written while
+# the office was Hebrew stayed Hebrew after it went English. Now each alarm is written in every language: its own words
+# in the office's language, as before (every reader of a notice's title reads them), and its twin in the other
+# (`title_<code>`, `body_<code>`). `lang` says which is which. The notifications board shows the one in the office's
+# language whenever it is read. `_WRITING.lang` is the language `_t` writes in while this happens; it is per thread,
+# because the watchers and a probe request may write at once.
+_WRITING = threading.local()
+_LANGS = ("he", "en")
 
+
+def _in_both(alarm_fn):
+    """The alarm in the office's language, with its twin in the other: what `alarm_fn` says in each language."""
+    def both(*a: Any, **kw: Any) -> dict[str, Any] | None:
+        said: dict[str, Any] = {}
+        try:
+            for code in _LANGS:
+                _WRITING.lang = code
+                said[code] = alarm_fn(*a, **kw)
+        finally:
+            _WRITING.lang = None
+        own = _office_lang()
+        if not said[own]:
+            return said[own]
+        alarm = dict(said[own], lang=own)
+        for code, other in said.items():
+            if code != own and other:
+                alarm.update({f"title_{code}": other["title"], f"body_{code}": other["body"]})
+        return alarm
+    both.__name__, both.__doc__ = alarm_fn.__name__, alarm_fn.__doc__
+    return both
+
+
+def _notice_of(alarm: dict[str, Any]) -> dict[str, Any]:
+    """The POST for an alarm, its language and its twins with it: the same five lines the watchers each wrote."""
+    return {"source": "machine", "source_id": alarm["id"], "title": alarm["title"], "body": alarm["body"],
+            "level": alarm["level"], "link": "/#/m/machine",
+            **{k: v for k, v in alarm.items() if k == "lang" or k.startswith(("title_", "body_"))}}
+
+
+@_in_both
 def disk_alarm(percent: float, free: int, drive: str = "") -> dict[str, Any] | None:
     """The sentence a given reading deserves — None while the machine is fine.
 
@@ -311,9 +351,7 @@ def disk_watch() -> None:
         return
     over = alarm is not None
     if over and not _disk_alarm_state["over"]:
-        _notify("POST", NOTIFY_URL, {"source": "machine", "source_id": alarm["id"],
-                                     "title": alarm["title"], "body": alarm["body"],
-                                     "level": alarm["level"], "link": "/#/m/machine"})
+        _notify("POST", NOTIFY_URL, _notice_of(alarm))
     elif not over and _disk_alarm_state["over"]:
         # A RECOVERY CLOSES ITS OWN NOTICE, the way every watcher here does it: read the open ones
         # and mark this one — there is no "close by source" door, and inventing one for this call
@@ -341,6 +379,7 @@ MEM_SUSTAIN_TICKS = int(os.environ.get("MACHINE_MEM_SUSTAIN_TICKS", "6"))
 _mem_alarm_state: dict[str, Any] = {"over": False, "low_ticks": 0}
 
 
+@_in_both
 def mem_alarm(available_pct: float, available: int, swap_used: int, swap_total: int) -> dict[str, Any] | None:
     """The sentence a given memory reading deserves — None while the machine is fine. Pure, like disk_alarm."""
     mb = available / (1 << 20)
@@ -378,9 +417,7 @@ def mem_watch(mem: dict[str, Any] | None = None) -> None:
     st = _mem_alarm_state
     st["low_ticks"] = st["low_ticks"] + 1 if alarm else 0
     if alarm and not st["over"] and st["low_ticks"] >= MEM_SUSTAIN_TICKS:
-        if _notify("POST", NOTIFY_URL, {"source": "machine", "source_id": alarm["id"],
-                                        "title": alarm["title"], "body": alarm["body"],
-                                        "level": alarm["level"], "link": "/#/m/machine"}):
+        if _notify("POST", NOTIFY_URL, _notice_of(alarm)):
             st["over"] = True
         else:
             st["low_ticks"] = 0
@@ -408,7 +445,8 @@ def _office_lang() -> str:
 
 
 def _t(he: str, en: str) -> str:
-    return en if _office_lang() == "en" else he
+    """The words in the language being written (`_in_both`), else in the office's."""
+    return en if (getattr(_WRITING, "lang", None) or _office_lang()) == "en" else he
 
 
 # ── the machine's load (DGO-2231): no office was told when its computer was saturated ───────────────────────────
@@ -423,6 +461,7 @@ LOAD_SUSTAIN_TICKS = int(os.environ.get("MACHINE_LOAD_SUSTAIN_TICKS", "30"))
 _load_alarm_state: dict[str, Any] = {"over": False, "high_ticks": 0}
 
 
+@_in_both
 def load_alarm(load15: float, cores: int) -> dict[str, Any] | None:
     """The sentence a 15-minute load deserves on `cores` cores — None while it is fine. Pure, like mem_alarm."""
     if cores <= 0:
@@ -459,9 +498,7 @@ def load_watch(load15: float | None = None, cores: int | None = None) -> None:
     st = _load_alarm_state
     st["high_ticks"] = st["high_ticks"] + 1 if alarm else 0
     if alarm and not st["over"] and st["high_ticks"] >= LOAD_SUSTAIN_TICKS:
-        if _notify("POST", NOTIFY_URL, {"source": "machine", "source_id": alarm["id"],
-                                        "title": alarm["title"], "body": alarm["body"],
-                                        "level": alarm["level"], "link": "/#/m/machine"}):
+        if _notify("POST", NOTIFY_URL, _notice_of(alarm)):
             st["over"] = True
         else:
             st["high_ticks"] = 0
@@ -498,6 +535,7 @@ _idle_state: dict[str, Any] = {"win": [], "held": {}, "over": set(), "said_on": 
                                "base": {}, "base_at": 0.0}
 
 
+@_in_both
 def idle_alarm(name: str, cores: list[float], base: float) -> dict[str, Any] | None:
     """The sentence one container's window of rest minutes deserves — None while it rests. Pure, like load_alarm."""
     if not cores:
@@ -593,8 +631,7 @@ def idle_watch(top: list | None, load15: float | None, cores: int | None, now: f
             continue
         st["held"][name] = st["held"].get(name, 0) + 1
         if name not in st["over"] and st["held"][name] >= IDLE_SUSTAIN_WINDOWS:
-            if _notify("POST", NOTIFY_URL, {"source": "machine", "source_id": alarm["id"], "title": alarm["title"],
-                                            "body": alarm["body"], "level": alarm["level"], "link": "/#/m/machine"}):
+            if _notify("POST", NOTIFY_URL, _notice_of(alarm)):
                 st["over"].add(name)
                 st["said_on"][name] = base.get(name, 0.0)
             else:
@@ -1259,9 +1296,7 @@ async def disk_probe(payload: dict | None = None) -> dict[str, Any]:
     posted = None
     target = str(body.get("notify") or "")
     if alarm and target:
-        posted = _notify("POST", target.rstrip("/"), {"source": "machine", "source_id": alarm["id"],
-                                                      "title": alarm["title"], "body": alarm["body"],
-                                                      "level": alarm["level"], "link": "/#/m/machine"})
+        posted = _notify("POST", target.rstrip("/"), _notice_of(alarm))
     return {"real": usage, "percent": percent, "alarm": alarm, "posted": posted,
             "warn_pct": DISK_WARN_PCT, "error_pct": DISK_ERROR_PCT}
 

@@ -332,11 +332,18 @@ if [ -z "$ONLY" ] || [ "$ONLY" = dgo ] || [ "$CHECK_REPRO" = 1 ]; then
   DGO_MODULE="$CONSOLE_TMP/dgo"
   snapshot="$DGO_MODULE/internal/console/snapshot"
   cp -R "$REPO/packaging/dgo" "$DGO_MODULE"
-  # dgo's go.mod replaces sibling modules by RELATIVE path (`=> ../trust`). The copy gets the same
-  # siblings beside it, so the path resolves and the build info is byte for byte an in-place build's —
-  # without them the copy cannot build at all ("replacement directory ../trust does not exist").
-  for sib in $(sed -n 's#^replace [^ ]* => \.\./\([A-Za-z0-9._-]*\)$#\1#p' "$REPO/packaging/dgo/go.mod"); do
-    cp -R "$REPO/packaging/$sib" "$CONSOLE_TMP/$sib"
+  # dgo's go.mod replaces the repo's other modules by RELATIVE path (`=> ../trust`, and since DGO-3686
+  # `=> ../../apps/dgo-extend/carrier`, whose wire package the phone's tunnel speaks). The copy gets each one
+  # at the same relative place, so the path resolves and the build info is byte for byte an in-place build's —
+  # without them the copy cannot build at all ("replacement directory ../trust does not exist"). Two levels
+  # up from the copy is still under WORK, so everything goes with WORK.
+  for rel in $(sed -n 's#^replace [^ ]* => \(\.\./[A-Za-z0-9._/-]*\)$#\1#p' "$REPO/packaging/dgo/go.mod"); do
+    [ -d "$REPO/packaging/dgo/$rel" ] || die "dgo's go.mod replaces a module by $rel, and $REPO/packaging/dgo/$rel is not a directory"
+    case "$(cd "$REPO/packaging/dgo/$rel" && pwd -P)/" in
+      "$(cd "$REPO" && pwd -P)"/*) ;;
+      *) die "dgo's go.mod replaces a module by $rel, which is outside the repo" ;;
+    esac
+    mkdir -p "$DGO_MODULE/$rel" && rmdir "$DGO_MODULE/$rel" && cp -R "$REPO/packaging/dgo/$rel" "$DGO_MODULE/$rel"
   done
   rm -rf "$snapshot" && mkdir -p "$snapshot"
   git -C "$REPO" archive --format=tar HEAD platform-base/console | tar -x -C "$CONSOLE_TMP" \

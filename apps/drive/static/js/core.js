@@ -143,6 +143,13 @@
     const s = String(name || ""), i = s.lastIndexOf(".");
     return i > 0 && i >= s.length - 12 ? [s.slice(0, i), s.slice(i)] : [s, ""];
   };
+  /* A folder an app keeps (`system`, written by that app: the recorder's «הקלטות», meet's «פגישות») is shown by its
+     name in the office's language. Its stored name stays what it is — it is the path the app writes to and every agent
+     reads (recorder.js FOLDER) — so only what a person reads changes (DGO-3679: EXW's English office showed «הקלטות»).
+     A kept folder cannot be renamed; one whose name is no longer its marker is shown as it is. */
+  const SYSTEM_EN = { "הקלטות": "Recordings", "פגישות": "Meetings" };   /* @i18n-ok: the markers the apps write, matched — data, not words */
+  const systemName = (sys) => L(sys, SYSTEM_EN[sys]);
+  const shownName = (it) => (it && it.system && it.name === it.system ? systemName(it.system) : it ? it.name : "");
 
   /* one store: state + subscribers; a component reads a slice and re-renders when it changes */
   const listeners = new Set();
@@ -281,7 +288,7 @@
 
   window.F = {
     h, render, html, Fragment, hooks, L, ic, P,
-    fmtSize, fmtWhen, fmtMonth, fmtDur, asDate, splitName,
+    fmtSize, fmtWhen, fmtMonth, fmtDur, asDate, splitName, systemName, shownName,
     state, set, useStore, localGet, localSet,
     BASE, parse, go, setUrl, pathOf, api, scoped, contentUrl, thumbUrl, tell, ask, copyText, count, sawBuild, NewVersion,
   };

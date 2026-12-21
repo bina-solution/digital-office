@@ -165,3 +165,22 @@ Caption "$(dgoCaption)"
   !define MUI_FINISHPAGE_BUTTON "$(dgoDoneBtn)"
   !insertmacro MUI_PAGE_FINISH
 !macroend
+
+; Removing the app leaves nothing of it behind (the owner's Windows diagnosis, msg 5220, point 11): electron-builder's
+; uninstaller (templates/nsis/uninstaller.nsh, read at 26.18.0) inserts this before it removes the app's files and its
+; own shortcuts, and `deleteAppDataOnUninstall` (electron-builder.yml) removes %APPDATA%. Never on an update: an update
+; runs this same uninstaller (${isUpdated}), and the updater's cache holds the installer that is running then.
+;   %LOCALAPPDATA%\dgo-desktop-updater   electron-updater's downloads (113 MB measured on his computer): `<package
+;                                        name>-updater`, package.json `name`
+;   «Digital Office.lnk»                 a shortcut under the app's English name (his computer had both, 18:22 and
+;                                        18:25); the Hebrew one (shortcutName) is the template's own to remove
+; The office's folder (%USERPROFILE%\DigitalOffice) is the office's, not the app's: never touched here.
+!macro customUnInstall
+  ${ifNot} ${isUpdated}
+    RMDir /r "$LOCALAPPDATA\dgo-desktop-updater"
+    ${ifNot} ${isKeepShortcuts}
+      Delete "$SMPROGRAMS\Digital Office.lnk"
+      Delete "$DESKTOP\Digital Office.lnk"
+    ${endIf}
+  ${endIf}
+!macroend

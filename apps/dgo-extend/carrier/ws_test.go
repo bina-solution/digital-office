@@ -1,14 +1,11 @@
 package main
 
-// The relayed path, as tests: websocket frames cross both ways intact (masked one way, plain the
-// other, control frames answered), a pair comes up THROUGH an intercepting-style chain — a CONNECT
+// The relayed path, as tests: a pair comes up THROUGH an intercepting-style chain — a CONNECT
 // proxy, a TLS edge that hands the upgrade on, the hub's door — and carries datagrams both ways;
 // the door answers its three paths and nothing else; a relay that is not an address is refused.
 
 import (
 	"bufio"
-	"bytes"
-	"context"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -23,70 +20,11 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
+
+	"github.com/bina-solution/digital-office/apps/dgo-extend/carrier/wire"
 )
 
-func wsPair() (*wsConn, *wsConn) {
-	a, b := net.Pipe()
-	return &wsConn{Conn: a, r: bufio.NewReader(a), client: true},
-		&wsConn{Conn: b, r: bufio.NewReader(b), client: false}
-}
-
-func TestWebsocketFramesCrossBothWays(t *testing.T) {
-	client, server := wsPair()
-	defer client.Close()
-	defer server.Close()
-	for _, size := range []int{1, 125, 126, 4000, 65535, 65536, 70000} {
-		want := bytes.Repeat([]byte{byte(size)}, size)
-		for _, dir := range []struct {
-			from, to *wsConn
-			name     string
-		}{{client, server, "client→server"}, {server, client, "server→client"}} {
-			go func(w *wsConn) { _, _ = w.Write(want) }(dir.from)
-			got := make([]byte, size)
-			if _, err := io.ReadFull(dir.to, got); err != nil {
-				t.Fatalf("%s %d bytes: %v", dir.name, size, err)
-			}
-			if !bytes.Equal(got, want) {
-				t.Fatalf("%s %d bytes arrived changed", dir.name, size)
-			}
-		}
-	}
-}
-
-func TestAPingIsAnsweredAndAnUnmaskedClientFrameRefused(t *testing.T) {
-	a, b := net.Pipe()
-	client := &wsConn{Conn: a, r: bufio.NewReader(a), client: true}
-	defer client.Close()
-	defer b.Close()
-	// The server side, written by hand: a ping, then data.
-	go func() { _, _ = b.Write([]byte{0x80 | opPing, 2, 'h', 'i', 0x80 | opBinary, 3, 'a', 'b', 'c'}) }()
-	pong := make(chan []byte, 1)
-	go func() {
-		head := make([]byte, 2+4+2) // fin|pong, masked|2, key, payload
-		_, _ = io.ReadFull(b, head)
-		pong <- head
-	}()
-	got := make([]byte, 3)
-	if _, err := io.ReadFull(client, got); err != nil || string(got) != "abc" {
-		t.Fatalf("the data after a ping: %q %v", got, err)
-	}
-	h := <-pong
-	if h[0] != 0x80|opPong || h[1] != 0x80|2 {
-		t.Fatalf("the ping was not answered with a masked pong: % x", h)
-	}
-	if p := []byte{h[6] ^ h[2], h[7] ^ h[3]}; string(p) != "hi" {
-		t.Fatalf("the pong did not carry the ping's payload: %q", p)
-	}
-
-	c, d := net.Pipe()
-	server := &wsConn{Conn: d, r: bufio.NewReader(d), client: false}
-	defer server.Close()
-	go func() { _, _ = c.Write([]byte{0x80 | opBinary, 1, 'x'}); c.Close() }()
-	if _, err := server.Read(make([]byte, 1)); err == nil {
-		t.Fatal("a server accepted an unmasked frame from a client")
-	}
-}
+// The websocket's own tests moved with it to wire/ws_test.go (DGO-2687).
 
 // connectProxy is the smallest CONNECT proxy: it checks the credentials it was given, counts the
 // tunnels it opened, and copies bytes.
@@ -151,9 +89,9 @@ func TestAPairComesUpThroughAProxyAndAnEdge(t *testing.T) {
 
 	// The spoke reaches the world only through a proxy that wants credentials.
 	proxy, tunnels := connectProxy(t, "sandbox", "s3cret")
-	old := proxyFor
-	proxyFor = func(*url.URL) (*url.URL, error) { return proxy, nil }
-	t.Cleanup(func() { proxyFor = old })
+	old := wire.ProxyFor
+	wire.ProxyFor = func(*url.URL) (*url.URL, error) { return proxy, nil }
+	t.Cleanup(func() { wire.ProxyFor = old })
 
 	relay := strings.Replace(edge.URL, "https://", "wss://", 1) + "/carry"
 	hubPair := pairOf(hub, spoke, "wg7", "claude-cloud")
@@ -317,26 +255,5 @@ func TestARelayThatIsNotAnAddressIsRefused(t *testing.T) {
 	pc.Dial = nil
 	if why := checkPair(&pc); why != "" {
 		t.Fatalf("a good relay was refused: %s", why)
-	}
-}
-
-func TestADialThroughAProxyThatRefusesSaysSo(t *testing.T) {
-	ln, _ := net.Listen("tcp", "127.0.0.1:0")
-	defer ln.Close()
-	go func() {
-		c, err := ln.Accept()
-		if err != nil {
-			return
-		}
-		defer c.Close()
-		_, _ = http.ReadRequest(bufio.NewReader(c))
-		_, _ = io.WriteString(c, "HTTP/1.1 403 Forbidden\r\n\r\n")
-	}()
-	old := proxyFor
-	proxyFor = func(*url.URL) (*url.URL, error) { return &url.URL{Scheme: "http", Host: ln.Addr().String()}, nil }
-	defer func() { proxyFor = old }()
-	_, err := dialWS(context.Background(), "wss://link.example.org/carry", 3*time.Second)
-	if err == nil || !strings.Contains(err.Error(), "403") {
-		t.Fatalf("a refusing proxy: %v", err)
 	}
 }

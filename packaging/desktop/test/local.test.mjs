@@ -547,6 +547,127 @@ test("a folder on WSL that does not answer in time is taken at the record's word
   assert.deepEqual(asked, [`${dir}\\dgo.cmd`]);                      // not asked again for bbox.cmd: one wait, not two
 });
 
+// ── A FOLDER THAT NEVER ANSWERS (DGO-3690): \\wsl.localhost\… while the WSL machine is frozen ────────────────────────
+test('…and is asked ONCE however often the record is read: a question in the air is shared, and a later caller hears «late» at once', async () => {
+  const dir = '\\\\wsl.localhost\\Ubuntu\\home\\b\\MyDGO';
+  const asked = [];
+  const never = (p) => { asked.push(p); return new Promise(() => {}); };
+  const read = (waitMs = 40) => local.recorded({ env: winEnv, platform: 'win32', read: rec({ dir }), exists: never, waitMs });
+  for (let i = 0; i < 6; i += 1) assert.equal((await read()).guessed, true);
+  assert.deepEqual(asked, [`${dir}\\dgo.cmd`]);                      // six readings, one question
+  // a later reader waits only what is left of ITS wait since the question was asked, never a whole wait of its own:
+  // asked 540 ms and more ago with a wait of 1 s, it waits the 460 ms left (a bound a loaded machine keeps, not «30 ms»)
+  await new Promise((r) => setTimeout(r, 500));
+  const t0 = Date.now();
+  assert.equal((await read(1000)).guessed, true);
+  const took = Date.now() - t0;
+  assert.ok(took < 900, `the wait is counted from the question, not from this reader: ${took} ms`);
+  assert.deepEqual(asked, [`${dir}\\dgo.cmd`]);
+});
+
+test('a folder that answers again is asked again: the shared question ends with its answer', async () => {
+  const dir = '\\\\wsl.localhost\\Ubuntu\\home\\c\\MyDGO';
+  let answers = 0;
+  const slow = (p) => new Promise((r) => setTimeout(() => { answers += 1; r(p.endsWith('dgo.cmd')); }, 60));
+  const read = (waitMs) => local.recorded({ env: winEnv, platform: 'win32', read: rec({ dir }), exists: slow, waitMs });
+  assert.equal((await read(20)).guessed, true);                      // late the first time
+  await new Promise((r) => setTimeout(r, 80));                       // …the folder answers meanwhile
+  assert.deepEqual(await read(500), { dir, entry: `${dir}\\dgo.cmd` });   // …and the next reading asks anew, and is answered
+  assert.equal(answers, 2);
+});
+
+test("six readings of a record whose folder never answers leave Node's file threads free: a file is still read", { skip: process.platform === 'win32' }, async () => {
+  // a real question that never returns, on a real pool thread: opening a FIFO nobody writes to. Four of them held all
+  // four of libuv's threads, and nothing in the app could read a file — its own screens among them.
+  const { mkdtempSync, rmSync, openSync, closeSync } = await import('node:fs');
+  const { open, readFile } = await import('node:fs/promises');
+  const { execFileSync } = await import('node:child_process');
+  const { tmpdir } = await import('node:os');
+  const tmp = mkdtempSync(`${tmpdir()}/dgo-3690-`);
+  const fifo = `${tmp}/never`;
+  execFileSync('mkfifo', [fifo]);
+  const opened = [];
+  const hung = () => { const p = open(fifo, 'r').then((h) => { h.close(); return true; }); opened.push(p); return p; };
+  try {
+    const env = { HOME: '/home/a' };
+    const read = async () => '{"dir":"/home/a/office"}';
+    for (let i = 0; i < 6; i += 1) assert.equal((await local.recorded({ env, platform: 'linux', read, exists: hung, waitMs: 30 })).guessed, true);
+    assert.equal(opened.length, 1, 'one question on one thread');
+    const late = Symbol('starved');
+    const got = await Promise.race([readFile(new URL(import.meta.url)), new Promise((r) => setTimeout(() => r(late), 2000))]);
+    assert.notEqual(got, late, 'a file is read while the folder is silent');
+  } finally {
+    const w = openSync(fifo, 'r+');                                   // a writer: every waiting open returns
+    await Promise.allSettled(opened);
+    closeSync(w);
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("whether a folder holds an office the app installed, asked off the main thread: its mark and its command — and «no» from a folder that does not answer", async () => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const tmp = mkdtempSync(`${tmpdir()}/dgo-3690-`);
+  try {
+    assert.equal(await local.installedAtSoon(tmp), false);            // an empty folder
+    writeFileSync(`${tmp}/${local.MARK}`, '{}');
+    assert.equal(await local.installedAtSoon(tmp), false);            // the mark alone
+    writeFileSync(`${tmp}/dgo`, '');
+    assert.equal(await local.installedAtSoon(tmp), true);
+    assert.equal(local.installedAt(tmp), true);                       // the same answer as the synchronous question
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+  assert.equal(await local.installedAtSoon(''), false);
+  let asks = 0;
+  const never = () => { asks += 1; return new Promise(() => {}); };
+  const t0 = Date.now();
+  for (let i = 0; i < 5; i += 1) assert.equal(await local.installedAtSoon('\\\\wsl.localhost\\Ubuntu\\x', { waitMs: 30, holds: never }), false);
+  assert.ok(Date.now() - t0 < 1000);
+  assert.equal(asks, 1);
+});
+
+test("a folder the caller says not to ask is not asked for its room: the record's folder — the room said is the user's own disk's", () => {
+  const seen = [];
+  const statfs = (p) => { seen.push(p); return { bavail: 100, bsize: 2 ** 30 }; };
+  const exists = (p) => { seen.push(p); return true; };
+  const c = local.checks({ platform: 'linux', dir: '/home/a/office', home: '/home/a', statfs, exists, asks: false,
+    totalmem: 16 * 2 ** 30, release: '6.1', cpus: [{ model: 'x' }], macTools: true });
+  assert.deepEqual(seen, ['/home/a']);
+  assert.equal(c.checks.folder.value, '~/office');                   // still named
+  assert.equal(local.mayNotAnswer('\\\\wsl.localhost\\Ubuntu\\home\\a'), true);
+  assert.equal(local.mayNotAnswer('\\\\wsl$\\Ubuntu\\home\\a'), true);
+  assert.equal(local.mayNotAnswer('//wsl.localhost/Ubuntu/home/a'), true);     // Windows reads this as the same share
+  assert.equal(local.mayNotAnswer('C:\\Users\\a\\DigitalOffice'), false);
+  assert.equal(local.mayNotAnswer('/home/a/office'), false);
+});
+
+test('a folder that answers after the wait is still heard: «no» for now, then the caller is told what it said', async () => {
+  const dir = '\\\\wsl.localhost\\Ubuntu\\home\\late\\MyDGO';
+  const slow = () => new Promise((r) => setTimeout(() => r(true), 80));       // a distro that takes longer than the wait to wake
+  const heard = [];
+  assert.equal(await local.installedAtSoon(dir, { waitMs: 10, holds: slow, onLate: (there) => heard.push(there) }), false);
+  assert.deepEqual(heard, []);
+  await new Promise((r) => setTimeout(r, 250));
+  assert.deepEqual(heard, [true]);
+  // one that answers in time tells nobody twice
+  const quick = () => Promise.resolve(true);
+  assert.equal(await local.installedAtSoon(`${dir}2`, { waitMs: 500, holds: quick, onLate: (there) => heard.push(there) }), true);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(heard, [true]);
+});
+
+test('is anything there, asked without waiting for ever: yes, no, or «late» — which is not «no»', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const tmp = mkdtempSync(`${tmpdir()}/dgo-there-`);
+  try {
+    assert.equal(await local.thereSoon(tmp), true);
+    assert.equal(await local.thereSoon(`${tmp}/gone`), false);       // a distro that was removed: the record names nothing
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+  assert.equal(await local.thereSoon(''), false);
+  const never = () => new Promise(() => {});
+  assert.equal(await local.thereSoon('\\\\wsl.localhost\\Ubuntu\\frozen', { waitMs: 20, there: never }), null);
+});
+
 test('elsewhere the record names the script: ./dgo run in its folder (./bbox where that is the name)', async () => {
   const env = { HOME: '/home/a' };
   const read = async (f) => { assert.equal(f, '/home/a/.dgo/office.json'); return '{"dir":"/home/a/office"}'; };

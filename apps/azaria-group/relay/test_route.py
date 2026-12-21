@@ -95,8 +95,9 @@ def answered(*texts):
 
 
 class Door:
-    """The agent door (bina-ds agent.v1) in memory. `saves`: a select also saves the default, as the harness does
-    today (DGO-1731); `events`: what a session's turn shows, by the model it runs on; `presets`: the door's presets."""
+    """The agent door (bina-ds agent.v1) in memory. `saves`: a select also saves the default, as the harness did through
+    the door before DGO-3645 (DGO-1731); without it only a select that asks (`default: true`) saves it, as the door
+    does since; `events`: what a session's turn shows, by the model it runs on; `presets`: the door's presets."""
 
     def __init__(self, catalog=None, saves=True, events=None, down=False, presets=PRESETS):
         self.catalog = json.loads(json.dumps(CATALOG if catalog is None else catalog))
@@ -129,7 +130,7 @@ class Door:
         sid, _, sub = path[len("/v1/sessions/"):].partition("/")
         s = self.sessions[sid]
         if method == "POST" and sub == "model":
-            if self.saves:                     # the harness saves the default, then (maybe) fails — server.mjs:556
+            if self.saves or body.get("default") is True:   # the harness saves the default, then (maybe) fails
                 self.catalog["default"] = {"provider": body["provider"], "model": body["model"]}
             if self.select_fails:
                 raise ConnectionError("the agent door: HTTP 502 the harness timed out")
@@ -1493,6 +1494,15 @@ class Default(unittest.TestCase):
         door("POST", "/v1/sessions/%s/model" % door("POST", "/v1/sessions", {"engine": "azaria"})["id"],
              {"provider": "deepseek-official", "model": "deepseek-flash"})
         self.assertEqual(route.keep_default(flaky, dict(CATALOG["default"]), self.PICK, pause=lambda s: None), "lost")
+
+    def test_a_late_save_is_put_back_on_a_door_that_saves_only_when_asked(self):
+        # bina-ds since DGO-3645 saves a select as the default only when asked: the put-back asks
+        door = Door(saves=False)
+        door.catalog["default"] = dict(self.PICK)                              # a save that landed late all the same
+        self.assertEqual(route.keep_default(door, dict(CATALOG["default"]), self.PICK, pause=lambda s: None), "restored")
+        self.assertEqual(door.catalog["default"], CATALOG["default"])
+        put_back = [c for c in door.calls if c[:2] != ("POST", "/v1/sessions") and c[0] == "POST" and c[1].endswith("/model")]
+        self.assertEqual([c[2].get("default") for c in put_back], [True])
 
 
 class Route(unittest.TestCase):

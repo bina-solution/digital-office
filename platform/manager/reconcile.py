@@ -99,7 +99,7 @@ MAX_BRIEF_BYTES = 6000
 #     -> COMPANY_SLUG          example
 #        -> DEPLOYMENT_NAME    example                        -> n8n-example, mailserver-example, …
 #        -> DEPLOYMENT_DOMAIN  example.digital-office.co.il   -> console.example…, n8n.example…, …
-#        -> MAIL_DOMAIN        = DEPLOYMENT_DOMAIN            -> person89@example.com
+#        -> MAIL_DOMAIN        = DEPLOYMENT_DOMAIN            -> person86@example.com
 #        -> MAIL_DKIM_SELECTOR example
 #        -> GLITCHTIP_ORG_SLUG example
 #
@@ -675,7 +675,7 @@ def render_host_devices(cat):
 
 
 @_under_state_lock
-def set_disposition(aid, dispo, by="user", create=False):
+def set_disposition(aid, dispo, by="user", create=False, target_has=()):
     """THE writer for apps.<id> in platform.state.yaml. One implementation, beside the reader.
 
     Until this existed the desired-state file had FOUR independent regex writers — dgo's inline
@@ -696,11 +696,16 @@ def set_disposition(aid, dispo, by="user", create=False):
 
     Returns True if the file changed. `create=True` appends a new entry (install path) instead of
     failing when the app has no entry yet.
+
+    `target_has` (`--target-has`) names devices of the machine this state is written FOR, when that is not the
+    machine writing it: a phone's office root is built on a workstation (packaging/android/native/office-root.sh,
+    DGO-3686), whose /dev says nothing about the phone's. Named on the command, one call at a time — never read
+    from the environment or a file, so no office's own enable can inherit it.
     """
     if dispo not in DISPOSITIONS:
         raise ValueError(f"unknown disposition {dispo!r}; expected one of {DISPOSITIONS}")
     if dispo == "enabled":
-        missing = missing_host_devices(aid)
+        missing = [d for d in missing_host_devices(aid) if d not in target_has]
         if missing:
             raise ValueError(f"{aid} needs {', '.join(missing)} (app.json requires_host.devices), which this "
                              f"machine does not have — not enabled, nothing written")
@@ -3718,6 +3723,8 @@ def write_plan(cat, state, order, diags):
 GENS = GEN / "generations"
 KEEP_GENERATIONS = 20
 _GEN_SKIP = {"generations"}
+PARTIAL_STALE_S = 3600     # a staging copy this old is a killed render's (archive_generation, DGO-2617)
+GEN_NUMBER_TRIES = 8       # numbers tried when renders beside this one took the next ones
 
 
 def _numbered(name: str) -> bool:
@@ -3741,15 +3748,51 @@ def _gen_dirs():
 
 
 def archive_generation():
-    """Snapshot the CURRENT .generated/ before it is overwritten. Returns the new id, or None."""
+    """Snapshot the CURRENT .generated/ before it is overwritten. Returns the new id, or None.
+
+    The copy is made under `.NNNN.<pid>.partial`, a name no reader counts (every one keeps ASCII digits only: _gen_dirs,
+    app-update.sh, app-management, the Go twin), and renamed onto NNNN only once it is whole. A copy that dies part
+    way left a numbered folder with part of .generated/ in it, and `generations`, `rollback` and app-update.sh's undo
+    hint all took it as a whole generation — a rollback to it deletes the rest of .generated/ in place, under the
+    running containers' mounts (DGO-2617: the HP, 2026-11-26, C: returned EIO under memory pressure; 0413 and 0414
+    held 14 entries of 0412's 89). A copy that fails is removed and the error ends the render, as before.
+
+    Renders take no lock, so one may run beside another: a staging copy is swept only when it is an hour old (a killed
+    render's), and a number another render took meanwhile makes this one take the next free number — where the old
+    code let both copy into the same folder."""
+    import time
     live = [c for c in GEN.iterdir() if c.name not in _GEN_SKIP] if GEN.is_dir() else []
     if not live:
         return None
     nxt = (int(_gen_dirs()[-1].name) + 1) if _gen_dirs() else 1
-    dst = GENS / f"{nxt:04d}"
-    dst.mkdir(parents=True, exist_ok=True)
-    for c in live:
-        (shutil.copytree if c.is_dir() else shutil.copy2)(c, dst / c.name)
+    GENS.mkdir(parents=True, exist_ok=True)
+    for left in GENS.glob(".*.partial"):      # a killed render's; one that cannot go stays, unread
+        try:
+            if os.stat(left).st_mtime < time.time() - PARTIAL_STALE_S:
+                shutil.rmtree(left, ignore_errors=True)
+        except OSError:
+            pass
+    part = GENS / f".{nxt:04d}.{os.getpid()}.partial"
+    shutil.rmtree(part, ignore_errors=True)   # this name is a dead render's: a container restarts on the same pid
+    part.mkdir()
+    try:
+        for c in live:
+            (shutil.copytree if c.is_dir() else shutil.copy2)(c, part / c.name)
+        for _ in range(GEN_NUMBER_TRIES):
+            dst = GENS / f"{nxt:04d}"
+            if not os.path.lexists(dst):
+                try:
+                    part.rename(dst)
+                    break
+                except OSError:
+                    if not os.path.lexists(dst):
+                        raise
+            nxt += 1
+        else:
+            raise FileExistsError(f"{GENS}: no free generation number after {GEN_NUMBER_TRIES} tries")
+    except BaseException:
+        shutil.rmtree(part, ignore_errors=True)
+        raise
     for old in _gen_dirs()[:-KEEP_GENERATIONS]:
         shutil.rmtree(old, ignore_errors=True)
     return dst.name
@@ -4729,6 +4772,9 @@ def main():
                     help="set-state: provenance recorded with the entry (default: user)")
     ap.add_argument("--create", action="store_true",
                     help="set-state: append the entry if the app has none yet (install path)")
+    ap.add_argument("--target-has", action="append", default=[], metavar="DEVICE",
+                    help="set-state: a device of the machine this state is written FOR, when that is not this "
+                         "one: a phone's office root built on a workstation (repeatable)")
     ap.add_argument("--json", action="store_true",
                     help="plan: print one JSON document (apps, remote, plan) instead of the table. "
                          "Diagnostics move to stderr, so stdout is the document and nothing else.")
@@ -4759,7 +4805,7 @@ def main():
             print("set-state needs --app <id> --state <enabled|disabled|archived>", file=sys.stderr)
             return 2
         try:
-            changed = set_disposition(a.app, a.state, by=a.by, create=a.create)
+            changed = set_disposition(a.app, a.state, by=a.by, create=a.create, target_has=a.target_has)
         except ValueError as e:
             print(f"  ERROR {e}", file=sys.stderr)
             return 1
@@ -5357,14 +5403,17 @@ def render_agent_context(cat, order, served=None, entries=None):
         lines.append(text)
         body += lines
 
-    md = "\n".join(head + body) + "\n"
+    # which office and machine the agent runs on (DGO-3636), before the apps: the index said what is installed, never where
+    where = where_you_run()
+    md = "\n".join(head + where["text"].split("\n") + body) + "\n"
     write(reg / "agent-context.md", md)
 
     # The same content, structured, for a consumer that wants the pieces rather than the prose
-    # (bina-ds could render its own section from this; the console can show which apps briefed the
+    # (bina-ds renders its index from this, `where.text` as it is; the console can show which apps briefed the
     # agent). One compiler pass, two spellings of one fact.
     write(reg / "agent-context.json", json.dumps({
         "generated_by": "platform/manager/reconcile.py",
+        "where": where,
         "apps": [{"id": aid, "title": titled(a, aid, far),
                   "layer": a.get("layer"), "file": rel,
                   "capabilities": a.get("capabilities") or [],
@@ -5443,6 +5492,9 @@ def _herd_office_ids():
 
 # an office's id or alias, and its WireGuard public key (32 bytes, base64: what every pairing shows; never a secret)
 HERD_NAME = re.compile(r"[a-z0-9][a-z0-9._-]*")
+# A–Z to a–z and nothing else: where_you_run() folds the case of an office's id and herd name with it, as the Go twin
+# can fold exactly (str.lower() makes a final Σ ς, which Go's ToLower never does)
+ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 WG_PUBLIC_KEY = re.compile(r"[A-Za-z0-9+/]{43}=")
 
 
@@ -5475,6 +5527,68 @@ def herd_offices():
                 named.append(a)
         out[oid] = {"wg_public_key": key, "aliases": named}
     return {"offices": out, "keys": sorted({o["wg_public_key"] for o in out.values()})}
+
+
+def where_you_run():
+    """Which office and machine this is, for the agent that runs on it (DGO-3636, the owner's msg 5735: «המחשב הלבן זה
+    המחשב שאתה רץ עליו»). Asked about «המחשב הלבן», Azaria did not know it is the machine it runs on: its index said
+    what is installed and never where. {"office", "herd_office", "names", "text"}: this office's own id
+    (`DGO_OFFICE_ID`), the herd's office it is in apps/computers/herd.yaml, every name people call that machine (its
+    label in both languages, its id, its aliases), and the index's section that says so.
+
+    By the rule .env.ex declares for these two keys and scripts/herd_enable_guard.py applies (the WireGuard key that
+    makes an office the herd's lives in dgo-extend's volume, never read here): `DGO_OFFICE_ID` says which row of the
+    herd is this machine — an id under the file's `offices:` or one of its aliases (HERD_NAME), ASCII letters in any case —
+    and an office whose `DGO_HERD` names a herd other than the file's own `herd:` is none of these, whatever it is
+    called (the public release ships this file); an empty `DGO_HERD` is counted in. Case is folded for ASCII letters
+    alone, so the Go twin folds alike. Only the deployment's PUBLIC identity is read from .env; a herd file that cannot
+    be read names no office, and an office with no id is told so rather than given a guess."""
+    me = (_envfile_value("DGO_OFFICE_ID") or "").strip()
+    try:
+        doc = yaml.safe_load((REPO / "apps" / "computers" / "herd.yaml").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        doc = None
+    doc = doc if isinstance(doc, dict) else {}
+    herd = doc["herd"].strip() if isinstance(doc.get("herd"), str) else ""
+    declared = (_envfile_value("DGO_HERD") or "").strip()
+    other = bool(me and declared and herd and declared.translate(ASCII_LOWER) != herd.translate(ASCII_LOWER))
+    offices = doc.get("offices") if isinstance(doc.get("offices"), dict) else {}
+    found, labels, names = None, [], []
+    if me and not other:
+        for oid, o in offices.items():
+            if not (isinstance(oid, str) and HERD_NAME.fullmatch(oid) and isinstance(o, dict)):
+                continue
+            aliases = o.get("aliases") if isinstance(o.get("aliases"), list) else []
+            ids = [oid] + [a for a in aliases if isinstance(a, str) and HERD_NAME.fullmatch(a)]
+            if me.translate(ASCII_LOWER) not in ids:
+                continue
+            label = o.get("label")
+            for s in ([label.get("he"), label.get("en")] if isinstance(label, dict) else [label]):
+                if isinstance(s, str) and s.strip() and s.strip() not in labels:
+                    labels.append(s.strip())
+            for n in labels + ids:
+                if n not in names:
+                    names.append(n)
+            found = oid
+            break
+    lines = ["## איפה אתה רץ — where you run", ""]
+    if not me:
+        lines.append("- This office declares no herd id (`DGO_OFFICE_ID` in .env is empty), so which machine you run on"
+                     " is not known here — do not guess it.")
+    elif other:
+        lines.append(f"- This office's herd id is `{me}` (`DGO_OFFICE_ID` in .env), and it declares the herd «{declared}»"
+                     f" (`DGO_HERD`), not apps/computers/herd.yaml's «{herd}»: it is none of that file's offices, so no"
+                     " other name for this machine is known here.")
+    elif found is None:
+        lines.append(f"- This office's herd id is `{me}` (`DGO_OFFICE_ID` in .env). It is not one of the herd's offices"
+                     " in apps/computers/herd.yaml, so no other name for this machine is known here.")
+    else:
+        named = (f", named «{labels[0]}»" + (f" ({labels[1]})" if len(labels) > 1 else "")) if labels else ""
+        lines += [f"- This office's herd id is `{me}` (`DGO_OFFICE_ID` in .env): the herd's office `{found}` in"
+                  f" apps/computers/herd.yaml{named}.",
+                  f"- The names people call this machine: {' · '.join(names)} — whoever says one of them means the"
+                  " machine you run on."]
+    return {"office": me, "herd_office": found, "names": names, "text": "\n".join(lines)}
 
 
 def _this_office_is_in_the_herd():

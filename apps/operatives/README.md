@@ -57,6 +57,10 @@ Where it runs is computed, never written:
   names for it, never a client's because its file sorts first — msg 2951). The steps then use
   `./dgo remote <office> <alias> <path>`, or better an app's own verb that finds the office itself,
   the way `./dgo mail send` does;
+- **through `<hub>`, the herd's hub:** the operative says `herd: true` — its app's own verb finds the office
+  anywhere in the herd, asking the hub (`dgo via <hub>`) when no office linked here holds the app — and this
+  office holds the hub's Computers app, which is what that route runs through. A phone joins the hub alone
+  (it can dial only the public door), so `./dgo phone` is such a verb (DGO-3686);
 - **not reachable** otherwise. An operative whose steps work only where its app runs says `link: false`
   (`dgo b42` drives the local browser; a linked office that publishes browser42 serves its live view,
   not its CLI). It is then reachable only here.

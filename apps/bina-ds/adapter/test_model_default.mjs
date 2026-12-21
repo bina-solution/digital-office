@@ -1,275 +1,366 @@
-// DGO-1731: a session's model set through the door is that session's own. The harness's selectModel also rewrites
-// the office's default model (settings.yaml `agent-default-model`); the door puts it back unless `default: true`.
+// DGO-1731 / DGO-3645: a session's model set through the door is that session's own. The harness's selectModel also
+// saves the selection as the office's DEFAULT model — in memory and in the profile's layer, under its writer lock
+// `<profile>/package.json.lock`, which it waits 2 s for and then gives up. The door holds that lock across a session's
+// selection, so the harness saves nothing, and says what the harness's catalog names after (never the file).
 // The functions are read out of server.mjs itself (the server listens on import), so this tests the code that
 // runs, not a copy. Run: node test_model_default.mjs   (exit 1 on a failed check; G72 runs it).
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const src = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "server.mjs"), "utf8");
+const here = path.dirname(fileURLToPath(import.meta.url));
+const src = readFileSync(path.join(here, "server.mjs"), "utf8");
 const fn = (name) => new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n}\\n`).exec(src)?.[0];
 const line = (name) => new RegExp(`(?:const|let) ${name} = [^\\n]*\\n`).exec(src)?.[0];
-const FNS = ["defaultEntry", "keepDefault", "keepOfficeDefault", "selectSessionModel", "selectOne"];
+const cls = (name) => new RegExp(`class ${name} [\\s\\S]*?\\n}\\n`).exec(src)?.[0];
+const FNS = ["lockHolderGone", "takeOverGoneLock", "takeHarnessLock", "releaseHarnessLock", "harnessDefault",
+  "putDefaultBack", "guardDefault", "selectSessionModel", "selectSessionModelSoon", "selectOne"];
+const LINES = ["OFFICE", "sleep", "HARNESS_LOCK", "MODEL_HOLD_MS", "LOCK_WAIT_MS", "LATE_SAVE_MS", "ASKED_SAVE_MS", "GUARD_MS",
+  "modelTurn", "turnsOf"];
 for (const n of FNS) if (!fn(n)) { console.error(`FAIL could not find ${n} in server.mjs`); process.exit(1); }
-for (const n of ["SETTINGS_FILE", "readSettings", "modelTurn"]) if (!line(n)) { console.error(`FAIL could not find ${n} in server.mjs`); process.exit(1); }
-// eslint-disable-next-line no-new-func
-const { defaultEntry, keepDefault, keepOfficeDefault, selectSessionModel } = new Function(
-  "readFileSync", "writeFileSync", "renameSync", "openSync", "closeSync", "rmSync", "process",
-  `${line("SETTINGS_FILE")}${line("readSettings")}${line("modelTurn")}${FNS.map(fn).join("\n")}\n`
-  + `return { ${FNS.join(", ")} };`)(readFileSync, writeFileSync, renameSync, openSync, closeSync, rmSync, process);
-
+for (const n of LINES) if (!line(n)) { console.error(`FAIL could not find ${n} in server.mjs`); process.exit(1); }
+if (!cls("Fail")) { console.error("FAIL could not find class Fail in server.mjs"); process.exit(1); }
 let failed = 0;
 const check = (got, want, what) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok ? "" : ` — got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
   if (!ok) failed += 1;
 };
-
-// ── defaultEntry ──────────────────────────────────────────────────────────────────────────────────────
-const head = "# the harness's settings\nagent-presets:\n  default: azaria-local\n  modeSelectionEnabled: true\n";
-const tail = "llm-pi-ai:\n  providers:\n    dgo-ollama-portable-ubuntu:\n      model: qwen3:1.7b\n      provider: x\n";
-const block = (p, m, e) => `agent-default-model:\n  provider: ${p}\n  model: ${m}\n${e ? `  reasoningEffort: ${e}\n` : ""}`;
-const hp17 = head + block("dgo-ollama-portable-ubuntu", "qwen3:1.7b") + tail;
-const hp4b = head + block("dgo-ollama-portable-ubuntu", "qwen3:4b-instruct-2507-q4_K_M", "off") + tail;
-const sel4b = { provider: "dgo-ollama-portable-ubuntu", model: "qwen3:4b-instruct-2507-q4_K_M" };
-check(defaultEntry(hp17), { from: 4, to: 7, provider: "dgo-ollama-portable-ubuntu", model: "qwen3:1.7b", effort: "" },
-  "the HP's document: the entry's lines and what it names");
-check(defaultEntry(hp4b).effort, "off", "the effort is read");
-check(defaultEntry(tail), null, "no entry: a route's own `model:`/`provider:` keys elsewhere are not the default");
-check(defaultEntry("x:\n  agent-default-model:\n    provider: a\n    model: b\n"), null, "a nested key of the same name is not the entry");
-check(defaultEntry("agent-default-model: {provider: dgo-ollama-local, model: qwen3.5:4b}\nother: 1\n"),
-  { from: 0, to: 1, provider: "dgo-ollama-local", model: "qwen3.5:4b", effort: "" }, "the flow form");
-check(defaultEntry('agent-default-model:\n  model: "qwen3:4b"  # quoted, with a comment\n  provider: \'deepseek-official\'\n'),
-  { from: 0, to: 3, provider: "deepseek-official", model: "qwen3:4b", effort: "" }, "quoted values, a comment, keys in another order");
-check(defaultEntry("agent-default-model:\r\n  provider: a\r\n  model: b\r\nx: 1\r\n"),
-  { from: 0, to: 3, provider: "a", model: "b", effort: "" }, "a CRLF document");
-check(defaultEntry("agent-default-model:\n  provider: a\n\n  model: b\n\nnext: 1\n").to, 4,
-  "a blank line INSIDE the block is part of it; the blank line after it is not");
-check(defaultEntry("agent-default-model:\n  provider: a\n  model: b").to, 3, "the entry at the end with no final newline");
-check(defaultEntry(""), null, "an empty document has no entry");
-
-// ── keepDefault ───────────────────────────────────────────────────────────────────────────────────────
-check(keepDefault(hp4b, hp17, sel4b), hp17, "THE HP's CASE: a session set to the 4B puts the 1.7B default back, every other line as it was");
-check(keepDefault(hp4b, hp4b, sel4b), null, "the default already was the selection → nothing to write");
-check(keepDefault(head + block("deepseek-official", "deepseek-v4-flash") + tail, hp17, sel4b), null,
-  "the entry names something else (somebody chose since) → theirs stands");
-check(keepDefault(hp17, hp17, sel4b), null, "the harness did not write the selection → nothing to write");
-check(keepDefault(head + block("dgo-ollama-portable-ubuntu", "qwen3:4b-instruct-2507-q4_K_M") + tail, hp4b, sel4b), hp4b,
-  "only the effort moved → the effort is put back");
-check(keepDefault("agent-default-model:\n  provider: p\n  model: m\n", "", { provider: "p", model: "m" }), "",
-  "a document that had no default → the entry the selection added is taken out");
-check(keepDefault(head + block("p", "m") + tail, head + tail, { provider: "p", model: "m" }), head + tail,
-  "…the same in the middle of a document");
-check(keepDefault(block("p", "m") + "x: 1\n", "agent-default-model: {provider: q, model: n}\nx: 1\n", { provider: "p", model: "m" }),
-  "agent-default-model: {provider: q, model: n}\nx: 1\n", "a flow-form default comes back as it was written");
-const crlfBefore = "a: 1\r\nagent-default-model:\r\n  provider: q\r\n  model: n\r\nb: 2\r\n";
-const crlfAfter = "a: 1\r\nagent-default-model:\r\n  provider: p\r\n  model: m\r\nb: 2\r\n";
-check(keepDefault(crlfAfter, crlfBefore, { provider: "p", model: "m" }), crlfBefore, "a CRLF document keeps its line ends");
-
-// ── selectSessionModel, against a fake harness that writes the selection into a real settings document ──────
-// The fake does what the harness does: `session/selectModel` rewrites `agent-default-model` — at once, `lateMs`
-// after it answers, or never — keeping every other line of the document.
-const home = mkdtempSync(path.join(os.tmpdir(), "model-default-"));
-const was = process.env.DSH_HOME;
-process.env.DSH_HOME = home;
-const file = path.join(home, "settings.yaml");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const harness = ({ lateMs = 0, never = false, calls = [] } = {}) => async (method, args) => {
-  const r = args.request;
-  calls.push(`${r.provider}/${r.model}`);
-  if (never) return null;
-  const write = () => {
-    const t = readFileSync(file, "utf8"), e = defaultEntry(t);
-    const blk = block(r.provider, r.model, r.reasoningEffort).replace(/\n$/, "").split("\n");
-    const ls = t.split("\n");
-    if (e) ls.splice(e.from, e.to - e.from, ...blk); else ls.unshift(...blk);
-    writeFileSync(file, ls.join("\n"));
+check(/^const MODEL_HOLD_MS = 3500;$/m.test(src), true, "the door holds the lock 3.5 s after the harness answers (its writer waits 2 s)");
+check(/^const LATE_SAVE_MS = 1000;$/m.test(src), true, "…and reads the default 1 s after it lets go (the harness retries every 200 ms at most)");
+check(/^const GUARD_MS = 10000;$/m.test(src), true, "…and watches it 10 s more behind its answer");
+// the times scaled down for the test: the fake harness waits 200 ms for its lock; the door holds 400 ms, waits 300 ms
+const HOLD = 400, WAIT = 300, LATE = 300, ASKED = 600, GUARD = 1200, HARNESS_WAIT = 200;
+const SCALE = { MODEL_HOLD_MS: HOLD, LOCK_WAIT_MS: WAIT, LATE_SAVE_MS: LATE, ASKED_SAVE_MS: ASKED, GUARD_MS: GUARD };
+const scaled = LINES.map((n) => (n in SCALE ? `const ${n} = ${SCALE[n]};\n` : line(n))).join("");
+// eslint-disable-next-line no-new-func
+const { selectSessionModel, selectSessionModelSoon, turnsOf, HARNESS_LOCK, idle } = new Function(
+  "readFileSync", "writeFileSync", "rmSync", "process", "createHash",
+  `${cls("Fail")}${scaled}${FNS.map(fn).join("\n")}
+return { selectSessionModel, selectSessionModelSoon, turnsOf, HARNESS_LOCK, idle: () => modelTurn };`,
+)(readFileSync, writeFileSync, rmSync, process, createHash);
+
+// live processes that are not this one, as in the container: the harness (its lock carries its pid) and another writer
+const alive = () => spawn("sleep", ["120"], { stdio: "ignore" });
+const harnessProc = alive(), writerProc = alive();
+const HPID = harnessProc.pid, WPID = writerProc.pid;
+const claimOf = (lock, record) => `${lock}.takeover-${createHash("sha256").update(record).digest("hex").slice(0, 16)}`;
+
+// ── a fake harness that does what harness 0.2.2 does (read off its code and measured, DGO-3645) ─────────────────────
+// `session/selectModel` selects and answers at once; in the background its config editor saves the selection as the
+// default: `withFileLock(<profile>/package.json)` — a `wx` lock holding the writer's pid, a lock whose holder exited
+// taken over under its record's claim file (dsh-atomic-write `takeOverExitedLock`), given up after `waitMs` — and only
+// INSIDE it the default changes. `session/modelCatalog` answers the default it holds. `startMs`: how long its save
+// waits before it asks for the lock (its hmr queue busy, say), for its first selection only; `backMs`, the same for
+// a put-back session's save.
+// `createFails`: how many sessions it refuses to open first. Every call's timeout is kept (`ms`).
+const DS = { provider: "deepseek-official", model: "deepseek-flash" };
+const GLM = { provider: "glm", model: "glm-5.4" };
+function harnessTakeOver(lock) {
+  const read = () => { try { return readFileSync(lock, "utf8"); } catch { return undefined; } };
+  const exited = (r) => {
+    if (!/^\d+\n$/.test(r || "")) return false;
+    const pid = Number(r.trim());
+    if (pid === HPID) return false;
+    try { process.kill(pid, 0); return false; } catch (e) { return e.code === "ESRCH"; }
   };
-  if (lateMs) setTimeout(write, lateMs); else write();
-  return null;
-};
-const ask = (call, b) => selectSessionModel(call, "session-x", { provider: sel4b.provider, model: sel4b.model, ...b });
-const D17 = { provider: "dgo-ollama-portable-ubuntu", model: "qwen3:1.7b", effort: null };
-try {
-  writeFileSync(file, hp17);
-  let r = await ask(harness(), { effort: "off" });
-  check([r.default, r.office_default], ["restored", D17], "THE HP's CASE: the harness moved the default to the 4B → restored, and the answer names the 1.7B");
-  check(readFileSync(file, "utf8"), hp17, "…the document is the one from before, every line");
-  check(statSync(file).mode & 0o777, 0o600, "…mode 0600, as the harness writes it");
-  check(existsSync(`${file}.lock`), false, "…and the lock is given back");
-
-  writeFileSync(file, hp17);
-  r = await ask(harness(), { default: true });
-  check([r.default, r.why, r.office_default.model], ["changed", "asked", sel4b.model], "`default: true` → the selection is the office's default, said as asked");
-
-  writeFileSync(file, hp17);
-  r = await ask(harness({ never: true }), {});
-  check([r.default, readFileSync(file, "utf8") === hp17], ["kept", true], "the harness never wrote the default (1 s) → kept, nothing written");
-
-  writeFileSync(file, hp17);
-  r = await ask(harness({ lateMs: 350 }), {});
-  check([r.default, readFileSync(file, "utf8") === hp17], ["restored", true], "the harness writes 350 ms after it answers → still restored");
-
-  writeFileSync(file, head + block("dgo-ollama-portable-ubuntu", "qwen3:1.7b", "high") + tail);
-  r = await ask(harness({ lateMs: 300 }), { model: "qwen3:1.7b", effort: "off" });
-  check([r.default, r.office_default.effort], ["restored", "high"], "only the effort moved, late → put back to the effort from before");
-
-  writeFileSync(file, hp17);
-  const other = async (m, a) => { await harness()(m, a); writeFileSync(file, head + block("deepseek-official", "deepseek-v4-pro") + tail); return null; };
-  r = await ask(other, {});
-  check([r.default, /names deepseek-official\/deepseek-v4-pro, not this selection/.test(r.why), r.office_default.model],
-    ["changed", true, "deepseek-v4-pro"], "somebody else chose meanwhile → changed, naming theirs, and theirs stands (never «kept»)");
-
-  writeFileSync(file, hp17);
-  writeFileSync(`${file}.lock`, "");
-  const t0 = Date.now();
-  r = await ask(harness(), {});
-  check([r.default, /lock was not taken/.test(r.why)], ["changed", true], "the harness holds its lock → changed, saying why");
-  check(Date.now() - t0 < 4500, true, "…within the lock's bound");
-  check(defaultEntry(readFileSync(file, "utf8")).model, sel4b.model, "…and nothing written under somebody else's lock");
-  rmSync(`${file}.lock`);
-
-  // two overlapping selections (lanes setting two sessions at once) — the second reader's case: B starts after the
-  // harness wrote A's model and before A put it back, so B would read A's model as «before» and put THAT back.
-  // Each must see the office's own default as «before»: the office ends where it was and both answers are true.
-  writeFileSync(file, hp17);
-  const pa = ask(harness({ lateMs: 300 }), {});
-  await sleep(350);
-  const pb = ask(harness({ lateMs: 300 }), { provider: "deepseek-official", model: "deepseek-v4-flash" });
-  const [a, b] = await Promise.all([pa, pb]);
-  check([a.default, b.default, defaultEntry(readFileSync(file, "utf8")).model], ["restored", "restored", "qwen3:1.7b"],
-    "two overlapping selections → both restored, the office's default is the one from before");
-
-  // the put-back's own write fails AFTER the lock is taken: its temporary file's name is held by a read-only file
-  // (the test runs as a user; root writes anyway, so the case is skipped there)
-  const { chmodSync } = await import("node:fs");
-  if (process.getuid && process.getuid() === 0) console.log("skip the failed-write case: root writes anyway");
-  else {
-    writeFileSync(file, hp17);
-    const tmp = `${file}.adapter.${process.pid}`;
-    writeFileSync(tmp, ""); chmodSync(tmp, 0o444);
-    r = await ask(harness(), {});
-    check([r.default, /could not be put back \(EACCES\)/.test(r.why)], ["changed", true], "the write fails after the lock → changed, saying why, no 500");
-    check([existsSync(tmp), existsSync(`${file}.lock`)], [false, false], "…no temporary file and no lock left behind");
-    check(defaultEntry(readFileSync(file, "utf8")).model, sel4b.model, "…and the answer is true: the default is the selection");
-  }
-
-  // a selection the harness refuses (a wrong session id) does not wedge the next one
-  writeFileSync(file, hp17);
-  let threw = "";
-  try { await ask(async () => { throw new Error("404 no such session"); }, {}); } catch (e) { threw = e.message; }
-  check(threw, "404 no such session", "a refused selection answers the harness's error, as before");
-  r = await ask(harness(), {});
-  check(r.default, "restored", "…and the next selection runs and is put back");
-
-  // the harness writes the default and THEN fails (or the call times out): the default is put back all the same
-  writeFileSync(file, hp17);
-  threw = "";
-  try { await ask(async (m, a2) => { await harness()(m, a2); throw new Error("selectModel timed out"); }, {}); } catch (e) { threw = e.message; }
-  check([threw, readFileSync(file, "utf8") === hp17], ["selectModel timed out", true], "a selection that wrote the default and failed → the error, and the default put back");
-
-  // `default: true` while somebody else chose: said as theirs, never «is now yours too»
-  writeFileSync(file, hp17);
-  r = await ask(other, { default: true });
-  check([r.default, /names deepseek-official\/deepseek-v4-pro/.test(r.why)], ["changed", true], "`default: true` but the entry names somebody else's → said as theirs");
-
-  // the selection IS the office's default: kept at once, no second's wait
-  writeFileSync(file, hp17);
-  const t1 = Date.now();
-  r = await ask(harness(), { model: "qwen3:1.7b" });
-  check([r.default, Date.now() - t1 < 500], ["kept", true], "selecting the default itself → kept, without the 1 s wait");
-
-  // settings.yaml unreadable before (a directory in its place) → unknown, never «kept»
-  rmSync(file); mkdirSync(file);
-  r = await ask(async () => null, {});
-  check([r.default, /could not be read before/.test(r.why)], ["unknown", true], "a document that cannot be read → unknown, saying why");
-  rmSync(file, { recursive: true });
-
-  r = await ask(async () => null, {});
-  check([r.default, r.office_default], ["kept", null], "no document before or after → kept, no office default");
-} finally {
-  if (was === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = was;
-  try { (await import("node:fs")).chmodSync(home, 0o755); } catch { /* gone */ }
-  rmSync(home, { recursive: true, force: true });
-}
-
-// ── harness 0.2.x: the default is a row of the profile's layer (DGO-3188) ──────────────────────────────────
-// What the HP's /data/dsh held on 2026-12-10: no settings.yaml, and the default as a row of profiles/bina/cordis.patch.yml.
-// Until DGO-3188 the guard read settings.yaml there, saw «no default» before and after, answered `kept`, and put
-// nothing back — one `--set` moved the office's default to the Dell's 16k route.
-const rowOf = (p, m, e) => `- id: agent-default-model\n  name: "@deepseek-ai/dsh-agent-default-model"\n  config:\n    provider: ${p}\n    model: ${m}\n${e ? `    reasoningEffort: ${e}\n` : ""}`;
-const rowsHead = "- id: llm-pi-ai\n  config:\n    providers:\n      dgo-ollama-portable-ubuntu:\n        models:\n          - id: qwen3:1.7b\n            contextWindow: 16384\n- id: locale\n  config:\n    preference: he\n";
-const rowsTail = "# a row after it\n- id: ui-settings-general\n  config:\n    x: 1\n";
-const layerDs = rowsHead + rowOf("deepseek-official", "deepseek-flash", "off") + rowsTail;
-const layer4b = rowsHead + rowOf(sel4b.provider, sel4b.model) + rowsTail;
-check(defaultEntry(layerDs), { from: 10, to: 16, provider: "deepseek-official", model: "deepseek-flash", effort: "off" },
-  "a 0.2.x layer: the row's lines and what its config names");
-check(defaultEntry(rowsHead + rowsTail), null, "a layer without the row: the other rows' `- id:` lines are not the default");
-check(defaultEntry("- id: agent-default-model\r\n  config:\r\n    provider: a\r\n    model: b\r\n- id: x\r\n"),
-  { from: 0, to: 4, provider: "a", model: "b", effort: "" }, "a CRLF layer");
-check(keepDefault(layer4b, layerDs, sel4b), layerDs, "a 0.2.x layer: the row the harness rewrote is put back, every other row as it was");
-check(keepDefault(layer4b, rowsHead + rowsTail, sel4b), rowsHead + rowsTail, "…and a layer that had no row loses the one the harness added");
-{
-  const home2 = mkdtempSync(path.join(os.tmpdir(), "model-default-layer-"));
-  const wasHome = process.env.DSH_HOME, wasProfile = process.env.DSH_PROFILE;
-  process.env.DSH_HOME = home2; delete process.env.DSH_PROFILE;               // the profile «bina», as the image runs it
-  const layerFile = path.join(home2, "profiles", "bina", "cordis.patch.yml");
-  mkdirSync(path.dirname(layerFile), { recursive: true });
-  // the fake does what harness 0.2.x does: `session/selectModel` rewrites the row, keeping every other row
-  const rowHarness = async (method, args) => {
-    const r = args.request, t = readFileSync(layerFile, "utf8"), e = defaultEntry(t), ls = t.split("\n");
-    const blk = rowOf(r.provider, r.model, r.reasoningEffort).replace(/\n$/, "").split("\n");
-    if (e) ls.splice(e.from, e.to - e.from, ...blk); else ls.unshift(...blk);
-    writeFileSync(layerFile, ls.join("\n"));
-    return null;
-  };
+  const record = read();
+  if (!exited(record)) return false;
+  const claim = claimOf(lock, record);
+  try { writeFileSync(claim, `${HPID}\n`, { flag: "wx" }); } catch { return false; }
   try {
-    writeFileSync(layerFile, layerDs);
-    let r = await ask(rowHarness, {});
-    check([r.default, r.office_default], ["restored", { provider: "deepseek-official", model: "deepseek-flash", effort: "off" }],
-      "THE HP's CASE of 2026-12-10: a 0.2.x office, a session set to the Dell's 4B → restored, the answer names DeepSeek");
-    check(readFileSync(layerFile, "utf8"), layerDs, "…the layer is the one from before, every row");
-    check(existsSync(path.join(home2, "settings.yaml")), false, "…and no settings.yaml is made beside it");
-    writeFileSync(layerFile, layerDs);
-    r = await ask(rowHarness, { default: true });
-    check([r.default, r.why, (r.office_default || {}).model], ["changed", "asked", sel4b.model],
-      "a 0.2.x office, `default: true` → the selection is the office's default, said as asked");
-
-    // a layer that names the default in a form defaultEntry does not read (a flow row: a fresh office's layer starts
-    // as `[]`) → unknown, never «kept» for what the door did not see
-    writeFileSync(layerFile, "[{id: agent-default-model, config: {provider: deepseek-official, model: deepseek-flash}}]\n");
-    r = await ask(rowHarness, {});
-    check([r.default, /in a form this door does not read/.test(r.why || "")], ["unknown", true],
-      "a flow-form row → unknown, saying why (never «kept»)");
-
-    // the layer is there but cannot be read (a directory in its place) → unknown, not a fall back to settings.yaml
-    rmSync(layerFile); mkdirSync(layerFile);
-    r = await ask(async () => null, {});
-    check([r.default, /could not be read before/.test(r.why || "")], ["unknown", true],
-      "a layer that cannot be read → unknown, not «kept» off a settings.yaml that is not there");
-    rmSync(layerFile, { recursive: true });
-
-    // the profile is the one the harness runs (DSH_PROFILE), not «bina» always
-    process.env.DSH_PROFILE = "other";
-    const otherFile = path.join(home2, "profiles", "other", "cordis.patch.yml");
-    mkdirSync(path.dirname(otherFile), { recursive: true });
-    writeFileSync(otherFile, layerDs);
-    r = await ask(async (m, a) => { writeFileSync(otherFile, layer4b); return null; }, {});
-    check([r.default, readFileSync(otherFile, "utf8") === layerDs], ["restored", true], "DSH_PROFILE=other → that profile's layer is the one guarded");
-  } finally {
-    if (wasHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = wasHome;
-    if (wasProfile !== undefined) process.env.DSH_PROFILE = wasProfile;
-    rmSync(home2, { recursive: true, force: true });
+    if (read() !== record || !exited(record)) return false;
+    rmSync(lock, { force: true });
+    return true;
+  } finally { rmSync(claim, { force: true }); }
+}
+function fakeHarness({ def = DS, startMs = 0, backMs = 0, fail = "", catalog = true, createFails = 0 } = {}) {
+  const h = { def: { ...def }, selected: [], at: [], saved: [], refused: [], saving: [], catalog, created: [], archived: [], ms: {}, creates: 0 };
+  async function withLock(op) {
+    const lock = HARNESS_LOCK();
+    for (let until = Date.now() + HARNESS_WAIT; ;) {
+      try { writeFileSync(lock, `${HPID}\n`, { flag: "wx" }); break; } catch (e) { if (e.code !== "EEXIST") throw e; }
+      if (harnessTakeOver(lock)) continue;
+      if (Date.now() >= until) throw new Error(`atomic-write: timed out waiting for the writer lock at ${lock}`);
+      await sleep(20);
+    }
+    try { return op(); } finally { rmSync(lock, { force: true }); }
   }
+  h.call = async (method, args, ms) => {
+    (h.ms[method] ||= []).push(ms);
+    if (method === "session/modelCatalog") {
+      if (!h.catalog) throw new Error("the catalog is not answering");
+      return { default: { ...h.def }, groups: [] };
+    }
+    if (method === "session/create") {
+      if (h.creates++ < createFails) throw new Error("the harness opened no session");
+      h.created.push(args.request.cwd);
+      return { sessionId: `session-back-${h.created.length}` };
+    }
+    if (method === "session/rename") return {};
+    if (method === "workspace/archiveSession") { h.archived.push(args.request.sessionId); return { archivedSessionIds: h.archived }; }
+    if (method !== "session/selectModel") throw new Error(`unexpected ${method}`);
+    const r = args.request;
+    if (fail === "refuse") throw new Error("404 no such session");
+    const sel = { provider: r.provider, model: r.model, ...(r.reasoningEffort ? { reasoningEffort: r.reasoningEffort } : {}) };
+    h.selected.push(`${r.sessionId}:${sel.provider}/${sel.model}`);
+    h.at.push(Date.now());
+    const wait = r.sessionId.startsWith("session-back-") ? backMs : h.selected.length === 1 ? startMs : 0;
+    h.saving.push((async () => {
+      await sleep(wait);
+      try { await withLock(() => { h.def = sel; }); h.saved.push(`${sel.provider}/${sel.model}`); }
+      catch (e) { h.refused.push(e.message); }
+    })());
+    if (fail === "after") throw new Error("selectModel timed out");
+    return { selected: sel };
+  };
+  h.settled = () => Promise.all(h.saving);
+  return h;
 }
 
-// ── the route and the summary ─────────────────────────────────────────────────────────────────────────
+const home = mkdtempSync(path.join(os.tmpdir(), "model-default-"));
+const wasHome = process.env.DSH_HOME, wasProfile = process.env.DSH_PROFILE;
+process.env.DSH_HOME = home; delete process.env.DSH_PROFILE;       // the profile «bina», as the image runs it
+const profile = path.join(home, "profiles", "bina");
+mkdirSync(profile, { recursive: true });
+const lock = path.join(profile, "package.json.lock");
+const ask = (h, b, id = "session-x") => selectSessionModel(h.call, id, { ...GLM, ...b });
+const caught = async (p) => { try { await p; return null; } catch (e) { return e; } };
+try {
+  check([Number.isInteger(HPID), Number.isInteger(WPID), HPID !== process.pid], [true, true, true], "the harness and another writer run as processes of their own");
+  check(HARNESS_LOCK(), lock, "the lock is the harness's own: <DSH_HOME>/profiles/<profile>/package.json.lock");
+
+  // THE HP's CASE of 2026-12-18 (msg 5744, and the item's repro at 00:33Z): `--set glm/glm-5.4` on one session moved
+  // the office's default from deepseek-flash, though the door said «restored»
+  let h = fakeHarness();
+  let r = await ask(h, {});
+  await h.settled();
+  check([r.default, r.office_default], ["kept", { ...DS, effort: null }], "a session set to glm-5.4 → kept, and the answer names the harness's default");
+  check(h.def, DS, "…the harness's default (what a new session starts on) never moved");
+  check([h.selected, h.saved], [["session-x:glm/glm-5.4"], []], "…the session WAS selected, and the harness saved nothing");
+  check(/timed out waiting for the writer lock at .*package\.json\.lock/.test(h.refused[0] || ""), true, "…because its save found the door's lock and gave up");
+  check(existsSync(lock), false, "…and the lock is given back");
+  check([h.ms["session/selectModel"], [...new Set(h.ms["session/modelCatalog"])]], [[20000], [10000]],
+    "…and its calls under the lock end soon (the select 20 s, a catalog read 10 s), never the RPC's 120 s");
+
+  // `default: true`: the owner's explicit act — the harness saves it, said as asked
+  h = fakeHarness();
+  r = await ask(h, { default: true });
+  check([r.default, r.why, r.office_default.model, h.def.model], ["changed", "asked", "glm-5.4", "glm-5.4"], "`default: true` → the selection is the office's default, said as asked");
+  h = fakeHarness({ def: GLM });
+  r = await ask(h, { default: true });
+  check([r.default, h.def], ["kept", GLM], "`default: true` on the default's own model → kept");
+  await h.settled();
+
+  // asked, and the harness's save has not landed after the wait: unknown, never «kept»
+  h = fakeHarness({ startMs: ASKED + 300 });
+  r = await ask(h, { default: true });
+  check([r.default, r.why], ["unknown", `asked, but after ${ASKED / 1000} s the default still names deepseek-official/deepseek-flash`],
+    "asked, and the save had not landed → unknown, saying what the default names");
+  await h.settled();
+
+  // the selection is the default's own model: under the lock like any other
+  h = fakeHarness({ def: GLM });
+  r = await ask(h, {});
+  await h.settled();
+  check([r.default, h.def, h.saved], ["kept", GLM, []], "selecting the default's own model → kept, its save refused like any other");
+  // …so a person's choice in the harness's own picker a moment before is never saved over
+  h = fakeHarness({ def: GLM });
+  const picked = { provider: "google-gemini", model: "gemini-3-pro" };
+  const theirs = async (m, a, ms) => { if (m === "session/selectModel") h.def = { ...picked }; return h.call(m, a, ms); };
+  r = await selectSessionModel(theirs, "session-x", { ...GLM });
+  await h.settled();
+  check([r.default, h.def, h.saved], ["changed", picked, []], "the default's own model, selected just after a person chose another → theirs stands");
+
+  // the harness's save waited through the hold and takes the lock as it is let go: put back, said «restored»
+  const office = [process.env.DSH_OFFICE_ROOT || "/workspace/office"];
+  h = fakeHarness({ startMs: HOLD - 100 });
+  r = await ask(h, {});
+  await h.settled();
+  check([r.default, /after the door let its settings go .*; put back \(on session-back-1, archived\)/.test(r.why || ""), (r.office_default || {}).model, h.def, h.created, h.archived],
+    ["restored", true, "deepseek-flash", DS, office, ["session-back-1"]],
+    "a save that waited through the hold lands as it is let go → the default put back on a session of its own, archived");
+  check(h.selected, ["session-x:glm/glm-5.4", "session-back-1:deepseek-official/deepseek-flash"], "…the session itself stays on its own model");
+  // …or starts after the hold (its queue was busy)
+  h = fakeHarness({ startMs: HOLD + 100 });
+  r = await ask(h, {});
+  await h.settled();
+  check([r.default, (r.office_default || {}).model, h.def, h.archived], ["restored", "deepseek-flash", DS, ["session-back-1"]],
+    "a save that came after the hold → put back as well");
+  const behindIt = () => ask(fakeHarness({ def: GLM }), {}, "session-after");   // waits for the turn before it, watch and all
+  // …and when no session can be opened to put it back on, said as it is, never «kept»
+  h = fakeHarness({ startMs: HOLD - 100, createFails: 99 });
+  r = await ask(h, {});
+  await h.settled();
+  check([r.default, /it could not be put back yet .* tried again behind this answer/.test(r.why || ""), h.def.model], ["changed", true, "glm-5.4"],
+    "a late save with no session to put it back on → changed, saying so");
+  await behindIt();
+  check([h.creates, h.def.model], [3, "glm-5.4"], "…tried twice more behind the answer, and no more");
+  // a put-back that could not be made at first is made by the watch behind the answer
+  h = fakeHarness({ startMs: HOLD - 100, createFails: 1 });
+  r = await ask(h, {});
+  await behindIt();
+  await h.settled();
+  check([r.default, h.creates, h.def, h.archived], ["changed", 2, DS, ["session-back-1"]], "a put-back refused once → made behind the answer, the default back");
+  // a save later still, past the read after the hold (the harness busy for seconds): «kept» was true when said, and
+  // the watch behind the answer puts it back
+  h = fakeHarness({ startMs: HOLD + LATE + 300 });
+  r = await ask(h, {});
+  check(r.default, "kept", "a save later than the read after the hold → the answer is «kept», as it was then…");
+  await behindIt();
+  await h.settled();
+  check([h.def, h.archived], [DS, ["session-back-1"]], "…and the watch behind it puts the default back when the save lands");
+  // a put-back whose own save is late is waited for — the next selection's lock never refuses it
+  h = fakeHarness({ startMs: HOLD - 100, backMs: ASKED + 200 });
+  const [late, after] = await Promise.all([ask(h, {}), ask(h, { provider: "glm-coding", model: "glm-5.3" }, "session-b")]);
+  await behindIt();
+  await h.settled();
+  check([late.default, /the put-back on session-back-1 had not landed — watched behind this answer/.test(late.why || ""), after.default, h.def, h.archived],
+    ["changed", true, "kept", DS, ["session-back-1"]],
+    "a put-back whose save came late → said so, then waited for: it lands before the next selection holds the lock");
+
+  // somebody else's choice meanwhile stands, and is named
+  h = fakeHarness();
+  const other = async (m, a) => { const v = await h.call(m, a); if (m === "session/selectModel") h.def = { provider: "google-gemini", model: "gemini-3-pro" }; return v; };
+  r = await selectSessionModel(other, "session-x", { ...GLM });
+  check([r.default, /names google-gemini\/gemini-3-pro, not this selection/.test(r.why || "")], ["changed", true], "somebody else chose meanwhile → changed, naming theirs");
+  await h.settled();
+
+  // the lock held by a live writer past the wait → 409, NOTHING selected (a selection without it would move the default)
+  await idle();                                   // the turn before it, its watch and all, is over: times from here
+  writeFileSync(lock, `${WPID}\n`);
+  h = fakeHarness();
+  const t0 = Date.now();
+  let threw = await caught(ask(h, {}));
+  check([threw && threw.status, threw && threw.code, h.selected], [409, "model/settings-busy", []], "the harness's lock held by a live writer → 409, nothing selected");
+  check(Date.now() - t0 < WAIT + 400, true, "…within the wait");
+  check(readFileSync(lock, "utf8"), `${WPID}\n`, "…and the writer's lock is left as it was");
+  rmSync(lock);
+
+  // a lock with the door's own pid is an earlier life's (a restart hands the pids out again): taken over
+  writeFileSync(lock, `${process.pid}\n`);
+  h = fakeHarness();
+  r = await ask(h, {});
+  await h.settled();
+  check([r.default, h.selected.length, h.def, existsSync(lock)], ["kept", 1, DS, false], "a lock with the door's own pid (an earlier life's) → taken over, kept, given back");
+
+  // a lock whose writer exited is taken over, as the harness does
+  writeFileSync(lock, "2147483646\n");
+  h = fakeHarness();
+  r = await ask(h, {});
+  await h.settled();
+  check([r.default, h.selected.length, existsSync(lock)], ["kept", 1, false], "a dead writer's lock → taken over, selected, kept, given back");
+
+  // …but not while another contender holds its claim (the harness taking it over): the door waits, as the harness does
+  writeFileSync(lock, "2147483646\n");
+  writeFileSync(claimOf(lock, "2147483646\n"), `${HPID}\n`);
+  h = fakeHarness();
+  threw = await caught(ask(h, {}));
+  check([threw && threw.status, h.selected, readFileSync(lock, "utf8")], [409, [], "2147483646\n"],
+    "a dead writer's lock under the harness's takeover claim → never removed by the door, nothing selected");
+  rmSync(claimOf(lock, "2147483646\n"));
+  r = await ask(h, {});
+  await h.settled();
+  check([r.default, existsSync(lock), existsSync(claimOf(lock, "2147483646\n"))], ["kept", false, false], "…the claim gone, it is taken over, and no claim is left");
+
+  // the harness refuses the selection: its error, the lock given back, and the next one runs
+  h = fakeHarness({ fail: "refuse" });
+  threw = await caught(ask(h, {}));
+  check([threw && threw.message, existsSync(lock)], ["404 no such session", false], "a refused selection answers the harness's error, the lock given back");
+  h = fakeHarness();
+  r = await ask(h, {});
+  check(r.default, "kept", "…and the next selection runs");
+
+  // the harness selected and THEN failed (a timeout): the lock is held through its save all the same
+  h = fakeHarness({ fail: "after" });
+  threw = await caught(ask(h, {}));
+  await h.settled();
+  check([threw && threw.message, h.def, h.saved], ["selectModel timed out", DS, []], "a selection that failed after selecting → the error, and the default never saved");
+
+  // two overlapping selections (lanes setting two sessions at once): one at a time, both kept
+  h = fakeHarness();
+  const [a, b] = await Promise.all([ask(h, {}, "session-a"), ask(h, { provider: "glm-coding", model: "glm-5.3" }, "session-b")]);
+  await h.settled();
+  check([a.default, b.default, h.def, h.saved], ["kept", "kept", DS, []], "two overlapping selections → both kept, the office's default never moved");
+
+  // the catalog does not answer → unknown, never «kept» for what was not read
+  h = fakeHarness({ catalog: false });
+  r = await ask(h, {});
+  await h.settled();
+  check([r.default, /could not be read after/.test(r.why || ""), h.def], ["unknown", true, DS], "the catalog unread → unknown, saying why (and still nothing saved)");
+
+  // Azaria's screen (ui.mjs): answered as soon as the harness has selected; the hold goes on behind, and the next
+  // selection waits for it
+  await idle();
+  h = fakeHarness();
+  let t = Date.now();
+  r = await selectSessionModelSoon(h.call, "session-s", { ...GLM });
+  check([r, Date.now() - t < HOLD / 2, existsSync(lock)], [null, true, true], "the screen's selection → answered at once, the lock still held behind it");
+  const next = await ask(h, { provider: "glm-coding", model: "glm-5.3" }, "session-t");
+  await h.settled();
+  check([next.default, h.at[1] - h.at[0] >= HOLD, h.def, h.saved, existsSync(lock)], ["kept", true, DS, [], false],
+    "…the next selection waits out its hold; the default never moved, and the lock is given back");
+  await idle();
+  h = fakeHarness({ fail: "refuse" });
+  t = Date.now();
+  threw = await caught(selectSessionModelSoon(h.call, "session-s", { ...GLM }));
+  check([threw && threw.message, Date.now() - t < HOLD / 2], ["404 no such session", true], "the screen's refused selection → the harness's error, at once");
+  // the screen's answer is gone by the time a late save lands: the door puts the default back all the same
+  h = fakeHarness({ startMs: HOLD - 100 });
+  r = await selectSessionModelSoon(h.call, "session-s", { ...GLM });
+  await ask(fakeHarness({ def: GLM }), {}, "session-after");   // waits for it, behind
+  await h.settled();
+  check([r, h.def, h.archived], [null, DS, ["session-back-1"]], "the screen's selection whose save came late → put back behind the answer");
+  await ask(fakeHarness({ def: GLM }), {});          // waits for the refused one's hold, behind
+  writeFileSync(lock, `${WPID}\n`);
+  h = fakeHarness();
+  threw = await caught(selectSessionModelSoon(h.call, "session-s", { ...GLM }));
+  check([threw && threw.status, h.selected], [409, []], "the screen's selection with the lock busy → 409, nothing selected");
+  rmSync(lock);
+
+  // the profile is the one the harness runs (DSH_PROFILE), not «bina» always
+  process.env.DSH_PROFILE = "other";
+  mkdirSync(path.join(home, "profiles", "other"), { recursive: true });
+  check(HARNESS_LOCK(), path.join(home, "profiles", "other", "package.json.lock"), "DSH_PROFILE=other → that profile's lock");
+} finally {
+  if (wasHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = wasHome;
+  if (wasProfile === undefined) delete process.env.DSH_PROFILE; else process.env.DSH_PROFILE = wasProfile;
+  rmSync(home, { recursive: true, force: true });
+  harnessProc.kill(); writerProc.kill();
+}
+
+// ── turns: the harness's own count, never a made-up 0 (DGO-3645) ────────────────────────────────────────────
+check(turnsOf({ sessionStats: { turns: 29, steps: 29 }, turnOutline: new Array(29) }), 29, "sessionStats names the count");
+check(turnsOf({ turnOutline: [{}, {}, {}] }), 3, "…else the outline's length (a harness whose list carries it)");
+check(turnsOf({ costMeter: {}, tokenUsage: {} }), null, "a 0.2.x list row (neither) → null, not 0");
+check(turnsOf({ sessionStats: { turns: 0 } }), 0, "a real 0 stays 0");
+check(turnsOf(undefined), null, "no values → null");
+
+// ── the route, the summary, the screen and the container's start ─────────────────────────────────────────
 const route = src.slice(src.indexOf('if (sub === "model" && req.method === "POST")'), src.indexOf('if (sub === "preset" && req.method === "POST")'));
 check(/const r = await selectSessionModel\(rpc, id, b\);[^\n]*\n\s*live\.refreshList\(true\);\n\s*return \[200, r\];/.test(route), true,
   "the route selects through selectSessionModel and answers what it says");
 check(/model: v\.modelSelection\?\.next \|\| v\.modelSelection\?\.lastUsed \|\| null,/.test(src), true,
   "the summary names the model the NEXT turn runs on");
+check(/\n\s*turns: null, [^\n]*\n/.test(src), true, "a list row gives no turn count (null): neither the list nor the stream's stale copy has a true one");
+const one = src.slice(src.indexOf('if (!sub && req.method === "GET") {'), src.indexOf('if (sub === "messages" && req.method === "POST")'));
+check(/if \(s\.turns === null && \(q\.get\("fresh"\) === "1" \|\| q\.get\("turns"\) === "1"\)\) s\.turns = turnsOf\(\(await rpc\("session\/projections", \{ request: \{ sessionId: id \} \}, 3000\)/.test(one), true,
+  "one session's fresh read (or `?turns=1`) asks the harness for its turns; the relay's cached read every second does not");
+check(/selectModel: \(id, m\) => selectSessionModelSoon\(rpc, id, m\)/.test(src), true, "Azaria's screen is given the guard");
+const ui = readFileSync(path.join(here, "ui.mjs"), "utf8");
+check([(ui.match(/session\/selectModel/g) || []).length, (ui.match(/await selectFor\(id, /g) || []).length,
+  /const selectFor = \(id, m\) => \(selectModel \? selectModel\(id, m\)/.test(ui)], [1, 2, true],
+  "the screen's two conversation paths (a new one, a switch) select through the guard; the bare call only where none is given");
+check(/catch \(e\) \{ await rpc\("workspace\/archiveSession", \{ request: \{ sessionId: id \} \}\)\.catch\(\(\) => \{\}\); throw e; \}/.test(ui), true,
+  "a new conversation whose selection is refused is archived again, never left blank in the list");
+const boot = readFileSync(path.join(here, "..", "harness", "entrypoint.sh"), "utf8");
+const rmAt = boot.indexOf('rm -f "${PROFILE_DIR}/package.json.lock" "${PROFILE_DIR}"/package.json.lock.takeover-*');
+check([rmAt > 0, rmAt < boot.indexOf("node /opt/bina/adapter/server.mjs &"), rmAt < boot.indexOf("set -- node_modules/.bin/dsh")], [true, true, true],
+  "the container's start drops a lock and claims an earlier life left, before the door and the harness start");
 
 if (failed) { console.error(`${failed} check(s) failed`); process.exit(1); }
 console.log("all checks passed");

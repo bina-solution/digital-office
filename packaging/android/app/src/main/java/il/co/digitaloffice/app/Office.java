@@ -35,8 +35,72 @@ final class Office {
     private Office() {
     }
 
-    /** The refusal NativeService writes while «מכולות» is not installed: serve.go and {@link #said} know its words. */
-    static final String NOT_INSTALLED = "containers are not installed: the owner installs them from the status screen";
+    /**
+     * Why the app could not start the machine (run/machine-refused, DGO-3611): a CODE every reader switches on —
+     * serve.go's waiting page, status.json, this screen — and the app's own English words beside it, for the log
+     * and a raw line, never read to learn why (they were: a regex in serve.go and another here, each with its own
+     * Hebrew). One line of JSON. The codes are serve's Refused* constants; a Go test reads these and fails on a
+     * code one side has and the other has not.
+     */
+    static final class Refusal {
+        static final String NOT_INSTALLED = "not_installed";   // «מכולות» not installed: the owner's step (DGO-1723)
+        static final String NO_MACHINE = "no_machine";         // this APK carries no machine and names none to fetch
+        static final String OWN_OFFICE = "own_office";         // the machine's own office runs on this phone
+        static final String CRASH_LOOP = "crash_loop";         // it ended within two minutes of starting, three times
+        static final String BACKGROUND = "background";         // Android refused a foreground start out of view
+        static final String NO_ENGINE = "no_engine";           // no QEMU in this APK, and AVF cannot run it here yet
+        static final String METERED = "metered";               // gb to fetch, and the network is a data plan
+        static final String NO_ROOM = "no_room";               // freeGb free, needGb needed
+        static final String OFFLINE = "offline";               // the phone is on no network
+        static final String FETCH_FAILED = "fetch_failed";     // the fetch or the unpack failed
+
+        final String code, words;
+        final long gb, freeGb, needGb;
+
+        Refusal(String code, String words) {
+            this(code, words, 0, 0, 0);
+        }
+
+        Refusal(String code, String words, long gb, long freeGb, long needGb) {
+            String w = words == null ? "" : words.replaceAll("\\s+", " ").trim();
+            this.code = code == null ? "" : code;
+            this.words = w.length() > 300 ? w.substring(0, 300) + "…" : w;
+            this.gb = gb;
+            this.freeGb = freeGb;
+            this.needGb = needGb;
+        }
+
+        /** The line NativeService writes: one line of JSON. */
+        String line() {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("code", code).put("words", words);
+                if (gb > 0) o.put("gb", gb);
+                if (freeGb > 0 || needGb > 0) o.put("free_gb", freeGb).put("need_gb", needGb);
+            } catch (org.json.JSONException e) {
+                throw new IllegalStateException(e);   // a string and a number are never refused
+            }
+            return o.toString();
+        }
+
+        /** The refusal in run/machine-refused, or null; a line that is not such JSON is one of no known code. */
+        static Refusal read(File f) {
+            String t = text(f);
+            if (t.isEmpty()) return null;
+            if (t.startsWith("{")) {
+                try {
+                    JSONObject o = new JSONObject(t);
+                    if (!o.optString("code").isEmpty()) {
+                        return new Refusal(o.optString("code"), o.optString("words"), o.optLong("gb"),
+                                o.optLong("free_gb"), o.optLong("need_gb"));
+                    }
+                } catch (org.json.JSONException ignored) {
+                    // the words below
+                }
+            }
+            return new Refusal("", t);
+        }
+    }
 
     /** The owner's choice to install «מכולות»: files/containers-chosen (removed: the install stops). */
     static File chosenFile(Context c) {
@@ -155,7 +219,7 @@ final class Office {
         n.baseMeta = n.core ? "רץ ישירות בטלפון" : nativeUp ? "עולה עכשיו" : failed.isEmpty() ? "כבוי" : "לא עלה";
 
         // «מכולות»
-        String refused = text(new File(run, "machine-refused"));
+        Refusal refused = Refusal.read(new File(run, "machine-refused"));
         String step = text(new File(run, "machine-step"));
         String cstate = st == null ? "" : st.optJSONObject("containers") == null ? "" : st.optJSONObject("containers").optString("state");
         String g = Guest.stage;
@@ -185,12 +249,12 @@ final class Office {
         } else {
             lastDone = -1;
             speed = 0;
-            if (!refused.isEmpty() && refused.startsWith("containers are not installed")) {
+            if (refused != null && Refusal.NOT_INSTALLED.equals(refused.code)) {
                 n.containers = C_NONE;
-            } else if (!refused.isEmpty()) {
+            } else if (refused != null) {
                 n.containers = C_FAILED;
                 n.problem = said(refused);
-                n.action = refused.contains("GB free") ? "room" : refused.contains("metered") ? "wifi" : "again";
+                n.action = Refusal.NO_ROOM.equals(refused.code) ? "room" : Refusal.METERED.equals(refused.code) ? "wifi" : "again";
             } else if ("up".equals(cstate)) {
                 n.containers = C_RUNNING;
             } else if (EngineService.running() || "step".equals(cstate) || "wanted".equals(cstate) || !step.isEmpty()) {
@@ -489,38 +553,31 @@ final class Office {
 
     /**
      * The app's refusal (NativeService's say) in Hebrew — the sentence the owner reads, and what to do; the same
-     * refusals serve.go's waiting page tells (absentSays). A refusal not known here is told as one.
+     * refusals serve.go's waiting page tells (absentSays), by the same codes. A code not known here is told as one.
      */
-    static String said(String why) {
-        java.util.regex.Matcher m;
-        if ((m = java.util.regex.Pattern.compile("phone has (\\d+) GB free, and the machine needs (\\d+) GB").matcher(why)).find()) {
-            return "אין מספיק מקום בטלפון: פנויים " + m.group(1) + " GB, והמכולות צריכות " + m.group(2) + " GB. מה שכבר ירד נשמר.";
+    static String said(Refusal r) {
+        switch (r.code) {
+            case Refusal.NO_ROOM:
+                return "אין מספיק מקום בטלפון: פנויים " + r.freeGb + " GB, והמכולות צריכות " + r.needGb + " GB. מה שכבר ירד נשמר.";
+            case Refusal.METERED:
+                return "הטלפון על חבילת גלישה, והמכולות (" + r.gb + " GB) יורדות רק ב-Wi-Fi. מתחברים ל-Wi-Fi וזה ממשיך.";
+            case Refusal.NO_MACHINE:
+                return "בגרסה הזו של היישום אין מכולות להתקנה. צריך גרסה חדשה של היישום.";
+            case Refusal.OWN_OFFICE:
+                return "הלשכה הישנה של הטלפון עוד רצה. עוצרים אותה מההתראה שלה, ואז מנסים שוב.";
+            case Refusal.CRASH_LOOP:
+                return "המכולות נעצרו מיד אחרי שעלו, שלוש פעמים ברצף. הלוג של המנוע אומר למה.";
+            case Refusal.OFFLINE:
+                return "הטלפון לא מחובר לרשת. כשיתחבר ל-Wi-Fi ההתקנה ממשיכה.";
+            case Refusal.FETCH_FAILED:
+                return "ההורדה או הפריסה נכשלה. מה שכבר ירד נשמר, ואפשר לנסות שוב.";
+            case Refusal.NO_ENGINE:
+                return "בטלפון הזה אין מנוע שיכול להריץ את המכולות עדיין.";
+            case Refusal.BACKGROUND:
+                return "Android לא נתן למכולות לעלות כשהיישום ברקע. פותחים את היישום והן עולות.";
+            default:
+                return "המכולות לא עולות. הלוג של המנוע אומר למה.";
         }
-        if ((m = java.util.regex.Pattern.compile("(\\d+) GB to fetch and the phone's network is metered").matcher(why)).find()) {
-            return "הטלפון על חבילת גלישה, והמכולות (" + m.group(1) + " GB) יורדות רק ב-Wi-Fi. מתחברים ל-Wi-Fi וזה ממשיך.";
-        }
-        if (why.contains("not on this phone yet") || why.contains("carries no machine")) {
-            return "בגרסה הזו של היישום אין מכולות להתקנה. צריך גרסה חדשה של היישום.";
-        }
-        if (why.contains("own office is running on this phone")) {
-            return "הלשכה הישנה של הטלפון עוד רצה. עוצרים אותה מההתראה שלה, ואז מנסים שוב.";
-        }
-        if (why.contains("three times running")) {
-            return "המכולות נעצרו מיד אחרי שעלו, שלוש פעמים ברצף. הלוג של המנוע אומר למה.";
-        }
-        if (why.contains("on no network")) {
-            return "הטלפון לא מחובר לרשת. כשיתחבר ל-Wi-Fi ההתקנה ממשיכה.";
-        }
-        if (why.contains("could not be fetched") || why.contains("could not be unpacked")) {
-            return "ההורדה או הפריסה נכשלה. מה שכבר ירד נשמר, ואפשר לנסות שוב.";
-        }
-        if (why.contains("AVF cannot run")) {
-            return "בטלפון הזה אין מנוע שיכול להריץ את המכולות עדיין.";
-        }
-        if (why.contains("Android did not let")) {
-            return "Android לא נתן למכולות לעלות כשהיישום ברקע. פותחים את היישום והן עולות.";
-        }
-        return "המכולות לא עולות. הלוג של המנוע אומר למה.";
     }
 
     /**
@@ -535,14 +592,14 @@ final class Office {
         int n = apps == null ? 0 : apps.length();
         JSONObject ct = st.optJSONObject("containers");
         String state = ct == null ? "" : ct.optString("state");
-        String refused = text(new File(run, "machine-refused"));
+        Refusal refused = Refusal.read(new File(run, "machine-refused"));
         String g = Guest.stage;
         String containers;
         if (!g.isEmpty() && !"boot".equals(g)) {
             containers = ("fetch".equals(g) ? "הורדה " : "פריסה ") + Math.min(100, Guest.done * 100 / Math.max(1, Guest.total)) + "%";
-        } else if (refused.startsWith("containers are not installed")) {
+        } else if (refused != null && Refusal.NOT_INSTALLED.equals(refused.code)) {
             containers = "לא מותקנות";
-        } else if (!refused.isEmpty()) {
+        } else if (refused != null) {
             containers = "דורשות פעולה";
         } else if ("up".equals(state)) {
             containers = "פועלות";

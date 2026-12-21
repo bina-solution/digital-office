@@ -159,6 +159,16 @@ PRODUCERS: dict[str, dict] = {
             "trusted proxy (and any `_`-spelled one even from the trusted proxy). A STRIP, like "
             "`apps/dgo-extend/link-proxy.py`; a swap of the family moves this list with it.",
     },
+    "packaging/dgo/internal/link/link.go": {
+        "reads": False,
+        "reason":
+            "the phone's side of a pair (DGO-3686) — the door on the tunnel's address that answers the "
+            "apps a phone gave an office. `claimed` names every header a caller could assert about who "
+            "it is, the `x-authentik-` family first, and the door DELETES them from whatever came over "
+            "the pair before it writes the one fact it knows, `X-Dgo-Office`. A STRIP, the serving half "
+            "of `apps/dgo-extend/link-proxy.py` for an office with no container to run it in; a swap of "
+            "the family moves this list with it.",
+    },
     "platform-base/forward-auth/handlers.go": {
         "reads": True,
         "reason":
@@ -201,6 +211,22 @@ PRODUCERS: dict[str, dict] = {
             "signed-in user's onto the request: the family's producer on the console's LAN name and on "
             "every shared app's `…-console-lan` router, as `authentik-forwardauth.yaml` is on the "
             "domain. A swap of the sign-in moves this middleware with it.",
+    },
+    "apps/ai-openwebui/bridge/office_bridge.py": {
+        "reads": True,
+        "reason":
+            "the engine's door (DGO-3693) — READS `x-authentik-username` and hands Open WebUI the one header it "
+            "is told to trust (`x-office-email`, the user as an account of the office). And once, at start, it "
+            "WRITES that same header to itself on loopback (`kick`) to sign in the app's own CLI account, the "
+            "engine's first and only administrator; a name sent that way from anywhere but loopback is refused. "
+            "A swap of the family moves the constant it reads and the one it sends together.",
+    },
+    "apps/ai-openwebui/cli.py": {
+        "reads": False,
+        "reason":
+            "the app's CLI, run INSIDE the engine's container (`where.sh` pipes it in): every call goes to the "
+            "bridge above on loopback carrying `X-authentik-username: <the CLI's account>` — the door the "
+            "bridge opens to loopback alone. It reads no identity; it moves with the bridge.",
     },
 }
 
@@ -398,6 +424,8 @@ TWINS = {
     "packaging/dgo/internal/serve/": "platform-base/app-management",
     # the phone's core (`dgo be-child native`): what it reads, it reads as the console's hooks (Config.More)
     "packaging/dgo/internal/native/": "platform-base/console",
+    # «הטלפון» on a phone (DGO-3686): the door that answers apps/phone's routes in the core, where no container can
+    "packaging/dgo/internal/phone/": "apps/phone",
 }
 
 

@@ -383,6 +383,10 @@ WORDS = {
                           "%d החלפות ברצף, ואף שיחה חדשה לא קיבלה הודעה — התקלה בדלת עצמה, לא בשיחה. ההודעות מחכות "
                           "ולא אבדו. הפרטים: ./dgo telegram channel status"),
            "renewed_note": ("טלגרם: סוכן הקבוצה עבר לשיחה חדשה", "%s -> %s. הסיבה: %s"),
+           "fell": "%s בינתיים עונה בקבוצה %s, וכשהספק שנבחר יענה שוב הקבוצה תחזור אליו.",
+           "back": "✅ הספק שנבחר עונה שוב — הקבוצה חזרה ל%s.",
+           "fell_note": ("טלגרם: סוכן הקבוצה עבר לדלת אחרת בגלל מגבלת ספק", "%s -> %s (%s). הסיבה: %s"),
+           "azaria": "עזריה",
            "stuck_note": ("טלגרם: סוכן הקבוצה לא מקבל הודעות", "הודעה %s מחכה מאז %s (%d מחכות); הדלת עונה: %s",
                           "הודעה %s מחכה מאז %s; הדלת עונה: %s")},
     "en": {"stuck": "⚠️ The group's agent has not been able to take messages since %s. We are on it.",
@@ -401,6 +405,12 @@ WORDS = {
                           "not in the session. The messages wait and are not lost. Details: ./dgo telegram "
                           "channel status"),
            "renewed_note": ("Telegram: the group's agent moved to a new session", "%s -> %s. Reason: %s"),
+           "fell": "%s Meanwhile %s answers in the group, and the group goes back to the chosen provider once it "
+                   "answers again.",
+           "back": "✅ The chosen provider answers again — the group is back on %s.",
+           "fell_note": ("Telegram: the group's agent moved to another door because of a provider's limit",
+                         "%s -> %s (%s). Reason: %s"),
+           "azaria": "Azaria",
            "stuck_note": ("Telegram: the group's agent does not take messages",
                           "Message %s has waited since %s (%d waiting); the door answers: %s",
                           "Message %s has waited since %s; the door answers: %s")},
@@ -452,7 +462,9 @@ def limit_of(text: str) -> str:
     if "need more usage" in low:
         return w["plan_cap"]
     if not any(k in low for k in Answerer.LIMITS):
-        return ""
+        # the Claude door's own code for what the account's limit refused (bina-claude, DGO-3091), in words that may name
+        # no cap («the account's usage limit: the app took the message…»): the code is the limit (DGO-3217's reader)
+        return w["plan_cap"] if '"code":"usage-limit"' in low else ""
     if "rate_limit_exceeded" in low or "quota exceeded" in low:
         return w["rate"]
     if ("weekly limit" in low or "daily limit" in low or "5-hour limit" in low or "session limit" in low
@@ -473,6 +485,17 @@ def renewed_text(limit: str = "") -> str:
     error text. When the death was a PROVIDER LIMIT it says so first — the owner must never learn it by asking
     (msg 3343)."""
     return ((limit + " ") if limit else "") + words()["renewed"]
+
+
+def fell_text(limit: str, name: str) -> str:
+    """The ONE line the group reads when a provider's limit moved its session to another door (DGO-3217): the limit
+    (limit_of: its reset time when the provider said it), which door answers meanwhile, and that it comes back."""
+    return words()["fell"] % (limit or words()["down"], name)
+
+
+def back_text(name: str) -> str:
+    """…and the one line when the chosen door answers again."""
+    return words()["back"] % name
 
 
 def notify(source_id: str, title: str, body: str, level: str = "warning") -> bool:
@@ -853,8 +876,93 @@ def engine_query() -> str:
 #: the model on every session»). None: the door's default, as before.
 GROUP_SETTINGS = None
 
+#: the compiler's list of this office's enabled apps (`.generated/registry`, mounted at /registry): where the office's
+#: other Claude Desktops are found — each its own account (DGO-1920) — never from a list kept here
+OFFICE_APPS_FILE = "/registry/office.apps.json"
+#: the door label of Azaria's own harness, on the office's default model (bina-ds `engine: "azaria"`)
+HARNESS = "azaria"
 
-def start_session(text: str, token_path: str, settings: dict = None, marker: str = "", group: bool = False) -> str:
+
+def office_claude_apps() -> list:
+    """[(app id, its name in the DGO's language)] of the office's Claude Desktops: the first app (RELAY_CLAUDE_APP —
+    run.py's APPS["claude"]) and each ENABLED instance of it (`<app>-<key>` with an agent door of its own), as the
+    compiler lists them. [] when the list cannot be read or names none."""
+    base = (os.environ.get("RELAY_CLAUDE_APP") or "").strip()
+    if not base:
+        return []
+    try:
+        with open(os.environ.get("OFFICE_APPS_FILE") or OFFICE_APPS_FILE, "r", encoding="utf-8") as fh:
+            rows = (json.load(fh) or {}).get("apps") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    en = words() is WORDS["en"]
+    out = []
+    for row in rows:
+        app = str((row or {}).get("app") or "") if isinstance(row, dict) else ""
+        if (app == base or app.startswith(base + "-")) and row.get("agent_api_service") and app not in dict(out):
+            out.append((app, str(row.get("name_en" if en else "name") or row.get("name") or app)))
+    return out
+
+
+def door_claude_app(token_path: str) -> str:
+    """The Claude app a session asked with `engine: "claude"` and no app opens in: the door's default (GET /v1/engine,
+    bina-ds engine.mjs current()), else the first app. "" when neither is known."""
+    try:
+        got = door_json("GET", "/v1/engine", None, token_path, timeout=15) or {}
+        if got.get("engine") == "claude" and got.get("app"):
+            return str(got["app"])
+    except Exception:  # noqa: BLE001 — a door that cannot say: the first app, as the door itself falls back to
+        pass
+    return (os.environ.get("RELAY_CLAUDE_APP") or "").strip()
+
+
+def door_name(door: str) -> str:
+    """What the group calls a door: a Claude Desktop by its name in the office, the harness «Azaria»."""
+    if not door or door == HARNESS:
+        return words()["azaria"]
+    return dict(office_claude_apps()).get(door, door)
+
+
+def chosen_door(token_path: str) -> str:
+    """The door the group's CHOSEN model runs on (the run's engine): the default Claude app, or the harness."""
+    return door_claude_app(token_path) if engine() == "claude" else HARNESS
+
+
+def harness_down(token_path: str) -> str:
+    """The provider the harness's default model runs on, when the office has it recorded as refusing (dropped.py, a
+    spent balance or a refused key): a door that opens a session and answers nothing. "" when it answers, or when
+    nobody can tell (no record, the door's catalog not read)."""
+    if dropped is None:
+        return ""
+    try:
+        doc = door_json("GET", "/v1/models", None, token_path, timeout=30) or {}
+    except Exception:  # noqa: BLE001 — not read: the start itself is the test
+        return ""
+    d = doc.get("default") if isinstance(doc, dict) else None
+    pid = str(d.get("provider") or "") if isinstance(d, dict) else ""
+    return pid if dropped.is_down(pid) else ""
+
+
+def limit_doors(in_force: str, token_path: str) -> list:
+    """The doors a provider's limit moves the group's session to, in order (DGO-3217, issues/claude-weekly-limit-…):
+    the office's other Claude Desktops (each its own account), opened on the group's own model (start_session hands
+    GROUP_SETTINGS to a door of the group's engine) — and nothing else. Never Azaria's harness, never another engine:
+    that is a switch of provider and of model, which the owner ruled out (msg 4613, 12.12: «מעולם לא ביקשתי מעבר
+    אוטומטי כשספק נופל … אם אני כותב לספק שנגמר או לא זמין זה פשוט מחזיר לי הודעה שמסבירה מה קרה בקצרה»; msg 6014,
+    18.12: a model he did not set). With no such door the renewal fails, the session in force stays, and the group is
+    told the limit in its one line (stuck_text names it). Never the door in force (`in_force`: a door label, "" for
+    the chosen one) and never the chosen door — a renewal asks that one first (Answerer.start_fn), and a limit there is
+    why this list is read. Settings-driven: the Claude apps are the compiler's, no provider is named here.
+    → [{door, engine, app, name}]"""
+    if engine() != "claude":
+        return []                       # the harness is the group's chosen door: no other engine stands in for it
+    skip = {in_force or "", chosen_door(token_path)}
+    doors = [{"door": a, "engine": "claude", "app": a, "name": n} for a, n in office_claude_apps()]
+    return [d for d in doors if d["door"] not in skip]
+
+
+def start_session(text: str, token_path: str, settings: dict = None, marker: str = "", group: bool = False,
+                  door: dict = None) -> str:
     """A new session at the agent door (agent.v1 POST /v1/sessions) with `text` as its first message → its id. A door
     at its cap answers with a promise id (`pending-…`) that becomes the session when its turn comes; messages sent
     to it wait for that start (bina-claude), so the promise is kept as the session. `settings` ({model, mode}) are the
@@ -868,18 +976,28 @@ def start_session(text: str, token_path: str, settings: dict = None, marker: str
     A model of Azaria's own harness ({"provider", "model"} in `settings`, route.session_pick — the group's own model
     comes from GROUP_SETTINGS) is not taken by the harness's open: the session is opened empty, its model selected
     (select_model: the office's default kept), and only then told `text`. A select that failed raises — never a
-    session left talking on another model (msg 4613: no switch)."""
+    session left talking on another model (msg 4613: no switch).
+
+    `door` ({engine, app}, limit_doors): the session opens on THAT door instead of the run's (DGO-3217) — another Claude
+    app, the only door limit_doors gives, keeps the group's model; a door of another engine would get none of it,
+    which is why no renewal goes to one (msg 4613)."""
     base = os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
-    if group and GROUP_SETTINGS is not None:
+    if door and door.get("engine") != engine():
+        group_settings = None                 # the group's model is its engine's: never handed to another engine
+    else:
+        group_settings = GROUP_SETTINGS
+    if group and group_settings is not None:
         try:
-            settings = dict(GROUP_SETTINGS() or {}, **(settings or {}))
+            settings = dict(group_settings() or {}, **(settings or {}))
         except Exception as e:  # noqa: BLE001 — never a session on another model (msg 4613): the caller asks again
             raise ConnectionError("the group's session was not opened: its model was not read (%s) — nothing was "
                                   "sent" % str(e)[:160])
     settings = dict(settings or {})
     pick = {"provider": settings.pop("provider"), "model": settings.pop("model", "")} if settings.get("provider") \
         else None
-    body = {**({} if pick else {"text": text}), **({"engine": engine()} if engine() else {}), **settings,
+    on = {"engine": door["engine"], **({"app": door["app"]} if door.get("app") else {})} if door else (
+        {"engine": engine()} if engine() else {})
+    body = {**({} if pick else {"text": text}), **on, **settings,
             **({"lane": "group"} if group else {})}
     req = urllib.request.Request(base + "/v1/sessions", method="POST",
                                  data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
@@ -1134,6 +1252,8 @@ class Answerer:
         self.unproven = unproven if kept else 0   # renewals in a row whose session has not taken a message yet
         # a kept promise's brief marker (brief_marker): the session its start may have opened is found by it
         self.marker = lines[3].strip() if kept.startswith("pending-") and len(lines) > 3 else ""
+        # the door the kept session runs on when it is not the chosen one (a provider's limit moved it, DGO-3217)
+        self.door = lines[4].strip() if kept and len(lines) > 4 else ""
 
     def gap_now(self) -> float:
         return self.gap * min(8, 2 ** max(0, self.unproven - 1))
@@ -1162,10 +1282,12 @@ class Answerer:
                 self.other_page_since = now
             return (now - self.renewed_at >= self.gap_now()
                     and ((now - self.other_page_since >= self.OTHER_PAGE_S) or self.deaf(now)))
-        elif any(d in why.lower() for d in self.DEAD):
+        elif any(d in why.lower() for d in self.DEAD) or limit_of(why):
             # …lower-case: what a PROVIDER says about its own balance is its own spelling («Insufficient Balance»,
             # «Session/Not-Found»), and a provider's capital letter was a session nobody renewed (DGO-2937's words,
-            # measured 2026-12-07)
+            # measured 2026-12-07). …and a limit the DOOR refuses with that LIMITS does not hold — the Claude app's
+            # «Need more usage?» dialog, 17.12: renewed, on another door (renew_on_limit, DGO-3217). A refusal, never an
+            # answer: an answer that quotes the dialog is not read here.
             at_prompt = False
         else:
             if self.at_prompt and any(b in why for b in self.MID_TURN):
@@ -1215,16 +1337,21 @@ class Answerer:
             self.keep()
 
     def keep(self) -> None:
-        """SESSION_FILE: the session in force · the --session it replaced · renewals in a row that took nothing · and,
-        for a promise, its brief's marker."""
+        """SESSION_FILE: the session in force · the --session it replaced · renewals in a row that took nothing · for a
+        promise, its brief's marker · and the door it runs on when not the chosen one (DGO-3217)."""
         if self.path and self.kept:
-            write_state(self.path, "%s\n%s\n%d%s" % (self.session, self.given or "", self.unproven,
-                                                     "\n" + self.marker if self.marker else ""))
+            lines = [self.session, self.given or "", str(self.unproven)]
+            if self.marker or self.door:
+                lines.append(self.marker)
+            if self.door:
+                lines.append(self.door)
+            write_state(self.path, "\n".join(lines))
 
-    def renew(self, brief: str, why: str) -> str:
-        """Start the new session and keep it (file first: a restart right after must not start a third). → old id."""
+    def renew(self, brief: str, why: str, start=None, door: str = "") -> str:
+        """Start the new session and keep it (file first: a restart right after must not start a third). → old id.
+        `start`/`door`: on another door than the chosen one (renew_on_limit); without them the chosen door again."""
         try:
-            new = self.start_fn(brief)
+            new = (start or self.start_fn)(brief)
         except Exception as e:
             if not any(u in str(e) for u in self.UNSENT):
                 self.renewed_at = self.clock()     # it may have opened one: the next try waits the gap
@@ -1236,6 +1363,7 @@ class Answerer:
         self.last_taken = now                  # a new session has the whole `deaf_after` before it is judged again
         self.other_page_since = None
         self.marker = brief_marker(brief) if new.startswith("pending-") else ""
+        self.door = door
         self.unproven += 1
         self.keep()
         self.renewals = (self.renewals + [{"at": iso(now), "old": old, "new": new, "why": str(why)[:200]}])[-5:]
@@ -1251,6 +1379,69 @@ class Answerer:
         self.dead_since = None                 # the promise's refusals are not the session's
         self.keep()
         return True
+
+
+def renew_on_limit(ans: "Answerer", brief: str, why: str, token_path: str, cause: str = None) -> tuple:
+    """A PROVIDER'S LIMIT RENEWS ON ANOTHER DOOR, ONCE (DGO-3217). On 17.12 23:34Z the Claude app's «Need more usage?»
+    held the door; every renewal (23:45, 23:55, 00:05) asked the same account again, and the group was deaf 40 minutes
+    until the account was switched by hand at 00:13Z. So the renewal a limit asks for goes to the first of limit_doors
+    that starts a session — the office's other Claude Desktops, never another engine (msg 4613) — and the Answerer keeps which
+    (`door`, in its file and the status). → (the old session, the door that took it, with the `limit` read). Raises
+    when none did: the session in force stays, and the next due round asks again. The door in force is skipped only
+    when `cause` (what ended the session in force; `why` when not given) is ITS limit: a session there that died of
+    something else leaves a door that still answers (the second reader). A door whose start may have opened a session
+    (not confirmed: neither a limit nor a refusal that sent nothing) ends the round — never a second session on
+    another door working the same brief."""
+    tried = []
+    doors = limit_doors(ans.door if limit_of(why if cause is None else cause) else "", token_path)
+    # a door in force whose session died of something else is asked first: the group stays where it is (the reader)
+    doors.sort(key=lambda d: d["door"] != ans.door)
+    for door in doors:
+        try:
+            old = ans.renew(brief, why, start=lambda text, d=door: start_session(text, token_path, group=True, door=d),
+                            door=door["door"])
+        except Exception as e:  # noqa: BLE001 — refused there too: the next door
+            tried.append("%s: %s" % (door["door"], " ".join(str(e).split())[:160]))
+            if limit_of(str(e)) or any(u in str(e) for u in ans.UNSENT):
+                continue
+            raise ConnectionError("the group's session may have started on %s after the provider's limit — no other "
+                                  "door is asked this round (%s)" % (door["door"], tried[-1]))
+        return old, dict(door, limit=limit_of(why))
+    # the cause rides along: the group's one line (stuck_text, limit_of) names the limit from this text — with no
+    # other door `tried` is empty, and a renewal that began for another reason would say «we are on it» (the reader)
+    raise ConnectionError("no other door took the group's session after the provider's limit (%s) · %s"
+                          % ("; ".join(tried) or "the office has no other door", " ".join(str(why).split())[:400]))
+
+
+def renew_group(ans: "Answerer", brief: str, why: str, token_path: str, back: bool = False) -> tuple:
+    """Which door the group's renewal goes to (DGO-3217) → (the old session, the door a provider's limit moved it to,
+    or None). A limit refused by the CHOSEN door goes elsewhere at once (renew_on_limit: never the same account); any
+    other renewal asks the chosen door — from another door, that is the way back — and a limit IT answers with goes
+    elsewhere. `back`: the chosen door only, and a refusal there leaves the session in force and its clocks as they
+    were (the probe asks; it never makes a working session wait: the second reader). Raises when no door took it.
+    On another door whose OWN limit ended its session, a chosen door that refuses with anything that sent nothing
+    (restarting, busy) sends the renewal elsewhere too — never back to the account in force (the second reader)."""
+    if limit_of(why) and not ans.door and not back:
+        return renew_on_limit(ans, brief, why, token_path)
+    if (back or ans.door) and chosen_door(token_path) == HARNESS:
+        down = harness_down(token_path)
+        if down and back:
+            # a harness whose provider refuses the office opens a session and answers nothing (the second reader)
+            raise ConnectionError("the chosen door's provider %s still refuses the office — not asked" % down)
+        if down:
+            # …nor is it the renewal of a session on another door: that door again, or the next one (the second reader)
+            log("the chosen door's provider %s refuses the office — the group's renewal stays off it" % down)
+            return renew_on_limit(ans, brief, why, token_path, cause=why)
+    renewed_at = ans.renewed_at
+    try:
+        return ans.renew(brief, why), None
+    except Exception as e:  # noqa: BLE001 — its own limit: another door, once
+        if back:
+            ans.renewed_at = renewed_at
+            raise
+        if not limit_of(str(e)) and not (limit_of(why) and any(u in str(e) for u in ans.UNSENT)):
+            raise
+        return renew_on_limit(ans, brief, "%s · %s" % (e, why) if not limit_of(why) else why, token_path, cause=why)
 
 
 def iso(t: float) -> str:
@@ -2118,6 +2309,43 @@ def door_sessions(token_path: str):
     return ids
 
 
+def promise_dropped(pid: str, token_path: str):
+    """What the Claude door says of a promise of its line (`pending-…`: a worker the desk started at the door's cap),
+    asked by its id — it is in no list (DGO-3670). The reason when its line dropped it without starting it (its read
+    says `failed`, not `maybe`, neither waiting nor starting): «the worker never started», with the drop's time. "" while
+    it waits, starts, or became a session. None when nobody can say: the door refused (it knows no such promise: a day
+    old, another office's) or its start may have been delivered — its session may exist under another id. A door that
+    does not answer at all raises (OSError): its caller asks it nothing more this sweep."""
+    try:
+        s = door_json("GET", "/v1/sessions/" + urllib.parse.quote(pid, safe=""), None, token_path, timeout=20,
+                      door=cli_door())
+    except (ConnectionError, ValueError):    # the door answered and refused (404 included): unknown is never a death
+        return None
+    if not isinstance(s, dict) or not s.get("id"):
+        return None
+    sid = str(s["id"])
+    if not sid.startswith("pending-") or s.get("starting") or s.get("queued"):
+        return ""
+    if not s.get("failed") or s.get("maybe"):
+        return None
+    return ("the worker never started: the Claude door's line gave up %s «%s» at %s — nothing was sent, nobody "
+            "carries it" % (sid, s["failed"], s.get("failed_at") or "an unknown time"))
+
+
+def door_orphans(token_path: str):
+    """The Claude door's uncommitted files whose writing session left every door (`GET /v1/orphans`, DGO-3671): asked
+    only when a sweep is sent. None when it cannot say (a door from before it, or one that does not answer in time):
+    the sweep then says nothing of them, as before."""
+    try:
+        got = door_json("GET", "/v1/orphans", None, token_path, timeout=30, door=cli_door())
+    except Exception:                        # noqa: BLE001 — the sweep goes on without the line
+        return None
+    if not isinstance(got, dict) or not isinstance(got.get("orphans"), list):
+        return None
+    # a row that is no record is dropped here: one malformed row must not fail every sweep (the second reader)
+    return dict(got, orphans=[o for o in got["orphans"] if isinstance(o, dict)])
+
+
 def end_gone_promises(r, records: list, token_path: str, t: float) -> int:
     """A promise whose maker session no longer exists ends by itself, with the reason (desk.end_gone, DGO-3534): missed
     by one listing it is marked, missed still an hour later it ends. The doors are asked only when an open request owes
@@ -2128,12 +2356,26 @@ def end_gone_promises(r, records: list, token_path: str, t: float) -> int:
     owing = [x for x in records if makers(x)] if makers else []
     if not owing:
         return 0
-    ids = door_sessions(token_path)
-    if ids is None:
-        return 0
+    # a session is looked for in the doors' lists; a promise of the Claude door's line (`pending-…`) is in none, and is
+    # asked of that door by its id (promise_dropped, DGO-3670)
+    local = any(not m.startswith("pending-") for x in owing for m in makers(x))
+    ids = door_sessions(token_path) if local else None
     stamp = iso(t)
+    asked, mute = {}, []                     # each promise asked once a sweep; a door that does not answer, no more
 
-    def gone(sid: str) -> str:
+    def gone(sid: str):
+        if sid.startswith("pending-"):
+            if mute:
+                return None
+            if sid not in asked:
+                try:
+                    asked[sid] = promise_dropped(sid, token_path)
+                except Exception as e:       # noqa: BLE001 — no answer (a hung door): nothing is ended this sweep
+                    mute.append(str(e)[:120])
+                    return None
+            return asked[sid]
+        if ids is None:
+            return None                      # a door that cannot say: nothing is ended, nothing marked
         if any(i == sid or i.startswith(sid) for i in ids):
             return ""
         return ("its maker, session %s, is on none of this DGO's doors at %s (%d sessions listed there, archived "
@@ -2205,7 +2447,9 @@ def sweep(r, session: str, token_path: str, stale_s: float, held=frozenset()) ->
         _WEDGED.pop(session, None)
         return "%d open, the session is busy" % len(recs), False
     _WEDGED.pop(session, None)
-    tell_agent(session, desk.sweep_text(recs, t), token_path, group=True)
+    left = getattr(desk, "orphans_line", None)   # uncommitted work nobody carries, one line more (DGO-3671)
+    left = left(door_orphans(token_path)) if left else ""
+    tell_agent(session, desk.sweep_text(recs, t) + ("\n" + left if left else ""), token_path, group=True)
     return "%d open, handed to %s" % (len(recs), session), True
 
 
@@ -2407,7 +2651,8 @@ def main(argv) -> int:
     flying = getattr(getattr(commands, "route", None), "adopt", None) if ctx is not None else None
     adopt_next = 0.0 if flying is not None else None
     # `settings_from`: the office's choices drive this run (azaria-group's run.py) — the screen then says they are obeyed
-    status.set(session=ans.session, kept=ans.kept, mode=mode, settings_from=os.environ.get("RELAY_SETTINGS_FROM") or "")
+    status.set(session=ans.session, kept=ans.kept, mode=mode, settings_from=os.environ.get("RELAY_SETTINGS_FROM") or "",
+               door={"door": ans.door, "name": door_name(ans.door)} if ans.door else None)
     delivered_at = 0.0                 # the last owner's message the door took (Answerer.silent)
     delivered_rec = None               # …and its desk record's key (chat_id, message_id), when it is a request
     replied_at = 0.0                   # the bot's last reply in the group, as the stream shows it
@@ -2417,6 +2662,9 @@ def main(argv) -> int:
     board_stuck_for = None             # the message the office's board was told is stuck (once per message)
     renew_failed_since = 0.0            # the first failed renewal since the last one that worked (DGO-3498)
     renew_failed_told = False           # …and the group was told of it (once per episode)
+    back_checked = 0.0                  # the chosen door last asked to take the group back (DGO-3217)
+    back_from = ""                      # …the door it came back from, until its session takes a message
+    bounces = 0                         # …and how often in a row it came back and was out again (each doubles the ask)
     last_chat_id = args.chat_id        # the group's id as the stream spells it (a relay started with --chat only)
     DOOR_WAIT = 3 * 240 + 30           # the longest tell_agent may hold the loop (three tries of the door's 240 s)
     down_since = 0.0                   # when redis (or the door) stopped answering, for the heartbeat's patience
@@ -2430,17 +2678,40 @@ def main(argv) -> int:
         nonlocal renew_failed_since, renew_failed_told
         renew_failed_since, renew_failed_told = 0.0, False
 
-    def renew(why: str, chat_id) -> bool:
+    def say(chat_id, text: str, what: str) -> None:
+        """One line in the group — a courtesy: one that fails is logged, never the loop's end."""
+        nonlocal bot_tok
+        if args.no_mark:
+            return
+        try:
+            if not bot_tok:
+                bot_tok = bot_token(args.bot)
+            if not tell_group(bot_tok, chat_id or last_chat_id, text):
+                log("the group was not told %s (no bot token, no group id, or Telegram refused)" % what)
+        except Exception as e2:            # noqa: BLE001
+            why2 = str(e2).replace(bot_tok, "***") if bot_tok else str(e2)
+            log("the group was not told %s (%s)" % (what, why2[:160]))
+
+    def renew(why: str, chat_id, back: bool = False) -> bool:
         """A new session for the group (Answerer.renew), the status, and one line to the group. False when the door
-        did not start one: the next round tries again."""
-        nonlocal bot_tok, delivered_at, delivered_rec, replied_at, renew_failed_since, renew_failed_told
+        did not start one: the next round tries again. A provider's limit renews on another door (renew_on_limit,
+        DGO-3217); `back`: only the chosen door is asked (from another door), and a refusal leaves the session in force
+        as it is, said in this log alone."""
+        nonlocal bot_tok, delivered_at, delivered_rec, replied_at, renew_failed_since, renew_failed_told, back_from
+        nonlocal bounces
         # the door may take its 240 s to start the session, the vault 20 s, and an unconfirmed start a minute more to be
         # found by its brief (session_started_since) — 270 s was short of that (the reader: an unhealthy relay that was fine)
         status.expect(r, 420)
+        was = ans.door
         try:
-            old = ans.renew(brief_text(brief_path, ans.session, why, args.chat or chat_id or last_chat_id), why)
+            old, fell = renew_group(ans, brief_text(brief_path, ans.session, why, args.chat or chat_id or last_chat_id),
+                                    why, token_path, back=back)
         except Exception as e:             # noqa: BLE001 — a renewal that failed waits for the next refusal
             status.back()
+            if back:
+                log("the chosen door does not take the group back yet (%s) — it stays on %s"
+                    % (str(e)[:200], ans.door))
+                return False
             log("the session could not be renewed (%s)" % str(e)[:200])
             # an error reaches the owner's group (apps/dashboard/group-events.json «errors»): plain words only — the
             # door's raw answer and the ids stay in this log and in `./dgo telegram channel status`
@@ -2448,6 +2719,10 @@ def main(argv) -> int:
             now = time.time()
             if not renew_failed_since:
                 renew_failed_since = now
+            if not renew_failed_told and stuck.told:
+                # the group already read Stuck's one line for this episode (it names the limit too): not a second
+                renew_failed_told = True
+                log("the failed renewals are not told: the group heard Stuck's line for this episode")
             if not renew_failed_told and now - renew_failed_since >= RENEW_ALERT_S and not args.no_mark:
                 # the board's error is posted to every group only where a dashboard-group relay runs (this HP's is
                 # off: DASHBOARD_GROUP_RELAY=0); the group itself hears one plain line after RENEW_ALERT_S of
@@ -2455,7 +2730,9 @@ def main(argv) -> int:
                 try:
                     if not bot_tok:
                         bot_tok = bot_token(args.bot)
-                    if tell_group(bot_tok, chat_id or last_chat_id, stuck_text(renew_failed_since, str(e))):
+                    # the cause is the refusal's too: «no other door took it» names no limit, the refusal before it did
+                    if tell_group(bot_tok, chat_id or last_chat_id, stuck_text(renew_failed_since,
+                                                                               "%s · %s" % (e, why))):
                         renew_failed_told = True
                         log("the group was told once that the session cannot be renewed")
                     else:
@@ -2472,6 +2749,31 @@ def main(argv) -> int:
                    awaiting=None)
         delivered_at = replied_at = 0.0
         delivered_rec = None
+        if fell:
+            # one line in the group and one notice: which door answers now, and that the limit resets (DGO-3217)
+            limit = fell["limit"]
+            log("the provider's limit moved the group's session to %s (%s): %s%s" % (
+                fell["door"], fell["name"], limit.lstrip("⛔ "),
+                " — the chosen door took a session but not the group (%d)" % (bounces + 1) if back_from else ""))
+            status.set(door={"door": fell["door"], "name": fell["name"], "since": iso(ans.renewed_at),
+                             "why": limit.lstrip("⛔ ")[:200]})
+            title, body = words()["fell_note"]
+            notify("relay-door", title, body % (old, ans.session, fell["door"], str(why)[:300]), level="warning")
+            if back_from:
+                # back before it took one message, and out again: the group never heard «back», so it hears nothing
+                # now either, and the chosen door is asked half as often (the second reader: no line every hour)
+                bounces, back_from = bounces + 1, ""
+            elif was != fell["door"]:
+                # a new session on the door it was already on (its session died of something else): heard once already
+                say(chat_id, fell_text(limit, fell["name"]), "of the move to another door")
+            return True
+        if was and not ans.door:
+            # «back» is said once the chosen door's session TAKES a message (the loop, `back_from`): a start alone
+            # proves nothing — a dialog closed by hand, a harness whose balance is spent (the second reader)
+            log("the group's session is on the chosen door again (from %s) — said once it takes a message" % was)
+            status.set(door=None)
+            back_from = was
+            return True
         if ans.unproven > 1:
             # the session before this one never took a message either: the door itself refuses — a person must look.
             # The group heard «renewed» once; it is not told again for every new try (each gap doubles). The board's
@@ -2602,7 +2904,12 @@ def main(argv) -> int:
                 waiting.append(waiting.pop(0))
                 log("msg %s refused — set behind the %d that wait behind it, after %d rounds of the line (%s)"
                     % (head.get("msg"), len(waiting) - 1, stuck.rounds, " ".join(str(e).split())[:100]))
-            if due and not args.no_mark:
+            if due and renew_failed_told:
+                # the group already read the failed renewals' one line IN THE GROUP (it names the limit too): a
+                # provider's limit with no other door is one episode, one line (DGO-3217, msg 4613)
+                stuck.told_now()
+                log("%s: not told — the group heard the failed renewals' line for this episode" % oldest["eid"])
+            elif due and not args.no_mark:
                 # The group hears it ONCE, whether or not a renewal already failed (DGO-3498: with ans.unproven set,
                 # this branch skipped the line and said nothing for hours — the notice went to a board this HP does
                 # not post, and the group sat deaf without a word)
@@ -2797,6 +3104,24 @@ def main(argv) -> int:
                                               "its brief" % lost):
                         renew("the promised session %s never started: its start ended «%s» and no session carries "
                               "its brief" % (promised, lost), last_chat_id)
+            # on another door since a provider's limit (DGO-3217): the chosen door is asked again every gap, while
+            # nothing waits and the session in force is idle — the group goes back the moment it starts a session there
+            if back_from and not ans.door and not ans.unproven:
+                # the chosen door's session took a message (ok() proved it): now the group hears it is back
+                log("the chosen door's session takes the group's messages — back from %s" % back_from)
+                notify("relay-door", words()["back"] % door_name(chosen_door(token_path)), back_from, level="info")
+                say(last_chat_id, back_text(door_name(chosen_door(token_path))), "of the way back to the chosen door")
+                back_from, bounces = "", 0
+            if (not args.once and ans.door and not waiting and now - back_checked >= ans.gap * min(8, 2 ** bounces)
+                    and now - ans.renewed_at >= ans.gap):
+                back_checked = now
+                try:
+                    idle = not agent_busy(ans.session, token_path)
+                except ConnectionError:          # gone: the refusal rules renew it (on the chosen door first)
+                    idle = False
+                if idle:
+                    renew("back to the chosen door: the group's session has been on %s since the provider's limit"
+                          % ans.door, last_chat_id, back=True)
             # whatever came after it: the check below stops at the bot's next reply, to any message (still_awaited)
             if not args.once and status.doc.get("awaiting") and now - awaited_checked >= 300:
                 awaited_checked = now

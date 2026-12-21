@@ -133,7 +133,7 @@ func TestATelegramCodeGoesToTheAccountsOwnChatAndSignsIn(t *testing.T) {
 			t.Fatalf("the code card lacks %q:\n%s", want, card)
 		}
 	}
-	w := postCode(s, url.Values{"user": {"person75@example.com"}, "via": {"telegram"}, "rd": {"http://console.localhost/x"}})
+	w := postCode(s, url.Values{"user": {at("Owner", "Bina-Solutions.co.il")}, "via": {"telegram"}, "rd": {"http://console.localhost/x"}})
 	s.codes.wg.Wait()
 	body := w.Body.String()
 	if w.Code != http.StatusOK || !strings.Contains(body, `autocomplete="one-time-code"`) {
@@ -200,7 +200,7 @@ func TestBothRoadsOnTheCardOffersBothAndEachGoesItsWay(t *testing.T) {
 	}
 	postCode(s, url.Values{"user": {"owner"}, "via": {"mail"}})
 	s.codes.wg.Wait()
-	if to, _ := mail.last(); to != "person75@example.com" || tg.count() != 0 {
+	if to, _ := mail.last(); to != at("owner", "bina-solutions.co.il") || tg.count() != 0 {
 		t.Fatalf("the mail road: mailed to %q, %d by Telegram", to, tg.count())
 	}
 	// the account's minute is one for both roads: Telegram right after the mail sends nothing

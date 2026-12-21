@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+#: «הטלפון» — the phone of a linked office, from any office of the herd: status, a message, a call, its apps, its screen
+#:   ./dgo phone status                         the phone: model, battery, network, what its owner allowed
+#:   ./dgo phone sms send <to> <text…>          a message — it reaches a person   ·   sms list [N] [inbox|sent]
+#:   ./dgo phone sms show <to>                  the conversation with a number, opened on the phone's screen
+#:   ./dgo phone call <to>   ·   hangup   ·   calls [N]
+#:   ./dgo phone apps   ·   open <package>
+#:   ./dgo phone screen [<file.png>]   ·   read          the screen as a picture · as its text
+#:   ./dgo phone tap <x> <y>   ·   swipe <x1> <y1> <x2> <y2> [ms]   ·   type <text…>   ·   key home|back|recents|notifications
+#:   ./dgo phone log [N]                        who asked what, and whether it was done
+#: --on <office> names the phone when more than one is linked; --json prints the door's own answer. Both go
+#: BEFORE the verb: what follows a verb is the verb's own (a message may hold the word «--on»).
+#: Exit 0 done · 1 the phone refused, failed or does not know yet · 2 usage · 3 no phone answered.
+#
+# The app's one door to the shell (app.json `cli.fallback`). The phone's office has no shell: every verb is one call
+# over the phone's link (`dgo remote <office> phone <path>`), made by apps/phone/cli.py.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"   # UTF-8 io for the Hebrew it prints, and npath for Windows
+case "${1:-}" in ''|-h|--help|help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+exec python3 "$(npath "${SCRIPT_DIR}/../cli.py")" "$@"

@@ -12,6 +12,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -66,6 +67,7 @@ class Shell:
 
     def __call__(self, call, capture_output=True, text=True, **kw):
         self.asked += 1
+        self.call, self.input = call, kw.get("input")
 
         class P:
             stdout = json.dumps(self.out)
@@ -129,6 +131,67 @@ d, s = Door(), Shell()
 rc, out, err = run(["vps1", "--put", str(tmp), "project-pln", "tasks", "attach", "DGO-1", str(tmp)], d, s)
 tmp.unlink()
 check("a call that carries files (--put) never goes to the door", d.calls == [] and s.asked == 1, d.calls)
+
+# --stdin (DGO-3686): what is piped in is the verb's standard input there — the exec's `stdin`, sent on the link
+# caller's own stdin, and in no argument of any process on the way
+SECRET = '{"to": "0501234567", "text": "הודעה שאסור שתיקרא ברשימת התהליכים"}'
+d, s = Door(), Shell()
+old_stdin, sys.stdin = sys.stdin, io.StringIO(SECRET)
+try:
+    rc, out, err = run(["vps1", "--stdin", "status"], d, s)
+finally:
+    sys.stdin = old_stdin
+sent = json.loads(s.input or "{}")
+check("--stdin: what was piped in is the exec's stdin, and the command is the verb alone",
+      rc == 0 and sent.get("stdin") == SECRET and sent.get("command") == via.WHERE + via.FAR + "status", (rc, sent))
+found_by = re.search(r'-x "\$W/([\w.-]+)"', via.WHERE)         # the name WHERE finds the checkout by
+check("…and the verb is run there by the very name the checkout was found by",
+      bool(found_by) and via.FAR.endswith("./" + found_by.group(1) + " "), (via.FAR, found_by and found_by.group(1)))
+check("…it is in no argument of the call through the link (the body goes in on that call's stdin)",
+      s.call[-2:] == ["-d", "@-"] and not any("0501234567" in a or "--data-raw" in a for a in s.call), s.call)
+check("…and a call that pipes something in never goes to the door, a door verb included", d.calls == [], d.calls)
+# what is piped is the request's body, not an argument: the one-argument limit does not bind it (a screenshot's
+# worth of text went through), the Computers app's own does; and it is read once
+BIG = "x" * (300 << 10)
+d, s = Door(), Shell()
+old_stdin, sys.stdin = sys.stdin, io.StringIO(BIG)
+try:
+    rc, out, err = run(["vps1", "--stdin", "--stdin", "status"], d, s)
+finally:
+    sys.stdin = old_stdin
+check("--stdin: 300 KiB piped in is sent whole — more than one argument carries — and a second --stdin sends it, not nothing",
+      rc == 0 and json.loads(s.input or "{}").get("stdin") == BIG, (rc, err[:200], len(s.input or "")))
+d, s = Door(), Shell()
+old_stdin, sys.stdin = sys.stdin, io.StringIO("x" * (1 << 20))
+try:
+    rc, out, err = run(["vps1", "--stdin", "status"], d, s)
+finally:
+    sys.stdin = old_stdin
+check("…and more than a command there takes as its standard input is refused here, in words, and nothing is sent",
+      rc == 2 and "were piped in" in err and s.asked == 0, (rc, err[:200], s.asked))
+
+
+class Terminal(io.StringIO):
+    def isatty(self):
+        return True
+
+
+d, s = Door(), Shell()
+old_stdin, sys.stdin = sys.stdin, Terminal("")
+try:
+    rc, out, err = run(["vps1", "--stdin", "status"], d, s)
+finally:
+    sys.stdin = old_stdin
+check("--stdin with nothing piped in (a terminal) says so instead of waiting for a person to type",
+      rc == 2 and "nothing is piped" in err and s.asked == 0, (rc, err[:200], s.asked))
+d, s = Door(log="x\n"), Shell()
+rc, out, err = run(["vps1", "status"], d, s)
+check("without --stdin nothing changed: the door runs its verb, and a shell call carries its body as before",
+      s.asked == 0 and len(d.calls) >= 1, (s.asked, d.calls))
+d, s = Door(), Shell()
+rc, out, err = run(["vps1", "project-pln", "tasks", "list"], d, s)
+check("…the host shell's call keeps --data-raw and is given no stdin",
+      s.input is None and s.call[-1].startswith("--data-raw="), (s.input, s.call[-1][:20]))
 
 d = Door(post=403, error="this office takes no jobs from macbook")
 s = Shell({"code": 255, "stdout": "", "stderr": "", "reason": "ssh: connect to host 172.18.0.1 port 22: Connection refused"})

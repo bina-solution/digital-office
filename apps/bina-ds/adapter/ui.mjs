@@ -460,7 +460,11 @@ const engineOf = (id) => (id.startsWith("local_") || id.startsWith("pending-") ?
 const MAX_UPLOAD = 25 << 20;
 export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshList, office, archived = () => new Set(), setArchived = () => {},
                            follow = null, upload = null, claudeApps = null, claudeToken = null, officeEngine = null,
-                           vaultSet = null }) {
+                           vaultSet = null, selectModel = null }) {
+  // a conversation's model, through the door's guard (server.mjs selectSessionModelSoon: the office's default does not
+  // move with it, DGO-3645); the harness's own call where the door gives none
+  const selectFor = (id, m) => (selectModel ? selectModel(id, m)
+    : rpc("session/selectModel", { request: { sessionId: id, provider: m.provider, model: m.model, ...(m.effort ? { reasoningEffort: m.effort } : {}) } }));
   tokenReader = claudeToken || readClaudeToken;                    // this door's own: nothing kept from another
   if (office) { officeDir = office; Object.assign(langSeen, { at: 0, mtime: null, doc: LANG_FALLBACK }); }   // whose language it speaks
   claudeTokens.clear(); tokenFailedAt.clear(); appsCache.clear();
@@ -847,7 +851,10 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     const id = created.sessionId;
     // A model chosen for this conversation (the picker's choice, or a fallback from a default without a key).
     if (b.model && b.model.provider && b.model.model) {
-      await rpc("session/selectModel", { request: { sessionId: id, provider: String(b.model.provider), model: String(b.model.model), ...(b.model.effort ? { reasoningEffort: String(b.model.effort) } : {}) } });
+      // refused (the harness's settings busy, a model it does not have): the conversation just opened is archived again,
+      // never left in the list blank, and the error goes back to the screen with nothing sent
+      try { await selectFor(id, { provider: String(b.model.provider), model: String(b.model.model), ...(b.model.effort ? { effort: String(b.model.effort) } : {}) }); }
+      catch (e) { await rpc("workspace/archiveSession", { request: { sessionId: id } }).catch(() => {}); throw e; }
     }
     if (text) await promptAzaria(id, text, [], tzOf(b));
     refreshList(true);
@@ -997,7 +1004,7 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     if (engineOf(id) === "claude") return claudeSet(id, b, "model");
     const provider = typeof b.provider === "string" ? b.provider : "", model = typeof b.model === "string" ? b.model : "";
     if (!provider || !model) throw new UiError(400, L("לא נבחר מודל", "No model was chosen"));
-    await rpc("session/selectModel", { request: { sessionId: id, provider, model, ...(b.effort ? { reasoningEffort: String(b.effort) } : {}) } });
+    await selectFor(id, { provider, model, ...(b.effort ? { effort: String(b.effort) } : {}) });
     refreshList(true);
     return { id, model: { provider, model } };
   }

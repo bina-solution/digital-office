@@ -33,8 +33,12 @@ rc = _load()
 
 @pytest.fixture(autouse=True)
 def _hermetic(tmp_path, monkeypatch):
-    """Rendered into a temp `.generated/` — never the office it runs on."""
+    """Rendered into a temp `.generated/`, from a temp REPO and `.env` — never the office it runs on: the index
+    says which office it is (DGO-3636), so a test that read this machine's herd file would test the machine."""
+    monkeypatch.setattr(rc, "REPO", tmp_path)
+    monkeypatch.setattr(rc, "ENVFILE", tmp_path / ".env")
     monkeypatch.setattr(rc, "GEN", tmp_path / ".generated")
+    rc.guard_envfile()
     yield tmp_path
 
 
@@ -147,3 +151,105 @@ def test_a_linked_app_without_a_brief_is_not_listed(tmp_path):
     served = [_office("vps1", apps=[("mail", "mailview", 8976)], link_port=9003)]
     _, apps = _render(tmp_path, cat, [], served, {"mail": {"linked": "vps1"}})
     assert apps == []
+
+
+# ── where the agent runs (DGO-3636, msg 5735: «המחשב הלבן זה המחשב שאתה רץ עליו») ──────────────────────────────
+# Asked about «המחשב הלבן», Azaria did not know it is the machine it runs on: the index said what is installed and never
+# where. It now says which office this is and every name people call it, from .env and apps/computers/herd.yaml.
+
+HERD = """herd: Bina Solutions
+offices:
+  white-laptop:
+    aliases: [hp-laptop, hp, white]
+    label: {he: המחשב הלבן, en: HP}
+    role: {he: x, en: x}
+  vps1:
+    label: vps1
+clients:
+  hp-laptop:
+    label: a client of the same name, never this office
+"""
+
+
+def _where(tmp_path, env, herd=HERD):
+    (tmp_path / "apps" / "computers").mkdir(parents=True, exist_ok=True)
+    p = tmp_path / "apps" / "computers" / "herd.yaml"
+    if isinstance(herd, bytes):
+        p.write_bytes(herd)
+    elif herd is not None:
+        p.write_text(herd, encoding="utf-8")
+    rc.envfile_write(env)
+    rc.render_agent_context({}, [], [], {})
+    reg = tmp_path / ".generated" / "registry"
+    md = (reg / "agent-context.md").read_text(encoding="utf-8")
+    return md, json.loads((reg / "agent-context.json").read_text(encoding="utf-8"))["where"]
+
+
+def test_the_index_says_which_office_and_machine_it_runs_on(tmp_path):
+    # the office still declares its old id, an alias of the herd's `white-laptop` — matched in any case
+    md, where = _where(tmp_path, "DEPLOYMENT_NAME=bina\nDGO_OFFICE_ID= HP-Laptop \n")
+    section = ("## איפה אתה רץ — where you run\n\n"
+               "- This office's herd id is `HP-Laptop` (`DGO_OFFICE_ID` in .env): the herd's office `white-laptop`"
+               " in apps/computers/herd.yaml, named «המחשב הלבן» (HP).\n"
+               "- The names people call this machine: המחשב הלבן · HP · white-laptop · hp-laptop · hp · white —"
+               " whoever says one of them means the machine you run on.\n")
+    assert "0 app(s) with a brief: (none)\n\n" + section in md
+    assert md.endswith(section)
+    assert where == {"office": "HP-Laptop", "herd_office": "white-laptop",
+                     "names": ["המחשב הלבן", "HP", "white-laptop", "hp-laptop", "hp", "white"],
+                     "text": section.rstrip("\n")}
+
+
+def test_a_label_that_is_one_word_is_its_one_name(tmp_path):
+    _, where = _where(tmp_path, "DGO_OFFICE_ID=vps1\nDGO_HERD=bina solutions\n")   # its own herd, in another case
+    assert where["herd_office"] == "vps1" and where["names"] == ["vps1"]
+    assert "the herd's office `vps1` in apps/computers/herd.yaml, named «vps1».\n" in where["text"]
+
+
+def test_an_office_of_another_herd_is_none_of_these_whatever_it_is_called(tmp_path):
+    # herd_enable_guard's rule: the WireGuard key is in dgo-extend's volume, so an office that declares another herd
+    # is someone else's even when its id is one of ours (the public release ships this file)
+    md, where = _where(tmp_path, "DGO_OFFICE_ID=hp-laptop\nDGO_HERD=Someone Else\n")
+    assert where["herd_office"] is None and where["names"] == []
+    assert ("- This office's herd id is `hp-laptop` (`DGO_OFFICE_ID` in .env), and it declares the herd «Someone Else»"
+            " (`DGO_HERD`), not apps/computers/herd.yaml's «Bina Solutions»: it is none of that file's offices, so no"
+            " other name for this machine is known here.") in md
+    assert "המחשב הלבן" not in md
+
+
+def test_case_is_folded_for_ascii_letters_alone(tmp_path):
+    # str.lower() makes a final Σ ς and Go's ToLower never does: only A–Z is folded, so both twins say the same
+    herd = "herd: ΟΔΟΣ\noffices:\n  vps1: {label: vps1}\n"
+    _, where = _where(tmp_path, "DGO_OFFICE_ID=VPS1\nDGO_HERD=οδοσ\n", herd=herd)
+    assert where["herd_office"] is None and "declares the herd «οδοσ» (`DGO_HERD`), not" in where["text"]
+    _, where = _where(tmp_path, "DGO_OFFICE_ID=VPS1\nDGO_HERD=ΟΔΟΣ\n", herd=herd)
+    assert where["herd_office"] == "vps1"
+
+
+def test_an_office_with_no_id_is_told_so_never_a_guess(tmp_path):
+    md, where = _where(tmp_path, "DEPLOYMENT_NAME=bina\n")
+    assert where == {"office": "", "herd_office": None, "names": [],
+                     "text": "## איפה אתה רץ — where you run\n\n- This office declares no herd id (`DGO_OFFICE_ID` in"
+                             " .env is empty), so which machine you run on is not known here — do not guess it."}
+    assert md.endswith(where["text"] + "\n")
+
+
+# each file names hp-laptop, and is refused or skipped for one fault elsewhere: a reader that let the fault pass
+# would find the office (the control below finds it in the same file without the fault)
+OURS = "offices:\n  white-laptop: {aliases: [hp-laptop]}\n"
+
+
+@pytest.mark.parametrize("herd", [None, OURS + "clients: [x\n", (OURS + "# \xff\n").encode("latin-1"),
+                                  "- " + OURS.replace("\n", "\n  "),
+                                  "offices:\n  7: {aliases: [hp-laptop]}\n  Bad_Id: {aliases: [hp-laptop]}\n"
+                                  "  listed: [hp-laptop]\n"])
+def test_a_herd_file_that_names_no_such_office_names_nothing(tmp_path, herd):
+    _, where = _where(tmp_path, "DGO_OFFICE_ID=hp-laptop\n", herd=herd)
+    assert where["office"] == "hp-laptop" and where["herd_office"] is None and where["names"] == []
+    assert "It is not one of the herd's offices" in where["text"]
+
+
+def test_the_same_file_without_its_fault_names_the_office(tmp_path):
+    _, where = _where(tmp_path, "DGO_OFFICE_ID=hp-laptop\n", herd=OURS + "clients: [x]\n")
+    assert where["herd_office"] == "white-laptop" and where["names"] == ["white-laptop", "hp-laptop"]
+    assert "the herd's office `white-laptop` in apps/computers/herd.yaml.\n" in where["text"]   # no label: no name

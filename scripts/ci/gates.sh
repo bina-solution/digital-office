@@ -275,11 +275,14 @@ GATES=(
   # ── A tracked page links only to what a clone carries (DGO-3541): README sent every reader to the idea's source in
   # context/private, untracked since DGO-2906. Static, office-free; a baseline that only falls.
   private-link-lint        # G139 a tracked page with more links into context/private than its baseline
+  # ── The Android app's colours are theme-tokens.css's values (DGO-3609): its colors.xml kept the olive accent and the
+  # old dark ground for a month after the palette moved (DGO-1593). Static, office-free.
+  android-palette-lint     # G141 a colour of the Android app that is not its token's value, light or dark
 )
 
 #: Gates that also ship a --self-test. Proving a gate CAN fail is part of running it: a gate only
 #: ever observed passing has not been tested (GATES.md, "Adding a gate", step 3).
-SELF_TESTED=(dgo-caller-lint tracked-ignored-lint shared-network-name-lint image-pin-lint capability-use-lint stalled-pagination-lint unread-error-lint undefined-name-lint desktop-windows-lint palette-lint embed-coverage-lint embed-route-lint route-claim-lint screen-words-lint registry-drift-lint raw-exception-lint issue-file-lint manifest-lint layer0-lint engine-bypass-lint state-writer-lint legacy-ref-lint browser42-site-neutrality-lint paginated-list-lint source-id-lint dangling-workflow-ref-lint trigger-schema-drift-lint fixture-live-key-lint switch-fallback-lint dead-activation-lint n8n-loop-order-lint drive-connection-lint app-tag-lint noop-success-lint dropped-signal-lint node-credential-lint swallowed-subcall-lint fixture-delete-scope-lint credential-blank-lint plane-tests-lint compose-pin-lint endpoint-credential-lint open-destructive-webhook-lint identity-header-lint exposure-lint link-write-guard-lint counted-plural-lint pinned-credential-lint heredoc-substitution-lint cpu-budget-lint tracked-secret-lint env-template-secret-lint checkout-owner-lint office-link-lint human-ui-auth-lint no-phone-home-lint reporter-target-lint webhook-auth-lint one-claude-lint tile-screen-lint menu-host-lint wrapped-app-lint schema-migration-drift-lint lifted-copy-lint app-standard-lint empty-env-lint log-rotation-lint public-route-lint ops-faces-lint single-file-bind-lint data-home-lint actions-pin-lint ownership-lint coarse-target-lint agent-door-routes-lint desktop-doors-lint health-path-lint accounts-contract-lint relay-language-lint provider-spoken-lint stopped-app-lint private-link-lint)
+SELF_TESTED=(dgo-caller-lint tracked-ignored-lint shared-network-name-lint image-pin-lint capability-use-lint stalled-pagination-lint unread-error-lint undefined-name-lint desktop-windows-lint palette-lint embed-coverage-lint embed-route-lint route-claim-lint screen-words-lint registry-drift-lint raw-exception-lint issue-file-lint manifest-lint layer0-lint engine-bypass-lint state-writer-lint legacy-ref-lint browser42-site-neutrality-lint paginated-list-lint source-id-lint dangling-workflow-ref-lint trigger-schema-drift-lint fixture-live-key-lint switch-fallback-lint dead-activation-lint n8n-loop-order-lint drive-connection-lint app-tag-lint noop-success-lint dropped-signal-lint node-credential-lint swallowed-subcall-lint fixture-delete-scope-lint credential-blank-lint plane-tests-lint compose-pin-lint endpoint-credential-lint open-destructive-webhook-lint identity-header-lint exposure-lint link-write-guard-lint counted-plural-lint pinned-credential-lint heredoc-substitution-lint cpu-budget-lint tracked-secret-lint env-template-secret-lint checkout-owner-lint office-link-lint human-ui-auth-lint no-phone-home-lint reporter-target-lint webhook-auth-lint one-claude-lint tile-screen-lint menu-host-lint wrapped-app-lint schema-migration-drift-lint lifted-copy-lint app-standard-lint empty-env-lint log-rotation-lint public-route-lint ops-faces-lint single-file-bind-lint data-home-lint actions-pin-lint ownership-lint coarse-target-lint agent-door-routes-lint desktop-doors-lint health-path-lint accounts-contract-lint relay-language-lint provider-spoken-lint stopped-app-lint private-link-lint android-palette-lint)
 
 #: Gates CI runs with --strict: the end state, not the scoreboard a migration reads. This runner
 #: called every gate bare, so for as long as they had findings G9 (layering) and G25 (capability
@@ -473,6 +476,12 @@ selftest_was_plain_run() {
   done
   return 1
 }
+# THE RUNNER, SAID AT THE SLOW LANE'S START (DGO-3836): its load, cores and free memory, and each G72 test whose own
+# budget its measured time at this load would pass. That is said here, before G72's hour, not read off a red two
+# hours later: v0.4.3's seventh candidate was red twice with every check passing, on a Dell at load 18–35 (2026-12-20).
+if [ "${lane}" != fast ] && in_lane plane-tests-lint; then
+  python3 scripts/refactor/plane-tests-lint.py --reach 2>&1 || true
+fi
 for g in "${GATES[@]}"; do
   in_lane "${g}" || continue
   strict=""; case " ${STRICT[*]} " in *" ${g} "*) strict=--strict ;; esac

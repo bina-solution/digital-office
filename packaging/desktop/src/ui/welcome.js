@@ -11,6 +11,9 @@
 //   'local' · this computer's office is the one on screen and does not answer → «installed and off», «Start», the
 //             run's progress; with nothing that says where it is, «does not answer» and «Try again»
 //   'down'  · another office did not load → «does not answer» and «Try again»
+//   'opening' · no page of the office on screen has come yet → «opening the office…», where its view would be an
+//             empty white rectangle (DGO-3690); nothing to press — the page comes, or the app loads this page again
+//             for «off» or «does not answer»
 'use strict';
 (async function () {
   const dgo = window.dgo || window.parent.dgoSim;
@@ -37,8 +40,9 @@
   const shown = list.offices.find((o) => o.origin === list.current) || null;   // the office on screen, for «does not answer»
   if (adding) { $('back').hidden = false; $('back').textContent = t.back; $('back').onclick = () => dgo.back(); }
   // under the brand: what this screen is about — installing, or the office that does not answer
-  if (mode === 'local' || (mode === 'down' && shown && shown.here)) $('subtitle').textContent = t.thisComputer;
-  else if (mode === 'down' && shown) { $('subtitle').textContent = shown.label; $('subtitle').dir = 'ltr'; }
+  const away = mode === 'down' || mode === 'opening';
+  if (mode === 'local' || (away && shown && shown.here)) $('subtitle').textContent = t.thisComputer;
+  else if (away && shown) { $('subtitle').textContent = shown.label; $('subtitle').dir = 'ltr'; }
 
   let state = null;
   let only = adding ? 'connect' : '';                // «only connect», chosen by the person or by «another office»
@@ -156,6 +160,23 @@
     } });
   }
 
+  // ── an office whose first page has not come yet ('opening') ── the two cells of «does not answer», its own words,
+  // and nothing to press. Drawn before the computer's state arrives too (`s` null): it never waits on anything.
+  function pageOpening(s) {
+    const here = !!(shown && shown.here);
+    $('downTitle').textContent = here ? t.openingLocalTitle : t.openingTitle(shown ? shown.label : '');
+    $('downText').textContent = t.openingText;
+    facts($('downFacts'), [
+      { k: t.doneFacts.address, v: String((shown && shown.origin) || (s && s.origin) || '').replace(/^https?:\/\//, '') },
+      here ? { k: t.checks.system, v: s ? systemNote(s) : '' } : { k: t.office, v: shown ? shown.label : '' },
+    ]);
+    $('downSaid').textContent = '';
+    show('pDown');
+    $('steps').hidden = !here;
+    steps('ready', false, { check: t.stepDone, install: t.stepDone, ready: t.stepNow }, true);
+    bar({ primary: '' });
+  }
+
   // ── 2 · installing or starting ──
   function pageProgress(s) {
     const names = s.installing ? INSTALL_PHASES : START_PHASES;
@@ -263,6 +284,7 @@
     if (!(s.installing || s.starting)) clearInterval(tick);
     if (s.installing || s.starting) return pageProgress(s);
     if (mode === 'down') return pageDown(s);           // another office did not load: nothing here is about this computer
+    if (mode === 'opening') return pageOpening(s);     // its first page is on its way: nothing here is to be pressed
     if (only === 'connect') return pageConnect(s);     // «another office» is asked for: it wins over an old stop
     if (s.running) return pageDone(s);                 // an office that answers is ready, however its run ended
     if (s.failed) return pageFailed(s);
@@ -315,6 +337,8 @@
     show('pInstall');
     steps('check', false);
     bar({ primary: t.installBtn, disabled: true });
+  } else if (mode === 'opening') {
+    pageOpening(null);                                 // at once: «opening» is said before anything is asked
   } else {
     show();
     bar({ primary: '' });

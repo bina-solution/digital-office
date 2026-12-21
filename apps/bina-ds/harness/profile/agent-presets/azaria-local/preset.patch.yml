@@ -78,10 +78,12 @@
                     - {provider: deepseek-official, model: deepseek-flash, thresholdRatio: 0.2384185791015625, retainTokens: 120000, headroomTokens: 65536, maxTokens: 65536}
                     - {provider: deepseek-official, model: deepseek-v4-pro, thresholdRatio: 0.2384185791015625, retainTokens: 120000, headroomTokens: 65536, maxTokens: 65536}
                     - {provider: glm, model: glm-5.4, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm, model: glm-5v-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
                     - {provider: glm, model: glm-5.3, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
                     - {provider: glm, model: glm-5.3-flash, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
                     - {provider: glm, model: glm-5-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
                     - {provider: glm, model: glm-4.7, thresholdRatio: 0.439453125, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm-coding, model: glm-5.4, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
                     - {provider: glm-coding, model: glm-5.3, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
                     - {provider: glm-coding, model: glm-5.3-flash, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
                     - {provider: glm-coding, model: glm-5-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}

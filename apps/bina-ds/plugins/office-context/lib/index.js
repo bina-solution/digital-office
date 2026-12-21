@@ -135,6 +135,10 @@ export function renderIndex(doc, root) {
     const what = purposeOf(app.brief)
     lines.push(`- **${app.title || app.id}** \`${app.id}\`${where}${what ? ` — ${what}` : ''} · brief: \`${briefPath(root, app)}\``)
   }
+  // which office and machine the agent runs on (DGO-3636, msg 5735: «המחשב הלבן זה המחשב שאתה רץ עליו»): the
+  // compiler's own words, as they are — the names people call this machine are said there, never derived here
+  const here = doc && doc.where && typeof doc.where === 'object' ? doc.where.text : undefined
+  if (typeof here === 'string' && here.length > 0) lines.push('', here)
   return `${lines.join('\n')}\n`
 }
 
@@ -171,8 +175,10 @@ export function apply(ctx, config = {}) {
     if (!full) {
       const twin = file.replace(/\.md$/, '.json')
       try {
-        const body = renderIndex(JSON.parse(readFileSync(twin, 'utf8')), rootOf(file))
-        report(`${name}: an index of ${body.split('\n- ').length - 1} app(s), ${body.length} characters, from ${twin}`)
+        const doc = JSON.parse(readFileSync(twin, 'utf8'))
+        const body = renderIndex(doc, rootOf(file))
+        const count = Array.isArray(doc && doc.apps) ? doc.apps.length : 0   // not its lines: `where` has some too
+        report(`${name}: an index of ${count} app(s), ${body.length} characters, from ${twin}`)
         return lead + body
       } catch (error) {
         report(`${name}: no index (${twin}: ${error?.code ?? error?.message}) — the whole briefs instead`)

@@ -26,7 +26,7 @@ import threading
 import time
 
 import checks
-from checks.lang import pick
+from checks.lang import office, pick
 import indexnow
 import machines
 import public
@@ -58,17 +58,24 @@ def status() -> dict:
     return dict(_state)
 
 
-def _notify(title: str, body: str, level: str = "info", site_id: str | None = None,
+def _notify(title: tuple[str, str], body: tuple[str, str], level: str = "info", site_id: str | None = None,
             link: str = "") -> None:
-    """One sentence to the owner's notification centre, and never a reason to fail a check."""
+    """One sentence to the owner's notification centre, and never a reason to fail a check. `title` and `body` are
+    (Hebrew, English): its own words are the office's language's, as before, and the other is their twin, so the board
+    shows the one in the office's language whenever it is read, and a switch of language later does not leave the old
+    notices in the old one (DGO-3678)."""
     if not NOTIFY_ENABLED:
         return
     try:
+        words = {"he": (title[0], body[0]), "en": (title[1], body[1])}
+        own = office()
+        payload = {"source": "sites", "title": words[own][0], "body": words[own][1], "lang": own, "level": level,
+                   "source_id": site_id or "", "link": link, "meta": {"app": "sites"}}
+        for code, (t, b) in words.items():
+            if code != own:
+                payload[f"title_{code}"], payload[f"body_{code}"] = t, b
         import requests
-        requests.post(f"{NOTIFY_URL}/api/notifications",
-                      json={"source": "sites", "title": title, "body": body, "level": level,
-                            "source_id": site_id or "", "link": link, "meta": {"app": "sites"}},
-                      timeout=10)
+        requests.post(f"{NOTIFY_URL}/api/notifications", json=payload, timeout=10)
     except Exception as e:                                   # noqa: BLE001
         log.warning("notification not delivered: %s", type(e).__name__)
 
@@ -95,15 +102,16 @@ def check_uptime(site: dict, notify: bool = True) -> dict:
             store.event(site["id"], "down", pick(f"האתר לא ענה: {uptime.reason(sample)}",
                                                   f"The site did not answer: {uptime.reason(sample)}"),
                         {"url": sample.get("url")})
-            _notify(pick(f"האתר „{name}” לא עונה", f"The site “{name}” does not answer"),
-                    f"{uptime.reason(sample)} · {sample.get('url')}",
+            _notify((f"האתר „{name}” לא עונה", f"The site “{name}” does not answer"),
+                    (f"{uptime.reason(sample, 'he')} · {sample.get('url')}",
+                     f"{uptime.reason(sample, 'en')} · {sample.get('url')}"),
                     "error", site["id"], url)
         else:
             store.event(site["id"], "up", pick("האתר חזר לענות", "The site is back"),
                         {"ms": sample.get("ms")})
-            _notify(pick(f"האתר „{name}” חזר לענות", f"The site “{name}” is back"),
-                    pick(f"{sample.get('status')} תוך {sample.get('ms')}ms",
-                         f"{sample.get('status')} in {sample.get('ms')}ms"),
+            _notify((f"האתר „{name}” חזר לענות", f"The site “{name}” is back"),
+                    (f"{sample.get('status')} תוך {sample.get('ms')}ms",
+                     f"{sample.get('status')} in {sample.get('ms')}ms"),
                     "info", site["id"], url)
     return sample
 

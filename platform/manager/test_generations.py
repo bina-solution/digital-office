@@ -89,6 +89,69 @@ def test_rollback_keeps_the_generations_and_archives_the_state_it_leaves(gen):
     assert (gen / "generations" / gens[-1] / "registry" / "office.apps.json").read_text() == '{"apps": ["z"]}\n'
 
 
+def test_a_copy_that_dies_leaves_no_generation(gen, monkeypatch):
+    """DGO-2617: the copy into a generation died part way (C: returned EIO) and left a numbered folder holding part of
+    .generated/, which rollback and the undo hint took as whole. Now nothing numbered is left, nor the staging copy,
+    the error still ends the render, and the next archive takes the same number."""
+    first = rc.archive_generation()
+    real = rc.shutil.copy2
+
+    def dies(src, dst, *a, **kw):
+        if pathlib.Path(src).name == "compose.yml":      # a top-level file: copytree binds its own copy2
+            raise OSError(5, "Input/output error")
+        return real(src, dst, *a, **kw)
+
+    monkeypatch.setattr(rc.shutil, "copy2", dies)
+    with pytest.raises(OSError):
+        rc.archive_generation()
+    assert sorted(p.name for p in (gen / "generations").iterdir()) == [first], "a partial copy was left behind"
+    assert [d.name for d in rc._gen_dirs()] == [first]
+    monkeypatch.setattr(rc.shutil, "copy2", real)
+    nxt = rc.archive_generation()
+    assert nxt == f"{int(first) + 1:04d}"
+    assert snapshot(gen / "generations" / nxt) == snapshot(gen)
+
+
+def test_a_staging_copy_a_killed_render_left_is_not_a_generation(gen):
+    first = rc.archive_generation()
+    left = gen / "generations" / f".{int(first) + 1:04d}.999999.partial"
+    (left / "registry").mkdir(parents=True)
+    os.utime(left, (1_000_000_000, 1_000_000_000))          # an hour old and more: a killed render's
+    assert [d.name for d in rc._gen_dirs()] == [first], "a staging copy was counted as a generation"
+    nxt = rc.archive_generation()
+    assert nxt == f"{int(first) + 1:04d}" and not left.exists()
+    assert sorted(p.name for p in (gen / "generations").iterdir()) == [first, nxt]
+
+
+def test_a_dead_render_on_this_pid_does_not_stop_the_archive(gen):
+    """A container restarts on the same pid: a fresh staging copy under this pid and number is a dead render's."""
+    first = rc.archive_generation()
+    mine = gen / "generations" / f".{int(first) + 1:04d}.{os.getpid()}.partial"
+    (mine / "registry").mkdir(parents=True)
+    assert rc.archive_generation() == f"{int(first) + 1:04d}" and not mine.exists()
+
+
+def test_a_render_beside_this_one_keeps_its_copy_and_its_number(gen, monkeypatch):
+    """Renders take no lock: a fresh staging copy is another render's, left alone; a number it took meanwhile makes
+    this archive take the next free one instead of copying into the same folder."""
+    first = rc.archive_generation()
+    other = gen / "generations" / f".{int(first) + 1:04d}.999998.partial"
+    (other / "registry").mkdir(parents=True)
+    real = rc.shutil.copy2
+
+    def beside(src, dst, *a, **kw):           # the other render finishes its rename while this one copies
+        taken = gen / "generations" / f"{int(first) + 1:04d}"
+        if not taken.exists():
+            (taken / "registry").mkdir(parents=True)
+        return real(src, dst, *a, **kw)
+
+    monkeypatch.setattr(rc.shutil, "copy2", beside)
+    nxt = rc.archive_generation()
+    assert nxt == f"{int(first) + 2:04d}", nxt
+    assert other.exists(), "another render's fresh staging copy was swept"
+    assert snapshot(gen / "generations" / nxt) == snapshot(gen)
+
+
 def test_a_file_and_a_folder_may_swap(gen):
     gid = rc.archive_generation()
     (gen / "compose.yml").unlink()

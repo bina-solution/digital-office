@@ -799,6 +799,10 @@ jobs:
       # script in the ANSI code page, where a UTF-8 em dash or Hebrew letter becomes a curly quote that ends a string.
       - name: G140 — every non-ASCII PowerShell script has a UTF-8 BOM
         run: python3 scripts/refactor/ps1-encoding-lint.py --self-test && python3 scripts/refactor/ps1-encoding-lint.py
+      # G141 — the Android app's colours are theme-tokens.css's values (DGO-3609): colors.xml kept the olive accent and
+      # the old dark ground after the palette moved (DGO-1593), so the phone showed another office. Static, office-free.
+      - name: G141 — every colour of the Android app is its token's value
+        run: python3 scripts/refactor/android-palette-lint.py --self-test && python3 scripts/refactor/android-palette-lint.py
       # G18 — a healthcheck must probe the APP, not itself. chat probed a
       # node:22-slim image with `curl`, which that image does not have, so every check died with
       # "exec: curl: executable file not found" and the container reported unhealthy forever while

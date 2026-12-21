@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+#: prepare — run by `dgo run` before the app starts: names the Ollama the chat asks, in .env (nobody types it):  ./dgo ai-openwebui prepare
+# AI_OPENWEBUI_OLLAMA_URL is where Open WebUI finds the office's models:
+#   - an office that runs Ollama itself: left empty — docker-compose.yml then uses the office's own
+#     (OLLAMA_INTERNAL_URL, http://ollama:11434);
+#   - an office whose models run on a linked office (the HP: the Dell's): that office's door, through the link —
+#     http://ollama.<office>:<link port>, the copy the herd names (scripts/herd_home.py), never the first linked
+#     office that happens to publish one.
+# WHOSE THE ADDRESS IS. The hook writes the address it derived a second time, as AI_OPENWEBUI_OLLAMA_AUTO. While the
+# two are equal the address is the hook's and is re-derived on every run; an address an operator wrote, or changed
+# after the hook wrote it, differs from the mark and is never touched. While the herd's office does not publish its
+# Ollama (mid-update, a dropped link) the address is left as it is: it comes back with that office.
+# .env is written by the platform's one writer (scripts/lib.sh env_set: a temp file and one rename).
+set -euo pipefail
+export PYTHONIOENCODING=utf-8
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+[ -f "${REPO_ROOT}/.env" ] || { echo "[ai-openwebui] no .env yet — nothing to prepare"; exit 0; }
+. "${REPO_ROOT}/scripts/lib.sh"
+
+now="$(read_env_value AI_OPENWEBUI_OLLAMA_URL)"
+mark="$(read_env_value AI_OPENWEBUI_OLLAMA_AUTO)"
+if [ -n "${now}" ] && [ "${mark}" != "${now}" ]; then exit 0; fi   # an operator's own address: never touched
+
+# → one line: `want <url or nothing>` (the address the chat should ask) or `keep <why>` (leave what is there)
+decision="$(python3 - "$(npath "${REPO_ROOT}")" "$(read_env_value DGO_OFFICE_ID)" <<'PY'
+import importlib.util, json, os, re, sys
+
+root, office = sys.argv[1], sys.argv[2]
+registry = os.path.join(root, ".generated", "registry")
+try:
+    with open(os.path.join(registry, "office.apps.json"), encoding="utf-8") as fh:
+        here = any(isinstance(a, dict) and a.get("app") == "ollama" for a in (json.load(fh).get("apps") or []))
+except (OSError, ValueError, AttributeError):
+    here = False
+if here:
+    print("want ")                    # this office runs Ollama: compose's own default
+    sys.exit(0)
+try:
+    spec = importlib.util.spec_from_file_location("herd_home", os.path.join(root, "scripts", "herd_home.py"))
+    herd_home = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(herd_home)
+    ours, want, why = herd_home.home("ollama", office, registry, os.path.join(root, "apps", "computers", "herd.yaml"))
+except Exception as e:                # a bring-up step never dies on this read
+    print("keep which office's Ollama to use could not be read (%s)" % str(e).replace("\n", " ")[:120])
+    sys.exit(0)
+want, why = str(want or ""), str(why or "").replace("\n", " ")
+if ours and why:                      # the herd's office is away for a moment: the address stays
+    print("keep " + why)
+elif want and not re.match(r"^https?://[A-Za-z0-9._\-]+(:\d{1,5})?(/[A-Za-z0-9._~/\-]*)?\Z", want):
+    print("keep the herd named an address that is not one (%r)" % want[:80])
+else:
+    print("want " + want)
+PY
+)"
+verb="${decision%% *}"; rest="${decision#* }"
+case "${verb}" in
+  want)
+    if [ "${now}" != "${rest}" ]; then
+      if [ -n "${rest}" ]; then
+        env_set AI_OPENWEBUI_OLLAMA_URL "${rest}"
+        env_set AI_OPENWEBUI_OLLAMA_AUTO "${rest}"
+        echo "[ai-openwebui] the chat asks ${rest} (.env)"
+      else
+        env_unset AI_OPENWEBUI_OLLAMA_URL
+        env_unset AI_OPENWEBUI_OLLAMA_AUTO
+        echo "[ai-openwebui] the chat asks this office's own Ollama (http://ollama:11434)"
+      fi
+    fi ;;
+  keep) echo "[ai-openwebui] ${rest}: the chat keeps the Ollama it had" ;;
+esac

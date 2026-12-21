@@ -67,8 +67,8 @@
         <div class="nav-h">${L("תיקיות", "Folders")}
           ${creates && html`<button title=${L("תיקייה חדשה", "New folder")} onClick=${() => D.newFolder("")}>${ic("plus", "sm")}</button>`}</div>
         ${top.map((f) => html`<a key=${f.id} class=${"nav-i" + (route.view === "folder" && route.id === f.id ? " on" : "")} href=${F.BASE + F.pathOf({ view: "folder", id: f.id })}
-          onClick=${(e) => { e.preventDefault(); F.go({ view: "folder", id: f.id }); }} ...${F.views.dropTarget(f.id)} title=${f.drive ? f.name + " · " + L("כונן משותף", "Shared drive") : f.name}>
-          ${ic(f.drive ? "users" : f.system ? "folder-input" : "folder")}<span class="lbl"><bdi>${f.name}</bdi></span>${f.count ? html`<span class="cnt num">${f.count}</span>` : ""}</a>`)}
+          onClick=${(e) => { e.preventDefault(); F.go({ view: "folder", id: f.id }); }} ...${F.views.dropTarget(f.id)} title=${f.drive ? f.name + " · " + L("כונן משותף", "Shared drive") : F.shownName(f)}>
+          ${ic(f.drive ? "users" : f.system ? "folder-input" : "folder")}<span class="lbl"><bdi>${F.shownName(f)}</bdi></span>${f.count ? html`<span class="cnt num">${f.count}</span>` : ""}</a>`)}
         ${!top.length && html`<div class="nav-i muted static">${ic("folder", "sm")}<span class="lbl">${L("עוד אין תיקיות", "No folders yet")}</span></div>`}
         <div class="nav-h"></div>
         ${item({ view: "trash", icon: "trash", he: "אשפה", en: "Trash" })}
@@ -87,7 +87,7 @@
   function Crumbs({ route, w }) {
     if (route.view === "folder") {
       const trail = D.folderPath(route.id);
-      const parts = [{ id: "", name: L("הקבצים שלי", "My files") }, ...trail];
+      const parts = [{ id: "", name: L("הקבצים שלי", "My files") }, ...trail.map((f) => ({ ...f, name: F.shownName(f) }))];
       const keep = w === "w" ? 4 : 1;
       const hidden = parts.slice(0, Math.max(0, parts.length - keep));
       const shown = parts.slice(-keep);
@@ -278,7 +278,7 @@
         removeEventListener("drop", drop); document.removeEventListener("paste", paste); document.removeEventListener("keydown", F.views.onKey); };
     }, []);
     const narrow = size.w === "n";
-    const where = state.route.view === "folder" ? (D.folderPath(state.route.id).slice(-1)[0] || {}).name || L("הקבצים שלי", "My files") : L("הקבצים שלי", "My files");
+    const where = state.route.view === "folder" ? F.shownName(D.folderPath(state.route.id).slice(-1)[0]) || L("הקבצים שלי", "My files") : L("הקבצים שלי", "My files");
     return html`<div class=${"fx" + (hasPlayer ? " has-player" : "")} ref=${root} data-w=${size.w} data-h=${size.h}
       data-touch=${size.touch ? "" : null} data-selecting=${selecting ? "" : null} data-tiny=${size.tiny ? "" : null} data-shell=${shell ? "" : null}>
       ${size.tiny ? html`<${F.widget.Widget} />` : html`

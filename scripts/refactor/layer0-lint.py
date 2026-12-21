@@ -262,7 +262,7 @@ def scan(overrides=None):
             text = p.read_text(encoding="utf-8")
         else:
             continue
-        term = None
+        term, said = None, False
         for i, line in enumerate(text.splitlines(), 1):
             s = line.strip()
             if term is not None:
@@ -283,6 +283,19 @@ def scan(overrides=None):
             cs = code.strip()
             if not cs or cs.startswith("#"):
                 continue
+            # [2026-12-18] The words of a user-facing command that runs over several lines are the same text:
+            #     printf '%s\n' "dgo lang   the office's language" … \
+            #       "dgo lang crawl --help    every screen, read at the phone profile in that language"; exit 0 ;;
+            # The user-facing rule below reads ONE line, so the second — no `printf` on it — was reported as naming
+            # the `phone` app the day that app was added (DGO-3686). Matched on SHAPE, as the heading above: a line
+            # that CONTINUES (`\` ends the one before) a line that rule excuses, and that opens with a quoted
+            # word. A continuation that opens with a command is still read (`… && echo x \` + `  indox_run`).
+            if term is None:
+                text_line = bool(re.search(r"\b(die|say|echo|warn|ok|bad|printf)\b", code))
+                words = said and cs[:1] in "\"'"
+                said = (text_line or words) and cs.endswith("\\")
+                if words:
+                    continue
             # [2026-08-23] A colourised SECTION HEADING is prose, and by construction carries
             # no command: it is the sentence above a group of `dgo <verb>` lines. The gate
             # already argues this case for short ids ("layer 0 is prose-heavy (a whole help
@@ -502,6 +515,12 @@ SELF_TEST = [
     ("an app's own host in a URL",         '  curl -s http://glitchtip.localhost/api/0/', True),
     ("an app's host under the office's domain",
                                            '  curl -s "https://glitchtip.${DEPLOYMENT_DOMAIN}/api/0/"', True),
+    # [2026-12-18] the second line of a help text that runs over two is the same text…
+    ("a help text's second line that uses an app id as a word",
+     "  printf '%s\\n' \"dgo lang    the office's language\" \\\n    \"dgo lang crawl    read as indox reads it\"; exit 0", False),
+    # …and a command on the line after one is still a command
+    ("a command continued after a message",
+     '  true && echo started && \\\n    indox_provision "$@"', True),
 ]
 
 

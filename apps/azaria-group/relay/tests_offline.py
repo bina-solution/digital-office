@@ -15,8 +15,10 @@ import tempfile
 
 #: nothing listens on the discard port of the test's own machine: a connection is refused at once
 CLOSED = "http://127.0.0.1:9"
-for _name in ("CONNECTIONS_URL", "AGENT_URL"):
+for _name in ("CONNECTIONS_URL", "AGENT_URL", "DRIVE_URL"):
     os.environ[_name] = CLOSED
+# …and no office's files: a test that names one gives its own (say_group.FILES, DGO-3660), never the checkout's index
+os.environ["AZG_GIT_DIR"] = os.path.join(tempfile.gettempdir(), "no-git-dir-in-a-test")
 os.environ.pop("ROUTE_AGENT_URL", None)      # unset, a route's door is AGENT_URL's: closed, or the test's own fake
 # …and no real bot or group: the relay's container declares the office's bot token (AZARIA_GROUP_BOT_TOKEN), so a send a
 # test did not fake would reach Telegram — a post, which no count of the door's sessions would ever show (the reader)

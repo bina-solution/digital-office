@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/pyval"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/yamlish"
@@ -250,7 +251,7 @@ func render(repo string, cat *Catalog, order []string, st *State, stderr io.Writ
 	if err := write(filepath.Join(gen, "registry", "ops.json"), yamlish.IndentJSON(opsRegistry(cat, order))+"\n"); err != nil {
 		return nil, err
 	}
-	if err := renderAgentContext(gen, cat, order, served, st); err != nil {
+	if err := renderAgentContext(repo, gen, cat, order, served, st, env); err != nil {
 		return nil, err
 	}
 	if err := renderVault(repo, gen, cat, order, env); err != nil { // after the agent context, as render_vault is
@@ -698,6 +699,13 @@ func renderBroker(cat *Catalog, order []string) (string, error) {
 
 const keepGenerations = 20
 
+// partialStale is how old a staging copy is when it is a killed render's; genNumberTries, the numbers
+// tried when renders beside this one took the next ones (PARTIAL_STALE_S, GEN_NUMBER_TRIES).
+const (
+	partialStale   = time.Hour
+	genNumberTries = 8
+)
+
 // archiveGeneration is archive_generation(): what .generated/ holds now (all but generations/) copied
 // into the next generation, in the directory's own order — a directory as shutil.copytree, anything
 // else as shutil.copy2, the first that fails ending the render, as its exception does — and only the
@@ -717,19 +725,56 @@ func archiveGeneration(gen string) error {
 		return nil
 	}
 	gensDir := filepath.Join(gen, "generations")
-	next := "1" // int(the newest's name) + 1, as many digits as that takes, %04d
+	n := big.NewInt(1) // int(the newest's name) + 1, as many digits as that takes, %04d
 	if gens := generationDirs(gensDir); len(gens) > 0 {
-		n, _ := new(big.Int).SetString(gens[len(gens)-1], 10)
-		next = n.Add(n, big.NewInt(1)).String()
+		n, _ = new(big.Int).SetString(gens[len(gens)-1], 10)
+		n.Add(n, big.NewInt(1))
 	}
-	dst := filepath.Join(gensDir, strings.Repeat("0", max(0, 4-len(next)))+next)
-	if err := os.MkdirAll(dst, 0o777); err != nil {
-		return died("%s: %v", dst, err)
+	numbered := func() string { s := n.String(); return strings.Repeat("0", max(0, 4-len(s))) + s }
+	// The copy is made under `.NNNN.<pid>.partial`, a name no reader counts (all keep ASCII digits only),
+	// and renamed onto NNNN once whole; a copy that fails is removed, and its error ends the render. A
+	// numbered folder holding part of .generated/ was taken as whole by `generations`, `rollback` and
+	// app-update.sh's undo hint (DGO-2617, as archive_generation()). Renders take no lock: a staging copy
+	// is swept only an hour old (a killed render's), and a number a render beside this one took meanwhile
+	// makes this one take the next free number.
+	if err := os.MkdirAll(gensDir, 0o777); err != nil {
+		return died("%s: %v", gensDir, err)
+	}
+	if left, err := filepath.Glob(filepath.Join(gensDir, ".*.partial")); err == nil {
+		for _, l := range left { // a killed render's; one that cannot go stays, unread
+			if fi, err := os.Stat(l); err == nil && fi.ModTime().Before(time.Now().Add(-partialStale)) {
+				os.RemoveAll(l)
+			}
+		}
+	}
+	part := filepath.Join(gensDir, fmt.Sprintf(".%s.%d.partial", numbered(), os.Getpid()))
+	os.RemoveAll(part) // this name is a dead render's: a container restarts on the same pid
+	if err := os.Mkdir(part, 0o777); err != nil {
+		return died("%s: %v", part, err)
 	}
 	for _, name := range live {
-		if err := copyEntry(filepath.Join(gen, name), filepath.Join(dst, name)); err != nil {
+		if err := copyEntry(filepath.Join(gen, name), filepath.Join(part, name)); err != nil {
+			os.RemoveAll(part)
 			return died("archiving %s: %v", name, err)
 		}
+	}
+	renamed := false
+	for try := 0; try < genNumberTries && !renamed; try++ {
+		dst := filepath.Join(gensDir, numbered())
+		if _, err := os.Lstat(dst); err != nil {
+			if err := os.Rename(part, dst); err == nil {
+				renamed = true
+				break
+			} else if _, err2 := os.Lstat(dst); err2 != nil {
+				os.RemoveAll(part)
+				return died("%s: %v", dst, err)
+			}
+		}
+		n.Add(n, big.NewInt(1))
+	}
+	if !renamed {
+		os.RemoveAll(part)
+		return died("%s: no free generation number after %d tries", gensDir, genNumberTries)
 	}
 	gens := generationDirs(gensDir)
 	for _, old := range gens[:max(0, len(gens)-keepGenerations)] {

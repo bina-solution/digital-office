@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- «שליטה בטלפון» (PhoneControl, DGO-3686): what the service asks of Android, each said to the owner by the
+     system before he switches it on — the window's content (reading the screen), gestures (tap, swipe) and a
+     picture of the screen. It asks for no event but a window's change, which it does not read. The windows on
+     the screen (flagRetrieveInteractiveWindows) are asked for one thing: whether a screen of this office is
+     among them, which an office acting from afar may not touch (PhoneControl.ownScreen). -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
+    android:canTakeScreenshot="true"
+    android:description="@string/phone_control_about"
+    android:notificationTimeout="0"
+    android:summary="@string/phone_control_desc" />

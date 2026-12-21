@@ -58,6 +58,7 @@ ENGINES = {
     "mailserver/docker-mailserver": "docker-mailserver",
     "glitchtip/glitchtip": "GlitchTip",
     "portainer/portainer-ce": "Portainer",
+    "open-webui/open-webui": "Open WebUI",
     "odoo": "Odoo",
 }
 BRIDGE_SHAPES = ("office-identity", "office_identity.py")

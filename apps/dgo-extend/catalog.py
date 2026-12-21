@@ -111,18 +111,35 @@ def registry_path(base: str | Path) -> Path:
     return Path(base) / REGISTRY_NAME
 
 
+#: The last registry read whole, per path: what a read that fails for a reason other than «there is none» answers.
+_last_registry: dict = {}
+
+
 def load_registry(base: str | Path) -> dict:
     """The compiled registry, or `{}` when the office has not rendered one yet.
 
-    An unreadable/missing registry is an EMPTY catalog, never an exception: a peer asking a
-    half-built office gets "no apps", which is exactly what that office has, and the screen can say
-    so. A malformed one is reported the same way for the same reason.
+    A MISSING registry is an EMPTY catalog, never an exception: a peer asking a half-built office gets
+    "no apps", which is exactly what that office has, and the screen can say so. A malformed one is
+    reported the same way for the same reason.
+
+    Any OTHER read error (EIO, a stale mount) is not «no apps»: it answers the last registry this process
+    read whole from that path, and `{}` only when it never read one. Taking EIO as empty shrank the link
+    plan and the door's route table while the HP's C: returned EIO under memory pressure, and apps given
+    to vps1 answered «no app is served under that name» (DGO-2618, 2026-11-26 21:17–21:37Z).
     """
+    path = registry_path(base)
     try:
-        doc = json.loads(registry_path(base).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return {}
-    return doc if isinstance(doc, dict) else {}
+    except ValueError:
+        return {}
+    except OSError:
+        return _last_registry.get(str(path), {})
+    if not isinstance(doc, dict):
+        return {}
+    _last_registry[str(path)] = doc
+    return doc
 
 
 def _title(name: str, name_en: str = "") -> dict:

@@ -361,13 +361,15 @@ public class MainActivity extends Activity {
         failed = null;
         new Thread(() -> {
             try {
-                Guest.unpack(this, false, () -> true, p -> percent = p);
+                Guest.unpack(this, false, null, () -> true, p -> percent = p);
             } catch (Guest.Busy e) {
                 // another unpack is under way: the screen asks again on its next tick
             } catch (Guest.Absent e) {
                 failed = getString(R.string.setup_no_guest);
-            } catch (Guest.NoRoom e) {
-                failed = getString(R.string.setup_no_room, Guest.ROOM >> 30, e.free >> 30);
+            } catch (Guest.Refused e) {   // the core's refusal: no room is said in this screen's words
+                failed = Office.Refusal.NO_ROOM.equals(e.refusal.code)
+                        ? getString(R.string.setup_no_room, Guest.ROOM >> 30, e.refusal.freeGb)
+                        : getString(R.string.setup_failed) + " " + e.refusal.words;
             } catch (Exception e) {
                 failed = getString(R.string.setup_failed) + " " + e;
             } finally {

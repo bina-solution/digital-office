@@ -118,6 +118,9 @@ DEFAULTS = {
     "search": {"phrases": [], "sites": []},
     # look: the bot's name, the DGO mark as its picture, the office's logo as the group's — kept so (look.py, DGO-2823)
     "look": dict(look.DEFAULT),
+    # release: «לעדכן בלי לשאול» — a new public version (0.4 → 0.5) is taken as a patch is, with no choice on the card
+    # «גרסה חדשה». Its reader is scripts/follow.sh (release_gate, DGO-3510 step 5b), never this app
+    "release": {"auto": False},
 }
 REPORT_IDS = tuple(r["id"] for r in DEFAULTS["reports"])
 #: the providers a relay exists for (relay/run.py why_idle, azg-204): only these can be chosen — any other stops the relay
@@ -153,9 +156,10 @@ LEAVES = {
     "updates": {"on": bool, "window": "window", "photos": bool, "kinds": "kinds"},
     "search": {"phrases": "phrases", "sites": "sites"},
     "look": {"on": bool, "name": "botname", "bot_photo": bool, "group_photo": bool},
+    "release": {"auto": bool},
 }
 SAID = {"group": "הקבוצה", "azaria": "עזריה בקבוצה", "access": "ניהול הגישה", "rules": "ההתראות",
-        "updates": "עדכוני משימות", "search": "מעקב חיפוש", "look": "מראה הקבוצה"}
+        "updates": "עדכוני משימות", "search": "מעקב חיפוש", "look": "מראה הקבוצה", "release": "עדכוני גרסה"}
 #: a site the search report looks for: a domain as Google shows it — «digital-office.co.il», never an address
 DOMAIN = re.compile(r"(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 SUFFIXES = ("co", "com", "org", "net", "ac", "gov", "muni", "k12", "idf", "edu")

@@ -993,7 +993,8 @@ def api_brand_names():
 
 
 SHADE_NOTES = 5
-_NOTE_KEYS = ("id", "source", "level", "title", "body", "link", "last_seen", "created_at")
+# `shown`: the notice's words in the office's language, as the notifications app reads them (DGO-3678)
+_NOTE_KEYS = ("id", "source", "level", "title", "body", "shown", "link", "last_seen", "created_at")
 
 
 @app.get("/api/shade-notes")

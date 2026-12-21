@@ -31,7 +31,8 @@ import (
 
 func statePath(repo string) string { return filepath.Join(repo, stateName) }
 
-// SetStateCmd is `set-state --app <id> --state enabled|disabled|archived [--by <who>] [--create]`.
+// SetStateCmd is `set-state --app <id> --state enabled|disabled|archived [--by <who>] [--create]
+// [--target-has <device>]…`.
 func SetStateCmd(repo string, args []string, stdout, stderr io.Writer) int {
 	a, code, done := parseArgs("set-state", args, stdout, stderr)
 	if done {
@@ -57,6 +58,10 @@ func SetStateCmd(repo string, args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
+		// a state written FOR another machine — a phone's office root, built on a workstation (office-root.sh,
+		// DGO-3686) — names the devices THAT machine has: this machine's /dev says nothing of them. It is the
+		// call's alone, never the environment's, so no office's own enable inherits it
+		missing = slices.DeleteFunc(missing, func(d string) bool { return slices.Contains(a.TargetHas, d) })
 		if len(missing) > 0 {
 			fmt.Fprintf(stderr, "  ERROR %s needs %s (app.json requires_host.devices), which this machine does not "+
 				"have — not enabled, nothing written\n", a.App, strings.Join(missing, ", "))

@@ -26,15 +26,16 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/bina-solution/digital-office/apps/dgo-extend/carrier/wire"
 )
 
 var (
-	pingEvery    = 10 * time.Second
-	deadAfter    = 35 * time.Second // three pings and then some: WireGuard's own keepalive is 25 s
-	writeTimeout = 15 * time.Second
-	dialTimeout  = 3 * time.Second
-	minBackoff   = 2 * time.Second
-	maxBackoff   = 30 * time.Second
+	pingEvery   = 10 * time.Second
+	deadAfter   = 35 * time.Second // three pings and then some: WireGuard's own keepalive is 25 s
+	dialTimeout = 3 * time.Second
+	minBackoff  = 2 * time.Second
+	maxBackoff  = 30 * time.Second
 	// A search sweeps every address of the office's LAN. Once per this interval at most: it is a few
 	// hundred connection attempts, harmless on the owner's own network and not to be repeated by the
 	// second anywhere else.
@@ -63,7 +64,7 @@ func newSession(c net.Conn, dialed bool) *session {
 	s := &session{conn: c, via: c.RemoteAddr().String(), dialed: dialed, since: time.Now(),
 		out: make(chan []byte, sendQueue), done: make(chan struct{})}
 	s.lastRx.Store(time.Now().UnixNano())
-	if tc := tcpOf(c); tc != nil {
+	if tc := wire.TCPOf(c); tc != nil {
 		_ = tc.SetNoDelay(true)
 		_ = tc.SetKeepAlive(true)
 		_ = tc.SetKeepAlivePeriod(15 * time.Second)
@@ -89,7 +90,7 @@ func (s *session) alive() bool {
 
 // send queues one frame and reports whether it was queued (a full queue drops it).
 func (s *session) send(kind byte, payload []byte) bool {
-	f := appendFrame(make([]byte, 0, frameHeadLen+len(payload)), kind, payload)
+	f := wire.AppendFrame(make([]byte, 0, wire.FrameHeadLen+len(payload)), kind, payload)
 	select {
 	case <-s.done:
 		return false
@@ -110,7 +111,7 @@ func (s *session) writeLoop() {
 		case <-s.done:
 			return
 		case f := <-s.out:
-			_ = s.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+			_ = s.conn.SetWriteDeadline(time.Now().Add(wire.WriteTimeout))
 			_, _ = w.Write(f)
 			// Whatever else is already queued goes out with it: one flush per burst, not per datagram.
 			for more := true; more; {
@@ -131,20 +132,20 @@ func (s *session) writeLoop() {
 
 func (s *session) readLoop(deliver func([]byte)) {
 	r := bufio.NewReaderSize(s.conn, 64<<10)
-	buf := make([]byte, maxDatagram)
+	buf := make([]byte, wire.MaxDatagram)
 	for {
-		kind, p, err := readFrame(r, buf)
+		kind, p, err := wire.ReadFrame(r, buf)
 		if err != nil {
 			s.close()
 			return
 		}
 		s.lastRx.Store(time.Now().UnixNano())
 		switch kind {
-		case frameData:
+		case wire.FrameData:
 			deliver(p)
-		case framePing:
-			s.send(framePong, p)
-		case framePong:
+		case wire.FramePing:
+			s.send(wire.FramePong, p)
+		case wire.FramePong:
 			if len(p) == 8 {
 				s.rttNs.Store(time.Now().UnixNano() - int64(binary.BigEndian.Uint64(p)))
 			}
@@ -167,7 +168,7 @@ func (s *session) keepalive() {
 			}
 			var b [8]byte
 			binary.BigEndian.PutUint64(b[:], uint64(time.Now().UnixNano()))
-			s.send(framePing, b[:])
+			s.send(wire.FramePing, b[:])
 		}
 	}
 }
@@ -176,7 +177,7 @@ func (s *session) keepalive() {
 type pair struct {
 	cfg     pairConfig
 	peerPub []byte
-	keys    *Keys
+	keys    *wire.Keys
 	udp     *net.UDPConn
 	wg      *net.UDPAddr
 
@@ -202,7 +203,7 @@ type pair struct {
 	wake    chan struct{}
 }
 
-func startPair(cfg pairConfig, keys *Keys, remembered string) (*pair, error) {
+func startPair(cfg pairConfig, keys *wire.Keys, remembered string) (*pair, error) {
 	peerPub, err := decodeKey(cfg.PeerKey)
 	if err != nil {
 		return nil, err
@@ -312,7 +313,7 @@ func (p *pair) attach(s *session) {
 	p.sess = s
 	p.lastErr = ""
 	p.ups++
-	if _, relayed := s.conn.(*wsConn); s.dialed && !relayed {
+	if _, relayed := s.conn.(*wire.Conn); s.dialed && !relayed {
 		p.lastGood = s.via
 	}
 	p.mu.Unlock()
@@ -349,7 +350,7 @@ func (p *pair) deliver(datagram []byte) {
 }
 
 func (p *pair) udpLoop() {
-	buf := make([]byte, maxDatagram)
+	buf := make([]byte, wire.MaxDatagram)
 	for {
 		n, from, err := p.udp.ReadFromUDP(buf)
 		if err != nil {
@@ -367,7 +368,7 @@ func (p *pair) udpLoop() {
 			continue
 		}
 		s := p.current()
-		if s == nil || !s.send(frameData, buf[:n]) {
+		if s == nil || !s.send(wire.FrameData, buf[:n]) {
 			p.dropped.Add(1)
 			continue
 		}
@@ -440,13 +441,13 @@ func (p *pair) dialLoop() {
 	}
 }
 
-func dialPeer(ctx context.Context, addr string, keys *Keys, peerPub []byte, connect, handshake time.Duration) (net.Conn, error) {
+func dialPeer(ctx context.Context, addr string, keys *wire.Keys, peerPub []byte, connect, handshake time.Duration) (net.Conn, error) {
 	d := net.Dialer{Timeout: connect}
 	c, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
-	if err := DialHandshake(c, keys, peerPub, handshake); err != nil {
+	if err := wire.DialHandshake(c, keys, peerPub, handshake); err != nil {
 		_ = c.Close()
 		return nil, fmt.Errorf("%s answered but does not hold this pair (%v)", addr, err)
 	}
@@ -457,14 +458,14 @@ func dialPeer(ctx context.Context, addr string, keys *Keys, peerPub []byte, conn
 // path that may cross a continent.
 var relayDialTimeout = 20 * time.Second
 
-// dialRelay opens the pair's connection through the peer's HTTPS edge (ws.go) and proves the pair
+// dialRelay opens the pair's connection through the peer's HTTPS edge (wire/ws.go) and proves the pair
 // over it, exactly as over a TCP connection.
-func dialRelay(ctx context.Context, relay string, keys *Keys, peerPub []byte) (net.Conn, error) {
-	c, err := dialWS(ctx, relay, relayDialTimeout)
+func dialRelay(ctx context.Context, relay string, keys *wire.Keys, peerPub []byte) (net.Conn, error) {
+	c, err := wire.DialWS(ctx, relay, relayDialTimeout)
 	if err != nil {
 		return nil, err
 	}
-	if err := DialHandshake(c, keys, peerPub, handshakeTimeout); err != nil {
+	if err := wire.DialHandshake(c, keys, peerPub, wire.HandshakeTimeout); err != nil {
 		_ = c.Close()
 		return nil, fmt.Errorf("%s answered but does not hold this pair (%v)", relay, err)
 	}
@@ -509,7 +510,7 @@ func (p *pair) find() (net.Conn, error) {
 	}()
 	var last error
 	for _, a := range cands {
-		c, err := dialPeer(ctx, a, p.keys, p.peerPub, dialTimeout, handshakeTimeout)
+		c, err := dialPeer(ctx, a, p.keys, p.peerPub, dialTimeout, wire.HandshakeTimeout)
 		if err == nil {
 			return c, nil
 		}
@@ -531,7 +532,7 @@ func (p *pair) find() (net.Conn, error) {
 
 // scanFor connects to every address of `prefixes` on `port` and returns the first that proves it
 // holds this pair. Addresses in `skip` were just tried.
-func scanFor(ctx context.Context, prefixes []netip.Prefix, port int, keys *Keys, peerPub []byte,
+func scanFor(ctx context.Context, prefixes []netip.Prefix, port int, keys *wire.Keys, peerPub []byte,
 	skip []string) (net.Conn, string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
