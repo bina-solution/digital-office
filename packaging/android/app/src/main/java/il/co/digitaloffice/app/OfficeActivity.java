@@ -1,5 +1,6 @@
 package il.co.digitaloffice.app;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -7,12 +8,14 @@ import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -34,9 +37,37 @@ public class OfficeActivity extends Activity {
     static final String URL = "url";
     static final String NAME = "name";
     private static final int PICK = 1;
+    private static final int CAMERA = 2;
 
     private WebView web;
     private ValueCallback<Uri[]> picked;
+    private PermissionRequest asking;   // a page's camera request, held while Android's own dialog is up
+    private boolean dialog;             // Android's camera dialog is up (one requestPermissions at a time)
+
+    private static final java.util.concurrent.atomic.AtomicBoolean WARM =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * The WebView's own library, loaded before the screen that needs it — once a process, off the main thread.
+     * The first WebView of a process loads Chromium on whichever thread asks for it, and {@link #onCreate}
+     * asked on the main one: on a slow phone that was more than five seconds in which the opening screen could
+     * not hand over the focus, and Android drew «isn't responding» over the app's very first screen (the
+     * trace: OfficeActivity.onCreate → WebView.&lt;init&gt; → WebViewLibraryLoader.loadNativeLibrary →
+     * dlopen, DGO-3686). {@link WebSettings#getDefaultUserAgent} is the framework's own way in from any
+     * thread; the screens that come before this one call this while they wait for the core. A phone with no
+     * WebView at all throws here and says so where the WebView is made, as before.
+     */
+    static void warm(android.content.Context c) {
+        if (!WARM.compareAndSet(false, true)) return;
+        final android.content.Context app = c.getApplicationContext();
+        new Thread(() -> {
+            try {
+                WebSettings.getDefaultUserAgent(app);
+            } catch (Throwable ignored) {
+                // nothing to do here: the screen that makes the WebView meets the same failure and shows it
+            }
+        }, "webview-warm").start();
+    }
 
     @SuppressLint("SetJavaScriptEnabled")   // the console is a JavaScript app
     @Override
@@ -124,6 +155,18 @@ public class OfficeActivity extends Activity {
                 }
                 return true;
             }
+
+            // A page's getUserMedia reaches the app here, and the WebView's default answer is no: every scan of the
+            // join screen said the browser blocks the camera (DGO-3799). See camera().
+            @Override
+            public void onPermissionRequest(PermissionRequest r) {
+                camera(r);
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest r) {
+                if (asking == r) asking = null;
+            }
         });
         web.setDownloadListener((url, agent, disposition, mime, length) -> download(url, agent, disposition, mime));
 
@@ -166,6 +209,60 @@ public class OfficeActivity extends Activity {
     }
 
     private String clearOn;   // the owner's page loaded in place of a dead one: the history goes once it is up
+
+    /**
+     * The camera, and nothing else, to this DGO's own pages, once the owner gave it to the app (DGO-3799). The join
+     * screen scans the QR the console shows; the WebView asks the app for VIDEO_CAPTURE, and the app asks Android —
+     * its own dialog, the first time only — before it answers. Any other resource a page asks for (the microphone,
+     * a protected media id) is refused as before, and so is every page that is not {@link #ours}.
+     */
+    private void camera(PermissionRequest r) {
+        boolean video = false;
+        for (String what : r.getResources()) {
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(what)) video = true;
+        }
+        String opened = getIntent().getStringExtra(URL);
+        if (!video || !ours(r.getOrigin(), opened == null ? null : Uri.parse(opened))) {
+            r.deny();
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+            return;
+        }
+        // One dialog at a time. While Android's is up, a newer request takes the held one's place and is answered by
+        // that same dialog: a second requestPermissions would be cancelled at once with empty results, and both
+        // pages refused right after the owner pressed Allow (the second reader, DGO-3799).
+        if (asking != null) asking.deny();
+        asking = r;
+        if (dialog) return;
+        dialog = true;
+        requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        if (request != CAMERA) {
+            super.onRequestPermissionsResult(request, permissions, results);
+            return;
+        }
+        dialog = false;
+        PermissionRequest r = asking;
+        asking = null;
+        if (r == null) return;   // the page gave up meanwhile (onPermissionRequestCanceled)
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+        } else {
+            r.deny();   // the page says why (connect.js cameraFailed: NotAllowedError) and how to give it later
+        }
+    }
+
+    /** Whether a page's origin is this DGO's own, by the rule of {@link CameraOrigins}. */
+    private static boolean ours(Uri origin, Uri opened) {
+        if (origin == null) return false;
+        return CameraOrigins.ours(origin.getScheme(), origin.getHost(), origin.getPort(),
+                opened == null ? null : opened.getScheme(), opened == null ? null : opened.getHost());
+    }
 
     /**
      * Below this major the office's sign-in does not load at all — measured on Android 11's own WebView,

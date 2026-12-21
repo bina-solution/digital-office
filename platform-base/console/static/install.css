@@ -12,6 +12,12 @@
    below the fold on every step). */
 .wiz{width:min(760px,100%);height:100vh;height:100dvh;display:flex;flex-direction:column;gap:12px;padding:16px;box-sizing:border-box}
 .wiz-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+/* The brand's row and the size of its mark are the wizard's own. They were the shell's (`.brand`, `.brand .logo`
+   in style.css) until the home's redesign took those rules away (8d6e77066, 2026-11-20); the wizard still wore
+   the classes, so its mark had no size and filled the page's width — 600 of a phone's 720 pixels, the view under
+   it left a third of the screen (measured on the phone's first run, DGO-3686). The same 32px the shell gave it. */
+.wiz-head .brand{display:flex;align-items:center;gap:10px}
+.wiz-head .brand .logo{width:32px;height:32px;flex:none;display:block}
 .wiz-head .brand-text b{display:block;font-size:18px}
 .wiz-head .brand-text small{display:block;color:var(--muted);font-size:11px;font-weight:600}
 .wiz-steps{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none;counter-reset:s}

@@ -224,6 +224,20 @@ func machineApps(root string) []string { return machineAppsFor(root, false) }
 // refused by the app at its start, as before (NativeService).
 var machinePlumbing = map[string]bool{"connections": true, "computers": true, "notifications": true, "dgo-extend": true}
 
+// noMachine says the app this core runs in carries no machine and names none to fetch (DGO-1089): the Android
+// app says so once, at the core's start (NativeService: DGO_MACHINE=none, from what the APK holds), because the
+// refusal it writes is written only after something asked for the machine — later than the home's first
+// listing. The console then offers no tile of an app that only the machine could answer, where no door answers
+// for it either (nothingAnswers, console.Config.Gone, DGO-3686). Any other value, and every office that is not
+// a phone, is a machine that runs or may yet come.
+func noMachine() bool { return os.Getenv("DGO_MACHINE") == "none" }
+
+// nothingAnswers is what the console's Gone asks: no machine here, and no business's door either. With a door
+// the tile of such an app still leads somewhere — the page that says the app is not on this phone carries the
+// link to the same app at the door (serve.Absent, DGO-1332) — so the tile stays; it goes only where that page
+// would be a dead end.
+func nothingAnswers() bool { return noMachine() && serve.PhoneDoor() == "" }
+
 // startApps are the machine's apps that bring it back when the core starts: those it enabled (`by: machine`),
 // every other container app the office runs there, and its plumbing only when something but the core enabled it
 // (not the core's own state: `by: core`, or no `by`).
@@ -787,7 +801,8 @@ func Open(root string, o Options, logger *log.Logger) (*Core, error) {
 	doors["phone"] = phoneDoor
 	con, err := console.New(console.Config{Static: o.Static, Shell: shell, Upstream: o.Console,
 		Trusted: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, Lookup: lookup, Logf: logger.Printf,
-		Fallback: machineConsole(gate.get, serve.Absent(m), logger.Printf), More: tiles.get, Doors: doors})
+		Fallback: machineConsole(gate.get, serve.Absent(m), logger.Printf), More: tiles.get, Doors: doors,
+		Gone: nothingAnswers})
 	if err != nil {
 		return nil, err
 	}

@@ -277,6 +277,10 @@ public class NativeService extends Service {
             // absence page says the plain fact and nothing is offered.
             String door = BuildConfig.DOOR_URL == null ? "" : BuildConfig.DOOR_URL.trim();
             if (!door.isEmpty()) dgo.environment().put("DGO_PHONE_DOOR", door);
+            // An APK that carries no machine says so to its core at the start (DGO-3686): the home then lists only
+            // what this phone answers itself — a tile that could only open «לא בטלפון הזה» is not offered. The
+            // refusal below says the same, but only once something has asked for the machine.
+            if (!EngineService.installed(this)) dgo.environment().put("DGO_MACHINE", "none");
             synchronized (LOCK) {
                 if (stopping) return;
                 a = fa.start();

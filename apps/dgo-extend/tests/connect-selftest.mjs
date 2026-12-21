@@ -193,5 +193,53 @@ throws("an invite to a plain-http door is refused",
   () => C.parseInvite(C.INVITE_PREFIX + b64url(JSON.stringify({ ...INV, hub: "http://link.example.org" }))), /https/);
 throws("an offer is not read as an invite", () => C.parseInvite("DGOPAIR1:abc"), /אינה הזמנה/);
 
+// ── why the camera did not turn on (DGO-3799) ─────────────────────────────────────────────────────
+// The phone opens the screen on dgo-extend.localhost: a SECURE context. The old reason, guessed from the host's name,
+// called it insecure; the reason now follows the browser's own verdict, and names what the person can act on.
+const notAllowed = { name: "NotAllowedError" };
+ok("a camera refused on a secure page is a missing permission, never an insecure connection",
+  /הרשאה/.test(C.cameraReason(notAllowed, true)) && !/לא מאובטח/.test(C.cameraReason(notAllowed, true)),
+  C.cameraReason(notAllowed, true));
+ok("the permission's reason says where to give it on the phone", /בהגדרות הטלפון ← DGO ← הרשאות ← מצלמה/.test(C.cameraReason(notAllowed, true)));
+ok("an insecure page is said only when the browser says it", /לא מאובטח/.test(C.cameraReason(notAllowed, false)));
+ok("no camera, a busy camera and no camera API each say their own",
+  /לא נמצאה מצלמה/.test(C.cameraReason({ name: "NotFoundError" }, true)) &&
+  /תפוסה/.test(C.cameraReason({ name: "NotReadableError" }, true)) &&
+  /לא נותן גישה/.test(C.cameraReason({ name: "NoMediaDevices" }, true)));
+ok("an unknown failure keeps its name and the way around it",
+  /WeirdError/.test(C.cameraReason({ name: "WeirdError" }, true)) && /תמונה/.test(C.cameraReason(undefined, true)));
+
+// ── the phone and the hub (DGO-3799) ──────────────────────────────────────────────────────────────
+// A DGO's address is what a person says; any of its doors stands for it. The phone itself is no DGO's address.
+ok("a DGO's address is read whatever door, scheme or path it was typed with",
+  ["bina-solutions.digital-office.co.il", "https://console.bina-solutions.digital-office.co.il/#/m/x",
+   "  Dgo-Extend.Bina-Solutions.Digital-Office.co.il/phone ", "link.bina-solutions.digital-office.co.il."]
+    .every((a) => C.hostBase(a) === "bina-solutions.digital-office.co.il"));
+ok("a door's label never cuts a name down to its TLD", C.hostBase("link.example") === "link.example");
+ok("the phone itself, a bare word and an IP are no DGO's address",
+  ["localhost", "console.localhost:8080", "dgo-extend.localhost", "bina", "10.0.0.5", "", "http://"]
+    .every((a) => C.hostBase(a) === ""));
+const N = "0123456789abcdef01234567";
+ok("the second way goes to the DGO's own «חיבור טלפון», with the phone's mark",
+  C.hubPhoneUrl("bina-solutions.digital-office.co.il", N) ===
+    "https://dgo-extend.bina-solutions.digital-office.co.il/connect?phone=1&from=phone&n=" + N, C.hubPhoneUrl("bina-solutions.digital-office.co.il", N));
+ok("no address, or no mark, goes nowhere", C.hubPhoneUrl("localhost", N) === "" && C.hubPhoneUrl("example.org", "") === "" &&
+  C.hubPhoneUrl("example.org", "<x>") === "");
+ok("the hub hands the invite back to the phone's own pairing screen, never to an address it was given",
+  C.phoneReturnUrl(invite, N) === "http://dgo-extend.localhost:8080/connect?join=" + encodeURIComponent(invite) + "&n=" + N &&
+  C.phoneReturnUrl(invite, "https://evil.example/") === "http://dgo-extend.localhost:8080/connect?join=" + encodeURIComponent(invite));
+const now = 1_000_000_000_000, asked = { n: N, base: "example.org", at: now - 60_000 };
+ok("an invite handed back for the phone's own request joins", C.handedBack(invite, N, asked, now) === true);
+ok("an invite in a link the phone did not ask for never joins by itself",
+  C.handedBack(invite, N, null, now) === false &&                                  // nothing asked
+  C.handedBack(invite, "f".repeat(24), asked, now) === false &&                     // another mark
+  C.handedBack(invite, N, { ...asked, at: now - 16 * 60_000 }, now) === false &&    // asked too long ago
+  C.handedBack(invite, N, { ...asked, base: "other.org" }, now) === false &&        // from another DGO than the one asked
+  C.handedBack(invite, N, { ...asked, base: "le.org" }, now) === false &&           // a suffix is not a DGO's name
+  C.handedBack(invite, N, { ...asked, base: C.hostBase("example.org:8443") }, now) === true && // a port is no other DGO
+  C.handedBack("DGOPAIR1:abc", N, asked, now) === false);                           // not an invite
+ok("an office with no door sends the phone to its hub's «חיבור טלפון», by the console's own /go/ form",
+  C.hubConsoleUrl("https://link.example.org") === "https://console.example.org/go/dgo-extend/connect?phone=1" && C.hubConsoleUrl("") === "");
+
 console.log(fails ? `\n${fails} broken promise(s).` : "\nall promises kept.");
 process.exit(fails ? 1 : 0);

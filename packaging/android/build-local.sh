@@ -17,6 +17,8 @@
 #   ./packaging/android/build-local.sh                       # arm64 (a phone), core only
 #   ./packaging/android/build-local.sh --abi x86_64          # an emulator on an x86_64 host
 #   ./packaging/android/build-local.sh --door https://…      # the business's door, compiled in (DGO-1332)
+#   ./packaging/android/build-local.sh --apps catalog        # the root lists every app of the catalog (default: core)
+#   ./packaging/android/build-local.sh --debuggable          # an APK a debugger and `run-as` may open (default: not)
 #   ./packaging/android/build-local.sh --check               # …and prove the office root answers, first
 #   ./packaging/android/build-local.sh --clean               # drop the cached SDK/gradle and start over
 #
@@ -29,6 +31,11 @@
 # cache's own. An APK signed by another key does NOT install over the last (INSTALL_FAILED_UPDATE_INCOMPATIBLE),
 # so the script prints the signer's SHA-256: the same line as `apksigner verify` on the APK already on the
 # phone means this one installs over it.
+#
+# Debuggable: not, unless asked (DGO-3686, DGO-3730). The build type is still `debug` — one key, no store
+# signing — but the APK does not say android:debuggable: its private files stay closed to `run-as` over a
+# cable, and Android runs the framework's compiled code, not its interpreter (a debuggable first start stood
+# under «isn't responding» on the office's test phone). `--debuggable` is for a developer's own phone.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,6 +45,11 @@ out="${repo}/ci-artifacts/dgo-1328/apk"
 abi=arm64-v8a
 door="${DGO_PHONE_DOOR:-}"
 version=""
+# Which manifests the APK's office root carries (office-root.sh DGO_ROOT_APPS). This build carries no machine,
+# so nothing but the core can run in it: `core` is its shape (DGO-3686). `--apps catalog` is the old one, every
+# app of the catalog — 99 offers on a phone that could run none of them.
+apps=core
+debuggable=0
 code=""
 check=0
 clean=0
@@ -57,15 +69,21 @@ while [ $# -gt 0 ]; do
     --door) [ $# -ge 2 ] || die "--door needs a URL"; door="$2"; shift ;;
     --door=*) door="${1#*=}" ;;
     --version) [ $# -ge 2 ] || die "--version needs a value"; version="$2"; shift ;;
+    --apps) [ $# -ge 2 ] || die "--apps needs core or catalog"; apps="$2"; shift ;;
+    --apps=*) apps="${1#*=}" ;;
     --version-code) [ $# -ge 2 ] || die "--version-code needs a value"; code="$2"; shift ;;
+    --debuggable) debuggable=1 ;;
     --check) check=1 ;;
     --clean) clean=1 ;;
-    -h|--help) sed -n '2,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
   shift
 done
 case "${abi}" in arm64-v8a|x86_64) ;; *) die "--abi is arm64-v8a or x86_64, not ${abi}" ;; esac
+# said here, before the two Go builds: office-root.sh refuses a wrong value too, but only after them, and an
+# empty one (`--apps=`) reached it as «not set» and built the whole catalog without a word
+case "${apps}" in core|catalog) ;; *) die "--apps is core or catalog, not '${apps}'" ;; esac
 command -v docker >/dev/null || die "docker is needed (and the engine it talks to)"
 docker info >/dev/null 2>&1 || die "the docker engine does not answer"
 [ -z "${door}" ] || [[ "${door}" =~ ^https://[A-Za-z0-9._~:/%-]+$ ]] || die "--door is not a plain https URL"
@@ -102,6 +120,7 @@ run_tc() {
     -e DGO_APP_VERSION="${version:-0.2.local-$(date -u +%m%d-%H%M)}" \
     -e DGO_APP_VERSION_CODE="${code:-$(date -u +%y%m%d%H)}" \
     -e DGO_PHONE_DOOR="${door}" \
+    -e DGO_ANDROID_DEBUGGABLE="${debuggable}" \
     -e DGO_ANDROID_DEBUG_KEYSTORE_FILE="${DGO_ANDROID_DEBUG_KEYSTORE_FILE:-${cache}/debug.keystore}" \
     -e DGO_MACHINE_URL="${DGO_MACHINE_URL:-}" -e DGO_MACHINE_MANIFEST="${DGO_MACHINE_MANIFEST:-}" \
     -v "${repo}:${repo}" -v "${cache}:${cache}" -w "${repo}/packaging/android" \
@@ -192,7 +211,7 @@ root="$(mktemp -d)"; trap 'rm -rf "${root}"' EXIT
 # THIS office — the check below then answered installed=true for a phone's root (measured 2026-11-06;
 # android-app.yml builds it in $RUNNER_TEMP for the same reason, without the note).
 cp "${cache}/bin/dgo" "${root}/dgo"
-DGO="${root}/dgo" bash "${here}/native/office-root.sh" "${root}/office-root" \
+DGO="${root}/dgo" DGO_ROOT_APPS="${apps}" bash "${here}/native/office-root.sh" "${root}/office-root" \
   || die "the office root was refused (above)"
 mkdir -p "${here}/app/src/main/assets"   # gradle's asset root: absent in a fresh checkout (it is built)
 python3 - "${root}/office-root" "${here}/app/src/main/assets/office-root.zip" <<'PY' \
@@ -242,10 +261,25 @@ apk="${out}/dgo-android-local-${abi}.apk"
 cp "${apk_in}" "${apk}"
 
 # ── said, not assumed: the signer IS this key, the libraries and the root are inside ─────────────────
-run_tc bash -c "bt=\$(ls -d \"\${ANDROID_HOME}\"/build-tools/* | sort -V | tail -1)
-  \"\${bt}/apksigner\" verify --print-certs '${apk}' \
+# Both tools run in the toolchain, which sees this checkout and the cache and nothing else: they read the
+# file gradle wrote (${apk_in}), whose copy ${apk} is — with --out anywhere else they could open nothing,
+# and a pipe into sed answered 0 for it (the certificate's line simply was not printed).
+run_tc bash -c "set -o pipefail; bt=\$(ls -d \"\${ANDROID_HOME}\"/build-tools/* | sort -V | tail -1)
+  \"\${bt}/apksigner\" verify --print-certs '${apk_in}' \
     | sed -n 's/^Signer #1 certificate SHA-256 digest: /apksigner says /p'" \
-  || die "apksigner could not verify ${apk}"
+  || die "apksigner could not verify ${apk_in}"
+# …and it is the kind that was asked for, read from the APK's own manifest (aapt2 prints the line
+# `application-debuggable` for a debuggable one and nothing for the other)
+badging="$(run_tc bash -c "bt=\$(ls -d \"\${ANDROID_HOME}\"/build-tools/* | sort -V | tail -1)
+  \"\${bt}/aapt2\" dump badging '${apk_in}'" 2>&1 || true)"
+# a reading that holds no `package:` line read nothing (no aapt2, an APK it could not open): that is not
+# «not debuggable», and it is said as what it is
+grep -q '^package: ' <<<"${badging}" \
+  || die "aapt2 read nothing of the APK's manifest, so its kind was not checked: $(tail -n 2 <<<"${badging}" | tr '\n' ' ')"
+is_dbg="$(grep -c '^application-debuggable' <<<"${badging}" || true)"
+[ "${is_dbg}" = "${debuggable}" ] \
+  || die "asked for debuggable=${debuggable}, and the APK's manifest says ${is_dbg} (aapt2 dump badging)"
+say "debuggable: $([ "${debuggable}" = 1 ] && echo "yes (--debuggable): run-as and a debugger may open it" || echo "no — its files are closed to run-as, the framework runs compiled")"
 python3 - "${apk}" "${abi}" <<'PY' || die "the APK is missing its own parts"
 import sys, zipfile
 apk, abi = sys.argv[1], sys.argv[2]

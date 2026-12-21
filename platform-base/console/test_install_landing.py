@@ -123,3 +123,23 @@ def test_the_ledgers_business_profile_is_no_longer_the_shells(monkeypatch):
     assert _client(monkeypatch, INSTALLED).get("/api/business").status_code in (200, 404)
     assert "APITOOLS_URL" not in dir(app)
     assert b"/api/business" not in (pathlib.Path(__file__).with_name("static") / "app.js").read_bytes()
+
+
+def test_the_wizards_mark_has_a_size_at_every_window_size():
+    """The mark is an SVG with a viewBox and no size of its own, so a stylesheet the page loads has to give
+    it one — a rule that holds at every window size, not one inside a media query. Without it the mark fills
+    the page's width: 600 of a phone's 720 pixels, the step under it left a third of the screen (DGO-3686).
+    The shell's rule that sized it went with the home's redesign (8d6e77066); the wizard's own sheet has it."""
+    import re
+    static = pathlib.Path(__file__).with_name("static")
+    page = (static / "install.html").read_text(encoding="utf-8")
+    assert '<div class="brand"><span class="logo">' in page       # the classes the rule below is written for
+    sheets = re.findall(r'<link rel="stylesheet" href="/([\w.-]+)"', page)
+    css = "".join((static / name).read_text(encoding="utf-8") for name in sheets)
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)               # a rule inside a comment sizes nothing
+    always = re.sub(r"@(?:media|container|supports)[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
+    # the mark's own rule: `.brand .logo`, bare or under the wizard's head — not another screen's brand
+    # (`.dk .brand .logo`), and a width and a height of its own, not a `max-width` or a `line-height`
+    sized = [body for body in re.findall(r"(?:^|[},])\s*(?:\.wiz-head\s+)?\.brand\s+\.logo\s*\{([^}]*)\}", always)
+             if re.search(r"(?:^|;)\s*width\s*:", body) and re.search(r"(?:^|;)\s*height\s*:", body)]
+    assert sized, "no rule outside a media query gives `.brand .logo` a width and a height"

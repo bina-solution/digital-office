@@ -1149,6 +1149,58 @@ button.pg-live{cursor:pointer}
 .cx-qr:fullscreen canvas{width:min(92vw,92vh)!important;height:auto!important}
 .cx-qr:fullscreen .cx-kv{display:none}
 .cx-cam video{width:100%;height:100%;object-fit:cover;display:block}
+/* …and no video at all before the camera runs: the box says what it says (camOff) on its own ground */
+.cx-cam[data-on="0"] video{visibility:hidden}
+/* the page's end clears the menu's floating control where it stands (the component's own measure; nothing where
+   it is not drawn): a scrolled page hides the heading's control, and the floating one comes back over the corner */
+.pg{padding-bottom:calc(48px + var(--bnv-float-room, 0px))}
+
+/* ── the phone's join screen and the hub's «חיבור טלפון» (DGO-3799): one sentence, one button, one code ── */
+.jn .pg-head{flex-wrap:nowrap;align-items:flex-start}
+.jn .pg-head>:first-child{flex:1 1 auto;min-width:0}
+.jn .pg-actions{flex:none;width:auto;margin-inline-start:auto}
+.jn-card{padding:16px}
+.jn-steps{margin:0 0 14px;padding:0;list-style:none;counter-reset:jn;display:grid;gap:8px}
+.jn-steps li{counter-increment:jn;display:flex;gap:10px;align-items:flex-start;font-size:14.5px;line-height:22px}
+.jn-steps li::before{content:counter(jn);flex:0 0 24px;height:24px;border-radius:50%;background:var(--accent-soft);
+  color:var(--accent-d);font-weight:800;font-size:13px;display:grid;place-items:center}
+.jn-go{width:100%;min-height:48px;font-size:16px}
+.jn .cx-cam{height:auto;aspect-ratio:1/1;max-height:none}
+.jn .cx-cam[data-on="0"]{display:none}
+.jn .cx-cam .frame{inset:14%;border-width:3px}
+.jn .cx-zoom{display:none}
+.jn-say{margin-top:12px}
+.jn-say:empty{display:none}
+.jn-note{margin:-4px 0 12px}
+.jn-more{margin:4px 0 16px;font-size:13.5px}
+.jn-more summary{cursor:pointer;color:var(--sky-d);font-weight:700;min-height:44px;display:flex;align-items:center}
+.jn-done{text-align:center;padding:26px 16px}
+.jn-done h2{font-size:20px;line-height:28px;margin:0 0 6px}
+.jn-big{width:72px;height:72px;border-radius:50%;background:var(--ok);color:var(--olive-ink);
+  display:grid;place-items:center;margin:0 auto 12px}
+.jn-big svg{width:40px;height:40px}
+.jn-ok svg{width:112px;height:112px}
+.jn-spin{width:34px;height:34px;border-radius:50%;border:4px solid var(--accent-soft);border-top-color:var(--accent);
+  animation:jn-spin 1s linear infinite;margin:0 auto 12px}
+@keyframes jn-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.jn-spin{animation:none}}
+.jn-done .cx-actions{justify-content:center;margin-top:16px}
+.jn-pc{display:grid;gap:14px;justify-items:center}
+.jn-qrwrap{position:relative;min-height:120px}
+.jn-qrwrap canvas{width:min(320px,72vw)!important;height:auto!important;border-radius:10px;border:1px solid var(--line);transition:opacity .4s}
+.jn-ok{position:absolute;inset:0;display:grid;place-items:center;color:var(--ok)}
+.jn-pc .jn-steps{justify-self:stretch;max-width:440px;width:100%;margin-inline:auto}
+.jn-state{font-size:13.5px;color:var(--muted);display:flex;align-items:center;gap:8px;text-align:center}
+.jn-state[data-ok="1"]{color:var(--ink)}
+.jn-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--sky);animation:jn-beat 1.4s infinite}
+.jn-dot[data-ok="1"]{background:var(--ok);animation:none}
+@keyframes jn-beat{50%{opacity:.25}}
+.jn-alt{max-width:440px;text-align:center}
+.jn-alt:empty{display:none}
+.jn-ask{padding:22px 16px;text-align:center}
+.jn-ask h2{font-size:20px;line-height:28px;margin:0}
+.jn-who{font-size:13px;color:var(--muted);margin:6px 0 16px}
+.jn-row{margin-top:10px}
 .cx-cam .frame{position:absolute;inset:4%;border:2px solid var(--olive-ink);border-radius:14px;
                box-shadow:0 0 0 100vmax var(--scrim)}
 .cx-cam .off{position:absolute;inset:0;display:grid;place-items:center;color:var(--olive-ink);font-size:13px;text-align:center;padding:20px}
@@ -1196,6 +1248,10 @@ button.pg-live{cursor:pointer}
     </div>
     <div class="pg-actions">
       <button class="btn ghost sm" id="btnBack" type="button" data-lang-he="חזרה ללשכות" data-lang-en="Back to the offices">חזרה ללשכות</button>
+      <!-- the menu's one control, in the heading: with none of the page's own the component floats one over the
+           page's corner, and on a phone it lay over «פענוח הקוד» and the camera (DGO-3799). BinaNav draws its
+           icon and owns its click; the stylesheet shows it only where the menu is a drawer. -->
+      <button class="bnv-burger" id="navToggle" type="button" data-nav-toggle="תפריט" aria-label="תפריט" data-lang-attr="aria-label" data-lang-he="תפריט" data-lang-en="Menu"></button>
     </div>
   </header>
 
@@ -1204,6 +1260,67 @@ button.pg-live{cursor:pointer}
   <div class="pg-note" id="selfLine"></div>
   <!-- an office that only dials: said before any code is shown, with why and what would change it -->
   <div id="reachLine"></div>
+
+  <!-- THE PHONE'S OWN SCREEN (DGO-3799). A phone that waits for an invite — its core names «connect» as the one verb
+       that stands (GET api/pair) — sees this and nothing of the pairing below: one sentence, one button, the way
+       WhatsApp Web links a phone. The scan joins at once (the invite is the host's consent, the scan the person's);
+       the second way is the DGO's own sign-in, at its address; the third, a code pasted. connect.js phoneMode. -->
+  <div id="phoneMode" class="hidden">
+    <section class="pg-card jn-card" id="phoneScan">
+      <ol class="jn-steps">
+        <li><span><span data-lang-he="במחשב, בלשכה:" data-lang-en="On the computer, in the DGO:">במחשב, בלשכה:</span>
+          <b data-lang-he="הרחבת הלשכה ← חיבור טלפון" data-lang-en="DGO Extend → Connect a phone">הרחבת הלשכה ← חיבור טלפון</b>.
+          <span data-lang-he="יופיע קוד." data-lang-en="A code appears.">יופיע קוד.</span></span></li>
+        <li><span><span data-lang-he="כאן:" data-lang-en="Here:">כאן:</span>
+          <b data-lang-he="סריקת הקוד" data-lang-en="Scan the code">סריקת הקוד</b>,
+          <span data-lang-he="והמצלמה אל הקוד." data-lang-en="and point the camera at it.">והמצלמה אל הקוד.</span></span></li>
+      </ol>
+      <button class="btn jn-go" id="btnPhoneScan" type="button" data-lang-he="סריקת הקוד" data-lang-en="Scan the code">סריקת הקוד</button>
+      <div id="phoneCam"></div>
+      <div class="jn-say" id="phoneSay" aria-live="polite"></div>
+    </section>
+    <section class="pg-card jn-card" id="phoneAddr">
+      <div class="pg-cardhead"><h2 data-lang-he="או: כתובת הלשכה וסיסמה" data-lang-en="Or: the DGO's address and password">או: כתובת הלשכה וסיסמה</h2></div>
+      <div class="field">
+        <label for="phoneHost" data-lang-he="כתובת הלשכה" data-lang-en="The DGO's address">כתובת הלשכה</label>
+        <input id="phoneHost" dir="ltr" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="bina-solutions.digital-office.co.il">
+      </div>
+      <div class="pg-note jn-note" data-lang-he="נפתח דף הכניסה של הלשכה: שם המשתמש והסיסמה שלכם שם." data-lang-en="The DGO's sign-in page opens: your user name and password go there.">נפתח דף הכניסה של הלשכה: שם המשתמש והסיסמה שלכם שם.</div>
+      <button class="btn ghost jn-go" id="btnPhoneSignin" type="button" data-lang-he="המשך לכניסה" data-lang-en="Continue to sign in">המשך לכניסה</button>
+      <div class="jn-say" id="phoneAddrSay" aria-live="polite"></div>
+    </section>
+    <details class="jn-more" id="phonePaste">
+      <summary data-lang-he="יש לי קוד להדבקה" data-lang-en="I have a code to paste">יש לי קוד להדבקה</summary>
+      <div class="field"><textarea id="phonePasteText" class="mono" rows="3" placeholder="DGOJOIN1:…" aria-label="הקוד מהלשכה" data-lang-attr="aria-label" data-lang-he="הקוד מהלשכה" data-lang-en="The code from the DGO"></textarea></div>
+      <button class="btn ghost" id="btnPhonePaste" type="button" data-lang-he="חיבור" data-lang-en="Connect">חיבור</button>
+      <div class="jn-say" id="phonePasteSay" aria-live="polite"></div>
+    </details>
+  </div>
+  <!-- …and while it joins, and once it has: what the phone is doing, then that it is connected -->
+  <section class="pg-card jn-done hidden" id="phoneDone" aria-live="polite"></section>
+
+  <!-- THE HUB'S «חיבור טלפון» (connect?phone=1, DGO-3799): the console on the computer shows a QR — an invite this DGO
+       mints for one phone, by a name of its own, valid ten minutes — and says the moment a phone took it. enterHub. -->
+  <section class="pg-card jn-pc hidden" id="hubPhone">
+    <div class="jn-qrwrap"><canvas id="hubQr" class="hidden" width="0" height="0"></canvas><div class="jn-ok hidden" id="hubOk" aria-hidden="true"></div></div>
+    <ol class="jn-steps">
+      <li><span><span data-lang-he="פותחים בטלפון את יישום" data-lang-en="On the phone, open the">פותחים בטלפון את יישום</span> <b>DGO</b>
+        ← <b data-lang-he="הרחבת הלשכה" data-lang-en="DGO Extend">הרחבת הלשכה</b>.</span></li>
+      <li><span><span data-lang-he="מקישים" data-lang-en="Tap">מקישים</span> <b data-lang-he="סריקת הקוד" data-lang-en="Scan the code">סריקת הקוד</b>.</span></li>
+      <li><span data-lang-he="מכוונים את המצלמה לקוד שכאן." data-lang-en="Point the camera at the code here.">מכוונים את המצלמה לקוד שכאן.</span></li>
+    </ol>
+    <div class="jn-state" id="hubState" aria-live="polite"></div>
+    <div class="pg-note jn-alt" id="hubAlt"></div>
+  </section>
+  <!-- connect?phone=1&from=phone: the phone came here through the DGO's own sign-in (the second way); one press mints its
+       invite and hands it back to the phone's own console, on the phone itself — never to another host. hubAsk. -->
+  <section class="pg-card jn-ask hidden" id="hubAsk">
+    <h2 id="hubAskTitle"></h2>
+    <div class="jn-who" id="hubAskWho" data-lang-he="הטלפון ישתמש ביישומים של העדר. אפשר לנתק אותו כאן, במסך «הרחבת הלשכה»." data-lang-en="The phone will use the herd's apps. It can be disconnected here, on the DGO Extend screen.">הטלפון ישתמש ביישומים של העדר. אפשר לנתק אותו כאן, במסך «הרחבת הלשכה».</div>
+    <button class="btn jn-go" id="btnHubYes" type="button" data-lang-he="חיבור" data-lang-en="Connect">חיבור</button>
+    <div class="jn-row"><button class="btn ghost" id="btnHubNo" type="button" data-lang-he="לא עכשיו" data-lang-en="Not now">לא עכשיו</button></div>
+    <div class="jn-say" id="hubAskSay" aria-live="polite"></div>
+  </section>
 
   <!-- the three doors, on the page itself: the side menu collapses to icons on a narrow window, and a
        door nobody can see is a door that does not exist -->
@@ -1257,7 +1374,9 @@ button.pg-live{cursor:pointer}
       <input type="file" id="fileImg" accept="image/*" class="hidden">
     </div>
     <div class="cx-cam" id="camBox" data-on="0">
-      <video id="cam" playsinline muted></video>
+      <!-- the poster is a transparent pixel: with none, Android's WebView draws its own grey play glyph over an
+           empty <video>, and it stood huge over the camera box (DGO-3799) -->
+      <video id="cam" playsinline muted poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
       <div class="frame hidden" id="camFrame"></div>
       <div class="off" id="camOff" data-lang-he="המצלמה כבויה" data-lang-en="The camera is off">המצלמה כבויה</div>
     </div>

@@ -448,7 +448,11 @@ async function loadContext() {
   $("btnAdd").disabled = !!h.error;
   if (h.error) $("btnAdd").title = h.refused ? h.error : L("אינה זמינה מכאן: ללשכה הזאת אין גישה למחשב שהיא רצה עליו", "Not available from here: this office has no access to the computer it runs on");
   if (h.refused) {   // an office that refuses linking in words (a phone, DGO-1328): its own sentence, not the one below
-    $("home").innerHTML = `<div class="callout warn subline">${ticks(h.error)}</div>`;
+    // — and said ONCE. The office's card says it too (loadSelf draws the 409 of `api/pair`, which is this very
+    // sentence): drawn a second time under the first it read as two problems (seen on the phone, DGO-3686).
+    // Whichever of the two answers last settles it — this one draws nothing when the card already holds the
+    // sentence, and the card takes this copy away when it comes second; a card that failed to load leaves it.
+    $("home").innerHTML = $("selfRefused") ? "" : `<div class="callout warn subline" id="homeRefused">${ticks(h.error)}</div>`;
     return;
   }
   if (h.error) {
@@ -1153,8 +1157,13 @@ async function boot() {
       ? `<div class="callout warn" id="selfRefused">${ticks(e.message)}</div>`
       : `<div class="callout bad"><b>${L("פרטי הלשכה לא נטענו:", "The office's details did not load:")}</b> ${esc(e.message)}</div>`;
     if (refused) {
-      // …and every verb refused the same way: a phone pairs and installs nothing (DGO-1328)
-      for (const id of ["btnRename", "btnGive", "btnConnect", "btnAdd"]) $(id)?.classList.add("hidden");
+      // …and every verb refused the same way: a phone pairs and installs nothing (DGO-1328). A verb the office
+      // names as standing stays: a phone that waits for an invite takes it on the pairing screen, and its own
+      // sentence sends the person there — with the button put away nobody could follow it (DGO-3686).
+      const stands = (e.body && e.body.stands) || [];
+      for (const [id, verb] of [["btnRename", "rename"], ["btnGive", "give"], ["btnConnect", "connect"], ["btnPhone", "phone"], ["btnAdd", "add"]])
+        if (!stands.includes(verb)) $(id)?.classList.add("hidden");
+      $("homeRefused")?.remove();   // the same sentence, drawn first by loadContext: said once, here
     }
   });
   loadJoin();

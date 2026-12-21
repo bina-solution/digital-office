@@ -29,6 +29,14 @@
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <!-- the camera, for one thing: a page of this DGO's own that scans a code — the phone joins the herd by
+         scanning the QR its console shows (DGO-3799). Asked of the owner by Android's own dialog the first time such
+         a page asks (OfficeActivity.onPermissionRequest), and given only to the DGO's own pages. Without it the
+         WebView refused every getUserMedia and the scan said «the browser blocks the camera». A phone with no
+         camera installs the app all the same. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!-- the apps a person can open on this phone (Phone.apps): Android 11+ shows an app only the packages it
          says it looks for — every launcher entry, and nothing else of them -->
     <queries>

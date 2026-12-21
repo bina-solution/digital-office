@@ -6,9 +6,10 @@
 //
 // Its routes, as the screen reads them on load (static/app.js boot):
 //
-//	GET  /api/pair               409 {"error": <the sentence>} — the screen draws a refusal as a STATE: the
-//	                             sentence where the office's card stands, and the two verbs that would be
-//	                             refused the same way put away (loadSelf)
+//	GET  /api/pair               409 {"error": <the sentence>, "stands": [<verb>…]} — the screen draws a
+//	                             refusal as a STATE: the sentence where the office's card stands, and the
+//	                             verbs that would be refused the same way put away — all but those in
+//	                             "stands" (loadSelf): «connect», while the phone waits for an invite
 //	GET  /api/pair/giving        404 (an office that gives nothing: the card is drawn without that cell)
 //	GET  /api/context            the new-office form's facts, all empty, home.error the sentence: the «add»
 //	                             button is drawn disabled (loadContext)
@@ -68,20 +69,59 @@ type server struct {
 // New answers «הרחבת הלשכה» on a phone.
 func New(c Config) http.Handler { return &server{c: c, now: time.Now} }
 
+// joining is where this phone's join of the herd stands, read once: "joined", "asking" (its request waits on the
+// host's screen), "open" (a joiner that waits for the screen's invite), "declared" (a join the Android app or .env
+// declares, not landed yet) or "" (the app declares no joiner). A declared join refuses every code the screen
+// takes (Take: 409), so its phone keeps the home and a sentence of its own, never a scan that cannot work
+// (DGO-3799).
+func (s *server) joining() string {
+	if s.c.Joiner == nil {
+		return ""
+	}
+	st := s.c.Joiner.Status()
+	if joined, _ := st["joined"].(map[string]any); len(joined) > 0 {
+		return "joined"
+	}
+	if st["state"] == "waiting" || st["state"] == "asking" {
+		return "asking"
+	}
+	if by, _ := st["declared_by"].(string); by != "" && by != "screen" {
+		return "declared"
+	}
+	return "open"
+}
+
+// stands names the verbs of linking this phone DOES answer, by the names the screen's buttons carry. Until it
+// has asked or joined, a phone with a joiner takes the host's invite on the pairing screen («צימוד לשכה»,
+// /connect) — the screen its own sentence sends the person to. The screen puts away every verb a refusal
+// covers, so without this the sentence pointed at a button that was not there (seen on the phone, DGO-3686).
+func standing(joining string) []string {
+	if joining == "open" {
+		return []string{"connect"}
+	}
+	return []string{}
+}
+
 // Refusal is the one sentence every verb of linking answers on a phone, and the office's card shows.
-func (s *server) refusal() string {
-	if s.c.Joiner != nil {
-		st := s.c.Joiner.Status()
-		if joined, _ := st["joined"].(map[string]any); len(joined) > 0 {
-			return "הטלפון הצטרף לעדר: הזהות שלו והקישור נכתבו, וכרטיס ההצטרפות מראה אל מי. " +
-				"המנהרה שתביא את היישומים של העדר אל הטלפון היא השלב הבא, ועד אז אין כאן מה לצמד."
-		}
-		if st["state"] == "waiting" || st["state"] == "asking" {
-			return "הטלפון מבקש להצטרף לעדר — כרטיס ההצטרפות מראה את הבקשה ואת טביעת האצבע שלה, " +
-				"ומאשרים אותה במסך «הרחבת הלשכה» של הלשכה המארחת. עד אז אין כאן מה לצמד."
-		}
+func (s *server) refusal() string { return s.said(s.joining()) }
+
+// said is that sentence for one reading of the phone's place. An answer that carries the sentence AND the
+// verbs that stand reads the place once and says both of it: two readings could fall on either side of the
+// moment the phone asks, and the sentence would point at a button the same answer had put away.
+func (s *server) said(joining string) string {
+	switch joining {
+	case "joined":
+		return "הטלפון הצטרף לעדר: הזהות שלו והקישור נכתבו, וכרטיס ההצטרפות מראה אל מי. " +
+			"המנהרה שתביא את היישומים של העדר אל הטלפון היא השלב הבא, ועד אז אין כאן מה לצמד."
+	case "asking":
+		return "הטלפון מבקש להצטרף לעדר — כרטיס ההצטרפות מראה את הבקשה ואת טביעת האצבע שלה, " +
+			"ומאשרים אותה במסך «הרחבת הלשכה» של הלשכה המארחת. עד אז אין כאן מה לצמד."
+	case "open":
 		return "הטלפון הזה עוד אינו לשכה בעדר. מצרפים אותו בהזמנה: יוצרים אותה במסך «הרחבת הלשכה» של הלשכה המארחת, " +
 			"וסורקים או מדביקים אותה כאן, ב«צימוד לשכה». צימוד בהצעה ובקוד תשובה אינו אפשרי מהטלפון."
+	case "declared":
+		return "הטלפון הזה עוד אינו לשכה בעדר. ההצטרפות שלו נקבעה מחוץ למסך הזה, וכרטיס ההצטרפות מראה מי קבע אותה " +
+			"ואיפה היא עומדת. קוד שנסרק כאן לא ישנה אותה, ולכן אין כאן מה לצמד."
 	}
 	if s.c.Door != "" {
 		return "הטלפון הזה עוד אינו לשכה בעדר: הוא מגיע לעסק דרך הדלת שלו (`" + s.c.Door + "`), ושם כל הלשכות מחוברות. " +
@@ -120,6 +160,20 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		file.URL.Path = strings.TrimPrefix(p, "/static")
 	case p == "/connect": // app.py's /connect: the pairing screen
 		file.URL.Path = "/connect.html"
+	case p == "/" && s.joining() == "open":
+		// A phone that waits for an invite opens «הרחבת הלשכה» on joining: the home's one verb that stands is
+		// «connect», so the screen IS that one — the scan of the console's QR is the next tap, not two screens
+		// and a tab away (DGO-3799, the owner: «בכמה לחיצות», like WhatsApp Web). Asked or joined, it is the home.
+		// By a redirect, never by serving connect.html as "/": the two pages share one Last-Modified (the app
+		// unpacks them in the same second), so a WebView revalidating "/" was answered 304 and kept whichever page
+		// it had — the pairing screen on a joined phone (the second reader). "/" is the home's alone.
+		to := "/connect"
+		if r.URL.RawQuery != "" {
+			to += "?" + r.URL.RawQuery
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, to, http.StatusFound)
+		return
 	}
 	if screen.Serve(w, file, dir) {
 		return
@@ -197,7 +251,8 @@ func (s *server) api(w http.ResponseWriter, p string) {
 	empty := map[string]any{"items": []any{}, "count": 0}
 	switch p {
 	case "/api/pair":
-		reply(w, http.StatusConflict, map[string]any{"error": s.refusal()})
+		at := s.joining()
+		reply(w, http.StatusConflict, map[string]any{"error": s.said(at), "stands": standing(at)})
 	case "/api/pair/giving":
 		reply(w, http.StatusNotFound, map[string]any{"error": "not_found"})
 	case "/api/context":

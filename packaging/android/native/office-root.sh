@@ -10,9 +10,18 @@
 # :8080), whose .env stays in the copy. The root is put together in the copy and checked there — every
 # value that run minted is absent from it, every app it runs has its manifest — and marked last, so a
 # refused root is never one `dgo` would take; only then is it copied to <out>.
-#   DGO   a dgo built for this machine: its compiler renders, so no Python is needed
+#   DGO             a dgo built for this machine: its compiler renders, so no Python is needed
+#   DGO_ROOT_APPS   which manifests the root carries (DGO-3686):
+#                     catalog  every app of the catalog — the core's, and each one the install wizard may offer
+#                              to an APK that also carries the machine (containers on the phone). The default,
+#                              and what an APK built before this switch carried.
+#                     core     the core's own apps and nothing else: an APK with no machine can run nothing
+#                              else, so it offers nothing else, lists no app of a client, and holds only what
+#                              it runs («רק יישומי הליבה», the owner, msg 5982).
 set -euo pipefail
 out="${1:?usage: office-root.sh <out>}"
+apps="${DGO_ROOT_APPS:-catalog}"
+case "${apps}" in catalog|core) ;; *) echo "office-root.sh: DGO_ROOT_APPS is catalog or core, not ${apps}" >&2; exit 2 ;; esac
 dgo="$(cd "$(dirname "${DGO:?DGO: a dgo built for this machine}")" && pwd)/$(basename "${DGO}")"
 repo="$(git rev-parse --show-toplevel)"
 commit="$(git -C "${repo}" rev-parse HEAD)"
@@ -47,10 +56,19 @@ cp platform.state.yaml "${root}/"
 # every app's manifest — the core's and every one the install wizard may offer (141 KB): a container app is
 # listed by the core and runs in the machine, whose compose files stay there (android-path.md)
 "${dgo}" enabled-apps > enabled.txt 2> enabled.err || { cat enabled.err >&2; exit 1; }   # the core resolves
-for m in platform-base/*/app.json apps/*/app.json; do
-  mkdir -p "${root}/$(dirname "${m}")"
-  cp "${m}" "${root}/${m}"
-done
+if [ "${apps}" = core ]; then
+  # the core's own apps, as the core itself resolved them — one manifest per line of its answer
+  while read -r dir id; do
+    [ -f "${dir}/${id}/app.json" ] || { echo "office-root.sh: the core's ${id} has no manifest in ${dir}/" >&2; exit 1; }
+    mkdir -p "${root}/${dir}/${id}"
+    cp "${dir}/${id}/app.json" "${root}/${dir}/${id}/app.json"
+  done < enabled.txt
+else
+  for m in platform-base/*/app.json apps/*/app.json; do
+    mkdir -p "${root}/$(dirname "${m}")"
+    cp "${m}" "${root}/${m}"
+  done
+fi
 mkdir -p "${root}/.generated/registry"
 cp .generated/registry/console.modules.yaml "${root}/.generated/registry/"
 # the office record's vocabulary: the install wizard's hue and animal are checked against the palette and
@@ -71,9 +89,15 @@ for d in platform-base/notifications/static platform-base/app-management/static 
 done
 
 manifests="$(find "${root}" -name app.json | wc -l | tr -d ' ')"
-catalog="$(ls platform-base/*/app.json apps/*/app.json | wc -l | tr -d ' ')"
+if [ "${apps}" = core ]; then
+  # exactly the core's apps: one more is an app the phone cannot run. `|| true`: grep answers 1 when it counts
+  # nothing, and under `set -e` that ended the script here without a word — the line below says it instead
+  catalog="$(grep -c . enabled.txt || true)"
+else
+  catalog="$(ls platform-base/*/app.json apps/*/app.json | wc -l | tr -d ' ')"
+fi
 [ "${manifests}" = "${catalog}" ] && [ "${manifests}" -gt 0 ] \
-  || { echo "office-root.sh: ${manifests} manifests of the catalog's ${catalog}" >&2; exit 1; }
+  || { echo "office-root.sh: ${manifests} manifests of the ${apps}'s ${catalog}" >&2; exit 1; }
 while read -r dir id; do   # and every app the core runs among them
   [ -f "${root}/${dir}/${id}/app.json" ] || { echo "office-root.sh: the core's ${id} has no manifest in the root" >&2; exit 1; }
 done < enabled.txt

@@ -64,6 +64,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        OfficeActivity.warm(this);   // the WebView's library loads from the first moment, off this thread
         prefs = getSharedPreferences("office", MODE_PRIVATE);
         // the first start runs for long under emulation: a phone that dozes meanwhile stops its network
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

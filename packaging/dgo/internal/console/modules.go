@@ -118,6 +118,9 @@ func (s *Server) modules(r *http.Request) ([]*yamlish.Map, bool) {
 	if !ok {
 		return nil, false
 	}
+	if s.gone != nil && s.gone() {
+		all = s.answered(all)
+	}
 	known := map[string]bool{}
 	for _, t := range all {
 		k, ok := setKey(get(t, "id"))
@@ -161,6 +164,25 @@ func (s *Server) modules(r *http.Request) ([]*yamlish.Map, bool) {
 	}
 	all = append(all, views...)
 	return all, sortByOrder(all)
+}
+
+// answered is this office's own tiles that something in this process answers, on an office whose containers
+// will never come (Config.Gone — the phone's core in an APK that carries no machine): a tile that embeds
+// /a/<app>/ stays when the app has a door here (Config.Doors) or is the control plane's, and a tile that
+// embeds nothing of an app stays as it is. The others — «סודות», «התראות», «מחשבים» on such a phone — could
+// only open the page that says the app is not on this phone, so the rail does not offer them (DGO-3686).
+// The linked offices' tiles and the machine's are added after this, and are not its business.
+func (s *Server) answered(tiles []*yamlish.Map) []*yamlish.Map {
+	out := make([]*yamlish.Map, 0, len(tiles))
+	for _, t := range tiles {
+		embed, _ := get(t, "embed").(string)
+		app, of := strings.CutPrefix(embed, "/a/")
+		app = strings.TrimSuffix(app, "/")
+		if !of || s.doors[app] != nil || (s.door != nil && embed == planePrefix) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // moreTiles is Config.More's answer read as an /api/modules document: its modules that are mappings with

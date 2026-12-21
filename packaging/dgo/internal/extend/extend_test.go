@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newExtend(t *testing.T, door string) *server {
@@ -189,5 +191,118 @@ func TestAPhoneThatJoinsShowsItsJoin(t *testing.T) {
 	s.c.Joiner = nil // a phone with no join: again is one more refused verb, as before
 	if code, _, _ := do(t, s, "POST", "/api/join/again"); code != 409 {
 		t.Fatalf("POST /api/join/again with no joiner: %d", code)
+	}
+}
+
+// A phone that waits for an invite opens «הרחבת הלשכה» on the joining screen itself, so the scan is its next tap
+// (DGO-3799); one that asked, or joined, opens on the home as before — and so does a phone with no join at all.
+// "/" is asked as a WebView asks again for a page it holds (If-Modified-Since): the joining screen comes by a
+// redirect that is never kept, and "/" itself is only ever the home — the two pages share one Last-Modified, so
+// a "/" that was either page answered 304 and the WebView kept the wrong one (the second reader).
+func TestAPhoneThatWaitsForAnInviteOpensOnJoining(t *testing.T) {
+	home := func(s *server) string {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/", nil)
+		req.Header.Set("If-Modified-Since", time.Now().Add(time.Hour).UTC().Format(http.TimeFormat))
+		s.ServeHTTP(rec, req)
+		switch rec.Code {
+		case http.StatusFound:
+			if loc, cc := rec.Header().Get("Location"), rec.Header().Get("Cache-Control"); loc != "/connect" || cc != "no-store" {
+				t.Fatalf("the joining screen is a redirect to /connect that is never kept: %q %q", loc, cc)
+			}
+			code, _, body := do(t, s, "GET", "/connect")
+			if code != 200 {
+				t.Fatalf("GET /connect: %d", code)
+			}
+			return body
+		case http.StatusNotModified: // the page it holds for "/" is the home: read what that is
+			code, _, body := do(t, s, "GET", "/")
+			if code != 200 {
+				t.Fatalf("GET /: %d", code)
+			}
+			return body
+		}
+		t.Fatalf("GET /: %d", rec.Code)
+		return ""
+	}
+	s := newExtend(t, "")
+	if got := home(s); !strings.Contains(got, "הרחבת הלשכה") {
+		t.Fatalf("a phone with no joiner opens on the home: %q", got)
+	}
+	f := &fakeJoiner{status: map[string]any{"state": "off", "joined": map[string]any{}}}
+	s.c.Joiner = f
+	if got := home(s); !strings.Contains(got, "צימוד") {
+		t.Fatalf("a phone that waits for an invite opens on joining: %q", got)
+	}
+	if code, _, body := do(t, s, "GET", "/connect"); code != 200 || !strings.Contains(body, "צימוד") {
+		t.Fatalf("/connect stays the joining screen: %d", code)
+	}
+	f.status = map[string]any{"state": "waiting", "joined": map[string]any{}}
+	if got := home(s); !strings.Contains(got, "הרחבת הלשכה") {
+		t.Fatalf("a phone whose request waits opens on the home, where its join card stands: %q", got)
+	}
+	f.status = map[string]any{"state": "joined", "joined": map[string]any{"vps1": map[string]any{}}}
+	if got := home(s); !strings.Contains(got, "הרחבת הלשכה") {
+		t.Fatalf("a joined phone opens on the home: %q", got)
+	}
+	// a join the app declares takes no code from the screen: its phone keeps the home, failed or not
+	f.status = map[string]any{"state": "failed", "joined": map[string]any{}, "declared_by": "app"}
+	if got := home(s); !strings.Contains(got, "הרחבת הלשכה") {
+		t.Fatalf("a phone whose app declares its join opens on the home: %q", got)
+	}
+	f.status = map[string]any{"state": "failed", "joined": map[string]any{}, "declared_by": "screen"}
+	if got := home(s); !strings.Contains(got, "צימוד") {
+		t.Fatalf("a phone whose screen-made join failed opens on joining, to take another code: %q", got)
+	}
+	// a deep page of the home is never the joining screen: only the home's own address is
+	f.status = map[string]any{"state": "off", "joined": map[string]any{}}
+	if code, _, body := do(t, s, "GET", "/map/vps1/meet"); code != 200 || !strings.Contains(body, "הרחבת הלשכה") {
+		t.Fatalf("/map/vps1/meet: %d %q", code, body)
+	}
+}
+
+// The screen puts away every verb a refusal covers. The sentence of a phone that waits for an invite sends the
+// person to «צימוד לשכה» — so that one verb is named as standing, and only while it is true (DGO-3686).
+func TestThePairingScreenStandsWhileThePhoneWaitsForAnInvite(t *testing.T) {
+	stands := func(s *server) string {
+		code, out, _ := do(t, s, "GET", "/api/pair")
+		verbs, ok := out["stands"].([]any)
+		if code != 409 || !ok {
+			t.Fatalf("GET /api/pair is a refusal with a list of what stands, always: %d %v", code, out)
+		}
+		names := []string{}
+		for _, v := range verbs {
+			names = append(names, v.(string))
+		}
+		return strings.Join(names, " ")
+	}
+	s := newExtend(t, "")
+	if got := stands(s); got != "" {
+		t.Fatalf("a phone with no joiner answers no verb of linking: %q", got)
+	}
+	f := &fakeJoiner{status: map[string]any{"state": "off", "joined": map[string]any{}}}
+	s.c.Joiner = f
+	_, out, _ := do(t, s, "GET", "/api/pair")
+	if got := stands(s); got != "connect" || !strings.Contains(out["error"].(string), "צימוד לשכה") {
+		t.Fatalf("the sentence sends the person to «צימוד לשכה», so its button stands: %q %v", got, out)
+	}
+	f.status = map[string]any{"state": "waiting", "joined": map[string]any{}}
+	if got := stands(s); got != "" {
+		t.Fatalf("a request that waits on the host's screen takes no second invite: %q", got)
+	}
+	f.status = map[string]any{"state": "joined", "joined": map[string]any{"vps1": map[string]any{}}}
+	if got := stands(s); got != "" {
+		t.Fatalf("a joined phone has nothing left to pair: %q", got)
+	}
+	// a join the app declares refuses every code the screen takes (Take: 409): neither the button nor the
+	// sentence sends the person to a scan that cannot work (the second reader, DGO-3799)
+	f.status = map[string]any{"state": "failed", "joined": map[string]any{}, "declared_by": "app"}
+	_, out, _ = do(t, s, "GET", "/api/pair")
+	if got := stands(s); got != "" || strings.Contains(out["error"].(string), "צימוד לשכה") {
+		t.Fatalf("a declared join takes no code from the screen, by button or by sentence: %q %v", got, out)
+	}
+	f.status = map[string]any{"state": "failed", "joined": map[string]any{}, "declared_by": "screen"}
+	if got := stands(s); got != "connect" {
+		t.Fatalf("a join the screen made, failed, takes another code: %q", got)
 	}
 }

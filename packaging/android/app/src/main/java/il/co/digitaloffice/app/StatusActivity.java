@@ -65,6 +65,7 @@ public class StatusActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        OfficeActivity.warm(this);   // the WebView's library loads while this screen waits for the core
         open = getIntent().getBooleanExtra(OPEN, false);
 
         content = new LinearLayout(this);

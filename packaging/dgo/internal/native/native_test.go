@@ -605,6 +605,20 @@ func TestContainerAppsOpenFromTheMachinesConsole(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, MachineFile), []byte(fmt.Sprintf("%d %s\n", port, token)), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// «up» is what the edge has PROVED (machineGate): while a proof is in flight, a request gets the page that waits
+	// for the machine — one proof at a time, no request waits on a booting machine — and the status pass the core
+	// started as it opened can be the one proving just then. On four cores that raced this request 5 runs in 200, and
+	// it read v0.4.3's eighth candidate red in CI (DGO-3520). So wait until the status says the machine is up: the
+	// proof is in, and every request from here on goes to the machine (a proof made inline by a request is the gate's
+	// own case, TestTheMachineMustProveItsToken).
+	for until := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if b, _ := os.ReadFile(filepath.Join(dir, StatusFile)); strings.Contains(string(b), `"containers":{"state":"up"`) {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("the machine up: the status never said so in 10 s")
+		}
+	}
 	if code, body := do("POST", "/a/n8n/api/pair", `{"code": "123"}`); code != http.StatusOK || body != "the machine's n8n\n" {
 		t.Fatalf("the machine up: %d %q, want its n8n's answer", code, body)
 	}
@@ -769,5 +783,28 @@ func TestThePhonesJoinIsTheCoresOwn(t *testing.T) {
 	j, _ = joinOf(t.TempDir(), t.TempDir(), t.Logf)
 	if st := j.Step(context.Background()); st["state"] != "invalid" || st["error"] == "" {
 		t.Fatalf("a declaration the core cannot read: %v", st)
+	}
+}
+
+// A phone with no machine keeps the tiles of the machine's apps when its build names the business's door: the
+// page behind such a tile links the same app at the door (serve.Absent, DGO-1332). The console leaves them out
+// only where neither answers (DGO-3686) — and never on an office that is not such a phone.
+func TestTheMachinesTilesGoOnlyWhereNoDoorAnswersEither(t *testing.T) {
+	for _, c := range []struct {
+		machine, door string
+		want          bool
+	}{
+		{"none", "", true},
+		{"none", "https://console.example.co.il/", false},
+		{"none", "http://console.example.co.il/", true}, // not a door: serve.PhoneDoor takes https alone
+		{"", "", false},
+		{"", "https://console.example.co.il/", false},
+		{"fetch", "", false},
+	} {
+		t.Setenv("DGO_MACHINE", c.machine)
+		t.Setenv("DGO_PHONE_DOOR", c.door)
+		if got := nothingAnswers(); got != c.want {
+			t.Errorf("DGO_MACHINE=%q DGO_PHONE_DOOR=%q: nothingAnswers() = %v, want %v", c.machine, c.door, got, c.want)
+		}
 	}
 }

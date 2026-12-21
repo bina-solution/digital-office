@@ -74,6 +74,8 @@ builds the same artifact from this checkout on any Linux machine with Docker:
 ./packaging/android/build-local.sh --check            # …and prove the office root answers first
 ./packaging/android/build-local.sh --abi x86_64       # an emulator on an x86_64 host
 ./packaging/android/build-local.sh --door https://…   # DGO_PHONE_DOOR compiled in
+./packaging/android/build-local.sh --apps catalog     # every app's manifest in the root (default: the core's)
+./packaging/android/build-local.sh --debuggable       # an APK `run-as` and a debugger may open (default: not)
 ```
 
 It does what the workflow's `apk` job does — `dgo` and `forward-auth` for the phone as the app's native

@@ -63,6 +63,19 @@ android {
         }
     }
 
+    // Both builders assemble the `debug` type: one key, no store signing. «Debuggable» is a separate thing, and
+    // it is what DGO-3730 measured: it opens the app's private files to `run-as` over a cable, and it makes
+    // Android run the framework in its interpreter instead of its compiled code — on the office's test phone
+    // the first frame of the first screen waited more than five seconds and Android drew «isn't responding»
+    // (trace: MainActivity, ViewRootImpl.performDraw under ExecuteSwitchImpl, DGO-3686). A builder that hands
+    // the APK to a person says DGO_ANDROID_DEBUGGABLE=0 (build-local.sh does, unless asked otherwise). Unset
+    // is what the workflow has always built: that choice is the release's own.
+    buildTypes {
+        debug {
+            debuggable((System.getenv('DGO_ANDROID_DEBUGGABLE') ?: '1').trim() != '0')
+        }
+    }
+
     // dgo ships as lib/arm64-v8a/libdgo.so and runs from the app's native-library directory: an app that
     // targets Android 10+ cannot execute a file it wrote, and the store forbids code fetched from anywhere
     // else — so every program the app runs is inside the APK, extracted at install.

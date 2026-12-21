@@ -82,6 +82,14 @@ type Config struct {
 	// (plane.go doorOf); an id not here is the container's — Upstream's, or Fallback's — as always. Read
 	// only on the native side, and asked before Fallback: a door is this process's own answer.
 	Doors map[string]http.Handler
+	// Gone, when it answers true, says this office's containers will never answer and nothing leads to them
+	// from here: the phone's core in an APK that carries no machine, names none to fetch (DGO-1089) and names
+	// no business's door. The rail then leaves out each tile of this office's own that nothing in this
+	// process answers (answered, modules.go) — it could only open the page that says the app is not on this
+	// phone, a dead end without a door (DGO-3686). nil, or false, is every office that has an engine, the
+	// phone whose machine is still to come (its tiles wake it), and the phone that names a door (that page
+	// links the app there, DGO-1332): their tiles stay.
+	Gone func() bool
 }
 
 // builtIn is the console's files compiled into this binary (builtin.go, -tags consoleembed), or nil:
@@ -107,6 +115,7 @@ type Server struct {
 	office   *officeRecord
 	door     http.Handler            // /a/app-management/ to a control plane on a socket (plane.go), or nil
 	doors    map[string]http.Handler // Config.Doors
+	gone     func() bool             // Config.Gone
 	now      func() time.Time
 	// Config.More: another console's tiles, the phone's machine's — or nil
 	more func(*http.Request) []byte
@@ -130,6 +139,7 @@ func New(c Config) (*Server, error) {
 	}
 	s.native = true
 	s.doors = maps.Clone(c.Doors) // the caller's map may change; this server's doors do not
+	s.gone = c.Gone
 	switch {
 	case c.Static != "":
 		if s.static, err = filepath.Abs(c.Static); err != nil {

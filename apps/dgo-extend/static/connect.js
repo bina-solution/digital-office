@@ -251,6 +251,86 @@ function shortFingerprint(pub) {
   return (s.slice(0, 4) + "-" + s.slice(4, 8));
 }
 
+// Why the camera did not turn on, in the words a person can act on: `e` is what getUserMedia threw, `secure` the
+// BROWSER's own verdict on the page (window.isSecureContext). «Insecure» is never a guess from the host's name: the
+// guess called every *.localhost insecure, the phone opens this screen on dgo-extend.localhost — a secure context —
+// and so it was sent to fix a connection that was fine, while the real cause, a camera its app had not been given,
+// went unsaid (DGO-3799).
+function cameraReason(e, secure) {
+  var name = (e && e.name) || "";
+  if (secure === false)
+    return L("הדפדפן חוסם מצלמה בחיבור לא מאובטח — פתחו את הלשכה ב־https", "The browser blocks the camera on an insecure connection — open the office over https");
+  if (name === "NotAllowedError" || name === "SecurityError" || name === "PermissionDeniedError")
+    return L("לא ניתנה הרשאה למצלמה. בטלפון: בהגדרות הטלפון ← DGO ← הרשאות ← מצלמה; בדפדפן: סמל המנעול שליד הכתובת. אחר כך לוחצים שוב.",
+             "The camera was not allowed. On a phone: Settings → Apps → DGO → Permissions → Camera; in a browser: the lock beside the address. Then press again.");
+  if (name === "NotFoundError" || name === "OverconstrainedError" || name === "DevicesNotFoundError")
+    return L("לא נמצאה מצלמה במכשיר הזה — אפשר לבחור תמונה של הקוד, או להדביק אותו", "No camera was found on this device — choose a picture of the code, or paste it");
+  if (name === "NotReadableError" || name === "TrackStartError" || name === "AbortError")
+    return L("המצלמה תפוסה בידי יישום אחר — סוגרים אותו ולוחצים שוב", "Another app is holding the camera — close it and press again");
+  if (name === "NoMediaDevices")
+    return L("הדפדפן הזה לא נותן גישה למצלמה — אפשר לבחור תמונה של הקוד, או להדביק אותו", "This browser gives no access to a camera — choose a picture of the code, or paste it");
+  return L("המצלמה לא נדלקה: ", "The camera did not turn on: ") + (name || L("שגיאה", "error")) + L(" — אפשר לבחור תמונה שצולמה בטלפון", " — you can choose a picture taken with a phone");
+}
+
+// ── THE PHONE AND THE HUB (DGO-3799): the addresses between them, pure so the selftest holds them ─────────────
+// A DGO's address is the name a person says — bina-solutions.digital-office.co.il — and its doors are labels on
+// it: console., dgo-extend., link., auth., signin. Any of them, typed or read off an invite, stands for the DGO.
+var DOOR_LABELS = ["console", "dgo-extend", "link", "auth", "signin"];
+var HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:\d{1,5})?$/;
+// the phone's own pairing screen, as its core serves it: 127.0.0.1:8080 for *.localhost (CameraOrigins.CORE_PORT).
+// The screen itself, not the console around it: the mark the phone wrote before it left lives in this screen's
+// own storage, and no console link is built by hand (G95).
+var PHONE_SCREEN = "http://dgo-extend.localhost:8080/";
+var HANDBACK_TTL_MS = 15 * 60 * 1000;
+var NONCE_RE = /^[a-f0-9]{16,64}$/;
+
+// hostBase is the DGO an address names, or "" for what is no DGO's address on the internet (the phone itself).
+function hostBase(addr) {
+  var s = String(addr == null ? "" : addr).trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, "");
+  s = s.split(/[\/?#]/)[0].replace(/\.$/, "");
+  if (!HOST_RE.test(s)) return "";
+  var name = s.replace(/:\d+$/, "");
+  if (name === "localhost" || /\.localhost$/.test(name) || /^[\d.]+$/.test(name)) return "";
+  var cut = s.split(".");
+  // a door's label comes off, never down to a bare TLD: «link.example» stays a name of two labels
+  if (cut.length > 2 && DOOR_LABELS.indexOf(cut[0]) >= 0) cut.shift();
+  return cut.join(".");
+}
+// hubPhoneUrl is where the phone goes for the second way: the DGO's own sign-in, then its «חיבור טלפון» with
+// the phone's one-time mark, which comes back with the invite (handedBack). "" for an address that is no DGO's.
+// The hub's half is the pairing page itself with ?phone=1 — never a path of its own: every lowercase name is an
+// office's id, and /phone was the declaration page of the herd's office «phone» (the second reader, DGO-3799).
+function hubPhoneUrl(addr, nonce) {
+  var base = hostBase(addr);
+  if (!base || !NONCE_RE.test(String(nonce || ""))) return "";
+  return "https://dgo-extend." + base + "/connect?phone=1&from=phone&n=" + nonce;
+}
+// phoneReturnUrl is the one place the hub sends an invite: the phone's own pairing screen, on the device that
+// asked — a fixed address, never one read from the request (no open redirect).
+function phoneReturnUrl(text, nonce) {
+  var n = NONCE_RE.test(String(nonce || "")) ? String(nonce) : "";
+  return PHONE_SCREEN + "connect?join=" + encodeURIComponent(stripSpace(text)) + (n ? "&n=" + n : "");
+}
+// handedBack: an invite that came in a link joins only when it answers THIS phone's own request — the mark it
+// wrote before it left for the sign-in, still fresh, from the DGO it was sent to. Anything else is a link someone
+// made, and a link someone made never joins a phone by itself.
+function handedBack(text, nonce, asked, now) {
+  if (!asked || !NONCE_RE.test(String(nonce || "")) || asked.n !== nonce) return false;
+  if (!(now - Number(asked.at) >= 0 && now - Number(asked.at) < HANDBACK_TTL_MS)) return false;
+  var inv;
+  try { inv = parseInvite(text); } catch (e) { return false; }
+  // names, not ports: an address typed with one (example.org:8443) is the same DGO as its invite's host
+  var base = String(asked.base || "").replace(/:\d+$/, ""), host = inv.host.replace(/:\d+$/, "");
+  return !!base && (host === base || host.slice(-(base.length + 1)) === "." + base);
+}
+// hubConsoleUrl is the «חיבור טלפון» of the DGO a hub address names (an office with no door of its own sends
+// the phone to its hub's); "" when the address is no DGO's. The console's own form, /go/<ref>, which it resolves
+// when the link is opened and which survives a typed sign-in — a #/m/ route does not (G95, DGO-1433).
+function hubConsoleUrl(hub) {
+  var base = hostBase(hub);
+  return base ? "https://console." + base + "/go/dgo-extend/connect?phone=1" : "";
+}
+
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 // The browser half. Guarded so the pure half above is testable in node (tests/connect-selftest.mjs).
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -261,7 +341,9 @@ var API = {
   offerExpired: offerExpired, codesMatch: codesMatch, digitsOf: digitsOf,
   formatCountdown: formatCountdown, describeOffer: describeOffer, shortFingerprint: shortFingerprint,
   hebrewWithTokens: hebrewWithTokens, ticks: ticks, sentence: sentence,
-  replaceRefusal: replaceRefusal
+  replaceRefusal: replaceRefusal, cameraReason: cameraReason,
+  hostBase: hostBase, hubPhoneUrl: hubPhoneUrl, phoneReturnUrl: phoneReturnUrl, handedBack: handedBack,
+  hubConsoleUrl: hubConsoleUrl
 };
 if (typeof module !== "undefined" && module.exports) { module.exports = API; }
 if (typeof window !== "undefined") { window.DgoConnect = API; }
@@ -277,6 +359,9 @@ if (typeof document !== "undefined") (function () {
   // so it is set where the server answered, never guessed from which panel is open.
   var state = { offer: null, rid: null, timer: null, poll: null, code: null, link: null,
                 scanner: null, stream: null, role: null, zoom: 1, cam: null };
+  // which screen this is (DGO-3799): PHONE — a phone that waits for an invite, its own screen (enterPhone);
+  // HUB — the computer's «חיבור טלפון», connect?phone=1 (enterHub). Neither shows the pairing's three doors.
+  var PHONE = false, HUB = false;
 
   // ── one place every server call goes through, so the "not built yet" answer is one behaviour ──
 /* @bina-said:start */
@@ -304,6 +389,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       // that does not match, a record that is already here. Only a body-less 404/405/501 is the
       // route itself missing, and only that one should be guessed at.
       err.said = !!body.error;
+      err.body = body;   // the rest of a refusal: a phone's 409 names the verbs that stand (phoneMode)
       throw err;
     }
     return body;
@@ -391,6 +477,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   }
 
   function setMode(m) {
+    if (PHONE || HUB) return;   // the phone's screen and the hub's «חיבור טלפון» have no doors to switch between
     if (MODES.indexOf(m) < 0) m = "show";
     mode = m;
     renderWays();
@@ -662,6 +749,9 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     alerts("");
     var video = $("cam");
     try {
+      // no mediaDevices at all: an insecure page (the browser hides it there) or a browser without cameras — said
+      // by cameraReason, not as «undefined is not an object»
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw { name: "NoMediaDevices" };
       // FULL RESOLUTION, asked for explicitly. The default a browser hands out is 640x480, and a
       // code on another machine's screen across a desk is then ~1 pixel per module — measured
       // 2026-10-04: the laptop's camera saw the other screen plainly and decoded nothing. `ideal`
@@ -678,6 +768,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       $("btnScan").disabled = true;
       $("btnScanStop").disabled = false;
       $("scanState").innerHTML = '<span class="pill ok">' + L("המצלמה פועלת", "The camera is on") + '</span>';
+      if (PHONE) phoneCamera(true);
       await detectLoop(video);
     } catch (e) {
       cameraFailed(e);
@@ -686,12 +777,12 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
 
   function cameraFailed(e) {
     stopCamera();
-    var insecure = location.protocol !== "https:" && !/^(localhost|127\.|\[::1\])/.test(location.hostname);
+    var why = cameraReason(e, window.isSecureContext !== false);
     $("camOff").classList.remove("hidden");
-    $("camOff").textContent = insecure
-      ? L("הדפדפן חוסם מצלמה בחיבור לא מאובטח — פתחו את הלשכה ב־https או ב־localhost", "The browser blocks the camera on an insecure connection — open the office over https or on localhost")
-      : L("המצלמה לא נדלקה: ", "The camera did not turn on: ") + (e && e.name ? e.name : L("שגיאה", "error")) + L(" — אפשר לבחור תמונה שצולמה בטלפון", " — you can choose a picture taken with a phone");
+    $("camOff").textContent = why;
     $("scanState").innerHTML = '<span class="pill bad">' + L("המצלמה כבויה", "The camera is off") + '</span>';
+    // the phone's screen keeps no box for a camera that is off: the reason stands under the button
+    if (PHONE) $("phoneSay").innerHTML = '<div class="callout warn">' + esc(why) + "</div>";
   }
 
   function stopCamera() {
@@ -705,6 +796,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     if ($("camOff")) $("camOff").classList.remove("hidden");
     if ($("btnScan")) $("btnScan").disabled = false;
     if ($("btnScanStop")) $("btnScanStop").disabled = true;
+    if (PHONE) phoneCamera(false);
   }
 
   // Continuous focus and exposure where the camera offers them, and its optical/digital zoom as a
@@ -822,6 +914,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   function onScanned(text) {
     stopCamera();
     $("scanState").innerHTML = '<span class="pill ok">' + L("נסרק", "Scanned") + '</span>';
+    if (PHONE) { phoneJoin(text); return; }   // the phone joins on the scan itself (phoneMode)
     acceptText(text, "scan");
   }
 
@@ -905,7 +998,9 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       box.innerHTML = '<div class="callout bad"><b>' + L("הקוד לא נקרא:", "The code was not read:") + "</b> " + hebrewWithTokens(e.message) + "</div>";
       return;
     }
-    var dirSaid = { use: L("הלשכה הזאת תראה את שלה", "This office will see its apps"), serve: L("היא תראה את הלשכה הזאת", "It will see this office"),
+    // the invite's direction is the INVITING office's sentence (join_api.invite_create; its «הזמנה» dialog: use = «הלשכה
+    // הזאת רואה את שלה», this = the host): read here, on the joining side, it is said mirrored (DGO-3799)
+    var dirSaid = { serve: L("הלשכה הזאת תראה את שלה", "This office will see its apps"), use: L("היא תראה את הלשכה הזאת", "It will see this office"),
                     both: L("שתיהן יראו זו את זו", "Both will see each other") }[inv.direction] || "";
     box.innerHTML =
       '<div class="callout"><b>' + L("נקראה הזמנה.", "An invite was read.") + "</b> " +
@@ -1026,6 +1121,9 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
       // 409 = the office REFUSES in words (it has no identity yet, and the sentence names the
       // command): said here, before a code is asked for and refused. Anything else is an older
       // server, and the line stays empty.
+      // …and a PHONE that waits for an invite says so the same way, naming «connect» as the one verb that stands:
+      // it gets its own screen, not the pairing's (DGO-3799)
+      if (!HUB && e.status === 409 && e.body && (e.body.stands || []).indexOf("connect") >= 0) { enterPhone(); return; }
       var el = $("reachLine");
       if (el && e.status === 409 && e.message) {
         el.innerHTML = '<div class="callout warn" id="selfRefused">' + sentence(e.message) + "</div>";
@@ -1062,7 +1160,339 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   }
   $("direction").addEventListener("change", renderGiveLine);
 
+  // ── THE PHONE (DGO-3799): one sentence, one button — the computer shows a code, the phone scans it and is
+  //    connected. The scan is the person's consent and the invite the host's, so the join starts on the scan
+  //    itself. The second way is the DGO's own sign-in at its address; the third, a code pasted.
+  var ASKED_KEY = "dgo-extend.phone-asked", HOST_KEY = "dgo-extend.phone-host";
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  function nonce() {
+    var b = new Uint8Array(12);
+    (window.crypto || window.msCrypto).getRandomValues(b);
+    return Array.prototype.map.call(b, function (x) { return (x < 16 ? "0" : "") + x.toString(16); }).join("");
+  }
+  // a line of the page in both languages, so the language switch keeps it (data-lang-he/en are what it reads)
+  function said(el, he, en) {
+    if (!el) return;
+    el.setAttribute("data-lang-he", he); el.setAttribute("data-lang-en", en);
+    el.textContent = L(he, en);
+  }
+  function retitle(he, en, subHe, subEn) {
+    said(document.querySelector(".pg-head h1"), he, en);
+    said(document.querySelector(".pg-head .pg-sub"), subHe, subEn);
+    document.title = L(he, en);
+    var nav = mountNav(); if (nav) nav.setBrand({ name: L(he, en) });
+  }
+  // what neither screen has: the three doors, their steps and panels, the pairing's lines, «חזרה ללשכות»
+  function bare() {
+    ["ways", "steps", "panelShow", "panelScan", "panelPaste", "panelDone", "selfLine", "reachLine", "btnBack"].forEach(function (id) {
+      var el = $(id); if (el) el.classList.add("hidden");
+    });
+    document.querySelector(".pg").classList.add("jn");
+    alerts("");
+  }
+
+  function enterPhone() {
+    if (PHONE || HUB) return;
+    stopCamera();
+    PHONE = true;
+    bare();
+    retitle("חיבור הטלפון לעדר", "Connect the phone to the herd",
+            "קוד על מסך המחשב, סריקה כאן — והטלפון מחובר.", "A code on the computer's screen, a scan here — and the phone is connected.");
+    var nav = mountNav();
+    if (nav) nav.setItems("way", [
+      { id: "scan", label: L("סריקת הקוד", "Scan the code"), icon: "camera", onClick: phoneScan },
+      { id: "addr", label: L("כתובת וסיסמה", "Address and password"), icon: "key",
+        onClick: function () { $("phoneHost").focus(); $("phoneAddr").scrollIntoView({ block: "center" }); } }
+    ], 0);
+    try { $("phoneHost").value = localStorage.getItem(HOST_KEY) || ""; } catch (e) { /* a private window keeps nothing */ }
+    $("phoneMode").classList.remove("hidden");
+    handBack();
+  }
+  // the camera box is the scan panel's own (its decoder, its frame): on the phone it moves under the button
+  function phoneScan() {
+    if (state.starting && !state.stream) return;   // still opening (Android's dialog, the first frames): one request
+    if (state.stream) { stopCamera(); return; }
+    var box = $("camBox"), host = $("phoneCam");
+    if (box && host && box.parentNode !== host) host.appendChild(box);
+    $("phoneSay").innerHTML = "";
+    state.starting = true;
+    startCamera().then(function () { state.starting = false; }, function () { state.starting = false; });
+  }
+  function phoneCamera(on) {
+    var b = $("btnPhoneScan"); if (!b) return;
+    if (!on) state.starting = false;
+    said(b, on ? "עצירת המצלמה" : "סריקת הקוד", on ? "Stop the camera" : "Scan the code");
+    b.classList.toggle("ghost", !!on);
+  }
+
+  function phoneShow(html) {
+    $("phoneMode").classList.add("hidden");
+    var done = $("phoneDone");
+    done.innerHTML = html;
+    done.classList.remove("hidden");
+  }
+  function phoneBack() {
+    $("phoneDone").classList.add("hidden");
+    $("phoneDone").innerHTML = "";
+    $("phoneMode").classList.remove("hidden");
+  }
+  // the office's drawn check (the page stamps BinaNav; a glyph would be an emoji, G129)
+  function check() { return (typeof BinaNav !== "undefined" && BinaNav.svg) ? BinaNav.svg("check") : ""; }
+
+  // A code read (scanned, pasted or handed back) joins the phone: its own server signs the offer with the invite
+  // and asks the hub's door; the answer is followed here until it ends, in the hub's own words.
+  async function phoneJoin(text, how, agreed) {
+    var say = $(how === "paste" ? "phonePasteSay" : "phoneSay");
+    var inv;
+    try {
+      inv = parseInvite(text);
+    } catch (e) {
+      say.innerHTML = '<div class="callout warn">' + esc(L("זה לא קוד חיבור של לשכה. במחשב, בלשכה: הרחבת הלשכה ← חיבור טלפון — וסורקים את הקוד שם.",
+        "This is not a DGO's connect code. On the computer, in the DGO: DGO Extend → Connect a phone — and scan the code there.")) + "</div>";
+      return;
+    }
+    // The scan joins at once only where the phone gives nothing: «serve» is the inviting DGO's sentence for «the phone
+    // sees my apps», what «חיבור טלפון» mints. Any other invite would have the phone serve the inviter, so it is shown
+    // first — who, and what it would see — and joins on a press (the second reader, DGO-3799).
+    if (inv.direction !== "serve" && !agreed) {
+      phoneShow("<h2>" + esc(L("להתחבר אל ", "Connect to ") + inv.label + "?") + "</h2>" +
+                '<div class="pg-note">' + esc(inv.direction === "use"
+                  ? L("הלשכה הזאת תראה את היישומים של הטלפון.", "That DGO would see the phone's apps.")
+                  : L("הטלפון והלשכה הזאת יראו זה את זה.", "The phone and that DGO would see each other.")) +
+                ' <span class="tok">' + esc(inv.host) + "</span></div>" +
+                '<div class="cx-actions"><button class="btn jn-go" id="btnPhoneYes" type="button">' + esc(L("חיבור", "Connect")) + "</button>" +
+                '<button class="btn ghost" id="btnPhoneNo" type="button">' + esc(L("ביטול", "Cancel")) + "</button></div>");
+      $("btnPhoneYes").addEventListener("click", function () { phoneJoin(text, how, true); });
+      $("btnPhoneNo").addEventListener("click", phoneBack);
+      return;
+    }
+    phoneShow('<div class="jn-spin" aria-hidden="true"></div><h2>' + esc(L("מתחבר אל ", "Connecting to ") + inv.label) + "…</h2>" +
+              '<div class="pg-note">' + esc(L("הזהות של הטלפון והקישור נכתבים", "The phone's identity and the link are being written")) + "</div>");
+    var st;
+    try {
+      // the phone's own side of the link: it uses the herd's apps (the hub's invite says the same from its side)
+      st = await post("api/join/accept", { text: stripSpace(text), direction: "use" });
+    } catch (e) {
+      return phoneFailed(e.message);
+    }
+    for (var i = 0; i < 90 && (st.state === "asking" || st.state === "waiting"); i++) {
+      if (st.state === "waiting") {
+        phoneShow('<div class="jn-spin" aria-hidden="true"></div><h2>' + esc(JOIN_SAID.waiting) + "</h2>" +
+                  (st.note ? '<div class="pg-note">' + ticks(st.note) + "</div>" : ""));
+      }
+      await sleep(2000);
+      try { st = (await api("api/join")).joiner || st; } catch (e) { /* the next read answers */ }
+    }
+    if (st.state === "joined") return phoneJoined(inv);
+    phoneFailed((JOIN_SAID[st.state] || st.state) + (st.error ? " — " + st.error : "") + (st.note ? " " + st.note : ""));
+  }
+  function phoneJoined(inv) {
+    phoneShow('<div class="jn-big" aria-hidden="true">' + check() + "</div><h2>" + esc(L("הטלפון מחובר לעדר", "The phone is connected to the herd")) + "</h2>" +
+              '<div class="pg-note">' + esc(L("של ", "of ") + inv.label) +
+              (inv.office ? " · " + esc(L("בשם ", "named ")) + '<span class="tok">' + esc(inv.office) + "</span>" : "") + "</div>" +
+              '<div class="cx-actions"><button class="btn jn-go" id="btnPhoneApps" type="button">' + esc(L("ליישומים", "To the apps")) + "</button></div>");
+    $("btnPhoneApps").addEventListener("click", function () {
+      try { window.top.location.href = "/"; } catch (e) { location.href = "./"; }
+    });
+  }
+  function phoneFailed(why) {
+    phoneShow('<div class="callout bad">' + sentence(why) + "</div>" +
+              '<div class="cx-actions"><button class="btn jn-go" id="btnPhoneAgain" type="button">' + esc(L("לנסות שוב", "Try again")) + "</button></div>");
+    $("btnPhoneAgain").addEventListener("click", async function () {
+      this.disabled = true;
+      // the code given is stopped, so the phone waits for an invite again and a new scan is a new join
+      try { await api("api/join/accept", { method: "DELETE" }); } catch (e) { /* said by the next join */ }
+      phoneBack();
+    });
+  }
+
+  // THE SECOND WAY: the DGO's address, and its own sign-in — the user name and password go to the DGO's page,
+  // never to this one. The phone leaves a one-time mark; the hub's «חיבור» hands the invite back with it.
+  function phoneSignin() {
+    var n = nonce(), url = hubPhoneUrl($("phoneHost").value, n);
+    if (!url) {
+      $("phoneAddrSay").innerHTML = '<div class="callout warn">' + esc(L("כתובת של לשכה היא שם כמו bina-solutions.digital-office.co.il",
+        "A DGO's address is a name like bina-solutions.digital-office.co.il")) + "</div>";
+      return;
+    }
+    try {
+      localStorage.setItem(HOST_KEY, hostBase($("phoneHost").value));
+      localStorage.setItem(ASKED_KEY, JSON.stringify({ n: n, base: hostBase($("phoneHost").value), at: Date.now() }));
+    } catch (e) { /* without storage the code comes back to the paste box, and a press joins */ }
+    $("btnPhoneSignin").disabled = true;
+    try { window.top.location.href = url; } catch (e) { location.href = url; }
+  }
+  // …and back: ?join=<invite>&n=<mark>. The invite leaves the address at once (it holds a key); it joins only as
+  // the answer to this phone's own request (handedBack), and otherwise waits in the paste box for a press.
+  function handBack() {
+    var q = new URLSearchParams(location.search), text = q.get("join"), n = q.get("n") || "";
+    if (!text) return;
+    try { history.replaceState(null, "", location.pathname); } catch (e) { /* not fatal */ }
+    try {
+      if (window.top !== window && /[?&]join=/.test(window.top.location.hash)) window.top.history.replaceState(null, "", "#/m/dgo-extend/connect");
+    } catch (e) { /* a frame of another origin keeps its own address */ }
+    var asked = null;
+    try { asked = JSON.parse(localStorage.getItem(ASKED_KEY) || "null"); localStorage.removeItem(ASKED_KEY); } catch (e) { asked = null; }
+    if (handedBack(text, n, asked, Date.now())) { phoneJoin(text, "addr"); return; }
+    $("phonePaste").open = true;
+    $("phonePasteText").value = stripSpace(text);
+    $("phonePasteSay").innerHTML = '<div class="callout warn">' + esc(L("הקוד הגיע בקישור שהטלפון לא ביקש — לוחצים «חיבור» רק אם ידוע מאיפה הוא.",
+      "The code came in a link this phone did not ask for — press «Connect» only if you know where it came from.")) + "</div>";
+  }
+
+  // ── THE HUB'S «חיבור טלפון» (connect?phone=1): a QR for one phone — an invite by a name of its own, ten minutes,
+  //    one use — and the moment a phone took it. The code is a live invite, so it lives no longer than it must: one
+  //    when the page opens, a new one only on a press once it expired, and an unused one is revoked when the next is
+  //    made and when the page closes — a code photographed off a screen is then good for nothing (the second reader).
+  // until: the code's end by this page's own clock — a sign-in that ran out answers every read with a page, not a
+  // list, and the screen must still end the wait; misses: reads in a row that found no answer (the second reader)
+  var HQ = { id: null, poll: null, busy: false, live: false, until: 0, misses: 0, kept: false };
+  var HUB_TTL_S = 600;
+  function phoneName() { return "phone-" + nonce().slice(0, 6); }
+  async function mintPhone() {
+    var res = await post("api/invite", { office: phoneName(), direction: "serve", ttl_seconds: HUB_TTL_S, reusable: false, label: L("טלפון", "Phone") });
+    if (!res || !res.text || !res.invite) {
+      // a DGO that answers without an invite (a phone's core) mints none: said as the refusal it is
+      var e = new Error(L("הלשכה הזאת לא יוצרת הזמנות", "This DGO does not make invites")); e.status = 409; throw e;
+    }
+    return res;
+  }
+  function hubRevoke(closing) {
+    if (!HQ.id || !HQ.live) return;
+    HQ.live = false;
+    try {
+      fetch("api/invite/" + encodeURIComponent(HQ.id), { method: "DELETE", keepalive: !!closing }).catch(function () {});
+    } catch (e) { /* the code expires in ten minutes anyway */ }
+  }
+  function enterHub() {
+    HUB = true;
+    bare();
+    retitle("חיבור טלפון", "Connect a phone",
+            "סורקים את הקוד ביישום DGO שבטלפון, והטלפון מצטרף לעדר.", "Scan the code with the DGO app on the phone, and the phone joins the herd.");
+    var nav = mountNav();
+    if (nav) nav.setItems("way", [
+      { id: "phone", label: L("חיבור טלפון", "Connect a phone"), icon: "phone", active: true, onClick: function () {} },
+      { id: "pair", label: L("הצטרפות לשכה", "Pair an office"), icon: "link", onClick: function () { location.href = "connect"; } }
+    ], 0);
+    var q = new URLSearchParams(location.search);
+    if (q.get("from") === "phone") { hubAsk(q.get("n") || ""); return; }
+    $("hubPhone").classList.remove("hidden");
+    var base = hostBase(location.host);
+    if (base) $("hubAlt").innerHTML = esc(L("אין מצלמה? בטלפון: ", "No camera? On the phone: ")) + "<b>" + esc(L("כתובת הלשכה", "the DGO's address")) +
+      '</b> — <span class="tok">' + esc(base) + "</span> — " + esc(L("ושם המשתמש והסיסמה שלכם.", "and your user name and password."));
+    // leaving revokes the code on the screen; a page the browser kept and shows again (back) makes a new one, or it
+    // would show a revoked code under «waiting» with nothing reading it (the second reader)
+    window.addEventListener("pagehide", function () { HQ.kept = HQ.live; hubStop(); hubRevoke(true); });
+    window.addEventListener("pageshow", function (e) { if (e.persisted && HQ.kept) { HQ.kept = false; hubMint(); } });
+    hubMint();
+  }
+  function hubStop() { if (HQ.poll) clearInterval(HQ.poll); HQ.poll = null; }
+  function hubState(html, ok) { var el = $("hubState"); el.innerHTML = html; el.dataset.ok = ok ? "1" : "0"; }
+  async function hubMint() {
+    hubStop();
+    hubRevoke(false);
+    $("hubOk").classList.add("hidden");
+    $("hubQr").style.opacity = "";
+    hubState('<span class="jn-dot"></span>' + esc(L("יוצר קוד…", "Making a code…")));
+    var res;
+    try { res = await mintPhone(); } catch (e) { return hubNoDoor(e); }
+    HQ.id = res.invite.id;
+    HQ.live = true;
+    HQ.until = Date.now() + HUB_TTL_S * 1000;
+    HQ.misses = 0;
+    drawQr(res.text, $("hubQr"), "M");
+    hubWaiting();
+    HQ.poll = setInterval(hubRead, 2000);
+  }
+  function hubWaiting() {
+    hubState('<span class="jn-dot"></span>' + esc(L("ממתין לסריקה · הקוד בתוקף 10 דקות", "Waiting for a scan · the code is good for 10 minutes")));
+  }
+  // one read at a time: a slow answer is never overtaken by the next tick (two reads at an expiry minted twice)
+  async function hubRead() {
+    if (document.hidden || HQ.busy || !HQ.poll) return;
+    // past the code's end by this page's clock, the read still runs once: a phone that took it in the last seconds
+    // is connected, never told «expired»; anything else ends the wait
+    var late = Date.now() > HQ.until;
+    HQ.busy = true;
+    var id = HQ.id, row = null;
+    try {
+      var list = (await api("api/invite")).invites || [];
+      row = list.filter(function (r) { return r.id === id; })[0] || null;
+    } catch (e) { row = null; } finally { HQ.busy = false; }
+    if (!HQ.poll || id !== HQ.id) return;
+    if (row && row.state === "used") { HQ.live = false; hubStop(); hubJoined(row); return; }
+    if (late || (row && (row.state === "expired" || row.state === "revoked"))) { hubStop(); hubRevoke(false); hubExpired(); return; }
+    if (!row) {
+      // no answer, or a page instead of the list (a sign-in that ran out): said after three reads in a row
+      if (++HQ.misses === 3) hubState('<span class="jn-dot"></span>' + esc(L("הלשכה לא עונה — אם החיבור שלכם פג, רעננו את הדף", "The DGO does not answer — if your sign-in ran out, reload the page")));
+      return;
+    }
+    if (HQ.misses >= 3) hubWaiting();
+    HQ.misses = 0;
+  }
+  function hubExpired() {
+    $("hubQr").style.opacity = ".12";
+    hubState(esc(L("הקוד פג — הוא לא נסרק בעשר דקות.", "The code expired — it was not scanned in ten minutes.")) +
+             ' <button class="btn sm" id="btnHubNew" type="button">' + esc(L("קוד חדש", "A new code")) + "</button>");
+    $("btnHubNew").addEventListener("click", hubMint);
+  }
+  function hubJoined(row) {
+    $("hubQr").style.opacity = ".12";
+    $("hubOk").innerHTML = check();
+    $("hubOk").classList.remove("hidden");
+    hubState('<span class="jn-dot" data-ok="1"></span><b>' + esc(L("הטלפון ", "The phone ")) + '<span class="tok">' + esc(row.last_office || row.office || "") + "</span> " +
+             esc(L("מחובר", "is connected")) + "</b> · " + esc(L("משתמש ביישומים של העדר", "uses the herd's apps")) +
+             ' <button class="btn ghost sm" id="btnHubAgain" type="button">' + esc(L("חיבור טלפון נוסף", "Connect another phone")) + "</button>", true);
+    $("btnHubAgain").addEventListener("click", hubMint);
+  }
+  // an office with no door of its own (409: no DGO_LINK_HOST) mints no invite: it says so in its own words, and
+  // where it has joined a hub, points at that hub's «חיבור טלפון» — the phone joins the herd there
+  async function hubNoDoor(e) {
+    $("hubQr").classList.add("hidden");
+    if (e.status !== 409) {
+      // not a refusal: the DGO did not answer, or failed — said, with the way to ask again
+      hubState('<div class="callout bad">' + sentence(e.message) + '</div> <button class="btn sm" id="btnHubNew" type="button">' +
+               esc(L("לנסות שוב", "Try again")) + "</button>");
+      $("btnHubNew").addEventListener("click", hubMint);
+      return;
+    }
+    hubState('<div class="callout warn">' + sentence(e.message) + "</div>");
+    try {
+      var j = (await api("api/join")).joiner || {}, joined = j.joined || {}, hubs = [];
+      Object.keys(joined).forEach(function (k) { if (joined[k] && joined[k].hub) hubs.push(joined[k].hub); });
+      if (!hubs.length && j.code && j.code.hub) hubs.push(j.code.hub);
+      var url = hubs.length ? hubConsoleUrl(hubs[0]) : "";
+      if (url) $("hubAlt").innerHTML = esc(L("הלשכה הזאת מצטרפת לעדר של ", "This DGO joins the herd of ")) + '<span class="tok">' + esc(hostBase(hubs[0])) + "</span>" +
+        esc(L(" — הטלפון מתחבר שם: ", " — the phone connects there: ")) + '<a class="link" target="_top" href="' + esc(url) + '">' + esc(L("חיבור טלפון", "Connect a phone")) + "</a>";
+    } catch (x) { /* the sentence above stands alone */ }
+  }
+
+  // connect?phone=1&from=phone: the phone came through the DGO's own sign-in. One press mints its invite and hands it
+  // back to the phone's own pairing screen, on the phone — never to another host (phoneReturnUrl).
+  async function hubAsk(n) {
+    $("hubAsk").classList.remove("hidden");
+    var label = hostBase(location.host);
+    try { var p = await api("api/pair"); label = (p.home && p.home.label) || label; } catch (e) { /* the address names it */ }
+    said($("hubAskTitle"), "לחבר את הטלפון הזה ל־" + label + "?", "Connect this phone to " + label + "?");
+    $("btnHubYes").addEventListener("click", async function () {
+      var b = this; b.disabled = true;
+      $("hubAskSay").innerHTML = "";
+      try {
+        var res = await mintPhone();
+        location.replace(phoneReturnUrl(res.text, n));
+      } catch (e) {
+        b.disabled = false;
+        $("hubAskSay").innerHTML = '<div class="callout bad">' + sentence(e.message) + "</div>";
+      }
+    });
+    $("btnHubNo").addEventListener("click", function () { location.replace(PHONE_SCREEN + "connect"); });
+  }
+
   // ── wiring ───────────────────────────────────────────────────────────────────────────────────
+  $("btnPhoneScan").addEventListener("click", phoneScan);
+  $("btnPhoneSignin").addEventListener("click", phoneSignin);
+  $("phoneHost").addEventListener("keydown", function (ev) { if (ev.key === "Enter") phoneSignin(); });
+  $("btnPhonePaste").addEventListener("click", function () { phoneJoin($("phonePasteText").value, "paste"); });
   $("btnBack").addEventListener("click", function () { location.href = "./"; });
   $("btnOffer").addEventListener("click", mintOffer);
   $("btnStopOffer").addEventListener("click", async function () {
@@ -1103,6 +1533,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
   setMode("show");
   setMode(mode);
   renderSteps();
+  if (new URLSearchParams(location.search).get("phone") === "1") enterHub();
   loadSelf();
   loadGiving();
 })();
