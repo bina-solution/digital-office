@@ -1,6 +1,6 @@
 {
   "name": "@bina/dsh-plugin-voice",
-  "description": "Recording button and live Hebrew dictation in the composer: the browser cuts the audio into segments, this plugin's Host half relays them to the office's own speech service (apitools-asr) and can send the finished transcript into the conversation as a user message",
+  "description": "Recording button and live Hebrew dictation in the composer: the browser cuts the audio into segments, this plugin's Host half relays them to the office's own speech service (hear) and can send the finished transcript into the conversation as a user message",
   "version": "0.1.0",
   "private": true,
   "type": "module",

@@ -1426,6 +1426,27 @@ for i, ln in enumerate(lines if head_detached() else []):
 if unfollowed:
     open('.env', 'w').write('\n'.join(lines))
 print('UNFOLLOWED=' + ','.join(unfollowed))
+# THE HERD'S OWNER (DGO-3869). The people who command the group of the office that converges (its GROUP_OWNER_IDS)
+# command the group of every office it sets up: a client office names no one of its own, and its group, heard through
+# its bot, has no message of his account — on Examplex nobody at all could command, and his «הגדר מודל» went on as plain
+# words (2026-12-20). Written from here, as the office's id is: a fact of the herd, never a line a person types; every
+# line of the key gets it (compose reads the last). Always sent: EMPTY means the converging office names nobody, and
+# the key is emptied — an owner it no longer names never stays behind (the reader); only a converge from before this
+# sends nothing, and then nothing changes. Each id alone is a Telegram id or is dropped: no newline reaches the file.
+said_owner = ''
+if 'DGO_HERD_OWNER_IDS' in os.environ:
+    herd_owner = ','.join(x for x in (v.strip() for v in os.environ['DGO_HERD_OWNER_IDS'].split(','))
+                          if re.fullmatch(r'[0-9]{3,20}', x))
+    text = open('.env').read()
+    line = 'GROUP_HERD_OWNER_IDS=' + herd_owner
+    if re.search(r'^GROUP_HERD_OWNER_IDS=', text, re.M):
+        new = re.sub(r'^GROUP_HERD_OWNER_IDS=.*$', lambda m: line, text, flags=re.M)
+    else:
+        new = text.rstrip('\n') + '\n' + line + '\n' if herd_owner else text
+    if new != text:
+        open('.env', 'w').write(new)
+        said_owner = herd_owner or '-'
+print('HERD_OWNER=' + said_owner)
 # …and every own secret of the office, from the one table (scripts/env-secrets.py, DGO-1220): the template
 # carries them all EMPTY, so the keys just added arrive empty. --if-fresh asks this machine's volumes itself:
 # with no data it fills every key; with data only an EMPTY key whose own app keeps no data yet (an app
@@ -1560,6 +1581,13 @@ def _office_data(office: dict) -> int:
                          (out.get("stderr") or "")[-800:])
 
 
+def herd_owner_env() -> str:
+    """`DGO_HERD_OWNER_IDS=<ids> ` for ENV_MERGE — the people who command THIS office's group (its GROUP_OWNER_IDS, handed
+    to this app as DGO_HERD_OWNER_IDS), written into every office it converges (DGO-3869). Sent empty too: an office
+    that names nobody any more empties it there, never leaves the last one behind."""
+    return f"DGO_HERD_OWNER_IDS={q((os.environ.get('DGO_HERD_OWNER_IDS') or '').strip())} "
+
+
 def step_env(office: dict, ctx: dict, emit) -> dict:
     p = q(office["path"])
     fresh = exec_on(office["machine"], f"test -s {p}/.env", 20).get("code") != 0
@@ -1608,8 +1636,8 @@ def step_env(office: dict, ctx: dict, emit) -> dict:
     old = office.get("renamed_from") or ""
     rename = (f"DGO_RENAME_FROM={q(old)} DGO_RENAME_TO={q(office['domain'])} "
               if old and old != office["domain"] else "")
-    out = must(office["machine"], f"cd {p} && echo {b64} | base64 -d | {rename}DGO_MINT={mint} python3 -", 60,
-               "בדיקת ה־.env נכשלה")
+    out = must(office["machine"], f"cd {p} && echo {b64} | base64 -d | {rename}{herd_owner_env()}DGO_MINT={mint} "
+                                  f"python3 -", 60, "בדיקת ה־.env נכשלה")
     f = parse_facts(out)
     renamed = [k for k in (f.get("RENAMED") or "").split(",") if k]
     kept = [k for k in (f.get("EMAILS_KEPT") or "").split(",") if k]
@@ -1618,6 +1646,10 @@ def step_env(office: dict, ctx: dict, emit) -> dict:
              f"(העותק הקודם נשמר במחשב כ־.env.before-rename-*)")
     if kept:
         emit("כתובות הכניסה של החשבונות נשארו על הדומיין הקודם (הן שמות המשתמש בתוך היישומים): " + ", ".join(kept))
+    if f.get("HERD_OWNER") == "-":
+        emit("בעל העדר הוסר מ־.env (GROUP_HERD_OWNER_IDS): הלשכה המקימה לא מציינת אף אחד")
+    elif f.get("HERD_OWNER"):
+        emit("בעל העדר נכתב ב־.env (GROUP_HERD_OWNER_IDS): הוא נותן פקודות בקבוצה של הלשכה")
     if f.get("DOMAIN") != office["domain"]:
         raise StepFailed(f"ה־.env על המחשב מוגדר לדומיין {f.get('DOMAIN')!r}, ההצהרה אומרת "
                          f"{office['domain']!r}" + (f" (והדומיין הקודם בהצהרה הוא {old!r})" if old else ""),
@@ -2796,14 +2828,27 @@ def with_give(doc: dict) -> dict:
         log.warning("the herd's doors were not applied (%s: %s)", type(e).__name__, str(e)[:200])
     # a client's office we set up is given NOTHING of ours, whatever `serve:` or the floor says (clients.py, DGO-964):
     # the one-way link's second guard, beside the client joiner's own — in a try of its own, so a floor that fails
-    # never takes the cut with it
+    # never takes the cut with it. The one exception is the client line's own `give:` (EXR-5): exactly those apps, by
+    # this office's key and the record's pin (clients.given), in the map's words, and only of what the map serves
+    # already — never NAMED into it (give.merge would hand a named app to every peer `only` does not narrow); a give
+    # that fails costs only the give, and the cut is made without it
     try:
         import clients
         import give
-        cut = clients.withheld(give.load_herd(), doc, declarations())
+        herd_doc, records = give.load_herd(), declarations()
+        cut = clients.withheld(herd_doc, doc, records)
         if cut:
             out = dict(out)
-            out["serve"] = clients.narrow(out.get("serve"), cut)
+            keep = {}
+            try:
+                if any(isinstance(s, dict) and s.get("give") for s in (herd_doc.get(clients.KEY) or {}).values()):
+                    registry = catalog.load_registry(os.environ.get("DGO_REGISTRY_DIR", "/registry"))
+                    keep = {rid: names for rid, names in clients.given(herd_doc, doc, records, registry).items()
+                            if rid in cut}
+            except Exception as e:                      # noqa: BLE001 — never giving a client is never wrong
+                keep = {}
+                log.warning("a client's `give:` was not applied (%s: %s)", type(e).__name__, str(e)[:200])
+            out["serve"] = clients.narrow(out.get("serve"), cut, keep)
             out.setdefault("serve_written", doc.get("serve") or {})
     except Exception as e:                              # noqa: BLE001 — the direction (`use`) still holds the line
         log.warning("the herd's clients were not withheld (%s: %s)", type(e).__name__, str(e)[:200])

@@ -70,7 +70,10 @@ def get(url, tries=3, timeout=25, cap=CAP):
 
 
 def clean(s, limit):
-    s = re.sub(r'<i class="emoji"[^>]*><b>(.*?)</b></i>', r'\1', s or '')
+    s = s or ''
+    if '<' not in s and re.search(r'&lt;/?[a-zA-Z][^<>]{0,200}&gt;', s):
+        s = html.unescape(s)                                # a feed that escaped its HTML twice (inn.co.il: &amp;lt;p&amp;gt;, KNST-30)
+    s = re.sub(r'<i class="emoji"[^>]*><b>(.*?)</b></i>', r'\1', s)
     s = re.sub(r'<br\s*/?>', '\n', s, flags=re.I)
     s = re.sub(r'</(p|div|li|h\d)\s*>', '\n', s, flags=re.I)
     s = re.sub(r'<[^>]+>', '', s)

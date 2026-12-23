@@ -16,7 +16,7 @@ RECORDING is the meeting's recording on the recordings volume (<root>/<session>/
 written beside it: <root>/<session>/flow/{flow.json, data.js}, each whole (a temp file, then rename), so the page never
 reads half of one. Run where that volume is writable: meet-jibri (meet-start mounts it read-only).
 
-HE / WHISPER are the transcriber's answers (apitools-asr: {model, segments: [{start, end, text}]}) on the recording's
+HE / WHISPER are the transcriber's answers (hear: {model, segments: [{start, end, text}]}) on the recording's
 clock — the same the workflow puts on the meeting's MEET item. HE becomes the transcript's lines; WHISPER is used only
 when there is no HE (an English meeting). ANALYSIS is what was understood from them (the step an agent does on «קדימה»):
 
@@ -243,7 +243,7 @@ def main(argv):
     title = str(an.get("title") or room)
     used = ("whisper", "whisper") if main_whisper or not he else ("he", "he")    # the one the lines came from
     m = load(opts[used[0]], used[1]).get("model") if opts.get(used[0]) else None
-    model = str(m.get("name") or "") if isinstance(m, dict) else str(m or "")    # apitools-asr: {name, revision, …}
+    model = str(m.get("name") or "") if isinstance(m, dict) else str(m or "")    # hear: {name, revision, …}
     data = {
         "meeting": {"id": room, "title": title, "duration": dur,
                     "subtitle": f"{started} · {', '.join(people[:8])}",

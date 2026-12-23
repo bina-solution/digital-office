@@ -28,6 +28,13 @@ services:
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: 5s
       retries: 3
+    # what app.json's resources.memory declares, enforced here (G30: an uncapped service is an undeclared decision).
+    # 256M, not the 96M declared before any cap existed: shoot() holds a whole JPEG, sends it to drive and returns it
+    # as a base64 preview in one JSON body (server.py ~346-390) — a 20-30 MB Canon JPEG peaks near 4x its size.
+    deploy:
+      resources:
+        limits:
+          memory: 256M
 networks:
   traefik-network:
     external: true

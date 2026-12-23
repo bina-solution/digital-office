@@ -68,6 +68,57 @@ const MODEL_ALIASES = {
 /** The row an unpriced/unknown model is priced at, and why: the office's default model. */
 export const FALLBACK_MODEL = 'flash'
 
+/**
+ * THE ROUTES' PRICE BOOK (DGO-3871). OpenRouter serves some 420 models the agent can use, a new one any day, each at
+ * its own price, and the adapter hands this meter tokens, never a price. So the office's routes writer
+ * (tools/llm-routes.mjs) keeps the book a live provider publishes — OpenRouter's /api/v1/models, the installed
+ * pi-ai catalog's price for an id it does not price — in `$DSH_HOME/cloud-prices.json`:
+ * `{route: {model id: {input, output, cacheRead?, cacheWrite?}}}`, USD per 1M tokens, one rate at every hour.
+ * The fold files a model this file's own book does not know, on a named route, under `<route>:<model>` (bookKey),
+ * and the view prices that window from the book when it has the row — read when the value is published, like the
+ * currency, so a book that arrives later re-prices the session. A row the book lacks is priced at the fallback row,
+ * exactly as before, and its model stays named in `unpriced`.
+ */
+export const BOOK_FILE = 'cloud-prices.json'
+
+/**
+ * The fold's key for a model on a named route that this file's book does not price.
+ * @param provider - the route the settlement names.
+ * @param model - its model id, as the route serves it («meta/muse-glimmer-1.5»).
+ * @returns `<route>:<model>`.
+ */
+export function bookKey(provider, model) {
+  return `${provider}:${model}`
+}
+
+/**
+ * The route book's row for a `<route>:<model>` key, as a PRICES row (one rate at every hour), or undefined.
+ * A cache read the book does not price is billed as input: never a discount nobody published.
+ * @param key - a window's row key.
+ * @param book - the routes' price book, or undefined.
+ * @returns `{cacheHit, cacheMiss, cacheWrite?, output, peak: false}` or undefined.
+ */
+export function bookRow(key, book) {
+  const at = String(key ?? '').indexOf(':')
+  if (at <= 0 || book === null || typeof book !== 'object') return undefined
+  const route = book[key.slice(0, at)]
+  const r = route !== null && typeof route === 'object' ? route[key.slice(at + 1)] : undefined
+  const ok = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0
+  if (r === null || typeof r !== 'object' || !ok(r.input) || !ok(r.output)) return undefined
+  return { cacheHit: ok(r.cacheRead) ? r.cacheRead : r.input, cacheMiss: r.input,
+           ...(ok(r.cacheWrite) ? { cacheWrite: r.cacheWrite } : {}), output: r.output, peak: false }
+}
+
+/**
+ * The row a window key is priced at: this file's own, the routes' book, then the fallback.
+ * @param key - a window's row key.
+ * @param book - the routes' price book, or undefined.
+ * @returns a PRICES-shaped row.
+ */
+export function rowOf(key, book) {
+  return PRICES[key] ?? bookRow(key, book) ?? PRICES[FALLBACK_MODEL]
+}
+
 /** Settings defaults — also the composition `base` of the row that mounts this plugin. */
 export const DEFAULTS = {
   /** Currency the cost is shown in. Any symbol/word; `ספרה` only ever appears next to it. */

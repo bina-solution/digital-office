@@ -494,8 +494,19 @@ def _modules():
 SERVER_ONLY = ("door", "handoffs")
 
 
+def _place(m):
+    """WHERE AN APP RUNS (DGO-2995, written once here — DGO-3612): `here`, an app of this office (no
+    `remote`); `door`, a whole linked office behind one tile (`remote.module_id == "console"`, which the
+    shell opens AS the page); `office`, an app of the linked office its `remote` names. Every client reads
+    it off the tile — the phone's «יישומים» screen draws its places from it — instead of a copy of the rule."""
+    r = m.get("remote")
+    if not isinstance(r, dict):
+        return "here"
+    return "door" if r.get("module_id") == "console" else "office"
+
+
 def _tiles():
-    return [{k: v for k, v in m.items() if k not in SERVER_ONLY} for m in _modules()]
+    return [{**{k: v for k, v in m.items() if k not in SERVER_ONLY}, "place": _place(m)} for m in _modules()]
 
 
 def _digest(*chunks):
@@ -1787,6 +1798,9 @@ def app_proxy(name, sub):
     except requests.RequestException as e:
         if door:
             return _remote_refusal(door, "", 502, asked_for_a_page)
+        if asked_for_a_page and (request.headers.get("X-DGO-Wake") or "").lower() == "no":
+            # a probe that judges the tile (G106) is not a person opening it: it never wakes a sleeping app (DGO-3749)
+            return Response(_app_no_screen(name), status=502, content_type="text/html; charset=utf-8")
         if asked_for_a_page:
             # …an app of THIS office that does not answer is asked to start (DGO-3573, msg 5440: «פותחים את זה, זה
             # אמור להידלק, להיפתח»): Examplex's «קלוד דסקטופ» was stopped by hand and its tile said «לא ענה» for two

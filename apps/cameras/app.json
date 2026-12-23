@@ -78,6 +78,6 @@
   },
   "resources": {
     "cpus": "0.1",
-    "memory": "96M"
+    "memory": "256M"
   }
 }

@@ -57,7 +57,8 @@ ANY = os.environ.get("ANY_CONCURRENCY_URL", "http://any-concurrency:8080").rstri
 NOTICES = os.environ.get("NOTIFICATIONS_URL", "http://notifications:8977").rstrip("/")
 SECURITY = os.environ.get("SECURITY_URL", "http://security:8995").rstrip("/")
 #: the state rows' words for what a dot means, as the page says them
-WORD = {"up": "מחובר", "half": "מחובר, בלי פקודות", "away": "הקישור מכאן לא עונה", "down": "לא עונה", "none": "לא מקושר"}
+WORD = {"up": "מחובר", "half": "מחובר, בלי פקודות", "away": "הקישור מכאן לא עונה", "down": "לא עונה", "none": "לא מקושר",
+        "unknown": "לא ידוע (הקישורים לא נקראו)"}
 
 
 def app_office(herd_path, app):
@@ -322,7 +323,10 @@ def lines(doc, labels=None, tz_offset=0):
         offs = h["offices"]
         good = [o for o in offs if o["state"] in ("up", "half")]
         bad = [o for o in offs if o["state"] not in ("up", "half")]
-        line = f"🐑 העדר: {len(good)} מתוך {len(offs)} מחוברים"
+        # a row whose link was not read this pass (unknown, DGO-3775) is not counted as disconnected: the count says so
+        unread = [o for o in offs if o["state"] == "unknown"]
+        line = (f"🐑 העדר: {len(good)} מתוך {len(offs)} מחוברים" if not unread
+                else f"🐑 העדר: לא ידוע כמה מחוברים — הקישורים לא נקראו ({len(unread)} מתוך {len(offs)})")
         for o in bad:
             since = f" (מ-{_hhmm(o['since_ts'], tz_offset)})" if o.get("since_ts") else ""
             line += f"\n   • {o['name']}: {WORD.get(o['state'], o['state'])}{since}" + (

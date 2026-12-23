@@ -188,8 +188,10 @@ class NewOnItsModel(unittest.TestCase):
         self.ops["focus"] = {"ok": True, "focused": False}         # the box could not be focused by name
         j = self.start("claude-haiku-5-5")
         self.assertNotIn("enter", self.ops_said(), "nothing sent")
-        self.assertEqual(self.ops_said(), ["set_folder", "state", "set_model", "focus", "set_model", "take_back"],
-                         "no link: still on the page")   # TEST CHANGED: «set_folder» first (2026-12-15)
+        # TEST CHANGED: «set_folder» first (2026-12-15); the focus asked 5 times before refusing, as after a closed menu —
+        # one read right after the picker refused every start at Examplef (DGO-3971, 2026-12-22)
+        self.assertEqual(self.ops_said(), ["set_folder", "state", "set_model"] + ["focus"] * 5 + ["set_model", "take_back"],
+                         "no link: still on the page")
         self.assertIn("could not be focused by name", j["error"])
         self.assertTrue(j["restored"]["ok"])
 

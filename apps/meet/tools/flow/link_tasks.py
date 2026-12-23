@@ -27,10 +27,10 @@ import server  # noqa: E402  (meet-start's own module)
 
 
 def main(argv):
-    if len(argv) != 2 or not server.FLOW_ROOM_RE.fullmatch(argv[0] or ""):
+    if len(argv) != 2 or not server.MEETING_KEY_RE.fullmatch(argv[0] or ""):   # ROOM, or ROOM~<day> (DGO-3853)
         print("usage: link_tasks.py ROOM '<json list of {id, key, url, text?, t?}>'", file=sys.stderr)
         return 2
-    room = argv[0]
+    room = server.canonical(argv[0])                    # one meeting, one store and one Plane key (DGO-3853)
     try:
         if argv[1].startswith("@"):                     # @<file>: the list in a file (Hebrew survives no shell quoting)
             with open(argv[1][1:], encoding="utf-8") as f:

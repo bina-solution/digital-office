@@ -544,9 +544,9 @@
       const m = /claude-(opus|sonnet|haiku|fable)-(\d+)-(\d+)/i.exec(s.model.model || "");
       return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}` : s.model.model || "Claude";
     }
-    const name = modelName({ engine: "azaria", provider: s.model.provider, model: s.model.model }) || s.model.model || "";
-    // a local model says which computer of the office it runs on: «Qwen 3.5 · 4B · Dell»
-    return isLocal(s.model.provider) && name ? `${name} · ${computerName(s.model.provider)}` : name;
+    // a local model says which computer of the office it runs on («Qwen 3.5 · 4B · Dell»), a model with more than one
+    // way in its provider (placeName, DGO-3871)
+    return placeName({ engine: "azaria", provider: s.model.provider, model: s.model.model }) || s.model.model || "";
   }
   function rowHTML(s) {
     const tag = s.engine === "claude" ? `<span class="eng">${esc(s.app_key ? `Claude ${s.app_key}` : "Claude")}</span>` : `<span class="eng az">${L("עזריה", "Azaria")}</span>`;
@@ -635,9 +635,10 @@
     const o = st.models && st.models.office_engine;
     if (o && o.engine === "claude" && claudeOk(o.app)) return { engine: "claude", app: o.app };
     const d = st.models && st.models.azaria && st.models.azaria.default;
-    // a default whose provider cannot be reached (no key) gives way to the first model that can
+    // a default whose provider cannot be reached (no key) gives way to the first provider that can — on the model the
+    // office picks of it (`pick`, the door's model-pick.mjs: its flagship, never an open model like Gemma, DGO-3870)
     if (d && !routable(d.provider)) {
-      for (const g of (st.models.azaria.groups || [])) if (routable(g.id) && (g.models || []).length) return { engine: "azaria", provider: g.id, model: g.models[0].id };
+      for (const g of (st.models.azaria.groups || [])) if (routable(g.id) && (g.models || []).length) return { engine: "azaria", provider: g.id, model: g.pick || g.models[0].id };
       const c = claudes().find((x) => x.installed && x.signed_in);
       if (c) return { engine: "claude", app: c.id };
     }
@@ -656,11 +657,27 @@
     if (!choice) return "";
     if (choice.engine === "claude") return claudeName(choice.app);
     const groups = (st.models && st.models.azaria && st.models.azaria.groups) || [];
-    for (const g of groups) for (const m of g.models || []) if (g.id === choice.provider && m.id === choice.model) return prettyModel(m.id) || m.name || m.id;
+    for (const g of groups) for (const m of g.models || []) if (g.id === choice.provider && m.id === choice.model) return shownModel(m);
     return prettyModel(choice.model) || choice.model || L("עזריה", "Azaria");
   }
-  // the choice as the place it runs in: a local model names its computer («Qwen 3.5 · 4B · Dell»)
-  const placeName = (choice) => (choice && choice.engine === "azaria" && isLocal(choice.provider) ? `${modelName(choice)} · ${computerName(choice.provider)}` : modelName(choice));
+  // ONE MODEL, MORE THAN ONE WAY IN (DGO-3871, msg 6480: «שיהיה ברור לאיזה ספק ההודעה הולכת כשיש כמה ספקים לאותו
+  // מודל»). A gateway — OpenRouter — lists other companies' models by «author/slug» («meta/muse-glimmer-1.5»), named
+  // «Meta: Muse Glimmer 1.5»; Z.ai's own route and its Coding Plan list the same GLM models. Two ids are one model when
+  // they are equal without the author, a word variant («:batch») and with «.» as «-» — the group's relay says the same
+  // (azaria-group relay/route.py `_model_key`), and a model with more than one way in names its provider everywhere.
+  const modelKey = (id) => String(id || "").toLowerCase().split("/").pop().replace(/:[a-z]+$/, "").replace(/\./g, "-");
+  const isGateway = (g) => { const ms = (g && g.models) || []; return ms.filter((m) => String(m.id).includes("/")).length * 2 > ms.length; };
+  // a model as the sheet and the pill say it: «Muse Glimmer 1.5» (its company is the fold it sits in), «Qwen 3.5 · 4B»
+  const shownModel = (m) => prettyModel(m.id) || String(m.name || "").replace(/^[^:/]{1,40}:\s+/, "") || m.id;
+  function twoWays(choice) {
+    const groups = (st.models && st.models.azaria && st.models.azaria.groups) || [], k = modelKey(choice.model);
+    const g = groups.find((x) => x.id === choice.provider);
+    return !!g && !isLocal(g.id) && (isGateway(g) || groups.some((x) => x.id !== g.id && !isLocal(x.id) && (x.models || []).some((m) => modelKey(m.id) === k)));
+  }
+  // the choice as the place it runs in: a local model names its computer («Qwen 3.5 · 4B · Dell»), a model with more
+  // than one way in its provider («GLM-5.4 · GLM · Z.ai», «Muse Glimmer 1.5 · OpenRouter»)
+  const placeName = (choice) => (choice && choice.engine === "azaria" && isLocal(choice.provider) ? `${modelName(choice)} · ${computerName(choice.provider)}`
+    : choice && choice.engine === "azaria" && choice.provider && twoWays(choice) ? `${modelName(choice)} · ${groupName(choice.provider)}` : modelName(choice));
   // a provider the harness cannot reach (no key) is shown, and cannot be chosen
   const routable = (provider) => { const r = st.models && st.models.azaria && st.models.azaria.routableProviders; return !Array.isArray(r) || r.includes(provider); };
   // a model on a computer of the office (an Ollama, here or on a linked office: `dgo-ollama-<office>`), and that
@@ -681,11 +698,11 @@
       // the cloud card follows the choice when it is a cloud one, else the default, else the first that can run
       const g = (ch.engine === "azaria" && ch.provider && !isLocal(ch.provider) && cloud.find((x) => x.id === ch.provider))
         || (d && cloud.find((x) => x.id === d.provider && routable(x.id))) || cloud.find((x) => routable(x.id)) || cloud[0];
-      const m = ch.provider === g.id && ch.model ? ch.model : d && d.provider === g.id ? d.model : g.models[0].id;
+      const m = ch.provider === g.id && ch.model ? ch.model : d && d.provider === g.id ? d.model : g.pick || g.models[0].id;
       out.push({ key: "cloud", pick: { engine: "azaria", provider: g.id, model: m }, icon: "zap", name: L("עזריה", "Azaria"), sub: `${g.name || g.id} · ${L("בענן", "in the cloud")}`, ok: routable(g.id) });
     }
     for (const g of groups.filter((x) => isLocal(x.id))) {
-      const m = ch.provider === g.id && ch.model ? ch.model : d && d.provider === g.id ? d.model : g.models[0].id;
+      const m = ch.provider === g.id && ch.model ? ch.model : d && d.provider === g.id ? d.model : g.pick || g.models[0].id;
       out.push({ key: g.id, pick: { engine: "azaria", provider: g.id, model: m }, icon: "cpu", name: L("עזריה", "Azaria"), sub: `${L("מקומי", "local")} · ${computerName(g.id)}`, ok: routable(g.id) });
     }
     // every Claude app of the office: the first, and each further account (DGO-1920 instances)
@@ -808,7 +825,7 @@
       case "a": return `a|${b.acts || ""}|${b.last ? 1 : 0}|${b.text}`;
       case "work": return `w|${b.live ? 1 : 0}|${opened(b.key) ? 1 : 0}|${workLabel(b).text}|${b.steps.length}|${b.steps.map((s) => (s.ok === null ? "-" : s.ok ? "+" : "x")).join("")}`;
       case "sum": return `s|${opened(b.key) ? 1 : 0}|${b.text.length}`;
-      case "err": case "warn": return `${b.k}|${b.retry ? 1 : 0}|${b.goneOn ? 1 : 0}|${b.soon ? 1 : 0}|${b.text}`;
+      case "err": case "warn": return `${b.k}|${b.retry ? 1 : 0}|${b.goneOn ? 1 : 0}|${b.soon ? 1 : 0}|${b.on ? `${b.on.to.provider}/${b.on.to.model}` : ""}|${b.text}`;
       case "live": return `l|${b.secs}|${b.think.length}|${b.text}`;
       // the free answer's words are left out: typing in it must never redraw the card under the cursor
       case "q": return `q|${b.busy ? 1 : 0}|${JSON.stringify(b.call)}|${Object.values(st.answers[b.call.call_id] || {}).map((a) => a.selected.join("\u0001")).join("\u0002")}`;
@@ -819,9 +836,42 @@
   // why a turn failed, in words; the engine's own sentence stays one tap away
   // the failures that pass by themselves (the harness's own retry policy): the door continues such a turn once
   const PASSING = /^(TRANSPORT|SERVER|TIMEOUT|RATE_LIMIT|EMPTY_RESPONSE)\b/;
+  // ONE MODEL'S OWN CEILING (DGO-3870, msg 6460): a 429 that names one model's input tokens a minute — Gemma 4 31B IT's
+  // 16,000 on Examplex, under one Azaria turn — is neither a busy provider nor a quota that ran out, and it was said as
+  // both. It is said as what it is, and the door goes on on the same provider's next model (server.mjs
+  // goOnAfterFailure; the session's `went_on` says which). Read as the door reads it (adapter/model-pick.mjs perMinuteCap).
+  function capOf(raw) {
+    const t = String(raw || "");
+    if (!/\b429\b|RESOURCE_EXHAUSTED|rate.?limit|quota/i.test(t) || /PerDay|per[ _-]day/i.test(t)) return null;
+    if (!/InputTokensPer(?:Model)?PerMinute|input[ _-]?tokens?[ _-]?(?:count[ _-]?)?per[ _-]?minute/i.test(t)) return null;
+    const ID = "([A-Za-z0-9](?:[\\w.:-]*\\w)?)";
+    const id = /InputTokensPer(?:Model)?PerMinute/.exec(t), own = id ? t.slice(id.index, id.index + 600) : "";
+    const line = new RegExp(`input_token_count[^,\\n]*,\\s*limit:\\s*(\\d+)(?:,\\s*model:\\s*${ID})?`).exec(t);
+    const n = (/quotaValue\W+(\d+)/.exec(own) || [])[1] || (line && line[1]) || (/([\d,]+) input tokens per minute/i.exec(t) || [])[1];
+    const model = (new RegExp(`"model\\W+${ID}`).exec(own) || [])[1] || (line && line[2]) || null;
+    if (!model && !(id && /PerModel/.test(id[0]))) return null;
+    return { cap: n ? Number(String(n).replace(/,/g, "")) || null : null, model };
+  }
+  // «Gemma 4 31B IT מקבל עד 16,000 טוקני קלט בדקה, וכל בקשה של עזריה שולחת לו כ־15,700 — כבר השנייה בדקה עוברת את
+  // התקרה. זו תקרה של המודל, לא מכסה שנגמרה.» A request's size is the harness's measure of one request (the door's
+  // record, `on`); the 429 is about what a minute added up, so without that size it says only that the minute passed it.
+  function capHe(c, on) {
+    const who = on && on.from ? modelName({ engine: "azaria", ...on.from }) : (c && c.model) || L("המודל", "The model");
+    const cap = (on && on.cap) || (c && c.cap), size = on && on.size ? Math.round(on.size / 100) * 100 : 0;
+    const n = (x) => Number(x).toLocaleString("en-US");
+    const ceiling = L("זו תקרה של המודל, לא מכסה שנגמרה.", "That is the model's own ceiling, not a quota that ran out.");
+    if (!cap) return `${L(`${who} מוגבל בטוקני קלט לדקה, והבקשות של עזריה עברו את התקרה שלו.`, `${who} has a cap of input tokens a minute, and Azaria's requests went over it.`)} ${ceiling}`;
+    const over = !size ? L("והבקשות של עזריה עברו אותה בתוך דקה.", "and Azaria's requests went over it within a minute.")
+      : size >= cap ? L(`וכל בקשה של עזריה שולחת לו כ־${n(size)} — יותר מהתקרה.`, `and each Azaria request sends it about ${n(size)} — more than the ceiling.`)
+      : L(`וכל בקשה של עזריה שולחת לו כ־${n(size)} — כבר השנייה בדקה עוברת את התקרה.`, `and each Azaria request sends it about ${n(size)} — the second one in a minute is over it.`);
+    return `${L(`${who} מקבל עד ${n(cap)} טוקני קלט בדקה,`, `${who} takes at most ${n(cap)} input tokens a minute,`)} ${over} ${ceiling}`;
+  }
   function reasonHe(raw) {
     const t = String(raw || "");
     if (/vault:|broker\/lease|connections:8990/i.test(t)) return L("המפתח של המודל לא נקרא מהכספת של הלשכה.", "The model's key was not read from the office's vault.");
+    // one model's per-minute ceiling first: its 429 may carry «401» in a number (a retry delay, a quota value)
+    const cap = capOf(t);
+    if (cap) return capHe(cap);
     if (/401|unauthori[sz]ed|api[ _-]?key|credential|authentication/i.test(t)) return L("ספק המודל לא קיבל את המפתח.", "The model provider did not accept the key.");
     if (/429|rate.?limit|quota|too many requests|overloaded|529/i.test(t)) return L("ספק המודל עמוס או שהמכסה נגמרה.", "The model provider is overloaded, or the quota ran out.");
     if (/timed? ?out|timeout|deadline/i.test(t)) return L("ספק המודל לא ענה בזמן.", "The model provider did not answer in time.");
@@ -867,9 +917,10 @@
       }
       case "err":
         // one plain line; the engine's own sentence is one tap away (copied by «פרטים»)
-        if (b.goneOn) return `<div class="note quiet" role="note"><span>${esc(reasonHe(b.text))} ${L("עזריה ניסה שוב לבד.", "Azaria tried again by itself.")}</span></div>`;
-        if (b.soon) return `<div class="note quiet" role="status"><span class="dot run"></span><span>${esc(reasonHe(b.text))} ${L("עזריה מנסה שוב לבד…", "Azaria is trying again by itself…")}</span></div>`;
-        return `<div class="note err" role="alert"><span><b>${L("לא הצלחתי לענות:", "I could not answer:")}</b> ${esc(reasonHe(b.text))} <button type="button" class="linkish" data-act="raw" title="${esc(b.text)}">${L("פרטים", "Details")}</button></span>${b.retry ? `<button type="button" class="btn sm" data-act="retry">${ic("up", "sm")}${L("נסה שוב", "Try again")}</button>` : ""}</div>`;
+        // a turn over one model's per-minute cap goes on on the provider's next model (b.on: the door's record of it)
+        if (b.goneOn) return `<div class="note quiet" role="note"><span>${esc(b.on ? capHe(capOf(b.text), b.on) : reasonHe(b.text))} ${b.on ? L(`התור המשיך על ${modelName({ engine: "azaria", ...b.on.to })}.`, `The turn went on on ${modelName({ engine: "azaria", ...b.on.to })}.`) : L("עזריה ניסה שוב לבד.", "Azaria tried again by itself.")}</span></div>`;
+        if (b.soon) return `<div class="note quiet" role="status"><span class="dot run"></span><span>${esc(b.on ? capHe(capOf(b.text), b.on) : reasonHe(b.text))} ${b.on ? L(`ממשיך על ${modelName({ engine: "azaria", ...b.on.to })}…`, `Going on on ${modelName({ engine: "azaria", ...b.on.to })}…`) : L("עזריה מנסה שוב לבד…", "Azaria is trying again by itself…")}</span></div>`;
+        return `<div class="note err" role="alert"><span><b>${L("לא הצלחתי לענות:", "I could not answer:")}</b> ${esc(b.on ? capHe(capOf(b.text), b.on) : reasonHe(b.text))} <button type="button" class="linkish" data-act="raw" title="${esc(b.text)}">${L("פרטים", "Details")}</button></span>${b.retry ? `<button type="button" class="btn sm" data-act="retry">${ic("up", "sm")}${L("נסה שוב", "Try again")}</button>` : ""}</div>`;
       case "warn":
         return `<div class="note warn"><span>${esc(b.text)}</span>${b.retry ? `<button type="button" class="btn sm ghost" data-act="retry">${L("המשך מאיפה שנעצר", "Go on from where it stopped")}</button>` : ""}</div>`;
       case "live":
@@ -930,9 +981,14 @@
     const streaming = st.stream.id === st.cur && !!(st.stream.text || st.stream.think);
     if (live && tail && tail.k === "work" && !streaming) tail.live = true;
     if (!live && azaria && s.can_retry && tail && (tail.k === "err" || tail.k === "warn")) tail.retry = true;
-    // a turn that died on a passing fault is continued by the door a few seconds later (server.mjs
-    // goOnAfterFailure): until then the line says so, and offers no second continuation of its own
-    if (tail && tail.retry && tail.k === "err" && PASSING.test(tail.text) && Date.now() - tail.at < 25000) { tail.retry = false; tail.soon = true; }
+    // the door's record of a turn that went on on the provider's next model, on the failure it followed (DGO-3870)
+    const on = azaria && s.went_on && s.went_on.to ? s.went_on : null;
+    if (on) for (const b of blocks) if (b.k === "err" && b.key === `n${on.seq}`) b.on = on;
+    // a turn that died on a passing fault is continued by the door a few seconds later (server.mjs goOnAfterFailure):
+    // until then the line says so, and offers no second continuation of its own. One that died on one model's per-minute
+    // cap says so only once the door has moved it (`on`): the door may not (no other model, the person chose one) —
+    // then the line is the failure as it is, with «נסה שוב»
+    if (tail && tail.retry && tail.k === "err" && (tail.on || PASSING.test(tail.text)) && Date.now() - tail.at < 25000) { tail.retry = false; tail.soon = true; }
     out.push(...blocks);
     if (streaming) out.push({ k: "live", key: "live", text: st.stream.text, think: st.stream.think, secs: secsHe(Date.now() - st.stream.since) });
     if (st.pending && st.pending.id === st.cur && !arrived(st.events, st.pending)) out.push(info(`p${st.pending.at}`, `<div class="uwrap"><div class="msg-u" dir="auto">${esc(st.pending.text)}</div></div>`));
@@ -1252,35 +1308,60 @@
       const conv = st.popId ? sessionOf(st.popId) : null;
       const dflt = st.models && st.models.azaria && st.models.azaria.default;
       const ch = conv ? { engine: "azaria", ...((conv.model && conv.model.provider) ? { provider: conv.model.provider, model: conv.model.model } : (dflt || {})) } : engineChoice();
-      const groups = (st.models && st.models.azaria && st.models.azaria.groups) || [];
-      let h = `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="${L("בחירת המודל", "Choose the model")}"><div role="radiogroup" aria-label="${L("המודלים", "The models")}" style="display:contents">
-        <h3>${ic("zap", "sm")}${conv ? L("המודל של השיחה הזאת", "This conversation's model") : L("המודל לשיחה חדשה", "The model for a new conversation")}<span class="sp"></span>${closeX()}</h3>`;
-      for (const g of groups) {
-        if (!(g.models || []).length) continue;
-        const local = /ollama|local/.test(g.id), open = routable(g.id);
-        h += `<div class="ogrp">${L("עזריה", "Azaria")} · ${esc(local ? L(`מודל מקומי · ${computerName(g.id)}`, `local model · ${computerName(g.id)}`) : L(`בענן של ${g.name || g.id}`, `in ${g.name || g.id}'s cloud`))}</div>`;
-        for (const m of g.models) {
-          const on = ch.engine === "azaria" && ch.provider === g.id && ch.model === m.id;
-          // the catalog's own descriptions are English marketing lines: the sheet says what the choice MEANS
-          const ds = !open ? L(`אין מפתח ל-${g.name || g.id} — מוסיפים אותו בממשק המלא, בהגדרות המודלים`, `No key for ${g.name || g.id} — add one in the full interface, in the models' settings`)
-            : local ? L("פרטי ובלי עלות, על המעבד של הלשכה — איטי בשיחה ארוכה", "Private and free, on the office's processor — slow in a long conversation")
-            : /pro|reasoner/i.test(m.id) ? L("החזק ביותר: משימות מורכבות, קוד וחשיבה ארוכה", "The strongest: complex tasks, code and long reasoning")
-            : L("מהיר וזול: לרוב העבודה היומיומית", "Fast and cheap: for most everyday work");
-          h += `<button type="button" class="opt" role="radio" aria-checked="${on}" ${open ? "" : "disabled"} title="${esc(m.id)}" data-pick='${esc(JSON.stringify({ engine: "azaria", provider: g.id, model: m.id }))}'>
-            ${ic(local ? "cpu" : "zap")}<span class="nm" dir="auto">${esc(prettyModel(m.id) || m.name || m.id)}</span>${ic("check", "ck")}
-            <span class="ds">${esc(ds)}</span></button>`;
-        }
+      // ONE FOLD A CONNECTED PROVIDER, ITS MODELS ONE LINE EACH (DGO-3871, msg 6480: «הכל יהיה מאורגן כל הספקים המחוברים
+      // וכל המודלים שלהם כרגע התצוגה שם מרגישה לי קצת מפוזרת»). It was one flat list: every model of every provider in
+      // two lines, the second a blurb guessed from its id. Now: the direct providers in the catalog's order, a gateway
+      // after them — inside it a fold a company («Meta», «OpenAI»), OpenRouter serving hundreds — the office's computers,
+      // then the Claude apps; the fold that holds the choice open; a search once there are more than a dozen models.
+      const groups = ((st.models && st.models.azaria && st.models.azaria.groups) || []).filter((g) => (g.models || []).length);
+      const order = [...groups.filter((g) => !isLocal(g.id) && !isGateway(g)), ...groups.filter((g) => !isLocal(g.id) && isGateway(g)), ...groups.filter((g) => isLocal(g.id))];
+      const cs = conv ? [] : claudes(), chosen = ch.engine === "claude" ? (claudeApp(ch.app) || claudeApp() || {}).id : null;
+      const total = groups.reduce((n, g) => n + g.models.length, 0) + cs.length, all = total <= 12;
+      const dm = st.models && st.models.azaria && st.models.azaria.default;
+      const row = (g, m, open) => {
+        const on = ch.engine === "azaria" && ch.provider === g.id && ch.model === m.id;
+        const mark = dm && dm.provider === g.id && dm.model === m.id ? `<small>${L("ברירת המחדל", "the default")}</small>` : "";
+        return `<button type="button" class="opt c" role="radio" aria-checked="${on}" ${open ? "" : "disabled"} title="${esc(m.id)}" data-find="${esc(`${shownModel(m)} ${m.name || ""} ${m.id} ${g.name || g.id}`.toLowerCase())}" data-pick='${esc(JSON.stringify({ engine: "azaria", provider: g.id, model: m.id }))}'>
+          <span class="nm" dir="auto">${esc(shownModel(m))}${mark}</span>${ic("check", "ck")}</button>`;
+      };
+      const fold = (cls, icon, name, n, body, opened, note = "") => `<details class="${cls}"${opened ? " open" : ""} data-open="${opened ? 1 : 0}">
+        <summary>${icon}<span class="pn" dir="auto">${name}</span><span class="n" aria-label="${n} ${L("מודלים", "models")}">${n}</span><span class="sp"></span>${note}${ic("down", "sm chev")}</summary><div class="in">${body}</div></details>`;
+      let body = "";
+      for (const g of order) {
+        const local = isLocal(g.id), open = routable(g.id), holds = ch.engine === "azaria" && ch.provider === g.id;
+        const name = esc(local ? L(`מודל מקומי · ${computerName(g.id)}`, `local model · ${computerName(g.id)}`) : g.name || g.id);
+        const note = open ? "" : `<small class="note">${L("אין מפתח", "No key")}</small>`;
+        let rows;
+        if (isGateway(g)) {
+          // a fold a company, by the name the catalog gives it («Meta: Muse Glimmer 1.5» → Meta), in its letters' order
+          const by = new Map();
+          for (const m of g.models) {
+            const co = /^([^:/]{1,40}):\s/.exec(m.name || "")?.[1] || String(m.id).split("/")[0];
+            if (!by.has(co)) by.set(co, []);
+            by.get(co).push(m);
+          }
+          const cos = [...by.keys()].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
+          rows = cos.map((co) => {
+            const ms = by.get(co).sort((a, b) => shownModel(a).localeCompare(shownModel(b), "en", { numeric: true }));
+            return fold("co", "", esc(co), ms.length, ms.map((m) => row(g, m, open)).join(""), holds && ms.some((m) => m.id === ch.model));
+          }).join("");
+        } else rows = g.models.map((m) => row(g, m, open)).join("");
+        body += fold("prov", ic(local ? "cpu" : "zap", "sm"), name, g.models.length, rows, all || holds, note);
       }
       // each Claude app of the office, on its own account (DGO-1920 instances)
-      const cs = claudes(), chosen = ch.engine === "claude" ? (claudeApp(ch.app) || claudeApp() || {}).id : null;
-      if (!conv && cs.length) h += `<div class="ogrp">Claude · ${L("ביישום הרשמי", "in the official app")}</div>`;
-      if (!conv) for (const c of cs) h += `<button type="button" class="opt" role="radio" aria-checked="${chosen === c.id}" data-pick='${esc(JSON.stringify({ engine: "claude", app: c.id }))}' ${c.installed && c.signed_in ? "" : "disabled"}>
-          ${ic("msg")}<span class="nm" dir="auto">${esc(claudeName(c.id))}</span>${ic("check", "ck")}
-          <span class="ds">${!c.installed ? L("היישום הזה לא פועל בלשכה", "This app is not running in the office") : !c.signed_in ? L("לא מחובר — ההתחברות כאן, במסך של Claude עצמה", "Not signed in — the sign-in is here, on Claude's own screen")
-            : c.key ? L("חשבון Claude נוסף, ביישום הרשמי שלו", "Another Claude account, in its own official app") : L("רץ ביישום Claude הרשמי, על המנוי שלך", "Runs in the official Claude app, on your subscription")}</span></button>`;
-      h += `</div><p class="why">${conv ? L("מהתשובה הבאה, השיחה הזאת עונה מהמודל שנבחר. מה שכבר נכתב נשאר.", "From the next answer on, this conversation answers from the chosen model. What was written stays.")
-        : L("הבחירה נשמרת במכשיר הזה לשיחות הבאות.", "The choice is kept on this device for the next conversations.")}</p></div></div>`;
-      el.pop.innerHTML = h;
+      if (cs.length) body += fold("prov", ic("msg", "sm"), `Claude · ${L("ביישום הרשמי", "in the official app")}`, cs.length, cs.map((c) => `<button type="button" class="opt c" role="radio" aria-checked="${chosen === c.id}" data-find="${esc(`claude ${claudeName(c.id)}`.toLowerCase())}" data-pick='${esc(JSON.stringify({ engine: "claude", app: c.id }))}' ${c.installed && c.signed_in ? "" : "disabled"}>
+          <span class="nm" dir="auto">${esc(claudeName(c.id))}${!c.installed ? `<small>${L("לא פועל בלשכה", "Not running in the office")}</small>` : !c.signed_in ? `<small>${L("לא מחובר", "Not signed in")}</small>` : ""}</span>${ic("check", "ck")}</button>`).join(""), all || ch.engine === "claude");
+      el.pop.innerHTML = `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="${L("בחירת המודל", "Choose the model")}">
+        <h3>${ic("zap", "sm")}${conv ? L("המודל של השיחה הזאת", "This conversation's model") : L("המודל לשיחה חדשה", "The model for a new conversation")}<span class="sp"></span>${closeX()}</h3>
+        ${all ? "" : `<label class="search">${ic("search", "sm")}<input id="model-find" type="search" dir="auto" autocomplete="off" placeholder="${L("חיפוש מודל או ספק", "Find a model or a provider")}" aria-label="${L("חיפוש מודל או ספק", "Find a model or a provider")}"></label>`}
+        <div class="provs" role="radiogroup" aria-label="${L("המודלים", "The models")}">${body}</div>
+        <p class="empty" id="model-none" hidden>${L("אין מודל כזה בספקים המחוברים.", "No such model in the connected providers.")}</p>
+        <p class="why">${conv ? L("מהתשובה הבאה, השיחה הזאת עונה מהמודל שנבחר. מה שכבר נכתב נשאר.", "From the next answer on, this conversation answers from the chosen model. What was written stays.")
+          : L("הבחירה נשמרת במכשיר הזה לשיחות הבאות.", "The choice is kept on this device for the next conversations.")}</p>
+        <div class="btns"><button type="button" class="btn ghost sm" data-act="providers" title="${L("הספקים, המפתחות והמחשבים של הלשכה", "The office's providers, keys and computers")}">${ic("key", "sm")}${L("ספק נוסף או מפתח", "Another provider or a key")}</button></div>
+      </div></div>`;
+      const find = document.getElementById("model-find");
+      if (find) find.addEventListener("input", () => findModel(find.value));
       (el.pop.querySelector('[aria-checked="true"]:not([disabled])') || el.pop.querySelector(".opt:not([disabled])"))?.focus();
       return;
     }
@@ -1797,6 +1878,22 @@
       toast(L(`נענה: «${option}»`, `Answered: «${option}»`));
     } catch (e) { toast(e.message); }
     st.answering = null; render(["body", "list", "top"]);
+  }
+
+  // the model sheet's search (DGO-3871): every word must be in a model's name, id or provider; a fold with nothing
+  // left hides, one with a match opens; an empty search puts every fold back as the sheet opened it
+  function findModel(text) {
+    const words = String(text || "").toLowerCase().split(/\s+/).filter(Boolean);
+    const box = el.pop.querySelector(".provs");
+    if (!box) return;
+    for (const o of box.querySelectorAll(".opt[data-find]")) o.hidden = !words.every((w) => o.dataset.find.includes(w));
+    for (const d of [...box.querySelectorAll("details.co"), ...box.querySelectorAll("details.prov")]) {
+      const any = !!d.querySelector(".opt[data-find]:not([hidden])");
+      d.hidden = !!words.length && !any;
+      d.open = words.length ? any : d.dataset.open === "1";
+    }
+    const none = document.getElementById("model-none");
+    if (none) none.hidden = !words.length || !!box.querySelector(".opt[data-find]:not([hidden])");
   }
 
   // a conversation's name and its place on the shelf — Azaria's harness keeps both; the list follows at once

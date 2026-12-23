@@ -14,6 +14,7 @@ surface, in one place, with the addresses it uses stated once:
 Nothing in this module writes anything outside those apps' own declared APIs, and no secret is
 returned to a caller: a key is used and forgotten.
 """
+import html
 import json
 import os
 import time
@@ -344,8 +345,7 @@ def task_open(ident: str, name: str, description: str = "", priority: str = "non
         raise OfficeError("a work item needs a name — that is the item's title")
     body = {"name": name.strip(), "priority": priority if priority in
             ("urgent", "high", "medium", "low", "none") else "none",
-            "description_html": "<p>" + (description or "").replace("\n\n", "</p><p>")
-                                                    .replace("\n", "<br>") + "</p>"}
+            "description_html": plane_html(description)}
     out = _plane("POST", f"/projects/{p['id']}/issues/", body)
     _ISSUES.clear()
     seq = (out or {}).get("sequence_id")
@@ -353,8 +353,15 @@ def task_open(ident: str, name: str, description: str = "", priority: str = "non
             "name": (out or {}).get("name"), "project": p.get("identifier")}
 
 
+def plane_html(text: str) -> str:
+    """Plain words as the HTML Plane keeps: escaped — a `<` Azaria writes is a character, never a tag — one <p> a line,
+    a newline between them, which HTML does not draw and Plane's comment_stripped keeps for every reader (the rule of
+    project-pln's tasks.py para(), DGO-3783). Until 2026-12-19 the text went in raw (DGO-3786)."""
+    return "\n".join(f"<p>{html.escape(ln, quote=False)}</p>" for ln in (text or "").replace("\r\n", "\n").split("\n"))
+
+
 def task_comment(row: dict, text: str) -> dict:
-    body = {"comment_html": "<p>" + (text or "").replace("\n", "<br>") + "</p>"}
+    body = {"comment_html": plane_html(text)}
     out = _plane("POST", f"/projects/{row['project_id']}/issues/{row['id']}/comments/", body)
     return {"ref": row.get("ref"), "comment_id": (out or {}).get("id")}
 

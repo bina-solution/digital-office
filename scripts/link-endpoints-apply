@@ -4,7 +4,7 @@
     scripts/link-endpoints-apply --stage DIR              rewrite DIR/*.json in place, and say every rewrite
     scripts/link-endpoints-apply --stage DIR --inverse    the other way: a door's address back to the app's
 
-A workflow names what it calls by the address its app declares: `http://apitools-asr:8987` (the
+A workflow names what it calls by the address its app declares: `http://hear:8987` (the
 speech capability's endpoint), `http://meet-start:8001` (Meet's recordings door), `http://project-pln:80`
 (Plane's backend). In the office that runs the app, the name resolves. In one that does not, the
 app may run in a linked office that publishes it, and the call has to go to that office's link

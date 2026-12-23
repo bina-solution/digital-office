@@ -14,7 +14,9 @@
  *      forward-auth (see apps/chat/docker-compose.yml labels), so reaching this point at all means
  *      the deployment already authenticated a human; the binding then says which profile that
  *      session is acting as. Mapping platform users to profiles is a separate concern by design
- *      (context/dgo/app-engine-pattern.md §10) and must not be faked here.
+ *      (context/dgo/app-engine-pattern.md §10): it is engine/office_identity.js (DGO-3484), asked first —
+ *      a person the office did not declare as the main account acts as their OWN profile, never the
+ *      binding.
  *
  * AND THE RULE THAT MAKES A CREDENTIAL WORTH HAVING: if a request presents profile B's key while
  * naming profile A's connection, it is REFUSED (403). A credential can only ever act as itself.
@@ -59,7 +61,7 @@ function connectionFrom(req) {
  * Build the actor resolver. `deps` are injected so the routes, the ops and the tests all share one
  * profile store and one binding reader rather than three that can disagree.
  */
-function makeAuth({ profiles, cc }) {
+function makeAuth({ profiles, cc, office = null }) {
   /**
    * @returns {Promise<{actor: object|null, credentialed: boolean, cid: string|null, target: object|null}>}
    *   `actor`   the profile this request acts as — null when the connection is a REMOTE one, which
@@ -110,10 +112,32 @@ function makeAuth({ profiles, cc }) {
         cid = credential.instance_id;
       }
     } else {
-      // The session path: what the switcher points at, and on a fresh deployment the first admin.
-      cid = named || (await cc.active()) || null;
-      target = cid ? await profiles.byInstance(cid) : await profiles.firstAdmin();
-      if (!cid) cid = target ? target.instance_id : null;
+      /* THE OFFICE'S OWN ACCOUNT (engine/office_identity.js, DGO-3484). A person the edge vouches for, whom the office
+       * did not declare as the main account, IS their own profile — made on their first arrival — and is never the
+       * binding: the switcher's selection is the main account's, and acting as it made every account of the office
+       * the admin. A connection they name must be their own. A person the bridge knows and cannot answer for is
+       * refused by `answer` (AuthError), never sent down the session path below. */
+      const person = office ? await office.answer(req) : null;
+      if (person && person.own) {
+        target = person.own;
+        if (named && named !== target.instance_id) {
+          throw new AuthError(
+            `החשבון «${person.who.username}» פועל בצ׳אט רק בתור הפרופיל שלו, «${target.display_name}»`, 403);
+        }
+        cid = target.instance_id;
+      } else {
+        // The session path: what the switcher points at, and on a fresh deployment the first admin — for a declared
+        // account, the main profile the office declared, when it is an active admin with its connection.
+        cid = named || (await cc.active()) || null;
+        if (cid) {
+          target = await profiles.byInstance(cid);
+        } else {
+          const main = person && person.main ? await profiles.get(person.main).catch(() => null) : null;
+          target = (main && main.is_admin && main.status === 'active' && main.instance_id)
+            ? main : await profiles.firstAdmin();
+        }
+        if (!cid) cid = target ? target.instance_id : null;
+      }
     }
 
     // Strict mode refuses the session path, but ONLY where our engine is what is being addressed —
@@ -185,11 +209,28 @@ function makeAuth({ profiles, cc }) {
  * enumerated: the UI's session, connections' Basic, n8n's Basic, the operative's bare curl). No key → the
  * session guard, exactly as before. A profile store that cannot answer → 503, never a pass.
  */
-function makeKeyGuard({ profiles, sessionGuard }) {
+function makeKeyGuard({ profiles, sessionGuard, office = null }) {
   const session = sessionGuard || ((req, res, next) => next());
   return async function keyGuard(req, res, next) {
     const key = keyFrom(req);
-    if (!key) return session(req, res, next);
+    if (!key) {
+      // An office account on its own profile (engine/office_identity.js) is a non-admin, as its key would be: these
+      // routes manage the office's connections and bots. A person the bridge cannot answer for is refused with why.
+      if (office) {
+        let person = null;
+        try {
+          person = await office.answer(req);
+        } catch (e) {
+          return res.status((e instanceof AuthError && e.status) || 503).json({ error: String(e.message || e) });
+        }
+        if (person && person.own) {
+          return res.status(403).json({
+            error: `לפרופיל «${person.own.display_name}» אין הרשאת ניהול חיבורים ובוטים`, profile_id: person.own.id,
+          });
+        }
+      }
+      return session(req, res, next);
+    }
     let p;
     try {
       p = await profiles.byKey(key);

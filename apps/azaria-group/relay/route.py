@@ -34,10 +34,32 @@ left on THIS route's model is put back the way it moved: the old default selecte
 archived. A default that names anything else is a person's choice since, and it stands. One that could not be kept is
 said on the office's board.
 
+ONE MODEL, MORE THAN ONE PROVIDER (DGO-3871, the owner's msg 6480: «שיהיה ברור לאיזה ספק ההודעה הולכת כשיש כמה ספקים
+לאותו מודל»). A gateway — OpenRouter, the office's one route to every model it serves — lists other companies' models
+by their «author/slug» ids («meta/muse-glimmer-1.5», «anthropic/claude-opus-5.5», «z-ai/glm-5.4») beside the direct
+providers, which list theirs bare; Z.ai's pay-per-token route and its Coding Plan list the same GLM models. Two ids are
+one model when they are equal without the author, without a word variant («:batch», «:free») and with «.» as «-»
+(_model_key). THE ORDER, when a name does not say the provider: the DIRECT provider first — the one whose id or display
+name is the model's company («anthropic» is «Anthropic · Claude», «z-ai» is «GLM · Z.ai»: _directs) — and the gateway
+only when no direct one serves the model. A name that says the provider is his choice and stands: «@openrouter/glimmer»,
+«@openrouter/anthropic/claude-opus-5.5», «@glm-coding/glm-5.4». Inside a named provider a model is found by its id, by
+the same model's key, or — words with no number — by its words, the newest that has them all («glimmer» is
+meta/muse-glimmer-1.5, never the older muse-glimmer-30b: a size is not a version). A word of a model's product name — its
+catalog name up to the version: «Muse Glimmer», «GPT» — that one company's models alone carry («flash» is everyone's, so
+nobody's) is a name too (families), and «היי גלימר» is heard by its sound once no provider's name is (heard_model):
+g-l-m-r is Glimmer, g-l-m stays GLM. A greeting to a person stays his: a word that says what kind of model (GENERIC:
+«max», «pro», «flash»), a name with no version, and a sound of three consonants are never a model («היי מקס», «היי
+אסתר», «היי לירון»). A reply whose model
+another connected provider serves too, or that goes through a gateway, opens with one line naming both — «Muse Glimmer
+1.5 · דרך OpenRouter», «GLM-5.4 · דרך GLM · Z.ai» (via) — in its first message only; a model one provider alone serves
+is said with no label line, as before (msgs 2670/2671).
+
 Environment: ROUTE_WAIT_SECONDS (10800: a session whose turn has not ended by then is cancelled and the request goes back
 to the desk) · ROUTE_POLL_SECONDS (1) · RELAY_BOT_USERNAME (the bot's own @name: a message to the answerer)
 """
 import datetime
+import difflib
+import functools
 import json
 import os
 import queue
@@ -125,7 +147,10 @@ WORDS = {
            "empty": "%s עצר בלי לכתוב תשובה%s.%s", "timeout": "%s לא סיים תוך %d דקות, ועצרתי אותו.%s",
            "cut": "%s נקטע לפני שסיים לענות, ולכן אין כאן תשובה.%s",
            "cut_rest": "%s נקטע לפני שסיים את שאר העבודה אחרי התשובה.%s",
-           "gone": "השיחה של %s עם ההודעה הזאת לא נמצאה אחרי שהלשכה הופעלה מחדש, ואין ממנה תשובה.",
+           "gone": "השיחה של %s עם ההודעה הזאת כבר לא קיימת: הדלת שלה עונה שאין שיחה כזאת מאז {since} UTC.",
+           "prompt_wait": "⏸️ %s ממתין לאישור הרשאה ביישום של קלוד מאז %s UTC, ואף אחד בלשכה לא לוחץ שם «Allow». "
+                          "מי שליד המסך של Claude Desktop עונה שם, או עוצר את השיחה.%s",
+           "prompt_mode": " השיחה נפתחה במצב «%s», לא ב«%s» שביקשתי.",
            "restart_wait": "⚠️ %s: הלשכה הופעלה מחדש בזמן שההודעה הזאת חיכתה לתורה, ולא היה אפשר לוודא "
                            "שנכנסה לשיחה, ולכן לא שלחתי אותה שוב.%s",
            "restart_noend": "%s לא סיים לענות על ההודעה הזאת לפני שההודעה הבאה נכנסה לשיחה, והלשכה הופעלה מחדש באמצע.",
@@ -140,6 +165,7 @@ WORDS = {
            "fault_why": "נפתח אוטומטית על ידי הנתב של הקבוצה (DGO-3627, הודעה 5679). כל הודעה שלא הגיעה לספק מאותה "
                         "סיבה באותו יום נספרת כאן בתגובה, ולא נפתח פריט חדש.",
            "connected": "%s מחובר — כתוב את הבקשה אחרי השם.",
+           "via": "%s · דרך %s",
            "default_moved": ("עזריה בקבוצה: מודל ברירת המחדל של הלשכה אולי זז",
                              "«@%s» בחר את %s לשיחה %s, ומודל ברירת המחדל של הלשכה %s. "
                              "בדיקה: ./dgo agent models (DGO-1731)"),
@@ -174,7 +200,12 @@ WORDS = {
            "cut": "%s was cut off before it finished answering, so there is no answer here.%s",
            "cut_rest": "%s was cut off before it finished the rest of the work after its answer.%s",
            "timeout": "%s did not finish within %d minutes, and I stopped it.%s",
-           "gone": "%s's session for this message was not found after the DGO restarted, and it has no answer.",
+           "gone": "%s's session for this message no longer exists: its door has answered that there is no such "
+                   "session since {since} UTC.",
+           "prompt_wait": "⏸️ %s has waited for a permission approval in the Claude app since %s UTC, and nobody in "
+                          "the DGO presses «Allow» there. Whoever is at Claude Desktop's screen answers it there, or "
+                          "stops the session.%s",
+           "prompt_mode": " The session opened in «%s», not in the «%s» it was asked for.",
            "restart_wait": "⚠️ %s: the DGO restarted while this message waited its turn, and there was no way to be "
                            "sure it went into the session, so I did not send it again.%s",
            "restart_noend": "%s did not finish answering this message before the next message went into the session, "
@@ -193,6 +224,7 @@ WORDS = {
                         "new item.",
            "door_unavailable": "⚠️ %s is not available — the agents' door did not answer.%s",
            "connected": "%s is connected — write the request after the name.",
+           "via": "%s · via %s",
            "default_moved": ("Azaria group: the DGO's default model may have moved",
                              "«@%s» chose %s for session %s, and the DGO's default model %s. "
                              "Check: ./dgo agent models (DGO-1731)"),
@@ -325,6 +357,36 @@ def heard(word: str, doc) -> str:
         if sounds_like(word, n):
             by.setdefault(pid, n)
     return next(iter(by.values())) if len(by) == 1 else ""
+
+
+def meant_a_provider(name: str, doc) -> bool:
+    """Whether an «@name» nothing routes to was still meant for a model — a provider/model path («@openrouter/x»), a tag
+    («@qwen3:9b»), or a word near a connected provider's own («@deepsek», «@bs» for «@ds») — so the names line helps.
+    Anything else is a person's @mention (msg 6996, DGO-3970: «@person05» in Exf got «No provider is connected»)."""
+    n = (name or "").lower()
+    if not n or "/" in n or ":" in n:
+        return bool(n)
+    # a provider's head word and its whole id, never an id's other fragments («official», «coding», «exampleu» are words
+    # and clients — the second reader); a model's id, whole and by its first word
+    words = set(ALIASES) | set(FAMILIES) | set(HEBREW_MODELS.values()) | set(MODEL_WORDS)
+    for pid, label, models in providers(doc):
+        words |= {pid.lower(), pid.lower().split("-")[0]} | set(re.findall(r"[a-z0-9]{3,}", re.split(r"[·(|]", label.lower())[0])[:1])
+        for m in models:
+            m = m.lower().rsplit("/", 1)[-1]
+            words |= {m, m.split("-")[0]}
+    for cand in {n, n.split("-")[0]}:
+        for w in (w for w in words if w):
+            if len(cand) <= 3:
+                if len(w) == len(cand) and sum(a != b for a, b in zip(cand, w)) <= 1:
+                    return True
+            elif abs(len(cand) - len(w)) <= 2 and difflib.SequenceMatcher(None, cand, w).ratio() >= 0.8:
+                return True
+    return False
+
+
+#: a model's family words, connected or not: «@gpt», «@qwen» nothing routes still get the names line (the second reader)
+MODEL_WORDS = ("gpt", "qwen", "kimi", "mistral", "gemma", "llama", "grok", "glm", "gemini", "deepseek", "claude",
+               "openai", "minimax", "phi", "codex", "o3", "o4")
 
 
 def _providers_named(doc) -> list:
@@ -473,8 +535,12 @@ def parse(text: str, bot_username: str = ""):
         if not name and word.lower() in spoken(_CACHE["doc"]):
             name = word.lower()
         name = name or heard(word, _CACHE["doc"])                       # «היי גלם» — by its sound (DGO-3551)
+        if not name and word.lower() in families(_CACHE["doc"]):        # «היי glimmer» — a model's own word, and
+            name = word.lower()
+        name = name or heard_model(word, _CACHE["doc"])                 # «היי גלימר» by its sound, last (DGO-3871)
         if name:
             rest = re.sub(r"^[\s,:;.!?\-–—]+", "", g.group("rest")).strip()
+            name, rest = with_provider(name, rest, _CACHE["doc"])     # «היי אופוס claude-platform …» (DGO-3908)
             return name, rest or (text or "").strip()
     m = CALL.match(text or "")
     if not m or m.group("rest").startswith(("@", "＠")):
@@ -483,6 +549,63 @@ def parse(text: str, bot_username: str = ""):
     if not name or (bot_username and name.lower() == bot_username.lstrip("@").lower()):
         return None
     return name, re.sub(r"^[\s,:;.!?\-–—]+", "", m.group("rest")).strip()
+
+
+def with_provider(name: str, rest: str, doc) -> tuple:
+    """(«pid/name», the words after the provider) when his words after a model's name start with a provider's name —
+    one word («claude-platform») or two («קלוד דסקטופ») — that has this model; (name, rest) as they were otherwise."""
+    words = rest.split()
+    for k in (2, 1):
+        if len(words) >= k:
+            pid = provider_id(" ".join(words[:k]).rstrip(".:,;!?"), doc, exact=True)
+            if pid and resolve("%s/%s" % (pid, word(name)), doc):
+                return "%s/%s" % (pid, word(name)), " ".join(words[k:])
+    return name, rest
+
+
+#: the thinking level he says beside a model's name (DGO-3924, msg 6712/6723: «היי אופוס אנטרופיק מקס» → max), by
+#: its Hebrew and English words; the harness's own ids on the right
+# @i18n-ok — the words he says, as the code listens for them (compared, never said)
+EFFORT_WORDS = {"מקס": "max", "מקסימום": "max", "max": "max", "אקסטרה": "xhigh", "אקסטרא": "xhigh", "xhigh": "xhigh",
+                "extra": "xhigh", "גבוה": "high", "high": "high", "בינוני": "medium", "medium": "medium",  # @i18n-ok
+                "נמוך": "low", "low": "low", "מינימלי": "minimal", "minimal": "minimal", "כבוי": "off", "off": "off"}  # @i18n-ok
+#: the level a session starts on when he names none (msg 6712: «כרגע ברירת מחדל צריכה להיות אקסטרה»); a model without
+#: it takes the nearest it has, from the top
+DEFAULT_EFFORT = os.environ.get("ROUTE_DEFAULT_EFFORT") or "xhigh"
+EFFORT_ORDER = ("max", "xhigh", "high", "medium", "low", "minimal", "off")
+
+
+def effort_said(text: str, upto: int = 6) -> str:
+    """The thinking level his first words name («מקס», «xhigh»…), or "" — only the first `upto` words, so a level
+    word deep in the request («תעשה את זה מקס מהר») is no switch."""
+    for w in (text or "").split()[:upto]:
+        e = EFFORT_WORDS.get(w.strip(".:,;!?()«»\"'").lstrip("@/").lower())
+        if e:
+            return e
+    return ""
+
+
+def efforts_of(doc, provider: str, model: str) -> list:
+    """The thinking levels the catalog gives this model (its `reasoning.efforts`), [] when it lists none."""
+    for g in (doc if isinstance(doc, dict) else {}).get("groups") or []:
+        if isinstance(g, dict) and g.get("id") == provider:
+            for m in g.get("models") or []:
+                if isinstance(m, dict) and m.get("id") == model:
+                    r = m.get("reasoning") or {}
+                    es = r.get("efforts") if isinstance(r, dict) else None
+                    return [str(e.get("id") if isinstance(e, dict) else e) for e in es or []]
+    return []
+
+
+def effort_for(said: str, have: list) -> str:
+    """The level to select: what he said when the model has it, else DEFAULT_EFFORT or the nearest below it that the
+    model has; "" when the model lists no levels (nothing is sent: the harness keeps its own)."""
+    if not have:
+        return ""
+    if said in have:
+        return said
+    start = EFFORT_ORDER.index(DEFAULT_EFFORT) if DEFAULT_EFFORT in EFFORT_ORDER else 1
+    return next((e for e in EFFORT_ORDER[start:] if e in have and e != "off"), "")
 
 
 def providers(doc) -> list:
@@ -507,9 +630,85 @@ def default_of(doc) -> dict:
 
 
 def claude_models(doc) -> list:
-    """The Claude app's model ids the door lists (`models`), in its order; [] when it lists none."""
+    """The Claude app's model ids the door lists (`models`), in its order, without the ones its picker refused
+    (not_offered); [] when it lists none."""
     doc = doc if isinstance(doc, dict) else {}
-    return [str(m["id"]) for m in doc.get("models") or [] if isinstance(m, dict) and m.get("id")]
+    gone = unset_models()
+    return [str(m["id"]) for m in doc.get("models") or []
+            if isinstance(m, dict) and m.get("id") and str(m["id"]).lower() not in gone]
+
+
+# ── a model the Claude app lists and its picker does not offer (DGO-3967) ─────────────────────────────────────────────
+# The door's catalog is Claude Code's cache (bina-claude catalog()), not the app's model button. On Examplef,
+# 2026-12-22 03:30Z, the cache gained claude-opus-5-6 while the app's own ~/.claude.json held «Opus 5.6 (disabled) —
+# Update to 2.1.354+»: «opus» resolved to the newest of the family, and every ~80 s the door answered HTTP 409 «the model
+# Opus 5.6 could not be set (the button reads 'Model: Opus 5.5 Medium', not 'Model: Opus 5.6')» — the group stood 22
+# minutes. The door's refusal is the one word that is the picker's own, so it is kept: a model refused for one of
+# NOT_OFFERED's reasons STRIKES times within STRIKE_S leaves claude_models (and the lanes' catalog) for UNSET_S, a
+# family then resolves to the newest the picker does set, and after UNSET_S it is tried once again (an app updated
+# meanwhile offers it). Twice, not once: the same words come from a read-back the app was slow to show (the tree waits
+# 6 s), and one slow moment must not hide a model the app does offer for hours (the second reader). A passing refusal —
+# the app's tree not here, a dialog, a bus that timed out — is no verdict on the model and is never counted. The file
+# is shared by the relay's processes (the group's first session is opened by run.py, the lanes by the loop).
+UNSET_FILE = os.path.join(os.environ.get("AZARIA_GROUP_DATA") or "/data", "models-unset.json")
+UNSET_S = 6 * 3600
+STRIKES, STRIKE_S = 2, 1800
+#: the drive's words for a model the picker does not have (bina-claude/desktop/drive choose_model): its menu has no
+#: such name, the button read back another model, or the catalog the drive reads does not name it
+NOT_OFFERED = re.compile(r"could not be set \((?:no model named|the button reads)|is not in the app's catalog")
+_UNSET = {"at": 0.0, "map": {}, "strikes": {}}
+
+
+def _unset_file(now: float) -> None:
+    """UNSET_FILE into _UNSET ({"unset": {id: until}, "strikes": {id: [when, …]}}), at most every 5 s."""
+    if now - _UNSET["at"] > 5 or now < _UNSET["at"]:
+        try:
+            with open(UNSET_FILE, encoding="utf-8") as f:
+                got = json.load(f)
+            got = got if isinstance(got, dict) else {}
+            _UNSET["map"] = {str(k).lower(): float(v) for k, v in (got.get("unset") or {}).items()}
+            _UNSET["strikes"] = {str(k).lower(): [float(x) for x in v] for k, v in (got.get("strikes") or {}).items()}
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass                                  # none kept, or unreadable: what this process knows stands
+        _UNSET["at"] = now
+
+
+def unset_models(now: float = None) -> dict:
+    """{model id (lower case): until} of the models the app's picker refused (not_offered), still in force."""
+    now = time.time() if now is None else now
+    _unset_file(now)
+    return {k: v for k, v in _UNSET["map"].items() if v > now}
+
+
+def not_offered(mid: str, why: str, now: float = None) -> bool:
+    """The door refused to set `mid`: a strike when its words say the picker does not offer it (NOT_OFFERED); at
+    STRIKES within STRIKE_S the model is kept aside for UNSET_S — True then, said in the log. False for a first strike
+    and for a passing refusal, which counts nothing."""
+    mid = str(mid or "").strip().lower()
+    if not mid or not NOT_OFFERED.search(str(why or "")):
+        return False
+    now = time.time() if now is None else now
+    _UNSET["at"] = 0.0                            # the file first: another process may have counted one meanwhile
+    unset = unset_models(now)
+    strikes = {k: [x for x in v if 0 <= now - x < STRIKE_S] for k, v in _UNSET["strikes"].items()}
+    strikes[mid] = strikes.get(mid, []) + [now]
+    kept = len(strikes[mid]) >= STRIKES
+    if kept:
+        unset[mid] = now + UNSET_S
+        strikes.pop(mid)
+    strikes = {k: v for k, v in strikes.items() if v}
+    _UNSET.update(map=unset, strikes=strikes, at=now)
+    try:
+        tmp = "%s.%d.tmp" % (UNSET_FILE, os.getpid())   # its own: two processes never write one temp file
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"unset": unset, "strikes": strikes}, f)
+        os.replace(tmp, UNSET_FILE)
+    except OSError as e:                          # this process still knows it
+        log("the refusal of %s was not written down (%s)" % (mid, str(e)[:80]))
+    log(("the Claude app does not offer %s (%s) — its family goes to the newest it sets, for %d h" if kept else
+         "the Claude app did not set %s (%s) — once more, then its family goes to the newest it sets")
+        % ((mid, " ".join(str(why).split())[:160]) + ((UNSET_S // 3600,) if kept else ())))
+    return kept
 
 
 def newest(family: str, ids) -> str:
@@ -527,39 +726,262 @@ def _runs(pid: str) -> list:
     return ["-".join(w[i:i + n]) for n in range(1, len(w) + 1) for i in range(len(w) - n + 1)]
 
 
-def _provider(n: str, provs: list):
-    """The provider a name means: its own id first, across all of them; then a run of an id's words."""
+def _own_words(p) -> set:
+    """A provider's own words: its id's, and its display name's head — before any «·», «(» or «|», 3 letters or more:
+    «google» / «Google Gemini» → google, gemini; «xai» / «Grok (xAI)» → xai, grok; «GLM · Z.ai · Coding Plan» → glm
+    only, so «plan» is never a model's name (the second reader); «Anthropic · Claude» → anthropic, never «claude»."""
+    head = re.split(r"[·(|]", p[1].lower())[0]
+    return set(p[0].lower().split("-")) | {w for w in re.findall(r"[a-z0-9]+", head) if len(w) >= 3}
+
+
+def _provider(n: str, provs: list, by_name: bool = False):
+    """The provider a name means: its own id first, across all of them; then a run of an id's words; and `by_name`,
+    last, a name all of whose words are the provider's own (_own_words). The route id is whatever the office's settings
+    wrote («google» from the Models page on Examplex, «google-gemini» on the HP), so «gemini» and «google-gemini» reach
+    either (DGO-3866)."""
     return (next((p for p in provs if p[0].lower() == n), None)
-            or next((p for p in provs if n in _runs(p[0])), None))
+            or next((p for p in provs if n in _runs(p[0])), None)
+            or (next((p for p in provs if set(n.split("-")) <= _own_words(p)), None) if by_name else None))
+
+
+# ── one model, more than one provider (DGO-3871: the module's docstring) ──────────────────────────────────────
+def gateway(p) -> bool:
+    """A provider whose models are other companies' — most of its ids carry their «author/» (OpenRouter's). Never a
+    computer's route: an Ollama that pulled «hf.co/…» models serves them itself."""
+    return not p[0].startswith(LOCAL_ROUTES) and sum("/" in m for m in p[2]) * 2 > len(p[2])
+
+
+def _key(word) -> str:
+    """A word as names are compared: its letters and digits, lowercase — «Z.ai» and «z-ai» are both zai."""
+    return re.sub(r"[^a-z0-9]", "", str(word or "").lower())
+
+
+@functools.lru_cache(maxsize=8192)     # a gateway's hundreds of ids, asked at every resolve: each worked out once
+def _model_key(mid) -> str:
+    """One model's key on every provider: without its author, without a word variant, «.» as «-» —
+    «anthropic/claude-opus-5.5:batch» and Anthropic's own «claude-opus-5-5» are both claude-opus-5-5."""
+    return re.sub(r":[a-z]+$", "", str(mid or "").lower().rpartition("/")[2]).replace(".", "-")
+
+
+@functools.lru_cache(maxsize=8192)
+def _version(mid) -> tuple:
+    """The version an id's numbers make, a date only breaking a tie (as newest's): «muse-glimmer-1.5» → (1, 5);
+    «qwen3-coder» → (3,), its number glued to its name; «muse-glimmer-30b» says none — a size is not a version (30b,
+    a3b, 128k); «gpt-4o-2024-11-20» says (4,): a plain number of four digits or more is a date, and so is what follows
+    it («mistral-small-2603», «deepseek-v4.1-flash-1214»), so «gpt-5.6-luna» is the newer. Its author is not read."""
+    slug, dated = str(mid).lower().rpartition("/")[2], False
+    version, date = [], []
+    for m in re.finditer(r"\d+(?:\.\d+)*", slug):
+        t = m.group()
+        if re.match(r"[bkmt](?![a-z])", slug[m.end():]):      # a size: 30b, a3b, 1.5b, 128k
+            continue
+        dated = dated or ("." not in t and len(t) >= 4)
+        (date if dated else version).extend(int(n) for n in t.split("."))
+    return tuple(version), tuple(date)
+
+
+def _best(ids) -> str:
+    """The newest of the ids (_version), a plain one before its variant («:batch»), a shorter before a longer."""
+    return max(ids, key=lambda i: (_version(i), ":" not in i, -len(i)), default="")
+
+
+@functools.lru_cache(maxsize=8192)
+def _id_words(mid) -> frozenset:
+    """An id's words without its author: «meta/muse-glimmer-1.5» → muse, glimmer, 1, 5."""
+    return frozenset(w for w in re.split(r"[^a-z0-9]+", str(mid).lower().rpartition("/")[2]) if w)
+
+
+def _model_in(m: str, p) -> str:
+    """The model of provider p that `m` names: its own id; the same model by its key (_model_key: «claude-opus-5.5» is
+    Anthropic's «claude-opus-5-5»); or, for words with no number, the newest whose words are all there («glimmer»,
+    «muse-glimmer» → meta/muse-glimmer-1.5). "" when none."""
+    m = (m or "").lower()
+    want = _id_words(m)
+    return (next((i for i in p[2] if i.lower() == m), "")
+            or _best([i for i in p[2] if _model_key(i) == _model_key(m)])
+            or (_best([i for i in p[2] if want <= _id_words(i)]) if want and not re.search(r"\d", m) else ""))
+
+
+def _directs(author: str, provs: list) -> list:
+    """The direct providers a company's models come from: those whose id or display name has its name as a word —
+    «z-ai» is «GLM · Z.ai» (and its Coding Plan), «google» is google-gemini, «anthropic» is «Anthropic · Claude».
+    Never a gateway, never a local route."""
+    a = _key(author)
+    return [p for p in provs if a and not gateway(p) and not p[0].startswith(LOCAL_ROUTES)
+            and a in {_key(w) for w in p[0].split("-") + re.split(r"[\s·()|]+", p[1])}]
+
+
+def _anywhere(n: str, provs: list) -> dict:
+    """A model by its company's full «author/slug» id, on the provider that serves it: a direct one first (_directs, the
+    same model by its key), else one that lists the id whole — a gateway's («meta/muse-glimmer-1.5»). {} when none."""
+    for p in _directs(n.partition("/")[0], provs):
+        mid = _best([i for i in p[2] if _model_key(i) == _model_key(n)])
+        if mid:
+            return {"provider": p[0], "model": mid}
+    return next(({"provider": p[0], "model": i} for p in provs for i in p[2] if i.lower() == n), {})
+
+
+_FAMILIES = {"doc": None, "map": {}}
+
+
+#: words of a model's name that say what KIND of model it is, not which: a greeting with one of them is to a person
+#: («היי מקס» is Max, not Gemini's «Deep Research Max» — the second reader, DGO-3871)
+GENERIC = frozenset("""pro max mini nano micro lite flash latest preview plus ultra turbo instruct chat deep research
+    thinking think reasoning reasoner beta exp experimental free base vision code coder small medium large air open fast
+    online search audio image realtime embedding model new next edge live omni high low premier haiku opus sonnet fable
+    distill hybrid sonar light robotics""".split())
+
+
+def _product(mid, name="") -> set:
+    """A model's product name as words: its catalog name's — after its company («Meta: »), without what is in brackets
+    — before its version, else its id's: «Meta: Muse Glimmer 1.5» → muse, glimmer; «OpenAI: GPT-5.6 Luna» → gpt;
+    «GLM-5.4» → glm. Never what follows the version (a size, a flavour: «Luna», «Nemotron Super 49B» — «היי ספיר» is
+    Sapir, not Nvidia's «super»), never a GENERIC word, and nothing from a name with no version: «Deep Research Max
+    Preview (04-2026)» and «GPT Astra (latest)» name no product a greeting may say («היי אסתר» is Esther)."""
+    text = re.sub(r"^[^:/]{1,40}:\s+", "", str(name)) if name else str(mid).rpartition("/")[2]
+    out = set()
+    for t in re.split(r"[\s\-_/.,:]+", re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", text.lower())):
+        if re.search(r"\d", t):
+            return {w for w in out if w not in GENERIC}
+        if t:
+            out.add(t)
+    return set()
+
+
+def families(doc) -> dict:
+    """{a word: the «provider/model» it names} — the words of the catalog's model names (their product names, _product)
+    and their companies' names that one company's models alone carry: «glimmer» and «muse» are Meta's, «gpt» and
+    «openai» OpenAI's; «flash» is everyone's, so nobody's. Each names the newest of that company's models that has it
+    (_version), a direct provider's before a gateway's when both serve it. Letters only, three or more (a word heard by
+    its sound needs HEARD_MODEL_MIN sounds besides: heard_model); never a Claude family (FAMILIES: «opus» is the Claude app's)
+    and never a local route's (a computer's models). Kept for one read of the catalog."""
+    if not isinstance(doc, dict):
+        return {}
+    if _FAMILIES["doc"] is doc:
+        return _FAMILIES["map"]
+    provs = [p for p in providers(doc) if not p[0].startswith(LOCAL_ROUTES)]
+    names = {(str(g.get("id")), str(m.get("id"))): str(m.get("name") or "") for g in doc.get("groups") or []
+             if isinstance(g, dict) for m in g.get("models") or [] if isinstance(m, dict)}
+    gates = {p[0] for p in provs if gateway(p)}                 # once each: a gateway lists hundreds of models
+    direct = [p for p in provs if p[0] not in gates]
+    authors = sorted({_key(i.partition("/")[0]) for p in provs if p[0] in gates for i in p[2] if "/" in i})
+    owner = {p[0]: next((a for a in authors if p in _directs(a, direct)), p[0]) for p in direct}
+    owners, models = {}, {}
+    for p in provs:
+        for i in p[2]:
+            who = _key(i.partition("/")[0]) if p[0] in gates and "/" in i else owner.get(p[0], p[0])
+            for w in _product(i, names.get((p[0], i))) | {who}:
+                if w.isalpha() and len(w) >= 3 and w not in FAMILIES:
+                    owners.setdefault(w, set()).add(who)
+                    models.setdefault(w, []).append((p, i))
+    out = {}
+    for w, who in owners.items():
+        if len(who) == 1:
+            p, i = max(models[w], key=lambda x: (_version(x[1]), ":" not in x[1], x[0][0] not in gates,
+                                                 -len(_model_key(x[1]))))
+            out[w] = "%s/%s" % (p[0], i)
+    _FAMILIES.update(doc=doc, map=out)
+    return out
+
+
+@functools.lru_cache(maxsize=8192)     # the catalog's words, asked at every greeting: each worked out once
+def _sounds_of(name: str) -> str:
+    return sounds(name)
+
+
+#: a model's own word is heard from four sounds: a gateway brings hundreds of them, and three sounds are a name —
+#: «אסתר» s-t-r, «לירון» l-r-n, «מקס» m-k-s (the second reader, DGO-3871). A provider's name keeps HEARD_MIN.
+HEARD_MODEL_MIN = 4
+
+
+def heard_model(word: str, doc) -> str:
+    """The model's own word (families) a Hebrew word sounds like (sounds_like, HEARD_MODEL_MIN) — asked only once no
+    provider's name is (heard): «גלימר» is glimmer (g-l-m-r), «גלם» stays GLM (g-l-m). "" when none, or when the words it
+    sounds like name two models."""
+    said = sounds(word)
+    if not hebrew(word) or len(said) < HEARD_MODEL_MIN:
+        return ""
+    fam, hits = families(doc), {}
+    for w in sorted(fam):
+        if _sounds_of(w) == said and sounds_like(word, w):
+            hits.setdefault(fam[w], w)
+    return next(iter(hits.values())) if len(hits) == 1 else ""
+
+
+def model_name(pick: dict, doc) -> str:
+    """The catalog's name for a pick's model without its company's «Meta: » — «Muse Glimmer 1.5», «GLM-5.4»; its id
+    when the catalog gives it no name."""
+    for g in (doc if isinstance(doc, dict) else {}).get("groups") or []:
+        if isinstance(g, dict) and g.get("id") == pick.get("provider"):
+            for m in g.get("models") or []:
+                if isinstance(m, dict) and m.get("id") == pick.get("model") and m.get("name"):
+                    return re.sub(r"^[^:/]{1,40}:\s+", "", str(m["name"])).strip()
+    return str(pick.get("model") or "")
+
+
+def via(pick: dict, doc) -> str:
+    """The line a reply opens with when its model has more than one way in (msg 6480): «Muse Glimmer 1.5 · דרך
+    OpenRouter», «GLM-5.4 · דרך GLM · Z.ai» — the pick goes through a gateway, or another connected provider serves the
+    same model (_model_key). "" when one provider alone serves it: no label line, as always (msgs 2670/2671)."""
+    provs = [x for x in providers(doc) if not x[0].startswith(LOCAL_ROUTES)]   # a computer's model is the office's own:
+    p = next((x for x in provs if x[0] == pick.get("provider")), None)         # no line, as the screen's twoWays
+    k = _model_key(pick.get("model"))
+    if p is None or not k:
+        return ""
+    if not gateway(p) and not any(x[0] != p[0] and any(_model_key(i) == k for i in x[2]) for x in provs):
+        return ""
+    line = dgo_words()["via"] % (ltr(model_name(pick, doc)), ltr(p[1]))
+    return opening(line) + line           # its own direction: an English DGO's line reads left to right above a Hebrew answer
 
 
 def resolve(name: str, doc) -> dict:
     """{provider, model} the name means, or {} when no connected provider answers to it. In this order: «provider/model»
     (the provider by any name below); a provider's own id; a model's own id (qwen3:1.7b); a run of a provider id's words
     (deepseek, ollama, exampleu); a model's family (qwen3, gemma4); last, a Claude family (FAMILIES) — the newest of it
-    in the door's `models`, on provider «claude». A provider alone runs on the office's default model when it holds it,
-    else on its first. A name two providers answer to goes to the one that holds the default, then to the first in the
-    catalog."""
+    in the door's `models`, on provider «claude»; and after all of them a model's own word (families: «glimmer»). A
+    «provider/model» finds the model inside it by id, key or words (_model_in), and a company's full id
+    («meta/muse-glimmer-1.5») goes to its direct provider first, else to the gateway that lists it (_anywhere). A
+    provider alone runs on the office's default model when it holds it — a gateway on that same model through it
+    («@openrouter» → z-ai/glm-5.4) — else on its first. A name two providers answer to goes to the one that holds the
+    default, then to the first in the catalog."""
     n = (name or "").strip().lower()
     d = default_of(doc)
     provs = sorted(providers(doc), key=lambda p: p[0] != d.get("provider"))    # stable: catalog order otherwise
 
     def on(p):
-        return {"provider": p[0], "model": d["model"] if d.get("provider") == p[0] and d.get("model") in p[2]
-                else p[2][0]}
+        if d.get("provider") == p[0] and d.get("model") in p[2]:
+            return {"provider": p[0], "model": d["model"]}
+        same = _best([i for i in p[2] if _model_key(i) == _model_key(d.get("model"))]) if gateway(p) else ""
+        return {"provider": p[0], "model": same or p[2][0]}
     if not n or not provs or n == MODEL:                   # «/model» is the group's own word (MODEL)
         return {}
+    kept = (kept_providers().get(n) or kept_providers().get(word(n))) if "/" not in n else ""
+    if kept:                                               # DGO-3908: the provider he set for this model («אופוס» too)
+        pick = resolve("%s/%s" % (kept, word(n)), doc)
+        if pick:
+            return pick
     if n in ALIASES:                                       # «@ds» — the short name he types, before anything else
-        if "/" in ALIASES[n]:                              # «@dsp» — a provider's model by its short name
-            return resolve(ALIASES[n], doc)
-        p = next((p for p in provs if p[0] == ALIASES[n]), None)
-        return on(p) if p else {}
+        t = ALIASES[n]
+        if "/" in t:                                       # «@dsp» — a provider's model by its short name
+            pick = resolve(t, doc)
+            if pick:
+                return pick
+        else:
+            p = next((p for p in provs if p[0] == t), None)
+            if p or t in FAMILIES:                         # «claude» → «sonnet»: a family, as before
+                return on(p) if p else {}
+        # an alias whose target nothing routes here never hides what the word itself names: on Examplex «gemini» pinned
+        # «google-gemini» and the office's route is «google», so Gemini's 23 models had no name in the group (DGO-3866).
+        # «gemini» then reaches its provider by its own name, below; «dsp» names no provider, so it stays {} (NO_SWITCH)
     if "/" in n:
         pn, _, m = n.partition("/")
-        if pn == CLAUDE:                                   # a Claude session's own label: a reply continues it
-            return next(({"provider": CLAUDE, "model": mid} for mid in claude_models(doc) if mid.lower() == m), {})
-        p = _provider(pn, provs)
-        return next(({"provider": p[0], "model": mid} for mid in (p[2] if p else []) if mid.lower() == m), {})
+        if pn == CLAUDE or pn in DESKTOP_WORDS:            # a Claude session's own label: a reply continues it
+            mid = next((mid for mid in claude_models(doc) if mid.lower() == m), "") \
+                or (newest(m, claude_models(doc)) if m in FAMILIES else "")      # «claude/opus» (DGO-3908)
+            return {"provider": CLAUDE, "model": mid} if mid else {}
+        p = _provider(pn, provs, by_name=True)
+        mid = _model_in(m, p) if p else ""                 # «openrouter/glimmer», «anthropic/claude-opus-5.5»
+        return {"provider": p[0], "model": mid} if mid else _anywhere(n, provs)     # «meta/muse-glimmer-1.5»
     exact = next((p for p in provs if p[0].lower() == n), None)
     if exact:
         return on(exact)
@@ -577,8 +999,14 @@ def resolve(name: str, doc) -> dict:
         for mid in ms:
             if mid.lower().split(":")[0] == n:
                 return {"provider": pid, "model": mid}
+    p = _provider(n, provs, by_name=True)                 # «gemini», «grok»: a provider by its display name, after
+    if p:                                                  # every reading above (the second reader: «mistral» stays a
+        return on(p)                                       # local mistral:7b's family before «Mistral AI»'s route)
     mid = newest(n, claude_models(doc)) if n in FAMILIES else ""
-    return {"provider": CLAUDE, "model": mid} if mid else {}
+    if mid:
+        return {"provider": CLAUDE, "model": mid}
+    hit = families(doc).get(n)                             # «glimmer», «openai»: one company's word (DGO-3871)
+    return resolve(hit, doc) if hit else {}
 
 
 def short(pid: str, others) -> str:
@@ -676,6 +1104,90 @@ def word(name) -> str:
     return ALIASES[n] if ALIASES.get(n) in FAMILIES else n
 
 
+#: DGO-3908 (2026-12-21: «היי מודל ספק», «הגדר ספק <מודל> <ספק>»): a model's provider is said by the provider's name.
+#: The Claude app is a door, not a catalog provider, so it has words of its own; every other provider is the
+#: catalog's, by its id or its name (_provider), so a provider connected later needs no line here.
+DESKTOP_WORDS = ("claude-desktop", "claude_desktop", "desktop", "קלוד-דסקטופ", "קלוד דסקטופ", "דסקטופ")  # @i18n-ok
+_KEPT = {"at": 0.0, "map": {}}
+
+
+#: the Claude app's names said BESIDE a model in a message («היי אופוס קלוד דסקטופ …»): only whole names, never a
+#: word his sentence may hold («דסקטופ קרס» — the second reader of DGO-3908)
+DESKTOP_SAID = ("claude-desktop", "claude_desktop", "קלוד-דסקטופ", "קלוד דסקטופ")  # @i18n-ok
+#: the owner's name for Anthropic's own API (platform.claude.com), 2026-12-21: «קלוד-פלטפורם» — the catalog calls it
+#: «anthropic» («Anthropic · Claude»)
+PLATFORM_SAID = ("claude-platform", "claude_platform", "claude platform", "platform.claude.com",
+                 "קלוד-פלטפורם", "קלוד פלטפורם", "קלוד-פלטפורמה", "קלוד פלטפורמה")  # @i18n-ok
+
+
+def provider_id(name, doc, exact: bool = False) -> str:
+    """The provider a word names, as a route keeps it: CLAUDE for the Claude app (DESKTOP_WORDS, «claude»), a catalog
+    provider's id by its id or name («claude-platform», «glm», «openrouter») — "" for a word that names none. `exact`
+    (a provider said inside his sentence): only a whole id or a whole name, never a word of one («platform»)."""
+    n = str(name or "").strip().lstrip("/@").rstrip(".:,;!?").lower()
+    if not n:
+        return ""
+    if n in (DESKTOP_SAID if exact else DESKTOP_WORDS + (CLAUDE,)):
+        return CLAUDE
+    provs = providers(doc)
+    if n in PLATFORM_SAID:                                 # «קלוד-פלטפורם»: Anthropic's API, whatever its route id
+        p = next((p for p in provs if p[0].lower() == "claude-platform"), None) \
+            or next((p for p in provs if p[0].lower() == "anthropic" or "anthropic" in p[1].lower()), None)
+        return p[0] if p else ""
+    if exact:
+        p = next((p for p in provs if n in (p[0].lower(), p[1].strip().lower())), None)
+        if not p and hebrew(n):
+            # «קלוד-פלטפורם» (the owner's own words, 2026-12-21): a Hebrew name, each part sounding as the id's part,
+            # so a provider connected later is said in Hebrew with no line here (msg 5344's rule)
+            parts = [x for x in re.split(r"[\s\-_]+", n) if x]
+            p = next((p for p in provs if len(parts) == len(p[0].split("-")) and len(parts) > 0
+                      and all(sounds_like(a, b) for a, b in zip(parts, p[0].lower().split("-")))), None)
+    else:
+        p = _provider(n, provs) or _provider(n, provs, by_name=True)
+    return p[0] if p else ""
+
+
+def kept_providers() -> dict:
+    """`azaria.providers` — {model word: provider id}, a model's default provider (DGO-3908); {} when unread. Read at
+    most every 5 s: resolve asks it at every name."""
+    if time.time() - _KEPT["at"] > 5:
+        try:
+            got = _server().load_settings()["azaria"].get("providers") or {}
+            _KEPT["map"] = {str(k): str(v) for k, v in got.items()} if isinstance(got, dict) else {}
+        except Exception as e:  # noqa: BLE001
+            log("the models' providers were not read (%s)" % str(e)[:120])
+        _KEPT["at"] = time.time()
+    return _KEPT["map"]
+
+
+def set_model_provider(model: str, provider: str) -> dict:
+    """«הגדר ספק <מודל> <ספק>»: `azaria.providers[model] = provider`; "" provider takes it away (the model's own
+    default again). Raises the settings' ValueError / OSError like set_group_model."""
+    _KEPT["at"] = 0.0
+    return _server().save_settings({"azaria": {"providers": {word(model): provider}}})
+
+
+def split_pick(arg: str, doc):
+    """«אופוס claude-platform» / «claude-platform אופוס» → ("opus", "claude-platform's id"): a model's words and a
+    provider said beside them, either order; (word(arg), "") when no word of it names a provider."""
+    words = str(arg or "").split()
+    n = len(words)
+    if " ".join(words).lower() in DESKTOP_WORDS:           # «קלוד דסקטופ» alone names the app and no model: never
+        return word(arg), ""                               # «קלוד» (Sonnet) of the desktop (DGO-3949's second reader)
+    # the provider's words at the end or at the start, one word or two («קלוד דסקטופ»)
+    for lo, hi in ((n - 2, n), (n - 1, n), (0, 2), (0, 1)):
+        if lo < 0 or hi - lo >= n:
+            continue
+        said = " ".join(words[lo:hi])
+        # «הגדר מודל אופוס דסקטופ» (msg 6963, DGO-3949): a set command holds names only, never a sentence, so the
+        # app's short name counts here; beside a model in a message it still does not (DESKTOP_SAID)
+        pid = provider_id(said, doc, exact=True) or (CLAUDE if said.lower() in DESKTOP_WORDS else "")
+        rest = " ".join(words[:lo] + words[hi:])
+        if pid and rest and resolve("%s/%s" % (pid, word(rest)), doc):
+            return word(rest), pid
+    return word(arg), ""
+
+
 def kept_model():
     """What `azaria.model` holds: a name he chose, OFF_KEPT, or "" for nothing chosen — None when the settings could
     not be read (the message is then the answerer's, as before). Never raised."""
@@ -712,7 +1224,13 @@ def door_of(name) -> str:
     if n in OFF:
         return "ds"
     n = ALIASES.get(n, n)
-    if n in FAMILIES or n.split("/", 1)[0] == CLAUDE or n.startswith(CLAUDE + "-"):
+    kept = kept_providers().get(n) if "/" not in n else ""
+    doc = _CACHE["doc"]
+    if kept and (not isinstance(doc, dict) or resolve("%s/%s" % (kept, n), doc)):
+        # DGO-3908: the provider he set for this model — only one that has it (a typo, «claude-platfrom», is the
+        # name's own door, exactly as resolve ignores it); before the catalog's first read, the setting as kept
+        return CLAUDE if kept in (CLAUDE,) + DESKTOP_WORDS else "ds"
+    if n in FAMILIES or n.split("/", 1)[0] in (CLAUDE,) + DESKTOP_WORDS or ("/" not in n and n.startswith(CLAUDE + "-")):
         return CLAUDE
     return "ds"
 
@@ -728,6 +1246,10 @@ def session_pick(name, doc, engine: str) -> tuple:
         return {}, ""
     pick = resolve(n, doc)
     if not pick:
+        gone = sorted(m for m in unset_models() if m == n or (n in FAMILIES and n in m.split("-")))
+        if gone:                                           # DGO-3967: said as that, never «not a model» / «empty»
+            return {}, "not offered by the Claude app's picker (%s; asked again within %d h)" % (
+                ", ".join(gone), UNSET_S // 3600)
         if door_of(n) == CLAUDE and not claude_models(doc):
             # the door lists the Claude app's models only when the app answers within 5 s (bina-ds engine.mjs): a
             # slow app is not a model gone — the caller waits for it, never opens on another (msg 4613)
@@ -758,12 +1280,34 @@ def model_line(name: str, doc) -> str:
 def models_list(name: str, doc) -> str:
     """«/model» alone: the group's model now, every name that routes now with what it runs on (the menu's rows), and how
     to choose."""
-    rows = [c for c in menu(doc) if c["command"] not in dict(OWN_MENU)]
     w = dgo_words()
-    return "\n".join([w["group_model"] + model_line(name, doc)]
-                     + ["%s — %s" % (ltr("/" + c["command"]), c["description"]) for c in rows]
-                     + ([] if rows else [w["no_models"]])
-                     + [w["choose"] % (ltr(w["model_cmd"]), ltr("/model off"))])
+    # DGO-3908: every model by its provider, and the short names each provider is the default of
+    groups = ([(CLAUDE, "Claude Desktop", claude_models(doc))] if claude_models(doc) else []) + providers(doc)
+    words = sorted(set(FAMILIES) | set(ALIASES) | set(kept_providers()))
+    default_for = {}
+    for n in words:
+        pid = resolve(n, doc).get("provider")
+        if pid:
+            default_for.setdefault(pid, []).append(n)
+    out = [w["group_model"] + model_line(name, doc), ""]
+    for pid, label, ms in groups:
+        said = "קלוד-דסקטופ" if pid == CLAUDE else (  # @i18n-ok: his own names (2026-12-21)
+            "קלוד-פלטפורם" if provider_id(PLATFORM_SAID[0], doc) == pid else pid)  # @i18n-ok
+        head = "• %s · %s" % (label, said if said != pid else ltr(pid))
+        if default_for.get(pid):
+            head += " — %s" % ltr(", ".join(default_for[pid]))
+        out.append(head)
+        out.append("   " + ltr(" · ".join(ms[:10]) + (" · +%d" % (len(ms) - 10) if len(ms) > 10 else "")))
+    if not groups:
+        out.append(w["no_models"])
+    out += ["", w["choose"] % (ltr(w["model_cmd"]), ltr("/model off")),
+            ltr("היי <מודל> [ספק] · הגדר מודל <מודל> [ספק] · הגדר ספק <מודל> <ספק>")]  # @i18n-ok
+    return "\n".join(out)
+
+
+def providers_line(doc) -> str:
+    """The providers a model can be set on (DGO-3908): «claude-desktop · anthropic · glm …»."""
+    return ltr(" · ".join(["claude-desktop"] * bool(claude_models(doc)) + [p[0] for p in providers(doc)]))
 
 
 def names_line(name: str, doc) -> str:
@@ -892,7 +1436,7 @@ def brief(name: str, pick: dict, line: str, chat: str, sender: str, n, said: str
             "before you end: `./dgo telegram desk take %s DGO-…` — or BS-…, EXU-…, the item of its subject (one that "
             "exists, or one you open for it: `./dgo project-pln tasks new <PROJECT> \"…\"` — the subject's project, "
             "msg 5672: BS for Bina Solutions' own business, DGO for the product and its code, the client's code for a "
-            "client's work, e.g. EXU, EXX, KBR), "
+            "client's work, e.g. EXU, EXX, EXR), "
             "`desk promise` for what you said will happen, and `desk done %s --proof "
             "…` only once he can see it. «נשאר…» or «עוד לא…» in an answer with no item is work nobody will do."
             % (n, n, n),
@@ -930,7 +1474,14 @@ def brief(name: str, pick: dict, line: str, chat: str, sender: str, n, said: str
             # The same rule for every model: he waits for the answer, not for its proof of every corner.
             "9. The moment you can answer what he asked, write it. A check after that is only for something that "
             "could CHANGE the answer — at most two more commands — and anything else you would like to verify is "
-            "said in one line at the end, as what you will check next, not done before he hears from you."])
+            "said in one line at the end, as what you will check next, not done before he hears from you.",
+            # The owner, msg 6765 (2026-12-21): a request to do something is worked to the end in this turn — the
+            # model starts with what it needs, runs until it is complete, and never tires him with mid-work stops.
+            "10. When he asks you to DO something (not a question), work it to the end in this turn: start from "
+            "everything you need to know, do the work and verify it against real output, and only then write the "
+            "answer. Do not stop mid-work for a question, a status report or an «I will continue next» — this turn "
+            "is the task. Between commands, write him a short line (never more than 6 commands in a row without "
+            "one); that short line is not the end of the turn."])
 
 
 #: The reasons a turn ends WITHOUT having finished — the bina-claude adapter's own: «idle» (its Stop hooks never closed
@@ -1320,15 +1871,66 @@ def pieces(text: str) -> list:
     return out + ([left] if left else [])
 
 
+#: the line naming a reply's model and provider (via, DGO-3871) went out below this message: once, whichever of the
+#: opening, a step or the end goes first
+VIA = "dgo:desk:route-via:%s:%s"
+
+
+def via_top(ctx, data) -> str:
+    """The line the next message below his opens with — `data["via"]` (set by _route and ask_early) and its line break
+    — while no message below his has carried it (VIA); "" otherwise. When nothing can say, this run's own memory does:
+    a second copy of that one line is a smaller fault than none."""
+    line = str(data.get("via") or "")
+    if not line or data.get("via_said"):
+        return ""
+    r = None
+    try:
+        r = ctx.redis_fn()
+        if r.cmd("GET", VIA % (data.get("chat_id"), data.get("message_id"))):
+            data["via_said"] = True
+            return ""
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        if r is not None and hasattr(r, "close"):
+            try:
+                r.close()
+            except Exception:  # noqa: BLE001
+                pass
+    return line + "\n"
+
+
+def via_said(ctx, data) -> None:
+    """The line went out below his message: never again (VIA, kept as long as the replies' ledger)."""
+    data["via_said"] = True
+    r = None
+    try:
+        r = ctx.redis_fn()
+        r.cmd("SET", VIA % (data.get("chat_id"), data.get("message_id")), "1", "EX", str(ACK_TTL_S))
+    except Exception as e:  # noqa: BLE001 — this run remembers it; a restart may say it once more
+        log("msg %s: that its provider's line went out was not kept (%s)" % (data.get("message_id"), str(e)[:120]))
+    finally:
+        if r is not None and hasattr(r, "close"):
+            try:
+                r.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
 def post(ctx, data, text: str, send=None) -> list:
     """`text` below his message as new messages (pieces) → [(id, words)] of those that went out. `send`: the way out
     (the bot's reply, or First's open line). The first that does not go out ends it: it may have gone (a timeout), and
-    is never sent again."""
+    is never sent again. The first message below his carries its provider's line when its model has more than one
+    (via_top: `data["via"]`, set once the pick is known) — never kept in the ledger, which holds the model's words."""
     chat, msg, out = data.get("chat_id"), data.get("message_id"), []
+    top = via_top(ctx, data)
     for part in pieces(text):
-        sent = (send or ctx.bot.reply)(chat, msg, opening(part) + part)
+        sent = (send or ctx.bot.reply)(chat, msg, top + opening(part) + part)    # each line its own mark (via)
         if not sent:
             break
+        if top:
+            via_said(ctx, data)
+            top = ""
         out.append((sent, part))
     return out
 
@@ -1565,11 +2167,13 @@ def ask_early(data: dict, name: str, words: str, door, clock=time.time):
     if q is None or data.get("reply_to") or data.get("media"):
         return None
     try:
-        pick = resolve(name, catalog(door))
+        doc = catalog(door)
+        pick = resolve(name, doc)
     except Exception:  # noqa: BLE001 — the route reads the catalog again
         return None
     if not pick or not q.can(pick["provider"]):
         return None
+    data["via"] = via(pick, doc)         # the opening shown from here opens with its provider's line (DGO-3871)
     key = (str(data.get("chat_id")), str(data.get("message_id")))
     with _EARLY_LOCK:
         # one not taken is let go after EARLY_S — one already shown waits longer for the loop that takes its message
@@ -1826,24 +2430,35 @@ KEPT = WORDS["he"]["kept"]
 UNSTARTED_WHY = "the Claude app did not open the new session for this message"
 
 
-def desk_keeps(ctx, name: str, words: str, data, e=None) -> bool:
+def desk_keeps(ctx, name: str, words: str, data, e=None, provider: str = "") -> bool:
     """Does a request whose route broke stay the desk's (DGO-3538)? When it has work in it (his words, or a file) and
     the desk's own sessions run on the provider it was routed to — the group on the Claude app (RELAY_ENGINE «claude»)
     and a Claude model routed — the sweep and the lanes take it with no switch of provider (msg 4613; DGO-3244 handed
     such requests to an answerer on DeepSeek). Msg 5235 «תן לשובי הרשאות מלאות» ended failed on the door's 409 and left
     every sweep and lane, found by hand twenty minutes later (msg 4920: «שוב לא מופיע בשום סשן ולא מתקדם לשום מקום»).
     Never one whose message may have reached the app after all (`e`, may_be_live): a session it starts late works on it,
-    and a lane would be a second worker on his message (the second reader)."""
+    and a lane would be a second worker on his message (the second reader). `provider`, when the caller knows the one
+    it was routed to (a route in flight keeps it), is asked instead of the catalog."""
     if not (str(words or "").strip() or data.get("media")):
         return False
     if e is not None and may_be_live(e):
         return False
     if os.environ.get("RELAY_ENGINE", "").strip() != CLAUDE:
         return False
+    if provider:
+        return provider == CLAUDE
     try:
         return (resolve(name, catalog(ctx.door)) or {}).get("provider") == CLAUDE
     except Exception:  # noqa: BLE001 — not known to be the desk's own provider: it ends, as before
         return False
+
+
+def work_of(text: str) -> str:
+    """His words without the model's name that routed them (parse), as run() gives desk_keeps: a bare «@opus» is no
+    work (the second reader of DGO-3826). A message that names no model (a reply that continues a session) is all
+    words."""
+    hit = parse(str(text or ""), os.environ.get("RELAY_BOT_USERNAME") or "")
+    return hit[1] if hit else str(text or "")
 
 
 def unstarted(ctx, data, line: str, name: str, e, clock=time.time, said: str = "",
@@ -1908,6 +2523,17 @@ FLIGHT_TTL = 7 * 86400
 #: which made it the ONLY ADOPT_S (Python keeps the last): a Claude-app start that was not confirmed was looked at for
 #: 30 minutes instead of the bridge's two (claude_start; DGO-3095 step 9)
 RESUME_S = 1800
+#: MSG 6071, 2026-12-19 (DGO-3826, the owner's msg 6181: «תדווח באג מאוד חמור»). His message waited its turn behind
+#: 6059 in session local_1e6d32a2; taken up again after a restart (19:21Z), its post met the door's 409 (19:52Z, the
+#: app showed another page) and the route ended «not taken up again», in flight with nobody following it, until the
+#: next restart took it up at 20:43Z by chance; the door then answered «no such session» for 30 minutes (1637 looks,
+#: the Claude account had been replaced), and at 21:13Z the relay told him «it has no answer, after the DGO restarted»
+#: and handed it to nobody — the desk showed it done since 20:53Z (msg 6172, by the answerer). So: a route that breaks
+#: on a door's error is taken up again in this run, RETRY_S apart, for the rest of its patience; a message that waits
+#: its turn in a session the door says nothing but «404» of for GONE_S is lost at once, not after RESUME_S; and before
+#: the route says anything of a lost one, the desk is read: a request it shows ended is left as it is, said nothing.
+RETRY_S = 60
+GONE_S = 600
 
 
 def flight_keep(ctx, data, name: str, pick: dict, sid: str, until: float, lead: str = "", first_id=None,
@@ -2192,6 +2818,38 @@ def landed(ctx, data) -> bool:
 
 
 def _resume(ctx, item: dict, clock=time.time, pause=time.sleep, me=None) -> None:
+    """A route the last run left in flight (_resume_once), taken up again RETRY_S later in this same run when its door
+    broke it, for as long as its patience lasts (DGO-3826): before, it stayed in flight with nobody following it until
+    the relay happened to restart — 51 minutes for msg 6071."""
+    deadline = max(float(item.get("until") or 0), clock() + RESUME_S)
+    carried = {}                          # what an attempt learned that the next must not forget (its post, «posted»)
+    for _ in range(int(RESUME_S // RETRY_S) + 1):
+        if not _resume_once(ctx, item, clock, pause, me, deadline, carried) or clock() + RETRY_S >= deadline:
+            return
+        me = None                         # its place in the session's line was left: it takes the last one
+        pause(RETRY_S)
+        # what the next run would adopt: a message the attempt before posted is in its session now (flight_keep wrote
+        # it without `told`) — never kept for the lanes as one that never went in (the second reader)
+        got = {}
+
+        def step(r):
+            got["raw"] = r.cmd("HGET", FLIGHT, "%s:%s" % (item.get("chat_id"), item.get("msg")))
+
+        _desk(ctx, "the route in flight (msg %s)" % item.get("msg"), step)
+        if "raw" in got and not got["raw"]:
+            log("msg %s: «@%s» left the list meanwhile — not taken up again (DGO-3826)" % (
+                item.get("msg"), item.get("name") or item.get("provider")))
+            return
+        try:
+            raw = got.get("raw")
+            item = json.loads(raw.decode() if isinstance(raw, bytes) else raw) if raw else item
+        except (TypeError, ValueError, AttributeError):
+            pass
+        log("msg %s: «@%s» taken up again after its door's error (DGO-3826)" % (
+            item.get("msg"), item.get("name") or item.get("provider")))
+
+
+def _resume_once(ctx, item: dict, clock=time.time, pause=time.sleep, me=None, deadline=None, carried=None) -> bool:
     """One route the last run left in flight, on its own thread: its session followed to the end of its turn — or found
     ended already — and the answer written into the reply that opened it. A reply that still waited its turn in the
     session (`told`) goes in first, after the routes before it there; `me` is its place in that line (adopt).
@@ -2203,14 +2861,21 @@ def _resume(ctx, item: dict, clock=time.time, pause=time.sleep, me=None) -> None
       blind either;
     - its answer is ITS turn's — from its own message in the session's log to the next message he sent — never the
       session's last turn when another message came after it;
-    - a session the door answers «404» for, through the whole of this run's patience and never read, is lost — and a
-      turn that never ended before his next message went in has no answer: either is said in one line and ENDS (NO_SWITCH,
-      msg 4613), never the desk's again in silence, whose sweep hands it to the answerer (DGO-3382); nothing is written
-      into the reply he has."""
+    - a session the door answers «404» for, through the whole of this run's patience and never read, or for the last
+      GONE_S, is lost — and a turn that never ended before his next message went in has no answer: either is said in
+      one line, never the desk's again in silence (DGO-3382); nothing is written into the reply he has. It ENDS
+      (NO_SWITCH, msg 4613) — unless the desk carries it on the provider it was routed to (desk_keeps, DGO-3538): then
+      it stays open for the sweep and the lanes, said so (DGO-3826: never handed to nobody). A request the desk shows
+      ended (answered on another way) is said nothing at all (msg 6180 told him «no answer» of one done 21 min before).
+    → True when the door broke it and it stays in flight: _resume takes it up again. `carried`, _resume's across its
+    attempts: «posted» once a post of an earlier one may have reached the app (may_be_live) — its flight entry still
+    holds `told` then, and the message is never kept for a lane (the second reader)."""
+    carried = {} if carried is None else carried
     data = {"chat_id": item.get("chat_id"), "message_id": item.get("msg"), "sender": item.get("sender") or ""}
     pick = {"provider": str(item.get("provider") or ""), "model": str(item.get("model") or "")}
     name, sid = str(item.get("name") or pick["provider"]), str(item.get("sid") or "")
     read, me = {"n": 0, "gone": 0, "other": 0, "seen": 0}, me or line_up(sid, item.get("msg"))
+    reached = [True]                      # may its session have the message? Until known: yes (never kept for a lane)
     # `head`: his opening's first message's words, kept since DGO-3115. One kept before it was in flight across the
     # deploy: its answer was being written INTO its opening's reply, so it is finished there — never said twice
     lead, first_id, head = str(item.get("lead") or ""), item.get("first_id"), str(item.get("head") or "")
@@ -2225,24 +2890,75 @@ def _resume(ctx, item: dict, clock=time.time, pause=time.sleep, me=None) -> None
         try:
             got = ctx.door(method, path, body)
         except Exception as e:  # noqa: BLE001 — counted, and raised as before
-            read["gone" if "HTTP 404" in str(e) else "other"] += 1
+            gone = "HTTP 404" in str(e)
+            read["gone" if gone else "other"] += 1
+            if gone:                      # since when the door says nothing but «no such session» (DGO-3826)
+                read.setdefault("gone_since", clock())
+            else:
+                read.pop("gone_since", None)
             raise
         read["n"] += 1                    # the door answered: what follows is said of a session that was looked at
+        read.pop("gone_since", None)
         return got
+
+    def lost(at_end: bool) -> bool:
+        """Is its session gone? The door said «no such session» every time, through the whole patience (`at_end`), or
+        nothing else for the last GONE_S (DGO-3826: 1637 looks, 30 minutes, for a session the account change ended)."""
+        if read.get("gone_since") is None:
+            return False
+        return clock() - read["gone_since"] >= GONE_S or (at_end and not read["other"] and not read["seen"])
+
+    def record() -> dict:
+        return _desk(ctx, "the request (msg %s)" % data.get("message_id"),
+                     lambda r: desk.load(r, data.get("chat_id"), data.get("message_id"))) or {}
+
+    def ended(rec: dict, why: str) -> bool:
+        """Answered or ended another way meanwhile (done or failed, by whoever carried it): whatever this route would
+        say of it, or post for it, is untrue or a second answer (DGO-3826) — logged, by whom and since when."""
+        if not rec or rec.get("state") in desk.OPEN:
+            return False
+        last = (rec.get("history") or [{}])[-1] or {}
+        log("msg %s: «@%s» — session %s: %s; the desk shows it %s since %s (by %s) — nothing said (DGO-3826)" % (
+            item.get("msg"), name, sid, why, rec.get("state"), last.get("at"), last.get("by")))
+        return True
 
     def drop(why: str, line: str, gone: bool = False) -> None:
         flight_end(ctx, data)
-        log("msg %s: «@%s» — session %s: %s; said, handed to nobody (msg 4613)" % (item.get("msg"), name, sid, why))
+        rec = record()
+        if ended(rec, why):
+            return
+        # the lanes carry only a message that never went into the session: one it has may still be worked there, and a
+        # lane would be a second worker on it (desk_keeps' own rule; the second reader)
+        keep = not reached[0] and desk_keeps(ctx, name, work_of(rec.get("text")), dict(data, media=rec.get("media")),
+                                             provider=pick["provider"])
+        log("msg %s: «@%s» — session %s: %s; said, %s" % (item.get("msg"), name, sid, why, (
+            "and it stays open on the desk (DGO-3538, DGO-3826)" if keep else "handed to nobody (msg 4613)")))
         if gone:                         # a reply to it is no dead session's: it opens a new one (unstarted, the reader)
             forget(ctx, data.get("chat_id"), [data["message_id"], first_id] + [i for i, _ in said_of(ctx, data)])
-        if not say(ctx, data, line % ltr("@" + name) + dgo_words()["no_switch"], lead=lead,
-                   fail_why="«@%s»: after a restart, %s; he was told, no other model took it" % (name, why)):
-            release(ctx, data, clock)    # he saw nothing: the desk keeps it in sight rather than lose it silently
+        w = dgo_words()
+        sent = say(ctx, data, line % ltr("@" + name) + (w["kept"] if keep else w["no_switch"]), lead=lead,
+                   fail_why="" if keep else "«@%s»: after a restart, %s; he was told, no other model took it" % (
+                       name, why))
+        if keep or not sent:
+            # the sweep and the lanes carry it — or he saw nothing: the desk keeps it in sight
+            release(ctx, data, clock)
+        if keep:
+            def step(r):
+                got = desk.load(r, data.get("chat_id"), data.get("message_id"))
+                if got and got.get("state") in desk.OPEN:
+                    told_him = " (msg %s)" % sent if sent else " nothing"
+                    desk.store(r, desk.note(got, "«@%s»: %s. He was told%s; the request stays open for the sweep and "
+                                                 "the lanes (DGO-3826)" % (name, why, told_him),
+                                            kind="incident", by="route"))
+            _desk(ctx, "the route's note", step)
 
     def unread() -> None:
-        if read["gone"] and not read["other"] and not read["seen"]:
-            # the door answered, and its answer is «no such session» every time: nothing will ever end its turn here
-            drop("its session is gone (404 for %d looks)" % read["gone"], dgo_words()["gone"], gone=True)
+        if lost(True):
+            # the door answered, and its answer is «no such session»: nothing will ever end its turn here. The time it
+            # began saying so is what he is told — never a reason nobody measured (DGO-3826)
+            since = time.strftime("%H:%M", time.gmtime(read["gone_since"]))
+            drop("its session is gone (404 for %d looks since %s UTC)" % (read["gone"], since),
+                 dgo_words()["gone"].replace("{since}", since), gone=True)
             return
         # never looked at: «it did not finish — I stopped it» would be untrue twice, and would take the entry off
         # with its real answer unposted (the second reader). It stays in flight for the next run.
@@ -2257,12 +2973,16 @@ def _resume(ctx, item: dict, clock=time.time, pause=time.sleep, me=None) -> None
                                                      before[0]) if before else "the desk shows it finished")))
             return
         # a route whose time ran out while no relay was up is still asked: its turn may have ended long ago — and the
-        # door's first minutes after a restart may refuse every call (the vault's 403), so it is given RESUME_S for it
-        until = max(float(item.get("until") or 0), clock() + RESUME_S)
+        # door's first minutes after a restart may refuse every call (the vault's 403), so it is given RESUME_S for it —
+        # once: a run that takes it up again after its door's error (_resume) keeps the deadline it had
+        until = deadline if deadline is not None else max(float(item.get("until") or 0), clock() + RESUME_S)
         mine = its_turn(sid, me, until, clock)       # after the routes before it in the session (DGO-2778)
         after, told = item.get("after"), item.get("told")
+        # a followed route's message is in its session already — and so may be one an earlier attempt posted
+        reached[0] = told is None or bool(carried.get("posted"))
         if told is not None and not mine:
-            crowded(ctx, data, name, sid, clock, lead, first_id, head)
+            crowded(ctx, data, name, sid, clock, lead, first_id, head, provider=pick["provider"],
+                    may_keep=not reached[0])
             return
         # the session's log first: is its message in it already, and did another come after it? A message that waits
         # its turn reads it with this run's patience (it is never posted blind); a followed one once — follow() has its
@@ -2283,20 +3003,23 @@ def _resume(ctx, item: dict, clock=time.time, pause=time.sleep, me=None) -> None
                     if row.get("running") or row.get("queue") or row.get("line"):
                         evs = None
                         if clock() >= until:
-                            crowded(ctx, data, name, sid, clock, lead, first_id, head)
+                            # one of the messages it holds may be this one: never kept for a lane (the second reader)
+                            crowded(ctx, data, name, sid, clock, lead, first_id, head, provider=pick["provider"],
+                                    may_keep=False)
                             return
                         pause(POLL_S)
                         continue
             except Exception as e:  # noqa: BLE001
                 if told is None:
                     break
-                if clock() >= until:
+                if clock() >= until or lost(False):
                     unread()
                     return
                 log("session %s: not read now (%s)" % (sid, str(e)[:120]))
                 pause(POLL_S)
         evs = evs or []
         at = asked_at(evs, item.get("msg"), told)
+        reached[0] = reached[0] or at >= 0
         if told is not None and at < 0:
             # kept by a run older than `at`: the route began WAIT_S before its time ran out (_route)
             since = item.get("at") if isinstance(item.get("at"), (int, float)) else float(item.get("until") or 0) - WAIT_S
@@ -2311,9 +3034,19 @@ def _resume(ctx, item: dict, clock=time.time, pause=time.sleep, me=None) -> None
                                                "no other model took it" % name):
                     release(ctx, data, clock)
                 return
-            # it waited its turn when the relay stopped: its message goes in only now
+            # it waited its turn when the relay stopped: its message goes in only now — unless the desk shows it carried
+            # to its end meanwhile by another (a lane, the answerer): then it would be a second answer (msg 6071 was
+            # done at 20:53Z while its route still waited; the second reader)
+            if ended(record(), "it waited its turn, and is not posted"):
+                flight_end(ctx, data)
+                return
             after = last_end(evs)
-            door("POST", "/v1/sessions/%s/messages" % sid, dict({"text": str(told)}, **LANE))
+            reached[0] = True                 # from here on the session may have it, whatever the door answers
+            try:
+                door("POST", "/v1/sessions/%s/messages" % sid, dict({"text": str(told)}, **LANE))
+            except Exception as e:  # noqa: BLE001 — raised as before (_resume takes it up again), and remembered
+                carried["posted"] = bool(carried.get("posted")) or may_be_live(e)
+                raise
             remember(ctx, data["chat_id"], data["message_id"], sid, "%s/%s" % (pick["provider"], pick["model"]))
             flight_keep(ctx, data, name, pick, sid, until, lead, first_id, after, head=head)
             if first_id:                                # his reply to its opening continues this session too
@@ -2346,17 +3079,20 @@ def _resume(ctx, item: dict, clock=time.time, pause=time.sleep, me=None) -> None
         read["n"] = 0                     # «late» is said only of a session follow() itself looked at
         kind, what = follow(door, sid, until, clock, pause,
                             after=after if isinstance(after, (int, float)) and not isinstance(after, bool) else None,
-                            msg=item.get("msg"), told=told)
+                            msg=item.get("msg"), told=told,
+                            waits=lambda row: tell_prompt(ctx, data, "%s/%s" % (pick["provider"], pick["model"]), row))
         if kind == "late" and not read["n"]:
             unread()
             return
         conclude(ctx, data, name, pick, sid, lead, first_id, kind, what, clock, head=head)
     except Unstarted as e:                  # after a restart as in run(): never left in flight for the next one
         unstarted(ctx, data, item.get("line") or "", name, e, clock)
-    except Exception as e:  # noqa: BLE001 — it stays in flight: the next run takes it up again
+    except Exception as e:  # noqa: BLE001 — it stays in flight: _resume takes it up again, and so does the next run
         log("msg %s: «@%s» was not taken up again (%s)" % (item.get("msg"), name, str(e)[:200]))
+        return True
     finally:
         leave(sid, me)
+    return False
 
 
 def adopt(ctx, clock=time.time, pause=time.sleep, spawn=None) -> list:
@@ -2449,18 +3185,33 @@ def leave(sid: str, me) -> None:
         _TURN.notify_all()
 
 
-def crowded(ctx, data, name: str, sid: str, clock=time.time, lead: str = "", first_id=None, head: str = "") -> None:
+def crowded(ctx, data, name: str, sid: str, clock=time.time, lead: str = "", first_id=None, head: str = "",
+            provider: str = "", may_keep: bool = True) -> None:
     """Its time ran out while the route before it in the session still worked: its message never went in. He is told
     so — not «a fault in the door» (the second reader of DGO-2778) — below its opening, as a message of its own (say:
-    msg 3844), and the request ends there: no other model takes it (NO_SWITCH, msg 4613). `first_id` and `head` are
-    kept for their callers."""
-    log("msg %s: «@%s» — its time ran out while session %s still answered the message before it; not posted, said, "
-        "handed to nobody (msg 4613)" % (data.get("message_id"), name, sid))
+    msg 3844), and the request ends there: no other model takes it (NO_SWITCH, msg 4613) — unless the desk carries it on
+    the provider it was routed to (desk_keeps, DGO-3538): then it stays open for the sweep and the lanes, said so; and a
+    request the desk shows ended meanwhile is said nothing (DGO-3826). `first_id` and `head` are kept for their
+    callers; `provider`, the one it was routed to when the caller knows it. `may_keep` False: the session holds messages
+    one of which may be this one — never kept for a lane, a second worker on it (the second reader)."""
     flight_end(ctx, data)
-    if not say(ctx, data, dgo_words()["behind"] % (ltr("@" + name), dgo_words()["no_switch"]), lead=lead,
-               fail_why="«@%s»: its time ran out behind the session's previous turn; he was told, no other model took it"
-               % name):
-        release(ctx, data, clock)        # he saw nothing: the desk keeps it in sight rather than lose it silently
+    rec = _desk(ctx, "the request (msg %s)" % data.get("message_id"),
+                lambda r: desk.load(r, data.get("chat_id"), data.get("message_id"))) or {}
+    if rec and rec.get("state") not in desk.OPEN:
+        log("msg %s: «@%s» — its time ran out behind session %s; the desk shows it %s — nothing said (DGO-3826)"
+            % (data.get("message_id"), name, sid, rec.get("state")))
+        return
+    keep = may_keep and desk_keeps(ctx, name, work_of(rec.get("text")), dict(data, media=rec.get("media")),
+                                   provider=provider)
+    log("msg %s: «@%s» — its time ran out while session %s still answered the message before it; not posted, said, "
+        "%s" % (data.get("message_id"), name, sid, "and it stays open on the desk (DGO-3538, DGO-3826)" if keep
+                else "handed to nobody (msg 4613)"))
+    w = dgo_words()
+    sent = say(ctx, data, w["behind"] % (ltr("@" + name), w["kept"] if keep else w["no_switch"]), lead=lead,
+               fail_why="" if keep else "«@%s»: its time ran out behind the session's previous turn; he was told, no "
+                                        "other model took it" % name)
+    if keep or not sent:
+        release(ctx, data, clock)        # the sweep and the lanes carry it — or he saw nothing: the desk keeps it
 
 
 # ── the route ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -2478,13 +3229,15 @@ class ClaudeSignedOut(RuntimeError):
         self.how = how
 
 
-def start(door, name: str, pick: dict, data: dict, text: str, preset: str = "", pause=time.sleep) -> tuple:
+def start(door, name: str, pick: dict, data: dict, text: str, preset: str = "", pause=time.sleep,
+          again: bool = True) -> tuple:
     """A harness session on the picked model, told `text` → (its id, what became of the office's default). On the
     default's own model nothing is selected; otherwise the select, then keep_default — always, a select that failed
     included. All of it under _SELECT, the first message too. A Claude model is a session of the Claude app's own
-    (claude_start): nothing is selected, nothing to keep."""
+    (claude_start): nothing is selected, nothing to keep. `again`: claude_start's own second try (once_more) — off for
+    a start that already is the second (DGO-3711)."""
     if pick["provider"] == CLAUDE:
-        return claude_start(door, pick, text, pause), "a Claude session: nothing selected"
+        return claude_start(door, pick, text, pause, again=again), "a Claude session: nothing selected"
     title = "«@%s» msg %s · %s" % (name, data.get("message_id"), " ".join(str(data.get("text") or "").split())[:60])
     with _SELECT:
         before = default_of(door("GET", "/v1/models", None))
@@ -2493,9 +3246,16 @@ def start(door, name: str, pick: dict, data: dict, text: str, preset: str = "", 
         if not sid:
             raise ConnectionError("the agent door started no session (no id in its answer)")
         kept = "the default's own model: nothing selected"
-        if (before.get("provider"), before.get("model")) != (pick["provider"], pick["model"]):
+        try:                                               # DGO-3924: «מקס» said → max; none → DEFAULT_EFFORT
+            effort = effort_for(effort_said(str(data.get("text") or "")),
+                                efforts_of(_CACHE.get("doc"), pick["provider"], pick["model"]))
+        except Exception:  # noqa: BLE001 — no level is no reason to lose the message
+            effort = ""
+        if (before.get("provider"), before.get("model")) != (pick["provider"], pick["model"]) \
+                or (effort and effort != before.get("reasoningEffort")):
             try:
-                door("POST", "/v1/sessions/%s/model" % sid, {"provider": pick["provider"], "model": pick["model"]})
+                door("POST", "/v1/sessions/%s/model" % sid, dict({"provider": pick["provider"], "model": pick["model"]},
+                                                                  **({"effort": effort} if effort else {})))
             finally:
                 kept = keep_default(door, before, pick, pause=pause)
         door("POST", "/v1/sessions/%s/messages" % sid, {"text": text})
@@ -2565,13 +3325,19 @@ def claude_start(door, pick: dict, text: str, pause=time.sleep, again: bool = Tr
         login = {}
     if login.get("logged_in") is False:
         raise ClaudeSignedOut(str(login.get("how") or ""))
-    sid = str((door("POST", "/v1/sessions", dict({"engine": CLAUDE, "model": pick["model"]},
-                                                 **({"mode": CLAUDE_MODE} if CLAUDE_MODE else {}))) or {}).get("id") or "")
+    try:
+        sid = str((door("POST", "/v1/sessions", dict({"engine": CLAUDE, "model": pick["model"]},
+                                                     **({"mode": CLAUDE_MODE} if CLAUDE_MODE else {}))) or {}).get("id")
+                  or "")
+    except OSError as e:
+        not_offered(pick["model"], answer_of(e)[1])         # DGO-3967: the next pick is one the picker sets
+        raise
     if not sid:
         raise ConnectionError("the agent door started no session (no id in its answer)")
     try:
         return str((door("POST", "/v1/sessions/%s/messages" % sid, dict({"text": text}, **LANE)) or {}).get("id") or sid)
     except OSError as e:
+        not_offered(pick["model"], answer_of(e)[1])
         why = " ".join(str(e).split())[:200]
         if "nothing was sent" in answer_of(e)[1]:           # the door's own words for a message that never left it
             if again and once_more(e):
@@ -2909,7 +3675,10 @@ class First:
             if not text:
                 return                   # a word alone is never his reply (msg 3746)
         chat, msg = self.data.get("chat_id"), self.data.get("message_id")
-        self.sent = self.reply(chat, msg, opening(text) + text[-3500:])
+        top = via_top(self.ctx, self.data)               # its provider's line, when its model has more than one (via)
+        self.sent = self.reply(chat, msg, top + opening(text) + text[-3500:])
+        if self.sent and top:
+            via_said(self.ctx, self.data)
         if self.sent:
             self.shown, self.at, self.first_at = text, now, self.clock()
             keep_ack(self.ctx, self.data, self.sent)
@@ -3062,11 +3831,106 @@ def turns_ended(door, sid: str):
 
 class Unstarted(ConnectionError):
     """A promise of the Claude app whose start its line gave up: no session will ever answer — follow() says so, and
-    the route breaks as a start that broke at once does (run: the desk's again, one line in the group)."""
+    the route breaks as a start that broke at once does (run: the desk's again, one line in the group). `row`: the
+    promise's read that said so (follow), when there was one."""
+    row = None
+
+
+#: the adapter's words for a start whose text rests in a WARM-POOL session's box (bina-claude server.mjs startSession,
+#: since e8107eee9): the app's sidebar shows it there, and a person may send it — never tried again (msg 4613)
+WARM_LEFT = "the warm pool's "
+
+
+def composer_again(e) -> bool:
+    """Is a promise whose start the app's line gave up (Unstarted) opened once more, on a new session (DGO-3711)? Only
+    when its start's text was left in the NEW page's composer — the case once_more already tries again when the door
+    refuses at once (DGO-3538): the second try carries the very same text into the same box, which then holds one copy
+    (drive fill: resting_text, ours_here, 5025854dd). So: «left-in-composer», and the promise's read says why
+    (`error`, the drive's words) without naming a warm-pool session it touched (WARM_LEFT, or `touched` should the door
+    say it as a field). A read with no words is not known, and is never tried again. Measured 2026-12-21 on the HP's
+    door: 27 such promises in 7 h, each the end of his message (msg 5523: «אני תמיד אמור לקבל תשובה במהירות גם כשזה
+    עסוק»); msg 6014 on 12-18 was one."""
+    row = getattr(e, "row", None)
+    if not isinstance(row, dict) or row.get("failed") != "left-in-composer" or row.get("touched"):
+        return False
+    why = str(row.get("error") or "")
+    return bool(why) and WARM_LEFT not in why
+
+
+#: the door's `waiting_for` while the Claude app holds a turn at its approval dialog (bina-claude watchWaits)
+PROMPT = "permission prompt"
+#: a turn held at that dialog this long is said in the group, once per dialog (DGO-3863)
+PROMPT_TELL_S = float(os.environ.get("ROUTE_PROMPT_TELL_SECONDS") or 60)
+
+
+#: one approval dialog of one session said once — across the follows of every message that continues it and a relay
+#: restart's adoption, not only within one follow (the second reader of DGO-3863); kept a day
+PROMPT_SAID = "dgo:route:prompt:%s:%s"
+PROMPT_SAID_TTL_S = 86400
+
+
+def _prompt_once(ctx, sid: str, since: str):
+    """True: this dialog is this call's to say (the mark set now); False: said before; None: not known (no redis)."""
+    r = None
+    try:
+        r = ctx.redis_fn()
+        return bool(r.cmd("SET", PROMPT_SAID % (sid, since), "1", "NX", "EX", str(PROMPT_SAID_TTL_S)))
+    except Exception:  # noqa: BLE001 — not known: said (twice is better than never)
+        return None
+    finally:
+        if r is not None and hasattr(r, "close"):
+            try:
+                r.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def _prompt_unmark(ctx, sid: str, since: str) -> None:
+    """The mark taken back: the line did not go out, so the next look may say it."""
+    r = None
+    try:
+        r = ctx.redis_fn()
+        r.cmd("DEL", PROMPT_SAID % (sid, since))
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        if r is not None and hasattr(r, "close"):
+            try:
+                r.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def tell_prompt(ctx, data, label: str, row: dict) -> bool:
+    """His message's session is held at the Claude app's approval dialog: said below his message, once per dialog
+    (follow's `waits`) → True when it is said now or was said before, False when it did not go out (tried again).
+    Nobody here presses «Allow» — an approval is the app's check of a person (msg 2352) — and before this the wait was
+    said only in the door's log and on the office's board as a warning that rings nobody: on Examplex, 2026-12-20 17:35Z,
+    five sessions of the group held at one, the group told nothing (DGO-3863). The mode the session opened in is said
+    beside it when the door says it is not the one asked (bina-claude `mode_mismatch`)."""
+    sid, at = str(row.get("id") or "?"), str(row.get("waiting_since") or "")
+    mine = _prompt_once(ctx, sid, at)
+    if mine is False:
+        return True                              # said under an earlier message, or before a restart
+    w = dgo_words()
+    since = at[11:16] or "?"
+    mm = row.get("mode_mismatch") if isinstance(row.get("mode_mismatch"), dict) else None
+    mode = w["prompt_mode"] % (mm.get("got") or "?", mm.get("asked") or "?") if mm else ""
+    try:
+        out = post(ctx, data, w["prompt_wait"] % (ltr(label), since, mode))
+        why = "said in the group" if out else "NOT said: the bot did not send it — tried again"
+    except Exception as e:  # noqa: BLE001 — the route's following goes on; the line says why it was not said
+        out, why = [], "NOT said (%s) — tried again" % str(e)[:160]
+    if not out and mine:
+        _prompt_unmark(ctx, sid, at)
+    log("msg %s: %s, session %s, waits on a permission prompt since %s UTC%s — %s (DGO-3863)" % (
+        data.get("message_id"), label, sid, since,
+        ", opened in «%s», not «%s»" % (mm.get("got"), mm.get("asked")) if mm else "", why))
+    return bool(out)
 
 
 def follow(door, sid: str, until: float, clock=time.time, pause=time.sleep, every: float = None, after=None,
-           msg=None, told=None) -> tuple:
+           msg=None, told=None, waits=None) -> tuple:
     """Poll the session until its turn has ended and nothing more runs in it → outcome(); ("late", "") at `until`. A door
     that does not answer one poll is asked again at the next.
 
@@ -3079,9 +3943,13 @@ def follow(door, sid: str, until: float, clock=time.time, pause=time.sleep, ever
     that ended at or before it is NOT this message's. Without it a reply that continued a session was answered with the
     PREVIOUS turn's words whenever the session read as «not running» before its new turn began — it is looked at 3 s
     after the message is posted — or after a door's restart that left the new turn with no end (DGO-2811, the second
-    reader of DGO-2805)."""
+    reader of DGO-2805).
+
+    `waits(row)`: called once per approval dialog the session is held at (its `waiting_since`), PROMPT_TELL_S after
+    it was first seen here — tell_prompt (DGO-3863). The route's following goes on as before."""
     every = POLL_S if every is None else every
     failed_at = None
+    prompts = {}                                 # a dialog's `waiting_since` → when this follow first saw it (None: said)
     while clock() < until:
         pause(every)
         try:
@@ -3095,9 +3963,24 @@ def follow(door, sid: str, until: float, clock=time.time, pause=time.sleep, ever
             if str(sid).startswith("pending-") and row.get("failed"):
                 failed_at = clock() if failed_at is None else failed_at
                 if row.get("failed") not in ADOPTABLE or clock() - failed_at >= ADOPT_S + 60:
-                    raise Unstarted("the Claude app did not start %s (%s%s)" % (
+                    gone = Unstarted("the Claude app did not start %s (%s%s)" % (
                         sid, row.get("failed"), ", it may have been typed" if row.get("maybe") else ""))
+                    gone.row = row                       # the promise's own read: composer_again decides by it
+                    raise gone
                 continue
+            # before the queue's skip: a message queued behind a turn held at the dialog never goes, and neither does
+            # the turn's end, so a check after it never ran there (the second reader of DGO-3863)
+            if waits is not None and row.get("waiting_for") == PROMPT:
+                at = str(row.get("waiting_since") or "")
+                first = prompts.setdefault(at, clock())
+                if first is not None and clock() - first >= PROMPT_TELL_S:
+                    try:
+                        told_it = waits(row)
+                    except Exception as e:  # noqa: BLE001 — never the follow's end: tried again after another grace
+                        log("session %s: its approval wait was not said (%s)" % (sid, str(e)[:120]))
+                        told_it = False
+                    # said (or said before): never again for this dialog; not said: once more after another grace
+                    prompts[at] = None if told_it else clock()
             if row.get("queue"):
                 continue
             # the door's `running` stays true ~20 s after the turn has ended (measured 2026-12-03 21:3xZ on bina-ds:
@@ -3200,10 +4083,15 @@ def _file_fault(name, e, msg, clock, plane) -> str:
                                "description_html": seen + "<p>%s</p>" % html.escape(w["fault_why"]),
                                "priority": "urgent", "external_source": FAULT_SOURCE, "external_id": ext}, timeout=10)
             seq = (item or {}).get("sequence_id")
-        return "%s-%s" % (os.environ.get("GROUP_PLANE_PROJECT", "DGO"), seq) if seq else ""
+        return fault_ref(plane, seq)
     except Exception as x:  # noqa: BLE001 — the line goes out without the item (or with it, once found); the log says why
         log("msg %s: the door fault was not filed in full (%s)" % (msg, str(x)[:200]))
-        return "%s-%s" % (os.environ.get("GROUP_PLANE_PROJECT", "DGO"), seq) if seq else ""
+        return fault_ref(plane, seq)
+
+
+def fault_ref(plane, seq) -> str:
+    """The item's ref in the project it was filed in (commands.Plane.project's `ident`: GEN on a client's office, DGO-3822)."""
+    return "%s-%s" % (getattr(plane, "ident", "") or os.environ.get("GROUP_PLANE_PROJECT", "DGO"), seq) if seq else ""
 
 
 def run(ev, name: str, words: str, line: str, ctx, clock=time.time, pause=time.sleep) -> None:
@@ -3277,9 +4165,16 @@ def _route(ev, name, words, line, ctx, clock, pause, held, on) -> None:
         unstarted(ctx, data, line, name, LookupError("no connected provider answers to it"), clock,
                   said=said + dgo_words()["no_switch"], why="«@%s» names a model nothing routes now" % name)
         return
+    if not pick and not meant_a_provider(name, doc):
+        # a person's @mention («@person05», msg 6996, DGO-3970): no names line — the group read «No provider is
+        # connected by the name @person05» under a tag of a member. It is a message like any other, the answerer's.
+        log("msg %s: «@%s» is no provider's name nor near one — a person's @mention, handed to the answerer" % (msg, name))
+        ctx.hand_over(line + "\nroute: «@%s» names no provider and is near none: a person's @mention, a message like any "
+                             "other. If it was said to a model after all, say which are connected." % name, msg)
+        return
     if not pick:
-        # one line with the names that route — and the message is still the answerer's: «@moshe …» may be a person's
-        # @mention, not a model (the second reader)
+        # one line with the names that route — and the message is still the answerer's: «@bs …» was «@ds» mistyped, but
+        # it may still be a person's @mention (the second reader)
         sent = say(ctx, data, names_line(name, doc))
         log("msg %s: «@%s» — no such provider (%s); handed to the answerer" % (
             msg, name, "answered msg %s" % sent if sent else "NOT answered"))
@@ -3293,6 +4188,7 @@ def _route(ev, name, words, line, ctx, clock, pause, held, on) -> None:
         say(ctx, data, dgo_words()["connected"] % ltr("@%s → %s" % (name, label)),
             "«@%s» with no words — answered that %s is connected" % (name, label))
         return
+    data["via"] = via(pick, doc)         # a model with more than one way in: its reply names the provider (DGO-3871)
     until = clock() + WAIT_S
     # his reply opens with the model's own words, straight from it (quick.py, DGO-2758: «אות ראשונה בתוך פחות מ 1s»,
     # msg 2697: «תמיד להתחיל בכמה מילים הסבר»); the session then does the work and continues that same reply. The desk's
@@ -3366,26 +4262,59 @@ def _route(ev, name, words, line, ctx, clock, pause, held, on) -> None:
         w = dgo_words()
         tell_board(ctx, w["default_moved"][0], w["default_moved"][1] % (
             name, label, sid, w["not_returned"] if kept == "lost" else w["not_read"]))
-    live = None
-    if getattr(ctx, "door_events", None) is not None:
-        # the answer's steps as they are known, from the door's live events (without them it comes when the turn ends):
-        # below the opening's messages, each a message of its own (msg 3844)
-        live = Words(ctx, data, clock, after)
-        live.session = (sid, label)
-        live.lead, live.said, live.opening = lead, list(said), opens
-        reader = threading.Thread(target=live.follow, args=(ctx.door_events, sid, until), daemon=True,
-                                  name="words-%s" % msg)
-        reader.start()
-    try:
-        kind, what = follow(ctx.door, sid, until, clock, pause, after=after, msg=msg, told=told)
-        if live is not None and kind in ("answer", "empty", "error", "cut"):
-            # the turn has ended: the live words finish what they read first (their stream ends at the same turn.end),
-            # so the session's own opening is shown before the end is said — a short turn's whole log came in one
-            # read, and the stop that came first left only the answer (test_one_path 4006, 3 in 16). Never for a turn
-            # whose end the stream does not carry («noend», «late»): it would read on into the next message's steps
-            reader.join(LAST_READ_S)
-    finally:
-        if live is not None:
-            live.stop()
+    again = kept_on is None              # a session of its own started here may be opened once more (composer_again)
+    while True:
+        live = None
+        if getattr(ctx, "door_events", None) is not None:
+            # the answer's steps as they are known, from the door's live events (without them it comes when the turn
+            # ends): below the opening's messages, each a message of its own (msg 3844)
+            live = Words(ctx, data, clock, after)
+            live.session = (sid, label)
+            live.lead, live.said, live.opening = lead, list(said), opens
+            reader = threading.Thread(target=live.follow, args=(ctx.door_events, sid, until), daemon=True,
+                                      name="words-%s" % msg)
+            reader.start()
+        try:
+            kind, what = follow(ctx.door, sid, until, clock, pause, after=after, msg=msg, told=told,
+                                waits=lambda row: tell_prompt(ctx, data, label, row))
+            if live is not None and kind in ("answer", "empty", "error", "cut"):
+                # the turn has ended: the live words finish what they read first (their stream ends at the same
+                # turn.end), so the session's own opening is shown before the end is said — a short turn's whole log
+                # came in one read, and the stop that came first left only the answer (test_one_path 4006, 3 in 16).
+                # Never for a turn whose end the stream does not carry («noend», «late»): it would read on into the
+                # next message's steps
+                reader.join(LAST_READ_S)
+        except Unstarted as e:
+            # DGO-3711: the promise's start was left in the New page's composer — once more, on a new session, as a
+            # refusal at once is (once_more); a second one ends it as before (run: the desk's again)
+            if not (again and str(sid).startswith("pending-") and composer_again(e)):
+                raise
+            again = False
+            log("msg %s: «@%s» — %s; once more in %g s, on a new session (DGO-3711)" % (
+                msg, name, " ".join(str(e).split())[:200], AGAIN_S))
+            if (sid, me) in on:
+                on.remove((sid, me))
+            leave(sid, me)                       # the dead promise's line: a reply waiting behind it goes on
+            # …and nothing of his is the dead promise's while the second start is made: a reply meanwhile is a message
+            # of its own, never posted into it; and no session has his message until it is started — a second start
+            # that breaks is said as one that never reached the provider (run: never «taken») (the second reader)
+            forget(ctx, data.get("chat_id"), [msg] + mine)
+            while TAKEN in held:
+                held.remove(TAKEN)
+            pause(AGAIN_S)
+            sid, kept = start(ctx.door, name, pick, data, told, preset, pause, again=False)   # once: no third start
+            held.append(TAKEN)
+            me = line_up(sid, msg)
+            if its_turn(sid, me):
+                on.append((sid, me))
+            for i in [msg] + mine:               # his message and his replies to its opening: this session's now
+                remember(ctx, data.get("chat_id"), i, sid, label)
+            flight_keep(ctx, data, name, pick, sid, until, lead, first_id, after, head=first)
+            log("msg %s: «@%s» → %s, session %s (its second start)" % (msg, name, label, sid))
+            continue
+        finally:
+            if live is not None:
+                live.stop()
+        break
     conclude(ctx, data, name, pick, sid, lead, first_id, kind, what, clock, head=first,
              said=list(live.said) if live is not None else None, opened=live.opened if live is not None else "")

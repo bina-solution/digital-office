@@ -36,6 +36,10 @@ with the office's bearer token; `/v1/health` is open).
 - `model --set` also changes the office's default model, and `preset` changes how a session
   behaves. Both are the owner's to ask for.
 - His work items are written as him (`tasks start|done|comment|take` are logged as azaria).
+- **Every file Azaria makes lives in «קבצים» under `עזריה/`** (the owner, msg 6720, DGO-3923):
+  `עזריה/הדמיות` (simulations, mocks, screenshots), `עזריה/תוכניות` (plans), `עזריה/מחקרים`
+  (research), `עזריה/דוחות` (reports), `עזריה/בדיקות` (test runs). Save with
+  `./dgo drive put "עזריה/<folder>/<name>" < <file>`, and give the owner that file's link, not a `/tmp` path.
 
 ## Traps
 

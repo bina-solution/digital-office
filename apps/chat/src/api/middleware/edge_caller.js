@@ -98,10 +98,12 @@ function basicChecker({ username, password, parse }) {
 /**
  * The hops' addresses, by container name of this deployment; re-read after 60 s (15 s while empty). The names are
  * looked up together, each bounded by a timeout; one refresh is shared by every request that meets it, and while
- * it runs the last list answers (only the very first request waits).
+ * it runs the last list answers (only the very first request waits). `names` narrows the hops (the office-identity
+ * bridge believes a person only from traefik and the console, chatapi/engine/office_identity.js).
  */
-function hopsResolver({ deployment, lookup = dns.promises.lookup, now = Date.now, timeoutMs = LOOKUP_TIMEOUT_MS }) {
-  const names = SSO_HOPS.map((h) => `${h}-${deployment || 'bina-deployment'}`);
+function hopsResolver({ deployment, names: hopNames = SSO_HOPS, lookup = dns.promises.lookup, now = Date.now,
+  timeoutMs = LOOKUP_TIMEOUT_MS }) {
+  const names = hopNames.map((h) => `${h}-${deployment || 'bina-deployment'}`);
   const TIMED_OUT = Symbol('timed out');
   let at = null;                              // null = never fetched (a clock can read 0)
   let addrs = new Set();

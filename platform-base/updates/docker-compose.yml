@@ -1,0 +1,42 @@
+# Updates' door (DGO-3844 step 3): the facts the host's `dgo updates check` writes, and the ONE choice, for the other
+# apps of this office (azaria-group's card «עדכונים» first). A stock image with this folder mounted read-only: no
+# build, no git, no network beyond the office's own — the host's check is the one reader of the public repository.
+services:
+  updates:
+    image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
+    pull_policy: missing
+    container_name: updates-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: updates
+    restart: unless-stopped
+    init: true
+    working_dir: /app
+    command: ["python3", "-u", "server.py"]
+    environment:
+      - DGO_UPDATES_DATA=/data
+      - UPDATES_PORT=8971
+    # DIRECTORIES, never single files: a file bind keeps the inode it started with, and a merge writes a new one
+    volumes:
+      - .:/app:ro
+      - ../../data/updates:/data
+    networks:
+      - traefik-network
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8971/healthz', timeout=5)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 48M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 2m
+        max-file: '2'
+
+networks:
+  traefik-network:
+    external: true

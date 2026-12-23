@@ -60,6 +60,12 @@ bina-ds:
   # run logs to it.
   - "obsidian_vault"
 
+azaria:
+  # The successor of bina-ds (DGO-3933): the same two mounts, for the same reasons as bina-ds above —
+  # the office checkout at its host path, and the office's vault it reads and appends Operatives/ to.
+  - "${BBOX_REPO_HOST:-../../}"
+  - "obsidian_vault"
+
 openhands:
   # Three absolute host paths pinned to the production checkout location. They are the repo (and
   # subtrees of it) bind-mounted into the agent's sandbox, so they are tracked source, not state —
@@ -111,3 +117,16 @@ ci-runner:
   # the next heavy job, never restored (gitignored; office-backup.md does not carry it). machine reads it too.
   - "../../data/.locks"
 
+ci:
+  # The CI app's history (DGO-3855): GitHub's runs, jobs and gate lines as `./dgo ci pull` read them — written on the
+  # host by the app's own CLI (it needs the checkout's git for trees, and the git app), bound by no service while the
+  # app is CLI-only (step 1). Declared in data.paths so the folder is the app's; a clone has none until its first
+  # pull, and every byte of it is GitHub's to read again. Its screen (step 2) binds it read-only — then this goes.
+  - "data/ci"
+
+radar-monitor:
+  # Exampler's radio monitor (EXR-5): keys/radar.env, the keys it reads (its model provider's and Radar's manager
+  # code, 600), bound READ-ONLY — the app never writes it, so G26 counts no bind for it, and a clone has none until the
+  # office's keys are placed. Declared in data.paths beside state/ and models/ so the folder is the app's (uninstall
+  # keeps it); the monitor's state is state/ and models/, both bound and declared.
+  - "data/radar-monitor/keys"

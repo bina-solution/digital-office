@@ -11,6 +11,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.pop("DGO_AGENT_TOKEN", None)   # the relay reads the former name too: never the runner's (until cli-108)
@@ -218,6 +219,40 @@ class AnswererTests(unittest.TestCase):
             asks["v"] = ""                     # only busy: a turn that ends by itself, as before
             self.assertEqual(relay_group.sweep(None, "local_x", "/nonexistent", 3600),
                              ("1 open, the session is busy", False))
+        finally:
+            for n, v in saved.items():
+                setattr(relay_group, n, v)
+
+    def test_the_sweep_never_wakes_a_session_a_person_stopped(self):
+        # msg 6845 «זה עדיין רץ!!!!!»: the owner stopped the home session and the next sweep woke it (DGO-3936)
+        import types
+        rec = {"chat_id": -100, "message_id": 7}
+        stub = types.SimpleNamespace(prune=lambda r, t: 0, all_records=lambda r: [rec],
+                                     open_requests=lambda recs, t, s, held=(): list(recs),
+                                     sweep_text=lambda recs, t: "x")
+        stop = {"kind": "aborted", "reason": {"kind": "user"}}
+        events = {"v": [{"type": "turn.start"}, {"type": "turn.end", "at": "2026-12-21T16:03:38Z", "reason": stop}]}
+        told = []
+        names = ("desk", "commands", "agent_busy", "door_json", "tell_agent", "on_group_model")
+        saved = {n: getattr(relay_group, n) for n in names}
+        relay_group.desk, relay_group.commands = stub, None
+        relay_group.agent_busy = lambda s, tp: False
+        relay_group.door_json = lambda m, p, b, tp, timeout=60, door=None: {"events": events["v"]}
+        relay_group.tell_agent = lambda *a, **k: told.append(a)
+        relay_group.on_group_model = lambda s, tp: None
+        try:
+            said, handed = relay_group.sweep(None, "local_x", "/nonexistent", 3600)
+            self.assertFalse(handed)
+            self.assertIn("a person stopped local_x at 2026-12-21T16:03:38Z", said)
+            self.assertEqual(told, [])
+            # the person writes again: a new message after the stop — the sweep hands the desk as before
+            events["v"] = events["v"] + [{"type": "user", "text": "המשך"}]
+            self.assertEqual(relay_group.sweep(None, "local_x", "/nonexistent", 3600)[1], True)
+            # a turn that ended by itself, or by the model's limit, is no person's stop
+            events["v"] = [{"type": "turn.end", "reason": {"kind": "aborted", "reason": {"kind": "limit"}}}]
+            self.assertEqual(relay_group.agent_stopped("local_x", ""), "")
+            events["v"] = [{"type": "turn.end", "reason": {"kind": "completed"}}]
+            self.assertEqual(relay_group.agent_stopped("local_x", ""), "")
         finally:
             for n, v in saved.items():
                 setattr(relay_group, n, v)
@@ -865,18 +900,28 @@ class AnswererTests(unittest.TestCase):
 class TextTests(unittest.TestCase):
 
     def test_the_brief_names_the_group_the_old_session_and_why(self):
-        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "BRIEF.md")
-        text = relay_group.brief_text(here, "local_3126", "msg 1601 refused\nfor 15 min", "Bina Solutions Main")
-        self.assertIn("«Bina Solutions Main»", text)
-        self.assertIn("local_3126", text)
-        self.assertIn("msg 1601 refused for 15 min", text, "the reason on one line")
-        self.assertNotIn("{", text.replace("{old}", "").replace("{why}", "").replace("{chat}", "").split("`")[0])
-        for need in ("DESK.md", "desk list", "say-group --for N", "DGO-2501"):
-            self.assertIn(need, text)
-        self.assertLess(len(text.encode("utf-8")), 4000, "a first message the door can carry")
+        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "BRIEF.{lang}.md")
+        for lang in ("he", "en"):
+            with mock.patch.dict(os.environ, {"DGO_LANGUAGE": lang}):
+                text = relay_group.brief_text(here, "local_3126", "msg 1601 refused\nfor 15 min", "Bina Solutions Main")
+            self.assertIn("«Bina Solutions Main»", text)
+            self.assertIn("local_3126", text)
+            self.assertIn("msg 1601 refused for 15 min", text, "the reason on one line")
+            self.assertNotIn("{", text.replace("{old}", "").replace("{why}", "").replace("{chat}", "").split("`")[0])
+            for need in ("DESK.md", "desk list", "say-group --for N", "DGO-2501"):
+                self.assertIn(need, text)
+            self.assertLess(len(text.encode("utf-8")), 4000, "a first message the door can carry")
+
+    def test_the_brief_is_in_the_dgos_language(self):
+        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "BRIEF.{lang}.md")
+        with mock.patch.dict(os.environ, {"DGO_LANGUAGE": "he"}):
+            self.assertIn("אתה עונה בקבוצת הטלגרם", relay_group.brief_text(here, "a", "b", "G"))
+            self.assertIn("אתה עונה בקבוצת הטלגרם", relay_group.brief_text("/nonexistent/BRIEF.{lang}.md", "a", "b", "G"))
+        with mock.patch.dict(os.environ, {"DGO_LANGUAGE": "en"}):
+            self.assertIn("You answer the owner's Telegram group", relay_group.brief_text(here, "a", "b", "G"))
 
     def test_a_missing_brief_still_says_where_to_start(self):
-        text = relay_group.brief_text("/nonexistent/BRIEF.md", "a", "b", "G")
+        text = relay_group.brief_text("/nonexistent/BRIEF.{lang}.md", "a", "b", "G")
         self.assertIn("DESK.md", text)
         self.assertIn("«G»", text)
 

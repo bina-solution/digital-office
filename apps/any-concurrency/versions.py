@@ -205,7 +205,7 @@ def office_of(tip: dict[str, Any], here: str, line_ref: str, chain: list[dict[st
 def read(here: str, follow: str) -> dict[str, Any]:
     # The line is the branch this office follows (DGO_FOLLOW), as scripts/version.py reads it: dgo-stable for the herd,
     # main of the public copy for a client office. Read as dgo-stable always, every client's card said «המעקב לא נקרא —
-    # no remote here carries dgo-stable» and never offered the update (Kol BaRama, 2026-12-19, DGO-3540).
+    # no remote here carries dgo-stable» and never offered the update (Exampler, 2026-12-19, DGO-3540).
     line = follow or LINE
     remote = line_remote(line)
     line_ref = f"refs/remotes/{remote}/{line}"

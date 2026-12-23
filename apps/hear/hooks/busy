@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+#: busy — exit 0 and a line while «שמע» is at work (a transcription running or waiting), exit 1 when it is idle:  ./dgo hear busy
+# The contract of every app's hooks/busy (bina-claude's, Meet's). The office asks it before it recreates hear
+# (app.json "recreate": "when-idle", DGO-2129): a restart ends a running job as `error: interrupted`, and an hour of a
+# meeting's transcription is an hour of the Dell's core lost. A hear that does not run cuts nothing (exit 1). One that
+# runs and cannot be asked is at work (exit 0, and why): a recreate is never taken on a guess — and so is any exit this
+# hook did not choose (a bash error exits 1, which would read as idle).
+set -uo pipefail
+trap 'rc=$?; if [ "${rc}" -ne 0 ] && [ -z "${IDLE:-}" ]; then echo "the busy hook of hear failed (exit ${rc}): taken as at work"; exit 0; fi' EXIT
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh" || { echo "scripts/lib.sh cannot be read, so hear is taken as at work"; exit 0; }
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../cli.sh" || { echo "apps/hear/cli.sh cannot be read, so hear is taken as at work"; exit 0; }
+hear_running || { IDLE=1; exit 1; }
+out="$(hear_cli busy 2>&1)"
+rc=$?
+case "${rc}" in
+  0) echo "${out}"; exit 0 ;;
+  1) IDLE=1; exit 1 ;;
+  *) echo "hear did not say whether it is at work (${out:-exit ${rc}}): taken as at work"; exit 0 ;;
+esac

@@ -64,8 +64,11 @@ def check(cond, what):
         FAIL.append(what)
 
 
-#: every app the real herd file's admin lines name, for the real-file check (names resolve to tiles of the registry)
-REAL_REGISTRY = {"apps": REGISTRY["apps"] + [
+#: every app the real herd file's admin lines name, for the real-file check (names resolve to tiles of the registry).
+#: Since 2026-12-21 the agent's tile «bina» is azaria's, bina-ds's clone that replaces it, and bina-ds's is
+#: «bina-ds-old» (apps/*/app.json, 611b4e50b, DGO-3933)
+REAL_REGISTRY = {"apps": [dict(r, alias="bina-ds-old") if r["app"] == "bina-ds" else r for r in REGISTRY["apps"]] + [
+    {"app": "azaria", "alias": "bina", "name": "עזריה", "port": 3081},
     {"app": "machine", "alias": "machine", "name": "מכונה", "port": 8994},
     {"app": "security", "alias": "security", "name": "אבטחה", "port": 8995},
     {"app": "office-routes", "alias": "office-routes", "name": "דרכים", "port": 8996},
@@ -252,7 +255,7 @@ def main() -> int:
     real = (REPO / "apps" / "computers" / "herd.yaml").read_text(encoding="utf-8")
     setup("macbook", {"*": {}}, herd=real, registry=REAL_REGISTRY)
     w = app._admin_withheld("vps1")
-    check({"connections", "computers", "git", "terminal", "n8n", "machine", "bina-ds", "dgo-extend"} <= w,
+    check({"connections", "computers", "git", "terminal", "n8n", "machine", "bina-ds", "azaria", "dgo-extend"} <= w,
           f"apps/computers/herd.yaml withholds them from vps1: {sorted(w)}")
     # …and keeps open EVERY admin app a home office was measured opening at another (DGO-863: every door's served
     # requests, 72 h to 2026-11-11 ~09Z, through each office's security app; apps/computers/herd.yaml says the
@@ -260,10 +263,11 @@ def main() -> int:
     # COMPUTED from ci-artifacts/…/door-counts-2026-11-11.txt (each admin row, by alias → app id), not from the
     # give: lines: the HP's 45 requests to the HP's computers by vps1 are left out — vps1 is the hub, withheld from
     # by DGO-1360 whatever this flip does. The agent (bina-ds) is held open wherever give: names it: its port is a
-    # raw splice with no access record, so it was not measured.
+    # raw splice with no access record, so it was not measured. Since 2026-12-21 the HP's agent for the MacBook and
+    # the Dell is azaria, bina-ds's clone that replaces it (herd.yaml bc48cd6e8, DGO-3933): the agent held open there.
     measured = {
-        "hp-laptop": {"macbook": ["computers", "machine", "bina-ds", "bina-claude", "security", "browser42"],
-                      "portable-ubuntu": ["security", "machine", "office-routes", "bina-ds"],
+        "hp-laptop": {"macbook": ["computers", "machine", "azaria", "bina-claude", "security", "browser42"],
+                      "portable-ubuntu": ["security", "machine", "office-routes", "azaria"],
                       "vps1": ["bina-ds", "bina-claude", "browser42"]},
         # git was measured here too, and left the MacBook for the HP on 2026-11-27 (the owner, DGO-2623; herd.yaml
         # 96ca45f69): the HP gives it now, so the MacBook's door keeps it open for nobody

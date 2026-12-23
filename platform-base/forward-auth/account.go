@@ -608,11 +608,20 @@ func (s *server) members(w http.ResponseWriter, r *http.Request) {
 	switch r.PostFormValue("do") {
 	case "invite":
 		who = strings.ToLower(who)
-		link, why = s.inviteFromPage(who, strings.TrimSpace(r.PostFormValue("email")), strings.TrimSpace(r.PostFormValue("display")), time.Now())
+		email, display := strings.TrimSpace(r.PostFormValue("email")), strings.TrimSpace(r.PostFormValue("display"))
+		link, why = s.inviteFromPage(who, email, display, time.Now())
 		if why == "" {
 			linkFor = who
-			done = "ההזמנה מוכנה. שלחו את הקישור לאדם הזה: הוא תקף שבעה ימים, ונכנסים בו פעם אחת."
-			log.Printf("forward-auth: members: %q invited %q", me, who)
+			if display == "" {
+				display = who
+			}
+			if s.mailInvite(sess.User, display, email, link) {
+				done = "ההזמנה יצאה במייל אל " + email + ". הקישור גם כאן, אם צריך לשלוח אותו בדרך אחרת: הוא תקף שבעה ימים, ונכנסים בו פעם אחת."
+				log.Printf("forward-auth: members: %q invited %q, and the office's mail server took the invitation", me, who)
+			} else {
+				done = "ההזמנה מוכנה. שלחו את הקישור לאדם הזה: הוא תקף שבעה ימים, ונכנסים בו פעם אחת."
+				log.Printf("forward-auth: members: %q invited %q", me, who)
+			}
 		}
 	case "uninvite":
 		who = strings.ToLower(who)
@@ -646,6 +655,37 @@ func (s *server) members(w http.ResponseWriter, r *http.Request) {
 	renderPage(w, status, "members", p)
 }
 
+// mailInvite mails the person their invitation from the members' page — the card with its one button (mail.go) —
+// when the office sends mail and the address can receive it. It answers whether the office's mail server took the
+// message, so the page says «sent» only then; the link is shown to the admin either way (DGO-3813). The words name
+// who invited, never a guessed gender: «הוזמנת … מאת owner».
+func (s *server) mailInvite(by *user, display, email, link string) bool {
+	if s.codes == nil || !s.codes.mailOn() || !mailable(email) {
+		return false
+	}
+	inviter := by.Display
+	if inviter == "" {
+		inviter = by.Name
+	}
+	// the card's one line says what the button does and how long the link lives (msg 6191's reference); the plain text,
+	// which has no button, says the same of the link under it, and what to do with an invitation nobody expected
+	invited := say("הוזמנת ללשכה הדיגיטלית מאת ") + inviter
+	lead := invited + say(". בכפתור שלמטה בוחרים סיסמה ונכנסים. הקישור תקף שבעה ימים, לכניסה אחת.")
+	plain := invited + say(". בקישור שלמטה בוחרים סיסמה ונכנסים. הוא תקף שבעה ימים, לכניסה אחת.")
+	note := say("אם לא ציפית להזמנה, אפשר להתעלם מהמייל.")
+	m := mailMsg{
+		Subject: say("הזמנה ללשכה הדיגיטלית מאת ") + inviter,
+		Text:    say("שלום ") + display + "\n\n" + plain + "\n\n" + link + "\n\n" + note + "\n",
+		Card: mailCard{Preheader: lead, Title: say("שלום ") + display, Lead: lead, Link: link,
+			Button: say("בחירת סיסמה וכניסה")},
+	}
+	if err := s.codes.send(s.codes.relay, s.codes.from, email, m); err != nil {
+		log.Printf("forward-auth: members: the invitation of %q was not mailed: %v", display, err)
+		return false
+	}
+	return true
+}
+
 // inviteFromPage is `-invite` from the members page: the same checks and the same file (invite.go), the link
 // shown once to the admin who asked.
 func (s *server) inviteFromPage(user, email, display string, now time.Time) (string, string) {
@@ -657,8 +697,8 @@ func (s *server) inviteFromPage(user, email, display string, now time.Time) (str
 	}
 	bad := badRune
 	switch {
-	case user == agentName:
-		return "", "השם הזה שמור לסוכן של הלשכה." // its line is the agent's (enter.go): never a person's
+	case user == agentName || user == agentLegacyName:
+		return "", "השם הזה שמור לעזריה, הסוכן של הלשכה." // its line is Azaria's (enter.go): never a person's
 	case !userNameRE.MatchString(user):
 		return "", "שם המשתמש: אותיות לטיניות קטנות, ספרות, נקודה, קו תחתון או מקף, עד 32 תווים."
 	case !strings.Contains(email, "@") || strings.IndexFunc(email, bad) >= 0:
@@ -839,7 +879,7 @@ func personProblem(err error) string {
 	case errors.Is(err, errNoUser):
 		return "אין בלשכה אדם בשם הזה."
 	case errors.Is(err, errAgent):
-		return "הסוכן של הלשכה מנוהל מהגדרות הסוכן, לא מכאן."
+		return "עזריה, הסוכן של הלשכה, מנוהל מההגדרות שלו, לא מכאן."
 	case errors.Is(err, errNoAdmin):
 		return "בלשכה חייב להישאר לפחות מנהל אחד שנכנס בסיסמה."
 	case errors.Is(err, errNotAdmin):

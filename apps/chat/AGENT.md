@@ -21,6 +21,9 @@ freely and send only when told to.
   other caller is answered and named in the log (`chat-unproved-caller: …`); `enforce` refuses it.
 - A call with no key acts on the account it names (`connection_id` in the body or the query). With
   none, it acts on the account selected in the screen's switcher, or the first admin's.
+- A person who came through the office's sign-in and is not declared main (`chatapi/engine/
+  office-identity.json`: `admins`, `akadmin`) acts as their OWN profile `dgo-own-…`, made on first
+  arrival, pinned to it: no other account, no admin routes (DGO-3484, `office_identity.js`).
 - A profile key (`X-Chat-Profile-Key` or `Authorization: Bearer`, never in the query string) acts
   only as its own LOCAL-chat profile, never on WhatsApp or Telegram.
 

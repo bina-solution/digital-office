@@ -288,7 +288,7 @@ def test_a_run_whose_manager_went_silent_is_revived_through_the_next_app():
                        "hook": "scripts/shabbat-on-start.sh rc 0: up via bina-claude"}, got
         assert verb(["kick"], extra, root, "2026-12-08T12:00")[1]["kicked"] is False      # one revive an hour
         got = verb(["kick"], extra, root, "2026-12-08T12:30")[1]
-        assert got["via"] == "bina-ds" and got["hook"].endswith("up via bina-ds"), got
+        assert got["via"] == "office" and got["hook"].endswith("up via office"), got   # the office's agent (DGO-3933)
         log = open(os.path.join(notes_dir, "log.md"), encoding="utf-8").read()
         assert "- 11:25 the run's manager was silent since 12-08 10:20: revived through bina-claude" in log, log
         os.utime(os.path.join(notes_dir, "heartbeat"), at("13:00"))                       # a manager is back

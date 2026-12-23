@@ -1,0 +1,31 @@
+{
+  "id": "ci",
+  "title": {
+    "he": "CI/CD",
+    "en": "CI/CD"
+  },
+  "layer": 3,
+  "kind": "tool",
+  "people": "admins",
+  "version": "0.1.0",
+  "compose": null,
+  "summary": {
+    "he": "כל מה שבודק ומעלה את קוד הלשכה, במקום אחד: כל שער, לינט, בדיקה ותהליך — איפה הוא רץ, מתי רץ, כמה זמן לקח, וכמה זמן בוזבז על כלום",
+    "en": "Everything that checks and ships the DGO's code, in one place: every gate, lint, test and workflow — where it runs, when it ran, how long it took, and how much time was spent on nothing"
+  },
+  "capabilities": [],
+  "use": [
+    { "capability": "git", "strength": "wants", "after": false }
+  ],
+  "connections": [],
+  "data": {
+    "volumes": [],
+    "paths": ["data/ci"],
+    "on_uninstall": "keep",
+    "note": "data/ci/ holds what `ci pull` read from the git app (runs, jobs, gate lines): a cache of GitHub's history, rebuilt by another pull. ui-map/screenshots/ are G4's reference shots (DGO-2692, apf-204), tracked."
+  },
+  "agent": {
+    "context": "AGENT.md",
+    "order": 89
+  }
+}

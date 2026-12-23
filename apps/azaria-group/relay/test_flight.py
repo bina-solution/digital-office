@@ -581,6 +581,188 @@ class Restarted(unittest.TestCase):
         self.adopt()
         self.assertEqual((self.posted, self.bot.said, flying(self.r)), ([], [], {}))
 
+    # ── DGO-3826, msg 6071 (the owner's msg 6181: «תדווח באג מאוד חמור») ──────────────────────────────────────────────
+    def done_by_the_answerer(self, mid):
+        rec = desk.take(desk.load(self.r, GROUP, mid), ["EXF-44"], at="2026-12-19T20:52:48Z")
+        desk.store(self.r, desk.done(rec, "https://services.exf.digital-office.co.il/jobs — 200",
+                                     at="2026-12-19T20:53:13Z"))
+
+    def test_a_lost_session_of_a_request_the_desk_shows_done_is_said_nothing(self):
+        # 21:13Z: «its session is gone (404 for 1637 looks); said, handed to nobody» — msg 6180 told him «it has no
+        # answer», of a request the answerer had done at 20:53Z (msg 6172)
+        self.gone = True
+        self.keep(3773, until=10.0, told=route.brief("ds", DS, "TG: ED msg 3773 …", GROUP, "ED", 3773))
+        self.done_by_the_answerer(3773)
+        self.adopt()
+        self.assertEqual((self.said(), self.posted, flying(self.r)), ([], [], {}), "nothing untrue said; off the list")
+        self.assertEqual(desk.load(self.r, GROUP, 3773)["state"], "done")
+
+    def test_a_lost_session_the_desk_carries_stays_open_said_since_when_and_soon(self):
+        self.gone = True
+        data = record(self.r, 3774, "@opus תעבור על כל היישום תראה שהכל מושלם")["data"]
+        desk.store(self.r, dict(desk.load(self.r, GROUP, 3774), routed="claude/claude-opus-5-5"))
+        route.flight_keep(Ctx(self.r, self.door, self.bot), data, "opus",
+                          {"provider": route.CLAUDE, "model": "claude-opus-5-5"}, "s51", 10.0, "", None, None,
+                          "TG: ED msg 3774 …")
+        with unittest.mock.patch.dict(os.environ, {"RELAY_ENGINE": route.CLAUDE}):
+            self.adopt()
+        (mid, line), = self.said()
+        self.assertEqual(mid, 3774)
+        self.assertIn("כבר לא קיימת", line)
+        self.assertIn("מאז 00:16 UTC", line, "since the door first said so — measured, never «after a restart»")
+        self.assertIn(route.KEPT.strip(), line)
+        self.assertNotIn(route.NO_SWITCH.strip(), line)
+        rec = desk.load(self.r, GROUP, 3774)
+        self.assertIn(rec["state"], desk.OPEN, "never handed to nobody: the sweep and the lanes carry it (DGO-3538)")
+        self.assertNotIn("routed", rec, "released")
+        self.assertIn("DGO-3826", rec["notes"][-1]["text"])
+        self.assertEqual(flying(self.r), {})
+        self.assertGreaterEqual(self.t, 1000.0 + route.GONE_S)
+        self.assertLess(self.t, 1000.0 + route.RESUME_S, "lost after GONE_S of «no such session», not 30 minutes")
+
+    def test_a_route_its_door_broke_is_taken_up_again_in_the_same_run(self):
+        # 19:52Z: its post met the door's 409 (the app showed another page), and it stayed in flight with nobody
+        # following it until a restart took it up, by chance, 51 minutes later
+        self.log = [asked(3772, 10)] + ended(11, "תשובה ל-3772")
+        told = route.brief("ds", DS, "TG: ED msg 3773 …", GROUP, "ED", 3773)
+        self.keep(3773, told=told)
+        refused, waits = [], []
+
+        def door_409(method, path, body=None):
+            if method == "POST" and path.endswith("/messages") and not refused:
+                refused.append(path)
+                raise ConnectionError('the agent door: HTTP 409 {"error":"the app shows another page than this '
+                                      'session; nothing was sent","code":"not-focused"}')
+            return self.door(method, path, body)
+
+        def answers(text):
+            self.log.extend([{"type": "user", "seq": 30, "source": "user", "text": text}] + ended(31, "תשובה ל-3773"))
+        self.on_post = answers
+        route.adopt(Ctx(self.r, door_409, self.bot), clock=self.clock, pause=waits.append, spawn=in_line)
+        self.assertEqual(len(refused), 1)
+        self.assertIn(route.RETRY_S, waits, "taken up again RETRY_S later, in this run")
+        self.assertEqual(self.posted, [told], "posted once, when the door took it")
+        self.assertEqual(self.said(), [(3773, "תשובה ל-3773")])
+        self.assertEqual(flying(self.r), {})
+
+    def test_a_message_whose_time_ran_out_behind_another_says_nothing_of_a_request_done_meanwhile(self):
+        self.log = [asked(3772, 10)]
+        self.row = {"running": True}
+        self.keep(3773, until=10.0, told=route.brief("ds", DS, "TG: ED msg 3773 …", GROUP, "ED", 3773))
+        self.done_by_the_answerer(3773)
+        self.adopt()
+        self.assertEqual((self.said(), self.posted, flying(self.r)), ([], [], {}))
+
+    def opus(self, mid, text, told=None, until=10.0):
+        """A Claude route in flight, as the desk's own sessions would carry it (RELAY_ENGINE «claude»)."""
+        data = record(self.r, mid, text)["data"]
+        desk.store(self.r, dict(desk.load(self.r, GROUP, mid), routed="claude/claude-opus-5-5"))
+        route.flight_keep(Ctx(self.r, self.door, self.bot), data, "opus",
+                          {"provider": route.CLAUDE, "model": "claude-opus-5-5"}, "s51", until, "", None, None, told)
+        return data
+
+    def adopt_on_claude(self):
+        with unittest.mock.patch.dict(os.environ, {"RELAY_ENGINE": route.CLAUDE}):
+            self.adopt()
+        (mid, line), = self.said()
+        return mid, line
+
+    def test_a_turn_that_never_ended_is_never_kept_for_a_lane(self):
+        # the second reader: the session took «@opus <work>» and began it, his next message went in, the relay
+        # restarted — a lane taking it now would be a second worker on a message the session has
+        self.log = [asked(3774, 10), asked(3776, 12)]
+        self.opus(3774, "@opus תעבור על כל היישום תראה שהכל מושלם")
+        mid, line = self.adopt_on_claude()
+        self.assertEqual(mid, 3774)
+        self.assertIn(route.NO_SWITCH.strip(), line)
+        self.assertNotIn(route.KEPT.strip(), line)
+        self.assertNotIn(desk.load(self.r, GROUP, 3774)["state"], desk.OPEN)
+
+    def test_a_followed_route_whose_session_is_gone_is_never_kept_for_a_lane(self):
+        # its message was in the session (no `told`): the session answering 404 now does not say it never worked on it
+        self.gone = True
+        self.opus(3774, "@opus תעבור על כל היישום תראה שהכל מושלם")
+        mid, line = self.adopt_on_claude()
+        self.assertIn("כבר לא קיימת", line)
+        self.assertIn(route.NO_SWITCH.strip(), line)
+        self.assertNotIn(route.KEPT.strip(), line)
+
+    def test_the_name_alone_is_no_work_to_keep(self):
+        # run() gives desk_keeps the words after the name: the desk's record holds his whole message (the second reader)
+        self.gone = True
+        self.opus(3774, "@opus", told="TG: ED msg 3774 …")
+        mid, line = self.adopt_on_claude()
+        self.assertIn(route.NO_SWITCH.strip(), line)
+        self.assertNotIn(route.KEPT.strip(), line)
+
+    def test_a_message_the_busy_session_may_hold_is_never_kept_for_a_lane(self):
+        # not in its log, and the session still runs and holds messages: one of them may be this one
+        self.log, self.row = [asked(3772, 10)], {"running": True}
+        self.opus(3774, "@opus תעבור על כל היישום תראה שהכל מושלם", told="TG: ED msg 3774 …")
+        mid, line = self.adopt_on_claude()
+        self.assertIn(route.NO_SWITCH.strip(), line)
+        self.assertNotIn(route.KEPT.strip(), line)
+
+    def test_a_waiting_message_the_desk_shows_done_is_never_posted(self):
+        # msg 6071 was done at 20:53Z by the answerer while its route still waited to go into its session
+        self.log = [asked(3772, 10)] + ended(11, "תשובה ל-3772")
+        self.keep(3773, told=route.brief("ds", DS, "TG: ED msg 3773 …", GROUP, "ED", 3773))
+        self.done_by_the_answerer(3773)
+        self.adopt()
+        self.assertEqual((self.posted, self.said(), flying(self.r)), ([], [], {}))
+
+    def test_a_retry_never_posts_a_request_a_lane_finished_meanwhile(self):
+        # the second reader: the door's 409, and within RETRY_S a lane takes the request and finishes it — the retry
+        # posting it then would put a second answer in the group
+        self.log = [asked(3772, 10)] + ended(11, "תשובה ל-3772")
+        self.keep(3773, told=route.brief("ds", DS, "TG: ED msg 3773 …", GROUP, "ED", 3773))
+
+        def door_409(method, path, body=None):
+            if method == "POST" and path.endswith("/messages"):
+                self.done_by_the_answerer(3773)
+                raise ConnectionError('the agent door: HTTP 409 {"code":"not-focused"}')
+            return self.door(method, path, body)
+        route.adopt(Ctx(self.r, door_409, self.bot), clock=self.clock, pause=lambda s: None, spawn=in_line)
+        self.assertEqual((self.posted, self.said(), flying(self.r)), ([], [], {}))
+
+    def test_a_post_that_may_have_gone_in_is_never_kept_for_a_lane_on_its_retry(self):
+        # the second reader, round 2: its post timed out (it may still reach the app), and in the pause his next reply
+        # to the same session lined up ahead of it — its time running out behind that one is no reason for a lane
+        self.log = [asked(3772, 10)] + ended(11, "תשובה ל-3772")
+        self.opus(3774, "@opus תעבור על כל היישום תראה שהכל מושלם", told="TG: ED msg 3774 …")
+        ahead = []
+
+        def door_cut(method, path, body=None):
+            if method == "POST" and path.endswith("/messages") and not ahead:
+                ahead.append(route.line_up("s51", 3775))     # his next reply, routed into the same session
+                raise TimeoutError("timed out")
+            return self.door(method, path, body)
+        try:
+            with unittest.mock.patch.multiple(route, RESUME_S=6, RETRY_S=1), \
+                    unittest.mock.patch.dict(os.environ, {"RELAY_ENGINE": route.CLAUDE}):
+                route.adopt(Ctx(self.r, door_cut, self.bot), clock=self.clock, pause=lambda s: None, spawn=in_line)
+        finally:
+            for tok in ahead:
+                route.leave("s51", tok)
+        (mid, line), = self.said()
+        self.assertEqual(mid, 3774)
+        self.assertIn(route.NO_SWITCH.strip(), line)
+        self.assertNotIn(route.KEPT.strip(), line)
+
+    def test_a_route_that_left_the_list_meanwhile_is_not_taken_up_again(self):
+        self.log = [asked(3772, 10)] + ended(11, "תשובה ל-3772")
+        self.keep(3773, told=route.brief("ds", DS, "TG: ED msg 3773 …", GROUP, "ED", 3773))
+        posts = []
+
+        def door_409(method, path, body=None):
+            if method == "POST" and path.endswith("/messages"):
+                posts.append(path)
+                route.flight_end(Ctx(self.r, self.door, self.bot), {"chat_id": GROUP, "message_id": 3773})
+                raise ConnectionError('the agent door: HTTP 409 {"code":"not-focused"}')
+            return self.door(method, path, body)
+        route.adopt(Ctx(self.r, door_409, self.bot), clock=self.clock, pause=lambda s: None, spawn=in_line)
+        self.assertEqual((len(posts), self.posted, self.said()), (1, [], []))
+
     def test_the_words_it_finds_are_the_words_brief_writes(self):
         self.assertEqual(route.ASKED.findall(asked(3773, 1)["text"]), ["3773"])
         self.assertEqual(route.asked_at([asked(37, 1), asked(3773, 2)], 3773), 1, "37 is not 3773")

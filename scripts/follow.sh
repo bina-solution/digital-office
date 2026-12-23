@@ -131,6 +131,7 @@ case "${LINE_WAIT_MIN}" in ''|*[!0-9]*|0*|??????*) [ -z "${LINE_WAIT_MIN}" ] || 
 SRC=origin                              # where a cycle fetches and pushes: origin, or the URL resolve_src() makes
 VIA_USED=""                             # …and the office of DGO_FOLLOW_VIA whose git app answered this cycle
 HERE_PATH=""                            # …and, when that was «here», its path: the push asks here_url again (DGO-3131)
+UPDATES_DUE=""                          # 1 once a client cycle's fetch answered: `finish` runs the Updates check (DGO-3844)
 VIA_WHY=""                              # …or, when none did, what each one said
 NO_BRANCH=""                            # push_branch: origin answered that it has no DGO_BRANCH — nothing pushed (DGO-3540)
 OFFICE="$(read_env DGO_OFFICE_ID)"; OFFICE="${OFFICE:-${DN}}"
@@ -896,10 +897,12 @@ busy_apps() {   # "<app>: <what it said>" for every enabled app whose own hooks/
     said="$(${cap} bash "${hook}" </dev/null 2>/dev/null)" && printf '%s: %s\n' "${aid}" "$(printf '%s' "${said}" | head -1)"
   done
 }
-when_idle_ids() {   # the enabled apps recreated only while idle (app.json "recreate": "when-idle"), one id per line
+when_idle_apps() {   # the enabled apps recreated only while idle (app.json "recreate": "when-idle"), as when_idle.py
+  # lists them: id, own, deps, hooks, of, key, ships — tab-separated, one app per line
   if [ -n "${DGO_FOLLOW_WHEN_IDLE_CMD:-}" ]; then "${DGO_FOLLOW_WHEN_IDLE_CMD}"; return; fi
-  ( cd "${REPO_ROOT}" && python3 platform/manager/when_idle.py apps 2>/dev/null ) | cut -f1
+  ( cd "${REPO_ROOT}" && python3 platform/manager/when_idle.py apps 2>/dev/null )
 }
+when_idle_ids() { when_idle_apps | cut -f1; }   # …one id per line
 take_busy() {   # the busy apps that hold a WHOLE take back (Meet: a call). A «when-idle» app holds only its own running
   # containers, which the bring-up leaves alone while it is at work (lib.sh compose_when_idle_split, DGO-2129). Holding
   # the whole take for it would never take anything: the HP's agents work all day.
@@ -908,6 +911,12 @@ take_busy() {   # the busy apps that hold a WHOLE take back (Meet: a call). A «
   idle="$(when_idle_ids)"
   if [ -z "${idle}" ]; then printf '%s\n' "${busy}"; return 0; fi
   awk -F': ' 'NR == FNR { w[$1] = 1; next } !($1 in w)' <(printf '%s\n' "${idle}") <(printf '%s\n' "${busy}")
+}
+held_age() {   # <note> <now epoch> — the seconds since a hold's first time (its note's first field); 0 when unreadable
+  # the note's own time, read the same way on GNU and BSD userlands (`date -d` is GNU's only)
+  python3 -c 'import datetime, sys
+t = datetime.datetime.strptime(sys.argv[1], "%Y-%m-%d %H:%M:%S UTC").replace(tzinfo=datetime.timezone.utc)
+print(int(float(sys.argv[2]) - t.timestamp()))' "$(cut -f1 "$1" 2>/dev/null)" "$2" 2>/dev/null || echo 0
 }
 held_retry() {   # what an `up` held because its app was at work (data/.held/<service>, lib.sh when_idle_held): brought up
   # again each cycle. dcx asks the app again and holds it once more while it is busy. When it is idle: the build the held
@@ -924,36 +933,81 @@ held_retry() {   # what an `up` held because its app was at work (data/.held/<se
     done
   fi
   # (nothing held now: only the rows of holds that ended are closed, below)
-  if [ -n "${list}" ]; then
-    say "held while their app was at work: ${list} — asked again"
+  local now since said key told keep="" age
+  now="$(date -u +%s)"; told="$(st_get HELD_TOLD)"
+  # A HOLD HAS AN END (DGO-3822). An office's agents work all day, so «a quiet cycle» may never come: Examplen's take of
+  # v0.4.2 (2026-12-19 21:23Z) held bina-claude at four cycles in a row (1–3 sessions at work each time), its group
+  # moved to the Claude door at 23:32Z, and that door ran a two-week-old app until a session recreated it by hand at
+  # 00:24Z. An app held longer than DGO_FOLLOW_HELD_GO_S (2 h: four cycles at work in a row) is brought up with the
+  # go, DGO_RECREATE_BUSY=1 — its own backup first (one that fails, and it stays held), then the recreate, then every
+  # session it cut resumed (its before/after-recreate hooks, built for exactly this cut). Only an app that ships BOTH
+  # goes: lib.sh's go recreates one that ships neither with no backup at all, and what runs there is simply cut (a
+  # queue's job ends «interrupted»), so such an app waits for its quiet cycle and is told at DGO_FOLLOW_HELD_TELL_S.
+  # All of an app's held services go together: the desktop that holds the sessions is never left behind its adapter.
+  # Said in the service's own row.
+  local go="" wait="" go_apps=" " a notes="" safe="" gone=" " go_s="${DGO_FOLLOW_HELD_GO_S:-7200}" span
+  case "${go_s}" in ''|*[!0-9]*) logline "held: DGO_FOLLOW_HELD_GO_S «${go_s}» is no count of seconds — 7200 holds"; go_s=7200 ;; esac
+  go_s=$(( 10#${go_s} ))   # base 10: a padded «08» would be octal to bash, refused, and the cycle stopped
+  span="$(( go_s / 60 )) min"; [ $(( go_s % 3600 )) -ne 0 ] || span="$(( go_s / 3600 )) h"
+  for s in ${list}; do
+    [ "$(held_age "${d}/${s}" "${now}")" -ge "${go_s}" ] || continue
+    # read once, and only when a hold is over the bound; unreadable is none (fails closed: every hold waits)
+    [ -n "${safe}" ] || safe=" $(when_idle_apps 2>/dev/null | awk -F'\t' \
+      '$7 ~ /(^|,)before-recreate(,|$)/ && $7 ~ /(^|,)after-recreate(,|$)/ { printf "%s ", $1 }' || true)"
+    a="$(cut -f2 "${d}/${s}" 2>/dev/null)"
+    case "${safe}" in *" ${a:-${s}} "*) go_apps="${go_apps}${a:-${s}} " ;; esac
+  done
+  for s in ${list}; do
+    a="$(cut -f2 "${d}/${s}" 2>/dev/null)"
+    case "${go_apps}" in *" ${a:-${s}} "*) go="${go}${go:+ }${s}" ;; *) wait="${wait}${wait:+ }${s}" ;; esac
+  done
+  if [ -n "${wait}" ]; then
+    say "held while their app was at work: ${wait} — asked again"
     if [ -n "${DGO_FOLLOW_RUN_CMD:-}" ]; then
-      "${DGO_FOLLOW_RUN_CMD}" held ${list}
+      "${DGO_FOLLOW_RUN_CMD}" held ${wait}
     else
       # --wait: a recreate here is health-checked as a take's is; one that never gets healthy keeps its note, and says so
       # shellcheck disable=SC2086 — a list of service names
-      taken "${REPO_ROOT}/scripts/dc" up -d --no-deps --wait --wait-timeout 300 ${list} \
+      taken "${REPO_ROOT}/scripts/dc" up -d --no-deps --wait --wait-timeout 300 ${wait} \
         > "${STATE_DIR}/run-$(date -u '+%Y%m%dT%H%M%S')-held.log" 2>&1 \
-        || logline "held: bringing up ${list} failed or did not get healthy (data/follow/run-*-held.log)"
+        || logline "held: bringing up ${wait} failed or did not get healthy (data/follow/run-*-held.log)"
     fi
   fi
-  # Still held after hours means its app was never idle at a cycle: a session's job that never ends, a watcher left
-  # running. That could hold it for good with nobody the wiser, so the office is told, once per hold, with what its
-  # app says; whoever knows decides (DGO_RECREATE_BUSY=1 brings it up now). DGO-2129's third reader. In a row of its own
-  # (held:<office>:<service>): the office's one row is the take's, and the cycle's own «back to normal» would close it.
-  local now since said key told keep="" age
-  now="$(date -u +%s)"; told="$(st_get HELD_TOLD)"
+  if [ -n "${go}" ]; then
+    for s in ${go}; do notes="${notes}${s}"$'\t'"$(cut -f1,3 "${d}/${s}" 2>/dev/null)"$'\n'; done   # the up removes them
+    say "held over ${span} while their app was at work: ${go} — brought up now, its sessions backed up and resumed"
+    logline "held: over ${span}, brought up though at work: ${go}"
+    if [ -n "${DGO_FOLLOW_RUN_CMD:-}" ]; then
+      DGO_RECREATE_BUSY=1 "${DGO_FOLLOW_RUN_CMD}" held ${go}
+    else
+      # shellcheck disable=SC2086 — a list of service names
+      DGO_RECREATE_BUSY=1 taken "${REPO_ROOT}/scripts/dc" up -d --no-deps --wait --wait-timeout 300 ${go} \
+        > "${STATE_DIR}/run-$(date -u '+%Y%m%dT%H%M%S')-held-go.log" 2>&1 \
+        || logline "held: bringing up ${go} though at work failed or did not get healthy (data/follow/run-*-held-go.log)"
+    fi
+    for s in ${go}; do
+      [ ! -f "${d}/${s}" ] || continue   # still held (no backup, or not healthy): the row below tells it once it is old
+      since="$(awk -F'\t' -v s="${s}" '$1 == s { print $2; exit }' <<<"${notes}")"
+      said="$(awk -F'\t' -v s="${s}" '$1 == s { print $3; exit }' <<<"${notes}")"
+      # the same row as a told hold's (held:<office>:<service>): this closes it, so the generic closing below skips it
+      post_notice info "שירות עודכן אחרי המתנה ארוכה — ${OFFICE}" \
+        "${s} was held from ${since} for a quiet moment that never came (${said}). After ${span} it was brought up on its new code though its app was at work: backed up first, and every session it cut was resumed." \
+        "held:${OFFICE}:${s}" "A service was updated after a long wait — ${OFFICE}" && gone="${gone}${s} "
+    done
+  fi
+  # Still held after hours means its app was never idle at a cycle and its go above did not bring it up (no backup, or
+  # never healthy), so the office is told, once per hold, with what its app says; whoever knows decides. DGO-2129's
+  # third reader. In a row of its own (held:<office>:<service>): the office's one row is the take's, and the cycle's own
+  # «back to normal» would close it.
   for s in ${list}; do
     f="${d}/${s}"
     [ -f "${f}" ] || continue
     since="$(cut -f1 "${f}")"; said="$(cut -f3 "${f}")"; key="${s}@${since// /_}"
     case " ${told} " in *" ${key} "*) keep="${keep} ${key}"; continue ;; esac
-    # the note's own time, read the same way on GNU and BSD userlands (`date -d` is GNU's only)
-    age="$(python3 -c 'import datetime, sys
-t = datetime.datetime.strptime(sys.argv[1], "%Y-%m-%d %H:%M:%S UTC").replace(tzinfo=datetime.timezone.utc)
-print(int(float(sys.argv[2]) - t.timestamp()))' "${since}" "${now}" 2>/dev/null)" || age=0
+    age="$(held_age "${f}" "${now}")"
     [ "${age:-0}" -ge "${DGO_FOLLOW_HELD_TELL_S:-21600}" ] || continue
     post_notice warning "שירות ממתין שעות לרגע שקט — ${OFFICE}" \
-      "${s} has been held since ${since}: its app is at work (${said}). follow brings it up at the first quiet cycle; DGO_RECREATE_BUSY=1 brings it up now, and cuts what runs there." \
+      "${s} has been held since ${since}: its app is at work (${said}). follow brings it up at the first quiet cycle (an app that backs up and resumes its own sessions goes after ${span}: this one ships no such hooks, or that go did not bring it up); DGO_RECREATE_BUSY=1 brings it up now, and cuts what runs there." \
       "held:${OFFICE}:${s}" "A service has waited hours for a quiet moment — ${OFFICE}" || continue
     keep="${keep} ${key}"
   done
@@ -963,7 +1017,8 @@ print(int(float(sys.argv[2]) - t.timestamp()))' "${since}" "${now}" 2>/dev/null)
     case " ${keep} " in *" ${k} "*) continue ;; esac
     s="${k%%@*}"
     if [ -f "${d}/${s}" ]; then keep="${keep} ${k}"; continue; fi   # held again since: its row closes when that hold ends
-    post_notice info "שירות חזר לפעול — ${OFFICE}" "${s} is held no more: its app was idle at a cycle, and it was brought up." \
+    case "${gone}" in *" ${s} "*) continue ;; esac                  # closed above, by its go's own words
+    post_notice info "שירות חזר לפעול — ${OFFICE}" "${s} is held no more: it was brought up on its new code." \
       "held:${OFFICE}:${s}" "A service is running again — ${OFFICE}" || keep="${keep} ${k}"
   done
   [ "${keep# }" = "${told}" ] || st_set HELD_TOLD "${keep# }"
@@ -1739,6 +1794,8 @@ finish() {   # result detail — the cycle's one line, in the state and the log
         || tell "המשרד לא התעדכן מ-${FOLLOW} יותר מיממה — ${OFFICE}" "Since $(date -u -d "@${since}" '+%F %T UTC' 2>/dev/null || echo "${since}"), every follow cycle was put off. The last reason is in \`dgo follow status\` and data/follow/log." \
              "The office has not updated from ${FOLLOW} for more than a day — ${OFFICE}" ;;
   esac
+  # the Updates check this cycle owes (UPDATES_DUE), once, after its one line: what it reads is what the cycle left
+  [ "${UPDATES_DUE:-}" != 1 ] || { UPDATES_DUE=""; updates_check; }
 }
 
 # ── a take: one ref into the office branch, verified or undone ─────────────────────────────────────
@@ -2164,6 +2221,47 @@ except FileNotFoundError:
 print(json.dumps({"auto": bool((server.load_settings().get("release") or {}).get("auto")), "choice": choice}))' \
       </dev/null 2>/dev/null)" || return 1
   fi
+  choice_lines "${out}"
+}
+updates_choice() {   # → the same five lines from the Updates app's one choice (`dgo updates choice --json`, DGO-3844),
+  # its first line always 0 (its answer has no «auto»: release.auto is still the card's); fails when Updates gives none
+  local out
+  out="$("${DGO_FOLLOW_UPDATES_CMD:-${REPO_ROOT}/platform-base/updates/hooks/choice}" --json </dev/null 2>/dev/null)" || return 1
+  choice_lines "${out}"
+}
+updates_check() {   # the Updates app reads the public repository once a cycle, through THIS cycle's source (DGO-3844
+  # step 3): its facts are what the card «עדכונים» shows and a choice is decided on, and facts nobody refreshes for 3 h
+  # are no answer. Its failure is its own (kept in its state, said on the card): the cycle goes on with its own tags.
+  # It runs from `finish` (UPDATES_DUE, set once the cycle's fetch answered): after the take or the decision, so its
+  # facts say what runs NOW — and not at all while a take is still open (moved_on_top, an undo refused: TAKING stays
+  # for `recover`), whose version is not yet what runs here. The cycle's heavy work is over: its first place in line
+  # for the slot goes now (the EXIT trap would drop it only after this read, and a build waited for nothing)
+  [ -z "$(st_get TAKING)" ] || return 0
+  heavy_first_end 2>/dev/null
+  local t=()
+  command -v timeout >/dev/null 2>&1 && t=(timeout 300)
+  # DGO_UPDATES_FOLLOW_SOURCE: a name only this cycle sets, so a shell's own export never stands in for it
+  DGO_UPDATES_FOLLOW_SOURCE="${SRC}" ${t[@]+"${t[@]}"} \
+    "${DGO_FOLLOW_UPDATES_CHECK_CMD:-${REPO_ROOT}/platform-base/updates/hooks/check}" </dev/null >/dev/null 2>&1 || true
+  updates_to_owner
+}
+updates_to_owner() {   # a root cycle (the follow-runner) leaves what the check made its checkout owner's, as
+  # state_dir_to_owner does for follow's own folder: the owner's `dgo updates check|choose` writes its state there and
+  # fetches into its namespace, and a folder root made refuses both («Permission denied», «cannot lock ref»). Only a
+  # folder of the checkout's own (a link, or one outside it, is left as it is); a refused chown never fails the cycle
+  [ "$(id -u)" = 0 ] && [ "${DRY}" != 1 ] || return 0
+  local o top p dir
+  o="$(stat -c %u:%g "${REPO_ROOT}" 2>/dev/null)" && [ "${o%%:*}" != 0 ] || return 0
+  top="$(CDPATH='' cd -- "${REPO_ROOT}" 2>/dev/null && pwd -P)" || return 0
+  for p in "${REPO_ROOT}/data/updates" "${REPO_ROOT}/.git/refs/dgo-updates"; do
+    [ -d "${p}" ] && [ ! -L "${p}" ] || continue
+    dir="$(CDPATH='' cd -- "${p}" 2>/dev/null && pwd -P)" || continue
+    case "${dir}/" in "${top}/"?*) chown -R -- "${o}" "${dir}" 2>/dev/null ;; esac
+  done
+  return 0
+}
+choice_lines() {   # {"auto", "choice": {version, choice, apps, at}} → group_choice's five lines; fails unread. ONE reader
+  # of the choice, whichever app recorded it (azaria-group's card, or Updates)
   python3 -c 'import json, re, sys
 d = json.loads(sys.argv[1])
 c = d.get("choice") if isinstance(d.get("choice"), dict) else {}
@@ -2175,7 +2273,7 @@ print(str(c.get("version") or "").lstrip("v"))
 # an app name that is no app id makes the whole choice none: it is never taken as a path
 print(c.get("choice") if c.get("choice") in ("all", "chosen", "later") and len(ok) == len(apps) else "")
 print(int(at) if isinstance(at, (int, float)) and not isinstance(at, bool) and at > 0 else 0)
-print(" ".join(ok))' "${out}" 2>/dev/null
+print(" ".join(ok))' "$1" 2>/dev/null
 }
 release_gate() {   # target → REL_HOW (take · chosen, with REL_APPS and REL_AT · wait), REL_VER and REL_WHY: what this
   # office does with a target of the public release. Anything but a release on the public branch: take, as before.
@@ -2199,29 +2297,45 @@ release_gate() {   # target → REL_HOW (take · chosen, with REL_APPS and REL_A
   else
     ans=""
   fi
+  # THE UPDATES APP'S CHOICE (DGO-3844: «הבחירה עוברת ל«עדכונים»»): `dgo updates choose` records the same choice in the
+  # one app of every update. For this very release it stands over the card's when it is the later of the two (or the
+  # card's is no choice), over release.auto (a choice named for this version is more than «take every version»), and
+  # where the office has no azaria-group or the group did not answer. Without one for this version, all is as before.
+  # The card writes through Updates once it reads it (step 3); until then the later choice stands, whichever app
+  # recorded it. A record that is no choice (a kind or an app id not known) is never taken over a good one.
+  local u uauto uver ukind uat uapps via=""
+  if u="$(updates_choice)"; then
+    { read -r uauto; read -r uver; read -r ukind; read -r uat; read -r uapps; } <<<"${u}"
+    if [ -n "${ukind}" ] && [ "${uver}" = "${REL_VER#v}" ] \
+       && { [ -z "${mine}" ] || [ -z "${ckind}" ] || [ "${uat:-0}" -ge "${cat:-0}" ]; }; then
+      mine=1 cver="${uver}" ckind="${ukind}" cat="${uat}" capps="${uapps}" via=" (recorded in Updates)"
+    fi
+  fi
   if [ -n "${here}" ] && [ "$(rel_minor "${here}")" = "$(rel_minor "${REL_VER}")" ]; then
     # a patch inside the office's own version: taken by itself (msg 4823) — in part, with the same apps, where the
     # office took that version in part, unless the owner has since chosen again for this very release
     [ -n "${part}" ] || { REL_WHY="a patch of ${here}: taken by itself"; return 0; }
-    if [ -n "${mine}" ] && [ "${ckind}" = all ]; then REL_WHY="the owner chose «all» for ${REL_VER}"; return 0; fi
+    if [ -n "${mine}" ] && [ "${ckind}" = all ]; then REL_WHY="the owner chose «all» for ${REL_VER}${via}"; return 0; fi
     if [ -n "${mine}" ] && [ "${ckind}" = chosen ] && [ -n "${capps}" ]; then
-      REL_HOW=chosen REL_APPS="${capps}" REL_AT="${cat}" REL_WHY="the owner chose these apps of ${REL_VER}"; return 0
+      REL_HOW=chosen REL_APPS="${capps}" REL_AT="${cat}" REL_WHY="the owner chose these apps of ${REL_VER}${via}"; return 0
     fi
     REL_HOW=chosen REL_APPS="${papps}" REL_AT="$(git log -1 --format=%ct "${tgt}")"
     REL_WHY="a patch of ${pv}, which this office took in part: the same apps"; return 0
   fi
-  # a new version: the owner's choice
-  if ! group_on; then REL_WHY="${REL_VER} is a new version, and this office has no azaria-group to offer it in: taken as before"; return 0; fi
-  if [ -z "${ans}" ]; then
-    REL_HOW=wait REL_WHY="${REL_VER} is a new version, and azaria-group did not answer what the owner chose (is it up?)"; return 0
+  # a new version: the owner's choice — Updates' own (via) needs no group to have been asked
+  if [ -z "${via}" ]; then
+    if ! group_on; then REL_WHY="${REL_VER} is a new version, and this office has no azaria-group to offer it in: taken as before"; return 0; fi
+    if [ -z "${ans}" ]; then
+      REL_HOW=wait REL_WHY="${REL_VER} is a new version, and azaria-group did not answer what the owner chose (is it up?)"; return 0
+    fi
   fi
-  if [ "${auto}" = 1 ]; then REL_WHY="${REL_VER} is a new version, taken by itself: release.auto is on"; return 0; fi
+  if [ "${auto}" = 1 ] && [ -z "${via}" ]; then REL_WHY="${REL_VER} is a new version, taken by itself: release.auto is on"; return 0; fi
   case "${mine}:${ckind}" in
-    1:all) REL_WHY="the owner chose «all» for ${REL_VER}" ;;
+    1:all) REL_WHY="the owner chose «all» for ${REL_VER}${via}" ;;
     1:chosen)
-      if [ -n "${capps}" ]; then REL_HOW=chosen REL_APPS="${capps}" REL_AT="${cat}" REL_WHY="the owner chose these apps of ${REL_VER}"
-      else REL_HOW=wait REL_WHY="${REL_VER}: the owner's choice names no app"; fi ;;
-    1:later) REL_HOW=wait REL_WHY="${REL_VER} waits: the owner chose «later»" ;;
+      if [ -n "${capps}" ]; then REL_HOW=chosen REL_APPS="${capps}" REL_AT="${cat}" REL_WHY="the owner chose these apps of ${REL_VER}${via}"
+      else REL_HOW=wait REL_WHY="${REL_VER}: the owner's choice names no app${via}"; fi ;;
+    1:later) REL_HOW=wait REL_WHY="${REL_VER} waits: the owner chose «later»${via}" ;;
     *) REL_HOW=wait REL_WHY="${REL_VER} is a new version: it waits for the owner's choice in «עזריה בקבוצה › עדכונים»" ;;
   esac
 }
@@ -3014,6 +3128,7 @@ cycle() {
   fi
   st_set LAST_VIA "${VIA_USED}"   # which office's git app served it (empty: origin itself) — `status` says, a take's line too
   git fetch -q "${SRC}" "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>/dev/null || true
+  [ "${DRY}" = 1 ] || ! on_release || UPDATES_DUE=1       # a client's facts, read at this cycle's `finish` (never the line's)
   [ "${DRY}" = 1 ] || recover || return 0
   # a take whose line could not be posted is told now — or, while a row is open, once that row is closed
   local waiting; waiting="$(st_get TOLD_PENDING)"

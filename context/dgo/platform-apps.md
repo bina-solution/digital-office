@@ -113,20 +113,27 @@ relative paths resolve against `--project-directory`.
 | `registry/console.app_bases.json` | `routing[].module.alias/url` | console |
 | `registry/connections.consumers.yaml` | `connections[]` | connections (mounted) |
 | `registry/connections.probes.json` | `contributes.connection_probes` | connections |
-| `…/authentik/blueprints/zz-generated-apps.yaml` | `routing[].sso` | authentik (already mounted) |
+
+Sign-in is not a separate output: a route with `auth: "sso"` (the default) gets the `authentik@file`
+middleware in its labels (`authentik-admins@file` for an app whose `people` is `admins`), inside
+`routing.override.yml`. The names stayed so that no router changed. With `DGO_IDENTITY=forward-auth`, as
+`.env.ex` sets it, they ask forward-auth (`platform-base/traefik/config/authentik-forwardauth.yaml`); an office
+with no `DGO_IDENTITY` line still falls to traefik's compose default, authentik (DGO-1199).
+The `…/authentik/blueprints/zz-generated-apps.yaml` that `routing[].sso` once compiled into left with
+authentik (`legacy/authentik-20261213`, 2026-12-13).
 
 Everything in that table used to be a hand-edited list of app names living inside a base app.
 
 ## The consequence, stated plainly
 
 Set `enabled: false` for an app and re-render. Its container stops **and**: its console tile
-disappears, its `/a/<alias>/` proxy route disappears, its SSO provider and application disappear,
+disappears, its `/a/<alias>/` proxy route disappears, its routes and the sign-in gate on them disappear,
 its GlitchTip project is no longer requested, its secret requirements leave the connections
 manifest, and the env it contributed to base apps is no longer merged.
 
-Nothing has to be remembered and edited in a second place. `ollama` proves it: it ships enabled
-`false`, so it produces **no** authentik entries at all — while the old hand-written blueprint
-published an SSO application for it regardless.
+Nothing has to be remembered and edited in a second place. `ollama` proved it while sign-in was
+authentik's (until 2026-12-13): it ships enabled `false`, so it produced **no** authentik entries at
+all — while the old hand-written blueprint published an SSO application for it regardless.
 
 ## Adding an app, end to end
 

@@ -24,6 +24,7 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createUi } from "./ui.mjs";
+import { flagship, isOpen, perMinuteCap } from "./model-pick.mjs";
 import { createEngines } from "./engine.mjs";
 import { createOpening } from "./opening.mjs";
 import { VaultSource } from "../plugins/vault-key/lib/vault.mjs";
@@ -170,7 +171,9 @@ const summary = (s) => {
     // be continued — the screen answers and retries from here (EXU-64)
     questions: (v.userQuestions?.active || []).map((q) => ({ call_id: q.callId, state: q.state, questions: q.questions })),
     can_retry: !!v.conversationContinuation,
-    turns: null,                 // no true count in a list row (turnsOf, above); `GET /v1/sessions/<id>?fresh=1` asks the harness
+    // a turn that hit one model's per-minute input cap and went on on the provider's next model (goOnAfterFailure)
+    went_on: wentOnModel.get(s.sessionId) || null,
+    turns: null,                // no true count in a list row (turnsOf, above); `GET /v1/sessions/<id>?fresh=1` asks the harness
     tokens: v.tokenUsage || null,
     // the money this conversation has cost, folded by the cost-meter plugin (DGO-3507): usd + office currency
     cost: v.costMeter || null,
@@ -235,22 +238,42 @@ class Live {
       const cur = this.entry(item.sessionId);
       cur.projections = { asOfSeq: item.seq, values: { ...cur.projections.values, [item.key]: item.value } };
       cur.updatedAt = Date.now();
+      if (item.key === "modelSelection") cur.selected = null;               // the harness's own word on it: noted no more
       if (item.key === "conversationContinuation" && item.value) goOnAfterFailure(item.sessionId);
     } else if (item.type === "queue") { this.entry(item.sessionId).queueItems = item.items; }
     else if (item.type === "jobs") { this.entry(item.sessionId).jobs = item.jobs; }
   }
-  mergeProjections(cur, proj) {
+  // `since`: when the list these projections come from was asked for (none: the stream's baseline, the truth now)
+  mergeProjections(cur, proj, since = Infinity) {
     if (!proj) return;
-    if ((proj.asOfSeq ?? 0) >= (cur.projections.asOfSeq ?? -1)) cur.projections = { asOfSeq: proj.asOfSeq ?? 0, values: { ...cur.projections.values, ...(proj.values || {}) } };
+    if ((proj.asOfSeq ?? 0) >= (cur.projections.asOfSeq ?? -1)) {
+      const values = { ...cur.projections.values, ...(proj.values || {}) };
+      // a list asked for before the door's selection cannot know it: the selection stays; one asked after it is the truth
+      if (cur.selected && proj.values && "modelSelection" in proj.values) {
+        if (since <= cur.selected.at) values.modelSelection = cur.projections.values.modelSelection;
+        else cur.selected = null;
+      }
+      cur.projections = { asOfSeq: proj.asOfSeq ?? 0, values };
+    }
+  }
+  // A model selected through the door, once the harness took it: on the row at once. The stream did not carry it, and
+  // the list that did came 10 s later (measured 2026-12-20 on a blank session) — the relay's first message goes in
+  // that gap, and Azaria's screen named the office's default all through its turn (DGO-3802, msg 6107).
+  noteSelection(id, m) {
+    const cur = this.entry(id), was = cur.projections.values.modelSelection || null;
+    const sel = { provider: String(m.provider), model: String(m.model), ...(m.effort ? { reasoningEffort: String(m.effort) } : {}) };
+    cur.selected = { at: Date.now() };
+    cur.projections = { ...cur.projections, values: { ...cur.projections.values, modelSelection: { lastUsed: was?.lastUsed ?? null, next: sel } } };
   }
   refreshList(force = false) {
     if (this.listPending) return this.listPending;
     if (!force && Date.now() - this.listAt < LIST_REFRESH_MS) return Promise.resolve();
+    const since = Date.now();
     this.listPending = rpc("session/list", { _request: {} }, 600000).then((v) => {
       for (const s of v?.items || []) {
         const cur = this.entry(s.sessionId);
         Object.assign(cur, { running: s.running, blank: s.blank, cwd: s.cwd, updatedAt: s.updatedAt, stale: false });
-        this.mergeProjections(cur, s.projections);
+        this.mergeProjections(cur, s.projections, since);
       }
       this.listAt = Date.now();
     }, () => {}).finally(() => { this.listPending = null; });
@@ -283,18 +306,67 @@ const rawSessions = (fresh = false) => live.sessions(fresh);
 // so two open screens never continue it twice.
 const PASSING = new Set(["TRANSPORT", "SERVER", "TIMEOUT", "RATE_LIMIT", "EMPTY_RESPONSE"]);
 const wentOn = new Set();
+// ONE MODEL'S OWN CEILING IS NOT A SPENT QUOTA (DGO-3870, msg 6460). A 429 that names one model's input tokens per
+// minute (model-pick.mjs perMinuteCap) — Gemma 4 31B IT's 16,000 on Examplex, under one Azaria turn — ends the turn as
+// QUOTA, a refusal, and waiting does not help: the next turn is as large. So such a turn goes on too, once, on the same
+// provider's next model by the office's rule (flagship: the declared default, its `-pro-latest`, …, never the model
+// that failed, never an open one), selected for this conversation only through the guard (selectSessionModel: the
+// office's default stays). What happened is kept for the screen (`went_on` on the session's row): the cap, the turn's
+// size (the harness's contextPressure: the prompt side of its next request), and the model it went on with. A provider
+// with no other model the rule would pick leaves the turn as it is — never another provider (the owner's rule). A
+// conversation is moved so at most once in CAP_SWITCH_MS (two capped models never hand a conversation back and forth),
+// and never over a model the person chose since the failure (the selection's `next` is no longer the model that failed).
+const wentOnModel = new Map();
+const CAP_SWITCH_MS = 10 * 60 * 1000;
+async function nextModelAfterCap(id, cap) {
+  const v = live.items.get(id)?.projections?.values || {};
+  const sel = v.modelSelection || {}, cur = sel.lastUsed || sel.next || null;
+  if (!cur || !cur.provider || !cur.model) return null;
+  if (sel.next && sel.lastUsed && (sel.next.provider !== sel.lastUsed.provider || sel.next.model !== sel.lastUsed.model)) return null;
+  const was = wentOnModel.get(id);
+  if (was && Date.now() - was.at < CAP_SWITCH_MS) return null;
+  const catalog = await rpc("session/modelCatalog", {}, 10000);
+  const g = (catalog?.groups || []).find((x) => x.id === cur.provider);
+  const d = catalog?.default;
+  const own = g ? (g.models || []).filter((m) => !isOpen(typeof m === "string" ? m : m && m.id)) : [];
+  const next = flagship(own, { declared: d && d.provider === cur.provider ? d.model : "", not: cur.model });
+  if (!next) return null;
+  const p = v.contextPressure || {};
+  const size = Number(p.projectedTokens ?? p.pressureTokens) || null;
+  return { from: { provider: cur.provider, model: cur.model }, to: { provider: cur.provider, model: next }, cap: cap.cap, size };
+}
 function goOnAfterFailure(id) {
   setTimeout(async () => {
     try {
       const events = await snapshotEvents(id, 40);
       const at = events.findLastIndex((e) => e.type === "turn.end");
       const end = events[at], err = end?.reason?.kind === "error" ? end.reason.error : null;
-      if (!err || !PASSING.has(err.code) || wentOn.has(`${id}:${end.seq}`)) return;
+      const key = `${id}:${end?.seq}`;
+      if (!err || wentOn.has(key)) return;
+      const cap = ["QUOTA", "RATE_LIMIT"].includes(err.code) ? perMinuteCap(err.message) : null;
+      if (!cap && !PASSING.has(err.code)) return;
       if (events.slice(at + 1).some((e) => e.type === "turn.start" || e.type === "user")) return;
       if (!live.items.get(id)?.projections?.values?.conversationContinuation) return;
-      wentOn.add(`${id}:${end.seq}`);
+      wentOn.add(key);                     // before anything is awaited: a second item for this turn finds it taken
+      let on = null;
+      if (cap) {
+        // the next model, selected for this conversation; whatever fails here, a RATE_LIMIT still passes as before
+        // (continued on its own model), and a QUOTA stays as it is, said on the screen
+        try {
+          on = await nextModelAfterCap(id, cap);
+          if (on) {
+            await selectSessionModel(rpc, id, on.to);
+            live.noteSelection(id, on.to);
+            wentOnModel.set(id, { seq: end.seq, at: Date.now(), ...on });
+          }
+        } catch (e) { on = null; console.error(`bina-ds: ${id} — the next model after ${cap.model || "its model"}'s cap was not selected (${e.message})`); }
+        if (!on && err.code !== "RATE_LIMIT") {
+          console.error(`bina-ds: ${id} — the turn hit ${cap.model || "its model"}'s ${cap.cap ?? "?"} input tokens a minute, and it does not go on on another model (none, the person chose one, or it moved once already)`);
+          return;
+        }
+      }
       await rpc("session/prompt", { request: { requestId: randomUUID(), sessionId: id, mode: "queue", content: [] } });
-      console.error(`bina-ds: ${id} — the turn that failed (${err.code}: ${String(err.message || "").slice(0, 200)}) goes on by itself`);
+      console.error(`bina-ds: ${id} — the turn that failed (${err.code}: ${String(err.message || "").slice(0, 200)}) goes on by itself${on ? ` on ${on.to.provider}/${on.to.model} (${on.from.model}: ${on.cap ?? "?"} input tokens a minute, the turn ${on.size ?? "?"})` : ""}`);
     } catch (e) { console.error(`bina-ds: ${id} — could not continue the failed turn: ${e.message}`); }
   }, 4000).unref?.();
 }
@@ -338,7 +410,7 @@ const ui = createUi({ listSessions, snapshotEvents: (id, limit) => snapshotEvent
                       setArchived: (ids) => { shelf.archived = new Set(ids || []); },
                       follow: (res, id, q) => follow(res, id, q), upload: uploadTo,
                       officeEngine: () => engines.current(),
-                      selectModel: (id, m) => selectSessionModelSoon(rpc, id, m) });
+                      selectModel: (id, m) => selectSessionModelSoon(rpc, id, m).then((r) => { live.noteSelection(id, m); return r; }) });
 
 // a file or an image the person attached, handed to the harness for a session → its receipt (rc.3 takes a
 // prompt's file parts by receipt; an image's receipt enters the message as that image)
@@ -872,7 +944,7 @@ async function route(req, res) {
   if (sub === "model" && req.method === "POST") {
     const b = await jsonBody(req);
     if (!b.provider || !b.model) throw new Fail(400, "model", "provider and model are required");
-    const r = await selectSessionModel(rpc, id, b);   // A SESSION'S MODEL IS ITS OWN, above
+    const r = await selectSessionModel(rpc, id, b); live.noteSelection(id, b);   // A SESSION'S MODEL IS ITS OWN, above
     live.refreshList(true);
     return [200, r];
   }
@@ -1016,7 +1088,33 @@ createServer(async (req, res) => {
   if (res.headersSent) return;
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
   res.end(JSON.stringify(payload));
-}).listen(PORT, "0.0.0.0", () => console.log(`bina-ds adapter: ${VERSION} + the timeline lane on :${PORT} (stream: ${WS ? "ws" : "unavailable"})`));
+}).listen(PORT, "0.0.0.0", () => { console.log(`bina-ds adapter: ${VERSION} + the timeline lane on :${PORT} (stream: ${WS ? "ws" : "unavailable"})`); setTimeout(rearmGoals, 45000); });
+
+// A RESTART NEVER ENDS THE WORK (DGO-3927, the owner msg 6807 «למה זה עצר ?», 2026-12-21): the harness comes
+// back with every goal disarmed, so a deploy of this app silently stopped every running objective. Once, after
+// boot, every goal still `active` (never one the owner paused — that phase is `paused` and is not touched) of a
+// session updated in the last 24 h is resumed. goal-guard's ceiling and its no-progress stop still apply.
+async function rearmGoals(attempt = 1) {
+  try {
+    const v = await rpc("session/list", { _request: {} }, 600000);
+    if (!Array.isArray(v?.items)) throw new Error("no session list yet");
+    const since = Date.now() - 24 * 3600 * 1000;
+    for (const s of v?.items || []) {
+      if (!(Date.parse(s.updatedAt ?? "") >= since || Number(s.updatedAt) >= since)) continue;
+      try {
+        const g = await rpc("goals/get", { agentId: s.sessionId });
+        if (!g || g.phase !== "active") continue;
+        await rpc("goals/resume", { agentId: s.sessionId, ref: { id: g.id, revision: g.revision } });
+        console.log(`bina-ds adapter: goal of ${s.sessionId} re-armed after boot`);
+      } catch (error) {
+        console.log(`bina-ds adapter: goal of ${s.sessionId} not re-armed (${String(error?.message ?? error)})`);
+      }
+    }
+  } catch (error) {
+    console.log(`bina-ds adapter: goals not re-armed after boot, attempt ${attempt} (${String(error?.message ?? error)})`);
+    if (attempt < 6) setTimeout(() => rearmGoals(attempt + 1), 30000);
+  }
+}
 
 // ── the conversations written by an older harness: migrated when they are next written to ─────────
 // DeepSeek Harness 0.2.x keeps a session in a newer log format. An older one is migrated when it is

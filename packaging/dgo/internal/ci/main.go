@@ -44,6 +44,18 @@ const usage = `dgo ci — the office's CI, decided natively (DGO-2582)
       gates-hosted.yml changed, every test runs) — and why, on stderr. A test no record holds runs.
 `
 
+// Owns says whether `dgo ci <verb>` is this package's — decided natively on every OS. Any other verb is the CI app's
+// (apps/ci: `dgo ci pull|runs|gates|waste|recent|report|inventory`, DGO-3855), handed on like any app's hook; no verb at
+// all, or a help word, is this package's usage. The app never declares a hook by one of these names
+// (ci_verbs_test.go).
+func Owns(verb string) bool {
+	switch verb {
+	case "", "-h", "--help", "help", "affected", "graph", "go-inputs", "go-affected", "py-affected":
+		return true
+	}
+	return false
+}
+
 // Main is `dgo ci <verb> …`.
 func Main(root string, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {

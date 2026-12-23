@@ -21,6 +21,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import path from "node:path";
+import { flagship } from "./model-pick.mjs";
 
 const WEB = process.env.BINA_DS_WEB_DIR || new URL("../web/", import.meta.url).pathname;
 const EDGE = (process.env.DSH_TRUST_PROXY_AUTH_HEADER || "").toLowerCase();
@@ -373,12 +374,18 @@ const claudeFacts = async (apps) => (await Promise.all(apps.map((app) => claudeS
 // connections app.json declares; the broker grants this container nothing else. Each id is the route's own (the
 // catalog's group id), so its row reads whether that route can run. GLM (msg 2597, DGO-2753) is Z.ai's two pi-ai
 // routes, `glm` and `glm-coding`, which read one reference, ZAI_API_KEY: one key, one row, named by the first route.
+// `group`: the provider's id in the harness's own catalog (session/modelCatalog), when it is not the row's id. The
+// row's id stays what the screen and PUT /ui/providers/<id> use; its models and «routable» are read from the catalog
+// by either name. Measured 2026-12-20 on bina-ds-hp: the catalog says `deepseek-official` and `google-gemini`, so
+// both rows showed «connected» with no models while Gemini answered in the group (msg 6209, DGO-3827).
 const OFFERS = {
-  deepseek: { ref: "DEEPSEEK_API_KEY", connection: "deepseek-key", name: "DeepSeek" },
+  deepseek: { ref: "DEEPSEEK_API_KEY", connection: "deepseek-key", name: "DeepSeek", group: "deepseek-official" },
   openai: { ref: "OPENAI_API_KEY", connection: "openai-key", name: "OpenAI" },
   anthropic: { ref: "ANTHROPIC_API_KEY", connection: "anthropic-key", name: "Anthropic" },
   glm: { ref: "ZAI_API_KEY", connection: "zai-key", name: "GLM (Z.ai)" },
-  google: { ref: "GEMINI_API_KEY", connection: "gemini-key", name: "Google Gemini" },
+  google: { ref: "GEMINI_API_KEY", connection: "gemini-key", name: "Google Gemini", group: "google-gemini" },
+  // OpenRouter (msg 6480, DGO-3871): one key, every model it serves — its route is tools/cloud-routes.mjs's row
+  openrouter: { ref: "OPENROUTER_API_KEY", connection: "openrouter-key", name: "OpenRouter" },
 };
 // A local model's route is `dgo-ollama-<office>` (tools/llm-routes.mjs): this office's own Ollama, or a
 // linked office's. A label is what an office calls ITSELF, so it is shown only for an office of our own herd (the
@@ -427,6 +434,8 @@ function azariaRow(s) {
            updated_at: s.updated_at || null, turns: s.turns ?? null, model: s.model || null, model_label: label(s.model), preset: s.preset || null,
            cost: s.cost || null,
            todos: Array.isArray(s.todos) ? s.todos : null, questions: asks, can_retry: !!s.can_retry, queue: s.queue || 0,
+           // a turn that went on on the provider's next model after one model's per-minute input cap (DGO-3870)
+           went_on: s.went_on || null,
            // the messages in the harness inbox, for the queue dock (DGO-3502)
            queue_items: Array.isArray(s.queue_items) ? s.queue_items : [] };
 }
@@ -601,6 +610,12 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   async function models() {
     let catalog = null;
     try { catalog = await rpc("session/modelCatalog", {}); } catch { /* the harness answers later */ }
+    // the model the office picks of each provider when nobody named one (model-pick.mjs, DGO-3870): the screen's
+    // fallback and a provider's card start there — never on the catalog's first, never on an open model like Gemma
+    if (catalog && Array.isArray(catalog.groups)) {
+      const d = catalog.default;
+      catalog = { ...catalog, groups: catalog.groups.map((g) => ({ ...g, pick: flagship(g.models, { declared: d && d.provider === g.id ? d.model : "" }) || null })) };
+    }
     // a local model's computer, by the name the link gave it: the screen says «Dell», not a route id
     const computers = {};
     for (const g of (Array.isArray(catalog?.groups) ? catalog.groups : [])) if (LOCAL.test(g.id)) computers[g.id] = computerOf(office, g.id).name;
@@ -633,10 +648,12 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     const can = (id) => (!catalog ? null : routable ? routable.has(id) : groups.some((g) => g.id === id));
     const cloud = Object.entries(OFFERS).map(([id, o]) => {
       const v = views[o.ref] || {};
-      const g = groups.find((x) => x.id === id);
+      const g = groups.find((x) => x.id === id || (o.group && x.id === o.group));
       const said = !!creds && typeof v.configured === "boolean";       // what the harness did not say is unknown
       return { id, name: o.name, connection: o.connection, configured: said ? v.configured : null,
-               vault: said ? String(v.source || "").startsWith("office-vault:") : null, routable: can(id), models: g ? (g.models || []).length : 0 };
+               vault: said ? String(v.source || "").startsWith("office-vault:") : null,
+               routable: g ? can(g.id) : !catalog ? null : [id, o.group].some((x) => x && can(x)),
+               models: g ? (g.models || []).length : 0 };
     });
     const local = groups.filter((g) => LOCAL.test(g.id)).map((g) => ({ id: g.id, computer: computerOf(office, g.id),
       models: (g.models || []).map((m) => m.id), routable: can(g.id) }));

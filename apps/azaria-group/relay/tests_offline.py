@@ -20,6 +20,9 @@ for _name in ("CONNECTIONS_URL", "AGENT_URL", "DRIVE_URL"):
 # …and no office's files: a test that names one gives its own (say_group.FILES, DGO-3660), never the checkout's index
 os.environ["AZG_GIT_DIR"] = os.path.join(tempfile.gettempdir(), "no-git-dir-in-a-test")
 os.environ.pop("ROUTE_AGENT_URL", None)      # unset, a route's door is AGENT_URL's: closed, or the test's own fake
+# …and no herd owner: the relay's container declares the one the office that set it up wrote (GROUP_HERD_OWNER_IDS,
+# commands.herd_owners, DGO-3869), who commands every group — a test that wants one sets its own
+os.environ.pop("GROUP_HERD_OWNER_IDS", None)
 # …and no real bot or group: the relay's container declares the office's bot token (AZARIA_GROUP_BOT_TOKEN), so a send a
 # test did not fake would reach Telegram — a post, which no count of the door's sessions would ever show (the reader)
 for _name in ("AZARIA_GROUP_BOT_TOKEN", "TELEGRAM_GROUP", "AZARIA_GROUP_CHAT_ID"):

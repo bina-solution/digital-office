@@ -309,6 +309,7 @@ GATE_ARGS = {
     "blueprint-dep-lint": ["--strict"],
     "capability-use-lint": ["--strict"],
     "desktop-doors-lint": ["--strict"],
+    "moved-service-lint": ["--strict"],   # G142 (DGO-3808): its list was empty when it landed
 }
 
 # Documented in GATES.md as "KNOWN FAILING ... wired anyway". Reported, not counted as a

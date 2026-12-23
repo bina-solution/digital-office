@@ -33,7 +33,7 @@ services:
     # hour later. docker-init as PID 1 reaps them; it costs nothing and changes nothing else.
     init: true
     environment:
-      # where the voice plugin transcribes (plugins/voice/lib/index.js): empty is this office's own apitools-asr; the
+      # where the voice plugin transcribes (plugins/voice/lib/index.js): empty is this office's own hear; the
       # HP names the Dell's door (`http://speech.portable-ubuntu:9004`, C24 — transcription on the Dell, always)
       - SPEECH_URL=${SPEECH_URL:-}
       # who the office agent is to `computers` when it runs a command on a machine (its AGENT.md curl;

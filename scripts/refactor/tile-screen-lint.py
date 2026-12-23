@@ -46,7 +46,8 @@ for m in mods:
     seen.add(mount)
     try:
         r = opener.open(urllib.request.Request("http://127.0.0.1:8000" + mount,
-                        headers={"Accept": "text/html", "X-authentik-username": "tile-screen-lint"}), timeout=8)
+                        headers={"Accept": "text/html", "X-authentik-username": "tile-screen-lint",
+                                 "X-DGO-Wake": "no"}), timeout=8)
         out.append({"tile": name, "status": r.status, "type": r.headers.get("Content-Type", ""), "head": r.read(80).decode("utf-8", "replace")})
     except urllib.error.HTTPError as e:
         out.append({"tile": name, "status": e.code, "type": "", "head": ""})

@@ -91,20 +91,24 @@
       {
         "id": "admin",
         "display_name": "מנהל",
+        "display_name_en": "Admin",
         "admin": true
       },
       {
         "id": "user2",
-        "display_name": "משתמש 2"
+        "display_name": "משתמש 2",
+        "display_name_en": "User 2"
       },
       {
         "id": "hello",
         "display_name": "דואר החברה",
+        "display_name_en": "Company mail",
         "domain": "digital-office.co.il"
       },
       {
         "id": "examplex",
         "display_name": "רשת דוגמה",
+        "display_name_en": "Examplex network",
         "domain": "examplex.co.il"
       }
     ]

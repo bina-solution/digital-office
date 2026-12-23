@@ -313,6 +313,61 @@ func Resolve(repo string, cat *Catalog, st *State, roots []string) ([]string, []
 		}
 	}
 
+	// A PART THAT BECAME AN APP RUNS WHERE THE PART RAN (DGO-3808) — the Python twin's rule, in the same words:
+	// a part ran wherever its app ran unless the office named it, and a part the office named off still ran while an
+	// app of the plan used what it serves (Meet's speech). LoadState renames a part's line and reads the app enabled
+	// where the parent's own line is; this is the rest — a parent the plan pulls in, and the use of what it serves.
+	for _, pb := range partsBecameApps {
+		if _, known := cat.Apps[pb.now]; !known || want[pb.now] || !want[pb.parent] {
+			continue
+		}
+		var why string
+		entry, named := st.Apps.Get(pb.now)
+		if !named {
+			why = fmt.Sprintf("its part '%s' ran wherever %s runs, and this office names no '%s'", pb.part, pb.parent, pb.now)
+		} else {
+			d, err := Disposition(entry)
+			if err != nil {
+				return nil, nil, err
+			}
+			if d == "archived" {
+				continue
+			}
+			caps, err := cat.Apps[pb.now].entries("capabilities")
+			if err != nil {
+				return nil, nil, err
+			}
+			serves := map[string]bool{}
+			for _, c := range caps {
+				if n, isText := c["name"].(string); isText {
+					serves[n] = true
+				}
+			}
+			var users []string
+			for _, a := range sortedKeys(want) {
+				uses, err := usesOf(cat.Apps[a])
+				if err != nil {
+					return nil, nil, err
+				}
+				for _, u := range uses {
+					if pyEqual(pyGet(u, "strength", "requires"), "conflicts") {
+						continue
+					}
+					if c, isText := u["capability"].(string); isText && serves[c] {
+						users = append(users, a)
+						break
+					}
+				}
+			}
+			if len(users) == 0 {
+				continue
+			}
+			why = fmt.Sprintf("%s uses what it serves, as it did as %s's part '%s'", users[0], pb.parent, pb.part)
+		}
+		want[pb.now] = true
+		diags = append(diags, Diag{"info", fmt.Sprintf("%s: pulled in — %s", pb.now, why)})
+	}
+
 	// conflicts: "these two cannot both be enabled", reported naming both, never resolved by guessing
 	wantSorted := sortedKeys(want)
 	for _, aid := range wantSorted {

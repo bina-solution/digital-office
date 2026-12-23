@@ -116,6 +116,10 @@ ALLOWED = [
      "Names the archive in its EXCLUSION table, so the rename sweep does not rewrite column names "
      "in files that record what those columns WERE called. A reference that means 'do not touch', "
      "which the gate cannot distinguish from a read, and should not have to."),
+    ("platform-base/updates/test_updates.py",
+     "legacy/drive",
+     "A scratch repository the test builds in a temp folder retires its own apps/drive with `git mv` into its own "
+     "legacy/ (how a retired app is counted in release.json). Nothing of this checkout's legacy/ is read."),
 ]
 
 #: The refactor lints each NAME `legacy/` as a directory to skip — `compile-lint` excludes it from

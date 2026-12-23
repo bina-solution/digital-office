@@ -16,8 +16,10 @@
 # --browser: a Chromium is ~1 GB of memory, and the HP — the herd's always-on centre — ran out of it under the
 # first crawl (OOM-killed, exit 137, swap full, 2026-12-13); the herd's heavy work belongs on the Dell. The crawl
 # there is detached (one exec may last 600 s, a crawl lasts longer), its log is read every 30 s, and the report and
-# the shots come back here when it ends. That computer needs the image once: `docker build -t ui-capture -` with
-# scripts/ui-coverage/Dockerfile on its stdin (it has no build context).
+# the shots come back here when it ends. The crawl builds its image (ui-capture, scripts/ui-coverage/Dockerfile) where
+# the browser runs whenever that machine has none: the office's own prune takes it (the Dell lost it twice, 18.12 and
+# 20.12, and the crawl ended «pull access denied»). The Dockerfile copies nothing, so it builds with an empty context
+# (`-f Dockerfile <empty dir>`); the stdin form `docker build -t ui-capture -` failed there.
 #
 # The report (report.json), the log and a phone-profile shot of every screen land in ci-artifacts/lang-crawl/
 # (gitignored), with state.json — the signed-in session; it never leaves the machine that ran the browser.
@@ -53,18 +55,63 @@ console="https://console.${domain}"
 stamp="$(date -u +%Y%m%dT%H%M%S)"
 out="${out:-${REPO_ROOT}/ci-artifacts/lang-crawl/${name}-${stamp}}"
 mkdir -p "${out}"
-link="$(run_there "./dgo forward-auth enter-link ${console}/ 2>&1" | grep -o 'https://auth[^ ]*' | head -1 || true)"
-[ -n "${link}" ] || { echo "[lang-crawl] the office gave no sign-in link (dgo forward-auth enter-link on it)" >&2; exit 2; }
-echo "[lang-crawl] ${console} · signed in by a one-time link · browser on ${browser:-this machine} · report in ${out}"
-
-args=(--console "${console}" --enter "${link}" --out /out "${pass[@]+"${pass[@]}"}")
 # A browser is a heavy job: a memory limit always, and on this machine the engine's one heavy slot with the memory it
 # needs (heavy_admit, scripts/lib.sh). The first crawl had neither and ran the HP into its swap's end while the owner's
 # desktop was next for the OOM killer (2026-12-13 14:02, stopped by the Shabbat manager).
 mem="${DGO_LANG_CRAWL_MEM:-1536m}"
+dir=".cache/dgo-lang-crawl/${stamp}"     # the crawl's own folder on the browser's computer (--browser)
+gone() { [ -z "${browser}" ] || exec_on "${browser}" -- "rm -rf ~/${dir}" >/dev/null 2>&1 || true; }
+
+# The image comes BEFORE the sign-in link: the link lasts 15 minutes, and the slot or a Chromium build may not.
 if [ -z "${browser}" ]; then
   . "${REPO_ROOT}/scripts/lib.sh"
   heavy_admit "dgo lang crawl" "${DGO_LANG_CRAWL_MIN_MB:-1500}"
+  if ! docker image inspect ui-capture >/dev/null 2>&1; then
+    echo "[lang-crawl] this machine has no ui-capture image: building it (a few minutes)"
+    ctx="$(mktemp -d)"
+    docker build -t ui-capture -f "$(npath "${REPO_ROOT}/scripts/ui-coverage/Dockerfile")" "$(npath "${ctx}")" > "${out}/build.log" 2>&1 \
+      || { rmdir "${ctx}"; echo "[lang-crawl] the ui-capture build failed: ${out}/build.log" >&2; tail -5 "${out}/build.log" >&2; exit 2; }
+    rmdir "${ctx}"
+  fi
+else
+  exec_on "${browser}" -- "mkdir -p ~/${dir}/scripts/ui-coverage ~/${dir}/out" >/dev/null
+  has="$(exec_on "${browser}" -- "docker image inspect ui-capture >/dev/null 2>&1 && echo present || echo absent" 2>&1 \
+         | tr -d '\r' || true)"
+  case "$(grep -xE 'present|absent' <<<"${has}" | tail -1 || true)" in
+    present) ;;
+    absent)
+      # built there, detached like the crawl (a Chromium build outlasts one exec), its log read every 30 s
+      echo "[lang-crawl] ${browser} has no ui-capture image: building it there (a few minutes)"
+      exec_on "${browser}" -- "mkdir -p ~/${dir}/build/ctx" >/dev/null
+      exec_on "${browser}" --stdin -- "cat > ~/${dir}/build/Dockerfile" < "${REPO_ROOT}/scripts/ui-coverage/Dockerfile" >/dev/null
+      exec_on "${browser}" -- "cd ~/${dir}/build && (setsid nohup sh -c 'echo \$\$ > build.pid; docker build -t ui-capture -f Dockerfile ctx > build.log 2>&1; echo \"exit \$?\" >> build.log' >/dev/null 2>&1 < /dev/null &)" >/dev/null
+      b="" blog="" end=$((SECONDS + 2400))   # 40 min by the clock, each exec's own time included
+      while [ "${SECONDS}" -lt "${end}" ]; do
+        sleep 30
+        blog="$(exec_on "${browser}" -- "tail -3 ~/${dir}/build/build.log 2>/dev/null" || true)"
+        b="$(grep -oE '^exit [0-9]+' <<<"${blog}" | tail -1 | cut -d' ' -f2 || true)"
+        [ -n "${b}" ] && break
+      done
+      if [ "${b}" != 0 ]; then
+        exec_on "${browser}" -- "tail -200 ~/${dir}/build/build.log 2>/dev/null" > "${out}/build.log" 2>/dev/null || true
+        # out of time: the build (its own process group, setsid) goes too, so a second run does not build beside it
+        [ -n "${b}" ] || exec_on "${browser}" -- "kill -TERM -- -\$(cat ~/${dir}/build/build.pid) 2>/dev/null" >/dev/null 2>&1 || true
+        gone
+        echo "[lang-crawl] the ui-capture build on ${browser} failed (exit ${b:-none in 40 min}): ${out}/build.log" >&2
+        tail -5 "${out}/build.log" >&2 || true
+        exit 2
+      fi
+      echo "[lang-crawl] ui-capture built on ${browser}" ;;
+    *) gone; echo "[lang-crawl] ${browser} did not say whether it has the ui-capture image: «$(tail -1 <<<"${has}")»" >&2; exit 2 ;;
+  esac
+fi
+
+link="$(run_there "./dgo forward-auth enter-link ${console}/ 2>&1" | grep -o 'https://auth[^ ]*' | head -1 || true)"
+[ -n "${link}" ] || { gone; echo "[lang-crawl] the office gave no sign-in link (dgo forward-auth enter-link on it)" >&2; exit 2; }
+echo "[lang-crawl] ${console} · signed in by a one-time link · browser on ${browser:-this machine} · report in ${out}"
+args=(--console "${console}" --enter "${link}" --out /out "${pass[@]+"${pass[@]}"}")
+
+if [ -z "${browser}" ]; then
   # a throwaway container: it reads this folder's scripts and writes the report folder, nothing else
   docker run --rm --memory "${mem}" --memory-swap "${mem}" --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -v "${REPO_ROOT}/scripts/ui-coverage:/repo/scripts/ui-coverage:ro" -v "${out}:/out" \
@@ -72,9 +119,7 @@ if [ -z "${browser}" ]; then
   exit "${PIPESTATUS[0]}"
 fi
 
-# the browser on another computer: its own folder, the three files the crawler reads, a detached container
-dir=".cache/dgo-lang-crawl/${stamp}"
-exec_on "${browser}" -- "mkdir -p ~/${dir}/scripts/ui-coverage ~/${dir}/out" >/dev/null
+# the browser on another computer: in its own folder (made above), the three files the crawler reads, a detached container
 for f in lang-crawl.py lang-crawl.yaml view-profiles.yaml; do
   exec_on "${browser}" --stdin -- "cat > ~/${dir}/scripts/ui-coverage/${f}" < "${REPO_ROOT}/scripts/ui-coverage/${f}" >/dev/null
 done

@@ -89,13 +89,47 @@ def test_seed_goes_through_validation(store, monkeypatch):
     assert organizer_seed.seed_if_missing().startswith("organizer defaults already present")
 
 
+def test_seed_speaks_the_office_language_and_skips_indox_without_indox(store, monkeypatch, tmp_path):
+    """DGO-3868: an English office seeds English labels, and an office without INDOX does not seed INDOX's rules."""
+    import organizer_seed
+    monkeypatch.setattr(organizer_seed, "FIXTURE_PATH", FIXTURE)
+    loc = tmp_path / "locale.json"
+    loc.write_text(json.dumps({"active": "en"}), encoding="utf-8")
+    monkeypatch.setenv("OFFICE_LOCALE_FILE", str(loc))
+    reg = tmp_path / "registry"
+    reg.mkdir()
+    (reg / "office.apps.json").write_text(json.dumps({"apps": [{"app": "mail"}]}), encoding="utf-8")
+    monkeypatch.setenv("DGO_REGISTRY_DIR", str(reg))
+    assert organizer_seed.seed_if_missing().startswith("organizer defaults seeded")
+    rules = options.rules_of(options.get_defaults())
+    keys = [r["KEY"] for r in rules]
+    assert "PROCESSED" in keys and "SUPPLIER_MAIL" in keys
+    assert not set(keys) & organizer_seed.INDOX_KEYS
+    assert all(not any("\u0590" <= ch <= "\u05ff" for ch in r["LABEL"]) for r in rules)
+    assert next(r for r in rules if r["KEY"] == "SUPPLIER_MAIL")["LABEL"] == "supplier-mail "
+    # the label «מייל-פרסומת» is NAMED by the rules that read it (ARCHIVE_PROMO, SUPPLIER_CORRESPONDENCE), not by
+    # PROMOTIONAL's own rule, which never quotes its label (the fixture since d749ca722)
+    promo = next(r for r in rules if r["KEY"] == "ARCHIVE_PROMO")
+    assert '"promotional-mail"' in promo["RULE"] and "מייל-פרסומת" not in promo["RULE"]
+    assert all("מייל-" not in r["RULE"] for r in rules)
+    # the Hebrew content a rule searches for is text, not a label: it stays
+    assert "דוח גיול" in next(r for r in rules if r["KEY"] == "BS_REPORT_REQUEST")["RULE"]
+    # with INDOX installed the sync rules come back
+    monkeypatch.setattr(options, "DEFAULTS_PATH", str(tmp_path / "indox-defaults.json"))
+    (reg / "office.apps.json").write_text(json.dumps({"apps": [{"app": "mail"}, {"app": "indox"}]}),
+                                          encoding="utf-8")
+    assert organizer_seed.seed_if_missing().startswith("organizer defaults seeded")
+    keys2 = [r["KEY"] for r in options.rules_of(options.get_defaults())]
+    assert "DOC_TO_SYNC" in keys2 and "ACTION_FAILED" in keys2
+
+
 # ── the RULE syntax check ───────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("rule", [
     'contains(email.text, "x")',
     "attachments.length > 0 && !includesAny(email.labels, [\"a\", \"b\"])",
     "attachments.some(a => !a.inline)",
     "attachments.filter((a, i) => a.size > 1000 && i < 3).length > 0",
-    "thread.messages[0].text === 'x' || thread.from === \"person50@example.com\"",
+    "thread.messages[0].text === 'x' || thread.from === \"person51@example.com\"",
     "noHebrew(email.text) && (isEmpty(email.cc) ? true : false)",
     "email.ageDays <= 3 && email.size !== 0",
     "email.from?.toLowerCase() === \"a@b.c\"",

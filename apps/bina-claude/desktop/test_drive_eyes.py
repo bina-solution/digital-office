@@ -291,10 +291,10 @@ def w(t, x, y, width, h=12, c=95):
 class Phrases(unittest.TestCase):
     def test_the_composer_footer_reads_as_its_two_controls(self):
         # the HP's footer, measured: the account stands 4 px higher than «Opus 5.5 Extra» beside it
-        words = [w("person16@example.com", 45, 726, 111), w("Opus", 586, 730, 31), w("5.5", 622, 730, 16, 9),
+        words = [w("person19@example.com", 45, 726, 111), w("Opus", 586, 730, 31), w("5.5", 622, 730, 16, 9),
                  w("Extra", 648, 730, 28, 9), w("Bypass", 699, 730, 41), w("permissions", 745, 729, 72, 13)]
         names = sorted(p["name"] for p in drive.phrases(words))
-        self.assertEqual(names, ["Bypass permissions", "Opus 5.5 Extra", "person16@example.com"])
+        self.assertEqual(names, ["Bypass permissions", "Opus 5.5 Extra", "person19@example.com"])
 
     def test_hebrew_reads_right_to_left_and_an_icons_guess_is_not_the_labels(self):
         words = [w("סלושנס", 10, 10, 50), w("בינה", 66, 10, 30), w("Context", 300, 10, 50), w(">", 356, 11, 4, 7, 40)]

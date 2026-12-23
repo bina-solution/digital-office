@@ -492,6 +492,12 @@ class Words(unittest.TestCase):
                          "the search")
         self.assertEqual(updates.gist("HP worker, end of this round (03:24–04:3xZ):\n- one", "DGO-3299"),
                          "HP worker, end of this round (03:24–04:3xZ)", "a heading's colon is not the gist's end")
+        # the desk's stamp head, a date and a time ending in «x», with an aside: the gist is what follows (msg 6227)
+        self.assertEqual(updates.gist("שולחן הקבוצה, 20.12 01:0xZ: עבודה שלא נעשה לה commit, והסשן שכתב אותה כבר לא "
+                                      "מחזיק אף דלת (./dgo agent orphans, DGO-3671). הקבצים נשארים.", "DGO-3700"),
+                         "עבודה שלא נעשה לה commit, והסשן שכתב אותה כבר לא מחזיק אף דלת")
+        self.assertEqual(updates.gist("נמדד 20.12 00:5xZ (סבב השולחן): ברשימה של עזריה יש שיחות.", "DGO-3636"),
+                         "ברשימה של עזריה יש שיחות")
         self.assertEqual(updates.short_name("msg 4658 · שפת המוצר", 60), "שפת המוצר")
         self.assertEqual(len(updates.cut("א" * 100, 70)), 70)
 
@@ -514,6 +520,29 @@ class Words(unittest.TestCase):
         self.assertEqual(links, [("DGO-3540", LINK + "DGO-3540"),
                                  ("follow.sh", "https://console.bina-solutions.digital-office.co.il/go/drive.hp-laptop"
                                                "/open/pc2NyaXB0cy9mb2xsb3cuc2g?drive=drive_host-dgo")])
+
+    def test_the_same_words_on_many_items_are_one_line_with_every_ref(self):
+        # the owner, msg 6227 («מה זה מה קורה פה זה באג») on msg 6226: one note of the desk on ten items came as ten
+        # lines of the same cut words, and one more note on two items as two (DGO-3829). Now: one line each.
+        orphans = ("שולחן הקבוצה, 20.12 01:0xZ: עבודה שלא נעשה לה commit, והסשן שכתב אותה כבר לא מחזיק אף דלת "
+                   "(./dgo agent orphans, DGO-3671). הקבצים נשארים.")
+        sweep = "נמדד 20.12 00:5xZ (סבב השולחן): ברשימה של עזריה יש מ-18.12 12:00 שיחות."
+        ten = ["DGO-3360", "DGO-3605", "DGO-3635", "DGO-3646", "DGO-3650", "DGO-3686", "DGO-3700", "DGO-3703",
+               "DGO-3799", "EXW-12"]
+        items = ([{"ref": r_, "n_comments": 1, "comments": [sweep]} for r_ in ("DGO-3636", "DGO-3676")]
+                 + [{"ref": r_, "n_comments": 1, "comments": [orphans]} for r_ in ten])
+        msg = updates.compose(items, T0, T0 + 300, LINK)
+        lines = msg["text"].split("\n")
+        self.assertEqual(len(lines), 3, "the header and one line for each distinct note")
+        self.assertEqual(lines[1], updates.RLM + "DGO-3636, DGO-3676 תגובה: " + updates.own("ברשימה של עזריה יש מ-18.12 12:00 שיחות"))
+        self.assertEqual(lines[2], updates.RLM + ", ".join(ten) + " תגובה: "
+                         + updates.own("עבודה שלא נעשה לה commit, והסשן שכתב אותה כבר לא מחזיק אף דלת"))
+        self.assertNotIn("20.12", msg["text"], "the desk's stamp head is no gist")
+        utf16 = msg["text"].encode("utf-16-le")
+        links = [(utf16[2 * e["offset"]:2 * (e["offset"] + e["length"])].decode("utf-16-le"), e["url"])
+                 for e in msg["entities"] if e["type"] == "text_link"]
+        self.assertEqual(links, [(r_, LINK + r_) for r_ in ["DGO-3636", "DGO-3676"] + ten], "every ref is its own link")
+        self.assertEqual(msg["lines"], ["DGO-3636", "DGO-3676"] + ten, "every item is told")
 
     def test_the_poster_hands_back_the_message_telegram_made_and_never_the_token(self):
         calls = []

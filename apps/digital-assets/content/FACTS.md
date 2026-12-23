@@ -1,7 +1,9 @@
 # DGO facts — the only things an article may say about DGO (as of 2026-11-28)
 
-Updated 2026-11-28 (C15, v040-1015).
-- Measured that day: the public releases (0.3.7 and Android 0.2.164) and the download page, the 0.4.0 plan,
+Updated 2026-11-28 (C15, v040-1015); the release lines on 2026-12-19 (DGO-2330).
+- Measured 2026-12-19 (DGO-2330), from the public releases' own assets: the releases 0.4.0, 0.4.1 and 0.4.2,
+  Android 0.2.406, and the commit 0.4.2 was built from; the system minimums from the download page.
+- Measured 2026-11-28: the public releases (0.3.7 and Android 0.2.164) and the download page,
   dgo-stable's green line, the company's offices and their links, the apps count, vps1 and the GitHub stars.
 - Measured 2026-11-10 (DGO-1311), and dated where they stand: sign-in and the Android app's insides.
 - The founder's words at his briefing (bs101, 2026-11-03), not measurements: the four values and the money
@@ -40,20 +42,21 @@ Say «מופע» for an instance, never "tenancy".
   core and make it an optional add-on.
 - The DGO console does **not yet** show users a link to the running version's source (work item
   DGO-657 is open). Do not claim it does.
-- **The latest public release is 0.3.12, 2026-12-04** (tag `v0.3.12` of the public repository, «the version to
-  take after 0.3.7»; measured 2026-12-05 from the release's own assets). It is the desktop app «Digital Office», in
-  six files:
+- **The latest public release is 0.4.2, 2026-12-18** (tag `v0.4.2` of the public repository; 0.4.0 came out on
+  2026-12-17 and 0.4.1 on 2026-12-18 before it, and the one before them was 0.3.12, 2026-12-04; measured
+  2026-12-19 from the release's own assets). It is the desktop app, in six files (`dgo-desktop-…`), each with
+  its `.sha256` beside it:
   - Windows 10/11, 64-bit: `.exe`, 108 MB;
   - macOS 13 and later, one file per processor: Apple silicon `.dmg` (104 MB) or Intel `.dmg` (108 MB);
   - Linux x86_64: `.deb` (94 MB), `.rpm` (85 MB) and an AppImage (118 MB).
-  The installers are **not commercially signed**: Windows and macOS warn once, on the first open. The site's
-  download page (https://digital-office.co.il/download.html) offers them, each with its SHA-256.
-- **Android 0.2.164, 2026-11-25, is a trial build** (a pre-release on the same releases page): one APK of
-  16.5 MB, installed by hand. It is in no store.
-- **0.4.0 is in progress. It is not released**, so never write it as out. Its plan (`dgo project-pln plan v040
-  --progress`, 2026-11-28): 324 items, 9 of them done or closed (2.8%), 10 moving, 305 open.
-- The release line, measured 2026-11-28: the newest commit of `dgo-stable` whose gates are green is batch 156
-  (06:38 UTC); batch 157 (08:01 UTC) waits for its gates. 374 commits have landed on `dgo-stable` since 0.3.7.
+  The minimums are those the download page states on 2026-12-19; no release file states them. The installers
+  are **not commercially signed**: Windows and macOS warn once, on the first open. The site's download page
+  (https://digital-office.co.il/download.html) offers them, each with its SHA-256.
+- **Android 0.2.406, 2026-12-18, is a trial build** (a pre-release on the same releases page, the APK of
+  0.4.2): one APK of 18.4 MB, installed by hand. It is in no store.
+- **0.4.3 is not released**, so never write it as out. The latest release is 0.4.2.
+- The release line: 0.4.2 was built from the commit `f6db0136370c` of `dgo-stable` (the release's own title,
+  measured 2026-12-19).
 - The goal the founder set on 2026-11-03: within three months, a stable version for iPhone, Android, Mac,
   Windows and Linux, as a download from the site and in the app stores. That is a goal, not a fact, so never
   write it as done. The measured state is on the roadmap.
@@ -77,9 +80,9 @@ Say «מופע» for an instance, never "tenancy".
   - The MacBook office runs inside a 4-CPU / 5 GiB virtual machine.
 - **Phones:**
   - **Android:** an app is in development. It opens every office it knows.
-    - The latest build is 0.2.164, 16.5 MB, from 2026-11-25: a trial build on the public releases page and
-      the site's download page, for an arm64 phone with Android 8 or later, installed by hand. It is in no
-      store (measured 2026-11-28).
+    - The latest build is 0.2.406, 18.4 MB, from 2026-12-18: a trial build on the public releases page and
+      the site's download page, installed by hand. It is in no store (measured 2026-12-19). For an arm64
+      phone with Android 8 or later, as the download page states on 2026-12-19.
     - As of 2026-11-10: the app carries the office's core, built to run on the phone itself, without
       containers; the containers are a separate part («מכולות»), which comes only with an app that needs it.
     - As of 2026-11-10, a whole office running on a phone was not proven. Whether it is now:
@@ -269,7 +272,8 @@ belongs to DGO, but not necessarily to the business plan.
   **4 stars on 2026-11-28** (2 on 2026-11-10, 1 on 2026-10-19).
 - The signed app store with `dgo install` (work item DGO-599, still in progress on 2026-11-28). It is not
   released yet. What exists is the signed catalog that each office keeps for itself (`dgo catalog build`).
-- 0.4.0 as released: on 2026-11-28 it is a plan in progress (see «Release and license»).
+- A version after 0.4.2 as released: on 2026-12-19 the latest public release is 0.4.2 (see «Release and
+  license»).
 - A signed installer, or an app in Google Play or the App Store. None of these exists on 2026-11-28. What
   exists is the download page with installers that are not commercially signed, and an Android trial build
   installed by hand.

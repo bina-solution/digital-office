@@ -328,8 +328,8 @@ func mintInvite(iv *invites, in io.Reader, out io.Writer, now time.Time, admin b
 		display = f[2]
 	}
 	switch {
-	case user == agentName: // the office's agent's own line (enter.go): an invited person by that name would become it
-		return fail("the name «agent» is the office's agent's")
+	case user == agentName || user == agentLegacyName: // Azaria's own line (enter.go), by its name or its old one
+		return fail("the name «" + user + "» is Azaria's, the office's agent's")
 	case !userNameRE.MatchString(user):
 		return fail("the user name: small Latin letters, digits, . _ - — up to 32")
 	case !strings.Contains(email, "@") || strings.IndexFunc(email, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0:

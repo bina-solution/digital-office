@@ -90,9 +90,24 @@ func (s *Server) tiles(r *http.Request) ([]any, bool) {
 				t.Set(k, get(m, k))
 			}
 		}
+		t.Set("place", place(m))
 		out[i] = t
 	}
 	return out, true
+}
+
+// place is _place(m): where an app runs, written once in app.py (DGO-3612) — "here" for a tile with no
+// `remote` mapping, "door" for a whole linked office behind one tile (`remote.module_id == "console"`),
+// "office" for an app of the linked office its `remote` names. The phone draws its places from it.
+func place(m *yamlish.Map) string {
+	r, ok := get(m, "remote").(*yamlish.Map)
+	if !ok {
+		return "here"
+	}
+	if id, _ := get(r, "module_id").(string); id == "console" {
+		return "door"
+	}
+	return "office"
 }
 
 // modules is _modules(): the compiled registry's tiles, then each peer tile whose id the registry does

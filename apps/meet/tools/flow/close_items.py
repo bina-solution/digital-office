@@ -39,6 +39,7 @@ def main(argv):
         return 2
     done, failed = {}, []
     for r in rows:
+        r["room"] = server.canonical(str(r.get("room") or ""))   # one meeting, one store (DGO-3853)
         try:
             code, got = server.change_item(r["room"], WHO, {"kind": r["kind"], "id": r["id"], "action": r["action"]})
         except (OSError, server.StoreDown) as e:          # the door answers these 503; here the row is reported
@@ -48,7 +49,7 @@ def main(argv):
         else:
             failed.append(f"{r['room']} {r['kind']}:{r['id']} → {code} {got}")
     for room in sorted(done):
-        flow = next((f for f in server.flows() if f["room"] == room), None)
+        flow, _ = server.flow_file(room, "data.js")             # the meeting's address: ROOM or ROOM~<day>
         items = (server.folder_index(flow["folder"], text=True) or {}).get("items", []) if flow else []
         try:
             st = server.items_of(room, strict=True, fresh=True)

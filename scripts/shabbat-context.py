@@ -330,6 +330,10 @@ def items(desc_chars: int):
          "regexp_replace(left(coalesce(i.description_stripped,''), 4000), '\\s+', ' ', 'g') "
          "from issues i join projects p on p.id=i.project_id join states s on s.id=i.state_id "
          "where i.deleted_at is null and p.identifier <> 'MEET'" + where_projects() +
+         # an archived project's items are no run's work: XTRT, BINAT and MEETT are migration-test copies archived on
+         # 11-17, and 57 of 2,483 share items on 2026-12-20 were XTRT copies of EXX's items. A project the run names
+         # itself (PROJECTS) is read as asked.
+         ("" if PROJECTS else " and p.archived_at is null") +
          " order by p.identifier, i.sequence_id")
     rows = psql(q)
     if rows is None:                            # no Plane here: the items through the link, names only

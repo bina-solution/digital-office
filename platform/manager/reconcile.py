@@ -99,7 +99,7 @@ MAX_BRIEF_BYTES = 6000
 #     -> COMPANY_SLUG          example
 #        -> DEPLOYMENT_NAME    example                        -> n8n-example, mailserver-example, …
 #        -> DEPLOYMENT_DOMAIN  example.digital-office.co.il   -> console.example…, n8n.example…, …
-#        -> MAIL_DOMAIN        = DEPLOYMENT_DOMAIN            -> person86@example.com
+#        -> MAIL_DOMAIN        = DEPLOYMENT_DOMAIN            -> person91@example.com
 #        -> MAIL_DKIM_SELECTOR example
 #        -> GLITCHTIP_ORG_SLUG example
 #
@@ -455,9 +455,11 @@ def current_disposition(aid):
 
 #: Apps an office runs unless its state says otherwise. «מכולות» (DGO-1723) is the engine every container app
 #: runs on, and every office's own containers run on it already, so an office whose state does not name it
-#: has it ON; an office that names it (off, or archived) is read as written. One app, said here once — the
-#: Go twin's OnUnlessSaid and app-management (both twins) read this rule, never a copy of it.
-ON_UNLESS_SAID = ("containers",)
+#: has it ON; an office that names it (off, or archived) is read as written. «עדכונים» (DGO-3844) is how every
+#: office updates — the one door to its facts and its one choice — so no office's state has to learn its name
+#: first. Said here once — the Go twin's OnUnlessSaid and app-management (both twins) read this rule, never a
+#: copy of it.
+ON_UNLESS_SAID = ("containers", "updates")
 
 
 def enabled_ids(state, cat):
@@ -1041,6 +1043,15 @@ def load_catalog():
 #: 0.3.x shipped `openmontage`, so an office may have it enabled.
 LEGACY_APP_IDS = {"offices": "dgo-extend", "openmontage": "kolnoa"}
 
+#: PARTS that became APPS of their own: {old part id: (the app it was a part of, the app it is now)}. `apitools-asr`
+#: → `hear` (2026-12-20, DGO-3808, the owner's msg 6179): the transcriber that ran as apitools' part is «שמע». A part
+#: an office never named RAN with its app («on when the state does not name it», running_parts), so an office whose
+#: apitools is enabled and whose state names neither the part nor hear ran the transcriber — it is read as running
+#: hear (`by: migration`), with apitools' `linked:` carried, since that line pointed the transcriber's calls at the
+#: office that hears (linked_from). A state that named the part keeps its own word, under the new id. Read here, so
+#: no office comes up without the transcriber its workflows call; apps/hear/hooks/migrate writes it into the file.
+PARTS_BECAME_APPS = {"apitools-asr": ("apitools", "hear")}
+
 #: App ids that were RETIRED: the app left the product and no app took its id. authentik went on 2026-12-13
 #: (DGO-3309, the owner: «כבר עברנו לauth משלנו»); forward-auth had been every office's identity since its
 #: window (r030-004/006). A state may still name one. Switched off, it is a line to tidy (an info). Switched
@@ -1156,6 +1167,31 @@ def load_state():
             apps[new_id] = apps.pop(old_id)
             print(f"  info  platform.state.yaml: legacy app id '{old_id}' is '{new_id}' now — "
                   f"run apps/{new_id}/hooks/migrate to rewrite the file", file=sys.stderr)
+    for part, (parent, new_id) in PARTS_BECAME_APPS.items():
+        if not isinstance(apps, dict) or new_id in apps:
+            continue
+        if part in apps:
+            entry = apps.pop(part)
+            # the part's calls went where its app's did: apitools' `linked:` is the new app's, unless its own says
+            office = linked_from(apps.get(parent))
+            if office and isinstance(entry, dict) and not linked_from(entry):
+                entry = {**entry, "linked": office}
+            apps[new_id] = entry
+            print(f"  info  platform.state.yaml: '{part}' was a part of {parent} and is the app '{new_id}' now — "
+                  f"run apps/{new_id}/hooks/migrate to rewrite the file", file=sys.stderr)
+            continue
+        try:
+            ran = disposition(apps.get(parent)) == "enabled"
+        except AttributeError:      # a `state:` that is not text: enabled_ids() names it, as it always did
+            ran = False
+        if ran:
+            entry = {"state": "enabled", "by": "migration"}
+            office = linked_from(apps.get(parent))
+            if office:
+                entry["linked"] = office
+            apps[new_id] = entry
+            print(f"  info  platform.state.yaml: {parent} ran its part '{part}', which is the app '{new_id}' now — "
+                  f"read as enabled; run apps/{new_id}/hooks/migrate to write it", file=sys.stderr)
     return st
 
 
@@ -1654,6 +1690,29 @@ def resolve(cat, state, roots=None):
             and (_envfile_value("HTTPS_REDIRECT") or "").strip().lower() != "off":
         want.add("https-redirect")
         diags.append(("info", "https-redirect: pulled in as the port-80 answer of a server office"))
+
+    # A PART THAT BECAME AN APP RUNS WHERE THE PART RAN (DGO-3808), by running_parts' own two rules: a part ran
+    # wherever its app ran unless the office named it, and a part the office named off still ran while an app of the
+    # plan used what it serves (Meet's speech). load_state renames a part's line, and reads the app enabled where
+    # the parent's own line is; this is the rest — a parent the plan pulls in (INDOX pulls apitools, whose line may
+    # say nothing) and the use of what it serves. So an office that ran the transcriber runs hear, and one that never
+    # ran apitools does not start one. An app listed there has no hard use of its own (test_resolve holds it), so
+    # nothing it needs is left unwalked. The Go twin is resolve.go, in the same words.
+    listed = state.get("apps") or {}
+    for part, (parent, new) in PARTS_BECAME_APPS.items():
+        if new in want or new not in cat or parent not in want:
+            continue
+        if new not in listed:
+            why = f"its part '{part}' ran wherever {parent} runs, and this office names no '{new}'"
+        else:
+            serves = {c["name"] for c in cat[new].get("capabilities") or [] if isinstance(c, dict)}
+            users = sorted(a for a in want for u in uses_of(cat[a])
+                           if u.get("strength", "requires") != "conflicts" and u.get("capability") in serves)
+            if disposition(listed[new]) == "archived" or not users:
+                continue
+            why = f"{users[0]} uses what it serves, as it did as {parent}'s part '{part}'"
+        want.add(new)
+        diags.append(("info", f"{new}: pulled in — {why}"))
 
     # CONFLICTS. `conflicts` was in STRENGTHS but nothing ever read it, so declaring one did
     # nothing. Debian splits this in two and the distinction is the useful part:
@@ -4507,13 +4566,21 @@ def link_endpoints(cat, enabled, served, entries=None, notes=None) -> dict:
     wins — unless its entry names the office its link capabilities are used from (`linked_from`):
     then those, and only those, go to that office's door.
     """
-    doors, door_of, offers = {}, {}, {}
+    # A CAPABILITY's door is also found by its alias alone (cap_doors, cap_door_of): a capability's name is one in the
+    # product, whichever app gives it, so the window when two offices disagree on that app is no outage — `speech`
+    # was apitools' and is hear's (DGO-3808), and an office on the new line still reaches a linked office's
+    # transcriber before that office takes the line. A tile's address is matched by its app, as before.
+    doors, door_of, offers, cap_doors, cap_door_of = {}, {}, {}, {}, {}
     for e in served or []:
         for app in list(e["apps"]) + list(e.get("services") or []):
             url = f"http://{app['alias']}.{e['office']}:{e.get('link_port') or app['port']}"
             doors.setdefault((app["app"], app["alias"]), url)
             door_of[(e["office"], app["app"], app["alias"])] = url
             offers.setdefault((app["app"], app["alias"]), []).append(e["office"])
+        for app in e.get("services") or []:     # the capability doors (serve.py: «doors with no tile»), never a tile
+            url = f"http://{app['alias']}.{e['office']}:{e.get('link_port') or app['port']}"
+            cap_doors.setdefault(app["alias"], url)
+            cap_door_of.setdefault((e["office"], app["alias"]), url)
     out = {}
     for aid in sorted(cat):
         man = cat[aid]
@@ -4535,14 +4602,14 @@ def link_endpoints(cat, enabled, served, entries=None, notes=None) -> dict:
                 # So too for an app that does not run here: its addresses go to the named office alone
                 # (DGO-2111 — never to a client's office because it sorts first). No office used `linked:`
                 # on 2026-11-20 (the Mac, the line, the HP, vps1), so this changed no running workflow.
-                url = door_of.get((office, aid, alias))
+                url = door_of.get((office, aid, alias)) or (cap_door_of.get((office, alias)) if is_cap else None)
                 if not url and notes is not None:
                     notes.append(f"{aid}: `linked: {office}`, but {office} gives no `{alias}` door to this "
                                  f"office — http://{host}:{port} is left as it is")
             elif aid in enabled:
                 continue
             else:
-                url = doors.get((aid, alias))
+                url = doors.get((aid, alias)) or (cap_doors.get(alias) if is_cap else None)
                 many = offers.get((aid, alias)) or []
                 if url and len(many) > 1 and notes is not None:
                     # WARN, the first stage of a contract tightened (non-negotiable 8): the office was picked by

@@ -90,7 +90,7 @@ services:
     # it: a front with it intercepts acme-tls/1 itself and its neighbour's challenge never arrives (measured:
     # TLSV1_UNRECOGNIZED_NAME). false is the resolver as before (Examplen's edge with it: the same routers, no new error)
     - --certificatesresolvers.myresolver.acme.tlschallenge=${EDGE_ACME_TLSALPN:-false}
-    - --certificatesresolvers.myresolver.acme.email=${TRAEFIK_ACME_EMAIL:-person85.x@example.com}
+    - --certificatesresolvers.myresolver.acme.email=${TRAEFIK_ACME_EMAIL:-person90.x@example.com}
     - --certificatesresolvers.myresolver.acme.storage=/etc/traefik/acme.json
     # ONE CERTIFICATE FOR THE WHOLE OFFICE (DGO-2614). `myresolver` orders a certificate per app address over HTTP-01,
     # so Let's Encrypt must reach port 80 from abroad — which an office closed to abroad never lets in (Exampleu,
@@ -101,7 +101,7 @@ services:
     # `myresolver` orders nothing for a name it covers, so a new app's address is served the moment it appears.
     - --certificatesresolvers.wild.acme.dnschallenge=true
     - --certificatesresolvers.wild.acme.dnschallenge.provider=httpreq
-    - --certificatesresolvers.wild.acme.email=${TRAEFIK_ACME_EMAIL:-person85.x@example.com}
+    - --certificatesresolvers.wild.acme.email=${TRAEFIK_ACME_EMAIL:-person90.x@example.com}
     - --certificatesresolvers.wild.acme.storage=/etc/traefik/acme.json
     - --providers.docker.exposedbydefault=false
     # TWO OFFICES ON ONE SERVER (DGO-3588). The edge reads the whole docker daemon, so beside a second office it would

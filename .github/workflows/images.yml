@@ -231,12 +231,41 @@ jobs:
           PY
             echo "CTX_EOF"
           } >> "$GITHUB_OUTPUT"
+          # …and the build args its compose gives, as `dc build` passes them: a `${VAR:-default}` is its default here
+          # (no office's .env in CI), a bare `${VAR}` and an empty value are left to the Dockerfile's own ARG. Without
+          # them project-pln built upstream's English bundle (its PLANE_HE_WEB_URL empty) and its Hebrew patch refused
+          # it — v0.4.3's public images run, the one red job of 50 (DGO-3903). `NAME=value`, as build-push-action reads.
+          {
+            echo "args<<ARGS_EOF"
+            python3 - "$dir" <<'PY' || true
+          import os, re, sys
+          import yaml
+          d = sys.argv[1]
+          doc = yaml.safe_load(open(os.path.join(d, "docker-compose.yml"))) or {}
+          seen = set()
+          for s in (doc.get("services") or {}).values():
+              b = s.get("build") if isinstance(s, dict) else None
+              if not isinstance(b, dict) or b.get("context", ".") != "." or b.get("dockerfile", "Dockerfile") != "Dockerfile":
+                  continue
+              a = b.get("args") or {}
+              pairs = a.items() if isinstance(a, dict) else (str(x).partition("=")[::2] for x in a)
+              for name, value in pairs:
+                  value = "" if value is None else str(value)
+                  m = re.fullmatch(r"\$\{\w+(?::?-(.*))?\}", value)
+                  value = (m.group(1) or "") if m else value
+                  if name not in seen and value and "$" not in value:   # a variable compose would fill: the ARG's own
+                      seen.add(name)
+                      print("%s=%s" % (name, value))
+          PY
+            echo "ARGS_EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build and push ${{ matrix.app }}
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ${{ steps.ctx.outputs.dir }}
           build-contexts: ${{ steps.ctx.outputs.contexts }}
+          build-args: ${{ steps.ctx.outputs.args }}
           push: true
           tags: |
             ${{ env.REG }}/${{ matrix.app }}:${{ github.sha }}

@@ -99,15 +99,24 @@ def main():
         except OSError:
             print(f"not run: cannot resolve {host} to an address — pass --ip")
             sys.exit(0)
+    import http.client
+    import urllib.error
+    import urllib.request as ur
     try:
-        import urllib.request as ur
         # Probed by ADDRESS with the trusted name in the Host header: the name this check uses is
         # resolved by Chromium's own resolver rule, not by the machine running the check.
         ur.urlopen(ur.Request(f"http://{ip}:{app_port}/",
                               headers={"Host": host, "X-authentik-username": "azaria"}),
                    timeout=5).read(64)
-    except Exception as error:                   # noqa: BLE001
-        print(f"not run: {args.app} does not answer ({type(error).__name__})")
+    except urllib.error.HTTPError as error:      # it answered, and refused: say what it said (G66)
+        try:
+            said = error.read(300).decode("utf-8", "replace").strip().splitlines()
+        except (OSError, http.client.HTTPException):   # the body itself did not arrive
+            said = []
+        print(f"not run: {args.app} answered {error.code} — {said[0][:160] if said else error.reason}")
+        sys.exit(0)
+    except (OSError, ValueError, http.client.HTTPException) as error:   # no (HTTP) answer: refused, timed out, reset, not HTTP
+        print(f"not run: {args.app} does not answer ({type(error).__name__}: {error})")
         sys.exit(0)
 
     top = f"http://{host}:{args.port}"

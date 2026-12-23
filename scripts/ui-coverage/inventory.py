@@ -588,6 +588,25 @@ def x_accounts(man) -> list[dict]:
     ]
 
 
+def x_siach_demo(man) -> "list[dict] | None":
+    """siach-demo («שיח») — the list of conversations, and ONE conversation (`?s=<file>`, its own address: the page
+    pushes it and reads it back on popstate since DGO-3520). The shell frames it (DGO-3939), and it had no view here,
+    so embed-coverage-lint was red. The conversation view is PARAMETERISED, filled at capture time from the app's own
+    list (`sessions/index.json`), like accounts'. None where the app is not in the checkout at all: the public copy
+    holds it back (scripts/release/public/exclude.txt § 25), and a client's `dgo ui-map` stopped on it (DGO-3520)."""
+    if not (ROOT / "apps/siach-demo/app.json").exists():
+        return None
+    rel = "apps/siach-demo/static/index.html"
+    src = _read(rel)
+    if 'searchParams.get("s")' not in src or "popstate" not in src:
+        raise DriftError(f"{rel}: the conversation's own address (`?s=<file>`, read on popstate) is gone — the "
+                         f"conversation view below is a screen this app no longer has")
+    return [
+        _view("siach-demo", "list", "שיח — רשימת השיחות", kind="route", url="/", source=rel),
+        _view("siach-demo", "conversation", "שיח — שיחה אחת", kind="route", url="/?s={file}", source=rel),
+    ]
+
+
 def x_any_concurrency(man) -> list[dict]:
     """any-concurrency (כל מקביל) — the timeline, and one WINDOW of it.
 
@@ -1421,6 +1440,8 @@ EXTRACTORS = [
     ("single-view apps", x_single_view),
     ("notifications", x_notifications),
     ("accounts", x_accounts),
+    # [2026-12-22] «שיח» (DGO-3939), framed with no view: G78 refused the map (DGO-3520)
+    ("siach-demo", x_siach_demo),
     ("any-concurrency", x_any_concurrency),
     ("third-party", x_third_party),
     ("reveal states", x_reveal_states),
@@ -1434,6 +1455,8 @@ def build() -> dict:
     for name, fn in EXTRACTORS:
         try:
             got = fn(man)
+            if got is None:      # its app is not in this checkout: no views, and no fault (an empty list still is one)
+                continue
             if not got:
                 errors.append(f"{name}: extractor returned 0 views")
             views.extend(got)

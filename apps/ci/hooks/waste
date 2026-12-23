@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: waste — the runner minutes spent on nothing, each kind measured apart: a tree already passed, a red learned again, cancelled runs, the queue, set-up, gates on a passed tree:  ./dgo ci waste [--days N] [--json]
+# The engine is apps/ci/ci.py (DGO-3855): it reads, and runs nothing.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+# npath: this path is handed to a NATIVE python3, so a Windows host needs its own form of it (G10)
+exec python3 "$(npath "${SCRIPT_DIR}/../ci.py")" waste "$@"

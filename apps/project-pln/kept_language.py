@@ -31,10 +31,12 @@ tools a model calls), apps/meet/start/ (a meeting's words — warned, never refu
         with no --lang, the language the DGO declares (`declared`)
     python3 kept_language.py --declared        prints that language
 """
+import datetime
 import json
 import os
 import re
 import sys
+import time
 
 #: the exit of a write refused for its language — the door's (hooks/tasks), the desk's and this file's own
 REFUSED = 6
@@ -178,6 +180,73 @@ def refusal(lang: str, what: str = "", text: str = "") -> str:
     where = (" (" + what + ")") if what else ""
     said = [REFUSAL["he"] % (where, he, he)] if lang == "he" else []
     return "\n".join(said + [REFUSAL["en"] % (where, en, counted, en)])
+
+
+#: A COMMENT OR NOTE WHOSE HEAD SAYS IT WAS WRITTEN LATER THAN THE CLOCK (DGO-3829, the owner's msg 6227): a head
+#: «…, 20.12 01:0xZ:» was written at 19.12 22:5xZ — Israel time marked Z, two hours ahead — on ten items, and the group's
+#: task updates read it so. Measured over the 7 days to 2026-12-20: 48 of 3,046 Plane comments and 37 of 600 desk notes
+#: had such a head, every one of them wrong (no due time among them). Judged: the HEAD only (the words before the first
+#: «: » of the first line, or a first line of at most 80 characters — never a sentence), its FIRST stamp (when it says
+#: it was written: a due time after it stays), more than STAMP_AHEAD_S after the clock; a time with no date only 15 min
+#: to 4 h ahead (further, it is the last one, not tomorrow's), and never beside another date («19.12.2026», «19/12»,
+#: «אתמול», «Dec 19»…). Refused with REFUSED at the desk's note, and at the comment's door (tasks.py `check`) for a
+#: dated stamp only: a time alone read there a day later — a replay through the hub, which cannot tell one from a
+#: write — would be ahead again, and a correct comment would never land (`bare=False`, the second reader).
+STAMP_AHEAD_S, STAMP_TIME_ONLY_S = 15 * 60, 4 * 3600
+_ISO_Z = re.compile(r"(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::\d\d(?:\.\d+)?)?Z")
+_DATED_Z = re.compile(r"(?<![\d.])(\d{1,2})\.(\d{1,2})\s+(\d{1,2}):([0-5][\dxX])(?::\d\d)?Z(?![0-9A-Za-z])")
+_TIME_Z = re.compile(r"(?<![\d:.])(\d{1,2}):([0-5][\dxX])(?::\d\d)?Z(?![0-9A-Za-z])")
+_A_DATE = re.compile(r"\d{4}-\d\d-\d\d|(?<![\d.])\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?(?![\d.])|אתמול|אמש|שלשום"  # @i18n-ok
+                     r"|\byesterday\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b", re.I)
+#: its refusal, by language as REFUSAL: (where, the stamp, minutes ahead, the clock)
+STAMP_REFUSAL = {
+    "he": ("נדחה%s: בראש הטקסט כתוב «%s», %d דקות אחרי השעון עכשיו (%s לפי `date -u`). אולי זה שעון ישראל שסומן Z? "
+           "כתוב את החותמת מ-`date -u`, או בלי חותמת: לתגובה ולהערה יש שעה משלהן (הודעה 6227, DGO-3829)."),
+    "en": ("Refused%s: its head says «%s», %d minutes after the clock now (%s by `date -u`). Israel time marked Z? "
+           "Write the stamp from `date -u`, or none: a comment and a note carry their own time (msg 6227, DGO-3829)."),
+}
+
+
+def stamp_ahead(text: str, now=None, bare=True):
+    """(the stamp, seconds ahead) when the head of `text` says it was written later than the clock (`now`, epoch
+    seconds) — the rule above — else None. `bare=False` judges a dated stamp only: for a door a replay reaches."""
+    line = str(text or "").strip().split("\n", 1)[0]
+    cut = re.search(r":(?:\s|$)", line[:100])
+    head = line[:cut.start()] if cut else line if len(line) <= 80 else ""
+    found = sorted(((s.start(), kind, s) for kind, rx in enumerate((_ISO_Z, _DATED_Z, _TIME_Z))
+                    for s in rx.finditer(head)), key=lambda f: (f[0], f[1]))
+    if not found:
+        return None
+    _, kind, s = found[0]
+    g = s.groups()
+    at = datetime.datetime.fromtimestamp(time.time() if now is None else now, datetime.timezone.utc)
+
+    def minute(v: str) -> int:                       # «4x» is 40: the earliest minute it can say
+        return int(v[0]) * 10 + (0 if v[1] in "xX" else int(v[1]))
+    try:
+        if kind == 2:
+            if not bare or int(g[0]) > 23 or _A_DATE.search(_DATED_Z.sub(" ", _ISO_Z.sub(" ", head))):
+                return None
+            t = at.replace(hour=int(g[0]), minute=minute(g[1]), second=0, microsecond=0)
+            ahead = (t - at).total_seconds() % 86400
+            return (s.group(0), ahead) if STAMP_AHEAD_S < ahead <= STAMP_TIME_ONLY_S else None
+        if kind == 0:
+            t = datetime.datetime(*map(int, g), tzinfo=datetime.timezone.utc)
+        else:                                        # «20.12»: the year that puts it nearest the clock
+            t = min((datetime.datetime(y, int(g[1]), int(g[0]), int(g[2]), minute(g[3]), tzinfo=datetime.timezone.utc)
+                     for y in (at.year - 1, at.year, at.year + 1)), key=lambda d: abs((d - at).total_seconds()))
+    except ValueError:
+        return None
+    ahead = (t - at).total_seconds()
+    return (s.group(0), ahead) if ahead > STAMP_AHEAD_S else None
+
+
+def stamp_refusal(lang: str, what: str, got: tuple, now=None) -> str:
+    """The words a writer reads whose head stamp is ahead of the clock (`got`, stamp_ahead's) — in the DGO's language,
+    and in English too when that is another, as refusal()."""
+    where = (" (" + what + ")") if what else ""
+    said = (where, got[0], int(got[1] // 60), time.strftime("%d.%m %H:%MZ", time.gmtime(now)))
+    return "\n".join(([STAMP_REFUSAL["he"] % said] if lang == "he" else []) + [STAMP_REFUSAL["en"] % said])
 
 
 def main(argv: list) -> int:

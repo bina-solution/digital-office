@@ -366,6 +366,18 @@ def labels_create():
     return _reply(be.labels_create(b))
 
 
+@app.post("/labels/rename")
+def labels_rename():
+    """{connection_id, from, to} — show an existing label under another name (DGO-3868: an office that
+    switched language takes the old-language label names off its mailbox)."""
+    b = _body()
+    _cid, be = _backend(b.get("connection_id"), require_explicit=True)
+    fn = getattr(be, "labels_rename", None)
+    if fn is None:
+        return jsonify({"ok": False, "error": "this mail backend cannot rename a label"}), 400
+    return _reply(fn(b))
+
+
 @app.post("/append")
 def append():
     b = _body()

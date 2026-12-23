@@ -1,0 +1,187 @@
+{
+  "id": "hear",
+  "title": {
+    "he": "שמע",
+    "en": "Hear"
+  },
+  "layer": 3,
+  "kind": "service",
+  "page": "ai",
+  "version": "0.1.0",
+  "summary": {
+    "he": "האוזניים של הלשכה: תמלול עברית ואנגלית במודלים המקומיים הטובים ביותר, הכתבה חיה וזיהוי דוברים — וכל יישום אחר בלשכה שומע דרכו",
+    "en": "The office's ears: Hebrew and English transcription on the best local models, live dictation and who spoke — every other app of the office hears through it"
+  },
+  "capabilities": [
+    {
+      "name": "speech",
+      "type": "protocol",
+      "endpoint": "http://hear:8987",
+      "link": true,
+      "required_ops": [
+        "transcribe",
+        "transcriptionStatus",
+        "transcriptionResult",
+        "transcriptionCancel",
+        "speechHealth",
+        "speechModels"
+      ],
+      "optional_ops": [
+        "voiceExport",
+        "voiceStart",
+        "voiceSegment",
+        "voiceStatus",
+        "voiceFinish",
+        "voiceCancel"
+      ]
+    }
+  ],
+  "use": [
+    {
+      "capability": "kv",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    }
+  ],
+  "compose": "docker-compose.yml",
+  "recreate": "when-idle",
+  "agent": {
+    "context": "AGENT.md",
+    "order": 37
+  },
+  "routing": [
+    {
+      "host": "hear",
+      "port": 8987,
+      "auth": "sso",
+      "module": {
+        "group": "בינה מלאכותית",
+        "icon": "mic",
+        "embed": true,
+        "alias": "hear",
+        "id": "hear",
+        "name": "שמע",
+        "desc": "תמלול עברית ואנגלית — קובץ, הקלטה או הכתבה — במודלים המקומיים; כל יישום בלשכה שומע דרכו",
+        "order": 40,
+        "service": "hear",
+        "url_env": "HEAR_URL",
+        "url": "http://hear:8987",
+        "passthrough": [{"path": "/", "match": "prefix", "transport": "http", "strip_mount_prefix": true}]
+      },
+      "sso": {
+        "slug": "hear",
+        "display_name": "Hear",
+        "default_host": "hear.localhost",
+        "base_url_env": "HEAR_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://hear:8987/healthz",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [
+      "apitools_asr_data"
+    ],
+    "cache": [
+      "apitools_asr_data"
+    ],
+    "paths": [
+      "data/hear/state"
+    ],
+    "writers": [
+      "hear"
+    ],
+    "on_uninstall": "keep",
+    "note": "data/hear/state: every transcription job (its record, words and timings), the uploaded audio for its TTL (7 days), and the live dictations. apitools_asr_data: the pinned models (~1.6 GB each), a cache the office fetches again — it kept its name from the days it was apitools' part, so no office downloads its models twice."
+  },
+  "resources": {
+    "cpus": "1",
+    "memory": "2.5g"
+  },
+  "ops": [
+    {
+      "id": "transcribe",
+      "method": "POST",
+      "path": "/transcribe",
+      "access": "write",
+      "verb": "transcribe",
+      "summary": {
+        "he": "תמלול קובץ שמע: תשובה מיד לקצר, משימה לארוך",
+        "en": "transcribe an audio file: answered inline when short, a job when long"
+      }
+    },
+    {
+      "id": "status",
+      "method": "GET",
+      "path": "/transcriptionStatus",
+      "access": "read",
+      "verb": "status",
+      "summary": {
+        "he": "מצב משימת תמלול: בתור, בעבודה (כמה אחוזים), הושלמה",
+        "en": "a transcription job's state: queued, working (how far), done"
+      }
+    },
+    {
+      "id": "result",
+      "method": "GET",
+      "path": "/transcriptionResult",
+      "access": "read",
+      "verb": "result",
+      "summary": {
+        "he": "התמליל: טקסט, כתוביות (vtt/srt), Word, או JSON עם מילים, זמנים ודוברים",
+        "en": "the transcript: text, captions (vtt/srt), Word, or JSON with words, timings and speakers"
+      }
+    },
+    {
+      "id": "cancel",
+      "method": "POST",
+      "path": "/transcriptionCancel",
+      "access": "write",
+      "verb": "cancel",
+      "summary": {
+        "he": "ביטול משימת תמלול שעוד לא הסתיימה",
+        "en": "cancel a transcription job that has not finished"
+      }
+    },
+    {
+      "id": "jobs",
+      "method": "GET",
+      "path": "/speechJobs",
+      "access": "read",
+      "verb": "jobs",
+      "summary": {
+        "he": "המשימות האחרונות והתור",
+        "en": "the latest jobs, and the queue"
+      }
+    },
+    {
+      "id": "models",
+      "method": "GET",
+      "path": "/speechModels",
+      "access": "read",
+      "verb": "models",
+      "summary": {
+        "he": "המודלים שהלשכה שומעת בהם, ואיזה ברירת המחדל",
+        "en": "the models this office hears with, and which is the default"
+      }
+    },
+    {
+      "id": "health",
+      "method": "GET",
+      "path": "/speechHealth",
+      "access": "read",
+      "verb": "health",
+      "summary": {
+        "he": "מצב המנוע: איזה מודל בזיכרון, עומק התור, המגבלות",
+        "en": "the engine's state: which model is in memory, the queue's depth, the limits"
+      }
+    }
+  ]
+}

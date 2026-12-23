@@ -31,6 +31,7 @@ drives the other exactly as the local one does:
 
 ANOTHER agent app of this office, by id (DGO-1074) — every verb, the same contract:
   dgo agent --app bina-claude list               the Claude desktop app's sessions (apps/bina-claude)
+  dgo agent list --everything                    every conversation Azaria's app lists under «הכל», by engine
   dgo agent --app bina-claude new -F "…"         a question to Claude, followed to the end of the turn
 
 The agent's work items live in the office's project tool (Plane, apps/project-pln) and are his:
@@ -129,16 +130,66 @@ def state_of(s: dict) -> str:
 
 
 # ── verbs ───────────────────────────────────────────────────────────────────────
-def cmd_list(c: Client, a) -> int:
-    r = c.call("GET", "/v1/sessions" + ("?fresh=1" if a.fresh else ""))
-    sessions = r["sessions"]
-    partial = bool(r.get("partial"))
+def claude_apps() -> list:
+    """This office's Claude apps (bina-claude and its instances), from its compiled registry — `bina-claude` alone
+    when the registry cannot be read."""
+    try:
+        rows = json.loads((REPO / ".generated/registry/office.apps.json").read_text(encoding="utf-8")).get("apps") or []
+    except (OSError, ValueError, AttributeError):
+        rows = []
+    ids = [str(r.get("alias")) for r in rows if isinstance(r, dict) and r.get("alias")
+           and (r.get("app") == "bina-claude" or str(r.get("alias")).startswith("bina-claude"))]
+    return ids or ["bina-claude"]
+
+
+def every_session(c: Client, a, door=None) -> tuple:
+    """`list --everything`: every conversation Azaria's app lists under «הכל» — Azaria's door and each Claude app's,
+    each row marked with its engine and app (msg 5735: «הרשימה של השנים זה כל מה שרואים ביישום עזריה > הכל»; the app's
+    own merge is /ui/sessions, which takes a person's sign-in, not this token, DGO-3676). A Claude app that does not
+    answer is said and left out, never the whole list's end. This office's only: its registry names the Claude apps,
+    and a far office's token cache keeps one entry per office (the second reader). → (rows, partial, said)."""
+    if c.office:
+        raise AgentError("list --everything is this office's own list: on another office, `list` and "
+                         "`--app bina-claude list` one by one", 2)
+    # a Claude door waits at most 30 s here: the app's own screen gives it 4 (ui.mjs sessions)
+    door = door or (lambda app: Client(url=None, token=None, timeout=min(c.timeout, 30.0), office="", app=app))
+    q = "?fresh=1" if a.fresh else ""
+    r = c.call("GET", "/v1/sessions" + q)
+    partial, said, claude = bool(r.get("partial")), [], {}
+    for app in claude_apps():
+        try:
+            got = door(app).call("GET", "/v1/sessions" + q)
+        except (AgentError, OSError, ValueError) as e:
+            said.append(f"{app}: not listed ({one_line(getattr(e, 'message', '') or str(e), 80)})")
+            continue
+        for s in got.get("sessions") or []:
+            if not s.get("archived"):
+                claude[str(s.get("id"))] = dict(s, engine="claude", app=app)
+        partial = partial or bool(got.get("partial"))
+    # an office whose default engine is Claude already lists that app's sessions in Azaria's door (bina-ds engine.mjs
+    # list): each once, the Claude door's row first, and an archived one as the app's screen leaves it out
+    rows = [dict(s, engine=s.get("engine") or "azaria", app=s.get("app") or "bina-ds") for s in r["sessions"]
+            if str(s.get("id")) not in claude and not (s.get("engine") == "claude" and s.get("archived"))]
+    return rows + list(claude.values()), partial, said
+
+
+def cmd_list(c: Client, a, door=None) -> int:
+    said = []
+    if getattr(a, "everything", False):
+        sessions, partial, said = every_session(c, a, door)
+    else:
+        r = c.call("GET", "/v1/sessions" + ("?fresh=1" if a.fresh else ""))
+        sessions = r["sessions"]
+        partial = bool(r.get("partial"))
     if not a.all:
         sessions = [s for s in sessions if not s.get("blank")]
+    for line in said:                    # a Claude app that did not answer: said first, on stderr, the list goes on
+        sys.stderr.write(f"agent: {line}\n")
     if a.json:
         jout(sessions); return 0
     if not sessions:
         out(dim("no sessions yet" + (" — the harness is still listing; retry, or --fresh to wait for it" if partial else ""))); return 0
+    everything = getattr(a, "everything", False)
     # running sessions first, then most recently active — the harness hands the list back in its own
     # (creation) order, which put tonight's live lanes at the bottom of 107 rows, below the idle ones,
     # and read as "every session idle" to anyone who looked at the top
@@ -152,7 +203,8 @@ def cmd_list(c: Client, a) -> int:
         turns = dim(f"  {s['turns']} turns") if s.get("turns") is not None else ""
         stuck = f"  last: {one_line(s['hung'].get('last_tool') or '?', 70)}" if s.get("running") and s.get("hung") \
             else f"  for: {one_line(s['waiting_for'], 40)}" if s.get("running") and s.get("waiting_for") else ""
-        out(f"{cyan(s['id'][:20])}  {state_of(s):<18} {when(s.get('updated_at')):>12}  {bold(one_line(s.get('title') or '(untitled)', 60))}"
+        engine = dim(f"{s.get('engine') or '?':<7}") if everything else ""   # --everything: whose conversation it is
+        out(f"{engine}{cyan(s['id'][:20])}  {state_of(s):<18} {when(s.get('updated_at')):>12}  {bold(one_line(s.get('title') or '(untitled)', 60))}"
             f"{turns}{dim(gtxt)}{yellow(q)}{dim(' ?') if s.get('stale') else ''}{yellow(stuck)}")
     if partial:
         out(dim("(partial: the harness is still listing its cold sessions — `--fresh` waits for the full list)"))
@@ -356,7 +408,12 @@ def cmd_new(c: Client, a) -> int:
     r = _open(c, body, a.model)
     sid = r["id"]
     files = _upload_all(c, sid, a.file)
-    sent = c.call("POST", f"/v1/sessions/{sid}/messages", {"text": text, "files": files})
+    first = {"text": text, "files": files}
+    # --lane owner: the door's owner lane (bina-claude server.mjs `ownerOf`) never waits behind workers' turns for the
+    # cap — the office's own run manager opens in it, as the owner's word started that run (DGO-3703)
+    if getattr(a, "lane", None):
+        first["lane"] = a.lane
+    sent = c.call("POST", f"/v1/sessions/{sid}/messages", first)
     # A provider whose sessions only exist once they have a message (bina-claude: the desktop app's
     # sessions, DGO-1298) answers the first one with the session's real id.
     sid = (sent.get("id") if isinstance(sent, dict) else None) or sid
@@ -911,7 +968,7 @@ def build_parser() -> argparse.ArgumentParser:
     def sid(p):
         p.add_argument("id", help="session id or unique prefix")
 
-    p = sub.add_parser("list", aliases=["ls"], help="the sessions"); p.add_argument("--all", action="store_true", help="include blank sessions"); p.add_argument("--fresh", action="store_true"); p.set_defaults(fn=cmd_list)
+    p = sub.add_parser("list", aliases=["ls"], help="the sessions"); p.add_argument("--all", action="store_true", help="include blank sessions"); p.add_argument("--fresh", action="store_true"); p.add_argument("--everything", action="store_true", help="every conversation Azaria's app lists under «הכל»: Azaria's and each Claude app's, marked by engine (DGO-3676)"); p.set_defaults(fn=cmd_list)
     p = sub.add_parser("show", help="one session's summary"); sid(p); p.set_defaults(fn=cmd_show)
     p = sub.add_parser("orphans", help="uncommitted files whose writing session left every door, with its item "
                                        "(the Claude door's; DGO-3671)")
@@ -920,6 +977,8 @@ def build_parser() -> argparse.ArgumentParser:
         p = sub.add_parser(name, aliases=aliases, help="a new session, first message sent")
         p.add_argument("-t", "--title"); p.add_argument("-p", "--preset"); p.add_argument("--cwd")
         p.add_argument("--model", help="provider/model[@effort] — else the office's model (DGO-3700)")
+        p.add_argument("--lane", choices=["owner", "group"],
+                       help="the door's lane for the first turn: owner/group never wait behind workers' turns (DGO-3703)")
         p.add_argument("-f", "--file", action="append", default=[], help="attach a file (repeatable)")
         p.add_argument("-F", "--follow", action="store_true", help="stay attached until the turn ends")
         p.add_argument("--thinking", action="store_true"); p.add_argument("-v", "--verbose", action="store_true")

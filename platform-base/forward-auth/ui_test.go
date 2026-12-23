@@ -4,6 +4,7 @@ package main
 // a failure is said as one (DGO-1501). Until then every page was an unstyled form.
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -204,5 +205,27 @@ func TestASignInHandsBackTheReturnTosFragment(t *testing.T) {
 	s.login(w, r)
 	if strings.Contains(w.Header().Get("Location"), "evil.example") {
 		t.Errorf("a return-to outside the office was followed because it carried a fragment: %q", w.Header().Get("Location"))
+	}
+}
+
+// A link to the office shared in a chat lands on the sign-in page (DGO-3221, msg 6988: Telegram showed «Sign in» and
+// nothing else for console.willi…): the page carries the office's name, a line and its mark, the mark by an absolute
+// address of this app and a PNG — a preview shows no SVG — and in the office's language.
+func TestASharedLinkPreviewsTheOffice(t *testing.T) {
+	t.Setenv("FORWARD_AUTH_EXTERNAL_URL", "https://auth.example.test/")
+	withLang(t, "en")
+	s := testServer(t)
+	body := uiGet(t, s, "/login").Body.String()
+	for _, want := range []string{`<meta property="og:site_name" content="Digital Office">`,
+		`<meta property="og:title" content="Digital Office">`, `<meta property="og:description" content="All of the`,
+		`<meta property="og:image" content="https://auth.example.test/ui/og.png">`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the sign-in page has no %s", want)
+		}
+	}
+	w := uiGet(t, s, "/ui/og.png")
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/png" ||
+		!bytes.HasPrefix(w.Body.Bytes(), []byte("\x89PNG")) {
+		t.Fatalf("/ui/og.png = %d %q, want 200 and a PNG", w.Code, w.Header().Get("Content-Type"))
 	}
 }

@@ -782,6 +782,27 @@ export_cert_resolver() {
   esac
 }
 
+# ── THE CLAUDE APP NEVER RUNS AS ROOT: a 0 in .env reaches compose as 1000 ────────────────────────
+# Claude refuses Bypass to root («Bypass permissions isn't available when running as root. The session
+# started in Accept edits instead.»), so every session of the office's Claude app stops on «Allow» and the
+# group gets its answers hours late or never. Two client offices carried BINA_CLAUDE_DESKTOP_PUID=0 in their
+# .env (Examplef since 11-19, Examplex), the owner's «צריך להיות ברמת המוצר פתור» (msg 7107, EXF-46). A 0 is
+# never what an office means, whatever wrote it: compose takes a shell variable over .env, so here — the one
+# door every compose call passes — it is handed the default with a notice, and .env is left as it is.
+export_desktop_uid() {
+  local k v
+  for k in BINA_CLAUDE_DESKTOP_PUID BINA_CLAUDE_DESKTOP_PGID; do
+    # what compose would read: the shell's own value first (the adapter's container exports this one), else .env's
+    v="${!k:-}"
+    [ -n "${v}" ] || v="$(read_env_value "${k}" 2>/dev/null || true)"
+    v="${v//[[:space:]]/}"                       # «0  # why» and a trailing space are a 0 to compose too
+    if [ "${v}" = 0 ]; then
+      export "${k}=1000"
+      echo "[dgo] ${k}=0: the Claude app never runs as root (its sessions would stop on «Allow»), 1000 is used — set it to 1000 in .env (EXF-46)" >&2
+    fi
+  done
+}
+
 # ── THE BARE DOMAIN: an apex route, carried to compose only as its owner decided it ───────────────
 # An app may route the office's bare domain (its own compose labels, ${DGO_APEX_HOST:-apex.invalid}:
 # CLOSED by default). The app that owns those routers decides at bring-up, in its own hooks/prepare,
@@ -918,6 +939,7 @@ dcx() {
     || die "compose plugin missing at ${DGO_COMPOSE} — run: ./$(cli_name) install debian (installs docker-compose-plugin)"
   export_host_tz
   export_cert_resolver
+  export_desktop_uid
   # n8n-postgres's nofile request, capped to this host's hard limit for THIS process (DGO-125): every caller
   # that creates a container gets it — app-management's `scripts/dc up`, a hook's own `dcx up` — and not only
   # `dgo run` and the baseline, which used to leave the cap in .env for the others. Only for a command that
@@ -993,7 +1015,8 @@ dcx() {
 #
 # The question has to be asked AS a bring-up asks it. The host's time zone is part of what dcx hands
 # compose (`export_host_tz`), so the raw runner without it compiles eleven services differently and
-# names all eleven — the same trap as a service brought up from a shell that never exported it.
+# names all eleven — the same trap as a service brought up from a shell that never exported it. So is the Claude
+# app's user (`export_desktop_uid`): without it an office with a 0 in .env reads its Claude containers stale for good.
 #
 # With a ceiling: on a clean machine whose base was only half up, the dry run was still waiting 300 s
 # later and `dgo status` never answered (the fresh-install run, DGO-1038). Past 60 s it says so on
@@ -1001,7 +1024,7 @@ dcx() {
 # so `dgo baseline`'s one-identity check) read an empty answer as "would re-create: none" (its reader).
 stale_containers() {
   local out rc
-  out="$( ( export_host_tz; export_cert_resolver; ccr_clamp_nofile --notice
+  out="$( ( export_host_tz; export_cert_resolver; export_desktop_uid 2>/dev/null; ccr_clamp_nofile --notice
             _dcx_run_for 60 --dry-run up -d --no-build 2>&1; echo "__stale_rc=$?" ) )"
   rc="$(printf '%s\n' "${out}" | sed -n 's/^__stale_rc=//p' | tail -1)"
   # «Container <name> Recreate» wherever it sits in the line: compose 2.40 prefixes every dry-run line with
@@ -1041,7 +1064,7 @@ stale_containers() {
 # and the labels are the engine's, so nothing here is a list. `dgo status` prints what this finds
 # and `dgo run` refuses to start over it — saying which project holds what — instead of colliding.
 foreign_containers() {
-  ( export_host_tz; export_cert_resolver; _dcx_run config --format json 2>/dev/null ) | python3 -c '
+  ( export_host_tz; export_cert_resolver; export_desktop_uid 2>/dev/null; _dcx_run config --format json 2>/dev/null ) | python3 -c '
 import json, subprocess, sys
 try:
     d = json.load(sys.stdin)
@@ -1106,6 +1129,22 @@ for aid in order:
                 print(f"{svc}\t{p['id']}\tdisabled")
 PY
   )
+}
+
+# asleep_containers — the containers put to sleep ON DEMAND, one name a line: an exited container that carries the
+# label autoheal sleeps by (`binaos.on-demand.idle`: the compiler writes it on an on-demand route's own service, and
+# only when the office runs the waker — reconcile ON_DEMAND_LABEL, autoheal IDLE_LABEL), ended as a stop ends it: exit
+# 0, 143, or 137 at the end of the grace, and not the OOM killer's 137 (app-management _STOPPED_CODES). The label, not
+# the app's services: an always-on sibling of an on-demand service (meet-zoom beside meet-zoom-desktop) is never
+# asleep, and an app on an office without the waker never gets the label. WHY: `dgo status` printed them as DOWN.
+# Measured on hp-laptop, 2026-12-19: archify, attendance, cameras and calculator «DOWN (Exited (137) 11 hours ago)»,
+# kadima 44 h, while autoheal's log said «ASLEEP archify-hp: on demand, and its network quiet for 121 min — opening it
+# starts it again»: the line meant to catch an outage, five times wrong (DGO-3792). Empty when the engine does not
+# answer: every container is then counted as before, never a DOWN hidden.
+asleep_containers() {
+  docker ps -a --filter status=exited --filter label=binaos.on-demand.idle --format '{{.Names}}' 2>/dev/null \
+    | while IFS= read -r c; do docker inspect -f '{{.Name}} {{.State.ExitCode}} {{.State.OOMKilled}}' "${c}" 2>/dev/null; done \
+    | awk '{ sub(/^\//, "", $1) } ($2 == 0 || $2 == 137 || $2 == 143) && $3 == "false" { print $1 }'
 }
 
 # stop_off_apps <app>… — an app switched off stops (DGO-995): its running containers in THIS compose project,
@@ -2815,7 +2854,7 @@ running() { docker ps --format '{{.Names}}' | grep -Fxq "$1"; }            # run
 cn() {
   local svc="$1" names
   # this office's containers, and those of no compose project — never another office's on the same engine (DGO-3588):
-  # beside one, `app-management-kol-barama` or a bare `apitools` is not this office's, and the fallback below took it
+  # beside one, `app-management-exampler` or a bare `apitools` is not this office's, and the fallback below took it
   names="$(docker ps --format '{{.Names}} {{.Label "com.docker.compose.project"}}' 2>/dev/null \
            | awk -v own="$(office_project)" '$2 == "" || $2 == own {print $1}')" || names=""
   local n; for n in "${svc}-${DN}" "${svc}"; do printf '%s\n' "$names" | grep -Fxq "$n" && { echo "$n"; return; }; done

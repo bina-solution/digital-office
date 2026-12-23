@@ -161,6 +161,22 @@ class WriteGuardTest(unittest.TestCase):
         self.assertIn("Not done", result["content"][0]["text"])
         self.assertIn("confirm", result["content"][0]["text"])
 
+    def test_what_azaria_writes_is_escaped_html_with_its_lines(self):
+        """DGO-3786: task_comment and task_open sent the text raw — `<p>` + text + `</p>` — so a `<` became a tag and
+        Plane's comment_stripped ran the lines together. Now: escaped, one <p> a line, a newline between them."""
+        posted, real = [], (mcp.office._plane, mcp.office.project)
+        mcp.office._plane = lambda method, path, body=None, token="": posted.append(body) or {"id": "c1", "sequence_id": 7}
+        mcp.office.project = lambda ident: {"id": "p1", "identifier": ident}
+        try:
+            mcp.office.task_comment({"ref": "DGO-1", "project_id": "p1", "id": "i1"},
+                                    "שורה <script>x</script>\nצ'ק \"y\" & z")
+            mcp.office.task_open("DGO", "שם", "א\n\nב")
+        finally:
+            mcp.office._plane, mcp.office.project = real
+        self.assertEqual(posted[0]["comment_html"],
+                         "<p>שורה &lt;script&gt;x&lt;/script&gt;</p>\n<p>צ'ק \"y\" &amp; z</p>")
+        self.assertEqual(posted[1]["description_html"], "<p>א</p>\n<p></p>\n<p>ב</p>")
+
     def test_words_not_in_the_dgos_language_are_refused_before_plane(self):
         # DGO-3486: what task_open and task_comment keep is in the DGO's language — refused as the door refuses it
         sent = []

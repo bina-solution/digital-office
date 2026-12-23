@@ -279,6 +279,31 @@ try:
     check("…GET only, under the API version", ASKED and all(m == "GET" and p.startswith(f"/{identity.API_VERSION}/")
                                                           for m, p in ASKED), str(ASKED))
     check("…and the raw read too", identity._docker_get_raw("/_ping") == b"OK")
+    # Docker 29 refuses a client older than 1.44 (DGO-3948): its lowest version is taken from its own words, once
+    _saved_version, _saved_do = identity.API_VERSION, _Engine.do_GET
+
+    def _docker29(self):
+        if self.path.startswith("/v1.44/"):
+            return _saved_do(self)
+        ASKED.append(("GET", self.path))
+        body = (b'{"message":"client version 1.41 is too old. Minimum supported API version is 1.44, '
+                b'please upgrade your client to a newer version"}')
+        self.send_response(400)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    _Engine.do_GET = _docker29
+    try:
+        for read, want in ((lambda: REAL_DOCKER_GET("/containers/json"), []),
+                           (lambda: identity._docker_get_raw("/_ping"), b"OK")):
+            identity.API_VERSION = "v1.41"
+            check("a daemon that refuses our version for its age is asked again in its own", read() == want, str(ASKED))
+        n = len(ASKED)
+        REAL_DOCKER_GET("/containers/json")
+        check("…and the version is kept: the next call asks once", len(ASKED) == n + 1, str(ASKED[n:]))
+    finally:
+        identity.API_VERSION, _Engine.do_GET = _saved_version, _saved_do
     for bad in ("tcp://127.0.0.1", "tcp://user:pw@127.0.0.1:1", "tcp://h:1/path", "relative/docker.sock", "http://h:1",
                 "tcp://127.0.0.1:99999", "tcp://127.0.0.1:abc", "tcp://[::1", "tcp:// 127.0.0.1:2375",
                 "tcp://127.0.0.1:23\t75"):

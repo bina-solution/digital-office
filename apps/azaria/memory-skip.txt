@@ -1,0 +1,16 @@
+# Notes of the office's memory (/office-memory/MEMORY.md, Claude's) that Azaria does not get (DGO-3932):
+# each is about Claude Code on the Windows host — its git, its Bash tool, its share, its browser — and is wrong
+# for an agent that runs in a container on the office's own engine. The memory itself is never changed.
+# Read by plugins/office-context (config.skip of the office-memory row). One note file per line.
+git-with-windows-git.md
+bash-tool-quoting.md
+run-apitools-tests-on-windows.md
+python-on-windows-writes-crlf.md
+share-edits-drop-exec-bit.md
+one-wsl-call-per-bash-call.md
+claude-app-sees-virtual-appdata.md
+headless-edge-is-not-a-phone.md
+no-session-start-while-crons-run.md
+windows-photos-too.md
+reach-live-office-from-windows.md
+take-and-batch-how.md

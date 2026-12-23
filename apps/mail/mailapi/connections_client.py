@@ -300,6 +300,16 @@ def delete_instance(instance_id):
     return _http("DELETE", "/api/instances/%s" % instance_id)
 
 
+def rename_instance(instance_id, label):
+    """Show a vault row under a new label (PATCH /api/instances/<iid>, DGO-3868) — the credential and the id
+    are untouched. Best-effort: False when the vault is down or refuses, never raised into a reconcile."""
+    try:
+        _http("PATCH", "/api/instances/%s" % instance_id, {"label": label})
+        return True
+    except ConnectionsError:
+        return False
+
+
 def dangling_instance(cid, reason):
     """A display-only record for a pointer that resolves to nothing (§2/§4b state propagation).
 

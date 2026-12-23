@@ -44,6 +44,20 @@ const LEDGER_FILE = path.join(STATE_DIR, 'engine-profiles.json');
  *  /app/chatapi/engine/, so the manifest is two directories up. Same path in the repo. */
 const APP_JSON = process.env.CHAT_APP_MANIFEST || path.join(__dirname, '..', '..', 'app.json');
 
+/** «he» or «en» — the office's language from the compiled registry's locale.json (the file the console and
+ *  every app read); «he» when it is absent or half-written. The profiles' names follow it (DGO-3868). */
+function officeLang() {
+  const file = process.env.OFFICE_LOCALE_FILE
+    || path.join(process.env.DGO_REGISTRY_DIR || '/registry', 'locale.json');
+  try {
+    const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const code = doc && typeof doc === 'object' ? String(doc.active || '') : '';
+    return code === 'en' || code === 'he' ? code : 'he';
+  } catch {
+    return 'he';
+  }
+}
+
 /** The declared profiles, or [] — a manifest we cannot read must not stop the service from booting.
  *  It costs the declared identities, not the chat. */
 function declaredProfiles(file = APP_JSON) {
@@ -51,11 +65,16 @@ function declaredProfiles(file = APP_JSON) {
     const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
     const engine = manifest && manifest.engine;
     if (!engine || engine.id !== cc.LOCAL_PROTOCOL) return [];
-    return (engine.profiles || []).filter((p) => p && p.id).map((p) => ({
-      id: String(p.id).trim().toLowerCase(),
-      display_name: String(p.display_name || p.id),
-      admin: Boolean(p.admin),
-    }));
+    const lang = officeLang();
+    return (engine.profiles || []).filter((p) => p && p.id).map((p) => {
+      const he = String(p.display_name || p.id);
+      const en = String(p.display_name_en || '').trim();
+      return {
+        id: String(p.id).trim().toLowerCase(),
+        display_name: lang === 'en' && en ? en : he,
+        admin: Boolean(p.admin),
+      };
+    });
   } catch (e) {
     console.error('[chat/engine] cannot read declared profiles:', e.message);
     return [];

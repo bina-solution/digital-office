@@ -620,7 +620,7 @@ def covered_by():
     too (the bus timing out under load began that very path). No tree here at all: the old way, nothing read. A tree that
     answered in this call and is silent now (a set_model still running holds it; the second reader) refuses."""
     global _closed_menu
-    # a whole-app read takes its time under load: its socket waits 6 s + 4 (the reader: the default 4 s read as silence)
+    # a whole-app read takes its time under load: its socket waits 6 s + tree.READ_GRACE (the reader; DGO-3960)
     o = tree("overlay", timeout=6)
     if o is None:
         return "the screen could not be read: the tree stopped answering — nothing clicked" if _tree_answered else None
@@ -800,6 +800,19 @@ NEW_PAGE = "new"
 LEFT_KEEP = 50
 _place = None     # the place this call's text was noted for (note_left): Return forgets that place, and only it
 _before = {}      # place → the leftover this call's note_left replaced: it may still rest in the composer
+_before_at = {}   # place → when and by which call that leftover was noted: kept with it if it still rests (DGO-3711)
+_call = "drive"   # this call, as the record names it: `drive new`, `drive send local_…` (main)
+
+
+def _left_since():
+    """{place: {"at": seconds, "by": the call}} — when and by which call each place's text was noted (DGO-3711)."""
+    try:
+        with open(LEFT, encoding="utf-8") as f:
+            j = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    s = j.get("since") if isinstance(j, dict) else None
+    return {str(k): v for k, v in s.items() if isinstance(v, dict)} if isinstance(s, dict) else {}
 
 
 def _left_places():
@@ -817,12 +830,17 @@ def _left_places():
     return {str(j.get("id") or NEW_PAGE): str(j.get("text") or "")} if "text" in j else {}
 
 
-def _left_keep(places):
+def _left_keep(places, noted=None, at=None):
     # written aside and renamed: a call killed mid-write never leaves a file that loses every place at once (the reader)
+    # `noted`: the place written now — noted by this call, at this time, or at `at` (an earlier note's, kept: keep_left)
+    kept = dict(list(places.items())[-LEFT_KEEP:])
+    since = {k: v for k, v in _left_since().items() if k in kept}
+    if noted:
+        since[noted] = at if at is not None else {"at": round(time.time(), 1), "by": _call}
     tmp = "%s.%d" % (LEFT, os.getpid())
     try:
         with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-            json.dump({"places": dict(list(places.items())[-LEFT_KEEP:])}, f, ensure_ascii=False)
+            json.dump({"places": kept, "since": since}, f, ensure_ascii=False)
         os.replace(tmp, LEFT)
     except OSError:
         pass                                      # only the recovery is lost: the next call refuses, as before
@@ -863,16 +881,62 @@ def left_text(sid):
 def note_left(sid, text):
     """Remember what is about to be pasted into this place (a session's composer, or the New page's for `sid` None);
     forgotten once Return is pressed (from there on it is never replaced)."""
-    global _place, _before
+    global _place, _before, _before_at
     _place = sid or NEW_PAGE
     with _left_locked():
         places = _left_places()
         old = places.pop(_place, None)            # written last: the newest place is the one the trim keeps
         # what may still REST there is the one THIS note replaced: fill() reads it, not this call's own text (noted
         # before the link, it hid the earlier leftover — the reader); only this note's, never an older call's
-        _before = {_place: old} if old and old != text else {}
+        if old != text:                           # this call's own text noted again (new() before the link, then fill)
+            _before = {_place: old} if old else {}   # keeps what its first note replaced (the reader, DGO-3711)
+            _before_at = {_place: _left_since().get(_place) or {}} if _before else {}
         places[_place] = text
-        _left_keep(places)
+        _left_keep(places, noted=_place)
+
+
+def keep_left(sid, old):
+    """The box still holds `old`, the earlier call's text this call's note replaced, and this call's paste never landed
+    over it (read back exactly, the app answering): the record names `old` again, with its own time and call. It is
+    the driver's own, and the next call replaces it. Without this the record named this call's text — which is nowhere
+    — and `old` rested as «a draft of the owner's» that refused every start after it: the HP, 2026-12-19, a desk brief
+    left at 23:05:16Z behind the start of 23:08:24Z, every start refused until a person emptied the box (DGO-3711)."""
+    place = sid or NEW_PAGE
+    with _left_locked():
+        places = _left_places()
+        places.pop(place, None)
+        places[place] = old
+        _left_keep(places, noted=place, at=_before_at.get(place) or {})
+    _before.pop(place, None)
+    _before_at.pop(place, None)
+
+
+def left_said(sid):
+    """«N characters, left there N s ago, at HH:MM:SSZ, by `drive new`»: what an earlier call of this driver left unsent
+    in this place, as its record says ('' when nothing) — for a refusal to name its age and the call (DGO-3711)."""
+    place = sid or NEW_PAGE
+    if place in _before:
+        text, s = _before[place], _before_at.get(place) or {}
+    else:
+        text, s = left_text(sid), _left_since().get(place) or {}
+    if not text:
+        return ""
+    at = s.get("at")
+    if not isinstance(at, (int, float)) or not abs(at) < 1e12:   # none (an older record), or not a time at all
+        return f"{len(text)} characters, noted before the record kept its time"
+    at = int(at)
+    return (f"{len(text)} characters, left there {max(0, int(time.time()) - at)} s ago, "
+            f"at {at // 3600 % 24:02d}:{at // 60 % 60:02d}:{at % 60:02d}Z, by `{s.get('by') or '?'}`")
+
+
+def others(sid, text):
+    """What a «not empty» refusal adds: the driver's own record of that box names ANOTHER text than this call's, with
+    its age and call — a leftover of the driver's the record lost shows at once (DGO-3711). The refusal's own words stay
+    as they were: the door and the relay read them."""
+    was = _before.get(sid or NEW_PAGE) or left_text(sid)
+    if not was or words(was) == words(text):
+        return ""
+    return f" — the driver's own text noted there is another ({left_said(sid)})"
 
 
 def resting_text(sid):
@@ -940,7 +1004,7 @@ def fill(text, prefilled, sid=None):
                 ours = ours_here(here, text, left_here)
             if here and not ours:
                 press("End")                      # leave his draft as it was: not selected, not replaced
-                return "the composer is not empty (a draft of the owner's, or the click did not land in it)"
+                return "the composer is not empty (a draft of the owner's, or the click did not land in it)" + others(sid, text)
             clip_set(text.encode())
             # collapse what select-all selected first: if a stalled app answered the copy late, a draft of the
             # owner's read as «empty», and a paste over its selection would have replaced it (second reader)
@@ -984,6 +1048,20 @@ def fill(text, prefilled, sid=None):
             # minutes while the composer measured empty (2026-12-04, DGO-2853). So a message is `left` only on
             # evidence it may be there: the app answered the copy and shows text. An app that did not answer at all
             # answered nothing — it may still have pasted late, so it stays `left` too.
+            was = resting_text(sid)
+            if answered and words(was) and words(was) != words(text) and words(got) == words(was):
+                # The box gives back exactly the EARLIER call's text that this call's note replaced: the paste never
+                # landed over it, so this text is nowhere — never `left`, it may be sent again — and that one rests
+                # there still, the driver's own: the record names it again, with its own time and call (DGO-3711)
+                keep_left(sid, was)
+                typed = False
+                return (f"the text is not in the composer: it still holds the driver's own earlier text "
+                        f"({left_said(sid)}), kept as such — the next call replaces it")
+            if not answered and marker_only(sid) is not None:
+                # a copy that never answered, because the box holds the driver's own marker — never the text (marker_only)
+                typed = False
+                return ("the text is not in the composer: the box holds only the driver's own read-back marker (read by "
+                        "the tree), which the next call replaces — nothing of the text rests there")
             typed = (not answered) or bool(words(got))
             return (f"the composer the link filled did not give the text back — {gave(got, answered, text)}" if prefilled
                     else "the text is not in the composer (the click did not land in it)")
@@ -1008,7 +1086,7 @@ def tree_fill(text, prefilled, sid):
             return gone if t and t.get("why") == "page" else False
         here, left_here = t["text"], resting_text(sid)
         if words(here) and not ours_here(here, text, left_here):
-            return "the composer is not empty (a draft of the owner's, or the click did not land in it)"
+            return "the composer is not empty (a draft of the owner's, or the click did not land in it)" + others(sid, text)
         clip_set(text.encode())
         note_left(sid, text)
         press("ctrl+a" if words(here) else "End", "ctrl+v", settle=0)
@@ -1077,6 +1155,24 @@ def take_back(text, sid=None):
         return not words(got)
     except subprocess.TimeoutExpired:
         return False
+
+
+def marker_only(sid):
+    """A copy the app never answered, read instead from the box itself by the tree (DGO-3711): True when the box holds
+    the driver's own read-back marker and no word besides, else None (the tree cannot tell, or the box has words of its
+    own: the text may be there, `left` as before). It presses nothing: the tree reads a nested block or a picture as no
+    words, so «the marker alone» is never reason enough to empty a box (the second reader) — the next call replaces
+    the marker, as the driver's own (ours_here).
+    The marker in the box means a paste was served after the clipboard held the marker — the text, on the clipboard
+    only before that, never in the box — and every copy after it gave the marker back, read as «not answered». The HP,
+    2026-12-19 23:35:48Z: the owner's message to a session was refused «left-in-composer» so, and the door's line
+    dropped it as never to be sent twice, while the box held the marker alone."""
+    t = tree("focus", page=pid_of(sid))
+    if not (t and t.get("ok") and t.get("focused")):
+        return None
+    here = str(t.get("text") or "")
+    rest = here.replace(SENTINEL, "").replace(SENTINEL.strip("\u2063"), "")
+    return None if rest == here or words(rest) else True
 
 
 def account():
@@ -1600,7 +1696,9 @@ def new(text, meta=None):
     if prefilled:                                 # the link writes it there: ours if it stays unsent (DGO-3214)
         note_left(None, text)
     if not delivered_link("claude://code/new" + (f"?q={q}" if prefilled else ""), want=text if prefilled else None):
-        if prefilled:                             # noted, never pasted: nothing of this call rests there (the reader)
+        if prefilled and _before.get(NEW_PAGE):   # noted, never pasted: the earlier start's text it replaced rests
+            keep_left(None, _before[NEW_PAGE])    # there still, the driver's own — its record kept (the reader, DGO-3711)
+        elif prefilled:                           # noted, never pasted: nothing of this call rests there (the reader)
             drop_left(None)
         return out(False, code="dropped", error=f"the app kept dropping the link (its view was loading; {MAIN_LOG})")
     typed = typed or prefilled                   # the link it followed put the text in the New page's composer
@@ -2331,8 +2429,16 @@ def choose_model(mid):
         if not t.get("ok"):
             was = was or before                   # not set, but perhaps pressed: put back what the page showed
         if t.get("ok"):
-            # the focus back in the box BY NAME (never a click), and read: never on the model button at Send (the reader)
-            f = tree("focus", page="new")
+            # the focus back in the box BY NAME (never a click), and read: never on the model button at Send (the reader).
+            # Asked again for a while, as after a closed menu below: the picker's close settles late, and one read right
+            # after it said «not focused» on every start at Examplef 2026-12-22 while the same read by hand a moment
+            # later said focused (DGO-3971)
+            f = None
+            for n in range(5):
+                f = tree("focus", page="new")
+                if not (f and f.get("ok")) or f.get("focused") or n == 4 or left() < 30:
+                    break
+                time.sleep(0.4)
             if not (f and f.get("ok") and f.get("focused")):
                 return (f"the model {name} was set, but the box could not be focused by name "
                         f"({(f or {}).get('why') or 'not focused'}) — nothing was sent"), was
@@ -3992,8 +4098,8 @@ def main(argv):
                     return out(False, code="locked", error="another call is driving the app; nothing was sent")
                 time.sleep(1)
         try:
-            global _tree, _hand
-            if argv[0] == "cancel":                 # `cancel <id> question`: the door's decline of a question (DGO-3597)
+            global _tree, _hand, _call
+            if argv[0] == "cancel":               # `cancel <id> question`: the door's decline of a question (DGO-3597)
                 return cancel(argv[1], only_question=argv[2:3] == ["question"])
             if argv[0] in ("question", "answer"):   # a question on the session's page (DGO-3597)
                 _tree = None                      # the page's own sign after its link (delivered_link)
@@ -4010,6 +4116,7 @@ def main(argv):
             if argv[0] in ("popout", "unpop"):    # a session's own window opened or closed (DGO-3303)
                 return popout(argv[1]) if argv[0] == "popout" else unpop(argv[1])
             _hand = lk                            # let go once Return is pressed (hand_free, DGO-3303)
+            _call = "drive " + " ".join(argv[:2])   # what the record names as the call that left a text (DGO-3711)
             return new(text, meta) if argv[0] == "new" else send(argv[1], text, meta)
         except Exception as e:                    # an answer, never a bare traceback: was it sent or not?
             extra = {"was": _was} if _was else {}   # a New page it changed is put back all the same (DGO-3491)

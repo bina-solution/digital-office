@@ -35,14 +35,35 @@ import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.getenv("AZARIA_GROUP_DATA") or "/data"
+#: the compiler's index of this office's enabled apps (`.generated/registry`, mounted at /registry)
+AGENT_CONTEXT_FILE = os.getenv("AZARIA_GROUP_AGENT_CONTEXT") or "/registry/agent-context.json"
+
+
+def office_door(path=AGENT_CONTEXT_FILE, fallback=("http://bina-ds:3081", "bina-ds")):
+    """(url, app id) of the enabled app providing `office-agent`/agent.v1, as the compiler lists it — so the app that
+    answers the group is the one the office declares (DGO-3933: azaria replaces bina-ds by taking the capability), never
+    a name written here. No index, or no provider in it: bina-ds, the door it always was."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            apps = (json.load(f) or {}).get("apps") or []
+    except (OSError, ValueError, AttributeError):
+        return fallback
+    for a in apps:
+        for c in (a.get("capabilities") or []) if isinstance(a, dict) else []:
+            if (isinstance(c, dict) and c.get("name") == "office-agent" and c.get("interface") == "agent.v1"
+                    and str(c.get("endpoint") or "").startswith("http") and a.get("id")):
+                return str(c["endpoint"]).rstrip("/"), str(a["id"])
+    return fallback
+
+
 #: the one door, whatever the choice (DGO-3143): (its url, its service)
-DOOR = ("http://bina-ds:3081", "bina-ds")
+DOOR = office_door()
 DOORS = {"claude": DOOR, "ds": DOOR}
 #: each door's engine at the one door (relay_group.engine: RELAY_ENGINE), always named: «ds» is the app's own harness,
 #: never «whatever the app's default-engine.json says» (DGO-3338: no home of «who answers» but the model) — and the app
 #: it runs in, said in the status and the log
 ENGINES = {"claude": "claude", "ds": "azaria"}
-APPS = {"claude": "bina-claude", "ds": "bina-ds"}
+APPS = {"claude": "bina-claude", "ds": DOOR[1]}
 WATCHED = ("provider", "group", "azaria")
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "server"))
 import server  # noqa: E402 — the app's ONE reader of its settings (defaults, kinds, the old file's wrong values)
@@ -450,9 +471,81 @@ def keyed_session(data: str = "", chosen: str = "", engine_of=None) -> str:
     return "the old session file (%s) is now session.%s" % (sid or "empty", door)
 
 
+#: A CHOICE WHOSE DOOR CANNOT OPEN IS NOT KEPT (DGO-3822). On Examplen's office, 2026-12-19 at 23:32:52Z, `azaria.model` moved
+#: to Opus, whose door is the Claude app. Follow had held that app two weeks old there, and for 22 minutes every pass's
+#: first session was refused «HTTP 502 … the app's tree is not here». The group had no session, and every plain message,
+#: routed by the same model to the same door, broke too. So the model and door the group's session last OPENED on are
+#: kept (relay/worked.json). A NEW choice whose door has refused for CHOICE_TRY_S goes back to that model, and the group
+#: is told. A door that once opened the group's session and refuses now is an outage, never a choice: the group stays on
+#: it (msg 4613: nothing moves when a provider falls). The bound outlasts a first start: a refusal that may still have
+#: opened one (a timeout) is followed by passes that only wait for it, and a door may take 240 s to start the group's
+#: session (main's beat, below) — a choice is never put back while its session may still appear.
+CHOICE_TRY_S = 300
+WORKED = "worked.json"
+_REFUSED = {}            # this process: {"model": the choice, "since": its door's first refusal, "why": its words}
+_FIRST_REFUSED = [""]    # the last first_session's refusal, "" when it opened one or only waited for an earlier start
+CHOICE_BACK = {"he": "«%s» לא הוגדר: %s לא פתח לקבוצה שיחה במשך %d דקות. עזריה ממשיכה לענות מ«%s», כמו לפני הבחירה; "
+                     "כשהוא יעלה אפשר להגדיר אותו שוב.",
+               "en": "«%s» was not set: %s did not open the group's session for %d minutes. Azaria keeps answering from "
+                     "«%s», as before the choice; once it is up it can be set again."}
+AZARIA_SAID = {"he": "עזריה עצמה", "en": "Azaria herself"}
+
+
+def worked(c, door: str, data: str = "") -> None:
+    """The group's session is open on `door` for `c`'s model: the last that worked (relay/worked.json)."""
+    _REFUSED.clear()
+    relay_group.write_state(os.path.join(data or DATA, "relay", WORKED),
+                            json.dumps({"model": str(c["azaria"].get("model") or ""), "door": door,
+                                        "at": int(time.time())}))
+
+
+def keep_last_worked(c, door: str, why: str, data: str = "", now: float = None) -> str:
+    """The chosen `door` did not open the group's session (`why`: its refusal; "" for a pass that only waited for an
+    earlier start). A choice its door has refused for CHOICE_TRY_S, and that never opened one there, goes back to the
+    model of the last door that did. That is said in the group in the DGO's language, with no provider's words in it
+    (msg 4714). → the log's line for what was done, "" for nothing."""
+    now = time.time() if now is None else now
+    model = str(c["azaria"].get("model") or "")
+    if _REFUSED.get("model") != model:
+        _REFUSED.clear()
+    if why and not _REFUSED:
+        _REFUSED.update(model=model, since=now, why=" ".join(str(why).split())[:200])
+    if not _REFUSED or now - _REFUSED["since"] < CHOICE_TRY_S:
+        return ""
+    try:
+        with open(os.path.join(data or DATA, "relay", WORKED), encoding="utf-8") as f:
+            last = json.load(f)
+        back, was = str(last.get("model") or ""), str(last.get("door") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""                            # no session ever opened here: there is nothing to go back to
+    if was == door or back == model or route.door_of(back) != was:
+        return ""                            # this door opened it before (an outage: msg 4613), or the model moved since
+    try:
+        route.set_group_model(back)
+    except (ValueError, OSError) as e:
+        log("the group's model was not put back to «%s» (%s) — %s still refuses its session"
+            % (back, str(e)[:120], APPS[door]))
+        return ""
+    since, first_why = _REFUSED["since"], _REFUSED["why"]
+    _REFUSED.clear()
+    shown = (language.words(AZARIA_SAID) if language is not None else AZARIA_SAID["he"]) if back in route.OFF else (
+        back or route.DEFAULT_MODEL)
+    said = (language.words(CHOICE_BACK) if language is not None else CHOICE_BACK["he"]) % (
+        model or route.DEFAULT_MODEL, APPS[door], max(1, int(CHOICE_TRY_S // 60)), shown)
+    try:
+        told = say_group(said)
+    except Exception as e:  # noqa: BLE001 — the move stands; the log says the group was not told
+        log("the group was not told its model went back (%s)" % str(e)[:120])
+        told = False
+    return "the group's model went back to «%s» (%s): «%s»'s door, %s, refused its session for %d s (%s)%s" % (
+        back, was, model or route.DEFAULT_MODEL, APPS[door], int(now - since), first_why,
+        "" if told else " — the group was not told")
+
+
 def first_session(c):
     """A new office has no session yet: open one with the brief, keep it, and only then run. "" when the door did not
     start one (the run waits a minute and asks again — never a restart loop)."""
+    _FIRST_REFUSED[0] = ""
     path = os.environ["SESSION_FILE"]
     kept = relay_group.read_state(path)
     sid = (kept.splitlines() or [""])[0].strip() if kept else ""
@@ -491,7 +584,7 @@ def first_session(c):
     title = c["group"].get("title") or str(c["group"].get("chat_id") or "")
     # a marker only this brief carries: a start the door cannot confirm is then found by its content (brief_marker)
     marker = "session-" + uuid.uuid4().hex[:16]
-    brief = relay_group.brief_text(os.path.join(HERE, "BRIEF.md"), "none (the group's first session)",
+    brief = relay_group.brief_text(os.path.join(HERE, "BRIEF.{lang}.md"), "none (the group's first session)",
                                    "azaria-group starts the group's Azaria in this office (%s)" % marker, title)
     t0 = time.time()
     try:
@@ -500,6 +593,7 @@ def first_session(c):
         if not any(u in str(e) for u in relay_group.Answerer.UNSENT):
             relay_group.write_state(tried, "%s %d" % (marker, t0))   # it may have opened one: looked for next time
         log("the group's first session was not opened: %s" % str(e)[:200])
+        _FIRST_REFUSED[0] = str(e) or type(e).__name__
         return ""
     # a promise (a door at its cap) keeps its brief's marker: a start of it the door cannot confirm is found by it
     relay_group.write_state(path, "%s\n\n0%s" % (sid, "\n" + marker if sid.startswith("pending-") else ""))
@@ -792,14 +886,22 @@ def set_commands(tok: str, chat_id, cmds: list) -> None:
         raise ConnectionError("setMyCommands: Telegram said no")
 
 
+MODELS_TTL_S = 86400
+
+
 def publish_choices(cmds) -> None:
     """The screen's «מי עונה בקבוצה» list (msg 5050, 2026-12-15: «בחירה מתוך רשימה ולהופיע מה שמוגדר עכשיו»): the
     relay's own «/» menu rows (route.menu — the names that route now, with what they run on), less its own words
     (/dgo, /model), in redis for server.models_state. Best effort: a list not written leaves the screen's current
-    value alone, and the next pass tries again."""
+    value alone, and the next pass tries again.
+
+    The list is a projection the relay rewrites every pass (start_menu, 600 s), not the office's state: it carries a
+    TTL (MODELS_TTL_S, 144 passes), so a door down for hours never empties the screen, a relay gone for a day takes its
+    list with it, and the redis backup hook's «no durable state in redis» check does not meet it (DGO-1512: measured on
+    the HP 2026-12-19, the one key of db0 without a TTL that no declaration names)."""
     rows = [{"v": c["command"], "d": c["description"]} for c in cmds if c["command"] not in dict(route.OWN_MENU)]
     try:
-        redis().cmd("SET", server.MODELS_KEY, json.dumps(rows, ensure_ascii=False))
+        redis().cmd("SET", server.MODELS_KEY, json.dumps(rows, ensure_ascii=False), "EX", str(MODELS_TTL_S))
     except Exception as e:  # noqa: BLE001 — redis not answering: the next pass writes it
         log("the model choices were not published (%s)" % str(e)[:160])
 
@@ -1091,7 +1193,12 @@ def main():
             relay_group.beat(time.time() + 300 + relay_group.BEAT_S)   # a first session's start may take the door 240 s
             tell_idle(STARTING, 300 + IDLE_TTL_S)
             if first_session(c):
+                worked(c, door)
                 break
+            back = keep_last_worked(c, door, _FIRST_REFUSED[0])
+            if back:
+                log(back)
+                continue                          # the model that worked is the choice again: opened on its door now
             why = "no session for the group yet (above)"
         if why != said:
             log("not running: " + why)
@@ -1135,6 +1242,9 @@ def main():
             and t.name not in ("watch", "bot", "reports", "updates", "route-ack")
             for t in threading.enumerate())):
         time.sleep(1)
+    # the run is over: said NOW, newer than its last status, so the grade reads a relay that stopped — never «works» off a
+    # status a minute or two old (Examplen's group, 2026-12-19: «✅ works» at 23:34Z, its relay stopped at 23:32:52Z, DGO-3822)
+    tell_idle("starting: the relay's run ended (exit %s), and the group's session is opened again as it starts" % rc)
     return rc
 
 

@@ -539,7 +539,7 @@ def c_star_never_reaches_this_app():
 #: A registry with two doors with no tile (`reconcile._office_apps` → `services`, DGO-945): the n8n
 #: webhook receiver and the transcriber. The upstream of the first is this test's own listener.
 DOORS = [{"app": "n8n", "alias": "workflow-hooks", "port": 5678, "service": "127.0.0.1", "health": "/healthz"},
-         {"app": "apitools", "alias": "speech", "port": 8987, "service": "apitools-asr", "health": "/healthz"}]
+         {"app": "hear", "alias": "speech", "port": 8987, "service": "hear", "health": "/healthz"}]
 HOOKS = {"to": ["vps1"], "paths": ["/webhook/meet-recordings"]}
 
 
@@ -615,7 +615,7 @@ def c_door_with_no_tile_is_narrow():
     entry = projection._entry("hp-laptop", {"apps": [], "services": [
         {"app": "esign", "alias": "esign-public", "port": 8080, "paths": ["/s/"], "public": True},
         {"app": "n8n", "alias": "workflow-hooks", "port": 5678, "paths": ["/webhook/x"]},
-        {"app": "apitools", "alias": "speech", "port": 8987, "public": True}]}, set(), "10.79.6.2")
+        {"app": "hear", "alias": "speech", "port": 8987, "public": True}]}, set(), "10.79.6.2")
     rows = {d["alias"]: d for d in ((entry or {}).get("services") or [])}
     if rows.get("esign-public", {}).get("paths") != ["/s/"] or rows.get("esign-public", {}).get("public") is not True \
             or "public" in rows.get("workflow-hooks", {}) or "public" in rows.get("speech", {}) \

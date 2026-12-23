@@ -548,7 +548,15 @@ def load_index(ref, keyring_path=None, require_signature=True):
     """Fetch an index (path or URL) and REFUSE it unless its signature verifies.
 
     Returns (index_dict, meta). `meta.signature` says exactly what was proved."""
-    raw, where = fetch(ref)
+    try:
+        raw, where = fetch(ref)
+    except FileNotFoundError:
+        # an index that is not there is an ordinary outcome, said in words like a refused one, not a stack trace
+        # (DGO-3768): `dgo catalog verify` and `list` on a DGO that never built its catalog
+        if str(ref) == str(DEFAULT_OUT / INDEX_NAME):
+            raise IndexError_(f"this DGO has not built its catalog yet: there is no {DEFAULT_OUT / INDEX_NAME} — "
+                              f"`dgo catalog build` makes it") from None
+        raise IndexError_(f"no index at {ref}") from None
     sig_ref = _sibling(ref, SIG_NAME)
     env = None
     try:

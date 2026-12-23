@@ -250,19 +250,33 @@ install_docker() {
   $SUDO apt-mark hold docker-ce docker-ce-cli docker-compose-plugin containerd.io docker-buildx-plugin
   $SUDO systemctl enable --now docker >/dev/null 2>&1 || true
   echo "Docker ${v}, containerd ${d}, buildx ${x} and Compose ${c} installed and held."
+}
 
-  # --- Post-installation steps for Docker ---
-  # Add the current user to the docker group to avoid using sudo
-  if [ -n "$SUDO" ]; then
-    log "Adding current user to the docker group..."
-    # Get the original user who invoked sudo
-    ORIGINAL_USER=${SUDO_USER:-$USER}
-    $SUDO usermod -aG docker "$ORIGINAL_USER"
-    log "User $ORIGINAL_USER added to the docker group."
-    log "You will need to log out and log back in for this to take effect."
-    # The 'newgrp' command is tricky to use in scripts as it replaces the shell process.
-    # We will not run it here, and the user should log out and back in.
+# --- Post-installation step for Docker: the person who ran this may use it without sudo ---
+# Its own step, after install_docker, not the tail of its install path: a machine that already had Docker 28 returned
+# before it, so that person was never put in the group, install.sh's stop for a new login (it reads /etc/group) never
+# fired, and the first run said the engine was not reachable — fresh-install red on every 0.4 tag (DGO-3764).
+add_user_to_docker_group() {
+  [ -n "$SUDO" ] || return 0
+  # Get the original user who invoked sudo
+  ORIGINAL_USER=${SUDO_USER:-${USER:-$(id -un)}}
+  # The group named exactly docker: `grep -w` takes «docker-users» for it.
+  if id -nG "$ORIGINAL_USER" 2>/dev/null | tr ' ' '\n' | grep -qx docker; then
+    log "User $ORIGINAL_USER is already in the docker group."
+    return 0
   fi
+  log "Adding current user to the docker group..."
+  # docker-ce's package makes the group; a Docker installed some other way may not have.
+  getent group docker >/dev/null || $SUDO groupadd docker
+  # Said, not fatal: a user /etc/passwd does not hold (LDAP, SSSD) cannot be added here, and the install goes on.
+  if ! $SUDO usermod -aG docker "$ORIGINAL_USER"; then
+    echo "Warning: could not add ${ORIGINAL_USER} to the docker group; run '$SUDO usermod -aG docker ${ORIGINAL_USER}' and log in again." >&2
+    return 0
+  fi
+  log "User $ORIGINAL_USER added to the docker group."
+  log "You will need to log out and log back in for this to take effect."
+  # The 'newgrp' command is tricky to use in scripts as it replaces the shell process.
+  # We will not run it here, and the user should log out and back in.
 }
 
 # --- Step 4: Install Gemini CLI (opt-in: DGO_WITH_GEMINI=1) ---
@@ -415,6 +429,7 @@ main() {
   ensure_swap
   install_git
   install_docker
+  add_user_to_docker_group
   # The Gemini CLI is a personal operator tool, not part of the platform — opt in. A remote office
   # provisioned by apps/dgo-extend does not want Node.js + a global npm package on its machine.
   [ "${DGO_WITH_GEMINI:-${BBOX_WITH_GEMINI:-0}}" = 1 ] && install_gemini_cli   # the former name too, until cli-108
@@ -430,7 +445,7 @@ main() {
   echo
   echo "Next Steps:"
   echo "1. Git: Configure your user with 'git config --global user.name \"Your Name\"' and 'git config --global user.email \"you@example.com\"'."
-  echo "2. Docker: To run Docker commands without 'sudo', add your user to the 'docker' group with '$SUDO usermod -aG \$USER'. You will need to log out and log back in for this to take effect."
+  echo "2. Docker: To run Docker commands without 'sudo', add your user to the 'docker' group with '$SUDO usermod -aG docker \$USER'. You will need to log out and log back in for this to take effect."
   echo "3. Gemini CLI: Run 'gemini' to start the tool. It may prompt you to log in with your Google account."
   if [ -n "${DGO_LOCAL:-}" ] && [ ! -f "$ENV_FILE" ]; then
     echo "4. The office itself: './dgo run' — with no .env it makes a LOCAL office (every app at <name>.localhost;"

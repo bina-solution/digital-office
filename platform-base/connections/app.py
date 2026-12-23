@@ -2514,6 +2514,37 @@ def api_instance_add():
         return jsonify(error=str(e), requested_id=b.get("id")), 409
 
 
+@app.patch("/api/instances/<iid>")
+def api_instance_rename(iid):
+    """Rename an instance: {label}. The ONLY field a caller may move here — the protocol, account_hint and
+    secret are the instance's identity and credential (they have their own routes, or none).
+
+    Why it exists: the label is how the account is shown in «קבצים» and «מייל», and an engine's declared
+    names follow the office's language (DGO-3868) — an English office's drives read «DGO folder», not the
+    Hebrew name the row was made with. A rename leaves the credential alone and never re-mints: the key,
+    the id and every reference to them stay what they were."""
+    refused = _refuse_relayed("instance-rename", iid)
+    if refused:
+        return refused
+    b = request.get_json(force=True, silent=True) or {}
+    label = str(b.get("label") or "").strip()
+    if not label or len(label) > 200:
+        return jsonify(error="a non-empty label (up to 200 chars) is required"), 400
+    with _vault_lock:
+        store = vault_read()
+        rec = _instances(store).get(iid)
+        if not rec:
+            return jsonify(error="unknown instance"), 404
+        old = rec.get("label")
+        if old == label:
+            return jsonify(ok=True, label=label, changed=False)
+        rec["label"] = label
+        rec["updated_at"] = _secret_stamp(rec)
+        vault_write(store)
+        _audit("instance-rename", iid, protocol=rec.get("protocol"), label=label)
+    return jsonify(ok=True, label=label, changed=True)
+
+
 @app.delete("/api/instances/<iid>")
 def api_instance_del(iid):
     with _vault_lock:                       # a whole-vault rewrite (see _vault_lock)

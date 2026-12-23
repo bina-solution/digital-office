@@ -28,7 +28,7 @@ import { workflow, node, links } from '@n8n-as-code/transformer';
 //   · http://meet-start:8001/api/recordings — the meet app's machines' door (it answers n8n's
 //     containers only): every finished recording, its audio (jibri/finalize.sh writes it), who
 //     started it, its console link, and where this office's Plane answers (hooks/prepare derives it);
-//   · http://apitools-asr:8987 — the office's `speech` capability, both models;
+//   · http://hear:8987 — the office's `speech` capability («שמע», DGO-3808), both models;
 //   · Plane's API through that address (the link door signs the call in: no key here), project MEET
 //     (apps/project-pln/plans/meetings.yaml), one item per recording keyed by its session and file;
 //   · http://notifications:8977 — the owner hears about each item, and about each failure.
@@ -116,7 +116,7 @@ const helpers = this.helpers;
 // neither (the HP, DGO-945), the push writes the linked offices' doors here instead
 // (scripts/link-endpoints-apply): vps1's «recordings», the Dell's «speech».
 const MEET = 'http://meet-start:8001';
-const ASR = 'http://apitools-asr:8987';
+const ASR = 'http://hear:8987';
 let PLANE = '';                    // Plane: set below, once meet-start has said how it is reached
 const WS = 'bina';                 // the office's Plane workspace (apps/project-pln/bootstrap.yaml)
 const SOURCE = 'meet-recording';   // with the recording's key, what its Plane item is found by
@@ -581,8 +581,8 @@ async function send(rec, key) {
     if (PASSES[p].model !== 'ivrit' && !(asr.models && asr.models[PASSES[p].model])) {
       if (!state.noWhisperAt || Date.now() - state.noWhisperAt > 24 * 3600 * 1000) {
         state.noWhisperAt = Date.now();
-        await notify('warning', 'פגישות: למתמלל אין את Whisper', 'התמלול בעברית נכתב; התמלול של Whisper יתווסף כשהמתמלל יעודכן (apitools-asr, DGO-955).',
-          ['Meetings: the transcriber has no Whisper', 'The Hebrew transcript was written; the Whisper transcript will be added when the transcriber is updated (apitools-asr, DGO-955).']);
+        await notify('warning', 'פגישות: למתמלל אין את Whisper', 'התמלול בעברית נכתב; התמלול של Whisper יתווסף כשהמתמלל יעודכן (שמע, DGO-955).',
+          ['Meetings: the transcriber has no Whisper', 'The Hebrew transcript was written; the Whisper transcript will be added when the transcriber is updated (hear, DGO-955).']);
       }
       continue;
     }
@@ -707,7 +707,7 @@ return out;`,
     })
     SendAudio = {
         method: 'POST',
-        url: 'http://apitools-asr:8987/transcribe?async=1',
+        url: 'http://hear:8987/transcribe?async=1',
         sendBody: true,
         contentType: 'multipart-form-data',
         bodyParameters: {

@@ -150,7 +150,7 @@ def every_of(v):
 LEAVES = {
     "group": {"title": str, "chat_id": "chat_id", "source": ("account", "bot")},
     "azaria": {"on": bool, "mode": ("all", "addressed"), "model": "model", "desk": bool, "renew": bool,
-               "lanes": "lanes"},
+               "lanes": "lanes", "providers": "providers"},
     "access": {"door_requests": bool, "only_approved": bool, "people": "people"},
     "rules": {"errors": bool, "links": bool, "warnings": bool},
     "updates": {"on": bool, "window": "window", "photos": bool, "kinds": "kinds"},
@@ -338,6 +338,17 @@ def _leaf(sec, key, v):
         if not all(isinstance(x, bool) for x in v.values()):
             raise ValueError("%s: כל סוג הוא כן או לא (true / false)" % where)
         return dict(v)
+    if kind == "providers":
+        # DGO-3908: {model word: provider id} — the provider a model's name goes to when none is said; "" takes one
+        # away (the model's own default again). Merged into what is kept (save_settings), never replacing it.
+        if not isinstance(v, dict) or not all(isinstance(k, str) and isinstance(x, str) for k, x in v.items()):
+            raise ValueError("%s: מודל וספק, כמו azaria.providers.opus=claude-desktop" % where)
+        out = {k.strip().lower(): x.strip().lower() for k, x in v.items() if k.strip()}
+        bad = [k for k, x in out.items() if "/" in k + x or not MODEL_NAME.fullmatch(k)
+               or (x and not MODEL_NAME.fullmatch(x))]                 # a provider is one id, never «a/b»
+        if bad:
+            raise ValueError("%s: «%s» — שם מודל וספק באנגלית, כמו opus=claude-platform" % (where, bad[0][:40]))
+        return out
     if kind == "model":
         m = v.strip().lower() if isinstance(v, str) else None
         m = "off" if m in ("azaria", "עזריה") else m          # Azaria herself, by her name: the answerer
@@ -454,7 +465,15 @@ def save_settings(change) -> dict:
         for k, v in change.items():
             if k in LEAVES:
                 kinds = v.pop("kinds", None) if k == "updates" else None
+                provs = v.pop("providers", None) if k == "azaria" else None
                 cur[k].update(v)
+                if provs is not None:         # DGO-3908: one model's provider set or taken away, the others stay
+                    kept = cur[k].setdefault("providers", {})
+                    for m, p in provs.items():
+                        if p:
+                            kept[m] = p
+                        else:
+                            kept.pop(m, None)
                 if kinds:                     # one kind switched: the others stay as they were
                     cur[k]["kinds"].update(kinds)
             elif k == "reports":

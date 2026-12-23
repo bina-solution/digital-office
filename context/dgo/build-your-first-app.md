@@ -115,13 +115,14 @@ DGO-2122): «בינה מלאכותית» · «ניהול העסק» · «עבו�
 ואוטומציות». A word the console does not know lands in «יישומים נוספים». `module.tab: true` asks for one of the
 phone bar's three places; the first three such apps in the home's order get them. The console names no app (G9).
 
-The compiler emits **every** traefik label, the authentik proxy provider, the outpost binding and
-the console tile from this. Do not hand-write traefik labels; `emit_labels: false` exists only for
-apps whose labels have not been migrated yet.
+The compiler emits **every** traefik label (the one that puts the sign-in in front of the route
+among them) and the console tile from this. Do not hand-write traefik labels; `emit_labels: false`
+exists only for apps whose labels have not been migrated yet.
 
-- `auth: "sso"` puts you behind Authentik forward-auth, on every router of the host. `auth: "none"`
-  is for a door whose callers are NOT the office's people (a webhook, a DSN, a customer's form) and
-  never for a screen: G96 refuses a `module` with `tile` not `false` on a host of its own that says
+- `auth: "sso"` puts you behind the office's sign-in (forward-auth; the middleware keeps the name
+  `authentik@file`, and `authentik-admins@file` for `people: admins`), on every router of the host.
+  `auth: "none"` is for a door whose callers are NOT the office's people (a webhook, a DSN, a customer's
+  form) and never for a screen: G96 refuses a `module` with `tile` not `false` on a host of its own that says
   `none`, because that is what let n8n's editor answer the internet on every office (DGO-1594).
   `auth_exclude: ["/webhook", "/healthz"]` is where paths that must answer unauthenticated are
   LISTED — and today that is all it does on a host the compiler routes: the label emitter does not

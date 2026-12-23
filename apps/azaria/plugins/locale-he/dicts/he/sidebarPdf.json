@@ -1,0 +1,17 @@
+{
+ "failed": "לא ניתן להציג את ה-PDF: {message}",
+ "loading": "מעבד את המסמך...",
+ "pageImage": "עמוד PDF {page}",
+ "password": "ה-PDF הזה דורש סיסמה; תצוגה מקדימה של קבצים מוגני סיסמה לא נתמכת.",
+ "rendering": "מעבד עמוד…",
+ "retry": "ניסיון חוזר",
+ "title": "PDF",
+ "unsupported": "תצוגה מקדימה של PDF דורשת את תוכן הקובץ המלא.",
+ "workerFailed": "תהליך העיבוד של ה-PDF לא הצליח להמשיך. נסו שוב.",
+ "zoomControls": "פקדי זום",
+ "zoomFitWidth": "התאמה לרוחב",
+ "zoomIn": "הגדלה",
+ "zoomMenu": "בחירת זום",
+ "zoomOut": "הקטנה",
+ "zoomValue": "{percent}%"
+}

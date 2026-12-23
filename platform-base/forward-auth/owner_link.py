@@ -3,7 +3,7 @@
 
     printf '%s\\n' "$link" | python3 platform-base/forward-auth/owner_link.py --what=first-run|invite \\
         [--email=ADDR]… [--telegram=CHAT] [--name=NAME] [--office=NAME] [--from=ADDR] [--env-file=.env] [--repo=DIR]
-    python3 platform-base/forward-auth/owner_link.py --mask=ADDR…      how an address is said: person76...@example.com
+    python3 platform-base/forward-auth/owner_link.py --mask=ADDR…      how an address is said: person78...@example.com
 
 WHY (rep-hp-261130-133005, msg 2564). The first run (hooks/prepare) and an invitation (hooks/invite) printed their
 link, the code inside it, to whoever ran them. An office an agent installed for a client (Examplen's, 2026-11-30) left
@@ -11,7 +11,7 @@ the code with the agent: Claude's own check refused to read it there, and the ow
 hosting console. «זה התהליך הכי סטאנדארטי בעולם להתקין לשכה ולקבל קישור לניהול שלה». So the link goes where the
 install named — the client (DGO_OWNER_EMAIL, DGO_OWNER_TELEGRAM) and the project's manager (DGO_MANAGER_EMAIL: the
 owner, the same day: «always send the first create admin account link via mail to the dgo dev … and the client») —
-or to the person an invitation is for, and what is printed is «sent to person76...@example.com».
+or to the person an invitation is for, and what is printed is «sent to person78...@example.com».
 
 THE CODE'S PATH. The link comes on stdin, never as an argument or an environment variable (a process list and a
 shell's trace show both). It leaves in the BODY of a POST to Telegram, never in the URL, or as the message on
@@ -32,6 +32,7 @@ Neither reaches anyone: each reason is said, and the exit is 1. The hook then ke
 from __future__ import annotations
 
 import argparse
+import html
 import http.client
 import json
 import os
@@ -58,17 +59,58 @@ WORDS = {
         "subject": "הקישור לניהול הלשכה {office}",
         "text": "שלום,\n\nהלשכה הדיגיטלית {office} מוכנה. בקישור הזה יוצרים את הבעלים שלה: בוחרים שם משתמש וסיסמה,"
                 " ונכנסים.\n\n{link}\n\nהקישור עובד פעם אחת, עד שהבעלים נוצר. אל תעבירו אותו לאיש.\n",
+        # the card (ui/mail.html, DGO-3813): a title, one line and one button, as the office's premium mail says them
+        "card": {"Title": "הלשכה הדיגיטלית {office} מוכנה",
+                 "Lead": "בכפתור שלמטה יוצרים את הבעלים שלה ונכנסים. הקישור עובד פעם אחת: אל תעבירו אותו לאיש.",
+                 "Button": "יצירת הבעלים וכניסה"},
     },
     "invite": {
         "subject": "הזמנה ללשכה {office}",
         "text": "שלום {name},\n\nהוזמנת ללשכה הדיגיטלית {office}. בקישור הזה בוחרים סיסמה ונכנסים.\n\n{link}\n\n"
                 "הקישור עובד פעם אחת, במשך 7 ימים.\n",
+        "card": {"Title": "שלום {name}",
+                 "Lead": "הוזמנת ללשכה הדיגיטלית {office}. בכפתור שלמטה בוחרים סיסמה ונכנסים. הקישור תקף שבעה ימים,"
+                         " לכניסה אחת.",
+                 "Button": "בחירת סיסמה וכניסה"},
     },
 }
 
+# THE CARD (DGO-3813, msg 6190): every mail is the card mail.go sends too — ui/mail.html, filled by its three rules (a
+# value escaped, the code or link block kept or dropped, every comment gone), the palette's values read from the tokens
+# stamped into ui/page.css (no colour is named here, G82), and its two images inline by cid: the office's mark in the
+# brand's chip, and Azaria rising from the mark and waving (msg 6191: Claude's own sign-in mail is the shape).
+HERE = os.path.dirname(os.path.abspath(__file__))
+MAIL_IMAGES = (("dgo-mark", "dgo-mark.png", "png", "dgo.png"), ("azaria-hello", "azaria-hello.gif", "gif", "azaria.gif"))
+MAIL_BLOCK = re.compile(r"<!--(code|link)-->(.*?)<!--/(?:code|link)-->", re.S)
+MAIL_COMMENT = re.compile(r"<!--.*?-->[ \t]*\n?", re.S)
+MAIL_SLOT = re.compile(r"\{\{\.([A-Za-z]+)\}\}")
+PALETTE_VAR = re.compile(r"--([a-z0-9-]+):\s*(#[0-9a-fA-F]{3,8})\b")
+
+
+def palette() -> dict:
+    """The light palette by token name: a name's first value in page.css's stamped tokens (the dark block follows)."""
+    out = {}
+    with open(os.path.join(HERE, "ui", "page.css"), encoding="utf-8") as f:
+        for name, value in PALETTE_VAR.findall(f.read()):
+            out.setdefault(name, value)
+    return out
+
+
+def card(fields: dict, subject: str) -> str:
+    """ui/mail.html filled: the fields (Title, Lead, Link, Button, Code…) and the subject."""
+    with open(os.path.join(HERE, "ui", "mail.html"), encoding="utf-8") as f:
+        page = f.read()
+    page = MAIL_BLOCK.sub(lambda m: m.group(2) if fields.get(m.group(1).capitalize()) else "", page)
+    page = MAIL_COMMENT.sub("", page)
+    p = palette()
+    vals = dict(fields, Subject=subject, Preheader=fields.get("Lead", ""),
+                Bg=p.get("bg", ""), Surface=p.get("surface", ""), Line=p.get("line", ""), Ink=p.get("ink", ""),
+                Tile=p.get("mark-tile", ""), Glyph=p.get("mark-glyph", ""))
+    return MAIL_SLOT.sub(lambda m: html.escape(str(vals.get(m.group(1), "")), quote=True), page)
+
 
 def mask(dest: str) -> str:
-    """How a destination is said: person76...@example.com, Telegram 86...91. Enough to recognise, never to copy."""
+    """How a destination is said: person78...@example.com, Telegram 86...91. Enough to recognise, never to copy."""
     dest = dest.strip()
     if dest.startswith("@"):
         return "Telegram @%s..." % dest[1:2]
@@ -108,6 +150,14 @@ def words(what: str, link: str, office: str, name: str) -> tuple[str, str]:
     return w["subject"].format(office=office), w["text"].format(office=office, name=name or "", link=link)
 
 
+def card_fields(what: str, link: str, office: str, name: str) -> dict:
+    """The card's words for this mail, with its link."""
+    office = office or "שלכם"
+    fields = {k: v.format(office=office, name=name or "") for k, v in WORDS[what]["card"].items()}
+    fields["Link"] = link
+    return fields
+
+
 def _telegram_why(status: int, description: str) -> str:
     d = description.lower()
     if status == 401:
@@ -139,7 +189,9 @@ def by_telegram(token: str, chat: str, text: str, urlopen=urllib.request.urlopen
     return "" if ans.get("ok") else _telegram_why(0, str(ans.get("description", "")))
 
 
-def compose(to: str, sender: str, office: str, subject: str, text: str, msgid: str) -> bytes:
+def compose(to: str, sender: str, office: str, subject: str, text: str, msgid: str, fields: dict | None = None) -> bytes:
+    """The message: its text, and with fields the card beside it (multipart/alternative, the card related to its two
+    images by their Content-IDs), as mail.go builds it."""
     m = EmailMessage()
     m["From"] = formataddr((office or "DGO", sender))
     m["To"] = to
@@ -148,6 +200,19 @@ def compose(to: str, sender: str, office: str, subject: str, text: str, msgid: s
     m["Message-ID"] = msgid
     m["Auto-Submitted"] = "auto-generated"
     m.set_content(text)
+    if fields:
+        try:   # the card's files sit beside this one; should one be unreadable, the text alone still goes out
+            page = card(fields, subject)
+            images = []
+            for cid, file, sub, name in MAIL_IMAGES:
+                with open(os.path.join(HERE, "ui", file), "rb") as f:
+                    images.append((f.read(), sub, cid, name))
+        except OSError as e:
+            print("owner_link: the card was not built (%s): the text alone goes out" % type(e).__name__, file=sys.stderr)
+        else:
+            m.add_alternative(page, subtype="html")
+            for data, sub, cid, name in images:
+                m.get_payload()[1].add_related(data, "image", sub, cid="<%s>" % cid, disposition="inline", filename=name)
     return m.as_bytes()
 
 
@@ -258,6 +323,7 @@ def main(argv=None, stdin=None, out=None, run=None, urlopen=None, sleep=time.sle
         print("no destination: --email or --telegram", file=out)
         return 2
     subject, text = words(a.what, link, a.office, a.name)
+    fields = card_fields(a.what, link, a.office, a.name)
     sent = 0
 
     def said(dest: str, why: str) -> None:
@@ -285,7 +351,7 @@ def main(argv=None, stdin=None, out=None, run=None, urlopen=None, sleep=time.sle
             else:
                 msgid = "<%s@%s>" % (secrets.token_hex(12), a.sender.rpartition("@")[2])
                 why = by_mail(run or dc_runner(a.repo), to, a.sender,
-                              compose(to, a.sender, a.office, subject, text, msgid), msgid,
+                              compose(to, a.sender, a.office, subject, text, msgid, fields), msgid,
                               wait=a.wait, sleep=sleep, clock=clock)
         except Exception as e:  # noqa: BLE001
             why = "failed (%s)" % type(e).__name__

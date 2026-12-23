@@ -117,6 +117,13 @@ DEBT = [
     ("dgo", "foreign_containers", "DGO-1754"),
     ("dgo", "remove just these containers", "DGO-1754"),
     ("dgo", "stale_containers", "DGO-1754"),
+    # [2026-12-22] DGO-3520: `dgo status` counts the containers autoheal put to sleep (ca489d6cb) — Docker's word again
+    ("dgo", "asleep_containers", "DGO-1754"),
+    ("scripts/lib.sh", "asleep_containers() {", "DGO-1754"),
+    # [2026-12-22] DGO-3520: `azaria` became an app id (apps/azaria, DGO-3933, bina-ds's clone), so the help line of the
+    # office agent's verb, `dgo azaria` (42886ae1a, msg 4268), now names it. The verb is scripts/dgo_agent, layer 0's
+    # own client of the door; DGO-3965 gives it its one name with the app's rename.
+    ("dgo", "dgo azaria <verb>      the office agent from the terminal", "DGO-3965"),
     ("dgo", "n8n workflows+credentials, documents, auth users", "DGO-1754"),
     ("dgo", "storage_state for", "DGO-1754"),
     ("scripts/lib.sh", "containers cannot be handed a socket", "DGO-1754"),

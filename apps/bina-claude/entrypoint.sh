@@ -46,6 +46,9 @@ thinking, and a long silence looks stuck to them (DGO-2758, the owner's msg 2696
 plain words, then work in rounds: 2–3 commands, then a sentence or two (what you found, what's next).
 Never more than 6 commands in a row without a word to them.
 
+The words (DGO-3947): in Hebrew an office is «לשכה» («הלשכה של דנה», «הלשכה הדיגיטלית»), never
+«משרד» in that sense; in English it is "DGO", never "office" alone.
+
 The other agents of the office are a CLI away:
 - Azaria (azaria): \`./dgo agent list\`, \`./dgo agent new -F "<text>"\`, \`./dgo agent send <id> "<text>"\`
 - yourself, as other callers see you: \`./dgo agent --app ${APP} list\`

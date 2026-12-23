@@ -11,6 +11,7 @@ import os
 import sys
 import threading
 import unittest
+import unittest.mock
 import urllib.error
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -182,6 +183,26 @@ class Parse(unittest.TestCase):
         self.assertEqual(self.p("/model ds"), ("model", "ds"))
         self.assertEqual(self.p("/model off", reply_to=55), ("model", "off"))      # a reply: still the command
         self.assertIsNone(self.p("/model ds", out=False))            # nobody the office named: not the group's choice
+
+    def test_help_is_the_guide(self):                                   # 2026-12-21: «עזרה»
+        for t in ("עזרה", "help", "/help", "עזרה?"):
+            self.assertEqual(self.p(t), ("model", "\x00help"), t)
+        self.assertIsNone(self.p("עזרה עם החשבונית"))
+        self.assertIn("הגדר ספק <מודל> <ספק>", commands.HELP_TEXT)
+
+    def test_model_with_its_provider(self):                              # DGO-3908 (2026-12-21)
+        doc = {"models": [{"id": "claude-opus-5-5"}], "groups": [{"id": "claude-platform", "name": "Claude Platform",
+                                                                  "models": [{"id": "claude-opus-5-5"}]}]}
+        with unittest.mock.patch.dict(commands.route._CACHE, doc=doc):
+            self.assertEqual(self.p("הגדר מודל אופוס claude-platform"), ("model", "אופוס claude-platform"))
+            self.assertEqual(self.p("הגדר מודל אופוס קלוד דסקטופ"), ("model", "אופוס קלוד דסקטופ"))
+            self.assertIsNone(self.p("הגדר מודל חדש לשרת"))                  # two words, no provider: his message
+            self.assertIsNone(self.p("set model to opus please"))
+        self.assertEqual(self.p("הגדר ספק אופוס claude-platform"), ("provider", "אופוס claude-platform"))
+        self.assertEqual(self.p("הגדר ספק אופוס ללא"), ("provider", "אופוס ללא"))
+        self.assertEqual(self.p("הגדר ספק אופוס"), ("model", "אופוס"))           # one word: as before (msg 5961)
+        self.assertEqual(self.p("מודלים"), ("model", ""))
+        self.assertIsNone(self.p("הגדר ספק פז לחשבוניות"))                      # a supplier, not a model
 
     def test_set_model_in_his_words_is_the_same_command(self):          # DGO-3338, msg 4718: «הגדר מודל אופוס»
         self.assertEqual(self.p("הגדר מודל אופוס"), ("model", "אופוס"))
@@ -725,6 +746,179 @@ class PeopleWhoMayCommand(unittest.TestCase):
         finally:
             relay_group.agent_busy, relay_group.tell_agent = saved
         self.assertNotIn("msg 50 ", told[0], "dropped is dropped — turning the switch off does not bring it back")
+
+
+class HerdOwnerAndRefusal(unittest.TestCase):
+    """DGO-3869: Examplex's group, heard through its bot (GROUP_OWNER_IDS empty, access.people []), heard no one's command:
+    the herd owner's «הגדר מודל גמיני» (sender_id 249080408) parsed None and went on as plain words to a Claude door. The
+    office that set it up writes its owner into its .env (GROUP_HERD_OWNER_IDS) and its group hears him; anyone else's
+    command words get one line — who gives commands here, and where a person is added — never plain words to a model."""
+
+    HIM, MEMBER = 249080408, 5001
+
+    def setUp(self):
+        import tempfile
+        self.dir = tempfile.mkdtemp()
+        self.saved = {k: os.environ.get(k) for k in ("GROUP_HERD_OWNER_IDS", "AZARIA_GROUP_DATA", "GROUP_OWNER_IDS",
+                                                     "RELAY_SOURCE", "DGO_OFFICE_ID")}
+        os.environ.update(GROUP_HERD_OWNER_IDS="249080408", AZARIA_GROUP_DATA=self.dir, RELAY_SOURCE="bot",
+                          DGO_OFFICE_ID="examplex")
+        os.environ.pop("GROUP_OWNER_IDS", None)
+        self.write({"people": [], "only_approved": False})
+        sys.modules.pop("server", None)              # read with THIS data folder (PeopleWhoMayCommand's way)
+        server_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server")
+        if server_dir not in sys.path:
+            sys.path.insert(0, server_dir)
+        commands._ACCESS.update(last=(set(), False), said=False, people=[])
+
+    def tearDown(self):
+        sys.modules.pop("server", None)
+        for k, v in self.saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        commands._ACCESS.update(last=(set(), False), said=False, people=[])
+
+    def write(self, access):
+        import json
+        with open(os.path.join(self.dir, "settings.json"), "w", encoding="utf-8") as fh:
+            json.dump({"access": access, "azaria": {"model": "off"}}, fh, ensure_ascii=False)
+
+    def msg(self, mid, text, sender_id, **kw):
+        e = ev(mid, text, out=False, **kw)
+        e["data"]["sender_id"] = sender_id
+        return e
+
+    def take(self, r, e, ctx):
+        """commands.take, waiting for the refusal's thread when it starts one."""
+        done, orig = threading.Event(), commands.run_refused
+
+        def run(*a):
+            try:
+                orig(*a)
+            finally:
+                done.set()
+        commands.run_refused = run
+        try:
+            got = commands.take(r, e, "TG: msg %s …" % e["data"]["message_id"], ctx)
+            if got is not None and not got.get("note"):
+                self.assertTrue(done.wait(5), "the refusal's thread did not finish")
+            return got
+        finally:
+            commands.run_refused = orig
+
+    def test_the_herd_owner_commands_a_group_that_names_no_one(self):
+        his = self.msg(1, "הגדר מודל גמיני", self.HIM)["data"]
+        self.assertEqual(commands.parse(his), ("model", "גמיני"), "Examplex's message, exactly: the model command")
+        self.assertEqual(commands.parse(dict(his, text="משימה: לבדוק")), ("task", "לבדוק"))
+        self.assertEqual(commands.parse(dict(his, text="מצב")), ("status", ""))
+        self.assertIsNone(commands.parse(dict(his, text="dgo status")), "the dgo line stays the office owner's")
+        self.assertIsNone(commands.parse(dict(his, sender_id=self.MEMBER)), "anyone else: no command")
+        os.environ["GROUP_HERD_OWNER_IDS"] = "77700011, 249080408"     # several, as the converging office names them
+        self.assertEqual(commands.parse(dict(his, sender_id=77700011)), ("model", "גמיני"))
+        os.environ.pop("GROUP_HERD_OWNER_IDS")
+        self.assertIsNone(commands.parse(his), "an office nobody set up: no herd owner")
+
+    def test_the_relay_is_handed_the_herd_owner(self):
+        """The relay's own service passes GROUP_HERD_OWNER_IDS from .env, and the template names the key — what
+        converge.ENV_MERGE writes reaches the relay (an empty value is unset: G115)."""
+        app = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(app, "docker-compose.yml"), encoding="utf-8") as fh:
+            text = fh.read()
+        service = text.split("\n  azaria-group-relay:\n", 1)[1]
+        service = service[:next((i for i in range(len(service)) if service.startswith("\n  ", i)
+                                 and service[i + 3:i + 4].isalpha()), len(service))]
+        self.assertIn("GROUP_HERD_OWNER_IDS: ${GROUP_HERD_OWNER_IDS:-}", service)
+        template = os.path.join(app, "..", "..", ".env.ex")
+        if os.path.isfile(template):
+            with open(template, encoding="utf-8") as fh:
+                self.assertIn("\nGROUP_HERD_OWNER_IDS=\n", fh.read())
+        os.environ["GROUP_HERD_OWNER_IDS"] = ""
+        self.assertEqual(commands.herd_owners(), set())
+
+    def test_a_command_from_someone_who_may_not_command_gets_one_line_never_plain_words(self):
+        r = Redis()
+        e = self.msg(40, "הגדר מודל גמיני", self.MEMBER)
+        with_record(r, e)
+        ctx = Ctx(r)
+        got = self.take(r, e, ctx)
+        self.assertEqual(got, {"mark": "", "note": "", "deliver": False}, "the relay answers it: not handed on")
+        (mid, line), = ctx.bot.said
+        self.assertEqual(mid, 40)
+        self.assertNotIn("\n", line, "one line")
+        self.assertIn("זו פקודה", line)
+        self.assertIn("מנהל העדר", line, "the herd's owner gives commands here")
+        self.assertNotIn("בעל הלשכה", line, "heard through the bot, with no GROUP_OWNER_IDS: no message is his")
+        self.assertIn("«ניהול גישה» — %s/go/azaria-group.examplex/access" % commands.CONSOLE, line)
+        self.assertEqual(ctx.delivered, [], "never plain words to the answerer")
+        self.assertEqual(desk.load(r, GROUP, 40)["state"], "dropped")
+        got = self.take(r, e, ctx)                   # the stream replays it
+        self.assertFalse(got["deliver"])
+        self.assertEqual(len(ctx.bot.said), 1, "said once")
+        ctx = Ctx(r, bot=Bot(down=True))
+        e = self.msg(41, "/model ds", self.MEMBER)
+        with_record(r, e)
+        self.take(r, e, ctx)
+        (told,) = ctx.delivered
+        self.assertIn("did NOT go out", told, "a line that did not go out: the answerer tells him")
+        ctx = Ctx(r)
+        e = self.msg(42, "מצב", self.MEMBER)
+        with_record(r, e)
+        saved = commands.refusal_line
+
+        def broken():
+            raise KeyError("who_owner")
+        commands.refusal_line = broken
+        try:
+            self.take(r, e, ctx)
+        finally:
+            commands.refusal_line = saved
+        (told,) = ctx.delivered
+        self.assertIn("broke", told, "a line that breaks never loses the message: the answerer gets it")
+        self.assertEqual(ctx.bot.said, [])
+
+    def test_what_is_refused_and_what_stays_his_words(self):
+        m = lambda text, **kw: commands.refused(self.msg(1, text, self.MEMBER, **kw)["data"])   # noqa: E731
+        for text, verb in (("הגדר מודל גמיני", "model"), ("/model ds", "model"), ("הגדר ספק אופוס", "model"),
+                           ("set model opus", "model"), ("משימה: לבדוק את המלאי", "task"), ("מצב", "status"),
+                           ("מצב?", "status")):
+            self.assertEqual(m(text), verb, text)
+        for text in ("מה המצב?", "קדימה", "חסום 203.0.113.9", "היי", "dgo status", "הגדר ספק פז", "מצב המלאי"):
+            self.assertIsNone(m(text), text)
+        self.assertIsNone(m("מצב", reply_to=55), "about THAT message: the answerer's")
+        self.assertIsNone(commands.refused(self.msg(1, "הגדר מודל גמיני", self.HIM)["data"]), "he may: his command")
+        self.assertIsNone(commands.refused(self.msg(1, "מצב", -1003000000001)["data"]), "a channel speaking: nobody")
+        self.assertIsNone(commands.refused(ev(1, "מצב")["data"]), "the owner's own account")
+        self.write({"people": ["5001 משה"]})
+        self.assertIsNone(m("הגדר מודל גמיני"), "a person «ניהול גישה» named commands")
+
+    def test_a_chosen_model_never_takes_a_refused_command(self):
+        from unittest import mock
+        ctx = Ctx(Redis())
+        ctx.door = object()
+        with mock.patch.object(commands.route, "kept_model", return_value="opus"), \
+                mock.patch.object(commands.route, "usable", return_value=True):
+            self.assertEqual(commands.chosen_name(self.msg(1, "שלום לכולם", self.MEMBER)["data"], ctx), "opus")
+            self.assertEqual(commands.chosen_name(self.msg(1, "הגדר מודל גמיני", self.MEMBER)["data"], ctx), "",
+                             "his command's words reach the line, never the group's model as plain words")
+
+    def test_the_line_names_who_gives_commands_here(self):
+        os.environ["GROUP_OWNER_IDS"] = "111"
+        self.write({"people": ["5001 משה", "5002"]})
+        line = commands.refusal_line()
+        for who in ("בעל הלשכה", "מנהל העדר", "משה", "אדם נוסף אחד"):
+            self.assertIn(who, line)
+        os.environ.pop("GROUP_OWNER_IDS")
+        self.write({"people": ["249080408 דנה (לדוגמה)"]})
+        line = commands.refusal_line()
+        self.assertIn("דנה (לדוגמה)", line)
+        self.assertNotIn("מנהל העדר", line, "named already: once")
+        self.write({"people": []})
+        os.environ.pop("GROUP_HERD_OWNER_IDS")
+        self.assertIn("עוד אין מי שנותן פקודות", commands.refusal_line())
+        tests_offline.speak(self, "en")
+        self.assertTrue(commands.refusal_line().startswith("This is a command, and no one gives commands"))
 
 
 if __name__ == "__main__":

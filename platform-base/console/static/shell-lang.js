@@ -100,6 +100,17 @@
       }
       el.textContent = want;
     });
+    // …and the names an ICON button carries only in its attributes (DGO-3868: EXW's crawl found the bar's account and
+    // full-screen names in Hebrew on all 22 screens of an English office — a long press and a screen reader read them).
+    // `data-title-en`/`data-label-en` beside the Hebrew `title`/`aria-label`; the Hebrew is kept in `data-*-he` the first
+    // time, so a switch back finds it. A button whose name follows its state (#focusBtn) is app.js's, and carries none.
+    [["title", "data-title"], ["aria-label", "data-label"]].forEach(function (p) {
+      document.querySelectorAll("[" + p[1] + "-en]").forEach(function (el) {
+        if (!el.hasAttribute(p[1] + "-he")) el.setAttribute(p[1] + "-he", el.getAttribute(p[0]) || "");
+        var want = isEn() ? el.getAttribute(p[1] + "-en") : el.getAttribute(p[1] + "-he");
+        if (want) el.setAttribute(p[0], want);
+      });
+    });
     try { document.dispatchEvent(new CustomEvent("bina-lang", { detail: DOC })); } catch (e) { /* old browsers */ }
   }
 

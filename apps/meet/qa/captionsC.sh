@@ -9,7 +9,7 @@ set -u
 tag="$1"; room="$2"; dur="${3:-240}"; T=/root/meet-test; out=$T/out/$tag; mkdir -p "$out"
 JIB=meet-jibri-examplef
 cg() { echo /sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$1").scope; }
-CJ=$(cg $JIB); CA=$(cg apitools-asr-examplef); CV=$(cg meet-jvb-examplef)
+CJ=$(cg $JIB); CA=$(cg hear-examplef); CV=$(cg meet-jvb-examplef)
 stat() { awk -v k="$2" '$1==k{print $2}' "$1/cpu.stat"; }
 log() { echo "$(date -u +%T)Z +$(( $(date +%s) - T0 ))s $*" | tee -a "$out/timeline.log"; }
 P() { docker exec -d meet-test sh /t/participant.sh "$@"; }

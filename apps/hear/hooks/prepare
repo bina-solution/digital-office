@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#: prepare — before hear comes up: run migrate (apitools' transcriber part → hear); nothing once done
+# hear's prepare — before the transcriber comes up: an office that ran apitools' transcriber part moves to hear
+# (hooks/migrate, idempotent: nothing to do once it is done).
+set -uo pipefail
+bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/migrate"

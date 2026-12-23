@@ -17,6 +17,15 @@
 // Each one is asked for its models (`/api/tags`), and a model is offered only when Ollama says it can
 // call tools (`/api/show` → capabilities), because the agent cannot work without them.
 //
+// THE CLOUD PROVIDERS (DGO-3827): every row of tools/cloud-routes.mjs is a route too, filled from the
+// catalog the harness's own pi-ai adapter ships — a route missing is created, a field missing is added,
+// a catalog model missing from a route's list is appended. Additive only: nothing already on such a
+// route is changed or removed, so the owner's edits to it stay. The rows and the reasons are there.
+// A row with a LIVE catalog (OpenRouter, DGO-3871) is read from its provider every LIVE_S (a failed read
+// keeps the last one, on the volume in LIVE), so a model it starts serving reaches the route with no code
+// edit; and its prices — USD per 1M tokens, the live catalog's first — are the cost meter's price book
+// (PRICES, read by plugins/cost-meter), since the adapter passes the meter tokens and never a price.
+//
 // WHAT IT OWNS: routes whose name starts with `dgo-ollama-`. Every other route, and every other
 // section of settings.yaml, is the owner's, and it is never read for anything but to be kept — with one
 // exception, written only where it is absent: `agent-presets`, the local preset as the default while the
@@ -43,6 +52,8 @@ import { pipeline, Transform } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
+import { CLOUD, catalogDir, catalogModels, catalogPrices, liveCatalog, plan as cloudPlanOf, priceBook,
+         apply as applyCloud } from "./cloud-routes.mjs";
 
 const HOME = process.env.DSH_HOME || "/data/dsh";
 // Where the harness keeps the user's settings. Since DeepSeek Harness 0.2.x that is the profile's own
@@ -54,6 +65,12 @@ const SETTINGS = path.join(HOME, "profiles", process.env.DSH_PROFILE || "bina", 
 const ROUTES_ROW = { id: "llm-pi-ai", name: "@deepseek-ai/dsh-llm-pi-ai" };
 const CREDENTIALS = path.join(HOME, ".credentials.yaml");
 const STATE = path.join(HOME, "llm-routes.json");
+// The live catalogs of the cloud rows that have one, as last read ({route: {at, tried, models, skip, prices}}),
+// and the price book the cost meter reads (plugins/cost-meter/lib/pricing.js: {route: {model: {input, output,
+// cacheRead?, cacheWrite?}}}, USD per 1M tokens). Neither holds a secret: both are a provider's public catalog.
+const LIVE = path.join(HOME, "llm-routes.live.json");
+const PRICES = path.join(HOME, "cloud-prices.json");
+const LIVE_S = 6 * 3600, LIVE_RETRY_S = 600, LIVE_MAX_BYTES = 8 << 20;
 const OFFICE = process.env.OFFICE_ROOT || "/workspace/office";
 const REGISTRY = path.join(OFFICE, ".generated", "registry");
 const PREFIX = "dgo-ollama-";
@@ -1058,9 +1075,57 @@ async function models(src, signal, lastContext) {
   return out;
 }
 
+// ── the live catalogs (DGO-3871) ────────────────────────────────────────────────────────────────
+// Each cloud row with a `live` address is asked every LIVE_S (after a failure, every LIVE_RETRY_S); the answer
+// is kept on the volume, so a restart or a provider that does not answer leaves the last catalog in force.
+let liveNow = readJson(LIVE, {});
+const liveOf = (id) => {
+  const l = liveNow[id];
+  return l && l.at && Array.isArray(l.models) ? l : null;
+};
+async function refreshLive(write) {
+  const now = Math.floor(Date.now() / 1000);
+  let changed = false;
+  for (const [id, row] of Object.entries(CLOUD)) {
+    if (!row.live) continue;
+    const had = liveNow[id] && typeof liveNow[id] === "object" ? liveNow[id] : {};
+    if (now - (had.at || 0) < LIVE_S || now - (had.tried || 0) < LIVE_RETRY_S) continue;
+    liveNow[id] = { ...had, tried: now };
+    changed = true;
+    try {
+      const r = await fetch(row.live, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const text = await r.text();
+      if (text.length > LIVE_MAX_BYTES) throw new Error(`${text.length} bytes`);
+      const got = liveCatalog(JSON.parse(text));
+      if (!got.models.length) throw new Error("no model the agent can use in it");
+      liveNow[id] = { at: now, tried: now, ...got };
+      log(`${id}: its live catalog — ${got.models.length} models the agent can use, ${got.skip.length} left out`);
+    } catch (e) { log(`${id}: its live catalog was not read (${e.message || e.name}) — the last one stays`); }
+  }
+  if (changed && write) writeSmall(LIVE, JSON.stringify(liveNow));
+}
+// The cost meter's price book, written when it changed (a provider's public prices: mode 0644).
+function writePrices() {
+  const dir = catalogDir(PROFILE);
+  const text = JSON.stringify(priceBook(liveOf, (p) => (dir ? catalogPrices(dir, p) : {})));
+  let had = null;
+  try { had = fs.readFileSync(PRICES, "utf8"); } catch { had = null; }
+  if (had === text) return;
+  writeSmall(PRICES, text);
+  const book = JSON.parse(text);
+  log(`price book: ${Object.entries(book).map(([r, m]) => `${r} ${Object.keys(m).length} models`).join(", ") || "empty"}`);
+}
+function writeSmall(file, text) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  try { fs.writeFileSync(tmp, text, { mode: 0o644 }); fs.renameSync(tmp, file); }
+  catch (e) { log(`${path.basename(file)}: not written (${e.code || e.message})`); fs.rmSync(tmp, { force: true }); }
+}
+
 // ── one pass ────────────────────────────────────────────────────────────────────────────────────
 async function pass() {
   if (!DRY && !fs.existsSync(SETTINGS)) { log("the profile's settings layer is not there yet — the harness's entrypoint writes it first"); return; }
+  await refreshLive(!DRY).catch((e) => log(`live catalogs: ${e.message}`));
   const state = readJson(STATE, {});
   const now = Math.floor(Date.now() / 1000);
   const srcs = sources();
@@ -1098,7 +1163,16 @@ async function pass() {
   for (const k of Object.keys(routes)) if (state[k] && state[k].base) upstream.set(k, state[k].base);
   for (const [k, r] of Object.entries(routes)) state[k] = { ...state[k], route: r };
   for (const k of Object.keys(state)) if (!(k in routes) && now - state[k].at > KEEP_S) delete state[k];
-  if (DRY) { console.log(YAML.stringify({ "llm-pi-ai": { providers: routes } })); return; }
+  if (DRY) {
+    console.log(YAML.stringify({ "llm-pi-ai": { providers: routes } }));
+    // what write() would fill — only where it would write at all: a layer that parses, a providers map or none
+    let have = null;
+    try { have = ((rowOf(YAML.parse(fs.readFileSync(SETTINGS, "utf8")), ROUTES_ROW.id) || {}).config || {}).providers ?? {}; }
+    catch (e) { console.log(`cloud routes: the settings layer does not read (${e.code || e.name}) — write() would leave it`); return; }
+    if (!have || typeof have !== "object" || Array.isArray(have)) { console.log("cloud routes: `providers` is not a map — write() would leave it"); return; }
+    console.log(`cloud routes: ${planText(cloudPlan(have)) || "nothing to fill"}`);
+    return;
+  }
   if (Object.keys(routes).length) {
     try {
       edit(CREDENTIALS, (doc) => {
@@ -1113,6 +1187,7 @@ async function pass() {
     // Harness 0.2.x has none, and the preset is declared in the image's profile — EXU-64.)
   }
   try { pairPreset(); } catch (e) { log(`preset pairing: ${e.code || e.message}`); }
+  try { writePrices(); } catch (e) { log(`price book: ${e.message}`); }
   const changed = write(routes);
   fs.writeFileSync(STATE, JSON.stringify(state));
   if (changed) log(`routes: ${Object.keys(routes).join(", ") || "none"}`);
@@ -1251,15 +1326,30 @@ function edit(file, mutate) {
   }
 }
 
-// The profile's settings layer: OUR routes only, inside the `llm-pi-ai` row (made when absent); every
-// other row, and every provider that is not ours, is left exactly as it is.
+// The cloud routes' fill for the `providers` map as it stands (plain JSON): tools/cloud-routes.mjs's plan,
+// against the catalog of the adapter installed in this image. No catalog there: nothing to fill.
+function cloudPlan(providers) {
+  const dir = catalogDir(PROFILE);
+  if (!dir) return { create: {}, fields: {}, models: {} };
+  const cache = new Map();
+  const models = (p) => { if (!cache.has(p)) cache.set(p, catalogModels(dir, p)); return cache.get(p); };
+  return cloudPlanOf(providers, models, CLOUD, liveOf);
+}
+const planSize = (p) => Object.keys(p.create).length + Object.keys(p.fields).length + Object.keys(p.models).length;
+const planText = (p) => [...Object.entries(p.create).map(([n, r]) => `${n} created (${Array.isArray(r.models) ? `${r.models.length} models` : "its whole catalog"})`),
+                         ...Object.entries(p.fields).map(([n, f]) => `${n}: ${Object.keys(f).join(", ")} added`),
+                         ...Object.entries(p.models).map(([n, l]) => `${n}: +${l.length} models (${l.map((m) => m.id).join(", ")})`)].join("; ");
+
+// The profile's settings layer: OUR routes only, inside the `llm-pi-ai` row (made when absent) — the
+// local routes, and the cloud routes' fill (cloudPlan); every other row, and every provider that is not
+// ours, is left exactly as it is.
 function write(routes) {
   return edit(SETTINGS, (doc) => {
     if (doc.contents === null || doc.contents === undefined) doc.contents = doc.createNode([]);
     if (!YAML.isSeq(doc.contents)) { log("the settings layer is not a list of rows — left as it is"); return false; }
     let idx = doc.contents.items.findIndex((n) => YAML.isMap(n) && n.get("id") === ROUTES_ROW.id);
     if (idx < 0) {
-      if (!Object.keys(routes).length) return false;
+      if (!Object.keys(routes).length && !planSize(cloudPlan({}))) return false;
       doc.contents.items.push(doc.createNode({ ...ROUTES_ROW, config: { providers: {} } }));
       idx = doc.contents.items.length - 1;
     }
@@ -1273,6 +1363,14 @@ function write(routes) {
     const names = current && current.items ? current.items.map((p) => String(p.key && p.key.value !== undefined ? p.key.value : p.key)) : [];
     for (const n of names) if (n.startsWith(PREFIX) && !(n in routes)) doc.deleteIn(at("config", "providers", n));
     for (const [n, r] of Object.entries(routes)) doc.setIn(at("config", "providers", n), doc.createNode(r));
+    // the cloud routes, against the map as it now stands (toJS: the GLM routes share anchors). A failure here
+    // is said and costs nothing else: the local routes above are written all the same (the second reader)
+    try {
+      const now = ((rowOf(doc.toJS(), ROUTES_ROW.id) || {}).config || {}).providers || {};
+      const done = applyCloud(doc, at("config", "providers"), cloudPlan(now), YAML);
+      if (planSize(done)) log(`cloud routes: ${planText(done)}`);
+      for (const s of done.skipped) log(`cloud routes: ${s} — left as it is`);
+    } catch (e) { log(`cloud routes: ${e.message} — left as they are`); }
     return JSON.stringify(doc.getIn(at("config")) ? doc.getIn(at("config")).toJSON() : {}) !== before;
   });
 }

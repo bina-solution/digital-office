@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: status — what this DGO runs, and what the public repository offers on its channel (the last check; no network):  ./dgo updates status [--json]
+# The engine is platform-base/updates/updates.py (its header says what «installed» means, DGO-3844).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+# npath: this path is handed to a NATIVE python3, so a Windows host needs its own form of it (G10)
+exec python3 "$(npath "${SCRIPT_DIR}/../updates.py")" status "$@"

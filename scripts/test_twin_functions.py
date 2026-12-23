@@ -23,6 +23,14 @@ TWINS = [   # (file, function) pairs that must stay one function
     (("platform-base/console/app.py", "_csp_allows"), ("platform/manager/framecheck.py", "_csp_allows")),
     (("apps/computers/link_identity.py", "verify"), ("platform-base/connections/link_identity.py", "verify")),
     (("apps/computers/link_identity.py", "from_the_door"), ("platform-base/connections/link_identity.py", "from_the_door")),
+    # what verify calls: a twin held only at its top could drift underneath it (Shabbat 6.5, 2026-12-19)
+    (("apps/computers/link_identity.py", "parse"), ("platform-base/connections/link_identity.py", "parse")),
+    (("apps/computers/link_identity.py", "signature"), ("platform-base/connections/link_identity.py", "signature")),
+    (("apps/computers/link_identity.py", "signed_text"), ("platform-base/connections/link_identity.py", "signed_text")),
+    # and the module constants they read: the same body over a different window or pattern is a different answer
+    (("apps/computers/link_identity.py", "SIG_VERSION"), ("platform-base/connections/link_identity.py", "SIG_VERSION")),
+    (("apps/computers/link_identity.py", "SIG_WINDOW"), ("platform-base/connections/link_identity.py", "SIG_WINDOW")),
+    (("apps/computers/link_identity.py", "OFFICE_RE"), ("platform-base/connections/link_identity.py", "OFFICE_RE")),
 ]
 
 
@@ -32,6 +40,10 @@ def body(path: str, name: str) -> str | None:
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name:
             stmts = [s for s in n.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
             return ast.dump(ast.Module(body=stmts, type_ignores=[])) + ast.dump(n.args)
+    for n in tree.body:   # a module constant the twins read (SIG_WINDOW, OFFICE_RE …) is part of the one answer
+        targets = n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, ast.AnnAssign) else []
+        if any(isinstance(t, ast.Name) and t.id == name for t in targets) and n.value is not None:
+            return ast.dump(n.value)
     return None
 
 

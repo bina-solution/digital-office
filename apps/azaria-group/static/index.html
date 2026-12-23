@@ -110,6 +110,13 @@
         <select class="field grow" id="model-in" aria-label="המודל של הקבוצה"></select>
         <button class="btn" type="submit">שמור מודל</button>
       </form>
+      <div class="row"><div class="grow"><b>ספק לכל מודל</b><div class="muted">כמו «הגדר ספק &lt;מודל&gt; &lt;ספק&gt;» בקבוצה — «היי &lt;מודל&gt;» בלי ספק הולך לספק שכאן</div></div></div>
+      <div id="prov-rows"></div>
+      <form class="row" id="prov-form">
+        <input class="field grow" id="prov-model" placeholder="מודל, למשל opus" aria-label="מודל" dir="ltr">
+        <input class="field grow" id="prov-name" placeholder="ספק, למשל claude-platform" aria-label="ספק" dir="ltr">
+        <button class="btn" type="submit">שמור ספק</button>
+      </form>
       <div class="row"><div class="grow"><b>שולחן הבקשות</b><div class="muted">כל בקשה נרשמת עד שרואים אותה עובדת: התקבלה · בעבודה · הושלמה · נסגרה</div></div><button class="sw" data-set="azaria.desk" aria-label="שולחן הבקשות"></button></div>
       <div class="row"><div class="grow"><b>שיחה חדשה כשהשיחה מתה</b><div class="muted">10 דקות שהיא לא מקבלת הודעות → שיחה חדשה עם כל הפתוח</div></div><button class="sw" data-set="azaria.renew" aria-label="שיחה חדשה כשהשיחה מתה"></button></div>
     </div>

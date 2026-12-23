@@ -1,0 +1,247 @@
+# azaria — the office agent, the clone of apps/bina-ds that replaces it (DGO-3933). A customized DeepSeek Harness (MIT) served as one container.
+#
+# What is customized, and where: apps/bina-ds/harness/ — the profile (which plugins run and how the
+# web surface is composed), one node-side change in customize.sh (accept the identity Traefik already
+# established, like every other embedded app), and the Hebrew language pack + Bina brand under
+# apps/bina-ds/plugins/. The harness itself is installed pinned from npm at image build.
+#
+# Reachability: ONLY through the edge. The index is embedded by the console at /a/bina/ (stripped),
+# and because the harness's browser code addresses /api and /plugins at the origin ROOT, those two
+# prefixes are root-mounted passthroughs on the console host (app.json module.passthrough, mount:
+# root — owner-approved 2026-09-17), websockets included, with the console's own /api/* carved out
+# by its reserved_paths.
+services:
+  azaria:
+    # The image CI publishes for this commit (DGO-41). `pull_policy: missing` means it is
+    # fetched only when it is not here already, so a checkout that has built it is untouched;
+    # the `build:` below stays as the fallback. Needs the GHCR package readable — a package made
+    # from a private repo is private, so `docker login ghcr.io` on a machine that must pull.
+    image: ghcr.io/bina-solution/digital-office/azaria:${IMAGE_TAG:-latest}
+    pull_policy: missing
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # The compose in this image is the HOST's — app-management's compose file says why.
+        COMPOSE_VERSION: ${DGO_COMPOSE_VERSION:-2.40.3}
+    container_name: azaria-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: azaria
+    restart: unless-stopped
+    # The harness is PID 1 (entrypoint.sh execs it) and node never reaps children it did not spawn,
+    # so every background job the agent left behind (`cmd &`, a pipeline whose shell returned first)
+    # stayed a zombie until the next recreate — 79 by noon on 2026-09-30, 0 after the relaunch, 8 an
+    # hour later. docker-init as PID 1 reaps them; it costs nothing and changes nothing else.
+    init: true
+    environment:
+      # where the voice plugin transcribes (plugins/voice/lib/index.js): empty is this office's own hear; the
+      # HP names the Dell's door (`http://speech.portable-ubuntu:9004`, C24 — transcription on the Dell, always)
+      - SPEECH_URL=${SPEECH_URL:-}
+      # who the office agent is to `computers` when it runs a command on a machine (its AGENT.md curl;
+      # the writes answer only a known caller — DGO-1304)
+      - COMPUTERS_EXEC_TOKEN=${COMPUTERS_EXEC_TOKEN:-}
+      # the agent's proof to chat for its two reads (operatives/chat.accounts.md): READ only — GET /api/accounts and
+      # GET /api/readyz — never the office token that opens every route (DGO-1812)
+      - CHAT_READ_TOKEN=${CHAT_READ_TOKEN:-}
+      - DSH_HOME=/data/dsh
+      - DSH_PROFILE=bina
+      - DSH_PORT=3080
+      # agent.v1 adapter (context/dgo/agent-contract.md): its port, and where its action token lives —
+      # `dgo agent` reads the token from this file through the engine; it is never an .env value.
+      - BINA_DS_ADAPTER_PORT=3081
+      # the app's own id, for the names the code tells others: the vault lease, the flow stream, /v1/health, notices
+      - DGO_APP_ID=azaria
+      - AGENT_TOKEN_FILE=/data/dsh/api-token
+      - DSH_PROFILE_DIR=/opt/bina/harness/profile
+      # The identity header authentik's forward-auth adds to every request Traefik lets through —
+      # the same trust every embedded first-party app already places in it (owner-approved).
+      - DSH_TRUST_PROXY_AUTH_HEADER=X-authentik-username
+      # The permission preset new sessions start in (read-only | workspace-write | danger-full-access).
+      # The office agent operates the deployment, so the sandbox and the approval prompt are off by
+      # default; the owner can still switch a session with /permission. Owner decision 2026-09-17.
+      - DSH_PERMISSION_MODE=${BINA_DS_PERMISSION_MODE:-danger-full-access}
+      # Every authority a browser reaches this app by, port-less (any port): the console host
+      # (embedded) and the app's own host (standalone). The harness refuses any other Host.
+      #
+      # The last term is how a REMOTE office's console may frame this agent (DGO-30/32): the tile on
+      # the other office is served on a NESTED host — `<alias>.console.<that office's domain>` — which
+      # this harness was never told about, and it refuses every authority it does not know (measured
+      # 2026-10-01: the nested host answers nothing at all, `bina.localhost` answers 200). It is a
+      # DECLARATION in `.env`, per office, because which offices may show this agent is this office's
+      # decision — never a container edited by hand, and never a wildcard.
+      #
+      # `azaria.<domain>` is the app's own address since EXU-64 (the owner, 2026-11-14: «so i can just
+      # go to azaria.exampleu.digital-office.co.il»); `bina.<domain>` keeps answering, so no link a
+      # notice or a message already carries breaks.
+      - DSH_TRUSTED_HOSTS=${CONSOLE_BASE_URL:-console.${DEPLOYMENT_DOMAIN:-localhost}} console.localhost ${AZARIA_BASE_URL:-azaria.${DEPLOYMENT_DOMAIN:-localhost}} azaria.localhost ${BINA_DS_BASE_URL:-bina.${DEPLOYMENT_DOMAIN:-localhost}} bina.localhost ${BINA_DS_TRUSTED_HOSTS:-} ${AZARIA_TRUSTED_HOSTS:-}
+      # Provider keys: the platform's connection cards (deepseek-key, openai-key, anthropic-key) and
+      # .env feed these; the entrypoint drops template placeholders so the Models page stays
+      # editable for a key the operator types in (stored by the harness on the volume).
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      # DEEPSEEK_BASE_URL is deliberately NOT forwarded. The harness picks the official root per
+      # protocol (Messages → https://api.deepseek.com/anthropic, Chat → https://api.deepseek.com),
+      # and .env.ex carries the bare Chat root for other apps; forwarded, it made every Messages
+      # request hit /v1/messages on the Chat host → HTTP 404 on the first "hi" (2026-09-17).
+      # A gateway override belongs in the Models page (per provider), not in a shared variable.
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - TZ=${TZ:-Asia/Jerusalem}
+      # Where the checkout is mounted (see volumes) and which socket dgo should use in here.
+      - BBOX_REPO_HOST=${BBOX_REPO_HOST:-/workspace/office}
+      - BBOX_DOCKER_SOCK=/var/run/docker.sock
+      # …and the host's own socket path and zone, for what the agent's `./dgo` compiles into other
+      # containers (the two lines every service that brings containers up carries —
+      # app-management's compose file says why).
+      - BBOX_HOST_DOCKER_SOCK=${BBOX_DOCKER_SOCK:-/var/run/docker.sock}
+      - BBOX_HOST_TZ=${TZ:-UTC}
+      # A compose command run in here that would recreate THIS container is not run in-process: it
+      # is handed to this app's own `hooks/self-update` (the contract `compose_self_guard` in
+      # scripts/lib.sh), which does it from OUTSIDE — health-gated, with rollback — instead of
+      # killing the shell that issued it. The guard identifies the container through the engine, so
+      # there is no marker variable here to keep in step with this file.
+      # The office timeline (כל מקביל). plugins/timeline-lanes projects every harness session
+      # event into spans and appends them here; the adapter serves that store at /timeline/spans,
+      # the lane this app declares in app.json (SPAN_SOURCE_BINA). On the volume, so history
+      # survives the container; rotated daily and pruned by age.
+      - BINA_TIMELINE_DIR=/data/dsh/timeline
+      - BINA_TIMELINE_KEEP_DAYS=${BINA_TIMELINE_KEEP_DAYS:-14}
+      # The office redis, for flowpub only: the same plugin tells every turn on dgo:flow:bina-ds through the office's
+      # ONE flow.v1 publisher, mounted below (plugins/timeline-lanes/lib/flow.js, DGO-1885). The checkout this
+      # container already mounts holds .env, so this is no new reach.
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+      - DEPLOYMENT_DOMAIN=${DEPLOYMENT_DOMAIN:-localhost}
+    volumes:
+      - azaria_home:/data/dsh
+      # the office's ONE flow.v1 publisher, read-only (plugins/timeline-lanes/lib/flow.js, DGO-1885)
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+      # The deployment checkout, read-write, at its HOST path — the same absolute path the engine
+      # sees, because every compose file bind-mounts host paths and dockerd resolves them from the
+      # engine's side. That is what lets `./dgo` and `./scripts/dc` run from inside this container
+      # exactly as they run in the engine (the Lima guest / the WSL distro / the VPS shell).
+      # /workspace/office is kept as a symlink to it (entrypoint.sh) for a short, ASCII spelling.
+      - type: bind
+        source: ${BBOX_REPO_HOST:-../../}
+        target: ${BBOX_REPO_HOST:-/workspace/office}
+      # The engine's socket: the agent operates the deployment (build, up, down, logs, exec) through
+      # it. Root on the engine, by design — owner decision 2026-09-17 ("full access to the office").
+      - ${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
+      # THE OFFICE'S VAULT (DGO-1642). The agent reads it first in a session and writes only
+      # `Operatives/` — that is the app's own rule (apps/obsidian/AGENT.md), and this mount is what
+      # makes the vault reachable by the agent at all. Read-write on purpose: the operative's Run log
+      # is the agent's to keep. The same `source` shape as obsidian's own compose file, so an office
+      # that names a host folder (`OBSIDIAN_VAULT_HOST`) mounts that folder and nothing else moves;
+      # one that does not gets the project's own `obsidian_vault` volume, created on first use.
+      # An office with no Obsidian still starts: the mount is a named volume that docker creates.
+      - ${OBSIDIAN_VAULT_HOST:-obsidian_vault}:/workspace/vault
+      # THE OFFICE'S MEMORY, read-only (DGO-3117): Azaria starts with its index (MEMORY.md) as Claude Code does, and
+      # opens a note when a task touches it. The folder is the Claude app's, which hooks/prepare finds on the host and
+      # names in .env — one line every caller of compose reads, so this service compiles one way whoever asks. An
+      # office without one mounts no-agent-memory/, this app's own folder with no index in it. A named folder that is
+      # gone later stays named (from a container every drive looks gone), and docker makes it again, empty — owned by
+      # root on a Linux host, and not at all where the host mounts that home read-only.
+      - ${BINA_DS_AGENT_MEMORY:-./no-agent-memory}:/office-memory:ro
+    # The agent.v1 adapter, published on the docker HOST's loopback only — the one door `dgo agent`
+    # uses from any host: on Linux directly, on the macOS engine through Lima's loopback forward
+    # (measured 2026-09-30: a guest 127.0.0.1 port answers on the Mac's 127.0.0.1 with no config).
+    # Never 0.0.0.0: the token is the only gate, and a VPS must not offer it to the internet.
+    ports:
+      - "${AZARIA_AGENT_BIND:-127.0.0.1}:${AZARIA_AGENT_PORT:-3081}:3081"
+    networks:
+      - traefik-network
+    healthcheck:
+      # A public static asset: index itself is authenticated, so it cannot be the probe. Since DeepSeek
+      # Harness 0.2.x the harness listens on ONE address, the one it shares with the edge, which
+      # entrypoint.sh chooses at boot and records in /tmp/dsh-bind-host — so the probe asks there first.
+      # /tmp is not ours alone: on 2026-12-05 23:40 the record was gone from a two-day-old container and
+      # the probe failed 94 times in a row, marking a running office «unhealthy» (the pulse's one warning).
+      # The file is a shortcut, not the truth: with it missing the probe asks the container's OWN addresses.
+      test: ["CMD", "node", "-e", "const os=require('os'),fs=require('fs');const t=[];try{t.push(fs.readFileSync('/tmp/dsh-bind-host','utf8').trim())}catch{};(async()=>{for(const i of Object.values(os.networkInterfaces()).flat()){if(i&&i.family==='IPv4'&&!i.internal)t.push(i.address)}for(const h of t){try{if((await fetch('http://'+h+':3080/favicon.svg')).ok)process.exit(0)}catch{}}process.exit(1)})()"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-8s}
+      retries: 5
+      start_period: 40s
+    # One process hosts every conversation AND every agent's shell commands (gates, builds' CLI,
+    # python), all inside this limit. At 1 CPU / 1 GiB, with 4-5 agents and 7 subagents at once,
+    # a plain `sed -n` took 3-17 s and model requests stalled 30-245 s (measured 2026-09-29), and
+    # the harness alone sat at 466 MiB idle. Limits, not reservations: an idle harness costs nothing.
+    #
+    # THESE TWO NUMBERS ARE ALSO THE MANIFEST'S, AND THE MANIFEST IS WHAT THE SCREENS PROMISE.
+    # `app.json` -> `resources` declares exactly this pair (rel-1, G30): the apps screen's room check
+    # and every human-facing figure read the manifest, while the kernel enforces this line, and the
+    # two said 1 CPU / 1 GiB against 2 / 2 GiB here — the manifest lied in both directions.
+    # The memory figure was settled by measurement, not by taste (2026-11-05): the kernel's own
+    # high-water mark for this container over two days of real sessions is 1779 MiB of the 2048 MiB
+    # cap, `memory.events` reads max 0 / oom_kill 0, and no allocation failure appears in 48 h of
+    # logs — so 2 GiB is a cap this workload has not been squeezed by. An earlier container that did
+    # touch 2048 MiB is why the margin is kept rather than the figure raised: raising it would grow
+    # the office's overcommit (G30) for a peak that already fits, and the enforced value is unchanged.
+    # CPU: this box's CFS quota is 0.64 (cpu-budget-lint scales this '2' to the 2-core machine) and
+    # it does throttle (60047 of 1078207 periods over 2 days), which is the measurement against
+    # cutting it to 1 — the comment above is why the cap stays 2 on a machine that has the cores.
+    # Per office (DGO-1730):
+    #   BINA_DS_CPUS       this cap. It is part of the container's configuration: changing it re-creates
+    #                      bina-ds at the office's next converge, and every lane in it ends.
+    #   BINA_DS_CPU_FLOOR  what the CPU budget (gate G65) may not take below, when it scales every cap
+    #                      down to the machine. An `x-` field, outside what compose hashes, so setting it
+    #                      re-creates nothing: `docker update` gives it to the running container. The HP,
+    #                      where the herd's lanes live, had this 2 scaled to 1.13 and every lane starved.
+    deploy:
+      resources:
+        limits:
+          cpus: ${AZARIA_CPUS:-2}
+          memory: 2g
+    x-cpu-floor: ${AZARIA_CPU_FLOOR:-0}
+  # Every Ollama this office can reach (its own `ollama` app, or a linked office's) as a model route of
+  # the agent, beside DeepSeek (tools/llm-routes.mjs, DGO-825). The harness mounts its pi-ai adapter
+  # dormant and re-reads the `llm-pi-ai:` section of settings.yaml per request, so a route written
+  # here is in the model picker on the next request with no restart of bina-ds. Same image (node and the
+  # harness's YAML library), same settings volume, the checkout read-only for the compiled registry,
+  # and the office network, where a linked office's app answers at `<alias>.<office>`.
+  azaria-llm-routes:
+    image: ghcr.io/bina-solution/digital-office/azaria:${IMAGE_TAG:-latest}
+    pull_policy: missing
+    container_name: azaria-llm-routes-${DEPLOYMENT_NAME:-bina-deployment}
+    restart: unless-stopped
+    init: true
+    # No `depends_on: bina-ds`, on purpose. Compose run from INSIDE bina-ds brings up every service but
+    # its own (scripts/lib.sh, the self-guard), and a dependency would pull bina-ds back into that run
+    # and recreate the container the run lives in. The writer waits for settings.yaml by itself.
+    entrypoint: ["node", "${BBOX_REPO_HOST:-/workspace/office}/apps/azaria/tools/llm-routes.mjs", "--loop", "60"]
+    environment:
+      - DSH_HOME=/data/dsh
+      - OFFICE_ROOT=${BBOX_REPO_HOST:-/workspace/office}
+      - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+    volumes:
+      - azaria_home:/data/dsh
+      - type: bind
+        source: ${BBOX_REPO_HOST:-../../}
+        target: ${BBOX_REPO_HOST:-/workspace/office}
+        read_only: true
+      # The short form, as bina-ds above: a host folder named by OBSIDIAN_VAULT_HOST or the named volume.
+      # The long `type: volume` form refuses a path and made the whole project invalid (DGO-3360).
+      - ${OBSIDIAN_VAULT_HOST:-obsidian_vault}:/workspace/vault:ro
+    networks:
+      - traefik-network
+    deploy:
+      resources:
+        limits:
+          # one pass a minute: a few HTTP questions and, when something changed, one small file write
+          cpus: '0.1'
+          memory: 96M
+        reservations:
+          cpus: '0.01'
+          memory: 32M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+volumes:
+  azaria_home:
+  # The vault is obsidian's volume: declared here because this app mounts it, and by the same name
+  # compose resolves per project (`<project>_obsidian_vault`) — the two apps are one stack.
+  obsidian_vault:
+networks:
+  traefik-network:
+    external: true

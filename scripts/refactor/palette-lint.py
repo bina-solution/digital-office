@@ -116,16 +116,16 @@ ALLOWED = [
     (r"^apps/mail/mailview/static/app\.js$", r"<style>body\{font:14px|\.h\{color:#444", "the printed page: ink on paper"),
     (r"^apps/digital-assets/static/app\.js$", r"<input type=\"color\"",
      "a colour FIELD's starting value is data: the control takes a literal and nothing else"),
-    (r"^apps/bina-ds/plugins/brand-bina/lib/client\.js$", r"--dsw-specific-sidebar-fill:|^\s*const MARK = ",
+    (r"^apps/(bina-ds|azaria)/plugins/brand-bina/lib/client\.js$", r"--dsw-specific-sidebar-fill:|^\s*const MARK = ",
      "written INTO another product's page (the agent harness): it carries no token block, and its dark ground is its own switch"),
     # The same page, and the two values of ours that no token of it can name (2026-10-13). Every other
     # colour these plugins draw is one of the harness's own alias tokens; these two are the material of
     # a floating layer ON that page — a shadow, which the harness declares no token for at all (searched
     # its bundled theme), and the dim behind our menu sheet, drawn over ITS screen, where the office's
     # --scrim cannot be named because that page carries no block of ours.
-    (r"^apps/bina-ds/plugins/cost-meter/lib/client\.js$", r"box-shadow:var\(--dsw-shadow-lg",
+    (r"^apps/(bina-ds|azaria)/plugins/cost-meter/lib/client\.js$", r"box-shadow:var\(--dsw-shadow-lg",
      "a floating panel's shadow on another product's page (the agent harness), which declares no shadow token to name"),
-    (r"^apps/bina-ds/plugins/nav-collapse/lib/client\.js$", r"\.bina-menu-scrim\{",
+    (r"^apps/(bina-ds|azaria)/plugins/nav-collapse/lib/client\.js$", r"\.bina-menu-scrim\{",
      "the dim behind our menu sheet, over another product's page (the agent harness), which carries no block of ours"),
     (r"^apps/project-pln/(bootstrap\.(py|yaml)|plan\.py)$", None,
      "written INTO another product (Plane): the colours of its states and labels are its fields, and its own legend (ui2-040)"),

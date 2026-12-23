@@ -1,0 +1,10 @@
+{
+  "about": "Who keeps chat's MAIN account when they come through the office's sign-in (office_identity.js beside this file, DGO-3484, msg 4823). Each entry names office users (`office`: a sign-in name or uid the edge wrote, never an e-mail, which a person can change at forward-auth with no proof) and, on a forward-auth office only, groups (`groups`); they keep the main account's session path — the switcher, the deployment's binding, the main admin profile `chat` when nothing is bound — as before the bridge. Names are asked before groups. The group `people` never maps. Anyone not named here is their OWN chat profile, made the first time they open chat.",
+  "users": [
+    {
+      "office": ["akadmin"],
+      "groups": ["admins"],
+      "chat": "admin"
+    }
+  ]
+}

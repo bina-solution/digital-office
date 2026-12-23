@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: choose — record this DGO's one choice about the newest public release, which follow takes:  ./dgo updates choose vX.Y.Z all | later | chosen --apps <id>… [--by <who>] [--json]
+# The engine is platform-base/updates/updates.py (DGO-3844 step 2): the record azaria-group's card «עדכונים» writes, in
+# the same shape, read by scripts/follow.sh release_gate at its next cycle. Exit 4 when refused, with the reason.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+# npath: this path is handed to a NATIVE python3, so a Windows host needs its own form of it (G10)
+exec python3 "$(npath "${SCRIPT_DIR}/../updates.py")" choose "$@"

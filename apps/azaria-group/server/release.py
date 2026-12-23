@@ -16,6 +16,8 @@ Written: /data/release-choice.json — the office's choice («all»: everything 
 scripts/follow.sh reads it (release_gate, DGO-3510 step 5b) — with settings.json's release.auto — and takes the version,
 or the core and the chosen apps only, recorded as one commit that version.json then names as its «part».
 """
+import calendar
+import http.client
 import json
 import os
 import re
@@ -40,6 +42,11 @@ KEEP, KEEP_FAILED = 15 * 60, 2 * 60
 CHOICES = ("all", "chosen", "later")
 VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
 APP_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+#: the Updates app's door on the office network (DGO-3844 step 3), and the schema of its facts
+UPDATES = (os.getenv("AZG_UPDATES_URL") or "http://updates:8971").rstrip("/")
+UPDATES_SCHEMA = "dgo.updates.v1"
+UPDATES_STALE = 3 * 3600                # follow's cycle checks every 30 min: facts older than this are nobody's answer
+UPDATES_AHEAD = 300                     # …and a check stamped further ahead than this is a clock gone wrong
 
 _lock = threading.Lock()
 #: at: the last try · read: the last answer · the answer kept through an outage, which `error` and `detail` name ·
@@ -135,11 +142,84 @@ def _manifest(url, tag, fetch):
     return (doc, "ok") if ok else (None, "unreadable")
 
 
-def latest(now=None, get=None, want_list=True, where=None):
+class Refused(ValueError):
+    """The Updates app refused a choice, with its reason (a choice follow would never read)."""
+
+
+def _door(path="/api/updates", body=None, timeout=4):
+    """The Updates app's door (DGO-3844 step 3, platform-base/updates/server.py): the facts the host's `dgo updates
+    check` read — ONE reader of the public repository, by git — and the ONE choice follow reads. None when it does not
+    answer: an office before step 3, or the door down; the card then reads GitHub and keeps its own record, as before.
+    A choice it refuses → Refused, with its reason; any other failure of a POST → OSError, said, never a quiet fallback
+    (a choice written beside a door that answers would be a second record)."""
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(UPDATES + path, data=data, method="POST" if data is not None else "GET",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            doc = json.loads(r.read(500_000).decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            why = str((json.loads(e.read(20_000).decode("utf-8")) or {}).get("error") or "")
+        except (ValueError, AttributeError, UnicodeDecodeError):
+            why = ""
+        if data is not None and e.code == 409:
+            raise Refused(why or "refused") from None
+        if data is not None:
+            raise OSError("Updates answered %d%s" % (e.code, (": " + why) if why else "")) from None
+        return None
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError, UnicodeDecodeError):
+        if data is not None:
+            raise OSError("Updates did not answer") from None
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def _epoch(iso):
+    try:
+        return float(calendar.timegm(time.strptime(str(iso or ""), "%Y-%m-%dT%H:%M:%SZ")))
+    except (ValueError, OverflowError):
+        return 0.0
+
+
+def _from_updates(facts, now):
+    """The latest release as the Updates app read it (its facts, `_door`), in latest()'s shape; None when they are no
+    facts (never read yet): GitHub is read then. Its list is counted from what runs HERE, so it is never «partial»."""
+    if not isinstance(facts, dict) or facts.get("schema") != UPDATES_SCHEMA or not facts.get("checked_at"):
+        return None
+    age = now - _epoch(facts.get("checked_at"))
+    if age > UPDATES_STALE or age < -UPDATES_AHEAD:
+        return None     # nobody refreshes them (a check run once by hand, a follow that stopped), or a clock gone wrong
+        #                 that would keep them fresh for ever: GitHub, as before
+    tag, ok_at, err = str(facts.get("release") or ""), _epoch(facts.get("ok_at")), str(facts.get("error") or "")
+    out = {"at": now, "read": ok_at, "ok": bool(ok_at) and not err, "latest": None, "asset": "", "listed": now,
+           "manifest": None, "manifest_state": "", "error": "", "detail": ""}
+    if vkey(tag) is not None:
+        out["latest"] = {"tag": tag, "version": tag.lstrip("v"), "name": tag,
+                         "url": "%s/%s/releases/tag/%s" % (WEB, REPO, tag), "at": str(facts.get("published_at") or "")}
+        man = facts.get("manifest")
+        if isinstance(man, dict) and str(man.get("version") or "").lstrip("v") == tag.lstrip("v") \
+                and isinstance(man.get("apps"), list):
+            out["manifest"], out["manifest_state"] = man, "ok"
+        else:
+            out["manifest_state"] = "unreadable" if facts.get("manifest_error") else "none"
+    elif ok_at:
+        out["error"] = "none"                                 # read, and the public repository has no release yet
+    if err:                                                   # its last check failed: said, the last answer kept
+        out.update(ok=False, error="unreachable", detail=err[:160])
+    return out
+
+
+def latest(now=None, get=None, want_list=True, where=None, facts=None):
     """The public repository's latest release as last read, read again when older than KEEP (KEEP_FAILED after a
     failure). Its list is read only for a DGO that shows it (`want_list`: not one on the release line). `where` reads a
-    redirect (_where) for the read without the API."""
+    redirect (_where) for the read without the API. The Updates app's `facts`, where it gave them, ARE the answer."""
     now = now or time.time()
+    upd = _from_updates(facts, now)
+    if upd is not None:
+        with _lock:
+            _seen.update(upd)
+            return dict(_seen)
     with _lock:
         s = _seen
         fetch = get or _get
@@ -208,11 +288,14 @@ def state(now=None, get=None, where=None):
     # the HP, the Dell, vps1: they merge dgo-stable, and a public release is made FROM them — never offered TO them
     # (publishing tags the public copy, not this repository, so a version compare alone would)
     line = bool(origin) and origin.lower() != REPO.lower()
-    seen = latest(now, get, want_list=not line, where=where)
+    door = _door()
+    facts = (door or {}).get("facts")
+    via = "updates" if _from_updates(facts, now or time.time()) is not None else "github"
+    seen = latest(now, get, want_list=not line, where=where, facts=facts if via == "updates" else None)
     rel = seen["latest"]
     out = {"lang": lang(), "repo": REPO, "mine": mine, "latest": rel, "manifest": None, "manifest_state": "",
            "checked": seen["at"], "read": seen["read"], "error": seen["error"], "detail": seen["detail"],
-           "next": "", "page": "", "choice": {}, "part": None}
+           "next": "", "page": "", "choice": {}, "part": None, "via": via}
     if not line and rel is not None and mk is not None and mk > vkey(rel["version"]):
         line = True                                           # ahead of every public release: on the line, said or not
     if line:
@@ -233,9 +316,16 @@ def state(now=None, get=None, where=None):
             # the list is from the version before the release, and this DGO skipped versions: the apps it lists are
             # not all that change here, so only «עדכן הכל» is offered
             out["manifest_state"] = "partial"
-        rec = _read(CHOICE, {}) or {}
-        if rec.get("version") == rel["version"]:
-            out["choice"] = rec
+        # the choice follow acts on: of the card's own record and the Updates app's, the later one for this version
+        # (follow's release_gate, choice_lines — the same rule, so the card never shows one and follow take another)
+        mine_rec = _read(CHOICE, {}) or {}
+        theirs = (door or {}).get("choice") or {}
+        # (whole seconds, as choice_lines reads them; a stamp that is no positive number is no choice there either)
+        recs = [r for r in (mine_rec, theirs) if isinstance(r, dict) and r.get("version") == rel["version"]
+                and r.get("choice") in CHOICES and isinstance(r.get("at"), (int, float))
+                and not isinstance(r.get("at"), bool) and r["at"] > 0]
+        if recs:
+            out["choice"] = max(recs, key=lambda r: (int(r["at"]), r is theirs))   # a tie: Updates', as follow
         # taken IN PART already (follow's release_build, version_fact's «part»): the core and these apps are in
         part = (mine or {}).get("part")
         if isinstance(part, dict) and part.get("version") == rel["version"]:
@@ -273,6 +363,27 @@ def choose(body, by=""):
         # «all» is EVERYTHING the version brings, whatever its list said (or whether it had one): applying it reads
         # the choice, never this list. «later» names none
         apps = []
+    if st["via"] == "updates":
+        # the ONE record, in the Updates app (DGO-3844 step 3): it decides on the facts its check read, as `dgo updates
+        # choose` does; what it refuses is said with its reason, and nothing is written here beside it
+        try:
+            got = _door("/api/updates/choice", {"version": rel["version"], "choice": choice, "apps": apps, "by": by or ""})
+        except Refused as e:
+            raise ValueError(said("«עדכונים» לא רשם את הבחירה: %s" % e, "Updates did not record the choice: %s" % e)) from None
+        except OSError as e:
+            # a POST that timed out may have been written all the same (an fsync on a loaded host): what the door
+            # holds now says which — this choice, or not this one
+            held = ((_door() or {}).get("choice") or {})
+            if (held.get("version"), held.get("choice"), held.get("apps")) == (rel["version"], choice, apps):
+                return held
+            raise ValueError(said("«עדכונים» לא ענה, וייתכן שהבחירה לא נרשמה (%s) — המסך יראה מה נרשם" % e,
+                                  "Updates did not answer, and the choice may not be recorded (%s) — the screen will "
+                                  "show what is" % e)) from None
+        rec = (got or {}).get("choice")
+        if not isinstance(rec, dict) or rec.get("version") != rel["version"]:
+            raise ValueError(said("«עדכונים» ענה בלי הבחירה, והיא לא נרשמה", "Updates answered without the choice: "
+                                  "it is not recorded"))
+        return rec
     rec = {"version": rel["version"], "choice": choice, "apps": apps, "at": time.time(), "by": by or ""}
     os.makedirs(os.path.dirname(CHOICE) or ".", exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".release-choice.", suffix=".tmp", dir=os.path.dirname(CHOICE) or ".")

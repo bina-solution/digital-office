@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<!-- mail.html: the one card every mail of the office's sign-in is (DGO-3813, msgs 6190 and 6191), the sign-in code
+(code.go), an invitation from the members' page (account.go) or from `dgo forward-auth invite`, the owner's first link
+(owner_link.py). Its shape is the owner's reference, Claude's own sign-in mail (msg 6191): the brand's chip, one big
+white square with a line drawing that waves, a title, one line and one button. Nothing else. The chip is the office's
+mark (dgo-mark.png) and its name. The square is Azaria rising from the mark and waving (azaria-hello.gif, logo.py's hello
+loop in its light colours, played once). Both images are inline by their cid. mail.go and owner_link.py fill it by the
+same three rules, so both send the same card. A dotted name in double braces is a value, HTML-escaped by the filler.
+The code block and the link block, each between its own pair of comment markers, stay when the mail has a code or a
+link and go whole when it has none; then every comment goes. The colour names are the palette's own values
+(theme-tokens.css, stamped into page.css): a mail client reads no CSS variable, and this file names no colour of its
+own (G82). Every phrase is Hebrew and goes through the office's dictionary (ui/lang/en.json), and the language with its
+direction stands on the outer table as well as on the html element: Gmail drops the html element's, and the dictionary
+turns both. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light only">
+<meta name="supported-color-schemes" content="light only">
+<title>{{.Subject}}</title>
+</head>
+<body style="margin:0;padding:0;background:{{.Bg}};-webkit-text-size-adjust:100%;">
+<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;">{{.Preheader}}</div>
+<table lang="he" dir="rtl" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{{.Bg}};">
+<tr><td align="center" style="padding:44px 20px 56px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:440px;">
+<tr><td align="center" style="padding:0 0 36px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="background:{{.Surface}};border-radius:10px;">
+<tr><td width="10" style="width:10px;font-size:0;line-height:0;">&nbsp;</td>
+<td style="padding:7px 0;"><img src="cid:dgo-mark" width="24" height="24" alt="" style="display:block;width:24px;height:24px;border:0;"></td>
+<td width="9" style="width:9px;font-size:0;line-height:0;">&nbsp;</td>
+<td style="padding:7px 0;font-family:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:24px;font-weight:700;color:{{.Ink}};white-space:nowrap;">הלשכה הדיגיטלית</td>
+<td width="12" style="width:12px;font-size:0;line-height:0;">&nbsp;</td></tr>
+</table>
+</td></tr>
+<tr><td align="center">
+<img src="cid:azaria-hello" width="160" height="160" alt="עזריה עושה שלום" style="display:block;width:160px;height:160px;border:1px solid {{.Line}};border-radius:30px;">
+</td></tr>
+<tr><td align="center" style="padding:32px 8px 0;font-family:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;color:{{.Ink}};">
+<h1 style="margin:0;font-size:28px;line-height:1.3;font-weight:700;letter-spacing:-0.2px;">{{.Title}}</h1>
+</td></tr>
+<tr><td align="center" style="padding:14px 12px 0;font-family:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;font-size:17px;line-height:1.6;color:{{.Ink}};">{{.Lead}}</td></tr>
+<!--code-->
+<tr><td align="center" style="padding:28px 8px 0;">
+<div dir="ltr" style="display:inline-block;background:{{.Surface}};border:1px solid {{.Line}};border-radius:14px;padding:14px 18px 14px 28px;font-family:'SF Mono',Menlo,Consolas,'Liberation Mono',monospace;font-size:36px;line-height:1.1;font-weight:700;letter-spacing:10px;color:{{.Ink}};">{{.Code}}</div>
+</td></tr>
+<!--/code-->
+<!--link-->
+<tr><td align="center" style="padding:30px 8px 0;">
+<a href="{{.Link}}" style="display:inline-block;background:{{.Tile}};color:{{.Glyph}};font-family:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;font-size:17px;line-height:1;font-weight:700;text-decoration:none;padding:15px 30px;border-radius:12px;">{{.Button}}</a>
+</td></tr>
+<!--/link-->
+</table>
+</td></tr></table>
+</body>
+</html>

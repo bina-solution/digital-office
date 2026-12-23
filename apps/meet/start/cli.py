@@ -57,19 +57,21 @@ def meetings(n):
     rows = server.flows()[:n]
     if not rows:
         print("no meetings with a meet-flow page")
+    recs = {r["session"]: r for r in server.recordings(limit=300)}
     for m in rows:
         title = flat(m.get("title"))
-        page = f"{server.CONSOLE_URL}/a/meet/flow/{quote(m['room'], safe='')}/" if server.CONSOLE_URL else ""
-        print(f"{m.get('started') or '-'}  {flat(m['room'])}  {title}  {page}".rstrip())
+        key = server.flow_key(m, recs)              # a room used again: «<room>~<day>» for its later days (DGO-3853)
+        page = f"{server.CONSOLE_URL}/a/meet/flow/{quote(key, safe='')}/" if server.CONSOLE_URL else ""
+        print(f"{m.get('started') or '-'}  {flat(key)}  {title}  {page}".rstrip())
 
 
 def approve(args):
     """A process of its own, like tools/flow/link_tasks.py: the server's store lock does not cover it, so an edit made
     in the page at that very moment can be lost."""
-    if len(args) != 1 or not server.FLOW_ROOM_RE.fullmatch(args[0].lower()):
-        sys.exit("meet: approve ROOM")
-    room = args[0].lower()
-    if not any(f["room"] == room for f in server.flows()):
+    if len(args) != 1 or not server.MEETING_KEY_RE.fullmatch(args[0].lower()):
+        sys.exit("meet: approve ROOM (or ROOM~YYYY-MM-DD, a later day of a room used again)")
+    room = server.canonical(args[0].lower())     # its first day under a dated address: one meeting, one Plane key
+    if not server.flow_file(room, "flow.json")[0]:
         sys.exit(f"meet: {room} has no meet-flow page here")
     got = server.approve_meeting(room, {"name": "«קדימה»", "username": "kadima"}, touched=True)
     items = server.items_of(room, strict=True, fresh=True)

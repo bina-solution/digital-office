@@ -1,6 +1,7 @@
 package il.co.digitaloffice.app;
 
 import android.app.Activity;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
@@ -103,10 +104,28 @@ public class PhoneActivity extends Activity {
                 v -> ask(Phone.CALL_PERMISSIONS, ASK_CALLS)));
         rows.addView(rule());
         rows.addView(give(getString(R.string.phone_control), getString(R.string.phone_control_desc), control,
-                v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+                v -> openControl()));
         content.addView(rows, spaced(12));
 
         content.addView(text(getString(R.string.phone_foot), 12, false, R.color.muted));
+    }
+
+    /**
+     * The accessibility list, scrolled to «שליטה בטלפון»'s row with the row flashed (DGO-3805, msg 6121: the bare list
+     * left the owner to find the row himself, and he did not). Android has no public way for an app to open its own
+     * service's switch: ACTION_ACCESSIBILITY_DETAILS_SETTINGS is a system API (absent from the SDK's android.jar,
+     * measured 2026-12-20 with javac against platforms/android-35). The settings app's own search highlight is
+     * what is left: the row's key is the service's component, flattened (AOSP's key for a downloaded service). A
+     * settings app that does not know the extras opens the plain list, as before; Samsung's lists downloaded
+     * services one screen deeper, so there the row is not found and the phone page's written path is the guide.
+     */
+    private void openControl() {
+        String self = new ComponentName(this, PhoneControl.class).flattenToString();
+        Bundle args = new Bundle();
+        args.putString(":settings:fragment_args_key", self);
+        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                .putExtra(":settings:fragment_args_key", self)
+                .putExtra(":settings:show_fragment_args", args));
     }
 
     /** One thing the owner gives: its name and what it means, whether it is given, and the button that asks. */

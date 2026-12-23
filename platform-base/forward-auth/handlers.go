@@ -784,6 +784,7 @@ func (s *server) routes() *http.ServeMux {
 	m.HandleFunc("/ui/return.js", serveUI)  // the sign-in form keeps a deep link's `#…` (ui/return.js, DGO-569)
 	m.HandleFunc("/ui/reveal.js", serveUI)  // every password field shows and hides (ui/reveal.js, DGO-2632)
 	m.HandleFunc("/ui/account.js", serveUI) // the account and members pages' touches (ui/account.js, DGO-2843)
+	m.HandleFunc("/ui/og.png", serveUI)     // the picture of a link to the office in a chat (ui/og.png, DGO-3221)
 	m.HandleFunc("/bina-wall.svg", serveUI) // the logo wall, at the path THE card asks for on every surface
 	// the same people as JSON, for «חשבונות» only, on the office's network (accounts_api.go, DGO-2632)
 	m.HandleFunc(accountsAPIPath, s.accountsAPI)

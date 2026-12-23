@@ -161,6 +161,8 @@ function summary(rec, state) {
     waiting_for: (state && state.status === "waiting" && (state.waitingFor || "the owner")) || null,
     // since when, and — a question (DGO-3597) — what it asks and its options, once read off its page (watchWaits)
     waiting_since: (state && state.status === "waiting" && iso(Number(state.statusUpdatedAt) || 0)) || null,
+    // opened in another permission mode than its start asked: {asked, got} (modeOff, DGO-3863)
+    ...(modeOffOf.has(sid) ? { mode_mismatch: modeOffOf.get(sid) } : {}),
     ...(waitOf(sid, state) && waitOf(sid, state).question ? { question: waitOf(sid, state).question } : {}),
     created_at: iso(rec.createdAt), updated_at: iso(rec.lastActivityAt || rec.createdAt), preset: "claude-desktop",
     permissions: rec.permissionMode || null, model: rec.model ? { provider: "anthropic", model: rec.model } : null,
@@ -215,6 +217,10 @@ const promiseOf = (sid) => { for (const [k, v] of pending) if (v.id === sid) ret
 // a mode the app asked its person to confirm, on a cold start (startSession): {mode, at, why} — see there
 const MODE_HOLD_MS = Math.max(60000, Number(process.env.BINA_CLAUDE_MODE_HOLD_MS ?? 1800000) || 1800000);
 let modeHeld = null;
+// a cold start the app opened in ANOTHER mode than asked (modeOff, DGO-3863): the last one {id, asked, got, at}, how
+// many since this door started, and each such session's {asked, got} for its summary
+let modeOffLast = null, modeOffCount = 0;
+const modeOffOf = new Map();
 // (`account-refused`: the app made no session of it — Anthropic refused its account a token, startSession)
 const UNSENT = new Set(["no-text", "not-sent", "dropped", "stale", "locked", "busy", "waiting", "no-window", "no-app", "no-app-session", "not-focused", "no-session", "no-exec", "view-crashed", "mode-unconfirmed", "account-refused"]);
 // what the line tries again (pressed nothing) — and logs itself, its first try and every tenth (turn-queue.mjs): never
@@ -1034,9 +1040,10 @@ function endPromise(pd, code, maybe, why, extra = {}, at = Date.now()) {
   if (!maybe) { pd.unsent = code; pd.unsentWhy = why; return; }
   pd.failed = code;
   pd.why = why;                                       // said with it in its read: one line, why (DGO-3491)
-  // a refusal keeps the status the direct start answers: the app opened it on another model is 409 (DGO-3491), the
-  // account's limit 402 with its reset and its session (DGO-3091: never a status its sender repeats)
-  pd.start = Promise.reject(Object.assign(new Fail(code === "model-mismatch" ? 409 : code === "usage-limit" ? 402 : 502, code, why), extra));
+  // a refusal keeps the status the direct start answers: the app opened it on another model is 409 (DGO-3491), in a
+  // wider permission mode 409 too (DGO-3863), the account's limit 402 with its reset and its session (DGO-3091: never
+  // a status its sender repeats)
+  pd.start = Promise.reject(Object.assign(new Fail(["model-mismatch", "mode-mismatch"].includes(code) ? 409 : code === "usage-limit" ? 402 : 502, code, why), extra));
   pd.start.catch(() => {});
 }
 
@@ -1830,6 +1837,14 @@ async function startSession(text, owner = false, { fromLine = false } = {}) {
     if (j.was) putBack(j.was, overlapped);
     throw refused;
   }
+  if (askedMode && j.mode_mismatch) {                // said, or — a wider mode than asked — refused and stopped (DGO-3863)
+    const refused = modeOff(j);
+    if (refused) {
+      saidRefused("cold, the app recorded a wider mode", refused, fromLine);
+      if (j.was) putBack(j.was, overlapped);
+      throw refused;
+    }
+  }
   if (j.was) putBack(j.was, overlapped);
   turns.own(j.id, owner);
   delivered.set(j.id, { at: Date.now(), seq: 0 });
@@ -2053,6 +2068,43 @@ function otherModel(j) {
     (e) => console.error(`[bina-claude] ${said} — its turn could not be stopped (${e.code || e.message})`));
   return new Fail(409, "model-mismatch", `the app opened the new conversation on ${got}, not on ${asked}: refused — ` +
                   `it is not ${asked}; a stop of its turn is asked (${j.id})`);
+}
+
+// A new session the app opened in ANOTHER PERMISSION MODE than its start asked (DGO-3863). On a screen whose mode
+// cannot be set (desktop/drive MODE_SETTABLE), a start asking bypassPermissions goes on with no key pressed, in the New
+// page's own mode, and the drive reads back the mode the app recorded: `mode_mismatch: {asked, got}`. Nothing here read
+// it, so the session was handed on as asked: on Examplex (2026-12-20) 0 of its 241 sessions were ever bypassPermissions,
+// and the «default» ones stopped at a Bash approval nobody answered, with no word anywhere but this log's wait lines.
+// A mode NARROWER than asked is SAID — one line here, `mode_mismatch` in /v1/health and on the session (its caller says
+// it where it is heard) — never refused: the work goes on, only a step the app asks a person for waits, and a refusal
+// would stop every start of that office until a person says yes on its screen. A mode WIDER than asked, or one not
+// known, is refused and its turn stopped, as another model is (otherModel): the session may do what it was not given.
+// …except under the widest mode asked: nothing is wider than bypassPermissions, so a record that does not say its mode
+// is said as not known, never refused — else every lane start would be stopped the day the app leaves the field out
+// (the second reader)
+const MODE_RANK = { plan: 0, default: 1, acceptEdits: 2, auto: 3, bypassPermissions: 4 };
+const MODE_WIDEST = Math.max(...Object.values(MODE_RANK));
+const rankOf = (m) => (typeof m === "string" && Object.hasOwn(MODE_RANK, m) ? MODE_RANK[m] : null);
+export const widerMode = (asked, got) => rankOf(asked) !== MODE_WIDEST &&
+  (rankOf(got) === null || rankOf(asked) === null || rankOf(got) > rankOf(asked));
+function modeOff(j) {
+  const asked = String(j.mode_mismatch.asked || ""), got = j.mode_mismatch.got == null ? null : String(j.mode_mismatch.got);
+  const said = `${j.id}: the app opened it in «${got ?? "?"}», not in the asked «${asked}»`;
+  if (widerMode(asked, got)) {
+    drive(["cancel", j.id], "", { ms: STOP_WAIT_MS }).then(
+      (c) => console.error(`[bina-claude] ${said} — ${c.cancelled ? "its turn was stopped" : `nothing to stop (${c.note || "no turn"})`}`),
+      (e) => console.error(`[bina-claude] ${said} — its turn could not be stopped (${e.code || e.message})`));
+    return new Fail(409, "mode-mismatch", `the app opened the new conversation in «${got ?? "an unknown mode"}», not in ` +
+                    `the asked «${asked}»: refused — it may do what it was not given; a stop of its turn is asked (${j.id})`);
+  }
+  modeOffCount++;
+  modeOffLast = { id: j.id, asked, got, at: Date.now() };
+  modeOffOf.set(j.id, { asked, got });
+  if (modeOffOf.size > 400) modeOffOf.delete(modeOffOf.keys().next().value);
+  console.error(`[bina-claude] ${said} — the app's own mode for its folder (this screen's mode cannot be set; only a ` +
+                `person's yes on its screen makes it «${asked}»): a step the app asks a person for waits there ` +
+                `(${modeOffCount} such start(s) since this door started)`);
+  return null;
 }
 
 async function sendTo(rec, text, owner = false, wait = null, onKeys = null) {
@@ -2602,6 +2654,8 @@ async function route(req, res, url) {
                              last_in_ms: signout.last_in, grace_s: ALARM_GRACE / 1000 },
                   max_turns: MAX_TURNS, queued: turns.length(),
                   ...(modeHeld && Date.now() - modeHeld.at < MODE_HOLD_MS ? { mode_unconfirmed: { mode: modeHeld.mode, at: modeHeld.at } } : {}),
+                  // the last start the app opened in another mode than asked, and how many since this door started (DGO-3863)
+                  ...(modeOffLast ? { mode_mismatch: { ...modeOffLast, count: modeOffCount } } : {}),
                   // the hand (DGO-3303): typing now, calls not yet answered, and those waiting for the hand
                   hand: { driving, in_flight: inFlight.size, waiting: handWaiters.length },
                   // sessions in a window of their own (DGO-3303): how many, the most, the room's cap
@@ -2697,7 +2751,8 @@ async function route(req, res, url) {
         const { place, qid } = turns.enqueue("new", id, payload, ownerOf(b));
         return [202, { id, preset: "claude-desktop", queued: true, queue: place, qid, note: queuedNote(place, false, true) }];
       }
-      return [201, { id: await startSession(payload, ownerOf(b)), preset: "claude-desktop" }];
+      const sid = await startSession(payload, ownerOf(b));
+      return [201, { id: sid, preset: "claude-desktop", ...(modeOffOf.has(sid) ? { mode_mismatch: modeOffOf.get(sid) } : {}) }];
     }
     const id = `pending-${crypto.randomUUID()}`;
     pending.set(id, { at: Date.now(), start: null, id: null, set });

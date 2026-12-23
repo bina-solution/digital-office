@@ -27,10 +27,27 @@
  * This file is the wiring only — schemas and registration; the arithmetic lives in lib/cost.js so
  * the tests and the display mock can import it without the harness's own packages.
  */
+import fs from 'node:fs'
+import path from 'node:path'
 import z from 'zod'
 import s from '@deepseek-ai/schemastery'
-import { DEFAULTS } from './pricing.js'
+import { BOOK_FILE, DEFAULTS } from './pricing.js'
 import { fold, initial, view } from './cost.js'
+
+/** The routes' price book (pricing.js BOOK_FILE, written by tools/llm-routes.mjs on the same volume), re-read when it
+ *  changes; a book that is absent or unreadable prices nothing, and every value is published as before. */
+const BOOK = path.join(process.env.DSH_HOME || '/data/dsh', BOOK_FILE)
+let book = { mtime: -1, value: undefined }
+function priceBook() {
+  let mtime
+  try { mtime = fs.statSync(BOOK).mtimeMs } catch { return undefined }
+  if (mtime !== book.mtime) {
+    let value
+    try { value = JSON.parse(fs.readFileSync(BOOK, 'utf8')) } catch { value = undefined }
+    book = { mtime, value }
+  }
+  return book.value
+}
 
 /** The plugin's cordis id, spelled once. */
 export const name = '@bina/dsh-cost-meter'
@@ -132,8 +149,9 @@ export function apply(ctx, config = {}) {
     wire: {
       viewSchema,
       // Read at publish time, not folded: a changed rate or currency re-prices the next value the
-      // browser receives, and a session opened afterwards is priced in the new currency at once.
-      view: (state) => view(state, settings === undefined ? config : settings.get()),
+      // browser receives, and a session opened afterwards is priced in the new currency at once —
+      // and so does the routes' price book (an OpenRouter model, DGO-3871).
+      view: (state) => view(state, settings === undefined ? config : settings.get(), priceBook()),
     },
   })
 }

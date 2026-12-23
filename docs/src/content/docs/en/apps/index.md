@@ -44,6 +44,7 @@ description: Every app of the office, by layer, with its id and what is on in a 
 | Mail | `mail` | yes | |
 | INDOX | `indox` | yes | |
 | API Tools | `apitools` | yes | |
+| Hear | `hear` | no | |
 | Automations | `n8n` | no | yes |
 | Office storage | `drive-local` | no | |
 | Google Drive | `drive-google` | no | |

@@ -50,6 +50,10 @@ services:
       # Which hosts this office serves: the bound on every return-to URL. `.localhost` = every host
       # under it; the domain itself is added separately when the edge carries one.
       - FORWARD_AUTH_ALLOWED_HOSTS=${FORWARD_AUTH_ALLOWED_HOSTS:-.${DEPLOYMENT_DOMAIN:-localhost}}
+      # The office's own domain (DGO-3813): Azaria's address (azaria@<it>, enter.go) and the mails' foot (mail.go).
+      # MAIL_DOMAIN is DEPLOYMENT_DOMAIN unless the office set another; on a machine with no domain it is localhost,
+      # and Azaria's address says so (azaria@localhost) — never a local placeholder on an office with a domain.
+      - FORWARD_AUTH_OFFICE_DOMAIN=${MAIL_DOMAIN:-${DEPLOYMENT_DOMAIN:-localhost}}
       - FORWARD_AUTH_USERS_FILE=/etc/forward-auth/users
       - FORWARD_AUTH_LISTEN=:9078
       # A phone's machine behind its native core (DGO-1090): the core's per-boot token, which the guest's

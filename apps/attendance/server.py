@@ -44,7 +44,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 #: the owner's list (msg 4979): a client's project, Bina Solutions's own work, and the digital office
 PROJECTS = [
     ("exampleu", "דוגמה", "client"),
-    ("kol-barama", "לקוח לדוגמה", "client"),
+    ("exampler", "לקוח לדוגמה", "client"),
     ("bina-internal", "בינה פתרונות · שיחות פנימיות", "internal"),
     ("bina-bizdev", "בינה פתרונות · פיתוח עסקי", "internal"),
     ("bina-investors", "בינה פתרונות · משקיעים", "internal"),

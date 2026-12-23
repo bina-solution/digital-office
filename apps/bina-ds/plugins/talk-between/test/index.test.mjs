@@ -40,7 +40,9 @@ function harness(config = {}, selection = { provider: 'deepseek-official', model
     return { ...d, nextCalled }
   }
   status('running')
-  return { step, status, injected, agent, picks, clock, decide }
+  /** the committed message of a step, as the session's event stream carries it (every provider) */
+  const message = (content) => listeners['session/event']({ id: 's1' }, { type: 'assistant/message', data: { message: { content } } })
+  return { step, status, injected, agent, picks, clock, decide, message }
 }
 
 test(`the command after ${AFTER} with no word brings one reminder; the reminded step keeps its thinking`, () => {
@@ -132,28 +134,36 @@ test('an inbox or a selection that refuses leaves the turn as it was', () => {
   assert.equal(agent.model.current().reasoningEffort, 'high')
 })
 
-test(`up to ${HARD_AFTER} silent calls pass the gate; the next one is refused until the model speaks`, async () => {
-  const { step, decide } = harness()
+test(`past ${HARD_AFTER} silent calls the next tool call is reminded to speak and still runs (never a denial)`, async () => {
+  const { step, decide, injected } = harness()
   step(3)
   assert.equal((await decide()).kind, 'allow')
+  assert.equal(injected.length, 0)
   step(3)
-  assert.equal((await decide()).kind, 'allow')                      // exactly six silent calls still pass
-  step(1)
-  const denied = await decide()
-  assert.equal(denied.kind, 'deny')
-  assert.equal(denied.nextCalled, false)
-  assert.match(denied.reason, /כבר 7 פקודות/)
-  assert.equal((await decide()).kind, 'deny')                      // still admitted to neither the first nor a retry
+  assert.equal((await decide()).kind, 'allow')                      // exactly six silent calls: no gate reminder
+  assert.equal(injected.length, 1)                                  // the count passed `after` at step 2 — one reminder
+  step(1)                                                           // seven silent: the gate reminds, the call runs
+  assert.equal((await decide()).kind, 'allow')
+  assert.equal((await decide()).nextCalled, true)
+  assert.equal(injected.length, 2)
+  assert.match(injected[1].content[0].text, /כבר 7 פקודות/)
+  assert.match(injected[1].content[0].text, /אל תעצור/)
 })
 
-test('a word opens the gate again, and the calls of the step that spoke count from zero', async () => {
-  const { step, decide } = harness()
-  step(3); step(3); step(1)
-  assert.equal((await decide()).kind, 'deny')
-  step(3, 'מצאתי את הסיבה; עכשיו מריץ את התיקון.')                  // words, then three calls
+test('the gate reminder comes once per silent call past the ceiling, and words reset the count', async () => {
+  const { step, decide, injected } = harness()
+  step(3); step(3); step(1)                                         // 7 silent
+  const before = injected.length
+  await decide()                                                    // 7: reminded, allowed
+  await decide()
+  assert.equal(injected.length, before + 1)                         // 7 still: no second reminder in the same step
+  step(1)                                                           // 8
   assert.equal((await decide()).kind, 'allow')
-  step(3)
+  assert.equal(injected.length, before + 2)                         // one more silent call: one more reminder
+  step(1, 'מצאתי את הסיבה; עכשיו מריץ את התיקון.')                  // words, then one call
+  step(2)                                                           // 3 silent since the words
   assert.equal((await decide()).kind, 'allow')
+  assert.equal(injected.length, before + 2)                         // no gate reminder below the ceiling
 })
 
 test('a tool call with no agent, or of an agent the plugin never saw, passes untouched', async () => {
@@ -161,4 +171,38 @@ test('a tool call with no agent, or of an agent the plugin never saw, passes unt
   step(7)
   assert.equal((await decide(null)).kind, 'allow')
   assert.equal((await decide({ session: { id: 'other' } })).kind, 'allow')
+})
+
+test('words seen only in the committed message reset the count (the Anthropic route, DGO-3927)', () => {
+  const { step, injected, message } = harness()
+  for (let i = 0; i < 6; i++) {
+    step(1)                                               // the stream carries no text-delta on this route
+    message([{ type: 'text', text: 'מצאתי X, עכשיו Y.' }, { type: 'tool-call', id: 'c' }])
+  }
+  assert.equal(injected.length, 0)
+})
+
+test('the message may come before the stream ends: the step still counts as spoken', () => {
+  const h = harness()
+  for (let i = 0; i < 6; i++) {
+    h.message([{ type: 'text', text: 'ממשיך.' }, { type: 'tool-call', id: 'c' }])
+    h.step(1)
+  }
+  assert.equal(h.injected.length, 0)
+})
+
+test('a message with no words leaves the count alone', () => {
+  const { step, injected, message } = harness()
+  for (let i = 0; i < 4; i++) { step(1); message([{ type: 'tool-call', id: 'c' }]) }
+  assert.equal(injected.length, 1)
+})
+
+test('a map of providers runs the reminded step at that route\'s own least effort (Anthropic: low)', () => {
+  const { step, agent, picks } = harness({ providers: { 'deepseek-official': 'off', anthropic: 'low' } },
+    { provider: 'anthropic', model: 'claude-opus-5-5', reasoningEffort: 'max' })
+  step(4)
+  assert.equal(agent.model.current().reasoningEffort, 'low')
+  step(0, 'מדבר.')
+  assert.equal(agent.model.current().reasoningEffort, 'max')
+  assert.deepEqual(picks, ['low', 'max'])
 })

@@ -237,7 +237,7 @@
         "instance": "redis",
         "db": 0,
         "durable": false,
-        "note": "shared, declared here: n8n's queue (bull:*) and caches (n8n:cache:*, n8n.exec.*), INDOX's process locks (n8n.process_lock.*) and markers (incoming_docs_actions:*, TTL), telegram's desk ledger (dgo:desk:*, 30-day TTL), chat's relay and every app's event stream (dgo:flow:*, 30-day TTL) - measured 2026-11-10 on vps1 and the Mac (DGO-1512): no key without a TTL outside n8n's queue and cache; platform-base/redis/hooks/backup re-proves it on every export"
+        "note": "shared, declared here: n8n's queue (bull:*) and caches (n8n:cache:*, n8n.exec.*), INDOX's process locks (n8n.process_lock.*) and markers (incoming_docs_actions:*, TTL), telegram's desk ledger (dgo:desk:*, 30-day TTL), azaria-group's keys (dgo:azaria-group:*, each with a TTL - the screen's list of who answers, model-choices, a day), and two windows that never expire and are no state: every app's event stream (dgo:flow:<app>, XADD MAXLEN ~1000, the newest thousand events) and the group relay's live status (dgo:telegram:relay:status, rewritten each minute, judged by its own `at`) - measured 2026-12-19 on the HP (DGO-1512): no key without a TTL but n8n's queue and cache and those two; platform-base/redis/hooks/backup carries that list for db0 and re-proves it on every export"
       }
     ]
   },

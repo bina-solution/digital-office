@@ -19,9 +19,11 @@ import (
 	"html/template"
 	"io"
 	"net/http"
+	"os"
+	"strings"
 )
 
-//go:embed ui/page.css ui/bina-wall.svg ui/pages.html ui/return.js ui/reveal.js ui/account.js
+//go:embed ui/page.css ui/bina-wall.svg ui/pages.html ui/return.js ui/reveal.js ui/account.js ui/og.png
 var uiFiles embed.FS
 
 var (
@@ -34,6 +36,9 @@ var (
 	revealJS = uiFile("ui/reveal.js")
 	// the account and members pages' script (ui/account.js, DGO-2843): the invitation link selected, a removal asked
 	accountJS = uiFile("ui/account.js")
+	// the picture a shared link shows (og:image, DGO-3221): the official 512 px mark — a link to the office in a
+	// chat opens here, at the sign-in page, and Telegram shows no SVG; an absolute address, as a preview needs
+	ogPNG = uiFile("ui/og.png")
 	// The stylesheet's address carries its own hash: it is cached for a day, and a binary with a new
 	// sheet asks for a new address instead of being served yesterday's. The scripts the same way.
 	pageCSSVersion   = version(pageCSS)
@@ -46,7 +51,9 @@ var (
 			"js":      func() string { return returnJSVersion },
 			"reveal":  func() string { return revealJSVersion },
 			"account": func() string { return accountJSVersion },
-			"head":    func(title, base string) pageHead { return pageHead{Title: title, Base: base} },
+			// this app's public address (FORWARD_AUTH_EXTERNAL_URL): a link preview's image must be absolute
+			"site": func() string { return strings.TrimRight(os.Getenv("FORWARD_AUTH_EXTERNAL_URL"), "/") },
+			"head": func(title, base string) pageHead { return pageHead{Title: title, Base: base} },
 			// a page that holds more than a form — the account, the office's people (account.go): the wide card
 			"wide": func(title string) pageHead { return pageHead{Title: title, Wide: true} },
 		}).
@@ -152,6 +159,9 @@ func serveUI(w http.ResponseWriter, r *http.Request) {
 	case "/ui/account.js":
 		body = accountJS
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	case "/ui/og.png":
+		body = ogPNG
+		w.Header().Set("Content-Type", "image/png")
 	case "/bina-wall.svg":
 		body = wallSVG
 		w.Header().Set("Content-Type", "image/svg+xml")

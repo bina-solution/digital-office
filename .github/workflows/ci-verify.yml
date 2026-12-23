@@ -803,6 +803,14 @@ jobs:
       # the old dark ground after the palette moved (DGO-1593), so the phone showed another office. Static, office-free.
       - name: G141 — every colour of the Android app is its token's value
         run: python3 scripts/refactor/android-palette-lint.py --self-test && python3 scripts/refactor/android-palette-lint.py
+      # G142 — a service that moved to another app is called by its new name (DGO-3808): the transcriber was apitools'
+      # part and is the app hear; its old name answers for one release only. Static, office-free.
+      - name: G142 — nothing calls a service by the name it had before it moved
+        run: python3 scripts/refactor/moved-service-lint.py --self-test && python3 scripts/refactor/moved-service-lint.py --strict
+      # G144 — Azaria's context is ONE main file per language, each in its language (DGO-3962): a fresh session opened
+      # with ~74 KB from nine places, most of it English. Static, office-free.
+      - name: G144 — Azaria's context is one main file per language
+        run: python3 scripts/refactor/azaria-context-lint.py --self-test && python3 scripts/refactor/azaria-context-lint.py
       # G18 — a healthcheck must probe the APP, not itself. chat probed a
       # node:22-slim image with `curl`, which that image does not have, so every check died with
       # "exec: curl: executable file not found" and the container reported unhealthy forever while

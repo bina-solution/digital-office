@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""test_ci — the CI app's engine (apps/ci/ci.py, DGO-3855) says what its history holds, and never counts a minute twice.
+
+Each case builds a throwaway git repository (three commits: two trees, the third the first's tree again) and a
+history beside it in the shape the git app's listRuns / listRunJobs / jobLog give, then reads the engine's answers:
+
+  * gate_lines() reads gates.sh's «PASS <gate> (N s)» / «FAIL …» lines and puts a `held:` line under its «(0 s)» pass;
+  * waste() files each run under ONE kind: a tree its workflow had passed on, a red learned again on the same tree, a
+    cancelled run — and never a run on a commit the checkout lacks (`unknown_tree_runs`);
+  * a rerun's queue wait starts at its own attempt, never at the first ask; a job carried over from an earlier attempt
+    is runner time but in no kind; a job no runner took is waiting, never runner time, and a run none was taken for
+    waited until it left the queue; an old job GitHub returns without steps still ran;
+  * a log GitHub says it lacks is asked again until it is old or said three times, and a 404 of the hop's own never
+    marks it gone;
+  * gates_report() counts a gate run again on a tree that gate had passed on, and a held gate as held, not ran;
+  * inert_folders() reads packaging/dgo/internal/ci/affected.go's `Inert` from this checkout (one list, not two).
+
+    python3 apps/ci/test_ci.py
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+
+
+def load(repo: pathlib.Path | None, data: pathlib.Path | None):
+    for k, v in (("DGO_CI_REPO", repo), ("DGO_CI_DATA", data)):
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = str(v)
+    spec = importlib.util.spec_from_file_location(f"ci_under_test_{id(repo)}", HERE / "ci.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def git(repo: pathlib.Path, *args: str) -> str:
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t"}
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True,
+                          env=env).stdout.strip()
+
+
+def job(name: str, start: str, end: str, conclusion: str = "success", runner: str = "portable-ssd") -> dict:
+    return {"id": abs(hash((name, start))) % 10**9, "name": name, "status": "completed", "conclusion": conclusion,
+            "started_at": start, "completed_at": end, "runner": runner, "steps": [
+                {"name": "Set up job", "started_at": start, "completed_at": start[:-3] + "30Z"}]}
+
+
+class Engine(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.tmp.name)
+        self.repo, self.data = root / "repo", root / "data"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q")
+        (self.repo / "a.txt").write_text("one\n")
+        git(self.repo, "add", "a.txt")
+        git(self.repo, "commit", "-qm", "A")
+        self.A = git(self.repo, "rev-parse", "HEAD")
+        (self.repo / "a.txt").write_text("two\n")
+        git(self.repo, "commit", "-qam", "B")
+        self.B = git(self.repo, "rev-parse", "HEAD")
+        (self.repo / "a.txt").write_text("one\n")                 # C: a new commit on A's very tree
+        git(self.repo, "commit", "-qam", "C")
+        self.C = git(self.repo, "rev-parse", "HEAD")
+        self.ci = load(self.repo, self.data)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def history(self, runs: list[tuple], gates: dict | None = None):
+        """runs: (id, sha, conclusion, created, started, attempt, [jobs])"""
+        rs, js = {}, {}
+        for rid, sha, concl, created, started, attempt, jobs in runs:
+            rs[str(rid)] = {"id": rid, "head_sha": sha, "path": ".github/workflows/gates-hosted.yml",
+                            "workflow": "gates-hosted", "branch": "dgo-stable", "status": "completed",
+                            "conclusion": concl, "created_at": created, "started_at": started, "attempt": attempt}
+            js[str(rid)] = {"jobs": jobs, "_attempt": attempt}
+        self.data.mkdir(parents=True, exist_ok=True)
+        (self.data / "runs.json").write_text(json.dumps(rs))
+        (self.data / "jobs.json").write_text(json.dumps(js))
+        if gates is not None:
+            (self.data / "gates.json").write_text(json.dumps(gates))
+
+    def test_gate_lines_read_pass_fail_and_held(self):
+        log = ["\ufeff2026-12-20T09:50:03.1Z Current runner version: '2.338.2'",
+               "2026-12-20T10:00:01.1Z   PASS  ownership-lint  (7 s)",
+               "2026-12-20T10:00:02.1Z   PASS  layering-lint  (0 s)",
+               "2026-12-20T10:00:02.2Z       held: passed on this tree (run 1)",
+               "2026-12-20T10:05:00.1Z   FAIL  plane-tests-lint  (3300 s)",
+               "2026-12-20T10:05:00.2Z       held: never under a FAIL"]
+        got = self.ci.gate_lines(log)
+        self.assertEqual([(g["gate"], g["verdict"], g["secs"]) for g in got],
+                         [("ownership-lint", "PASS", 7), ("layering-lint", "PASS", 0), ("plane-tests-lint", "FAIL", 3300)])
+        self.assertEqual(got[1]["held"], "passed on this tree (run 1)")
+        self.assertEqual(got[0]["held"], "")
+        self.assertEqual(got[2]["held"], "", "a held line belongs under a 0 s pass only")
+
+    def ago(self, minutes: int) -> str:
+        import datetime
+        now = self.ci.now().replace(second=0, microsecond=0)
+        return (now - datetime.timedelta(minutes=minutes)).isoformat().replace("+00:00", "Z")
+
+    def test_each_run_is_filed_under_one_kind(self):
+        a = self.ago
+        self.history([
+            (1, self.A, "success", a(600), a(600), 1, [job("gates", a(599), a(540))]),             # 59 min, useful
+            (2, self.C, "success", a(480), a(480), 1, [job("gates", a(478), a(418))]),             # A's tree: 60
+            (3, self.B, "failure", a(360), a(360), 1, [job("gates", a(360), a(330))]),             # a new red: 30
+            (4, self.B, "failure", a(300), a(300), 1, [job("gates", a(300), a(250))]),             # same red: 50
+            (5, self.B, "cancelled", a(240), a(240), 1, [job("gates", a(240), a(230), "cancelled")]),  # 10
+            (6, "f" * 40, "success", a(200), a(200), 1, [job("gates", a(200), a(150))]),           # not here
+            (7, self.B, "success", a(120), a(60), 2, [job("gates", a(57), a(30))]),                # attempt 2: 27
+        ])
+        w = self.ci.waste(7)
+        k = w["kinds"]
+        self.assertEqual((k["same_tree"]["runs"], k["same_tree"]["min"]), (1, 60.0))
+        self.assertEqual((k["failed_then_same"]["runs"], k["failed_then_same"]["min"]), (1, 50.0))
+        self.assertEqual((k["cancelled"]["runs"], k["cancelled"]["min"]), (1, 10.0),
+                         "a cancelled run is filed as cancelled, even after a red on its tree — once")
+        self.assertEqual(w["unknown_tree_runs"], 1)
+        self.assertEqual(w["total_min"], 59 + 60 + 30 + 50 + 10 + 50 + 27)
+        self.assertEqual(w["reruns_counted_not_timed"], 1)
+        self.assertEqual(w["rerun_span_up_to_min"], 60.0)
+        # the rerun waited 3 minutes from ITS attempt's start, not 63 from the first ask
+        r7 = [r for r in self.ci.recent(10)["runs"] if r["id"] == 7][0]
+        self.assertEqual(r7["wait_min"], 3.0)
+
+    def test_a_job_cancelled_in_the_queue_is_waiting_not_runner_time(self):
+        a = self.ago
+        queued = {"id": 9, "name": "carrier", "status": "completed", "conclusion": "cancelled",
+                  "started_at": a(100), "completed_at": a(77), "runner": "", "steps": []}
+        self.history([(1, self.A, "cancelled", a(100), a(100), 1, [queued, job("gates", a(90), a(80), "cancelled")])])
+        w = self.ci.waste(7)
+        self.assertEqual(w["total_min"], 10.0, "the 23 queued minutes of a job no runner took are not runner time")
+        self.assertEqual(w["wait_min"], 10.0, "the wait runs to the first job a runner TOOK")
+        self.assertEqual(w["wait_self_min"], 10.0)
+        r = self.ci.recent(5)["runs"][0]
+        self.assertEqual([j["name"] for j in r["jobs"]], ["gates"])
+
+    def test_a_job_carried_from_an_earlier_attempt(self):
+        a = self.ago
+        old = job("decide", a(400), a(395))                       # attempt 1's, not run again
+        new = job("gates", a(118), a(60), "failure")              # attempt 3's
+        self.history([(1, self.B, "failure", a(420), a(120), 3, [old, new])])
+        w = self.ci.waste(7)
+        self.assertEqual(w["total_min"], 5 + 58, "each listed job ran once: both are runner time")
+        self.assertEqual(w["wait_min"], 2.0, "the wait is the last attempt's, to ITS first job — never 0 from the "
+                         "carried job, never 302 from the first ask")
+        js = {j["name"]: j["carried"] for j in self.ci.recent(5)["runs"][0]["jobs"]}
+        self.assertEqual(js, {"decide": True, "gates": False})
+
+    def test_an_old_job_without_steps_still_ran(self):
+        a = self.ago
+        old = job("gates", a(90), a(60))
+        old["steps"] = []                                         # GitHub stops returning an old job's steps
+        self.history([(1, self.A, "success", a(100), a(100), 1, [old])])
+        self.assertEqual(self.ci.waste(7)["total_min"], 30.0, "a runner named is a job a runner took")
+
+    def test_a_kind_files_the_last_attempt_only(self):
+        a = self.ago
+        green = job("gates", a(400), a(300))                      # attempt 1's, green, not run again
+        stopped = job("phone", a(118), a(110), "cancelled")       # attempt 2's, cancelled
+        self.history([(1, self.B, "cancelled", a(420), a(120), 2, [green, stopped])])
+        w = self.ci.waste(7)
+        self.assertEqual(w["total_min"], 108.0, "both ran: both are runner time")
+        self.assertEqual(w["kinds"]["cancelled"]["min"], 8.0, "the carried green 100 minutes were never cancelled")
+
+    def test_a_run_no_runner_took_waited_until_it_left_the_queue(self):
+        a = self.ago
+        q = {"id": 7, "name": "apk", "status": "completed", "conclusion": "cancelled", "started_at": a(50),
+             "completed_at": a(20), "runner": "", "steps": []}
+        self.history([(1, self.A, "cancelled", a(50), a(50), 1, [q])])
+        w = self.ci.waste(7)
+        self.assertEqual((w["total_min"], w["wait_min"], w["wait_never_min"], w["wait_self_min"]), (0.0, 30.0, 30.0, 0.0))
+        r = self.ci.recent(5)["runs"][0]
+        self.assertEqual((r["jobs"], r["queued"], r["jobs_read"]), ([], ["apk"], True))
+        rep = self.ci.runs_report(7)["workflows"]["gates-hosted.yml"]
+        self.assertEqual(rep["wait_p50_min"], 30.0)
+
+    def test_a_404_is_gone_only_when_github_said_it_long_enough(self):
+        a = self.ago
+        self.history([(1, self.A, "success", a(100), a(100), 1, [job("gates", a(90), a(60))])])
+        runs = json.loads((self.data / "runs.json").read_text())
+        jobs = json.loads((self.data / "jobs.json").read_text())
+        jid = str(jobs["1"]["jobs"][0]["id"])
+        (self.data / "gates.json").unlink(missing_ok=True)
+        asked = []
+
+        def say(code, provider):
+            def call(api, op, body, timeout=90):
+                asked.append(body["job"])
+                raise self.ci.GitAppError("jobLog: HTTP 404", code, provider)
+            return call
+        self.ci.call = say(404, False)                            # the hop's own 404: no word about the log
+        self.ci.pull_gate_logs("x", "acc", "repo", runs, jobs)
+        self.assertNotIn(jid, json.loads((self.data / "gates.json").read_text()))
+        self.ci.call = say(404, True)                             # GitHub's: a day-old log, asked again twice more
+        for n in (1, 2):
+            self.ci.pull_gate_logs("x", "acc", "repo", runs, jobs)
+            self.assertEqual(json.loads((self.data / "gates.json").read_text())[jid].get("missing"), n)
+        self.ci.pull_gate_logs("x", "acc", "repo", runs, jobs)
+        self.assertTrue(json.loads((self.data / "gates.json").read_text())[jid].get("gone"))
+        self.ci.pull_gate_logs("x", "acc", "repo", runs, jobs)
+        self.assertEqual(len(asked), 4, "a gone log is never asked again")
+
+    def test_a_tree_passed_on_another_branch_proves_nothing_here(self):
+        a = self.ago
+        self.history([(1, self.A, "success", a(300), a(300), 1, [job("gates", a(299), a(280))]),
+                      (2, self.C, "success", a(200), a(200), 1, [job("gates", a(199), a(180))])])
+        runs = json.loads((self.data / "runs.json").read_text())
+        runs["2"]["branch"] = "hp-dgo"
+        (self.data / "runs.json").write_text(json.dumps(runs))
+        self.assertEqual(self.ci.waste(7)["kinds"]["same_tree"]["runs"], 0)
+
+    def test_cancelled_on_a_new_tree_is_cancelled(self):
+        now = self.ci.now().replace(microsecond=0)
+        s = lambda m: (now - __import__("datetime").timedelta(minutes=m)).isoformat().replace("+00:00", "Z")
+        self.history([(1, self.A, "success", s(300), s(300), 1, [job("gates", s(299), s(240))]),
+                      (2, self.B, "cancelled", s(200), s(200), 1, [job("gates", s(199), s(180), "cancelled")])])
+        k = self.ci.waste(7)["kinds"]
+        self.assertEqual((k["cancelled"]["runs"], k["cancelled"]["min"]), (1, 19.0))
+        self.assertEqual(k["same_tree"]["runs"] + k["failed_then_same"]["runs"], 0)
+
+    def test_gates_again_on_a_passed_tree(self):
+        self.history([], gates={
+            "11": {"sha": self.A, "started_at": "2099-01-01T00:00:00Z", "whole": True,
+                   "gates": [{"gate": "g1", "verdict": "PASS", "secs": 40, "at": "2099-01-01T00:01:00", "held": ""}]},
+            "12": {"sha": self.C, "started_at": "2099-01-01T01:00:00Z", "whole": True,
+                   "gates": [{"gate": "g1", "verdict": "PASS", "secs": 30, "at": "2099-01-01T01:01:00", "held": ""},
+                             {"gate": "g2", "verdict": "PASS", "secs": 0, "at": "2099-01-01T01:02:00",
+                              "held": "passed on this tree"}]},
+        })
+        g = self.ci.gates_report(7)["gates"]
+        self.assertEqual((g["g1"]["ran"], g["g1"]["again"], g["g1"]["again_secs"]), (2, 1, 30))
+        self.assertEqual((g["g2"]["ran"], g["g2"]["held"]), (0, 1))
+
+    def test_no_history_is_said_not_guessed(self):
+        with self.assertRaises(SystemExit):
+            self.ci.waste(7)
+        self.assertEqual(self.ci.main(["runs"]), 2)
+
+
+class ReadsWhereItIsHeld(unittest.TestCase):
+    def test_inert_is_affected_go_s(self):
+        ci = load(None, pathlib.Path(tempfile.gettempdir()) / "ci-test-unused")
+        inert = ci.inert_folders()
+        self.assertIsNotNone(inert, "packaging/dgo/internal/ci/affected.go's Inert could not be read")
+        self.assertIn("issues/", inert)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

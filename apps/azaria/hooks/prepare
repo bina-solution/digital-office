@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+#: prepare — the Claude memory Azaria reads at start: its folder named in .env (BINA_DS_AGENT_MEMORY), mounted read-only
+# Run by `dgo run` before the services start (run_app_hooks), and by hand as `./dgo bina-ds prepare`.
+#
+# Claude Code starts every session with AGENTS.md and the index of its memory (MEMORY.md, a line per note); Azaria
+# started with AGENTS.md alone (DGO-3117: «Azaria, on any provider, loads at start the same entry Claude does»). The
+# memory is the Claude app's, outside the checkout, under the key of the folder it was opened in —
+# ~/.claude/projects/<that path, every character but a letter or a digit as ->/memory — and on a Windows office in the
+# profile of the user whose %USERPROFILE%\.dgo\office.json names this checkout (scripts/windows/office-record.ps1);
+# on a Linux office (vps1, the Dell) its checkout owner's own. (On the Mac this runs in the Lima guest, which does not
+# see macOS's Claude: nothing is found there.) No pointer joins the two from Windows without an administrator (a
+# symbolic link needs one; a junction reaches local volumes only, not WSL's disk — DGO-3117), so the folder is found
+# here, on the host, and NAMED in .env: every caller of compose — dgo, app-management, Azaria's own
+# `dgo` — reads that one line, and bina-ds compiles one way whoever asks. (An exported variable would be empty in a
+# container that runs compose, which cannot see /mnt/c.) A folder whose name holds a character a .env line does not
+# carry as it is (a space, $, #, a quote) is not named, and the hook says so; nor is one the app shortened (a path
+# of about 200 characters or more gets a hashed key): both are said as «nothing found».
+#
+# A folder the office named is kept while it is there. One that is gone is not let go here: compose makes an empty
+# folder at that path and Azaria's memory row says it found nothing, while this hook — which may run in a container,
+# where the drive is not mounted at all — cannot tell «gone» from «not visible from here». The next one found
+# replaces it.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"   # say, read_env_value, env_set, npath
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+KEY=BINA_DS_AGENT_MEMORY
+have="$(read_env_value "${KEY}")"
+if [ -n "${have}" ] && [ -d "${have}" ]; then
+  say "[bina-ds] Azaria reads the office's memory from ${have} (${KEY})"
+  exit 0
+fi
+# The tests' own trees; the machine's otherwise. Windows drives are where WSL mounts them; the office's Windows name is
+# the one dgo.cmd runs it from (`wslpath -w`), which is what office.json records.
+WIN="${BINA_DS_WINDOWS_ROOT:-/mnt}"
+office="${BINA_DS_OFFICE_WINDOWS_DIR-}"
+if [ -z "${office}" ] && [ -z "${BINA_DS_OFFICE_WINDOWS_DIR+set}" ] && command -v wslpath >/dev/null 2>&1; then
+  office="$(wslpath -w "${REPO_ROOT}" 2>/dev/null || true)"
+fi
+claude_home="${BINA_DS_CLAUDE_HOME-}"
+if [ -z "${claude_home}" ] && [ -z "${BINA_DS_CLAUDE_HOME+set}" ]; then
+  claude_home="$(getent passwd "$(stat -c %U "${REPO_ROOT}" 2>/dev/null)" 2>/dev/null | cut -d: -f6)"
+fi
+found="$(python3 - "${office}" "$(npath "${WIN}")" "$(npath "${claude_home}")" "$(npath "${REPO_ROOT}")" <<'PY'
+import glob, json, os, re, sys
+office, win, home, repo = sys.argv[1:5]
+
+def key(path):                      # the app's own key of a folder: every character but a letter or a digit as -
+    return re.sub(r"[^A-Za-z0-9]", "-", path.strip().rstrip("\\/"))
+
+def same(a, b):                     # one Windows folder: case and \\wsl$ vs \\wsl.localhost do not matter
+    n = lambda p: p.strip().rstrip("\\").lower().replace("\\\\wsl$\\", "\\\\wsl.localhost\\")
+    return bool(a.strip()) and n(a) == n(b)
+
+if office:                          # a Windows office: the record of the user whose office this checkout is
+    for rec in sorted(glob.glob(os.path.join(win, "*", "Users", "*", ".dgo", "office.json"))):
+        try:
+            with open(rec, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(d, dict) or not same(str(d.get("dir") or ""), office):
+            continue
+        profile = os.path.dirname(os.path.dirname(rec))
+        for folder in (d.get("dir"), d.get("from")):   # the folder's key; after a move, the old one's
+            m = os.path.join(profile, ".claude", "projects", key(str(folder or "")), "memory")
+            if folder and os.path.isdir(m):
+                print(m)
+                sys.exit(0)
+if home:                            # a Linux office (or a Windows one whose record has none): the owner's own Claude
+    m = os.path.join(home, ".claude", "projects", key(repo), "memory")
+    if os.path.isdir(m):
+        print(m)
+PY
+)"
+if [ -n "${found}" ] && [[ ! "${found}" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+  say "[bina-ds] the office's memory is in a folder whose name a .env line does not carry as it is: not named (${KEY})"
+elif [ -n "${found}" ]; then
+  env_set "${KEY}" "${found}" && say "[bina-ds] Azaria reads the office's memory from ${found} (${KEY} written to .env)"
+elif [ -n "${have}" ]; then
+  say "[bina-ds] the memory folder ${KEY} names is not here, and no other was found: Azaria's memory row reads nothing"
+else
+  say "[bina-ds] no Claude memory for this office here: Azaria starts with AGENTS.md alone"
+fi
+exit 0

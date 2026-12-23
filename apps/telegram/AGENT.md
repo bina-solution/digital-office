@@ -53,7 +53,7 @@ The answerer of «Bina Solutions Main» works by `relay/DESK.md` (read it first)
 ```
 
 Every 10 min when idle the relay hands the answerer «DESK SWEEP» (what is open); a session that can no longer take a
-message is replaced by itself (relay/BRIEF.md, DGO-2501). `./dgo telegram channel status` grades the whole channel (exit 0/1/2) — a health round reads it.
+message is replaced by itself (relay/BRIEF.<lang>.md, DGO-2501). `./dgo telegram channel status` grades the whole channel (exit 0/1/2) — a health round reads it.
 
 ## Traps
 

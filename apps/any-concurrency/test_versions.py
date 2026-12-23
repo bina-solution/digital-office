@@ -119,7 +119,7 @@ class VersionsTest(unittest.TestCase):
     def test_a_client_office_follows_the_public_main(self):
         """A client office (DGO-3540): origin is the public copy — main and dev only, one tagged commit per release —
         and the office stands on office/<name>, its own commits over the release it took. Read as dgo-stable, its
-        card said «no remote here carries dgo-stable» and never offered the update (Kol BaRama, 2026-12-19)."""
+        card said «no remote here carries dgo-stable» and never offered the update (Exampler, 2026-12-19)."""
         saved = versions.GIT_DIR
         with tempfile.TemporaryDirectory() as r:
             sh(r, "init", "-q", "-b", "main")

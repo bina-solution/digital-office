@@ -68,6 +68,16 @@ file (`./dgo telegram media <chat> <msg>` — a screenshot is part of the reques
    simple action turns into work**: that last one is also an `issues/` file in the same session (AGENTS.md rule 12),
    and the note names it. `desk show N` reads them back; a session that starts on the item reads what the last one
    learned instead of measuring it again.
+   **Once, where it belongs** (the owner, msg 6298: «נראה שאתה רק מגיב במלא מקומות אותו דבר ולא באמת מתקדם»,
+   DGO-3835). The comment goes to the item that holds the request; an item it only touched gets it when the note names
+   it. No item gets the same words twice in a day, from any request; a note that says only what the request's last
+   note said is not kept. A wait several requests share (a release, another item's work) is ONE note, on the blocker's
+   item: `--on DGO-n`. Note what moved; nothing moved is no note.
+
+   **Its time is the clock's** (the owner, msg 6227, DGO-3829). The comment carries its own UTC time; a stamp in the
+   note's head is from `date -u`, or there is none. A head later than the clock («20.12 01:0xZ» written at 19.12
+   22:5xZ: Israel time marked Z) is refused by `desk note`, and by `tasks comment` when the stamp has its date. A time
+   to come (a promise's due time) goes after the head's own stamp, or in the body.
 
 ## Done, and closed
 

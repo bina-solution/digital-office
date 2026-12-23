@@ -338,7 +338,7 @@ function renderAccount() {
     // where he opens this. The number is the account's own, filled in from «מה מחובר»; Telegram sends the code into
     // its app, and he types it here. The QR stays, for a screen beside the phone.
     h += `<div class="note" style="margin:8px 0">מחברים מחדש את חשבון הטלגרם: טלגרם שולח קוד ליישום בטלפון, ומקלידים אותו כאן.</div>
-      ${s.office_api_pair ? "" : `<div class="note" style="margin:8px 0">למשרד אין עדיין מפתח API של טלגרם: מעתיקים מ-my.telegram.org ← API development tools את שני הערכים.</div>
+      ${s.office_api_pair ? "" : `<div class="note" style="margin:8px 0">ללשכה אין עדיין מפתח API של טלגרם: מעתיקים מ-my.telegram.org ← API development tools את שני הערכים.</div>
       <label for="api-id">App api_id</label><input id="api-id" class="ltr" inputmode="numeric" autocomplete="off">
       <label for="api-hash">App api_hash</label><input id="api-hash" class="ltr" autocomplete="off" spellcheck="false">`}
       <label for="phone">מספר הטלפון של החשבון</label><input id="phone" class="ltr" inputmode="tel" placeholder="+972…" value="${esc(phoneOf(CONNS))}">

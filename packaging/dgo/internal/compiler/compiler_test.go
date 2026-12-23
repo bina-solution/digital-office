@@ -244,6 +244,22 @@ func TestAContainerAppPullsInTheRuntime(t *testing.T) {
 	if out, errb, code := run(t, repo); code != 0 || out != "apps b\nplatform-base containers\n" {
 		t.Fatalf("containers not named: code %d out %q err %q", code, out, errb)
 	}
+	// «עדכונים» likewise (DGO-3844 step 3): every office runs its Updates door unless its state names it off
+	updatesApp := manifest("updates", 1, "")
+	repo = fixture(t, map[string]string{
+		"apps/b/app.json":                manifest("b", 3, ""),
+		"platform-base/updates/app.json": updatesApp,
+	}, stateHead+"  b: { enabled: true }\n")
+	if out, errb, code := run(t, repo); code != 0 || out != "apps b\nplatform-base updates\n" {
+		t.Fatalf("updates not named: code %d out %q err %q", code, out, errb)
+	}
+	repo = fixture(t, map[string]string{
+		"apps/b/app.json":                manifest("b", 3, ""),
+		"platform-base/updates/app.json": updatesApp,
+	}, stateHead+"  b: { enabled: true }\n  updates: { enabled: false }\n")
+	if out, errb, code := run(t, repo); code != 0 || out != "apps b\n" {
+		t.Fatalf("updates named off: code %d out %q err %q", code, out, errb)
+	}
 
 	repo = fixture(t, map[string]string{
 		"apps/a/app.json":           manifest("a", 3, `"compose":"docker-compose.yml"`),
@@ -475,6 +491,38 @@ func TestLegacyAppIDIsNormalised(t *testing.T) {
 	}
 }
 
+// TestPartThatBecameAnAppRunsWhereThePartRan is test_a_part_that_became_an_app_runs_where_the_part_ran (DGO-3808):
+// apitools' part `apitools-asr` is the app hear, read by load_state() and LoadState the same way.
+func TestPartThatBecameAnAppRunsWhereThePartRan(t *testing.T) {
+	cases := []struct{ body, want, note string }{
+		{"  apitools: { state: enabled, linked: dell }\n", `{"by":"migration","linked":"dell","state":"enabled"}`,
+			"apitools ran its part 'apitools-asr', which is the app 'hear' now"},
+		{"  apitools: { state: enabled }\n  apitools-asr: { state: disabled, by: cli }\n", `{"by":"cli","state":"disabled"}`,
+			"'apitools-asr' was a part of apitools and is the app 'hear' now"},
+		{"  apitools: { state: enabled }\n  hear: { state: disabled, linked: dell }\n", `{"linked":"dell","state":"disabled"}`, ""},
+		{"  apitools: { state: disabled }\n", "", ""},
+		{"  apitools: { state: 5 }\n", "", ""},
+	}
+	for _, c := range cases {
+		repo := fixture(t, map[string]string{}, stateHead+c.body)
+		var out, errb bytes.Buffer
+		st, err := LoadState(repo, &out, &errb)
+		if err != nil {
+			t.Fatalf("%q: %v", c.body, err)
+		}
+		got := ""
+		if e, has := st.Apps.Get("hear"); has {
+			got = yamlish.CanonicalJSON(e)
+		}
+		if _, still := st.Apps.Get("apitools-asr"); got != c.want || still {
+			t.Errorf("%q: hear %s (the part's line kept: %v), want %s", c.body, got, still, c.want)
+		}
+		if (c.note == "") != !strings.Contains(errb.String(), "apitools-asr") || !strings.Contains(errb.String(), c.note) {
+			t.Errorf("%q: notes %q, want %q", c.body, errb.String(), c.note)
+		}
+	}
+}
+
 func TestStateRefusals(t *testing.T) {
 	files := map[string]string{"apps/a/app.json": manifest("a", 3, "")}
 	_, errb, code := run(t, fixture(t, files, "schema_version: 2\napps: {}\n"))
@@ -594,5 +642,72 @@ func TestResolvePullsThePort80AnswerInOnAServerOffice(t *testing.T) {
 		if d.Msg == "https-redirect: pulled in as the port-80 answer of a server office" {
 			t.Fatal("a state line the office wrote is not a pull-in")
 		}
+	}
+}
+
+// TestResolvePullsInAPartThatBecameAnApp — the Python twin's rule (DGO-3808), with the cases and sentences of
+// test_resolve_pulls_in_a_part_that_became_an_app_where_the_part_ran: hear runs where apitools' transcriber part
+// ran. Apitools pulled in by INDOX brings hear when the state names no hear; a hear line that is off stays on while
+// Meet uses `speech`; archived stays out, an off line nobody uses stays off, and no apitools brings nothing.
+func TestResolvePullsInAPartThatBecameAnApp(t *testing.T) {
+	resolve := func(t *testing.T, state string) ([]string, []Diag) {
+		t.Helper()
+		repo := fixture(t, map[string]string{
+			"apps/apitools/app.json": manifest("apitools", 3, `"capabilities":[{"name":"ocr","type":"protocol"}]`),
+			"apps/hear/app.json":     manifest("hear", 3, `"capabilities":[{"name":"speech","type":"protocol"}]`),
+			"apps/indox/app.json":    manifest("indox", 3, `"use":[{"capability":"ocr"}]`),
+			"apps/meet/app.json":     manifest("meet", 3, `"use":[{"capability":"speech","strength":"wants"}]`),
+		}, stateHead+state)
+		cat, err := LoadCatalog(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, err := LoadState(repo, io.Discard, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		order, diags, err := Resolve(repo, cat, st, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return order, diags
+	}
+	has := func(order []string, id string) bool {
+		for _, o := range order {
+			if o == id {
+				return true
+			}
+		}
+		return false
+	}
+	said := func(diags []Diag, msg string) bool {
+		for _, d := range diags {
+			if d.Level == "info" && d.Msg == msg {
+				return true
+			}
+		}
+		return false
+	}
+
+	order, diags := resolve(t, "  indox: { state: enabled }\n")
+	if !has(order, "apitools") || !has(order, "hear") {
+		t.Fatalf("apitools pulled in by INDOX ran its transcriber part, so hear runs: got %v", order)
+	}
+	if !said(diags, "hear: pulled in — its part 'apitools-asr' ran wherever apitools runs, and this office names no 'hear'") {
+		t.Fatalf("the pull-in must be in the plan, not silent: %v", diags)
+	}
+
+	order, diags = resolve(t, "  apitools: { state: enabled }\n  meet: { state: enabled }\n  hear: { state: disabled, by: cli }\n")
+	if !has(order, "hear") || !said(diags, "hear: pulled in — meet uses what it serves, as it did as apitools's part 'apitools-asr'") {
+		t.Fatalf("an off hear line stays on while Meet uses speech: got %v %v", order, diags)
+	}
+	if order, _ := resolve(t, "  apitools: { state: enabled }\n  hear: { state: disabled }\n"); has(order, "hear") {
+		t.Fatal("off, and nothing of the plan uses speech: hear stays off")
+	}
+	if order, _ := resolve(t, "  apitools: { state: enabled }\n  meet: { state: enabled }\n  hear: { state: archived }\n"); has(order, "hear") {
+		t.Fatal("archived is the office's last word")
+	}
+	if order, _ := resolve(t, "  meet: { state: enabled }\n"); has(order, "apitools") || has(order, "hear") {
+		t.Fatalf("no apitools here: its part never ran, got %v", order)
 	}
 }

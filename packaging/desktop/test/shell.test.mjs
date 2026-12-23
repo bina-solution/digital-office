@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
@@ -49,7 +50,9 @@ test('the screens are read once, as the app starts, and served from memory: no d
   const fn = main.match(/^function readShell\(\) \{[\s\S]*?^\}$/m);
   const types = main.match(/^const SHELL_TYPES = .*;$/m);
   assert.ok(held && fn && types, 'main.js keeps shellFiles and readShell');
-  const dir = new URL('../src/ui/', import.meta.url).pathname;
+  // a path, not a URL's pathname: «/D:/a/…» read as D:\D:\a\… on Windows, and «Portable%20DGO» on the Dell — the
+  // Windows installer of v0.4.3 was never built over it (DGO-3896)
+  const dir = fileURLToPath(new URL('../src/ui/', import.meta.url));
   const fs = { readdirSync, readFileSync };
   const files = vm.runInNewContext(`${types[0]}\n${held[0]}\n${fn[0]}\nreadShell(); shellFiles`, { fs, path, UI: dir });
   for (const f of readdirSync(dir)) assert.ok(files.get(path.join(dir, f)).length > 0, f);

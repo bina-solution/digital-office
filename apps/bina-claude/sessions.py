@@ -75,18 +75,37 @@ def summarize(path, home):
             "file": path, "bytes": os.path.getsize(path)}
 
 
-def all_sessions(only=None):
+def all_sessions(only=None, prefix=""):
+    """Every session, newest first; with `prefix`, only those whose id starts with it — found by the file's NAME, so
+    one `show` reads one transcript, never all of them (12-20: `show <id>` summarised every line of 6.3 GB of
+    transcripts to pick one file, 15 minutes at ~20 % CPU each on a saturated HP)."""
     out = []
     for home, root in HOMES.items():
         if only and home != only:
             continue
-        for path in glob.glob(os.path.join(root, ".claude", "projects", "*", "*.jsonl")):
+        for path in glob.glob(os.path.join(root, ".claude", "projects", "*", glob.escape(prefix) + "*.jsonl")):
             try:
                 out.append(summarize(path, home))
             except OSError:
                 continue
     out.sort(key=lambda s: s["updated"] or "", reverse=True)
     return out
+
+
+def cli_ids_of(local):
+    """A desktop session id (`local_…`, or its tail) → the transcript ids its app records name (`cliSessionId`)."""
+    local = local if local.startswith("local_") else "local_" + local
+    kept = os.path.join(HOMES["desktop"], ".config", "Claude", "claude-code-sessions", "*", "*")
+    ids = set()
+    for path in glob.glob(os.path.join(kept, glob.escape(local) + "*.json")):
+        try:
+            with open(path, encoding="utf-8") as f:
+                cli = json.load(f).get("cliSessionId")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(cli, str) and cli:
+            ids.add(cli)
+    return ids
 
 
 def main(argv):
@@ -113,7 +132,12 @@ def main(argv):
             print(f"… {len(rows) - a.n} more (-n {len(rows)})")
         return 0
 
-    hits = [s for s in all_sessions() if s["id"].startswith(a.id)]
+    hits = [s for s in all_sessions(prefix=a.id) if s["id"].startswith(a.id)]
+    if not hits and a.id:
+        # a desktop session's own id, as `dgo agent list` prints it (local_…, or without local_): its record in the
+        # app names its transcript (cliSessionId) — 12-20, agents passed it and got «no session» every time
+        for cli in sorted(cli_ids_of(a.id)):
+            hits += [s for s in all_sessions(prefix=cli) if s["id"].startswith(cli)]
     if not hits:
         print(f"no session {a.id}", file=sys.stderr); return 4
     if len(hits) > 1:

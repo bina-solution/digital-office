@@ -919,7 +919,12 @@ class Joiner:
 
 class ClientJoiner(Joiner):
     """A client's office we set up, joined ONE WAY (clients.py, DGO-964): asked for `use`, and its grant taken only
-    when the host SERVES — a client's screen that approved `use` or `both` would see ours, and nothing is written."""
+    when the host SERVES — a client's screen that approved `use` or `both` would see ours, and nothing is written.
+    An office the client's line names under `give:` (EXR-5) asks `serve` instead, and takes only the host's `use`: a
+    screen that approved `serve` or `both` would give that office the client's own apps. The grant taken is always the
+    MIRROR of what was asked (`both` only when both were asked, by a line that names this office in `by` and `give`)."""
+
+    MIRROR = {"use": "serve", "serve": "use", "both": "both"}
 
     def __init__(self, engine: pair_api.Pairing, store: Path, client: str, env: dict, **kw):
         super().__init__(engine, store, env=env, **kw)
@@ -931,13 +936,18 @@ class ClientJoiner(Joiner):
         except pairing.PairingError as e:
             raise PairError(str(e), 409) from e
         granted = str((((row or {}).get("claim") or {}).get("grant") or {}).get("direction") or "")
-        if granted != "serve":
+        asked = str(cfg.get("direction") or "use")
+        if granted != self.MIRROR.get(asked):
             # said in this office's log, and NOT a 403: a 403 rests the joiner for REFUSED_REST, and the owner, told to
             # approve again, would find no request on the client's screen — a 409 asks again within RETRY_EVERY
-            log.warning("client %s: %s granted '%s' — a client's office is joined one way (it serves, we use); nothing "
-                        "was written, and a new request is asked for", self.client, cfg["hub"], granted or "?")
+            log.warning("client %s: %s granted '%s' where '%s' was asked — a client's office is joined one way (only "
+                        "the mirror of what we asked); nothing was written, and a new request is asked for",
+                        self.client, cfg["hub"], granted or "?", asked)
+            way = ("היא נותנת, ואנחנו רק משתמשים" if asked == "use" else
+                   "אנחנו נותנים לה את מה שהוגדר, והיא לא נותנת לנו כלום" if asked == "serve" else
+                   "בשני הכיוונים, כפי שהוגדר")
             raise PairError(f"{cfg['hub']} אישרה את הצירוף בכיוון '{granted or '?'}' — לשכה של לקוח מקושרת אלינו "
-                            "בכיוון אחד בלבד: היא נותנת, ואנחנו רק משתמשים. הצימוד לא נכתב; בקשה חדשה תופיע שם "
+                            f"רק כפי שקובץ העדר מגדיר לה: {way}. הצימוד לא נכתב; בקשה חדשה תופיע שם "
                             "תוך דקה — אשרו אותה בלי לבחור כיוון", 409)
 
     def status(self) -> dict:

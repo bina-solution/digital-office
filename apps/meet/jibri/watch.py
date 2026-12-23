@@ -8,7 +8,7 @@ socket, no host path — and speaks through two tiny doors on meet-net:
   * prosody's mod_meet_recorder_watch (HTTP on 5280, a bearer secret minted into .env by
     hooks/prepare): a room message to the room being recorded, as mod_meet_share_notice sends one;
   * meet-start's machines' door (/api/recorder/*, the same secret + the container's name): the
-    office's notification centre, and the transcriber (apitools-asr), which this container cannot
+    office's notification centre, and the transcriber (hear), which this container cannot
     reach itself (it is on meet-net only).
 
 WHY. On 2026-10-26 the recorder was throttled to 0.48 of a core; ffmpeg ran at 0.93-0.97x of real

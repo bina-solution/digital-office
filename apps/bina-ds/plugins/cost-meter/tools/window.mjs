@@ -16,15 +16,16 @@ import zlib from 'node:zlib'
 
 export const SESSIONS = process.env.COST_SESSIONS || '/data/dsh/sessions'
 export const LIB = process.env.COST_LIB || '/opt/bina/plugins/cost-meter/lib/cost.js'
+export const BOOK = process.env.COST_BOOK || '/data/dsh/cloud-prices.json'
 
 /** The window's spend of one conversation: the meter's price of its life up to `until`, less its price up to `since`
  *  — exact under the fold's own rule (a later sample of a step REPLACES the earlier one), where folding only the
  *  window's events would count a step whose attempt fell before `since` and its settlement inside it twice. */
-export function spendIn(events, since, until, { fold, initial, view }, settings) {
+export function spendIn(events, since, until, { fold, initial, view }, settings, book) {
   const upTo = (end) => {
     let state = initial()
     for (const e of events) if (typeof e?.time === 'number' && e.time < end) state = fold(state, e)
-    return view(state, settings).usd
+    return view(state, settings, book).usd
   }
   return { usd: Math.max(0, upTo(until) - upTo(since)) }
 }
@@ -74,6 +75,9 @@ async function main() {
   }
   const meter = await import(LIB)
   const settings = { currency: '₪', rate: 3.7, peakPricing: true }
+  // the routes' price book, as the composer pill reads it (lib/index.js; an OpenRouter model, DGO-3871)
+  let book
+  try { book = JSON.parse(fs.readFileSync(BOOK, 'utf8')) } catch { book = undefined }
   const rows = []
   const skipped = []
   for (const project of fs.readdirSync(SESSIONS)) {
@@ -84,7 +88,7 @@ async function main() {
       if (stat.mtimeMs < a.since) continue               // nothing written since the window opened
       let events
       try { events = eventsOf(file) } catch (e) { skipped.push(id); console.error(`skipped ${id}: ${e.code || e.message}`); continue }
-      const v = spendIn(events, a.since, a.until, meter, settings)
+      const v = spendIn(events, a.since, a.until, meter, settings, book)
       if (v.usd > 0) rows.push({ id, title: titleOf(events), usd: v.usd })
     }
   }

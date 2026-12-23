@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="he" dir="rtl" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1434, height=1080" />
+    <title>הלשכה הדיגיטלית בטלפון — צד הלשכה (DGO-3686)</title>
+    <!--
+      The office's half of the side-by-side film (apps/phone/demo/README.md). One page, drawn once per moment:
+      panel.html?shot=<n>&upto=<k> shows shot n as it stood after its event k — the caption, each command that
+      was run and what it really answered. cut.py takes a picture of every moment and lays them beside the
+      phone's own recording. Nothing here is typed by hand: film.js is what film.py wrote down while it ran.
+      No colour is written here: theme-tokens.css is the office's palette («Olive Grove»), copied beside this
+      file when the film is cut, and every surface names a token of it.
+    -->
+    <link rel="stylesheet" href="theme-tokens.css" />
+    <script src="film.js"></script>
+    <style>
+      /* a font file laid beside this page as film-font.ttf (`film.py cut --font <file>`) is the film's face;
+         without one, the studio's own Hebrew faces draw it */
+      @font-face { font-family: "Film"; src: url("film-font.ttf"); font-weight: 100 900; }
+      html, body { margin: 0; background: var(--bg); }
+      #root { box-sizing: border-box; width: 1434px; height: 1080px; overflow: hidden; direction: rtl;
+              padding: 44px 56px 40px; display: flex; flex-direction: column; gap: 22px;
+              font-family: "Film", "Nachlieli CLM", "DejaVu Sans", sans-serif; color: var(--ink); }
+      .top { display: flex; align-items: center; justify-content: space-between; }
+      .brand { font-size: 26px; font-weight: 600; color: var(--muted); }
+      .count { font-size: 24px; font-weight: 700; color: var(--surface); background: var(--accent);
+               border-radius: 999px; padding: 6px 22px; direction: ltr; }
+      h1 { margin: 0; font-size: 62px; line-height: 1.15; font-weight: 800; }
+      .sub { margin: 0; font-size: 30px; line-height: 1.4; color: var(--muted); min-height: 42px; }
+      .log { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column;
+             justify-content: flex-end; gap: 16px; }
+      .ev { border-radius: 18px; padding: 18px 24px; background: var(--surface); border: 2px solid var(--line);
+            box-shadow: var(--shadow); font-size: 30px; line-height: 1.45; }
+      .ev.now { border-color: var(--accent); }
+      .ev .who { display: block; font-size: 20px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+      .ev.cmd, .ev.out { direction: ltr; text-align: left; font-family: "DejaVu Sans Mono", monospace;
+                         font-size: 25px; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .ev.cmd { background: var(--media); color: var(--bg); border-color: var(--media); }
+      .ev.cmd.now { border-color: var(--accent); }
+      .ev.out { background: var(--surface-2); }
+      .ev.out p { margin: 0; unicode-bidi: plaintext; text-align: start; }
+      .ev.ask { align-self: flex-start; max-width: 84%; background: var(--olive-soft); }
+      .ev.answer { align-self: flex-end; max-width: 84%; }
+      .ev.fact { background: var(--accent); color: var(--surface); border-color: var(--accent); font-weight: 700;
+                 font-size: 34px; }
+      .ev.pic { align-self: flex-end; padding: 10px; }
+      .ev.pic img { display: block; height: 520px; border-radius: 10px; }
+      /* the film's clock is written by cut.py over the bottom right corner: the foot keeps to the left */
+      .foot { font-size: 20px; color: var(--muted); direction: ltr; text-align: left; padding-right: 320px; }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div class="top"><span class="brand" id="brand"></span><span class="count" id="count"></span></div>
+      <h1 id="title"></h1>
+      <p class="sub" id="sub"></p>
+      <div class="log" id="log"></div>
+      <div class="foot" id="apk"></div>
+    </div>
+    <script>
+      // The moment to draw: ?shot=<n>&upto=<k>. A moment that does not exist draws the shot's title alone.
+      const q = new URLSearchParams(location.search);
+      const film = window.FILM || { shots: [] };
+      const shot = film.shots[Number(q.get("shot") || 1) - 1] || { title: "", events: [] };
+      const upto = Number(q.get("upto") || 0);
+      const WHO = { ask: "נאמר לעזריה", answer: "עזריה", cmd: "", out: "", say: "", fact: "", pic: "מהטלפון" };
+      const set = (id, text) => { document.getElementById(id).textContent = text || ""; };
+      set("brand", [film.title, film.item].filter(Boolean).join(" · "));
+      set("count", (shot.n || "") + " / " + film.shots.length);
+      set("title", shot.title);
+      set("apk", film.apk ? film.apk.name + " · " + film.apk.size + " · sha256 " + film.apk.sha256.slice(0, 12) : "");
+      const log = document.getElementById("log");
+      let said = "";
+      shot.events.slice(0, upto + 1).forEach((e, i, all) => {
+        if (e.kind === "say") { said = e.text; return; }   // the caption under the title: the last one said
+        const box = document.createElement("div");
+        box.className = "ev " + e.kind + (i === all.length - 1 ? " now" : "");
+        if (WHO[e.kind]) {
+          const who = document.createElement("span");
+          who.className = "who";
+          who.textContent = WHO[e.kind];
+          box.appendChild(who);
+        }
+        if (e.kind === "pic") {
+          const img = document.createElement("img");
+          img.src = e.text;
+          box.appendChild(img);
+        } else if (e.kind === "out") {
+          String(e.text).split("\n").forEach((line) => {   // each line finds its own direction: Hebrew answers, Latin paths
+            const p = document.createElement("p");
+            p.textContent = line;
+            box.appendChild(p);
+          });
+        } else {
+          box.appendChild(document.createTextNode(e.kind === "cmd" ? "$ " + e.text : e.text));
+        }
+        log.appendChild(box);
+      });
+      set("sub", said);
+    </script>
+  </body>
+</html>

@@ -23,5 +23,5 @@ tiers:
   # scheduled and automated: runs whenever the cores are free, waits when they are not
   background: [newsflow, n8n, n8n-webhook, n8n-task-runners, n8n-worker-1, n8n-worker-1-runners, n8n-worker-2,
                n8n-worker-2-runners, browser42-browser, browser42-task-runner, browser42-task-watchdog, browser42-reaper,
-               follow-runner, dashboard-feed, documents, archify, apitools-asr, telegram, bina-claude-2,
+               follow-runner, dashboard-feed, documents, archify, hear, telegram, bina-claude-2,
                bina-claude-2-desktop, studio, meta]

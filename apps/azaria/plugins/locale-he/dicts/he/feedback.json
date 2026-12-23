@@ -1,0 +1,22 @@
+{
+ "action.dislike": "תשובה לא טובה",
+ "action.dislikeActive": "הסרת הדירוג",
+ "action.like": "תשובה טובה",
+ "action.likeActive": "הסרת הדירוג",
+ "category.instruction-following": "הבנת ההוראות וביצוען",
+ "category.other": "אחר",
+ "category.product-interaction": "תכונות המוצר והאינטראקציה",
+ "category.resource-cost": "שימוש במשאבים ועלות",
+ "category.security-privacy-permission": "אבטחה, פרטיות והרשאות",
+ "category.service-stability": "יציבות ומהירות",
+ "category.task-result": "תוצאת המשימה",
+ "dialog.categories": "קטגוריית המשוב",
+ "dialog.detail": "פרטי המשוב",
+ "dialog.hint": "הוסיפו פרטים שיעזרו לנו להשתפר. השליחה תכלול את יומן השיחה הנוכחית.",
+ "dialog.title": "שליחת משוב",
+ "error.conflict": "המשוב הזה השתנה במקום אחר; מוצג המצב העדכני",
+ "error.generic": "לא ניתן לשמור את המשוב",
+ "error.load": "לא ניתן לטעון את המשוב",
+ "error.noteTooLarge": "התיאור ארוך מדי; יש לקצר ולשלוח שוב",
+ "toast.recorded": "תודה על המשוב"
+}

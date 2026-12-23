@@ -216,6 +216,7 @@ a.btn{ text-decoration:none; }
 .dot.away{ background:var(--lime); box-shadow:0 0 0 3px var(--lime-line); }   /* the lime fill, never olive's neighbour lime-d */
 .dot.down{ background:var(--plum); box-shadow:0 0 0 3px var(--plum-soft); animation:pulse 1.4s infinite; }
 .dot.none{ background:transparent; border:2px solid var(--muted); }
+.dot.unknown{ background:transparent; border:2px dashed var(--muted); }   /* the map was not read: not known (DGO-3775) */
 @keyframes pulse{ 50%{ box-shadow:0 0 0 7px transparent; } }
 @media (prefers-reduced-motion:reduce){ .dot.down{ animation:none; } }
 .legend{ display:flex; flex-wrap:wrap; gap:6px 14px; padding:8px 16px 14px; border-top:1px solid var(--line); font-size:11.5px; color:var(--muted); }
@@ -348,6 +349,7 @@ body.dr .scrim{ display:block; } body.dr .drawer{ transform:none; }
         <span><i class="dot away"></i>ברשת, הקישור מכאן לא עונה</span>
         <span><i class="dot down"></i>לא ברשת</span>
         <span><i class="dot none"></i>לא מקושר לכאן</span>
+        <span><i class="dot unknown"></i>לא ידוע (הקישורים לא נקראו)</span>
       </div>
     </section>
     <section class="card chat" id="group" hidden>
@@ -449,7 +451,7 @@ function greeting(h){
     : h >= 18 && h < 22 ? "ערב טוב" : "לילה טוב";
 }
 // a computer's state in words, beside its dot (the legend's own words, short)
-const STATE_HE = {up: "פקודות", half: "מחובר", away: "לא מגיע מכאן", down: "לא ברשת", none: "לא מקושר"};
+const STATE_HE = {up: "פקודות", half: "מחובר", away: "לא מגיע מכאן", down: "לא ברשת", none: "לא מקושר", unknown: "לא ידוע"};
 
 // why a computer on the network takes no commands from here: its own measured fact («פקודות»), else its note
 function commandsWhy(c){
@@ -468,7 +470,7 @@ async function load(){
 
 function render(){
   const pcs = computers();
-  const live = pcs.filter((c) => c.state === "up").length, linked = pcs.filter((c) => c.state !== "none").length;
+  const live = pcs.filter((c) => c.state === "up").length, linked = pcs.filter((c) => c.state !== "none" && c.state !== "unknown").length;
   const down = pcs.filter((c) => c.state === "down"), away = pcs.filter((c) => c.state === "away");
   const half = pcs.filter((c) => c.state === "half");
   // whose control centre this is: the office the feed runs in (its row says «כאן»), never a name in the page
@@ -500,13 +502,14 @@ function render(){
         `<br>${esc(c.name)}: ${esc(commandsWhy(c))}`).join("")}</div></div>` : ""));
 
   const t = DATA.totals;
-  const tiles = [[`${online}<small>/${linked}</small>`, "מחשבים ברשת", down.length ? "bad" : ""],
-    [`${live}<small>/${online}</small>`, "מקבלים פקודות מכאן", ""],
+  // the map was not read: how many are linked is not known — «?», never a count of what happened to answer (DGO-3775)
+  const tiles = [[blind ? "?" : `${online}<small>/${linked}</small>`, "מחשבים ברשת", down.length ? "bad" : ""],
+    [blind ? "?" : `${live}<small>/${online}</small>`, "מקבלים פקודות מכאן", ""],
     ...(t ? [[t.started, "משימות בעבודה עכשיו", ""], [t.owner, "מחכות לך", t.owner ? "warn" : ""]] : [])];
   attr($("#tiles"), "class", "hud" + (tiles.length === 2 ? " two" : ""));
   put($("#tiles"), tiles.map(([n, l, k]) => `<div class="tile ${k}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join(""));
 
-  say($("#herd-sum"), `${online} מתוך ${linked} ברשת`);
+  say($("#herd-sum"), blind ? "לא ידוע כמה ברשת — הקישורים לא נקראו" : `${online} מתוך ${linked} ברשת`);
   // each group a heading and its own box of rows: a computer whose row did not change keeps its element (its mark)
   const groups = [...new Set(pcs.map((c) => c.group))];
   rows($("#pcs"), groups.flatMap((g) => [[`g:${g}`, `<div class="group">${esc(g)}</div>`], [`p:${g}`, `<div class="pcs"></div>`]]));
@@ -693,8 +696,18 @@ function groupDraw(){
   const newest = msgs.length ? msgs[msgs.length - 1].id : null;
   if (newest !== GROUP_LAST) { const box = $("#msgs"); box.scrollTop = box.scrollHeight; GROUP_LAST = newest; }   // a new one: in view
 }
+// A 404 is a DGO that does not show the group (groupfeed.py writes it only where DASHBOARD_GROUP_LIVE_ON names the
+// DGO), or one whose feed has not written it yet: asked again later and later — 15 s doubling to 10 min — never stopped,
+// so the first write still shows; not every 15 s, a 404 in every console's log (shabbat 3.2 / 8.5)
+let GROUP_WAIT = 0, GROUP_AT = 0;
 async function groupLoad(){
-  try { const r = await fetch(GSRC, {cache: "no-store"}); if (r.ok) { GROUP = await r.json(); groupDraw(); } } catch (e) {}
+  if (Date.now() < GROUP_AT) return;
+  try {
+    const r = await fetch(GSRC, {cache: "no-store"});
+    if (r.status === 404) { GROUP_WAIT = Math.min(Math.max(GROUP_WAIT * 2, 15000), 600000); GROUP_AT = Date.now() + GROUP_WAIT - 1000; return; }   // a second short: the 15 s tick after the wait asks, not the one past it
+    GROUP_WAIT = 0; GROUP_AT = 0;
+    if (r.ok) { GROUP = await r.json(); groupDraw(); }
+  } catch (e) {}
 }
 // Asked again only while somebody can see the screen (DGO-2215/2224): its reads are what tell the feed somebody looks
 // (api/lan), and the feed reads the other offices through the links only then. First reads are never gated.

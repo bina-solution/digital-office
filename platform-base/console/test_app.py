@@ -122,7 +122,18 @@ def test_the_browser_gets_the_tile_but_not_the_door():
     with app.app.test_request_context():
         app._modules = lambda: [REMOTE_TILE]
         body = app.modules().get_json()
-    assert body["modules"] == [tile]
+    assert body["modules"] == [{**tile, "place": "office"}]
+
+
+def test_every_tile_says_where_its_app_runs_by_the_one_rule():
+    """DGO-3612: the phone's «יישומים» screen draws its places from `place`, not from a copy of the rule."""
+    door = {**REMOTE_TILE, "id": "macbook", "remote": {**REMOTE_TILE["remote"], "module_id": "console"}}
+    odd = {"id": "x", "remote": "macbook"}                    # a `remote` that is not a mapping: no office
+    claims = {"id": "y", "place": "door"}                     # a tile's own word is never taken: the rule's is
+    with app.app.test_request_context():
+        app._modules = lambda: [{"id": "drive", "embed": "/a/drive/"}, REMOTE_TILE, door, odd, claims]
+        body = app.modules().get_json()
+    assert [t["place"] for t in body["modules"]] == ["here", "office", "door", "here", "here"]
 
 
 # ── a person needed in another app's screen (DGO-1336) ──────────────────────────────────────────
@@ -517,6 +528,8 @@ def test_an_app_that_does_not_answer_is_asked_to_start_and_its_tile_says_startin
                                                       ({"state": _s, "hold": hold} if _s else {}))
             seen[state] = client.get("/a/notes/", headers={"Accept": "text/html"})
         asked.clear()
+        probe = client.get("/a/notes/", headers={"Accept": "text/html", "X-DGO-Wake": "no"})   # DGO-3749: G106
+        assert asked == [] and probe.status_code == 502 and "לא ענה כרגע" in probe.get_data(as_text=True)
         call = client.get("/a/notes/api/sessions", headers={"Accept": "application/json"})
     finally:
         app._app_bases, app._modules, app.requests.request, app._wake_local = real

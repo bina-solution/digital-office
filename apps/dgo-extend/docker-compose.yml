@@ -38,6 +38,10 @@ services:
       # Declared here rather than hand-written into the volume: the id is what every link, tile and
       # vault instance of this office is named from, and it must survive a rebuilt container.
       - DGO_OFFICE_ID=${DGO_OFFICE_ID:-}
+      # the people who command THIS office's group (its owner's Telegram ids): written into every office this one
+      # converges as its herd's owner, so a client office's group hears him with no line typed there
+      # (converge.herd_owner_env → ENV_MERGE → GROUP_HERD_OWNER_IDS, DGO-3869). Empty: nothing is written
+      - DGO_HERD_OWNER_IDS=${GROUP_OWNER_IDS:-}
       # THIS office's HERD — the company it belongs to (DGO-1003): published with its catalog, and
       # what a linked office groups it by. Empty = none said.
       - DGO_HERD=${DGO_HERD:-}

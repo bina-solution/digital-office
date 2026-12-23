@@ -7,8 +7,9 @@
   "layer": 3,
   "people": "admins",
   "accounts": {
-    "users": "own",
-    "why": "The office's sign-in stands in front of Portainer's own login, which knows only the admin from portainer_password.txt; a bridge that signs the office's admins in as that account, as n8n's does, would close it."
+    "users": "bridge",
+    "bridge": "office-identity/portainer_door.py",
+    "test": "test_office_identity.py"
   },
   "kind": "tool",
   "share": {
@@ -20,7 +21,15 @@
     "en": "Docker container management"
   },
   "capabilities": [],
-  "use": [],
+  "use": [
+    {
+      "capability": "identity",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak",
+      "reason": "office-identity/portainer_door.py asks the office's provider (its admins gate) who a browser is and reads the X-authentik-* family from its answer, to open Portainer signed in as its admin (msg 4823, DGO-3484). Weak and unordered: without a provider Portainer's own form stands, and Portainer's start never waits for one."
+    }
+  ],
   "connections": [
     {
       "id": "portainer-admin",
@@ -37,6 +46,7 @@
       "host": "portainer",
       "port": 9000,
       "auth": "sso",
+      "service": "portainer-door",
       "sso": {
         "slug": "portainer",
         "display_name": "Portainer",

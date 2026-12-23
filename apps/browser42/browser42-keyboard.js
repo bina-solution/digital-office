@@ -249,13 +249,26 @@ function syncButton() {
     el.style.display = (connected && !(bar && bar.classList.contains("noVNC_open"))) ? "block" : "none";
 }
 
+// The office's language, read as bina-lang.js reads it: ?lang, then the <meta name="bina-lang"> the console puts in every
+// page it frames, then this browser's last choice. noVNC's own <html lang="en"> is not the office's, so a page that names
+// none stays Hebrew, as it always was (EXW's English crawl read this button's two Hebrew names, DGO-3868).
+function officeLang() {
+    const known = (v) => (typeof v === "string" && /^(he|en)$/i.test(v) ? v.toLowerCase() : "");
+    let v = "";
+    try { v = known(new URLSearchParams(window.location.search).get("lang")); } catch (e) { /* no location */ }
+    try { v = v || known(document.querySelector('meta[name="bina-lang"]').getAttribute("content")); } catch (e) { /* no meta */ }
+    try { v = v || known(window.localStorage.getItem("bina.lang")); } catch (e) { /* no storage */ }
+    return v || "he";
+}
+const L = (he, en) => (officeLang() === "en" ? en : he);   // the office's L(he, en), for this one vendor page
+
 function addButton() {
     if (document.getElementById("b42kb_button")) return;
     const el = document.createElement("img");
     el.id = "b42kb_button";
     el.src = "app/images/keyboard.svg";
-    el.alt = "מקלדת";
-    el.title = "מקלדת הטלפון";
+    el.alt = L("מקלדת", "Keyboard");
+    el.title = L("מקלדת הטלפון", "Phone keyboard");
     el.style.cssText = "position:fixed;left:3px;top:50%;margin-top:32px;width:38px;height:38px;"
         + "padding:6px;box-sizing:border-box;border-radius:9px;z-index:9999;cursor:pointer;"
         + "background:rgba(20,20,20,.5);opacity:.7;-webkit-tap-highlight-color:transparent";

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: apps — what the next version (or one named) changes against what runs here: the core, each base part, each app:  ./dgo updates apps [--version vX.Y.Z] [--from vX.Y.Z] [--json]
+# The engine is platform-base/updates/updates.py (DGO-3844): the split scripts/release/changes.py publishes. Exit 3
+# when there is nothing to compare (no check yet, or this DGO runs no known release).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+# npath: this path is handed to a NATIVE python3, so a Windows host needs its own form of it (G10)
+exec python3 "$(npath "${SCRIPT_DIR}/../updates.py")" apps "$@"

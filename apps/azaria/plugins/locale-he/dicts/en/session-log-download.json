@@ -1,0 +1,16 @@
+{
+ "dialog.close": "Close",
+ "dialog.commandFailed": "Could not start the Session export.",
+ "dialog.errorTitle": "Session export failed",
+ "dialog.preparingDescription": "Preparing a ZIP containing the selected Session, its sub-Sessions, and attachments.",
+ "dialog.preparingTitle": "Exporting Session",
+ "dialog.session": "Session: {sessionId}",
+ "dialog.successDescription": "The browser is downloading the Session ZIP.",
+ "dialog.successTitle": "Session download started",
+ "menu.copyMarkdown": "Copy Session as Markdown",
+ "menu.download": "Download session log",
+ "menu.feedback": "Feedback",
+ "toast.clipboardFailed": "Could not write to the clipboard. Check clipboard permission and try again.",
+ "toast.copied": "Session copied as Markdown.",
+ "toast.preparationFailed": "Could not read the Session for copying. Try again."
+}

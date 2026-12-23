@@ -444,6 +444,10 @@ TELEGRAM_GROUP=
 # office's command line and its output is his reply — his alone (DGO-2858). Empty = only his own account's messages,
 # which a group heard through the bot never has.
 GROUP_OWNER_IDS=
+# The herd's owner: his Telegram id(s). He commands the group like a person «ניהול גישה» named, never the «dgo» line.
+# Not typed here: the office that set this one up writes it at every converge, from its own GROUP_OWNER_IDS (DGO-3869).
+# Empty = no herd owner.
+GROUP_HERD_OWNER_IDS=
 # The mail UI (mailview) host. Until 2026-09-17 the mail app declared no base_url_env, so its
 # authentik provider was compiled with a hard "http://mail.localhost" on EVERY deployment — and a
 # deployment whose edge is not on :80 (the macOS engine, :8080) could not reach it at all.

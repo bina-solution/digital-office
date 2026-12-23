@@ -147,9 +147,27 @@ def host_declared(host, declared):
     return False
 
 
-def door(service, name):
+#: THE WAKER (DGO-3573, reconcile.py on_demand_labels): app-management's container answers a priority-1 copy of every
+#: app's routers, `<route>-wake-<suffix>`, while that app is stopped. A copy of a door is that door and nothing more,
+#: but only with its tag: the `<route>-wake` middleware stamps X-Dgo-Wake=<app>, and app-management's _wake_on_demand
+#: answers every tagged request itself (it starts the app or says it is starting, and never reaches its own routes).
+#: Without the tag, a copy would reach app-management's own routes unsigned: then it is open (DGO-3785).
+WAKER_SERVICE = "app-management"
+
+
+def _named_door(service, name):
     return next((why for (svc, k), why in DOORS.items()
-                 if service == svc and (name == k or (k.endswith("*") and name.startswith(k[:-1])))), None)
+                 if (service is None or service == svc) and (name == k or (k.endswith("*") and name.startswith(k[:-1])))),
+                None)
+
+
+def door(service, name, mids=()):
+    why = _named_door(service, name)
+    head, wake, tail = name.partition("-wake-")
+    if why is None and service == WAKER_SERVICE and wake and head and tail and f"{head}-wake@docker" in mids:
+        of = _named_door(None, f"{head}-{tail}")
+        why = f"the waker's copy, tagged X-Dgo-Wake, of {of}" if of else None
+    return why
 
 
 MAPPED = ipaddress.ip_network("::ffff:0:0/96")
@@ -313,7 +331,7 @@ def judge(edge, declared, sso_on=False):
             out["nothing"].append(r)
         elif any(f is not None and everyone(f) is False for f in fence):
             out["fenced"].append(r)
-        elif door(r["service_label"], r["name"]):
+        elif door(r["service_label"], r["name"], mids):
             out["doors"].append(r)
         elif r["name"] in by_router:
             out["declared"].append(r)

@@ -282,5 +282,46 @@ class HerdLabels(unittest.TestCase):
         self.assertEqual(f.herd_offices(path)["dell"]["aliases"], ["portable"])
 
 
+class AMapNotReadIsNotKnown(unittest.TestCase):
+    """DGO-3775: at 10:59 on 2026-12-19 the HP's map read timed out and the page drew every computer of the herd
+    «לא מקושר» while vps1 and the Dell were up. A declared office missing from a map that was NOT read is `unknown`;
+    missing from a map that WAS read, it is `none` (not linked), as before."""
+
+    def herd_file(self):
+        path = os.path.join(TMP, "herd-3775.yaml")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("offices:\n  hp-laptop:\n    label: {he: המחשב הלבן}\n  dell:\n    label: {he: הדל}\n"
+                     "  vps1:\n    label: 'vps1'\n")
+        return path
+
+    def run_with(self, map_answer):
+        was = f.HERD
+        f.HERD = self.herd_file()
+        try:
+            def get(url, timeout=8):
+                if url.endswith("/api/map"):
+                    return map_answer
+                if "/api/link/history" in url:
+                    return {"items": []}
+                return {"_error": "not faked: " + url}
+            f.get = get
+            f.door = lambda office, alias="computers": ""
+            return {c["office"]: c for c in f.collect(far=False, fleet=False)["computers"]}
+        finally:
+            f.HERD = was
+
+    def test_a_map_that_timed_out_leaves_every_declared_office_unknown(self):
+        rows = self.run_with({"_error": "timed out"})
+        for oid in ("dell", "vps1"):
+            self.assertEqual(rows[oid]["state"], "unknown", oid)
+            self.assertIn("לא נקראה", rows[oid]["note"])
+
+    def test_a_map_that_was_read_says_none_only_of_what_it_lacks(self):
+        rows = self.run_with({"home": {"id": "macbook"}, "items": [dict(UP, office="vps1")]})
+        self.assertEqual(rows["dell"]["state"], "none")
+        self.assertNotEqual(rows["vps1"]["state"], "none")
+        self.assertNotEqual(rows["vps1"]["state"], "unknown")
+
+
 if __name__ == "__main__":
     unittest.main()

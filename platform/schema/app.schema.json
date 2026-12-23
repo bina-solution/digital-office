@@ -151,6 +151,10 @@
                 "type": "string",
                 "description": "What the connection bar shows."
               },
+              "display_name_en": {
+                "type": "string",
+                "description": "The profile's name in an office that speaks English — read by the engine when the office's locale.json says en (DGO-3868)."
+              },
               "admin": {
                 "type": "boolean",
                 "default": false,
@@ -1087,7 +1091,7 @@
           "serves": {
             "type": "array",
             "items": {"type": "string"},
-            "description": "Capabilities of THIS app the part is what answers: an app the plan runs that uses one (any strength but conflicts) brings the part on, whatever the state says (Meet's speech → apitools-asr)."
+            "description": "Capabilities of THIS app the part is what answers: an app the plan runs that uses one (any strength but conflicts) brings the part on, whatever the state says (until DGO-3808 Meet's speech brought on apitools' transcriber part; it is the app hear now)."
           },
           "stores": {
             "type": "array",

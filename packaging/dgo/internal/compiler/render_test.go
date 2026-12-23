@@ -787,8 +787,9 @@ func TestRenderMatchesPython(t *testing.T) {
 		{name: "a new office that took its second worker back, and a part named twice the old way", argv: render,
 			state: tookBack, files: map[string]string{".env": "BUSINESS_NAME=Bina\n"}},
 		// a running office whose state was made again from the product default (dgo-extend's converge): what its
-		// previous compile ran by its own line stays on (n8n-postgres); what it did not run stays off (Studio); what
-		// it ran only for Meet's speech follows Meet (apitools-asr); what the office chose off goes (the worker)
+		// previous compile ran by its own line stays on (n8n-postgres); what it did not run stays off (Studio); a
+		// part its previous compile served that is an app now (apitools-asr, hear since DGO-3808) is no part to
+		// keep, and both twins read it so; what the office chose off goes (the worker)
 		{name: "a running office given the product default: the parts it ran stay, the one it chose off goes", argv: render,
 			state: choseOff, files: map[string]string{".env": "BUSINESS_NAME=Bina\n",
 				".generated/resolved.json":   `{"order": ["n8n", "supabase", "apitools"], "migrated": ["n8n", "supabase", "apitools", 7]}`,

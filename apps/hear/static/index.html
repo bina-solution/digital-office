@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>שמע</title>
+<script>
+/* The app's root, from its own address: under the console it is /a/<alias>/, alone it is /. A route is the rest —
+   j/<id> (one transcription, open over the page) — so a link to it opens that screen (G83). */
+(function () {
+  var p = location.pathname, m = /^(.*?\/)j\/[^/]*\/?$/.exec(p);
+  window.HEAR_ROOT = m ? m[1] : (p.endsWith('/') ? p : p + '/');
+  document.write('<link rel="stylesheet" href="' + window.HEAR_ROOT + 'app.css">');
+})();
+</script>
+</head>
+<body>
+<main class="pg">
+  <header class="pg-head">
+    <div class="head-text">
+      <h1>שמע</h1>
+      <div class="pg-sub">דיבור לטקסט, בעברית ובאנגלית, במחשב של הלשכה עצמה. כל יישום בלשכה ששומע — הודעה קולית, פגישה,
+        הכתבה — שומע דרך כאן.</div>
+    </div>
+    <div class="pg-actions">
+      <button class="pg-live" type="button" id="live" title="רענן עכשיו"><span class="beat" aria-hidden="true"></span><span id="live-t">טוען…</span></button>
+    </div>
+  </header>
+
+  <section class="pg-kpis kpis5" id="kpis" aria-label="תמלולים לפי מצב"></section>
+
+  <div class="two">
+    <section class="pg-card" aria-labelledby="new-h">
+      <div class="pg-cardhead"><h2 id="new-h">תמלול חדש</h2></div>
+      <form id="form" class="newjob" novalidate>
+        <label class="drop" id="drop" for="file">
+          <span class="drop-ic" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>
+          <span class="drop-t" id="drop-t">גררו לכאן קובץ שמע או וידאו, או לחצו לבחירה</span>
+          <span class="drop-s" id="drop-s"><span class="mono">mp3 · m4a · ogg · wav · webm · mp4</span></span>
+          <input type="file" id="file" accept="audio/*,video/*,.ogg,.opus,.m4a,.mp3,.wav,.webm,.mp4,.mkv,.flac,.aac" hidden>
+        </label>
+        <div class="opts">
+          <div class="field">
+            <label for="lang">שפה</label>
+            <select id="lang">
+              <option value="he">עברית</option>
+              <option value="en">אנגלית</option>
+              <option value="auto">זיהוי אוטומטי</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="speakers">דוברים</label>
+            <select id="speakers">
+              <option value="">זיהוי אוטומטי</option>
+              <option value="1">דובר אחד</option>
+              <option value="2">2</option><option value="3">3</option><option value="4">4</option>
+              <option value="5">5</option><option value="6">6</option>
+            </select>
+          </div>
+          <div class="field wide">
+            <label for="prompt">מילים צפויות <span class="opt">(רשות)</span></label>
+            <input id="prompt" type="text" maxlength="600" placeholder="שמות ומונחים שיופיעו בהקלטה, למשל: DGO, בינה, n8n">
+          </div>
+        </div>
+        <div class="foot">
+          <button class="btn sm primary" type="submit" id="go" title="שולח את הקובץ לתמלול; הוא ייכנס לתור ויופיע ברשימה למטה" disabled>תמלל</button>
+          <button class="btn sm" type="button" id="rec" title="מקליט מהמיקרופון; לחיצה נוספת עוצרת ושולחת לתמלול">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+            <span id="rec-t">הקלטה</span>
+          </button>
+          <span class="foot-note" id="limits"></span>
+        </div>
+      </form>
+    </section>
+
+    <section class="pg-card" aria-labelledby="models-h">
+      <div class="pg-cardhead"><h2 id="models-h">מודלים</h2></div>
+      <div class="models" id="models" aria-live="polite"></div>
+      <p class="pg-hint">מודל נטען לזיכרון כשמגיעה עבודה, ומשתחרר אחרי כמה דקות בלי עבודה. רק אחד עובד בכל רגע; השאר מחכים בתור.</p>
+    </section>
+  </div>
+
+  <section class="pg-card" aria-labelledby="jobs-h">
+    <div class="pg-cardhead"><h2 id="jobs-h">תמלולים אחרונים</h2></div>
+    <div class="jobs" id="jobs" role="list" aria-live="polite"></div>
+    <p class="pg-hint">תמלול נשמר כאן 30 יום, והקובץ שנשלח — שבוע. היישום ששלח אותו שומר את הטקסט אצלו.</p>
+  </section>
+</main>
+<div id="layer"></div>
+<div class="toast" id="toast" role="status" hidden></div>
+<script>document.write('<script src="' + window.HEAR_ROOT + 'app.js"><\/script>');</script>
+</body>
+</html>

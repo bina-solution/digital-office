@@ -142,6 +142,7 @@ export default defineConfig({
 						{ slug: 'apps/mail' },
 						{ slug: 'apps/indox' },
 						{ slug: 'apps/apitools' },
+						{ slug: 'apps/hear' },
 						{ slug: 'apps/my-docs' },
 						{ slug: 'apps/esign' },
 						{ slug: 'apps/bina-ds' },

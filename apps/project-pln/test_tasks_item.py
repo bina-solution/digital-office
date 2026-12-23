@@ -18,6 +18,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -150,6 +151,23 @@ class Item(unittest.TestCase):
         self.assertEqual(body["priority"], "high")
         self.assertEqual(body["description_html"], "<p>line 1 &lt;b&gt;</p><p>line 2</p>")
         self.assertIn("DGO-99", out)
+
+    def test_a_comment_is_html_that_reads_on_a_phone(self):
+        """DGO-3783: `tasks comment` posted `<p>{body}</p>` — one paragraph, newlines collapsed, `**`, `- ` and `|`
+        raw, a `<` read as a tag. Now the comment goes through the same builder as a description."""
+        text = ("**the head** with `**not bold**`\n- one <b>\n- two\n| a | b |\n|---|---|\n| 1 | **2** |\nthe end\n|x|\n"
+                "צ'ק \"x\" ``")
+        code, out, calls = run("comment", "DGO-12", "--comment", text)
+        self.assertEqual(code, 0, out)
+        posted = [c[2]["comment_html"] for c in calls if c[0] == "POST" and c[1].endswith("/comments/")]
+        # newlines between blocks, items and rows, a tab between cells: HTML does not draw them, and Plane's
+        # comment_stripped — which removes tags with nothing in their place — keeps them for every reader
+        self.assertEqual(posted, ["<p><strong>the head</strong> with <code>**not bold**</code></p>\n"
+                                  "<ul><li>one &lt;b&gt;</li>\n<li>two</li></ul>\n"
+                                  "<table><tr><th>a</th>\t<th>b</th></tr>\n<tr><td>1</td>\t<td><strong>2</strong></td></tr></table>\n"
+                                  "<p>the end</p>\n<p>|x|</p>\n<p>צ'ק \"x\" ``</p>"])
+        stripped = re.sub(r"<[^>]+>", "", posted[0])
+        self.assertEqual(stripped.split("\n")[:3], ["the head with **not bold**", "one &lt;b&gt;", "two"])
 
     def test_item_new_is_the_same_verb(self):
         code, out, calls = run("item", "new", "--project", "DGO", "named", "here")

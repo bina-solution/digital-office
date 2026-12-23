@@ -1,12 +1,9 @@
-"""cli — apitools' engines (speech, OCR), for agents and for the person at the server's shell. Reads only.
+"""cli — apitools' engine (OCR), for agents and for the person at the server's shell. Reads only.
 
 The hooks pipe THIS file into the apitools container (`dcx exec -T apitools python - <verb> <
 apps/apitools/cli.py`), so it runs from the checkout with no image rebuild. The web container answers
-OCR and the ledger on 127.0.0.1:8080; the speech service is `apitools-asr:8987` on the same network.
+OCR and the ledger on 127.0.0.1:8080. (Speech moved to «שמע»: `./dgo hear health|jobs|models`, DGO-3808.)
 
-    speech-health            the speech model's state (loaded or not), the queue's depth, the limits
-    speech-jobs              the 20 most recent transcription jobs, and the queue's counts
-    speech-models            the models it can run (ivrit, whisper), and which one is the default
     ocr-health               the web container's health (storage writable; it does not prove the OCR key).
                              When no worker is free within the minute it asks the master's health
                              sidecar (:8082) and says the pool is busy — busy, not down
@@ -22,9 +19,7 @@ import urllib.error
 import urllib.request
 
 WEB = "http://127.0.0.1:8080"
-ASR = "http://apitools-asr:8987"
-ROUTES = {"speech-health": ASR + "/speechHealth", "speech-jobs": ASR + "/speechJobs",
-          "speech-models": ASR + "/speechModels", "ocr-health": WEB + "/health"}
+ROUTES = {"ocr-health": WEB + "/health"}
 # gunicorn.conf.py: the master answers here whatever the workers are doing — what the health checks ask
 SIDECAR = f"http://127.0.0.1:{os.getenv('GUNICORN_HEALTH_PORT', '8082')}/"
 

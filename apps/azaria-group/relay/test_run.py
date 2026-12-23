@@ -643,5 +643,37 @@ class BalanceWays(unittest.TestCase):
         self.assertIs(seen[0].get("note"), run.note_item)
 
 
+class ModelChoicesTests(unittest.TestCase):
+    """DGO-1512: the screen's list of who answers is a projection the relay rewrites, so it expires — a key with no TTL
+    in db0 is what the redis backup hook stops an export over."""
+
+    def test_the_list_is_written_with_a_ttl_its_rewrites_outlive(self):
+        wrote = []
+
+        class Rec:
+            def cmd(self, *a):
+                wrote.append(a)
+                return "OK"
+        cmds = [{"command": "opus", "description": "Claude Opus"}, {"command": "dgo", "description": "the office"}]
+        with unittest.mock.patch.object(run, "redis", Rec):
+            run.publish_choices(cmds)
+        self.assertEqual(len(wrote), 1)
+        verb, key, body, ex, ttl = wrote[0]
+        self.assertEqual((verb, key, ex), ("SET", run.server.MODELS_KEY, "EX"))
+        self.assertEqual(json.loads(body), [{"v": "opus", "d": "Claude Opus"}])   # the relay's own words stay out
+        self.assertGreater(int(ttl), 600 * 3)    # outlives several 600 s passes: an outage never empties the screen
+        self.assertLessEqual(int(ttl), 86400)    # and a relay gone for a day takes its list with it
+
+    def test_a_redis_that_refuses_is_said_and_not_raised(self):
+        said = []
+
+        class Refuse:
+            def cmd(self, *a):
+                raise ConnectionError("redis refused: LOADING")
+        with unittest.mock.patch.object(run, "redis", Refuse), unittest.mock.patch.object(run, "log", said.append):
+            run.publish_choices([{"command": "opus", "description": "x"}])
+        self.assertTrue(said and "not published" in said[0])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

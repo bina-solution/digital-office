@@ -31,8 +31,8 @@
 # declaration stopped lying. What a NEW office does not run of them is written as their PARTS, each named
 # off below its app: n8n's own Postgres (n8n-postgres — a new office's n8n has its own database and role on
 # the platform's sql), n8n's second worker (n8n-worker-2 — a new office has no backlog), supabase's Studio
-# (supabase-studio — the admin screen; rest, storage and kong stay) and apitools' speech engine
-# (apitools-asr — torch, over a gigabyte; it comes on with Meet, which uses `speech`). A part line is a
+# (supabase-studio — the admin screen; rest, storage and kong stay). The speech engine that was apitools' part
+# is the app hear since DGO-3808 (torch, over a gigabyte; it comes on with Meet, which uses `speech`, where apitools runs — reconcile.py resolve). A part line is a
 # disposition like an app's, and these lines reach only new offices (reconcile.py running_parts): an office
 # whose own file never named a part runs it; one whose state is made again from this file keeps every part its
 # last compile ran by its own line; n8n's own Postgres runs while data/n8n/db holds n8n's database, whatever any
@@ -87,7 +87,7 @@ apps:
 
   # ── layer 3 — the four business apps and the office agent ──────────────────────
   apitools:         { enabled: false }  # provides ocr + ledger — pulled in by an app that requires them (INDOX does), and the plan says so (msg 3566)
-  apitools-asr:     { enabled: false }  # part of apitools: speech to text (torch) — on with Meet, which uses speech
+  hear:             { enabled: false }  # «שמע», speech to text (torch) — on with Meet, which uses speech (DGO-3808)
   indox:            { enabled: false }  # incoming documents — installed on request, not on a fresh office (the owner, msg 3338)
   # INDOX's data API (rest, through kong) and the object store Drive keeps its files in (storage).
   supabase:         { enabled: false }  # INDOX's data API and drive's object store — pulled in by an app that requires them, and the plan says so (msg 3566)

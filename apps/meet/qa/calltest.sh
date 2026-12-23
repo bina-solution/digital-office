@@ -10,7 +10,7 @@
 set -u
 tag="$1"; room="$2"; res="${3:-180}"; T=/root/meet-test; out=$T/out/$tag; mkdir -p "$out"
 cg() { find /sys/fs/cgroup/system.slice -maxdepth 1 -name "docker-$(docker inspect -f '{{.Id}}' "$1").scope"; }
-JIB=$(cg meet-jibri-examplef); JVB=$(cg meet-jvb-examplef); ASR=$(cg apitools-asr-examplef)
+JIB=$(cg meet-jibri-examplef); JVB=$(cg meet-jvb-examplef); ASR=$(cg hear-examplef)
 stat() { awk -v k="$2" '$1==k{print $2}' "$1/cpu.stat"; }
 log() { echo "$(date -u +%T)Z +$(( $(date +%s) - T0 ))s $*" | tee -a "$out/timeline.log"; }
 sampler() {

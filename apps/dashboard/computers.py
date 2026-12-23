@@ -39,7 +39,7 @@ def reason(row):
     st = row.get("state")
     if st in ("down", "away"):
         return str(row.get("why") or "")
-    if st in ("half", "none"):
+    if st in ("half", "none", "unknown"):          # unknown: the map was not read this pass (DGO-3775)
         return str(row.get("note") or "")
     return ""
 
@@ -49,7 +49,7 @@ def lines(state, now):
     out = [f"snapshot: {age}s old" + (f" — stale: the collector counts over {STALE_S}s as stopped"
                                       if age > STALE_S else "")]
     for c in state.get("computers") or []:
-        words = [f"  {str(c.get('state') or '?'):<5}",
+        words = [f"  {str(c.get('state') or '?'):<7}",          # «unknown», the longest (DGO-3775)
                  f"{c.get('name') or c.get('id') or '?'} ({c.get('office') or '?'})"]
         when = since(c)
         if when:

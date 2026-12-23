@@ -61,6 +61,14 @@ POPOUT_MARKS = ("Open in main window", "Move to main window")
 # set_model presses nothing after this many seconds (only its own menu's close): its caller's socket waits 24 s
 # (desktop/drive SET_MODEL_S + 4), so it never presses on after the caller gave up (DGO-3491, the third reader)
 SET_MODEL_DEADLINE = 15.0
+# a question that only READS (or, `focus`, gives the box a focus it may be given twice) is waited for this long past its
+# own timeout, and asked ONCE MORE when it is late. It was 4 s, as a press's: 2026-12-22 02:34Z on the HP (load ~20), an
+# «＠claude/claude-opus-5-5» had its model set, then the `focus` read that follows a model's change (the app re-renders
+# the New page) answered after its 4 s — {"why": "busy"} — and the whole message was refused unsent (msg 7008, DGO-3960).
+# Each slow read had been given its own wait at its own call (drive: 6 s + 4 for a whole-app read); this is that, once,
+# for every read. A question that ACTS keeps its 4 s and is never asked twice.
+READ_GRACE = 12.0
+READS = ("state", "focus", "wait", "overlay", "frames")
 BIDI = dict.fromkeys(map(ord, "؜‎‏‪‫‬‭‮⁦⁧⁨⁩"))   # as desktop/drive's
 # a frame's own path on the accessibility bus, given by the app for the window's whole life (measured 2026-12-15:
 # «/org/a11y/atspi/accessible/172», «…/7004», «…/8261», «…/8324» for four «Ready» pop-outs)
@@ -138,13 +146,16 @@ def _held():
 def ask(op, **kw):
     """One question to the server; its answer (a dict), or None when no server answers (the caller goes without the
     tree). A server that is not up is started once; one that answers «stale» is replaced once. The socket waits the
-    question's own `timeout` (a wait's) and 4 s more. A PRESS is asked once: sent and not answered is {"why":
+    question's own `timeout` (a wait's) and 4 s more — a READ (READS) READ_GRACE more, and asked once more when late
+    (DGO-3960). A PRESS is asked once: sent and not answered is {"why":
     "unknown"} — it may have been pressed, so it is never asked again and never followed by another key (the reader).
     So is `set_model` (DGO-3491): it presses a menu open, and a second run beside the first left it open (the reader).
     Any other question sent and not answered is {"why": "busy"}: the server took it and is still on an earlier one —
     never «no tree» (None), which the drive reads as «the old way, clicks unread» (DGO-3491, the third reader: a
     set_model that outlived its call held the server, and the NEXT call's first question timed out into a blind click)."""
-    wait = float(kw.get("timeout") or 0) + 4.0
+    read = op in READS
+    wait = float(kw.get("timeout") or 0) + (READ_GRACE if read else 4.0)
+    late = False                                  # a read already asked once and not answered in its wait (DGO-3960)
     for attempt in (0, 1):
         # its own deadline, by the wall clock, stamped at each attempt (a retry after a cold start gets its whole wait —
         # the sixth reader): a question that waited in the server's line past it is refused there unread, never acted on
@@ -161,9 +172,17 @@ def ask(op, **kw):
             # window nobody recorded, and the app then only focused it (DGO-3303, measured 17:4xZ)
             if op in ("press", "set_model", "set_folder", "open_window", "close_window"):
                 return {"ok": False, "why": "unknown"}
+            # a read reads nothing twice that matters: asked once more, its own wait — unless its caller sized its wait
+            # (`timeout`): that one is waited for once, so a covered_by before every click never costs 2 × (6 + 12) s
+            # (the second reader)
+            if read and not attempt and not kw.get("timeout"):
+                late = True
+                continue
             return {"ok": False, "why": "busy"}
         if doc is not None and doc.get("why") != "stale":
             return doc
+        if late:                                  # its second ask found no server or a stale one: as the first said
+            return {"ok": False, "why": "busy"}
         if attempt or not start():
             return None
     return None
@@ -645,6 +664,21 @@ class Tree:
             time.sleep(0.3)                       # its items come together; read once more, whole
             items = self._showing(folders, self.r.app)
             mine = [n for n in items if same(n.get_description())]
+            if not mine:
+                # the folders one level down: on the app's screen of 2026-12-22 (Examplef: «Runs on: Local») the menu
+                # has «Start from scratch», a «Folders ›» submenu, «Environments ›», «Open a folder» — and the office's
+                # folder only inside «Folders» (check item «examplef» · /opt/digital-office/examplef, measured).
+                # Opening a submenu chooses nothing: its item is still chosen by its path below (DGO-3971)
+                sub = [n for n in self._showing([At.Role.MENU_ITEM], self.r.app)
+                       if (n.get_name() or "").translate(BIDI).strip() == "Folders"]
+                if len(sub) == 1 and time.monotonic() < end and self.uri() == uri:   # nothing is pressed after `end`
+                    self._do(sub[0])
+                    t = time.monotonic() + 2.0
+                    while time.monotonic() < min(t, end) and not mine:
+                        time.sleep(0.15)
+                        mine = [n for n in self._showing(folders, self.r.app) if same(n.get_description())]
+                    time.sleep(0.3)               # read once more, whole
+                    mine = [n for n in self._showing(folders, self.r.app) if same(n.get_description())]
             # «opened»: a menu was opened and closed — the focus may be left on its button, so the caller puts it back
             # in the box by name before Send (an Enter there would open this menu again; the reader)
             if len(mine) != 1:

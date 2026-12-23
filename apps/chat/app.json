@@ -6,8 +6,9 @@
   },
   "layer": 3,
   "accounts": {
-    "users": "own",
-    "why": "An office account enters chat through the office's sign-in, but nothing makes it its own chat profile (chat_profiles, acted as by its profile key); a bridge from the office's uid to a profile would close it."
+    "users": "bridge",
+    "bridge": "chatapi/engine/office_identity.js",
+    "test": "tests/test_office_identity.mjs"
   },
   "kind": "adapter",
   "page": "base",
@@ -43,15 +44,18 @@
       {
         "id": "admin",
         "display_name": "מנהל",
+        "display_name_en": "Admin",
         "admin": true
       },
       {
         "id": "user2",
-        "display_name": "משתמש 2"
+        "display_name": "משתמש 2",
+        "display_name_en": "User 2"
       },
       {
         "id": "examplebot1",
-        "display_name": "בוט הדוגמה"
+        "display_name": "בוט הדוגמה",
+        "display_name_en": "Example bot"
       }
     ]
   },

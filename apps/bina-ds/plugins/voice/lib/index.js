@@ -2,8 +2,9 @@
  * voice — the Host half of the office's dictation: a relay, and nothing else.
  *
  * WHY THIS FILE EXISTS AT ALL. The browser can reach exactly one origin — the console's — and the
- * speech service (`apitools-asr:8987`) deliberately has no edge route of its own ("no public door",
- * apps/apitools/docker-compose.yml). So the audio has to cross the harness, and the harness has a
+ * speech service (`hear:8987`) has no door on that origin: its API is for programs on the office network, and its
+ * own screen is behind the office's sign-in on hear's own host (apps/hear). So the audio has to cross the harness,
+ * and the harness has a
  * supported way to do that: `ctx.connection.fetch.register()` claims an EXACT path below `/api`,
  * served by the same handler the browser is already authenticated against, next to the `/api`
  * prefix bina-ds already root-mounts on the console host. That is the whole reason this plugin is
@@ -25,7 +26,7 @@ import { readFile } from "node:fs/promises";
 export const name = "@bina/dsh-plugin-voice";
 export const inject = ["connection"];
 
-const ASR = process.env.SPEECH_URL || "http://apitools-asr:8987";
+const ASR = process.env.SPEECH_URL || "http://hear:8987";
 const HARNESS = `http://127.0.0.1:${process.env.DSH_PORT || 3080}`;
 const TOKEN_FILE = process.env.AGENT_TOKEN_FILE || "/data/dsh/api-token";
 const TZ = process.env.TZ || "Asia/Jerusalem";

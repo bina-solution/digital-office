@@ -27,6 +27,8 @@ from datetime import datetime, timezone
 
 STALE_S = 120          # the relay writes at least once a minute (or says when it will next): 60 + 120 s = a relay
                        # that stopped is graded down within 3 minutes (v040-218's acceptance)
+PASS_GRACE_S = 30      # …and one that missed its minute by more than this is not «works» meanwhile (DGO-3822: Examplen's
+                       # read «✅ works» off a status 2 minutes old, its relay stopped and its session gone)
 REFUSING_S = 600       # a refusal this long is said (the relay renews a dead session at 600 s: one still refusing is
                        # one a new session did not cure — busy for long, another page, the door down)
 SILENT_S = 3600        # the owner's message delivered, no reply of the bot since
@@ -245,6 +247,9 @@ def grade(relay, account, now: float, account_known: bool = True, bot=None, bot_
         if now - expected > STALE_S:
             problem(2, "the relay last wrote its status %s ago (stopped?)" % ago(age),
                     "המאזין כתב מצב לאחרונה לפני %s (נעצר?)" % ago_he(age))
+        elif now - expected > PASS_GRACE_S:
+            problem(1, "the relay's status is %s old: it missed its minute (stopping, or stuck?)" % ago(age),
+                    "המאזין לא כתב מצב כבר %s — פספס סבב (עוצר, או תקוע?)" % ago_he(age))
         # a promise (`pending-…`, a door at its cap) is a session only once it starts: one still a promise this long
         # after its renewal reaches nobody (DGO-2613: four hours graded ✅ while every message went nowhere)
         # (a relay that restarted since keeps no renewals: its start is the latest the promise can be from)

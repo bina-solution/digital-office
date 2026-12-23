@@ -3,7 +3,8 @@
 # once for a run whose window has opened: it starts the run's MANAGER, a Claude Desktop session on this office's
 # bina-claude, with the run's brief — unless a manager is already on this run, which this script is the last judge of.
 #
-#   exit 0      started, or already being worked: the run is handled (kick keeps its mark)
+#   exit 0      started, queued in the door's line (said as QUEUED), or already being worked: the run is handled
+#               (kick keeps its mark)
 #   exit 1      nothing started (kick tries again, three times in all)
 #
 # It hands off and returns: `dgo agent new` opens the session in the app and comes back; nothing of this script stays
@@ -41,13 +42,35 @@ then do the duty until the report is out. Never ask the owner anything."
 # DGO_SHABBAT_VIA: the app the manager is opened in — bina-claude, or bina-ds (Azaria) when kick revives a run whose
 # manager went silent: one provider's quota never holds a whole run (12-10: bina-claude out until 15 Dec, DGO-3244)
 via="${DGO_SHABBAT_VIA:-bina-claude}"
-cmd=(./dgo agent --app "${via}" new -t "Run ${start%%T*} — manager" "${brief[@]}" "${text}")
+# The Claude door's owner lane: the run's manager never waits behind workers' turns for the cap. 12-18 and 12-20 its
+# start sat «queued … 4 turn(s) run, the cap is 4» for 1–2 h and 42 min while this script said «started» (DGO-3703).
+lane=()
+[ "${via}" = bina-claude ] && lane=(--lane owner)
+# «office»: the office's own agent, found by its capability (office-agent) — no app named, so the revive reaches
+# azaria on the HP and bina-ds where it still runs (DGO-3933)
+app=(--app "${via}")
+[ "${via}" = office ] && app=()
+# Azaria's door opens a session on the office's default model unless one is named — GLM on the HP, so a revived
+# manager ran a whole run on it (DGO-3931). The run's model is pinned: DGO_SHABBAT_MODEL, else Opus. The Claude
+# door has one model, its own: nothing to name there.
+model=()
+[ "${via}" != bina-claude ] && model=(--model "${DGO_SHABBAT_MODEL:-anthropic/claude-opus-5-5}")
+cmd=(./dgo agent "${app[@]}" new --json "${lane[@]}" "${model[@]}" -t "Run ${start%%T*} — manager" "${brief[@]}" "${text}")
 
 if [ "${DGO_SHABBAT_HOOK_DRY:-}" = 1 ]; then
   printf 'would run:'; printf ' %q' "${cmd[@]}"; echo
   exit 0
 fi
-if "${cmd[@]}"; then
+if said="$("${cmd[@]}")"; then
+  # The door's answer, not the exit code: a start still in its line is «queued», never «started» (rule 12). Still
+  # exit 0 — the line runs it, and a retry would open a second manager of one run.
+  queue="$(printf '%s' "${said}" | python3 -c 'import json,sys
+j = json.load(sys.stdin)
+if j.get("queued"): print(j.get("queue") or "?", j.get("id"))' 2>/dev/null)"
+  if [ -n "${queue}" ]; then
+    echo "QUEUED the run's manager in ${via}'s line, #${queue% *} (${queue#* }) — not started (${start} → ${end})"
+    exit 0
+  fi
   echo "started the run's manager through ${via} (${start} → ${end})"
   exit 0
 fi

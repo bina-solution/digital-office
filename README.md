@@ -11,6 +11,8 @@ projects, files, chat and an AI agent. Open source and self-hosted. By BINA Solu
 
 [Live demo](https://digital-office.co.il/en/demo.html) · [Download](https://digital-office.co.il/en/download.html) · [Discussions](https://github.com/bina-solution/digital-office/discussions) · [Community chat](https://community.bina-solutions.digital-office.co.il/#/home) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) · AGPL-3.0
 
+<p align="center"><img src=".github/media/dgo-home-phone.jpg" width="320" alt="A DGO's home screen on a phone: its apps, and a bar to write or talk to Azaria"></p>
+
 DGO runs a small business's office on machines it owns or rents — a server, a laptop, or a Mac. Almost every app
 is a container, the whole set is compiled from declarations, and one command brings it up. The office's data stays
 on those machines; the AI agent talks to the model provider whose key you give it. The screens speak English and

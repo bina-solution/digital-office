@@ -513,7 +513,7 @@ services:
       # waits for the workflow's item before it becomes an item of its own.
       MEET_AUTO_RECORD: ${MEET_AUTO_RECORD:-1}
       MEET_LIVE_WAIT_HOURS: ${MEET_LIVE_WAIT_HOURS:-6}
-      MEET_SPEECH_URL: ${MEET_SPEECH_URL:-http://apitools-asr:8987}
+      MEET_SPEECH_URL: ${MEET_SPEECH_URL:-http://hear:8987}
       # The office's transcription languages, in order, before anyone chooses in «פגישות › הגדרות» (start/server.py
       # transcription(); e.g. "en,he"). Empty: ivrit, then Whisper as spoken — every office's order before the setting.
       MEET_TRANSCRIPTION: ${MEET_TRANSCRIPTION:-}

@@ -79,6 +79,41 @@ class Version(unittest.TestCase):
         self.git("tag", "v0.4.0-rc.1")
         self.assertEqual((version.fact(self.repo)["version"], version.fact(self.repo)["ahead"]), ("0.4.0-rc.1", 0))
 
+    def test_a_line_office_is_on_the_newest_release_whose_source_it_holds(self):
+        """Since v0.4.1 a v* tag sits on the PUBLIC copy, beside the line, and the copy names its source; `git describe`
+        passed over it, so every line office said «0.4.0-rc.1 + 1,329» while it held 0.4.2's source (DGO-3791)."""
+        self.git("tag", "v0.4.0-rc.1")
+        self.commit("b", "2")
+        src = self.git("rev-parse", "HEAD")
+
+        def copy(tag, source, parent="main"):
+            self.git("checkout", "-q", "--orphan", "pub-" + tag)
+            self.git("commit", "-q", "--allow-empty", "-m", "DGO %s — the line %s\n\nPublic-copy-of: %s" % (tag, source, source))
+            self.git("tag", tag)
+            self.git("checkout", "-q", parent)
+
+        copy("v0.3.12", src)                              # an older release than the tag described: never chosen
+        copy("v0.4.2", src)
+        self.git("checkout", "-q", "-b", "side")
+        self.commit("s", "x")
+        copy("v0.4.3", self.git("rev-parse", "HEAD"), "main")  # its source is on a branch HEAD does not hold
+        self.commit("c", "3")
+        self.commit("d", "4")
+        f = version.fact(self.repo)
+        self.assertEqual((f["version"], f["tag"], f["ahead"], f["source"]), ("0.4.2", "v0.4.2", 2, src))
+        self.assertTrue(f["describe"].startswith("v0.4.0-rc.1-3-g"), f["describe"])   # git's own answer, kept beside it
+        self.git("checkout", "-q", "--orphan", "pub-v0.9.0")
+        self.git("commit", "-q", "--allow-empty", "-m", "DGO v0.9.0 — a copy that names no source")
+        self.git("tag", "v0.9.0")
+        self.git("checkout", "-q", "main")
+        self.assertEqual(version.fact(self.repo)["version"], "0.4.2")     # a newer tag naming no source: passed over
+        self.git("tag", "-d", "v0.4.2")
+        f = version.fact(self.repo)                            # left in HEAD: v0.3.12's source alone, older than rc.1
+        self.assertEqual((f["version"], f["ahead"], f["source"]), ("0.4.0-rc.1", 3, ""))
+        self.git("tag", "v0.4.4")                              # a tag in the line itself, newer: git describe's again
+        f = version.fact(self.repo)
+        self.assertEqual((f["version"], f["ahead"], f["source"]), ("0.4.4", 0, ""))
+
     def test_the_repository_it_follows_by_name_never_its_address(self):
         self.assertEqual(version.fact(self.repo)["origin"], "")
         for url, want in (("https://x-access-token:REDACTED",

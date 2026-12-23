@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""test_prune.py — the declared cleanup keeps each app's newest rollback tag, every image a container holds, and every
-compose service's stopped container (DGO-2874).
+"""test_prune.py — the declared cleanup keeps each app's newest rollback tag, every image a container holds, and the
+stopped container of every service its project still declares (DGO-2874); the rest, orphans, go (DGO-3883).
 
 The engine is faked with docker's own rules: an image a container holds is refused, an image under two names is refused
 by its id without force, a name of an image that has another one is only untagged. Read from what the engine was asked
@@ -341,6 +341,104 @@ check(rep["disk_free_after"] is not None, "--apply reads the disk before and aft
 txt = prune.text(rep)
 check("applied" in txt and "refused: 1" in txt and "only untagged" in txt, "the text report says what was refused and untagged")
 check("measured)" in txt.splitlines()[-1], "…and what the disk gained, measured")
+
+# ── a service its project no longer declares (DGO-3883): vps1's examplex-staging, the HP's community stack ───────────
+# The host's / as the machine container sees it: the office compiled at /srv/office, its compose file all includes
+# (as .generated/compose.yml is), one of them a {path, project_directory} dict, and an override that adds no service.
+with tempfile.TemporaryDirectory() as tmp:
+    host = Path(tmp)
+    office = host / "srv" / "office"
+    for rel, body in {
+        ".generated/compose.yml": "include:\n  - compose.yml\n  - apps/a/docker-compose.yml\n"
+                                  "  - path: .generated/parts/b.yml\n    project_directory: apps/b\n",
+        ".generated/routing.override.yml": "services:\n  a:\n    labels: [x=1]\n",
+        "compose.yml": "networks:\n  office: {}\n",
+        "apps/a/docker-compose.yml": "include:\n  - compose.yml\n"         # inside an included file: ITS folder's
+                                     "services:\n  a:\n    image: a:latest\n  a-seed:\n    image: a:latest\n",
+        "apps/a/compose.yml": "services:\n  a-held:\n    image: a:latest\n",
+        ".generated/parts/b.yml": "services:\n  b:\n    image: b:latest\n",
+        "bad/compose.yml": "services: [unclosed\n",
+        "half/compose.yml": "services:\n  p1:\n    image: p:1\n",
+        "yaml11/compose.yml": "services:\n  on:\n    image: x:1\n",           # YAML 1.1 reads `on` as True
+        "badinc/compose.yml": "include: 5\nservices:\n  y:\n    image: y:1\n",
+    }.items():
+        (office / rel).parent.mkdir(parents=True, exist_ok=True)
+        (office / rel).write_text(body, encoding="utf-8")
+        os.utime(office / rel, (NOW - DAY, NOW - DAY))                    # written a day ago, not mid-write
+    files = ",".join(["/srv/office/.generated/compose.yml", "/srv/office/.generated/routing.override.yml",
+                      "/srv/office/data/.moves/wait/a.yml"])     # a transient override named at creation, gone since
+
+    def ctr(cid, project, service, state, files=files, workdir="/srv/office", **extra):
+        labels = {"com.docker.compose.project": project, "com.docker.compose.oneoff": "False",
+                  "com.docker.compose.service": service, "com.docker.compose.project.config_files": files,
+                  "com.docker.compose.project.working_dir": workdir, **extra}
+        return {"Id": cid, "Names": [f"/{cid}"], "ImageID": sha("a"), "Image": "a:latest", "State": state,
+                "Status": "Exited (0) 2 weeks ago" if state == "exited" else "Up", "Labels": labels}
+
+    ctrs = [
+        ctr("o1", "office", "a", "running"), ctr("o2", "office", "b", "running"),
+        ctr("o3", "office", "a-seed", "exited"),                                   # a declared one-shot, finished
+        ctr("o4", "office", "community", "exited"),                                # its app disabled: no longer declared
+        ctr("o5", "office", "sleeper", "exited", **{"binaos.on-demand.idle": "7200"}),
+        ctr("o6", "office", "client", "exited", **{"binaos.keep": "True"}),
+        ctr("o7", "office", "a-held", "exited"),                                   # declared only by a nested include
+        ctr("w1", "owner", "x", "exited", files="/home/owner/ws/compose.yml"),     # nothing of it runs: never judged
+        ctr("u1", "unread", "z", "running", files="/nowhere/compose.yml", workdir="/nowhere"),
+        ctr("u2", "unread", "gone", "exited", files="/nowhere/compose.yml", workdir="/nowhere"),
+        ctr("b1", "bad", "y", "running", files="/srv/office/bad/compose.yml"),
+        ctr("b2", "bad", "gone", "exited", files="/srv/office/bad/compose.yml"),
+        ctr("h1", "half", "p1", "running", files="/srv/office/half/compose.yml"),  # a read that misses a running service
+        ctr("h2", "half", "p2", "running", files="/srv/office/half/compose.yml"),
+        ctr("h3", "half", "gone", "exited", files="/srv/office/half/compose.yml"),
+    ]
+    names = prune.declared({"/srv/office/.generated/compose.yml", "/srv/office/.generated/routing.override.yml",
+                            "/srv/office/data/.moves/wait/a.yml"}, "/srv/office", host)
+    check(names == {"a", "a-seed", "a-held", "b"},
+          f"the declared services: the files' own, their includes' (a nested one from its own folder), a gone file "
+          f"skipped ({names})")
+    for rel, what in (("bad", "a file that does not parse"), ("yaml11", "a service key YAML 1.1 reads as a bool"),
+                      ("badinc", "an `include:` that is not a list")):
+        check(prune.declared({f"/srv/office/{rel}/compose.yml"}, "/srv/office", host) is None, f"{what}: not trusted")
+    os.utime(office / "half/compose.yml", None)                         # written just now: may be half written
+    check(prune.declared({"/srv/office/half/compose.yml"}, "/srv/office", host) is None,
+          "a file written in the last two minutes: not trusted")
+    os.utime(office / "half/compose.yml", (NOW - DAY, NOW - DAY))
+    found = prune.orphans(ctrs, host)
+    check(found == {"o4", "o5", "o6"}, f"a stopped service the project no longer declares is an orphan ({sorted(found)})")
+    check(not {"w1", "u2", "b2", "h3"} & found,
+          "…never in a project with nothing running, files it cannot read, a file that does not parse, or a read that "
+          "misses a running service")
+    gone = [c["Id"] for c in ctrs if prune.leftover(c, found)]
+    check(gone == ["o4"], f"on-demand idle and binaos.keep still win over it, a declared one-shot stays ({gone})")
+    e = Engine()
+    e.ctrs = [c for c in ctrs if c["Id"] in {"o1", "o2", "o3", "o4", "o5"}]
+    rep = prune.run(e, dry_run=False, heavy=FREE, path=Path(tmp), host_root=host)
+    check([x for x in e.calls if x[0] == "remove_container"] == [("remove_container", "o4", False)],
+          "--apply removes the orphan alone, never forced (its volumes stay)")
+    check(rep["containers"]["keep_stopped"] == 2 and "no longer declared" in prune.text(rep),
+          "the report keeps the rest and says why the orphan went")
+    e = Engine()
+    e.ctrs = [c for c in ctrs if c["Id"] in {"o1", "o4"}]
+    prune.run(e, dry_run=False, heavy=FREE, path=Path(tmp), host_root=host / "elsewhere")
+    check(not [x for x in e.calls if x[0] == "remove_container"], "a host root where the files are not: nothing goes")
+    # the HP's office runs from two checkouts: the newest container's says what the project is now, the old one's
+    # files are never read (through C:'s drvfs that read ran past two minutes) — but what runs from it must be declared
+    old = dict(files="/mnt/c/old/.generated/compose.yml", workdir="/mnt/c/old")
+    two = [{**ctr("o1", "office", "a", "running"), "Created": 200}, {**ctr("m1", "office", "b", "running", **old),
+           "Created": 100}, ctr("o4", "office", "community", "exited", **old)]
+    check(prune.orphans(two, host) == {"o4"}, "two checkouts: judged by the newest container's, the old one's not read")
+    two[1]["Labels"]["com.docker.compose.service"] = "asr"
+    check(prune.orphans(two, host) == set(), "…and a service that runs but the newest read does not declare: nothing goes")
+    two[1]["Labels"]["com.docker.compose.service"], two[0]["Created"] = "b", 50
+    check(prune.orphans(two, host) == set(), "…nor when the newest running container is the old checkout's (unreadable)")
+    real, prune.orphans = prune.orphans, lambda *a: 1 / 0
+    e = Engine()
+    try:
+        rep = prune.run(e, dry_run=False, heavy=FREE, path=Path(tmp), host_root=host)
+    finally:
+        prune.orphans = real
+    check([x[1] for x in e.calls if x[0] == "remove_container"] == ["c2", "c6"],
+          "orphans() failing never stops the cleanup: the rest of it runs as before")
 
 print("PASS" if not FAIL else f"FAILED {len(FAIL)}")
 sys.exit(1 if FAIL else 0)

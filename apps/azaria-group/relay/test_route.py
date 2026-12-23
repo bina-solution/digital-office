@@ -569,7 +569,7 @@ class Claude(unittest.TestCase):
         self.assertIn("לא הגיע לספק", bot.said[-1][1])
 
     def test_msg_5520_a_start_left_on_the_new_page_is_tried_once_more_and_answered(self):
-        """msg 5520 (2026-12-17 13:42Z, the Kol Barama office): the screen bus timed out, the door said «may wait in the
+        """msg 5520 (2026-12-17 13:42Z, the Exampler office): the screen bus timed out, the door said «may wait in the
         app's composer», and the request ended unanswered (msg 5523). The next start replaces that New page's text: once
         more, after a pause, and answered."""
         door, call = self.refusing(self.LEFT_5520)
@@ -730,6 +730,52 @@ class Parse(unittest.TestCase):
             # the Claude app's models beside them (catalog's `?engine=claude`): the families join the «/» menu
             "models": [{"id": i, "section": "main"} for i in CLAUDE_IDS]}
 
+    def test_a_provider_is_reached_whatever_its_route_is_called(self):
+        """DGO-3866 (msg 6455/6459: «חיברתי מפתח גמיני וזה לא מציע לי פה את המודלים שלהם … לכל הספקים»): Examplex's Models
+        page wrote Gemini's route as «google» (pi-ai's own provider id), the HP's is «google-gemini». The short name
+        «gemini» pinned «google-gemini/gemini-3.8-flash», resolved to nothing there and hid the provider: no «/gemini»,
+        no «/google», 23 routable models with no name in the group. A provider is reached by its own words — its id's
+        and its display name's — and an alias that does not route never hides what the word itself names."""
+        examplex = {"default": {"provider": "google", "model": "gemma-4-31b-it"},
+                 "routableProviders": ["deepseek-official", "google"],
+                 "groups": [{"id": "deepseek-official", "name": "DeepSeek",
+                             "models": [{"id": "deepseek-flash"}, {"id": "deepseek-v4-pro"}]},
+                            {"id": "google", "name": "Google Gemini",
+                             "models": [{"id": "deep-research-max-preview-04-2026"}, {"id": "gemini-3.8-flash"},
+                                        {"id": "gemma-4-31b-it"}]}]}
+        for name in ("gemini", "google"):
+            self.assertEqual(route.resolve(name, examplex), {"provider": "google", "model": "gemini-3.8-flash"}, name)
+        self.assertEqual(route.resolve("google-gemini/gemini-3.8-flash", examplex)["provider"], "google")
+        cmds = [c["command"] for c in route.menu(examplex)]
+        self.assertIn("gemini", cmds)
+        self.assertIn("google", cmds)
+        self.assertEqual(route.unspoken(examplex), [])
+        # the pinned model gone from a newer catalog: the alias still reaches its provider, on the office's default
+        moved = json.loads(json.dumps(examplex))
+        moved["groups"][1]["models"] = [{"id": "gemini-4-flash"}, {"id": "gemma-4-31b-it"}]
+        self.assertEqual(route.resolve("gemini", moved), {"provider": "google", "model": "gemma-4-31b-it"})
+        # a provider connected later, that no line here names: by its display name's word as by its id
+        grok = json.loads(json.dumps(examplex))
+        grok["groups"].append({"id": "xai", "name": "Grok (xAI)", "models": [{"id": "grok-5"}]})
+        grok["routableProviders"].append("xai")
+        self.assertEqual(route.resolve("grok", grok), {"provider": "xai", "model": "grok-5"})
+        self.assertIn("xai", [c["command"] for c in route.menu(grok)])
+        # the HP's own shape is unchanged, and «claude» stays a family's word, never an API route
+        self.assertEqual(route.resolve("gemini", self.LIVE), {"provider": "google-gemini", "model": "gemini-3.8-flash"})
+        self.assertEqual(route.resolve("claude", examplex), {})
+        # the second reader's three: «dsp» names a model, not a provider — gone, it is {} (NO_SWITCH), never quietly
+        # flash; a qualifier after «·» is no model's name; a local model's family is read before a display name
+        nopro = json.loads(json.dumps(examplex))
+        nopro["groups"][0]["models"] = [{"id": "deepseek-flash"}]
+        self.assertEqual(route.resolve("dsp", nopro), {})
+        for name in ("plan", "coding-plan"):
+            self.assertEqual(route.resolve(name, self.LIVE), {}, name)
+        mistral = json.loads(json.dumps(examplex))
+        mistral["groups"] += [{"id": "dgo-ollama-exampleu", "name": "מודל מקומי · exampleu", "models": [{"id": "mistral:7b"}]},
+                              {"id": "mistralai", "name": "Mistral AI", "models": [{"id": "mistral-large"}]}]
+        mistral["routableProviders"] += ["dgo-ollama-exampleu", "mistralai"]
+        self.assertEqual(route.resolve("mistral", mistral), {"provider": "dgo-ollama-exampleu", "model": "mistral:7b"})
+
     def test_a_hebrew_name_is_heard_from_the_catalog(self):
         """DGO-3551 (msg 5344: «אני לא אמור להגיד לך להוסיף כל פעם כשיש ספק חדש»): a Hebrew word after a greeting is the
         catalog's name it sounds like, so a provider connected later is called in Hebrew with no line in route.py."""
@@ -870,10 +916,12 @@ class GroupModel(unittest.TestCase):
         route.set_group_model(route.OFF_KEPT)
         lines = self.model(3300, "/model").splitlines()
         self.assertEqual(lines[0], "המודל של הקבוצה: עזריה")
-        self.assertEqual(lines[1:4], ["%s — %s" % (route.ltr("/" + c), d) for c, d in (
-            ("ds", "DeepSeek · deepseek-flash"), ("dsp", "DeepSeek · deepseek-v4-pro"),
-            ("exampleu", "מודל מקומי · exampleu · qwen3.5:4b"))])                 # the menu's rows, not /dgo or /model
-        self.assertEqual(len(lines), 5)
+        # DGO-3908: every model by its provider, with the short names each provider is the default of
+        self.assertEqual(lines[1:4], ["", "• DeepSeek · %s — %s" % (route.ltr("deepseek-official"), route.ltr("ds, dsp")),
+                                      "   " + route.ltr("deepseek-flash · deepseek-v4-pro")])
+        at = next(i for i, ln in enumerate(lines) if "dgo-ollama-exampleu" in ln)
+        self.assertIn("qwen3.5:4b", lines[at + 1])
+        self.assertFalse(any("/dgo" in ln for ln in lines[1:-2]), "the group's own words are not models")
         self.assertEqual(self.ctx.delivered, [])                              # the relay's answer, not the answerer's
         self.assertEqual(desk.load(self.r, GROUP, 3300)["state"], "dropped")
         self.model(3301, "/model dsp")
@@ -1287,6 +1335,127 @@ class Follow(unittest.TestCase):
         self.assertLessEqual(POLL_AT_IMPORT, 1)                           # the default, before any test changed it
 
 
+class PromptWait(unittest.TestCase):
+    """DGO-3863: on Examplex, 2026-12-20 17:35Z, five sessions held at the Claude app's approval dialog — said only in the
+    door's log and as a board warning that rings nobody; the group was told nothing. A routed session held there
+    PROMPT_TELL_S is said below his message, once per dialog — across follows and a restart (redis) — and the route's
+    following goes on as before."""
+
+    SINCE = "2026-12-20T17:35:04.000Z"
+
+    def setUp(self):
+        self.saved, route.POLL_S = route.POLL_S, 1.0
+
+    def tearDown(self):
+        route.POLL_S = self.saved
+
+    @classmethod
+    def door(cls, waiting_until, waiting_for=route.PROMPT, queue=0, t=None):
+        """The session held at a dialog until `waiting_until` (the fake clock), then its turn answered."""
+        def call(m, p, b=None):
+            held = t["now"] < waiting_until
+            if "/messages" in p:
+                return {"events": [] if held else answered("שלום")}
+            return {"id": "local_s", "running": held, "queue": queue if held else 0,
+                    **({"waiting_for": waiting_for, "waiting_since": cls.SINCE} if held else {})}
+        return call
+
+    def run_follow(self, door, waits, t):
+        return route.follow(door, "local_s", 900, clock=lambda: t["now"], pause=lambda s: t.update(now=t["now"] + s),
+                            waits=waits)
+
+    def test_a_turn_held_at_the_dialog_is_said_once_after_its_grace_and_followed_to_its_answer(self):
+        t, told = {"now": 0.0}, []
+        kind, what = self.run_follow(self.door(300, t=t), lambda row: told.append((t["now"], row)) or True, t)
+        self.assertEqual((kind, what), ("answer", "שלום"), "the route's outcome is the turn's, as before")
+        self.assertEqual(len(told), 1, "once per dialog, not once a poll")
+        self.assertGreaterEqual(told[0][0], route.PROMPT_TELL_S, "after its grace: a person at the screen may answer first")
+        self.assertEqual(told[0][1]["waiting_since"], self.SINCE)
+
+    def test_said_while_a_message_waits_queued_behind_the_held_turn(self):
+        """The second reader: a reply queued behind a turn held at the dialog never goes, nor does the turn end — the
+        door's `queue` skip came first, and nothing was ever said there (Examplex's cap full of held sessions)."""
+        t, told = {"now": 0.0}, []
+        self.run_follow(self.door(300, queue=1, t=t), lambda row: told.append(row) or True, t)
+        self.assertEqual(len(told), 1)
+
+    def test_a_line_that_did_not_go_out_is_tried_again_after_another_grace(self):
+        t, tries = {"now": 0.0}, []
+
+        def waits(row):
+            tries.append(t["now"])
+            return len(tries) > 1                    # the bot did not send the first; the second goes
+        self.run_follow(self.door(400, t=t), waits, t)
+        self.assertEqual(len(tries), 2, tries)
+        self.assertGreaterEqual(tries[1] - tries[0], route.PROMPT_TELL_S, "not every poll: after another grace")
+
+    def test_a_waits_that_raises_never_ends_the_follow(self):
+        t = {"now": 0.0}
+
+        def waits(row):
+            raise ConnectionError("the bot is away")
+        self.assertEqual(self.run_follow(self.door(200, t=t), waits, t), ("answer", "שלום"))
+
+    def test_a_dialog_answered_within_the_grace_is_never_said(self):
+        t, told = {"now": 0.0}, []
+        self.run_follow(self.door(route.PROMPT_TELL_S / 2, t=t), lambda row: told.append(row) or True, t)
+        self.assertEqual(told, [])
+
+    def test_a_question_is_not_a_permission_prompt(self):
+        t, told = {"now": 0.0}, []
+        self.run_follow(self.door(300, waiting_for="question", t=t), lambda row: told.append(row) or True, t)
+        self.assertEqual(told, [], "a question is answered by the door's own watch (DGO-3597), not here")
+
+    def ctx(self, r, bot):
+        return unittest.mock.Mock(bot=bot, redis_fn=lambda: r)
+
+    def row(self, **kw):
+        return dict({"id": "local_s", "waiting_for": route.PROMPT, "waiting_since": self.SINCE,
+                     "mode_mismatch": {"asked": "bypassPermissions", "got": "default"}}, **kw)
+
+    def test_said_below_his_message_with_its_session_its_time_and_the_mode_it_opened_in(self):
+        ctx = self.ctx(Redis(), Replies())
+        with unittest.mock.patch.object(route, "dgo_words", lambda code="": route.WORDS["he"]):
+            self.assertTrue(route.tell_prompt(ctx, {"chat_id": -100, "message_id": 77}, "claude/claude-opus-5-5", self.row()))
+        self.assertEqual(len(ctx.bot.said), 1)
+        msg, text = ctx.bot.said[0]
+        self.assertEqual(msg, 77, "below his message")
+        for part in ("claude/claude-opus-5-5", "17:35", "Allow", "«default»", "«bypassPermissions»"):
+            self.assertIn(part, text)
+        ctx = self.ctx(Redis(), Replies())
+        with unittest.mock.patch.object(route, "dgo_words", lambda code="": route.WORDS["en"]):
+            route.tell_prompt(ctx, {"chat_id": -100, "message_id": 78}, "claude/claude-opus-5-5", self.row(mode_mismatch=None))
+        self.assertNotIn("opened in", ctx.bot.said[0][1], "no mode said when the door says none")
+        self.assertIn("since 17:35 UTC", ctx.bot.said[0][1])
+
+    def test_one_dialog_is_said_once_across_follows_and_a_restart(self):
+        """The second reader: `once` lived in one follow — a reply that continues the session, or a restart's adoption,
+        said the same dialog again under the next message."""
+        r = Redis()
+        ctx = self.ctx(r, Replies())
+        self.assertTrue(route.tell_prompt(ctx, {"chat_id": -100, "message_id": 77}, "claude/x", self.row()))
+        self.assertTrue(route.tell_prompt(ctx, {"chat_id": -100, "message_id": 79}, "claude/x", self.row()),
+                        "said before: True, so the follow does not try again")
+        self.assertEqual([m for m, _ in ctx.bot.said], [77])
+        route.tell_prompt(ctx, {"chat_id": -100, "message_id": 79}, "claude/x", self.row(waiting_since="2026-12-20T18:02:00.000Z"))
+        self.assertEqual([m for m, _ in ctx.bot.said], [77, 79], "a new dialog of the same session is said again")
+
+    def test_a_line_the_bot_did_not_send_leaves_no_mark(self):
+        r = Redis()
+        down = self.ctx(r, Replies(down=True))
+        self.assertFalse(route.tell_prompt(down, {"chat_id": -100, "message_id": 77}, "claude/x", self.row()))
+        up = self.ctx(r, Replies())
+        self.assertTrue(route.tell_prompt(up, {"chat_id": -100, "message_id": 77}, "claude/x", self.row()))
+        self.assertEqual(len(up.bot.said), 1, "said once the bot sends again")
+
+    def test_no_redis_still_says_it(self):
+        def gone():
+            raise ConnectionError("redis is away")
+        ctx = unittest.mock.Mock(bot=Replies(), redis_fn=gone)
+        self.assertTrue(route.tell_prompt(ctx, {"chat_id": -100, "message_id": 77}, "claude/x", self.row()))
+        self.assertEqual(len(ctx.bot.said), 1, "twice is better than never")
+
+
 class Resolve(unittest.TestCase):
     def pick(self, name, doc=CATALOG):
         got = route.resolve(name, doc)
@@ -1347,6 +1516,192 @@ class Resolve(unittest.TestCase):
         for pid, _, _ in route.providers(CATALOG):                          # every name the line shows routes back
             name = route.short(pid, [p for p, _, _ in route.providers(CATALOG) if p != pid])
             self.assertEqual(route.resolve(name, CATALOG)["provider"], pid)
+
+
+#: the HP's door on 2026-12-20 (`./dgo agent --app bina-ds models --json`), trimmed — GLM's own route and its Coding Plan
+#: list the same models — and OpenRouter beside it as its live catalog lists those ids (GET /api/v1/models, DGO-3871)
+DIRECT = {"default": {"provider": "glm", "model": "glm-5.4"},
+          "routableProviders": ["deepseek-official", "glm", "glm-coding", "google-gemini", DELL, "anthropic"],
+          "groups": [{"id": "deepseek-official", "name": "DeepSeek",
+                      "models": [{"id": "deepseek-flash", "name": "DeepSeek-V4.1-Flash"},
+                                 {"id": "deepseek-v4-pro", "name": "DeepSeek-V4-Pro"}]},
+                     {"id": "glm", "name": "GLM · Z.ai", "models": [{"id": "glm-5.4", "name": "GLM-5.4"},
+                                                                     {"id": "glm-5.3", "name": "GLM-5.3"}]},
+                     {"id": "glm-coding", "name": "GLM · Z.ai · Coding Plan",
+                      "models": [{"id": "glm-5.4", "name": "GLM-5.4"}, {"id": "glm-5.3", "name": "GLM-5.3"}]},
+                     {"id": "google-gemini", "name": "Google Gemini",
+                      "models": [{"id": "gemini-3.8-flash", "name": "Gemini 3.8 Flash"}]},
+                     {"id": DELL, "name": "מודל מקומי · portable-ubuntu", "models": [{"id": "qwen3.5:4b"}]},
+                     {"id": "anthropic", "name": "Anthropic · Claude",
+                      "models": [{"id": "claude-fable-5-2", "name": "Claude Fable 5.2"},
+                                 {"id": "claude-opus-5-5", "name": "Claude Opus 5.5"}]}]}
+OPENROUTER = {"id": "openrouter", "name": "OpenRouter", "models": [
+    {"id": i, "name": n} for i, n in (
+        ("meta/muse-glimmer-30b", "Meta: Muse Glimmer 30B"), ("meta/muse-glimmer-30b:batch", "Meta: Muse Glimmer 30B"),
+        ("meta/muse-glimmer-1.5", "Meta: Muse Glimmer 1.5"), ("meta/muse-spark-1.3", "Meta: Muse Spark 1.3"),
+        ("anthropic/claude-opus-5.5", "Anthropic: Claude Opus 5.5"), ("z-ai/glm-5.4", "Z.ai: GLM 5.4"),
+        ("z-ai/glm-4.5-air", "Z.ai: GLM 4.5 Air"), ("google/gemini-3.8-flash", "Google: Gemini 3.8 Flash"),
+        ("deepseek/deepseek-v4.1-flash-1214", "DeepSeek: V4.1 Flash"), ("openai/gpt-5.6-luna", "OpenAI: GPT-5.6 Luna"),
+        ("openai/gpt-5.6-luna:batch", "OpenAI: GPT-5.6 Luna"), ("qwen/qwen3-coder", "Qwen: Qwen3 Coder"),
+        # two the live catalog taught (2026-12-21): a date is not a version, and a flavour word is no model's name
+        ("openai/gpt-4o-2024-11-20", "OpenAI: GPT-4o (2024-11-20)"),
+        ("nvidia/llama-3.3-nemotron-super-49b-v1.5", "NVIDIA: Llama 3.3 Nemotron Super 49B v1.5"))]}
+WITH_OPENROUTER = dict(DIRECT, routableProviders=DIRECT["routableProviders"] + ["openrouter"],
+                       groups=DIRECT["groups"] + [OPENROUTER])
+GLIMMER = {"provider": "openrouter", "model": "meta/muse-glimmer-1.5"}
+
+
+class Gateway(unittest.TestCase):
+    """DGO-3871 — the owner, msg 6480: «שאוכל לכתוב "היי גלימר" פה בצט ולדבר עם glimmer 1.5 של מטא דרך open router וגם כל
+    שאר המודלים … ושיהיה ברור לאיזה ספק ההודעה הולכת כשיש כמה ספקים לאותו מודל». OpenRouter is one route to every
+    model it serves, by their companies' ids; the direct provider comes first, the gateway when none serves the model, a
+    provider he names is his choice, and a reply whose model has more than one way in names the one it went through."""
+
+    def setUp(self):
+        self.r = Redis()
+        route.POLL_S = 0.0
+        fresh()
+        self.addCleanup(fresh)
+
+    def heard_in(self, doc):
+        route._CACHE.update(doc=doc, at=route.time.time())
+
+    def test_hey_glimmer_reaches_glimmer_1_5_and_hey_glm_stays_glm(self):
+        """«גלימר» is g-l-m-r, Meta's «glimmer» (a word Meta's models alone carry), and its newest model is 1.5 — the
+        older muse-glimmer-30b's «30b» is a size, not a version. «גלם» is g-l-m: GLM's own name, heard before any
+        model's word, on GLM's own route. Before OpenRouter is connected nothing is called Glimmer: plain talk."""
+        self.assertEqual((route.sounds("גלימר"), route.sounds("glimmer"), route.sounds("גלם")), ("GLMR", "GLMR", "GLM"))
+        self.heard_in(WITH_OPENROUTER)
+        self.assertEqual(route.parse("היי גלימר, מה שלומך?"), ("glimmer", "מה שלומך?"))
+        self.assertEqual(route.resolve("glimmer", WITH_OPENROUTER), GLIMMER)
+        self.assertEqual(route.parse("היי glimmer תסכם")[0], "glimmer")
+        self.assertEqual(route.parse("היי גלם מה השעה"), ("glm", "מה השעה"))
+        self.assertEqual(route.resolve("glm", WITH_OPENROUTER), {"provider": "glm", "model": "glm-5.4"})
+        self.assertEqual(commands.routed({"text": "היי גלימר מה נשמע"}, door=Door(WITH_OPENROUTER)),
+                         ("glimmer", "מה נשמע"))
+        # near, never a guess — and «ספיר» is Sapir: «Super» comes after Nemotron's version, a flavour, not its name
+        for said in ("היי גולם", "היי גלים", "היי גלימה", "היי כולם", "שלום גלעד", "היי ספיר מה נשמע"):
+            self.assertIsNone(route.parse(said), said)
+        self.heard_in(DIRECT)
+        self.assertIsNone(route.parse("היי גלימר מה שלומך"))
+        self.assertEqual(route.resolve("glimmer", DIRECT), {})
+        self.assertEqual(route.parse("היי גלם מה השעה"), ("glm", "מה השעה"))
+
+    def test_a_provider_he_names_is_his_choice(self):
+        """«@openrouter/glimmer» — the model inside the provider by its words, its key or its id; the session's own label
+        continues it; the gateway alone runs the office's default model through it."""
+        doc = WITH_OPENROUTER
+        self.assertEqual(route.parse("＠openrouter/glimmer תסכם את זה"), ("openrouter/glimmer", "תסכם את זה"))
+        for name, pick in (("openrouter/glimmer", GLIMMER), ("openrouter/muse-glimmer", GLIMMER),
+                           ("openrouter/meta/muse-glimmer-1.5", GLIMMER),
+                           ("openrouter/anthropic/claude-opus-5.5", ("openrouter", "anthropic/claude-opus-5.5")),
+                           ("openrouter/z-ai/glm-5.4", ("openrouter", "z-ai/glm-5.4")),
+                           ("openrouter/gpt", ("openrouter", "openai/gpt-5.6-luna")),       # the plain one, not :batch
+                           ("glm-coding/glm-5.4", ("glm-coding", "glm-5.4")),
+                           ("anthropic/claude-opus-5.5", ("anthropic", "claude-opus-5-5")),  # the same model, its key
+                           ("deepseek/flash", ("deepseek-official", "deepseek-flash")),
+                           ("openrouter", ("openrouter", "z-ai/glm-5.4"))):                 # the default, through it
+            pick = pick if isinstance(pick, dict) else {"provider": pick[0], "model": pick[1]}
+            self.assertEqual(route.resolve(name, doc), pick, name)
+        self.assertEqual(route.resolve("openrouter/meta/no-such-model", doc), {})
+        self.assertEqual(route.resolve("openrouter/glimmer-2", doc), {})                 # a version is matched whole
+
+    def test_a_companys_id_goes_to_its_direct_provider_first_then_the_gateway(self):
+        """The default order, documented in route.py: the direct provider first — by its id or display name («z-ai» is
+        «GLM · Z.ai») — and OpenRouter only when no direct one serves the model. A word everyone's models carry is
+        nobody's name; the names that reached a provider before still reach it."""
+        doc = WITH_OPENROUTER
+        for name, pick in (("z-ai/glm-5.4", ("glm", "glm-5.4")),
+                           ("google/gemini-3.8-flash", ("google-gemini", "gemini-3.8-flash")),
+                           ("anthropic/claude-opus-5.5", ("anthropic", "claude-opus-5-5")),
+                           ("z-ai/glm-4.5-air", ("openrouter", "z-ai/glm-4.5-air")),
+                           ("meta/muse-glimmer-1.5", ("openrouter", "meta/muse-glimmer-1.5")),
+                           ("deepseek/deepseek-v4.1-flash-1214", ("openrouter", "deepseek/deepseek-v4.1-flash-1214")),
+                           ("openai", ("openrouter", "openai/gpt-5.6-luna")),               # «היי ג'יפיטי» (G137)
+                           ("muse", ("openrouter", "meta/muse-glimmer-1.5")),
+                           ("deepseek", ("deepseek-official", "deepseek-flash")),
+                           ("gemini", ("google-gemini", "gemini-3.8-flash")),
+                           ("glm", ("glm", "glm-5.4"))):
+            self.assertEqual(route.resolve(name, doc), {"provider": pick[0], "model": pick[1]}, name)
+        for name in ("flash", "coder2", "moshe", "super", "luna"):           # everyone's, or a flavour: nobody's
+            self.assertEqual(route.resolve(name, doc), {}, name)
+        self.heard_in(doc)
+        self.assertEqual(route.parse("היי ג'יפיטי תכתוב שיר")[0], "openai")
+        self.assertEqual(route.resolve("meta/muse-glimmer-1.5", DIRECT), {})            # no gateway: nobody serves it
+        self.assertEqual(route.resolve("z-ai/glm-5.4", DIRECT), {"provider": "glm", "model": "glm-5.4"})
+
+    def test_a_reply_names_its_provider_only_when_its_model_has_more_than_one(self):
+        """«<model> · דרך <provider>»: through a gateway, or a model another connected provider serves too (GLM's route
+        and its Coding Plan; Claude Opus direct and through OpenRouter). A model one provider alone serves has no label
+        line, as always (msgs 2670/2671), and neither has the Claude app's own session."""
+        doc, R = WITH_OPENROUTER, route.RLM
+        self.assertEqual(route.via(GLIMMER, doc), R + "⁦Muse Glimmer 1.5⁩ · דרך ⁦OpenRouter⁩")
+        self.assertEqual(route.via({"provider": "glm", "model": "glm-5.4"}, doc), R + "⁦GLM-5.4⁩ · דרך ⁦GLM · Z.ai⁩")
+        self.assertEqual(route.via({"provider": "anthropic", "model": "claude-opus-5-5"}, doc),
+                         R + "⁦Claude Opus 5.5⁩ · דרך ⁦Anthropic · Claude⁩")
+        self.assertEqual(route.via({"provider": "openrouter", "model": "z-ai/glm-5.4"}, doc),
+                         R + "⁦GLM 5.4⁩ · דרך ⁦OpenRouter⁩")
+        for pick in ({"provider": "deepseek-official", "model": "deepseek-v4-pro"},
+                     {"provider": "anthropic", "model": "claude-fable-5-2"}, {"provider": DELL, "model": "qwen3.5:4b"},
+                     {"provider": "claude", "model": "claude-opus-5-5"}):
+            self.assertEqual(route.via(pick, doc), "", pick)
+        self.assertEqual(route.via({"provider": "anthropic", "model": "claude-opus-5-5"}, DIRECT), "")
+        # two computers serving one model: still the office's own, no line (the screen's twoWays skips them too)
+        two = dict(doc, groups=doc["groups"] + [{"id": "dgo-ollama-exampleu", "name": "מודל מקומי · exampleu",
+                                                 "models": [{"id": "qwen3.5:4b"}]}])
+        self.assertEqual(route.via({"provider": DELL, "model": "qwen3.5:4b"}, two), "")
+        self.assertFalse(route.gateway(("dgo-ollama-x", "X", ["hf.co/a/b-gguf", "hf.co/c/d-gguf"])))   # its own pulls
+        # an English DGO: the line in English, left to right — a Hebrew answer below it keeps its own mark
+        with unittest.mock.patch.object(route.language, "office", return_value="en"):
+            self.assertEqual(route.via(GLIMMER, doc), route.LRM + "⁦Muse Glimmer 1.5⁩ · via ⁦OpenRouter⁩")
+
+    def test_a_greeting_to_a_person_stays_a_greeting(self):
+        """The second reader (DGO-3871): a person's name, or a word that says what KIND of model, after «היי» is never
+        a model — on the HP's door as it is (Gemini's «Deep Research Max») and with OpenRouter's hundreds."""
+        gem = {"id": "google-gemini", "name": "Google Gemini",
+               "models": [{"id": "gemini-3.8-flash", "name": "Gemini 3.8 Flash"},
+                          {"id": "deep-research-max-preview-04-2026", "name": "Deep Research Max Preview (04-2026)"},
+                          {"id": "gemini-3.8-pro", "name": "Gemini 3.8 Pro"}]}
+        more = [{"id": "~openai/gpt-astra-latest", "name": "OpenAI: GPT Astra (latest)"},
+                {"id": "elorian/glimpse", "name": "Elorian: Glimpse"},
+                {"id": "amazon/nova-micro-v1", "name": "Amazon: Nova Micro 1.0"}]
+        hp = dict(DIRECT, groups=[gem if g["id"] == "google-gemini" else g for g in DIRECT["groups"]])
+        orr = dict(OPENROUTER, models=OPENROUTER["models"] + more)
+        both = dict(hp, routableProviders=hp["routableProviders"] + ["openrouter"], groups=hp["groups"] + [orr])
+        for doc in (hp, both):
+            self.heard_in(doc)
+            for said in ("היי מקס מה קורה", "היי Max", "היי פלאש", "היי pro", "היי deep", "היי preview", "היי latest",
+                         "היי אסתר מה שלומך", "היי לירון", "היי מכר", "היי Luna", "היי ספיר מה נשמע"):
+                self.assertIsNone(route.parse(said), said)
+            self.assertEqual(route.parse("היי ג'מיני מה השעה"), ("gemini", "מה השעה"))
+        self.heard_in(both)
+        self.assertEqual(route.parse("היי גלימר מה נשמע"), ("glimmer", "מה נשמע"))
+        self.assertEqual(route.resolve("glimmer", both), GLIMMER)
+        # the newest of a family: a number glued to its name counts, a size and a date do not
+        self.assertEqual(route._best(["qwen/qwen-2.5-72b-instruct", "qwen/qwen3-coder"]), "qwen/qwen3-coder")
+        self.assertEqual(route._best(["mistralai/mistral-small-2603", "mistralai/mistral-small-3.2-24b-instruct"]),
+                         "mistralai/mistral-small-3.2-24b-instruct")
+        self.assertEqual(route._version("meta/muse-glimmer-30b"), ((), ()))
+        self.assertEqual(route._version("openai/gpt-4o-2024-11-20"), ((4,), (2024, 11, 20)))
+        self.assertEqual(route._version("deepseek/deepseek-v4.1-flash-1214"), ((4, 1), (1214,)))
+
+    def test_hey_glimmer_in_the_group_runs_on_glimmer_and_its_reply_says_through_openrouter(self):
+        """The whole way, as the group has it: «היי גלימר …» opens a session on OpenRouter's Glimmer 1.5, and its reply
+        opens with the one line naming the provider — in its first message only. «@ds» (one provider) has none."""
+        door, bot = Door(WITH_OPENROUTER, events={"openrouter": answered("שלום! אני Glimmer.")}), Bot()
+        ctx = Ctx(self.r, door, bot)
+        self.heard_in(route.catalog(door))
+        e = record(self.r, 6481, "היי גלימר מה נשמע")
+        self.assertEqual(take(self.r, e, ctx, line="TG: ED 21:30 UTC msg 6481 היי גלימר מה נשמע"),
+                         {"mark": "", "note": "", "deliver": False})
+        self.assertIn(("openrouter", "meta/muse-glimmer-1.5"), [(p, m) for _, p, m in door.models_selected()])
+        (msg, said), = bot.said
+        self.assertEqual(msg, 6481)
+        self.assertEqual(said, route.RLM + "⁦Muse Glimmer 1.5⁩ · דרך ⁦OpenRouter⁩\n" + route.RLM + "שלום! אני Glimmer.")
+        self.assertEqual(route.said_of(ctx, e["data"])[0][1], "שלום! אני Glimmer.")   # the ledger keeps his words alone
+        e = record(self.r, 6482, "@ds מה השעה")
+        take(self.r, e, ctx, line="TG: ED 21:31 UTC msg 6482 @ds מה השעה")
+        self.assertEqual([t for m, t in bot.said if m == 6482], [route.RLM + "בוצע."])
 
 
 class Preset(unittest.TestCase):
@@ -1610,19 +1965,39 @@ class Route(unittest.TestCase):
         take(self.r, record(self.r, 2571, "@ollama מה השעה"), Ctx(self.r, door, bot))
         self.assertIn("max-tokens", bot.said[0][1])
 
-    def test_a_name_nothing_answers_to_gets_the_names_and_still_reaches_the_answerer(self):
+    def test_a_persons_mention_gets_no_names_line_and_reaches_the_answerer(self):
+        """msg 6996, DGO-3970: «@person05» in Exf — a member's tag — was answered «No provider is connected by the name
+        @person05». A name near no provider is a person's @mention: no line in the group, the answerer has it."""
         door, bot = Door(), Bot()
         ctx = Ctx(self.r, door, bot)
         take(self.r, record(self.r, 2564, "@moshe_cohen תבדוק את החשבונית"), ctx, line="TG: msg 2564 @moshe_cohen …")
+        self.assertEqual(door.sessions, {})
+        self.assertEqual(bot.said, [])
+        (handed,), = [ctx.delivered]
+        self.assertTrue(handed.startswith("TG: msg 2564 @moshe_cohen …"))
+        self.assertIn("a person's @mention", handed)
+        self.assertIn(desk.load(self.r, GROUP, 2564)["state"], desk.OPEN)     # never dropped: it may be a request
+
+    def test_a_name_near_a_provider_gets_the_names_and_still_reaches_the_answerer(self):
+        door, bot = Door(), Bot()
+        ctx = Ctx(self.r, door, bot)
+        take(self.r, record(self.r, 2566, "@deepsek תבדוק"), ctx, line="TG: msg 2566 @deepsek …")
         self.assertEqual(door.sessions, {})
         (msg, said), = bot.said
         self.assertIn("@deepseek", said)
         self.assertIn("@exampleu", said)
         self.assertNotIn("\n", said)
         (handed,), = [ctx.delivered]
-        self.assertTrue(handed.startswith("TG: msg 2564 @moshe_cohen …"))
-        self.assertIn("a person's @mention", handed)
-        self.assertIn(desk.load(self.r, GROUP, 2564)["state"], desk.OPEN)     # never dropped: it may be a request
+        self.assertTrue(handed.startswith("TG: msg 2566 @deepsek …"))
+
+    def test_meant_a_provider(self):
+        for name in ("deepsek", "bs", "openrouter/x", "qwen3:9b", "gpt", "qwen", "kimi", "mistral", "gemma3",
+                     "deepseek-v4-prr", "glm-4.7x"):
+            self.assertTrue(route.meant_a_provider(name, CATALOG), name)
+        # people's tags — the second reader's near-misses among them (an id's fragment, a name with more after it)
+        for name in ("person05", "moshe_cohen", "person08", "claudia", "urban", "officially", "codingman", "deepseekbot",
+                     "gemini_fan"):
+            self.assertFalse(route.meant_a_provider(name, CATALOG), name)
 
     def test_the_name_alone_says_it_is_connected(self):
         door, bot = Door(), Bot()
@@ -2174,3 +2549,102 @@ class Failed(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ModelProvider(unittest.TestCase):
+    """DGO-3908 (2026-12-21): «היי <מודל> <ספק>» goes to the provider said; `azaria.providers` keeps a model's default
+    provider; with nothing kept a Claude family stays on Claude Desktop, as before."""
+    DOC = dict(WITH_CLAUDE, routableProviders=WITH_CLAUDE["routableProviders"] + ["claude-platform"],
+               groups=WITH_CLAUDE["groups"] + [{"id": "claude-platform", "name": "Claude Platform",
+                                                "models": [{"id": "claude-opus-5-5"}, {"id": "claude-sonnet-5-5"}]}])
+
+    def setUp(self):
+        route._KEPT.update(at=time.time() + 3600, map={})
+        self.addCleanup(route._KEPT.update, at=0.0, map={})
+        patch = unittest.mock.patch.dict(route._CACHE, doc=self.DOC)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_nothing_kept_is_claude_desktop(self):
+        self.assertEqual(route.resolve("opus", self.DOC), {"provider": "claude", "model": "claude-opus-5-5"})
+        self.assertEqual(route.door_of("opus"), "claude")
+
+    def test_kept_provider_takes_the_bare_name(self):
+        route._KEPT["map"] = {"opus": "claude-platform"}
+        self.assertEqual(route.resolve("opus", self.DOC), {"provider": "claude-platform", "model": "claude-opus-5-5"})
+        self.assertEqual(route.door_of("opus"), "ds")
+        route._KEPT["map"] = {"opus": "claude-desktop"}
+        self.assertEqual(route.resolve("opus", self.DOC)["provider"], "claude")
+        self.assertEqual(route.door_of("opus"), "claude")
+
+    def test_provider_said_after_the_name(self):
+        self.assertEqual(route.with_provider("opus", "claude-platform תבדוק", self.DOC),
+                         ("claude-platform/opus", "תבדוק"))
+        self.assertEqual(route.with_provider("opus", "קלוד דסקטופ תבדוק", self.DOC), ("claude/opus", "תבדוק"))
+        self.assertEqual(route.with_provider("opus", "תבדוק את השרת", self.DOC), ("opus", "תבדוק את השרת"))
+        self.assertEqual(route.resolve("claude/opus", self.DOC), {"provider": "claude", "model": "claude-opus-5-5"})
+        self.assertEqual(route.door_of("claude-platform/opus"), "ds")
+
+    def test_split_pick_either_order(self):
+        self.assertEqual(route.split_pick("אופוס claude-platform", self.DOC), ("opus", "claude-platform"))
+        self.assertEqual(route.split_pick("claude-platform opus", self.DOC), ("opus", "claude-platform"))
+        self.assertEqual(route.split_pick("opus", self.DOC), ("opus", ""))
+        for said in ("אופוס דסקטופ", "אופוס קלוד דסקטופ", "opus desktop"):   # msg 6963 (DGO-3949)
+            self.assertEqual(route.split_pick(said, self.DOC), ("opus", "claude"))
+        for said in ("קלוד דסקטופ", "דסקטופ"):               # the app alone, no model: nothing is chosen for him
+            self.assertEqual(route.split_pick(said, self.DOC)[1], "")
+        self.assertEqual(route.provider_id("desktop", self.DOC), "claude")
+        self.assertEqual(route.provider_id("moshe", self.DOC), "")
+
+    def test_a_word_of_his_sentence_is_no_provider(self):           # the second reader of DGO-3908
+        self.assertEqual(route.with_provider("opus", "platform לא עובד", self.DOC), ("opus", "platform לא עובד"))
+        self.assertEqual(route.with_provider("opus", "דסקטופ קרס", self.DOC), ("opus", "דסקטופ קרס"))
+
+    def test_a_hebrew_name_finds_its_kept_provider(self):
+        route._KEPT["map"] = {"opus": "claude-platform"}
+        self.assertEqual(route.resolve("אופוס", self.DOC)["provider"], "claude-platform")
+
+    def test_a_typo_kept_changes_no_door(self):
+        route._KEPT["map"] = {"opus": "claude-platfrom"}
+        with unittest.mock.patch.dict(route._CACHE, doc=self.DOC):
+            self.assertEqual(route.resolve("opus", self.DOC)["provider"], "claude")
+            self.assertEqual(route.door_of("opus"), "claude")
+
+    def test_his_hebrew_provider_names(self):                       # 2026-12-21: «קלוד-פלטפורם», «קלוד-דסקטופ»
+        for said, pid in (("קלוד-פלטפורם", "claude-platform"), ("קלוד פלטפורם", "claude-platform"),
+                          ("קלוד-דסקטופ", "claude"), ("קלוד דסקטופ", "claude")):
+            self.assertEqual(route.provider_id(said, self.DOC, exact=True), pid, said)
+        self.assertEqual(route.provider_id("פלטפורם", self.DOC, exact=True), "")
+        self.assertEqual(route.with_provider("opus", "קלוד פלטפורם תבדוק", self.DOC), ("claude-platform/opus", "תבדוק"))
+
+    def test_claude_platform_is_anthropics_api(self):              # 2026-12-21: «קלוד-פלטפורם» = route «anthropic»
+        doc = dict(WITH_CLAUDE, routableProviders=None, groups=WITH_CLAUDE["groups"] + [{"id": "anthropic", "name": "Anthropic · Claude",
+                                                           "models": [{"id": "claude-opus-5-5"}]}])
+        for said in ("קלוד-פלטפורם", "קלוד פלטפורם", "claude-platform"):
+            self.assertEqual(route.provider_id(said, doc, exact=True), "anthropic", said)
+        self.assertEqual(route.with_provider("opus", "קלוד-פלטפורם מה קורה", doc), ("anthropic/opus", "מה קורה"))
+        self.assertEqual(route.resolve("anthropic/opus", doc), {"provider": "anthropic", "model": "claude-opus-5-5"})
+
+
+class EffortWords(unittest.TestCase):
+    """DGO-3924: «היי אופוס אנטרופיק מקס» runs on max; no level said → xhigh, or the nearest the model has."""
+
+    DOC = {"groups": [{"id": "anthropic", "models": [{"id": "claude-opus-5-5", "reasoning": {"efforts": [
+        {"id": e} for e in ("low", "medium", "high", "xhigh", "max")]}}]},
+        {"id": "glm", "models": [{"id": "glm-5.4", "reasoning": {"efforts": [{"id": e} for e in ("low", "high", "max")]}},
+                                 {"id": "plain"}]}]}
+
+    def test_said(self):
+        self.assertEqual(route.effort_said("היי אופוס אנטרופיק מקס תבדוק"), "max")
+        self.assertEqual(route.effort_said("@anthropic/opus xhigh go"), "xhigh")
+        self.assertEqual(route.effort_said("היי גלם בינוני"), "medium")
+        self.assertEqual(route.effort_said("a b c d e f g מקס"), "")
+
+    def test_for(self):
+        have = route.efforts_of(self.DOC, "anthropic", "claude-opus-5-5")
+        self.assertEqual(route.effort_for("max", have), "max")
+        self.assertEqual(route.effort_for("", have), "xhigh")
+        glm = route.efforts_of(self.DOC, "glm", "glm-5.4")
+        self.assertEqual(route.effort_for("", glm), "high")
+        self.assertEqual(route.effort_for("medium", glm), "high")
+        self.assertEqual(route.effort_for("max", route.efforts_of(self.DOC, "glm", "plain")), "")

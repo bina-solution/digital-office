@@ -85,7 +85,7 @@ _u = os.environ.get("LOCALMAIL_USER", "indox")
 # which is right on a laptop and wrong on every real deployment — and wrong in the most confusing
 # possible way, because BOTH halves looked correct in isolation:
 #
-#   mailserver-init provisioned  person43@example.com   (it appends MAIL_DOMAIN)
+#   mailserver-init provisioned  person44@example.com   (it appends MAIL_DOMAIN)
 #   this backend logged in as    indox@local.test                          (it appended local.test)
 #
 # so a freshly deployed company got `[AUTHENTICATIONFAILED] Authentication failed` against a mailbox
@@ -500,7 +500,7 @@ class BadMessageId(ValueError):
     """`id`/`ids` was not a message id. Carries the offending value so the caller can be fixed.
 
     MEASURED 2026-08-06: the live pipeline called POST /labels/add with
-    {"id": "person46@example.com", "labelIds": ["אינדוקס - חשבונית נשמרה"]} — a MAILBOX ADDRESS
+    {"id": "person47@example.com", "labelIds": ["אינדוקס - חשבונית נשמרה"]} — a MAILBOX ADDRESS
     where a hex message id belongs (`incoming_documents.SOURCE_ID` holds the sender address on 2,298
     GMAIL rows). `int(addr, 16)` raised a bare ValueError, Flask answered 500 with its default HTML
     page ("the server is overloaded or there is an error in the application"), and the defect was
@@ -1156,6 +1156,41 @@ class LocalBackend:
     def labels_list(self):
         reg = _load_reg(self.reg_path)
         return {"labels": sorted(set(reg.values())) + sorted(SYSTEM)}
+
+    def labels_rename(self, b):
+        """{from, to} — show the SAME label (same keyword atom, same tagged mail) under another name.
+
+        The atom is what the message carries and what the registry maps to a name (see _atom): renaming is a
+        registry rewrite, not a re-tag. The mirror FOLDER named after the old name is renamed with it
+        (IMAP RENAME) so the folder rail follows; a folder that does not exist is simply not renamed.
+        An office's language switch is the caller (DGO-3868): this is what takes «מייל-פרסומת» off a mailbox
+        that was seeded in Hebrew (msg 4663)."""
+        src = str(b.get("from") or "").strip()
+        dst = str(b.get("to") or "").strip()
+        if not src or not dst or src == dst:
+            return {"ok": False, "error": "from and to are required and must differ"}, 400
+        if dst.upper() in SYSTEM or dst.upper() in FLAG_LABELS:
+            return {"ok": False, "error": f"{dst!r} is a system label"}, 400
+        reg = _load_reg(self.reg_path)
+        atom = _atom(src)
+        hit = next((a for a, n in reg.items() if n == src), None)
+        if hit:
+            atom = hit
+        reg = dict(reg)
+        reg[atom] = dst
+        _save_reg(self.reg_path, reg)
+        moved = False
+        with self._lock:
+            c = self._conn()
+            try:
+                if c.folder_exists(src):
+                    c.rename_folder(src, dst)
+                    moved = True
+            except Exception as e:
+                self._warn("labels_rename: folder %r -> %r failed: %s", src, dst, e)
+                return {"ok": True, "from": src, "to": dst, "atom": atom, "folder_renamed": False,
+                        "warning": str(e)}
+        return {"ok": True, "from": src, "to": dst, "atom": atom, "folder_renamed": moved}
 
     def labels_create(self, b):
         _reg_label(self.reg_path, b["name"])

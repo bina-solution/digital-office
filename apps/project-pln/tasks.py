@@ -1398,9 +1398,50 @@ def main(argv: list[str]) -> int:
                     print(f"\n— {c['at']}  {c['by']}\n{c['text']}")
         return 0
 
-    def para(text: str) -> str:
-        """Plain text as Plane's description/comment HTML: escaped, one paragraph per line."""
-        return "".join(f"<p>{html.escape(ln)}</p>" for ln in text.split("\n")) or "<p></p>"
+    def para(text: str, sep: str = "") -> str:
+        """Plain text as Plane's description/comment HTML, the one builder of both (DGO-3783): escaped, one paragraph
+        per line; a run of `- ` lines is a list, a run of two or more `|` lines a table (a `|---|` row under the first
+        makes it the head), and `**bold**` and `` `code` `` are marked on the escaped text, never bold inside code.
+        Until 2026-12-19 a comment was posted as `<p>{body}</p>`: one paragraph, its newlines collapsed, its markdown
+        raw on the owner's phone. `sep` goes between blocks, items and rows (a tab between cells): whitespace HTML
+        does not draw, kept by Plane's `comment_stripped`, which removes tags with nothing in their place and which
+        every reader reads first (tasks show, the relay, mcp, progress.py). A comment passes "\\n"; a description
+        keeps "", as before."""
+        def inline(s):   # quote=False: a quote is safe in a text node, and Plane's comment_stripped keeps entities
+            return "".join(f"<code>{html.escape(x[1:-1], quote=False)}</code>" if n % 2   # the split's captured spans
+                           else re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", html.escape(x, quote=False))
+                           for n, x in enumerate(re.split(r"(`[^`]+`)", s)))
+
+        def cells(ln):
+            return [c.strip() for c in ln.strip().strip("|").split("|")]
+
+        def row_of(ln):
+            return ln.lstrip().startswith("|") and ln.rstrip().endswith("|") and len(ln.strip()) > 1
+
+        cell_sep = "\t" if sep else ""
+        out, lines, i = [], text.split("\n"), 0
+        while i < len(lines):
+            ln = lines[i]
+            if ln.lstrip().startswith("- "):
+                items = []
+                while i < len(lines) and lines[i].lstrip().startswith("- "):
+                    items.append(f"<li>{inline(lines[i].lstrip()[2:])}</li>")
+                    i += 1
+                out.append("<ul>" + sep.join(items) + "</ul>")
+            elif row_of(ln) and i + 1 < len(lines) and row_of(lines[i + 1]):
+                rows = []
+                while i < len(lines) and row_of(lines[i]):
+                    rows.append(cells(lines[i]))
+                    i += 1
+                head = all(re.fullmatch(r":?-{3,}:?", c) for c in rows[1])
+                body = rows[2:] if head else rows
+                html_rows = ([("<tr>" + cell_sep.join(f"<th>{inline(c)}</th>" for c in rows[0]) + "</tr>")] if head else [])
+                html_rows += ["<tr>" + cell_sep.join(f"<td>{inline(c)}</td>" for c in r) + "</tr>" for r in body]
+                out.append("<table>" + sep.join(html_rows) + "</table>")
+            else:
+                out.append(f"<p>{inline(ln)}</p>")
+                i += 1
+        return sep.join(out) or "<p></p>"
 
     if verb == "new":
         # A request is a work item first (AGENTS.md): before this verb, a new item went through a plan file
@@ -1643,7 +1684,7 @@ def main(argv: list[str]) -> int:
         body = comment or " ".join(words)
         if not body:
             sys.exit("[project-pln] tasks comment <REF> \"…\"")
-        p.call("POST", f"{P}/issues/{it['id']}/comments/", {"comment_html": f"<p>{body}</p>"})
+        p.call("POST", f"{P}/issues/{it['id']}/comments/", {"comment_html": para(body, "\n")})
         log(f"commented on {ref}")
         if as_json:
             print(json.dumps({"ok": True, "ref": ref, "comment": body}, ensure_ascii=False))
@@ -1665,7 +1706,7 @@ def main(argv: list[str]) -> int:
             old = got.get("description_html") or ""
             if old.strip() and old.strip() not in ("<p></p>", "<p><br></p>"):   # an image alone is words too
                 p.call("POST", f"{P}/issues/{it['id']}/comments/",
-                       {"comment_html": "<p>%s</p>" % (BEFORE_EDIT.get(LANGUAGE) or BEFORE_EDIT["he"]) + old})
+                       {"comment_html": "<p>%s</p>\n" % (BEFORE_EDIT.get(LANGUAGE) or BEFORE_EDIT["he"]) + old})
             change["description_html"] = para(comment)
         if not change:
             sys.exit('[project-pln] tasks edit <REF> [--name "…"] [--priority p] '
@@ -1682,7 +1723,7 @@ def main(argv: list[str]) -> int:
             sys.exit(f"[project-pln] {proj['identifier']} has no state in group cancelled — nothing was changed")
         # the reason first: if the second request fails, the item says why it was to be cancelled, and is not
         # cancelled with no reason
-        p.call("POST", f"{P}/issues/{it['id']}/comments/", {"comment_html": para(comment)})
+        p.call("POST", f"{P}/issues/{it['id']}/comments/", {"comment_html": para(comment, "\n")})
         p.call("PATCH", f"{P}/issues/{it['id']}/", {"state": st["id"]})
         log(f"{ref} → {st['name']} (cancelled), with the reason")
     elif verb == "park":
@@ -1694,7 +1735,7 @@ def main(argv: list[str]) -> int:
         st = states.get("unstarted") or states.get("backlog")
         if not st:
             sys.exit(f"[project-pln] {proj['identifier']} has no state in group unstarted or backlog — nothing was changed")
-        p.call("POST", f"{P}/issues/{it['id']}/comments/", {"comment_html": para(comment)})   # the reason first, as rm
+        p.call("POST", f"{P}/issues/{it['id']}/comments/", {"comment_html": para(comment, "\n")})   # the reason first, as rm
         p.call("PATCH", f"{P}/issues/{it['id']}/", {"state": st["id"]})
         log(f"{ref} → {st['name']} ({st.get('group')}), with the reason")
     elif verb == "take":
@@ -1711,7 +1752,7 @@ def main(argv: list[str]) -> int:
         p.call("PATCH", f"{P}/issues/{it['id']}/", {"state": st["id"]})
         log(f"{ref} → {st['name']} ({group})")
         if comment:
-            p.call("POST", f"{P}/issues/{it['id']}/comments/", {"comment_html": f"<p>{comment}</p>"})
+            p.call("POST", f"{P}/issues/{it['id']}/comments/", {"comment_html": para(comment, "\n")})
             log("…with the closing comment")
     # the state AFTER the change: one direct read of this item, not another page through all of them
     fresh, code = http("GET", f"{p.base}{P}/issues/{it['id']}/?expand=labels,assignees", None, p.h)
@@ -1727,7 +1768,10 @@ def main(argv: list[str]) -> int:
 def check(argv: list[str]) -> int:
     """PLN_CHECK_ONLY — is what this write keeps in the DGO's language? Asked by the hook on its own machine, before
     any path or queue; nothing is sent. 0; or LANGUAGE_REFUSED, the refusal said once for every part (each of a
-    batch's lines by its number); 2 when the rule is not beside this file (the hook says so and lets the write go)."""
+    batch's lines by its number) — and for a comment whose head says it was written later than the clock
+    (kept_language.stamp_ahead, DGO-3829), each by its stamp: a dated one only, since the hub asks this again of a
+    replay it cannot tell from a write; 2 when the rule is not beside this file (the hook says so and lets the write
+    go)."""
     import contextlib
     import io
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -1742,10 +1786,15 @@ def check(argv: list[str]) -> int:
     sys.path.insert(0, here)
     import kept_language
     lang = kept_language.declared()
+    said = [kept_language.stamp_refusal(lang, where, got) for where, text in KEPT
+            if where.endswith("— the comment") for got in [kept_language.stamp_ahead(text, bare=False)] if got]
     bad = [(where, text) for where, text in KEPT if kept_language.foreign(text, lang)]
-    if not bad:
+    if bad:
+        said.append(kept_language.refusal(lang, "; ".join(w for w, _ in bad), " ".join(t for _, t in bad)))
+    if not said:
         return 0
-    print("[project-pln] " + kept_language.refusal(lang, "; ".join(w for w, _ in bad), " ".join(t for _, t in bad)))
+    for s in said:
+        print("[project-pln] " + s)
     return LANGUAGE_REFUSED
 
 

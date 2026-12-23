@@ -87,6 +87,46 @@ with tempfile.TemporaryDirectory() as tmp:
     idle = ctx.app_context("demo", app, {"demo"}, engine, "", live=False)
     check(idle["containers"] == 0, f"no deployment running here: nothing counted, got {idle['containers']}")
 
+    # an engine that was not read (None) is unknown, never «0 running», and both pages say so (DGO-3770)
+    blind = ctx.app_context("demo", app, {"demo"}, None, ctx._own_project(None), live=False)
+    check((blind["running"], blind["containers"], blind["unhealthy"]) == (None, None, None),
+          f"an engine not read gives unknown counts: {blind['running']}/{blind['containers']}/{blind['unhealthy']}")
+    seen = {"read": False, "why": "docker did not answer in 60 s"}
+    page = ctx.render_app({**blind, "engine": seen}, "")
+    check("containers unknown: docker did not answer in 60 s" in page and "0 running" not in page,
+          f"the app page says the engine was not read:\n{page}")
+    office_page = ctx.render_office([blind], "office-a", seen)
+    check("how many run is NOT KNOWN: docker did not answer in 60 s" in office_page and "0 running" not in office_page,
+          f"the office page says the engine was not read:\n{office_page}")
+    check(" ? " in office_page.splitlines()[1], f"an app row shows «?», not 0/0: {office_page.splitlines()[1]!r}")
+
+# _engine itself: a timeout, a docker that fails, and one that answers with nothing (DGO-3770)
+_real_run = ctx.subprocess.run
+try:
+    def _timeout(*a, **k):
+        raise ctx.subprocess.TimeoutExpired(a[0], k.get("timeout"))
+    ctx.subprocess.run = _timeout
+    got, why = ctx._engine()
+    check(got is None and why == f"docker did not answer in {ctx.ENGINE_TIMEOUT_S} s", f"a timeout: {got!r}, {why!r}")
+    ctx.subprocess.run = lambda *a, **k: ctx.subprocess.CompletedProcess(a[0], 1, "", "Cannot connect to the Docker daemon\n")
+    got, why = ctx._engine()
+    check(got is None and why == "docker ps exited 1: Cannot connect to the Docker daemon", f"a failing docker: {got!r}, {why!r}")
+    asked = []
+    ctx.subprocess.run = lambda *a, **k: (asked.append(list(a[0])), ctx.subprocess.CompletedProcess(a[0], 0, "", ""))[1]
+    got, why = ctx._engine()
+    check(got == [] and why == "", f"a docker with no container is read, and empty: {got!r}, {why!r}")
+    # a json template names .Size: without --size=false docker computes every container's size (47 s, DGO-3901)
+    check(asked and asked[0][:3] == ["docker", "ps", "-a"] and "--size=false" in asked[0],
+          f"the engine is asked without sizes: {asked!r}")
+
+    def _no_docker(*a, **k):
+        raise FileNotFoundError(2, "No such file or directory", "docker")
+    ctx.subprocess.run = _no_docker
+    got, why = ctx._engine()
+    check(got is None and why.startswith("docker could not be asked:"), f"no docker at all: {got!r}, {why!r}")
+finally:
+    ctx.subprocess.run = _real_run
+
 # the real catalogue, through the compiler's own functions: every app gets a row, nothing about an installation needed
 rc = ctx._reconcile()
 cat = rc.load_catalog()

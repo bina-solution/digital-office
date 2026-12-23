@@ -51,6 +51,53 @@ class Plane:
         return {"id": "c%d" % len(self.comments)}
 
 
+class FiledWhereTheOfficeWorks(unittest.TestCase):
+    """DGO-3822: Examplen's office has no DGO project — its «@opus» fault (2026-12-19 23:30:56Z) was «not filed in full (no
+    Plane project DGO)», and its work is in GEN (GEN-31)."""
+
+    EXAMPLEN = [{"id": "m", "identifier": "MEET", "created_at": "2026-12-04T13:32:10.730421+02:00"},
+            {"id": "g", "identifier": "GEN", "created_at": "2026-12-02T19:15:17.050904+02:00"}]
+
+    def plane(self, rows):
+        p = commands.Plane()
+        p.call = lambda path, body=None, timeout=20: {"results": rows} if path == "/projects/" else (
+            dict(body, id="i1", sequence_id=31) if path.endswith("/issues/") else None)
+        return p
+
+    def test_an_office_without_dgo_files_in_its_own_first_project_and_says_its_ref(self):
+        p = self.plane(self.EXAMPLEN)
+        p.find = lambda ext, source="telegram": None
+        with unittest.mock.patch.object(commands, "PROJECT", "DGO"), \
+                unittest.mock.patch.object(commands, "PROJECT_DECLARED", False):
+            self.assertEqual(route.fault_item("opus", NO_MODEL, 127, lambda: DAY, p), "GEN-31")
+        self.assertEqual((p.pid, p.ident), ("g", "GEN"))
+
+    def test_dgo_where_the_office_has_it(self):
+        p = self.plane(self.EXAMPLEN + [{"id": "d", "identifier": "DGO", "created_at": "2026-12-09T00:00:00+02:00"}])
+        with unittest.mock.patch.object(commands, "PROJECT", "DGO"), \
+                unittest.mock.patch.object(commands, "PROJECT_DECLARED", False):
+            self.assertEqual((p.project(), p.ident), ("d", "DGO"))
+
+    def test_a_project_the_office_names_is_the_only_one(self):
+        p = self.plane(self.EXAMPLEN)
+        with unittest.mock.patch.object(commands, "PROJECT", "OPS"), \
+                unittest.mock.patch.object(commands, "PROJECT_DECLARED", True):
+            with self.assertRaises(RuntimeError):
+                p.project()
+
+    def test_a_page_of_the_list_is_no_ground_for_the_oldest(self):
+        p = self.plane(self.EXAMPLEN)
+        p.call = lambda path, body=None, timeout=20: {"results": self.EXAMPLEN, "next_page_results": True}
+        with unittest.mock.patch.object(commands, "PROJECT", "DGO"), \
+                unittest.mock.patch.object(commands, "PROJECT_DECLARED", False):
+            with self.assertRaises(RuntimeError):
+                p.project()
+        p.call = lambda path, body=None, timeout=20: {"results": self.EXAMPLEN, "next_page_results": False}
+        with unittest.mock.patch.object(commands, "PROJECT", "DGO"), \
+                unittest.mock.patch.object(commands, "PROJECT_DECLARED", False):
+            self.assertEqual((p.project(), p.ident), ("g", "GEN"))
+
+
 class OneItemPerReason(unittest.TestCase):
     def test_the_first_fault_opens_an_item_with_the_doors_words_and_the_message(self):
         p = Plane()

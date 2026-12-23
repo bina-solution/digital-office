@@ -5,8 +5,8 @@
 WHY. The host's timers had one name each (dgo-follow, dgo-follow-heal, dgo-progress, dgo-shabbat), and a run writes
 them with ITS checkout. Two offices on one server share /etc/systemd/system, so the second office's whole-stack run
 rewrote the first's units: the first then followed, and healed after a boot, as the second. Measured on Examplen's
-server, 2026-12-17: dgo-follow and dgo-follow-heal name /root/digital-office, and Kol BaRama's run from
-/root/kol-barama would have written itself into both (scripts/follow.sh install_timer, UNIT=dgo-follow).
+server, 2026-12-17: dgo-follow and dgo-follow-heal name /root/digital-office, and Exampler's run from
+/root/exampler would have written itself into both (scripts/follow.sh install_timer, UNIT=dgo-follow).
 
 THE RULE. `<base>` is this office's when the host has none, or its WorkingDirectory is this checkout, a checkout of
 the SAME compose project (the old folder of a home move: scripts/home-move.sh runs the new one before it marks the

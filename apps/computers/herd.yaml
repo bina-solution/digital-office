@@ -110,6 +110,7 @@ hub_console: console.bina-solutions.digital-office.co.il
 # `claude-terminal` stays listed after its deletion (DGO-1684) until every office has taken that change: an
 # office that still runs it must not give it away by `*` meanwhile.
 admin_apps: [connections, computers, app-management, git, security, console, claude-terminal, terminal, bina-ds,
+             azaria,      # bina-ds's clone that replaces it: the office's agent, acting as its owner (DGO-3933)
              bina-claude, openhands, browser42, machine, office-routes, data-management, portainer, redisinsight,
              n8n, domain-internic, dgo-extend,   # domain-internic writes the company's DNS (DGO-1473)
              phone]   # «הטלפון»: a phone's SMS, calls, apps and screen — it acts as its owner (DGO-3686)
@@ -184,13 +185,13 @@ give:
     # was never the link — the HP ran its 12-03 image under the 12-05 fix of its script, which threw before its first
     # request, on every console; rebuilt, it opened on the hub at the phone size (DGO-3545). Not mcp (it mints tokens
     # for AI apps) nor accounts (not committed)
-    vps1: [ai-openwebui, accounting, bina-ds, bina-claude, browser42, telegram, newsflow, project-pln, bs-group, my-docs, documents, entities,
+    vps1: [siach-demo, ai-openwebui, accounting, bina-ds, azaria, bina-claude, browser42, telegram, newsflow, project-pln, bs-group, my-docs, documents, entities,
            azaria-group, dashboard, digital-assets, security, git, domain-internic, any-concurrency, console, cameras,
            attendance, archify, calculator, kadima, telegram-desktop, meet-telegram,
            {door: esign-public, paths: [/s/], public: true}]
-    macbook: [bina-ds, bina-claude, browser42, computers, project-pln, machine, security, bs-group, entities,
+    macbook: [azaria, bina-claude, browser42, computers, project-pln, machine, security, bs-group, entities,
               azaria-group, dashboard, digital-assets, git]
-    dell: [security, machine, office-routes, bina-ds, bina-claude, browser42, git]
+    dell: [security, machine, office-routes, azaria, bina-claude, browser42, git]
   macbook:
     # digital-assets («זהות») left the MacBook for the HP on 2026-11-26 (msg 1860), git on 2026-11-27 (DGO-2623) and
     # domain-internic on 2026-11-28 (msg 1860, DGO-2599) — the HP gives each of them. A MacBook still on an older copy
@@ -220,7 +221,7 @@ give:
     # machine: the owner's 825 ask 3 — «המחשב הזה» of the Dell loading to the end, opened from his phone; on 11-29
     # 10:48Z it loaded whole through the HP's link (CPU, memory, disk, network, 42/48 containers), never on the hub
     # the Dell's OTHER Claude Desktops — one account each (DGO-1920 instances): the owner, msg 3388 (2026-12-06)
-    # «תתקין עוד קלוד דסקטופ על הדל ותחבר את החשבון של person23@example.com», and Willi's copy beside it (DGO-2868).
+    # «תתקין עוד קלוד דסקטופ על הדל ותחבר את החשבון של person24@example.com», and A second copy beside it (DGO-2868).
     # Shared by their own ids so every office can hand a conversation to that account behind the scenes (msg 3390:
     # «בלי להפנות אותי ליישום שם פשוט לנתב מאחורי הקלעים את שכבת הספק»); until they were named here only the first
     # copy crossed the link, and the second copies had no agent door at all (`agent_api_port: null`).
@@ -228,9 +229,11 @@ give:
     # his phone; given by hand as `openmontage` on 12-04 (DGO-2629), declared here since it folded into kolnoa
     # knesset-cloud («רשת ענן הכנסת», KNST-14): the owner, 2026-12-09 — «תן לי קישור לטלפון להדמייה שיש עכשו דרך הישום
     # לשכה»; admins only on the hub (REMOTE_SIGN_IN), until it runs on vps1 itself at knesset.cloud
-    vps1: [android-emulator, bina-claude, bina-claude-ytzilip, bina-claude-willi, machine, kolnoa, knesset-cloud]
+    # hear («שמע», the herd's ears, DGO-3808): transcription runs on the Dell, always; its screen is the owner's on the
+    # hub console and on the HP's — the owner's msg 6179, «כל מה שקשור לשמיעה … ייכנס ליישום חדש שמע»
+    vps1: [android-emulator, bina-claude, bina-claude-ytzilip, bina-claude-willi, machine, kolnoa, knesset-cloud, hear]
     macbook: [computers, machine, bina-ds]
-    hp-laptop: [computers, machine, git, bina-ds, bina-claude, bina-claude-ytzilip, bina-claude-willi, kolnoa]
+    hp-laptop: [computers, machine, git, bina-ds, bina-claude, bina-claude-ytzilip, bina-claude-willi, kolnoa, hear]
 
 # STAGED (DGO-863, AGENTS rule 8): the offices that give admin apps to the home offices BY NAME only. An office not
 # listed keeps `*` for the home offices, as before, until its own door is measured. The dell's was measured on
@@ -295,6 +298,7 @@ apps:
   git: hp-laptop                 # if it holds what GitHub lacks — decided on DGO-935
   glitchtip: hp-laptop           # or retired — decided on DGO-927
   archify: hp-laptop
+  attendance: hp-laptop          # «נוכחות», the owner's time clock (DGO-3503): shared on vps1's hub above, never placed
   my-docs: hp-laptop
   bs-group: hp-laptop            # the company at a glance, beside the data it reads (DGO-1974)
   google-workspace-agent: hp-laptop
@@ -311,7 +315,8 @@ apps:
                                  # the herd read said «NOT IN TARGET — give it an office in herd.yaml» (DGO-2684)
   mcp: hp-laptop                 # the office's one door for AI apps
   terminal: hp-laptop            # a command line on any machine of the herd, through «מחשבים»
-  apitools: dell                 # OCR and ASR, after the measurement of DGO-930
+  apitools: dell                 # OCR, after the measurement of DGO-930
+  hear: dell                     # «שמע», speech to text: it was apitools' part; the owner, transcription runs on the Dell, always (DGO-3808)
   ollama: dell
   voice: dell                    # the office's local voices (ONNX on the CPU): heavy work, beside the other models
   kolnoa: dell                   # «קולנוע», the film studio: a render is heavy work (DGO-2629); given to the HP and vps1
@@ -354,7 +359,6 @@ retired: [hello-bina, portainer, openhands, redisinsight]
 
 # Volumes whose app this line's manifests do not declare: the volume's compose key or its name → the app.
 volume_names:
-  apitools_asr_data: apitools
-  asr-models: apitools             # a second copy of the ASR models on vps1, mounted by nothing (DGO-928)
+  asr-models: hear                 # a second copy of the ASR models on vps1, mounted by nothing (DGO-928); apitools' until DGO-3808
   meet_recordings: meet
   meet_prosody_data: meet

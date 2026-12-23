@@ -622,7 +622,9 @@ function remoteOffices() {
     const id = String(it.office || "");
     if (!id) continue;
     const o = add(id);
-    if (said(it.label)) o.label = said(it.label);
+    // `label` is the name as the record carries it, `label_en` the English name dgo-extend gives beside it when it
+    // knows one (`_peer_names`, DGO-3679): an English office showed the HP's «המחשב הלבן» on its chip (DGO-3868)
+    if (said(it.label)) o.label = L(said(it.label), String(it.label_en || ""));
     o.linked = !!it.declared;
     o.state = it.state || "";
     o.machine = it.machine || "";

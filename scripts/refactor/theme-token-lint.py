@@ -95,11 +95,14 @@ TARGETS = [
     "apps/bs-group/static/app.css",       # [2026-11-18] «קבוצת בינה סולושנס», the company at a glance (DGO-1974)
     "apps/entities/static/app.css",       # [2026-11-19] «ישויות», everyone the business works with (DGO-2101)
     "apps/accounts/static/app.css",       # [2026-12-10] «חשבונות», the office's accounts, each linked to its entity (DGO-2632)
+    "apps/hear/static/app.css",           # [2026-12-20] «שמע», speech to text for every app of the office (DGO-3808)
     "apps/azaria-group/static/app.css",   # [2026-11-25] «עזריה בקבוצה», the office's group, Azaria in it (DGO-2504)
     "apps/git/static/index.html",
     "apps/sites/static/index.html",
     # [2026-11-14] Azaria's own screen (EXU-64): one list of Azaria's and Claude's conversations.
     "apps/bina-ds/web/app.css",
+    # [2026-12-21] DGO-3933: Azaria's screen in its own app since the cut-over (bina-ds kept until it leaves the tree)
+    "apps/azaria/web/app.css",
     "apps/domains/static/index.html",
     # [2026-11-08] the InterNIC provider app's screen (DGO-1473): the session, the domains, a zone
     "apps/domain-internic/static/index.html",
@@ -197,6 +200,8 @@ TARGETS = [
     # [2026-12-09] «קדימה»'s own sheet carried the block and was unlisted (hp-dgo, DGO-3095): a screen whose palette
     # nobody compared is exactly the drift this table exists to catch
     "apps/kadima/static/kadima.css",
+    # [2026-12-22] «שיח», the conversation reader (DGO-3939): its own colours gave way to the palette (DGO-3520, G82)
+    "apps/siach-demo/static/index.html",
 ]
 
 
@@ -304,6 +309,7 @@ PAGE_TARGETS: list[str] = [
     "apps/bs-group/static/app.css",      # [2026-11-18] one page: the company at a glance (DGO-1974)
     "apps/entities/static/app.css",      # [2026-11-19] one page: the list, and each entity's card over it (DGO-2101)
     "apps/accounts/static/app.css",      # [2026-12-10] one page: the accounts, and each one's card over it (DGO-2632)
+    "apps/hear/static/app.css",          # [2026-12-20] one page: the queue, the models, and each transcription over it (DGO-3808)
 ]
 
 NAV_TARGETS: list[str] = [
@@ -339,6 +345,8 @@ LANG_TARGETS: list[str] = [
     "apps/digital-assets/static/index.html",
     # [2026-12-13] DGO-3321, Azaria's screen (msg 4675)
     "apps/bina-ds/web/index.html",
+    # [2026-12-21] DGO-3933: the same screen in the azaria app
+    "apps/azaria/web/index.html",
     # [2026-12-14] DGO-3313, the Dell's line carried onto hp-dgo (its digital-assets row is the one above)
     "apps/dgo-extend/static/index.html", "apps/dgo-extend/static/connect.html",
     "apps/sites/static/index.html",
@@ -482,6 +490,8 @@ BLOCKS = [
                  "apps/accounts/static/app.js",
                  # [2026-12-17] «נוכחות» (DGO-3503): its failed request was «HTTP <status>» (G77, the line's gates)
                  "apps/attendance/static/app.js",
+                 # [2026-12-20] «שמע» (DGO-3808): a failed upload or cancel is said in the office's words
+                 "apps/hear/static/app.js",
                  # [2026-12-05] accounting (hp-dgo, the HP's settling merge, DGO-1801): a status code was its words
                  "apps/accounting/static/app.js",
                  # [2026-12-09] the console's shell and «קדימה» (DGO-3095): a failed request is said in words, so

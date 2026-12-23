@@ -155,6 +155,9 @@ def gist(text, ref: str) -> str:
         t = bold.group(1)
     t = re.sub(r"[*`#>]+", "", t).strip()
     t = re.sub(r"^[^:\n]{0,20}?\b\d{1,2}:\d{2}(?::\d{2})?Z?(?:\s*UTC)?\s*:\s+", "", t)
+    # the desk's own stamp, a date and a time whose last digit may be «x», with an aside before the colon: «שולחן
+    # הקבוצה, 20.12 01:0xZ:», «נמדד 20.12 00:5xZ (סבב השולחן):» — else that head was the whole gist (msg 6227, DGO-3829)
+    t = re.sub(r"^[^:\n]{0,24}?\b\d{1,2}\.\d{1,2}\s+\d{1,2}:\d[\dx]Z?(?:\s*UTC)?(?:\s*\([^()\n]{0,40}\))?\s*:\s+", "", t)
     t = re.sub(r"^[^\n·]{0,15}·\s*\d{4}-\d{2}-\d{2}[^\n(]{0,20}(?:\([^)]{0,24}\))?\s*", "", t)
     t = re.sub(r"^" + re.escape(ref) + r"\s*[—–:-]\s*", "", t)
     t = re.sub(r"\s*\((?:[^()]*/[^()]*|[^()]{26,})\)", "", t)
@@ -243,25 +246,40 @@ def compose(items: list, start: float, end: float, link_base: str, zone=None, zo
     text = mark + head
     entities = [{"type": "bold", "offset": 1, "length": u16(head)}]
     lines, examples = [], {}
-    said = [it for it in items if parts_of(it, w)]
-    for n, it in enumerate(said):
-        line = " · ".join(s for _, s in parts_of(it, w))
-        row = "\n" + mark + it["ref"] + " " + line
-        left = len(said) - n - 1
+    # the same comment on several items is ONE line with every ref (msg 6227, DGO-3829: one note of the desk on ten
+    # items came as ten lines of the same words), where its first item came. Only a line that is one comment and
+    # nothing else: an item's status, files or edits stay its own line
+    rows = []                                          # [refs, line, parts]
+    for it in items:
+        parts = parts_of(it, w)
+        if not parts:
+            continue
+        line = " · ".join(s for _, s in parts)
+        one = [k for k, _ in parts] == ["comment"]
+        same = next((r_ for r_ in rows if one and r_[1] == line and [k for k, _ in r_[2]] == ["comment"]), None)
+        if same:
+            same[0].append(it["ref"])
+        else:
+            rows.append([[it["ref"]], line, parts])
+    for n, (refs, line, parts) in enumerate(rows):
+        row = "\n" + mark + ", ".join(refs) + " " + line
+        left = sum(len(r_[0]) for r_ in rows[n + 1:])
         tail = ("\n" + mark + more(left, w)) if left else ""
         if n >= MAX_LINES or u16(text + row + tail) > TEXT:
-            text += "\n" + mark + more(len(said) - n, w)
+            text += "\n" + mark + more(sum(len(r_[0]) for r_ in rows[n:]), w)
             break
-        entities.append({"type": "text_link", "offset": u16(text) + 2, "length": u16(it["ref"]),
-                         "url": link_base + it["ref"]})
+        at_ref = u16(text) + 2
+        for ref in refs:
+            entities.append({"type": "text_link", "offset": at_ref, "length": u16(ref), "url": link_base + ref})
+            at_ref += u16(ref) + 2                     # «, »
         at = u16(text + row) - u16(line)
         for off, n_, url in file_links(line):          # a file the line names opens in «קבצים» (DGO-3660, msg 5821)
             entities.append({"type": "text_link", "offset": at + off, "length": n_, "url": url} if url else
                             {"type": "code", "offset": at + off, "length": n_})
         text += row
-        lines.append(it["ref"])
-        for kind, said_ in parts_of(it, w):
-            examples[kind] = "%s %s" % (it["ref"], said_)
+        lines.extend(refs)
+        for kind, said_ in parts:
+            examples[kind] = "%s %s" % (refs[0], said_)
     return {"text": text, "entities": entities, "lines": lines, "examples": examples}
 
 

@@ -199,12 +199,22 @@ def main() -> int:
     read = menus = 0
     failed = []
     offending = set()
+    own_menus = []
     for f in files:
         try:
             text = (ROOT / f).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
         read += 1
+        if "bnv" not in text:
+            # a page that draws a menu of its own escapes everything below (it holds no `bnv`): my-docs' seven-view
+            # tab row, cut mid-word on a phone (DGO-3198, Shabbat 6.8 2026-12-19), and attendance's and telegram's.
+            # Links named by data-view / data-tab / data-route; a menu of plain hrefs (accounting's) is a site's nav
+            # by shape and is not counted. Said, not yet refused (rule 8).
+            views = max((len(re.findall(r"<a\b[^>]*\bdata-(?:view|tab|route)=", nav)) for nav in
+                         re.findall(r"<nav\b.*?</nav>", text, re.S)), default=0)
+            if views >= 3:
+                own_menus.append(f"{f}: a menu of its own ({views} view links in a <nav>, no bnv)")
         n, problems = check(text, linked_css(ROOT / f, text) if "bnv" in text else "")
         menus += n
         if problems:
@@ -216,6 +226,8 @@ def main() -> int:
             failed.append(f"{f} no longer offends (or is gone): remove its line from KNOWN — the list only shrinks")
     print(f"menu-host-lint: {read} page(s) read, {menus} menu(s) in their markup, {len(offending)} keep a shell of their own "
           f"({len(KNOWN)} known)")
+    for line in own_menus:
+        print("  WARN", line, "— the component's menu (bina-nav) is the one menu (DGO-3198)")
     if menus == 0:
         print("G107 FAIL — no menu read in any page: the scan found nothing, which is not a pass")
         return 1

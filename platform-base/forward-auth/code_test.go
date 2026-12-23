@@ -20,13 +20,14 @@ import (
 type caughtMail struct {
 	mu   sync.Mutex
 	to   []string
-	body []string
+	body []string  // the subject and the plain text, as one string
+	msgs []mailMsg // the whole message, card included (mail_test.go)
 }
 
-func (c *caughtMail) send(relay, from, to, subject, body string) error {
+func (c *caughtMail) send(relay, from, to string, m mailMsg) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.to, c.body = append(c.to, to), append(c.body, subject+"\n"+body)
+	c.to, c.body, c.msgs = append(c.to, to), append(c.body, m.Subject+"\n"+m.Text), append(c.msgs, m)
 	return nil
 }
 
@@ -276,7 +277,7 @@ func TestMailable(t *testing.T) {
 	for addr, want := range map[string]bool{
 		at("owner", "bina-solutions.co.il"): true, at("a", "gmail.com"): true, at("no-reply", "staging.digital-office.co.il"): true,
 		"owner@localhost": false, "agent@office.local": false, "ci@example.com": false, "x@y.test": false,
-		"no-reply@": false, "": false, "a person75@example.com": false, "x@host": false, "a@b.invalid": false,
+		"no-reply@": false, "": false, "a person76@example.com": false, "x@host": false, "a@b.invalid": false,
 	} {
 		if got := mailable(addr); got != want {
 			t.Errorf("mailable(%q) = %v, want %v", addr, got, want)

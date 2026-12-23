@@ -33,6 +33,8 @@ services:
       # the profile ledger and the thumbnail cache — in the DGO folder's data/drive-local/state (DGO-2019); it was the
       # volume drive_local_data, moved once by `dgo run`
       - ../../data/drive-local/state:/data
+      # the office's compiled registry — its locale.json names the profiles in the office's language (DGO-3868)
+      - ../../.generated/registry:/registry:ro
     networks:
       - traefik-network
       - supabase-net

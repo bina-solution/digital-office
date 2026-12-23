@@ -9,8 +9,9 @@
 #:   ./dgo telegram desk done <msg> --proof "<what he opens or sees>"   live and seen, the item that holds it closed → 💯
 #:   ./dgo telegram desk close <msg>                     he has it                                → 🏆
 #:   ./dgo telegram desk reopen <msg> ["<why>"]          he says it does not work                 → 👨‍💻
-#:   ./dgo telegram desk note <msg> "<what>" [--kind research|progress|incident]   what the work found, went through
-#:                                                        or was blocked by — kept on the record AND on its item
+#:   ./dgo telegram desk note <msg> "<what>" [--kind research|progress|incident] [--on DGO-n]   what the work found,
+#:                                                        went through or was blocked by — kept on the record AND on
+#:                                                        the item that holds it (or the one --on names), once a day
 #:   ./dgo telegram desk drop <msg> "<why>"              not a request: a question answered, a thanks → 💯
 #:   ./dgo telegram desk drop <msg> "<why>" --answer <M>   a question taken under an item, answered by the bot's
 #:                                                        msg M (one of its answers): it ends, its items stay open → 💯
@@ -56,7 +57,8 @@
 #              DESK_TTL_SECONDS (2592000) · the stream's cap and TTL are the one publisher's (flowpub.py, DGO-1402),
 #              mounted at /opt/dgo/flowpub.py; its event follows the ledger's REDIS_HOST/REDIS_PORT (follow_redis)
 # Exit: 0 done · 2 bad usage · 3 redis, the vault or Telegram refused (its own words) · 4 no such request · 6 the words
-#       are not in the DGO's language (kept_language.py, DGO-3486): nothing was stored or queued.
+#       are not in the DGO's language (kept_language.py, DGO-3486), or a note's head says it was written later than
+#       the clock (DGO-3829): nothing was stored or queued.
 import argparse
 import datetime
 import json
@@ -130,6 +132,20 @@ PROOF = re.compile(r"https?://\S+|\S+\.(?:png|jpe?g|webp|gif|mp4|webm|pdf)\b", r
 #: `issues/` file, AGENTS.md rule 12, so the product's own bug is filed and not only narrated).
 NOTE_KINDS = ("research", "progress", "incident")
 NOTES_KEEP = 200            # one request's notes, recent ones — the item's comments are the long memory
+#: A note's comment goes where its subject is, ONCE (DGO-3835, the owner's msg 6298: «נראה שאתה רק מגיב במלא מקומות
+#: אותו דבר ולא באמת מתקדם»). On 2026-12-20 one session noted the same words (v0.4.3's seventh candidate red on time)
+#: on three requests that wait on that release, and every note went to every item each request named: seven comments
+#: on five items, two of them on DGO-3540 in one minute. So the comment goes to the item that HOLDS the request (and
+#: to an item it only touched when the note names it, or to the one `--on` names: a wait several requests share is
+#: written once, on the blocker's item); no item gets the same words twice in SAID_S, from any request; and a note
+#: that says what the request's last note said, once that one reached its item, is not kept at all.
+SAID_S = 24 * 3600
+#: the stamps a note carries are not what it says: two notes that differ in them alone say the same thing. A stamp is
+#: an ISO time («2026-12-20T09:47:38Z», «2026-12-20 09:47Z») or a time that says it is one, by UTC's «Z» («09:37Z») or a
+#: blurred minute («09:4x», «21:1x–21:3xZ»). A «20.12» date is kept — «3.12» may be a version — so the same words on
+#: another day are another note; a duration («28:41 of its 30:00», «1:52:03»), a version or a measure is kept too.
+STAMP = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z?"
+                   r"|(?<![\d:.])\d{1,2}:(?:[0-5]\d(?::\d\d)?Z|[0-5xX][xX]Z?)(?![0-9A-Za-z])")
 #: `reopen` with no words keeps this reason — in the DGO's language, as all the desk keeps (DGO-3486)
 REOPENED = {"he": "הבעלים אומר שזה לא עובד", "en": "the owner says it does not work"}
 #: Where the office's Plane writes wait when Plane is slow (`apps/project-pln/outbox.py`). A note is queued there,
@@ -230,18 +246,26 @@ def take(rec: dict, items: list, by: str = "answerer", at: str = "") -> dict:
     return rec
 
 
-def note(rec: dict, what: str, kind: str = "progress", by: str = "answerer", at: str = "") -> dict:
-    """What the work found, moved or was blocked by — ON the request, so it outlives the session that learned it.
-
-    Kept as a list on the record (read by `desk show`, and by every session the relay wakes) and, with the items
-    it carries, posted to each of them as a comment through the office's Plane outbox (`to_items`)."""
+def note_words(what: str, kind: str) -> str:
+    """A note's words as kept (refused when empty, or of no known kind) — asked before anything is compared or kept."""
     what = (what or "").strip()
     if not what:
         raise ValueError("note: what was found, moved or blocked — in the words it would be told")
     if kind not in NOTE_KINDS:
         raise ValueError("note: --kind is one of %s" % ", ".join(NOTE_KINDS))
+    return what[:4000]
+
+
+def note(rec: dict, what: str, kind: str = "progress", by: str = "answerer", at: str = "") -> dict:
+    """What the work found, moved or was blocked by — ON the request, so it outlives the session that learned it.
+
+    Kept as a list on the record (read by `desk show`, and by every session the relay wakes) and posted as a comment
+    on the item that holds it, through the office's Plane outbox (`to_items`). A note whose words the request's last
+    note already says is not kept (`repeats`, asked by the verb before this). `on`, the items its comment went to,
+    starts empty: a note no comment was queued for (the relay's own, or one whose posting failed) is on no item."""
+    what = note_words(what, kind)
     stamp = at or now()
-    rec.setdefault("notes", []).append({"at": stamp, "kind": kind, "text": what[:4000], "by": by})
+    rec.setdefault("notes", []).append({"at": stamp, "kind": kind, "text": what, "by": by, "on": []})
     rec["notes"] = rec["notes"][-NOTES_KEEP:]
     rec["updated"] = stamp
     return rec
@@ -278,25 +302,99 @@ def _outbox():
     return mod, d
 
 
-def to_items(rec: dict, note_row: dict, whole: str = "") -> list:
-    """(one line per item) — the note queued as a comment on each item the request names: the one that holds it and
-    those it touched (DGO-3363), each of which the work may have moved."""
-    items = refs(rec.get("items"))
-    if not items:
+def gist(text: str) -> str:
+    """What a note says, its stamps (STAMP) and spacing aside: the words two notes are compared by (DGO-3835)."""
+    return " ".join(STAMP.sub(" ", text or "").split())
+
+
+def posted(rec: dict, n: dict) -> list:
+    """The items a kept note's comment was queued for (`on`). A note kept before DGO-3835 recorded none, and went to
+    every item its request named."""
+    return list(n["on"]) if isinstance(n.get("on"), list) else refs(rec.get("items"))
+
+
+def reached(rec: dict, n: dict) -> list:
+    """The items a kept note's words are on: those it was posted to, and those that had them already (`already`)."""
+    on = posted(rec, n)
+    return on + [it for it in n.get("already") or [] if it not in on]
+
+
+def repeats(rec: dict, what: str, on: str = ""):
+    """The request's last note when `what` says nothing it did not (only its stamps differ) and its words are already on
+    every item this one would go to — a «still waiting» that moved nothing, which is neither kept nor posted; None when
+    it says something new, or would reach an item the last one did not (its posting failed there, or `on` names
+    another: then it is kept and posted) (DGO-3835)."""
+    last = (rec.get("notes") or [None])[-1]
+    what = (what or "").strip()[:4000]
+    if not isinstance(last, dict) or gist(last.get("text")) != gist(what):
+        return None
+    want, had = targets(rec, {"text": what}, on), reached(rec, last)
+    return last if want and all(it in had for it in want) else None
+
+
+def targets(rec: dict, note_row: dict, on: str = "") -> list:
+    """The items a note is a comment on: the one that holds the request (holders: every item of a record taken before
+    the holder existed), and an item it only touched when the note names it; `on` alone when given — a wait that
+    several requests share, on the blocker's item (DGO-3835). Before, every item the request named got it (DGO-3363)."""
+    if on:
+        return refs([on])[:1]
+    held = holders(rec)
+    named = refs([note_row.get("text")])
+    return held + [it for it in refs(rec.get("items")) if it not in held and it in named]
+
+
+def said_on(records, note_row: dict) -> dict:
+    """item → (message, at): the items the same words (gist) were POSTED on in the SAID_S before this note, from any
+    request in `records` (read before this note was kept), the earliest for each (DGO-3835). A note that found its
+    words there already (`already`) posted nothing, and never moves the day on."""
+    g, at = gist(note_row.get("text")), str(note_row.get("at") or "")
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(parse_at(at) - SAID_S))
+    out = {}
+    for x in records or ():
+        for n in x.get("notes") or []:
+            when = str(n.get("at") or "") if isinstance(n, dict) else ""
+            if not when or when < since or when > at or gist(n.get("text")) != g:
+                continue
+            for ref in posted(x, n):
+                if ref not in out or when < out[ref][1]:
+                    out[ref] = (x.get("message_id"), when)
+    return out
+
+
+def to_items(rec: dict, note_row: dict, whole: str = "", records=(), on: str = "") -> list:
+    """(one line per item) — the note queued as a comment on the items `targets` gives, but never on one that had the
+    same words in the last SAID_S, from any request (`said_on`, read in `records`). The items it went to are kept on
+    the note (`on`, and `already` for those that had it), so the next note is measured against what was really posted;
+    the same words on another request's item are said, with the way to write a shared wait once (DGO-3835)."""
+    want = targets(rec, note_row, on)
+    note_row["on"] = []
+    if not want:
         return []
-    mod, d = _outbox()
-    if mod is None:
-        return ["not on an item (no checkout here to queue the comment; the note is on msg %s)"
-                % rec.get("message_id")]
-    text = one_comment(rec, note_row, whole)
-    out = []
-    for ref in items:
-        try:
-            # the words as hooks/tasks keeps them, the verb first: a replay runs `tasks <args>` (DGO-3094)
-            waiting = mod.queue(d, "comment", ["comment", ref, "--comment", text], [])
-            out.append("%s: queued for Plane (%s waiting)" % (ref, waiting))
-        except Exception as e:                              # noqa: BLE001 — the note is kept either way, and said
-            out.append("%s: NOT queued (%s)" % (ref, str(e)[:120]))
+    said = said_on(records, note_row)
+    out, fresh = [], [ref for ref in want if ref not in said]
+    for ref in want:
+        if ref in said:
+            note_row.setdefault("already", []).append(ref)
+            out.append("%s: not posted — the same words are on it since %s UTC (the note of msg %s); once in %dh "
+                       "(DGO-3835)" % (ref, said[ref][1][:16].replace("T", " "), said[ref][0], SAID_S // 3600))
+    if fresh:
+        mod, d = _outbox()
+        if mod is None:
+            return out + ["not on an item (no checkout here to queue the comment; the note is on msg %s)"
+                          % rec.get("message_id")]
+        text = one_comment(rec, note_row, whole)
+        for ref in fresh:
+            try:
+                # the words as hooks/tasks keeps them, the verb first: a replay runs `tasks <args>` (DGO-3094)
+                waiting = mod.queue(d, "comment", ["comment", ref, "--comment", text], [])
+                note_row["on"].append(ref)
+                out.append("%s: queued for Plane (%s waiting)" % (ref, waiting))
+            except Exception as e:                          # noqa: BLE001 — the note is kept either way, and said
+                out.append("%s: NOT queued (%s)" % (ref, str(e)[:120]))
+    other = sorted((v[1], ref, v[0]) for ref, v in said.items() if ref not in want and v[0] != rec.get("message_id"))
+    if other and not on:
+        out.append("the same words are on %s too (the note of msg %s): a wait several requests share is ONE note, on "
+                   "the blocker's item — `desk note … --on DGO-n` (DGO-3835)" % (other[0][1], other[0][2]))
     return out
 
 
@@ -1067,6 +1165,8 @@ def main(argv) -> int:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--bot", default=os.environ.get("TELEGRAM_BOT_LABEL", "בוט טלגרם ראשי"))
     ap.add_argument("--kind", default="progress")
+    ap.add_argument("--on", default="", help="note: the item it is posted on instead of the request's own — a wait "
+                                             "several requests share goes once on the blocker's item (DGO-3835)")
     ap.add_argument("--answer", default="", help="drop: the bot's message that answered it, one of its answers — the "
                                                  "way a question taken under an item ends, its items left open (DGO-3357)")
     a = ap.parse_args(argv[1:])
@@ -1083,6 +1183,15 @@ def main(argv) -> int:
             print("desk %s: %s" % (a.verb, kept_language.refusal(lang, "desk %s %s" % (a.verb, a.msg), said)),
                   file=sys.stderr)
             return kept_language.REFUSED
+    # …and a note's head never says it was written later than the clock: «20.12 01:0xZ» at 19.12 22:5xZ was Israel time
+    # marked Z (msg 6227, DGO-3829). Its comment carries its own UTC time (one_comment); a promise's time to come is no
+    # note's, and the relay's own notes never pass this door.
+    clock = parse_at(now())
+    late = kept_language.stamp_ahead(words, clock) if a.verb == "note" else None
+    if late:
+        print("desk note: %s" % kept_language.stamp_refusal(lang, "desk note %s" % a.msg, late, clock),
+              file=sys.stderr)
+        return kept_language.REFUSED
     try:
         r = _redis()
     except (ConnectionError, OSError) as e:
@@ -1124,17 +1233,33 @@ def main(argv) -> int:
             print("msg %s: promise recorded, due %s" % (a.msg, rec["promises"][-1]["due"]))
             return 0
         elif a.verb == "note":
+            if a.on and not refs([a.on]):
+                raise ValueError("note --on: the blocker's item, DGO-n")
+            same = repeats(rec, note_words(" ".join(a.rest), a.kind), a.on)
+            if same:                       # a «still waiting» that moved nothing: no record, no comment (DGO-3835)
+                print("msg %s: nothing new — its note of %s UTC says it already; not kept, not posted (DGO-3835)"
+                      % (a.msg, str(same.get("at") or "")[:16].replace("T", " ")))
+                return 0
+            records = []
+            try:                           # every request's notes, read BEFORE this one is stored: what was posted
+                records = all_records(r)
+            except Exception:              # noqa: BLE001 — a note is never lost to a read; then it is posted
+                pass
             row = note(rec, " ".join(a.rest), a.kind)["notes"][-1]
             store(r, rec)
             print("msg %s: note kept (%s)" % (a.msg, a.kind))
             whole = ""
             try:                           # the item's total is extra: it never costs the note its comment
                 import say_group           # beside this file: the total as the answer's cost line says it
-                whole = say_group.item_total(all_records(r), str(rec.get("holder") or ""))
+                whole = say_group.item_total(records or all_records(r), str(rec.get("holder") or ""))
             except Exception:              # noqa: BLE001
                 pass
-            for line in to_items(rec, row, whole):
+            for line in to_items(rec, row, whole, records, a.on):
                 print("  " + line)
+            try:                           # where it went (`on`), for the next note's measure; the note is kept already
+                store(r, rec, event=False)
+            except (ConnectionError, OSError) as e:
+                print("  (where it was posted is not kept: redis refused, %s)" % e, file=sys.stderr)
             return 0
         elif a.verb == "block":
             block(rec, " ".join(a.rest), a.proof)

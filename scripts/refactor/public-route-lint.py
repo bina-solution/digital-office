@@ -240,6 +240,18 @@ def self_test():
           b["signed"] == ["console", "lanc"] and b["doors"] == ["forward-auth-https"] and b["declared"] == ["meet", "share"])
     check("live: a router named like a door on another service (or a service named like one) is open",
           "forward-auth-x" in b["open"] and "forward-auth-y" in b["open"])
+    # the waker's copies (DGO-3573, DGO-3785): app-management answers a stopped app's routers at priority 1
+    tag = {"traefik.http.middlewares.forward-auth-wake.headers.customrequestheaders.X-Dgo-Wake": "forward-auth"}
+    wb = buckets([lab("waker-o", "app-management", middlewares=tag,
+                      **{"forward-auth-wake-https": ("Host(`auth.o`)", "forward-auth-wake", "dgo-wake"),
+                         "forward-auth-wake-bare": ("Host(`auth.o`)", "", "dgo-wake"),
+                         "forward-auth-wake-file": ("Host(`auth.o`)", "forward-auth-wake@file", "dgo-wake")}),
+                  lab("other-o", "myapp", middlewares={k.replace("forward-auth-wake", "fw2"): v for k, v in tag.items()},
+                      **{"forward-auth-wake-x": ("Host(`auth.o`)", "fw2", "")})])
+    check("live: the waker's copy of a door is that door only with its X-Dgo-Wake tag, and only on the waker "
+          "(untagged it reaches app-management's own routes; on another container it is any router)",
+          wb["doors"] == ["forward-auth-wake-https"] and "forward-auth-wake-bare" in wb["open"]
+          and "forward-auth-wake-x" in wb["open"] and "forward-auth-wake-file" not in wb["doors"])
     check("live: noop@internal serves nothing — unless an errors middleware fetches a page for it",
           b["nothing"] == ["apex"] and "page" in b["open"])
     check("live: an enabled container with no router is served under traefik's default rule — open", "lone-o" in b["open"])

@@ -61,6 +61,11 @@ window.__ModuleLoader__.load({
         ref: "ZAI_API_KEY",
         connections: [{ id: "zai-key", title: "GLM (Z.ai) API key" }],
       },
+      // OpenRouter's one route: every model it serves (msg 6480, DGO-3871)
+      openrouter: {
+        ref: "OPENROUTER_API_KEY",
+        connections: [{ id: "openrouter-key", title: "OpenRouter API key" }],
+      },
     };
 
     /** The settings namespaces the Models page draws provider cards for. */

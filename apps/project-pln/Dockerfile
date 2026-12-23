@@ -155,9 +155,13 @@ RUN python3 /app/patches/mobile-taps.py
 RUN python3 /app/patches/mobile-fit.py
 # …and a tap in the side menu's «עוד» panels is not «outside» the menu, which a phone closed on (msgs 2258–2259)
 RUN python3 /app/patches/mobile-taps.py
+# …and on a phone (below 768px, a touch screen) the side menu starts closed: it opened over the page, the title one
+# letter per line beside it (DGO-3904). The build FAILS if the menu's starting read is gone.
+RUN python3 /app/patches/mobile-sidebar.py
 # …the same phone fit for the English office's frontend (DGO-3535)
 RUN PLANE_WEB_DIR=/app/web-en python3 /app/patches/mobile-fit.py \
- && PLANE_WEB_DIR=/app/web-en python3 /app/patches/mobile-taps.py
+ && PLANE_WEB_DIR=/app/web-en python3 /app/patches/mobile-taps.py \
+ && PLANE_WEB_DIR=/app/web-en python3 /app/patches/mobile-sidebar.py
 
 # ── …and the patched bundle gets an address made of its own bytes ──────────────────────────────
 # A patched chunk keeps the name Vite gave the source it was built from, so a browser that already

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-#: enter-link [address] — a one-time link (15 minutes) that signs the browser opening it in as the office's agent, no password: dgo forward-auth enter-link https://console.<domain>/
+#: enter-link [address] — a one-time link (15 minutes) that signs the browser opening it in as Azaria, the office's agent, no password: dgo forward-auth enter-link https://console.<domain>/
 # enter-link — the office's agent passes the sign-in without a password (DGO-2623, platform-base/forward-auth/enter.go).
 #
 # The owner, 2026-11-27: «Make sure there is a clear way to pass the login by creating a link that dosent require a
 # password … i dont want to hear you say again i cant login to the system you are developing». So an agent that must SEE
 # a screen — to prove a link opens before it hands it out, to take its picture — runs this on the office that serves
 # the screen (the hub's console: on vps1, `dgo via vps1 forward-auth enter-link …`), opens the printed link in its own
-# browser, and is signed in as `agent` (an admin of the office whose password does not exist). The code is printed only
+# browser, and is signed in as `azaria` — Azaria, «עזריה», an admin of the office whose password does not exist (`agent`
+# until DGO-3813; the service rewrites that old line at its start). The code is printed only
 # here, on the office's own machine; the service keeps its SHA-256 alone; 15 minutes, once, at most 5 live.
 #
 #   dgo forward-auth enter-link                                       → https://auth.<domain>/enter?go=1&code=…

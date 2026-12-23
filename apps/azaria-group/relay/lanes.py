@@ -109,6 +109,8 @@ FRESH_S = 90
 #: lane. machine serves the fact (/api/power `host`, data/power/host.json).
 HOST_MIN_MB = 1500
 MACHINE = "http://machine:8080"
+#: the compiler's list of this office's enabled apps (relay_group.OFFICE_APPS_FILE): whether it has a machine app at all
+OFFICE_APPS = "/registry/office.apps.json"
 
 
 def plan(spec) -> list:
@@ -141,14 +143,18 @@ def plan(spec) -> list:
     return out
 
 
-def model_of(model: str, catalog: list) -> str:
+def model_of(model: str, catalog: list, unset=()) -> str:
     """The door's own id for the model the settings named — exact match first, then a substring (so a family word like
-    «opus» still picks the newest of it, as the owner's old lane list meant). "" when the door has no such model: the
-    caller refuses to open the session rather than starting it on something else."""
+    «opus» still picks the newest of it, as the owner's old lane list meant). `unset`: ids (lower case) the Claude app's
+    picker refused to set (route.unset_models, DGO-3967) — never chosen, so «opus» is the newest Opus the app SETS, not
+    the newest its catalog names. "" when the door has no such model: the caller refuses to open the session rather
+    than starting it on something else."""
     want = (model or "").strip().lower()
     if not want:
         return ""
-    ids = [str((m.get("id") if isinstance(m, dict) else m) or "") for m in catalog or []]
+    gone = {str(u).lower() for u in unset or ()}
+    ids = [i for i in (str((m.get("id") if isinstance(m, dict) else m) or "") for m in catalog or [])
+           if i.lower() not in gone]
     for mid in ids:
         if mid.lower() == want:
             return mid
@@ -189,15 +195,40 @@ def guard_floor_mb(meminfo: str = "/proc/meminfo", percent=None) -> int:
         return -1
 
 
-def host_free_mb(machine: str = MACHINE, urlopen=None) -> tuple:
+def machine_declared(apps_file: str = ""):
+    """Whether the office runs a machine app at all, by the compiler's list of its enabled apps → True / False; None
+    when the list cannot be read or names no app (unknown — never read as «no machine»)."""
+    try:
+        with open(apps_file or os.environ.get("OFFICE_APPS_FILE") or OFFICE_APPS, encoding="utf-8") as fh:
+            rows = (json.load(fh) or {}).get("apps") or []
+    except (OSError, ValueError, AttributeError):
+        return None
+    ids = {r.get("app") for r in rows if isinstance(r, dict)}
+    return ("machine" in ids) if ids - {None} else None
+
+
+def host_free_mb(machine: str = MACHINE, urlopen=None, apps_file: str = "", proc_version: str = "/proc/version") -> tuple:
     """The free memory of the machine UNDER the office's VM, from machine's fresh fact → (MB, ""). An office in a VM
     (machine's `engine_vm` / `host_os`) whose fact is stale or missing, or a machine that does not answer → (None, why):
     unknown, so no new lane — a guess there is the C: drive. An office with nothing under it (bare Linux) → (-1, ""):
-    its own MemAvailable (available_mb) is the machine's word."""
+    its own MemAvailable (available_mb) is the machine's word.
+
+    An office whose compiled app list has no machine (Examplex's server, `machine: enabled: false`) has nobody to ask,
+    and «unknown» there held every lane for ever (DGO-3882): → (-1, ""), unless its kernel is WSL's (it names itself
+    even inside a container), where the C: drive stays the reason to wait. A machine that IS declared and does not
+    answer — stopped, restarting, refusing — stays unknown, on the MacBook's Lima VM as anywhere (second reader)."""
     try:
         with (urlopen or urllib.request.urlopen)(machine.rstrip("/") + "/api/power", timeout=8) as r:
             d = json.loads(r.read().decode("utf-8", "replace"))
     except (OSError, ValueError) as e:
+        if machine_declared(apps_file) is False:
+            try:
+                with open(proc_version, encoding="utf-8", errors="replace") as f:
+                    wsl = "microsoft" in f.read().lower()
+            except OSError:
+                wsl = True                    # the kernel cannot be read: unknown, as before
+            if not wsl:
+                return -1, ""
         return None, "machine did not answer (%s)" % (str(e)[:80] or type(e).__name__)
     d = d if isinstance(d, dict) else {}
     host = d.get("host")
@@ -430,7 +461,7 @@ def brief(lane: str, model: str, rec: dict, chat: str, t: float, parse_at, marke
               "a new one that then holds it (`./dgo project-pln tasks new <PROJECT> \"…\"` + `./dgo telegram desk take "
               "%s <REF>`: the first item a take names holds the request, DGO-3363). The project is the subject's (msg "
               "5672): BS for Bina Solutions' own business (deals, accounting, marketing), DGO for the product and its "
-              "code, a client's own code for that client's work (EXU, EXX, KBR, EXW, EXF, EXK…; the refusal of "
+              "code, a client's own code for that client's work (EXU, EXX, EXR, EXW, EXF, EXK…; the refusal of "
               "`./dgo project-pln tasks list ZZZ` names every project). A turn that ends with «one more thing "
               "left» and nothing carrying it is the half-work the owner called out (msg 3432)." % n,
               "6. The loop guard: three steps that change nothing are a loop, not progress — stop, write what is "
@@ -454,8 +485,11 @@ class Lanes:
     def __init__(self, spec, start, busy, adopt, catalog, send=None, mem=available_mb, room=None, mode="",
                  clock=time.time, min_mb=MIN_MB, lane_s=LANE_S, cool_s=COOL_S, ttl=TTL_S, log=print,
                  waiting=None, cancel=None, wait_s=WAIT_S, max_left=MAX_LEFT, host=None, host_min_mb=HOST_MIN_MB,
-                 refused=None, down=None, group=None, cost=None, floor=None):
+                 refused=None, down=None, group=None, cost=None, floor=None, unset=None):
         self.plan = plan(spec)
+        # () -> the model ids the Claude app's picker refused to set (route.unset_models, DGO-3967): a lane's family never
+        # resolves to one of them; None = none known
+        self.unset = unset
         # () -> (the group's model, a lane session's settings for it, why none) — `azaria.model`, the one setting for
         # who answers (DGO-3338, msg 4718), on the door's engine (relay_group.group_pick). None = not asked: a lane
         # that names no model opens on the provider's own default, as before
@@ -806,11 +840,16 @@ class Lanes:
                             cat = self.catalog() or []
                         except Exception:     # noqa: BLE001 — no catalog: refused below, said with «none»
                             cat = []
-                    chosen = model_of(model, cat)
+                    try:
+                        gone = set(self.unset() or ()) if self.unset is not None else set()
+                    except Exception:         # noqa: BLE001 — not known: none skipped, as before
+                        gone = set()
+                    chosen = model_of(model, cat, gone)
                     if not chosen:
                         have = ", ".join(str((m.get("id") if isinstance(m, dict) else m) or "") for m in cat) or "none"
-                        said.append("%s: the door has no model \u00ab%s\u00bb (it has: %s) \u2014 not opened on another"
-                                    % (name, model, have[:160]))
+                        said.append("%s: the door has no model \u00ab%s\u00bb (it has: %s%s) \u2014 not opened on another"
+                                    % (name, model, have[:160],
+                                       "; the app does not set " + ", ".join(sorted(gone)) if gone else ""))
                         break
                     settings = {"model": chosen}
                 settings = dict(settings, **({"mode": self.mode} if self.mode else {}))

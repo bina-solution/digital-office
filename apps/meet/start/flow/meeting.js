@@ -27,6 +27,9 @@
     let where = where0;
     const { esc, ic, fmt } = MF;
     const room = where.room;
+    // the page's address is the meeting's: «<room>~<day>» for a later day of a room used again (DGO-3853); Jitsi's
+    // room is the room before the «~»
+    const callRoom = room.split("~")[0];
     const api = (p) => `flow/${encodeURIComponent(room)}/${p}`;
     const offs = [], timers = [];
     const on = (el, ev, fn, o) => { el.addEventListener(ev, fn, o); offs.push(() => el.removeEventListener(ev, fn, o)); };
@@ -83,7 +86,7 @@
       const st = info.state, people = info.people || [];
       const when = info.started_ts ? `${MF.day(info.started_ts)} · ${MF.clock(info.started_ts)}` : "";
       const len = info.started_ts && info.ended_ts ? MF.fmtLen(info.ended_ts - info.started_ts) : "";
-      const hostUrl = MF.url("r/" + encodeURIComponent(room));
+      const hostUrl = MF.url("r/" + encodeURIComponent(callRoom));
       const join = st === "before" || st === "live" ? `<a class="btn" href="${esc(hostUrl)}" target="_blank" rel="noopener" data-call title="פתיחת הפגישה בחלון חדש">${ic("video")}<span>${st === "live" ? "הצטרפות לפגישה" : "התחלת הפגישה"}</span></a>` : "";
       const title = info.title || room;
       return `<header class="mf-mh">
@@ -153,7 +156,7 @@
         } catch (e) { /* the prep is a help, not a condition */ }
       }
       if (dead) return;
-      const guest = info.meet_url || (MF.cfg.meet ? MF.cfg.meet.replace(/\/$/, "") + "/" + encodeURIComponent(room) : "");
+      const guest = info.meet_url || (MF.cfg.meet ? MF.cfg.meet.replace(/\/$/, "") + "/" + encodeURIComponent(callRoom) : "");
       const openTasks = prevRows.filter((r) => r.kind === "task" && r.state !== "approved");
       const sentTasks = prevRows.filter((r) => r.kind === "task" && r.state === "approved");
       const decs = prevRows.filter((r) => r.kind === "decision");
@@ -164,7 +167,7 @@
             <div class="mf-door-ic">${ic("video")}</div>
             <h2>הפגישה עוד לא התחילה</h2>
             <p class="muted">כשהיא תתחיל, הדף הזה יראה אותה בשידור — כל מה שנאמר, ברגע שנאמר — ואחרי שתסתיים, את ההקלטה, התמלול, ההחלטות והמשימות. הכתובת לא משתנה.</p>
-            <div class="mf-door-acts"><a class="btn" href="${esc(MF.url("r/" + encodeURIComponent(room)))}" target="_blank" rel="noopener" data-call>${ic("video")}<span>התחלת הפגישה</span></a>${guest ? `<button class="btn ghost" type="button" data-guest="${esc(guest)}">${ic("link")}<span>קישור לאורחים</span></button>` : ""}</div>
+            <div class="mf-door-acts"><a class="btn" href="${esc(MF.url("r/" + encodeURIComponent(callRoom)))}" target="_blank" rel="noopener" data-call>${ic("video")}<span>התחלת הפגישה</span></a>${guest ? `<button class="btn ghost" type="button" data-guest="${esc(guest)}">${ic("link")}<span>קישור לאורחים</span></button>` : ""}</div>
             <p class="muted small mf-watching"><span class="mf-pulse idle"></span>הדף בודק כל כמה שניות אם הפגישה התחילה</p>
           </section>
           ${info.prev ? `<section class="mf-card mf-prep">

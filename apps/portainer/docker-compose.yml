@@ -46,6 +46,52 @@ services:
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 3
       start_period: 40s
+
+  # The office's sign-in opens Portainer for the office's admins (DGO-3484, msg 4823): the office's route reaches this
+  # door (app.json routing `service`), which asks forward-auth's admins gate about the browser's own cookie and signs
+  # a declared admin in as Portainer's admin with Portainer's own session (office-identity/portainer_door.py) — no
+  # password typed. Everything else, the console's websockets included, is piped to Portainer untouched. The door
+  # holds the password file read-only and never the engine's socket.
+  portainer-door:
+    image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
+    container_name: portainer-door-${DEPLOYMENT_NAME:-bina-deployment}
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 64M
+        reservations:
+          memory: 16M
+    environment:
+    - DGO_IDENTITY=${DGO_IDENTITY:-authentik}
+    - PORTAINER_UPSTREAM=portainer:9000
+    volumes:
+    - ./office-identity:/door:ro
+    - ./portainer_password.txt:/run/portainer/portainer_password.txt:ro
+    command:
+    - python
+    - -I
+    - /door/portainer_door.py
+    networks:
+    - traefik-network
+    depends_on:
+    - portainer
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -c
+      - import socket; socket.create_connection(('127.0.0.1', 9000), 3).close()
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 10s
 volumes:
   portainer_data: null
 networks:

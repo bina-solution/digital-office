@@ -60,7 +60,7 @@ export class RaphaelPulseWorkflow {
         position: [220, 0],
     })
     Pulse = {
-        jsCode: `const HEALTH = 'http://bina-ds:3081/v1/health?deep=1';
+        jsCode: `const HEALTH = 'http://azaria:3081/v1/health?deep=1';   // the office's agent since DGO-3933 (was bina-ds)
 const MACHINE = 'http://machine:8080/api/overview';
 const NOTIFY = 'http://notifications:8977/api/notifications';
 const REPEAT_MS = 30 * 60 * 1000;   // say the same thing at most every 30 minutes

@@ -340,13 +340,18 @@ QMARK = N("q", (-20, -3), ("band", 0, 0, 5.5, 3.2, 190, 445, "acc"), R(-1.6, 5.2
 CLOCK = N("clock", (-33, 5), ("ring", 0, 0, 9, 2.4, "acc"), N("hourh", (0, 0), R(-1.2, -5.5, 2.4, 6.2, "acc", 0.65)),
           N("minh", (0, 0), R(-1, -7.6, 2, 8.3, "acc", 0.54)), ("circle", 0, 0, 1.6, "acc"))
 GROUND = N("groundclip", (0, 0), N("ground", (0, 0), *[R(-80 + 20 * k, 77, 9, 2.6, "acc", 0.7) for k in range(9)]))
-PROPS = [CLOCK, GROUND, QMARK]
+# the office's mark around the line (DGO-3813, «שקם מהלוגו העדכני ועושה שלום»): its screen, 6 × 4 u with the 4 × 2 u hole
+# and the 2 × 1 u apps bar, at measure()'s `new.els` in units of 10 around the mark's centre. Its line is the figure's
+# own: closed, turned −90° and lowered 30 (root ty), the figure lies exactly on the mark's line (−30..30 × 65..75).
+LOGO_CY = 44.87
+SCREEN = N("screen", (0, LOGO_CY), R(-30, -29.87, 60, 40, "fg"), R(-20, -19.87, 40, 20, "bg"), R(-10, -14.87, 20, 10, "acc"))
+PROPS = [CLOCK, GROUND, QMARK, SCREEN]
 VIEW = (-50, -14, 100, 100)
 GCLIP = (-42, 70, 84, 14)
 
 REST = {"armL": {"rot": 38}, "armR": {"rot": -38}, "legL": {"rot": 16}, "legR": {"rot": -16},
         "cover": {"op": 0}, "line": {"op": 0}, "q": {"op": 0, "s": 1}, "clock": {"op": 0},
-        "ground": {"op": 0}}
+        "ground": {"op": 0}, "screen": {"op": 0}}
 CH_DEFAULT = {"tx": 0.0, "ty": 0.0, "rot": 0.0, "s": 1.0, "sx": 1.0, "sy": 1.0, "op": 1.0}
 
 
@@ -439,10 +444,35 @@ ANIMS = {
         (0.86, "io", {"armR": {"rot": -38}, "elbR": {"rot": 0}, "neck": {"rot": 0, "ty": 0}, "torso": {"rot": 0}, "root": {"ty": 0}}),
         (1.00, "io", {}),
     ]),
+    # hello (DGO-3813, msg 6190): the office's mark; its line stands up out of it as the screen sinks away, opens into him
+    # (transform's order), and he waves — the mail's header, played once and held on the wave (write_gif once=True)
+    "hello": (5.6, [
+        (0.00, "io", {**S0, "root": {"sy": CLOSED_SY, "ty": 30, "rot": -90}, "screen": {"op": 1, "ty": 0}}),
+        (0.14, "o", {}),
+        (0.25, "io", {"root": {"ty": 0, "rot": 0}, "screen": {"op": 0, "ty": 8}}),
+        (0.29, "io", {}),
+        (0.34, "io", {"line": {"op": 0}, "neck": {"ty": 3}}),
+        (0.41, "io", {"neck": {"ty": 0}, "cover": {"op": 0}, "legL": {"rot": 14}, "legR": {"rot": -14}, "root": {"sy": 1}}),
+        (0.47, "o", {"armL": {"rot": 55}, "armR": {"rot": -55}, "elbL": {"rot": 5}, "elbR": {"rot": -5}}),
+        (0.53, "io", {"armL": {"rot": 38}, "armR": {"rot": -38}, "elbL": {"rot": 0}, "elbR": {"rot": 0},
+                      "legL": {"rot": 16}, "legR": {"rot": -16}, "root": {"ty": -1.5}}),
+        (0.57, "io", {"root": {"ty": 0}}),
+        # the upper arm out to his side (−100°), the forearm swinging between −150° and upright (−180°) from hanging: the
+        # hand stays clear of his head (the shoulder is on his centre line; at −120° the hand crossed it: scratching)
+        (0.63, "o", {"armR": {"rot": -100}, "elbR": {"rot": -55}, "neck": {"rot": 3}}),
+        (0.68, "io", {"elbR": {"rot": -80}}),
+        (0.73, "io", {"elbR": {"rot": -48}}),
+        (0.78, "io", {"elbR": {"rot": -80}}),
+        (0.83, "io", {"elbR": {"rot": -48}}),
+        (0.88, "io", {"elbR": {"rot": -74}}),
+        (0.93, "io", {"elbR": {"rot": -60}}),
+        (1.00, "io", {}),
+    ]),
 }
 TITLES = {"transform": ("הקו הופך לדמות", "the line becomes him"), "walk": ("הולך — בזמן טעינה", "walking: loading"),
           "spin": ("מסתובב — עדיין טוען", "turning: still loading"), "clock": ("מסתכל על השעון — זה לוקח זמן", "the clock: it takes long"),
-          "scratch": ("מגרד בראש — 404", "scratching his head: 404"), "facepalm": ("יד על הפנים — אופס", "hand on face: oops")}
+          "scratch": ("מגרד בראש — 404", "scratching his head: 404"), "facepalm": ("יד על הפנים — אופס", "hand on face: oops"),
+          "hello": ("קם מהלוגו ועושה שלום — המייל", "rises from the mark and waves: the mail")}
 
 
 def nodes_of(tree, out=None):
@@ -669,7 +699,7 @@ def raster_tree(tree, m, pose, layer_draw, colours, opacity, layers, clip=None):
 
 def render_frame(pose, px=160, light=False, ss=4):
     fg, head, bg = (TILE, MINT, WHITE) if light else (WHITE, MINT, TILE)
-    colours = {"fg": hex_rgb(fg), "head": hex_rgb(head), "acc": hex_rgb(MINT)}
+    colours = {"fg": hex_rgb(fg), "head": hex_rgb(head), "acc": hex_rgb(MINT), "bg": hex_rgb(bg)}
     S = px * ss
     k = S / VIEW[2]
     base = (k, 0, 0, k, -VIEW[0] * k, -VIEW[1] * k)
@@ -698,7 +728,8 @@ def render_frame(pose, px=160, light=False, ss=4):
     return im.resize((px, px), Image.LANCZOS)
 
 
-def write_gif(name, path, px=160, fps=20, light=False):
+def write_gif(name, path, px=160, fps=20, light=False, once=False):
+    """The loop as a GIF; once=True plays it one time and stays on its last frame (a mail's header: no loop extension)."""
     dur, _ = tracks(name)
     n = max(2, round(dur * fps))
     frames = [render_frame(pose_at(name, i / n), px, light) for i in range(n)]
@@ -709,7 +740,10 @@ def write_gif(name, path, px=160, fps=20, light=False):
         strip.paste(frames[i * n // min(n, 8)], (0, i * px))
     pal = strip.quantize(colors=32, method=Image.Quantize.MEDIANCUT)
     q = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
-    q[0].save(path, save_all=True, append_images=q[1:], duration=round(1000 / fps), loop=0, optimize=True, disposal=1)
+    if once:
+        q[0].save(path, save_all=True, append_images=q[1:], duration=round(1000 / fps), optimize=True, disposal=1)
+    else:
+        q[0].save(path, save_all=True, append_images=q[1:], duration=round(1000 / fps), loop=0, optimize=True, disposal=1)
     return n
 
 

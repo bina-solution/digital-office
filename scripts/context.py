@@ -61,15 +61,27 @@ def _services(a: dict) -> set:
     return set((doc.get("services") or {}).keys())
 
 
-def _engine() -> list:
-    """[{service, project, state, health}] of every container this engine has; [] when docker does not answer."""
+ENGINE_TIMEOUT_S = 60   # `docker ps -a` took 21 s, and over 60 s, on the HP under load (2026-12-19, DGO-3770)
+# `--size=false`: a `{{json .}}` template names .Size, so without it the docker CLI computes every container's disk
+# size — 47 s on the HP at load 12, against 0.25 s for the same rows without it (2026-12-21, DGO-3901). Size is
+# never read here.
+ENGINE_PS = ["docker", "ps", "-a", "--size=false", "--format", "{{json .}}"]
+
+
+def _engine() -> tuple:
+    """([{service, project, running, health}] of every container this engine has, why). The list is None, and `why`
+    says why, when docker did not answer (a timeout, no docker, a non-zero exit): an engine that was not read is never
+    told as an engine with nothing in it (DGO-3770)."""
     try:
-        out = subprocess.run(["docker", "ps", "-a", "--format", "{{json .}}"], capture_output=True, text=True,
-                             timeout=30).stdout
-    except (OSError, subprocess.SubprocessError):
-        return []
+        p = subprocess.run(ENGINE_PS, capture_output=True, text=True, timeout=ENGINE_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        return None, f"docker did not answer in {ENGINE_TIMEOUT_S} s"
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, f"docker could not be asked: {e}"
+    if p.returncode != 0:
+        return None, f"docker ps exited {p.returncode}: " + ((p.stderr or "").strip().splitlines() or [""])[0][:200]
     rows = []
-    for line in out.splitlines():
+    for line in (p.stdout or "").splitlines():
         try:
             c = json.loads(line)
         except ValueError:
@@ -79,12 +91,12 @@ def _engine() -> list:
         rows.append({"service": lab.get("com.docker.compose.service", ""), "project": lab.get("com.docker.compose.project", ""),
                      "running": (c.get("State") or "") == "running",
                      "health": "unhealthy" if "(unhealthy)" in status else "healthy" if "(healthy)" in status else ""})
-    return rows
+    return rows, ""
 
 
-def _own_project(engine: list) -> str:
+def _own_project(engine) -> str:
     counts: dict = {}
-    for r in engine:
+    for r in engine or []:
         if r["running"] and r["project"]:
             counts[r["project"]] = counts.get(r["project"], 0) + 1
     return max(counts, key=counts.get) if counts else ""
@@ -135,14 +147,17 @@ def _text(v) -> str:
     return v.get("en") or v.get("he") or "" if isinstance(v, dict) else str(v or "")
 
 
-def app_context(aid: str, a: dict, enabled: set, engine: list, project: str, live: bool = True) -> dict:
+def app_context(aid: str, a: dict, enabled: set, engine, project: str, live: bool = True) -> dict:
     svcs = _services(a)
     # only this office's deployment: another deployment on the same engine runs services of the same names. With
-    # nothing running there is no deployment to name, and nothing is counted rather than everything.
-    mine = [r for r in engine if r["service"] in svcs and project and r["project"] == project]
+    # nothing running there is no deployment to name, and nothing is counted rather than everything. An engine that
+    # was not read (None) counts nothing either way: its counts are unknown, None, never 0 (DGO-3770).
+    known = engine is not None
+    mine = [r for r in engine or [] if r["service"] in svcs and project and r["project"] == project]
     row = {"app": aid, "title": a.get("title"), "summary": a.get("summary"), "layer": a.get("layer"),
-           "enabled": aid in enabled, "running": sum(r["running"] for r in mine), "containers": len(mine),
-           "unhealthy": sum(r["health"] == "unhealthy" for r in mine), "addresses": _addresses(a),
+           "enabled": aid in enabled, "running": sum(r["running"] for r in mine) if known else None,
+           "containers": len(mine) if known else None,
+           "unhealthy": sum(r["health"] == "unhealthy" for r in mine) if known else None, "addresses": _addresses(a),
            "commands": [{"verb": v, "help": h} for v, h in _commands(a)]}
     hook = next((p for p in [a["_dir"] / "hooks" / ("context" + e) for e in ("",) + VERB_ENDINGS] if p.is_file()), None)
     if live and hook:
@@ -172,10 +187,12 @@ def _ask_hook(hook: Path) -> str:
 
 def render_app(r: dict, brief: str) -> str:
     t, s = r["title"] or {}, r["summary"] or {}
+    here = (f"{r['running']} running / {r['containers']} container(s)" + (f" · {r['unhealthy']} UNHEALTHY" if r["unhealthy"] else "")
+            if r["running"] is not None else
+            "containers unknown: " + ((r.get("engine") or {}).get("why") or "the engine was not read"))
     lines = [f"context — {r['app']}: {_text(t)}" + (f" · {t.get('he')}" if isinstance(t, dict) and t.get("he") else ""),
              f"   what      {_text(s)}",
-             f"   here      {'enabled' if r['enabled'] else 'not enabled'} · {r['running']} running / {r['containers']} "
-             f"container(s)" + (f" · {r['unhealthy']} UNHEALTHY" if r["unhealthy"] else "") + f" · layer {r['layer']}"]
+             f"   here      {'enabled' if r['enabled'] else 'not enabled'} · {here} · layer {r['layer']}"]
     if r["addresses"]:
         lines.append("   at        " + ", ".join(r["addresses"]) + "  (a host; the office's domain completes it)")
     for c in r["commands"]:
@@ -187,12 +204,15 @@ def render_app(r: dict, brief: str) -> str:
     return "\n".join(lines)
 
 
-def render_office(rows: list, office: str) -> str:
+def render_office(rows: list, office: str, engine: dict | None = None) -> str:
     on = [r for r in rows if r["enabled"]]
+    blind = (engine is not None and not engine.get("read")) or any(r["running"] is None for r in on)
+    engine = engine or {}
     lines = [f"context — office {office or 'this office'}, read at {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())}: "
-             f"{len(on)} app(s) enabled, {sum(1 for r in on if r['running'])} running"]
+             + (f"{len(on)} app(s) enabled; how many run is NOT KNOWN: {engine.get('why') or 'the engine was not read'}"
+                if blind else f"{len(on)} app(s) enabled, {sum(1 for r in on if r['running'])} running")]
     for r in sorted(on, key=lambda r: r["app"]):
-        state = f"{r['running']}/{r['containers']}" + (" UNHEALTHY" if r["unhealthy"] else "")
+        state = "?" if r["running"] is None else f"{r['running']}/{r['containers']}" + (" UNHEALTHY" if r["unhealthy"] else "")
         verbs = ", ".join(c["verb"] for c in r["commands"][:6]) + (" …" if len(r["commands"]) > 6 else "")
         lines.append(f"   {r['app']:<20} {state:<12} {_text(r['title'])[:34]:<34} {verbs}")
     lines += ["", "one app: ./dgo context <app> · the network of offices: ./dgo computers map · every command: ./dgo help"]
@@ -208,14 +228,15 @@ def main(argv: list) -> int:
     rc = _reconcile()
     cat = rc.load_catalog()
     enabled = rc.enabled_ids(_state(rc), cat)
-    engine = _engine()
+    engine, why = _engine()
+    seen = {"read": engine is not None, "why": why}
     project = _own_project(engine)
     if args:
         aid = args[0]
         if aid not in cat:
             print(f"context: no app '{aid}' in this checkout (./dgo apps list)", file=sys.stderr)
             return 2
-        row = app_context(aid, cat[aid], enabled, engine, project)
+        row = {**app_context(aid, cat[aid], enabled, engine, project), "engine": seen}
         brief = _brief(cat[aid])
         print(json.dumps({**row, "brief": brief}, ensure_ascii=False, indent=1) if as_json else render_app(row, brief))
         return 0
@@ -224,7 +245,8 @@ def main(argv: list) -> int:
         office = rc._envfile_value("DGO_OFFICE_ID") or ""
     except Exception:  # noqa: BLE001 — the office's name is a heading, never a reason to fail
         office = ""
-    print(json.dumps({"office": office, "apps": rows}, ensure_ascii=False, indent=1) if as_json else render_office(rows, office))
+    print(json.dumps({"office": office, "engine": seen, "apps": rows}, ensure_ascii=False, indent=1) if as_json
+          else render_office(rows, office, seen))
     return 0
 
 

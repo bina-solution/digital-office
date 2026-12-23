@@ -25,6 +25,10 @@ services:
       # the vault («סודות»): the setup card lists its bot rows (never a value) and writes the token the owner gives it
       # straight there (server.store_bot_token, DGO-2790)
       CONNECTIONS_URL: ${CONNECTIONS_URL:-http://connections:8990}
+      # this office's name in the herd: the status's link to fill the logo opens «זהות» of THIS office on the hub's
+      # console, `/go/digital-assets.<office>/…` (server/look.py phone_link, DGO-3822). Empty: the plain tile, the hub's
+      # own — right on the hub alone, as for the relay's release card and file links below
+      DGO_OFFICE_ID: ${DGO_OFFICE_ID:-}
       HOME: /tmp
       TZ: ${TZ:-Asia/Jerusalem}
     tmpfs:
@@ -80,7 +84,7 @@ services:
       # «the next beat is due by» — every pass of the loop, a long door call announced, the idle minute (relay_group.beat);
       # run.py hands it on to the relay, so a run by hand in this container never beats for the service
       AZG_RELAY_HEARTBEAT: /tmp/relay-alive
-      # where a voice note is transcribed (relay/voice.py): empty is this office's own apitools-asr; an office that
+      # where a voice note is transcribed (relay/voice.py): empty is this office's own hear; an office that
       # transcribes on another names its door — the HP, the Dell's (`http://speech.portable-ubuntu:9004`, C24: the
       # owner's «transcription on the Dell, always»; a voice note loaded the model on the HP and ran it out of memory)
       AZG_ASR_URL: ${AZG_ASR_URL:-}
@@ -89,6 +93,10 @@ services:
       # «dgo …» in the group is the office's owner's alone: his own account, or his Telegram id(s) here — in a group heard
       # through the bot no message is his account's (relay/commands.py owns, DGO-2858). Empty: only his account
       GROUP_OWNER_IDS: ${GROUP_OWNER_IDS:-}
+      # the herd's owner: commands this group like a person «ניהול גישה» named, never the `dgo …` line. Written into
+      # .env by the office that set this one up, at every converge, from its own GROUP_OWNER_IDS (dgo-extend
+      # converge.ENV_MERGE; relay/commands.py herd_owners, DGO-3869). Empty: no herd owner
+      GROUP_HERD_OWNER_IDS: ${GROUP_HERD_OWNER_IDS:-}
       # the chats of the office's OTHER lines with this same bot (EXF's line, EXF-565): one reader
       # per bot, so their messages go on this app's stream as `bot.update` for that line's own consumer (DGO-7). Empty:
       # no other chat's words reach the stream

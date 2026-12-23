@@ -1,0 +1,190 @@
+{
+  "id": "azaria",
+  "title": {
+    "he": "עזריה",
+    "en": "Azaria"
+  },
+  "layer": 3,
+  "people": "admins",
+  "kind": "service",
+  "page": "ai",
+  "version": "0.1.0",
+  "summary": {
+    "he": "הסוכן של הלשכה — DeepSeek Harness בעברית, עוקב אחרי כל היישומים ופועל בהם",
+    "en": "The office agent — a Hebrew-native DeepSeek Harness that follows and acts across every app"
+  },
+  "capabilities": [
+    {
+      "name": "office-agent",
+      "type": "protocol",
+      "interface": "agent.v1",
+      "endpoint": "http://azaria:3081",
+      "required_ops": [
+        "health",
+        "listSessions",
+        "createSession",
+        "getSession",
+        "sendMessage",
+        "listMessages"
+      ],
+      "token_readers": [
+        "azaria-group"
+      ]
+    }
+  ],
+  "use": [
+    {
+      "capability": "identity",
+      "strength": "requires",
+      "after": true
+    },
+    {
+      "capability": "secrets",
+      "strength": "requires",
+      "after": true
+    },
+    {
+      "capability": "workflow",
+      "strength": "requires",
+      "after": true
+    },
+    {
+      "capability": "notify",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    },
+    {
+      "capability": "computers",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    },
+    {
+      "capability": "browser",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    }
+  ],
+  "connections": [
+    {
+      "id": "deepseek-key",
+      "required": false
+    },
+    {
+      "id": "openai-key",
+      "required": false
+    },
+    {
+      "id": "anthropic-key",
+      "required": false
+    },
+    {
+      "id": "zai-key",
+      "required": false,
+      "note": "GLM (Z.ai): the key of the glm and glm-coding routes, set on Azaria's providers sheet (msg 2597, DGO-2753)"
+    },
+    {
+      "id": "gemini-key",
+      "required": false,
+      "note": "Google Gemini: the key of its route, set on Azaria's providers sheet (msg 4166/4177)"
+    },
+    {
+      "id": "openrouter-key",
+      "required": false,
+      "note": "OpenRouter: the key of its route — every model OpenRouter serves, Meta's Muse Glimmer 1.5 among them — set on Azaria's providers sheet (msg 6480, DGO-3871)"
+    },
+    {
+      "id": "computers-exec-token",
+      "required": false,
+      "note": "the office agent runs commands on machines through computers (DGO-1304)"
+    }
+  ],
+  "contributes": {
+    "env": {
+      "any-concurrency": {
+        "SPAN_SOURCE_AZARIA": "http://azaria:3081/timeline/spans",
+        "SPAN_BUFFER_AZARIA": "20000"
+      }
+    }
+  },
+  "compose": "docker-compose.yml",
+  "cli": {
+    "alias": "bina"
+  },
+  "agent": {
+    "context": "AGENT.md",
+    "order": 3
+  },
+  "routing": [
+    {
+      "host": "azaria",
+      "port": 3081,
+      "auth": "sso",
+      "emit_labels": true,
+      "name": "azaria",
+      "url_env": "AZARIA_BASE_URL",
+      "module": {
+        "group": "בינה מלאכותית",
+        "icon": "bot",
+        "embed": true,
+        "alias": "bina",
+        "id": "bina",
+        "name": "עזריה",
+        "desc": "הסוכן של הלשכה — כל השיחות, של עזריה ושל Claude, במקום אחד",
+        "order": 1,
+        "tab": true,
+        "url": "http://azaria:3081",
+        "url_env": "AZARIA_URL",
+        "passthrough": [
+          {
+            "path": "/",
+            "match": "prefix",
+            "transport": "http",
+            "strip_mount_prefix": true
+          }
+        ]
+      },
+      "sso": {
+        "slug": "azaria",
+        "display_name": "Azaria",
+        "default_host": "azaria.localhost",
+        "base_url_env": "AZARIA_BASE_URL",
+        "local_twin": true
+      }
+    },
+    {
+      "host": "bina",
+      "port": 3080,
+      "auth": "sso",
+      "emit_labels": true,
+      "sso": {
+        "slug": "bina",
+        "display_name": "Azaria · full harness",
+        "default_host": "bina.localhost",
+        "base_url_env": "BINA_DS_BASE_URL",
+        "local_twin": true
+      },
+      "name": "bina",
+      "url_env": "BINA_DS_BASE_URL"
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://azaria:3080/favicon.svg",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [
+      "azaria_home"
+    ],
+    "on_uninstall": "keep"
+  },
+  "resources": {
+    "cpus": "2",
+    "memory": "2g"
+  }
+}

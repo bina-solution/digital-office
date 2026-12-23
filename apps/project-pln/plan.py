@@ -14,7 +14,7 @@ What a plan declares (apps/project-pln/plans/<name>.yaml):
               # declares. The project's name, description and lead stay that plan's to state.
               # WHICH project is the subject's (the owner, msg 5672, DGO-3623): BS for Bina Solutions'
               # own business (deals, accounting, marketing, its meetings bs1xx), DGO for the product
-              # and its code, the client's own code for one client's work (EXU, EXX, KBR, EXW, EXF,
+              # and its code, the client's own code for one client's work (EXU, EXX, EXR, EXW, EXF,
               # EXK…; exu1xx → EXU). Until 2026-12-18 nearly every meeting plan said DGO by habit.
               # A plan already applied keeps its identifier: changing it makes new items in the other
               # project beside the old ones — moving existing items is a reviewed step of its own.
@@ -533,6 +533,8 @@ def main() -> None:
             p.call("PATCH", f"/projects/{proj['id']}/", diff); updated.append(f"project:{ident}")
             log(f"updated project {ident}: {', '.join(diff)}")
         else:
+            if diff:          # a dry run SAYS what it would change, as items do (DGO-3892): it used to count it as kept
+                log(f"would update project {ident}: {', '.join(diff)}")
             kept.append(f"project:{ident}")
     pid = proj["id"]
     P = f"/projects/{pid}"
@@ -664,10 +666,17 @@ def main() -> None:
             (created if made else kept).append(f"module:{m['key']}"); log(f"{'created' if made else 'found'} module {m['name']}")
         else:
             diff = {k: v for k, v in mbody.items() if k != "name" and (mod.get(k) or "") != v}
+            # A module closed in Plane stays closed — the labels' rule below, for a module's status. On 2026-12-21
+            # 30 of DGO's 229 modules held only finished items and still said planned or in-progress, and a module
+            # closed by hand was put back by the next apply. Reopening one is done by hand in Plane, as a label leaves.
+            if mod.get("status") in ("completed", "cancelled") and mbody["status"] not in ("completed", "cancelled"):
+                diff.pop("status", None)
             if diff and not DRY:
                 p.call("PATCH", f"{P}/modules/{mod['id']}/", diff); updated.append(f"module:{m['key']}")
                 mod.update(diff); cached(f"{pid}:modules", lambda: list(modules.values()), fresh=True)
             else:
+                if diff:      # the same for a module (DGO-3892)
+                    log(f"would update module {m['name']}: {', '.join(diff)}")
                 kept.append(f"module:{m['key']}")
         # Who is in the module is asked of the module (one GET, never paced). This API's item payload
         # names no module (`module_ids`/`modules` are the web app's fields), so the old question «is the

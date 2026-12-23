@@ -40,6 +40,7 @@ import http.client
 import io
 import json
 import os
+import re
 import socket
 import tarfile
 import threading
@@ -96,7 +97,24 @@ def _connection(timeout):
     return _UnixHTTPConnection(where, timeout=timeout)
 
 
-def _docker_get(path, timeout=3.0):
+#: Docker's own words when it no longer speaks a client's version (HTTP 400): «client version 1.41 is too old. Minimum
+#: supported API version is 1.44, …» — Docker 29 (DGO-3948: every call failed, so no caller was identified)
+_TOO_OLD = re.compile(rb"Minimum supported API version is (\d+\.\d+)")
+
+
+def _raise_version(status, body, sent):
+    """Take the lowest version this daemon still speaks when it refused `sent` for its age. True: ask again. Against
+    `sent`, not the module's: another thread may have raised that one already."""
+    global API_VERSION
+    m = _TOO_OLD.search(body or b"") if status == 400 else None
+    least = "v" + m.group(1).decode() if m else ""
+    if not least or least == sent:
+        return False
+    API_VERSION = least
+    return True
+
+
+def _docker_get(path, timeout=3.0, again=True):
     """GET one Docker API path. Returns parsed JSON, or None when the daemon is not reachable.
 
     GET ONLY. This module never mutates the daemon, and keeping that literally true (rather than
@@ -107,9 +125,12 @@ def _docker_get(path, timeout=3.0):
     except OSError:
         return None
     try:
-        conn.request("GET", f"/{API_VERSION}{path}")
+        sent = API_VERSION
+        conn.request("GET", f"/{sent}{path}")
         r = conn.getresponse()
         body = r.read()
+        if again and _raise_version(r.status, body, sent):
+            return _docker_get(path, timeout, again=False)
         if r.status != 200:
             return None
         return json.loads(body.decode("utf-8"))
@@ -122,7 +143,7 @@ def _docker_get(path, timeout=3.0):
             pass
 
 
-def _docker_get_raw(path, timeout=5.0, limit=1 << 20):
+def _docker_get_raw(path, timeout=5.0, limit=1 << 20, again=True):
     """GET one Docker API path and return its body as bytes (None when it did not answer 200).
 
     Still GET ONLY: the one body that is not JSON is the archive of a single file
@@ -132,9 +153,12 @@ def _docker_get_raw(path, timeout=5.0, limit=1 << 20):
     except OSError:
         return None
     try:
-        conn.request("GET", f"/{API_VERSION}{path}")
+        sent = API_VERSION
+        conn.request("GET", f"/{sent}{path}")
         r = conn.getresponse()
         body = r.read(limit)
+        if again and _raise_version(r.status, body, sent):
+            return _docker_get_raw(path, timeout, limit, again=False)
         return body if r.status == 200 else None
     except OSError:
         return None

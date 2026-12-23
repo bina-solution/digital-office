@@ -12,6 +12,14 @@
 android-emulator:
   pending:
     - "H1 android_emulator_apks"
+# azaria, bina-ds's clone that replaces it (5d598dc54, DGO-3933), was born on a named volume — NEW debt, written here
+# by the v0.4.5 release (DGO-3520) so the line stays green, and named for what it is: azaria_home is azaria's own home
+# (bina-ds keeps bina_ds_home, switched off), and it moves to data/azaria/<store> with data.moved_from: azaria_home as
+# DGO-3933's change. obsidian_vault is the vault bina-ds and bina-claude already list — one shared store, not new.
+azaria:
+  pending:
+    - "H1 azaria_home"            # DGO-3933: to data/azaria/home (data.moved_from), azaria already runs on it
+    - "H1 obsidian_vault"
 bina-claude:
   pending:
     - "H1 bina_claude_home"       # 2.4 GB on the HP: the sign-in, sessions, memory — the DGO-1924 session's change

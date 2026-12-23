@@ -44,6 +44,7 @@ func main() {
 	tgLink := flag.Bool("telegram-link", false, "read «user telegram-user-id» (or «user -») on stdin and link (unlink) the account's sign-in code to that Telegram chat (code_telegram.go), then exit")
 	tgList := flag.Bool("telegram-links", false, "print every account's linked Telegram chat (code_telegram.go), then exit")
 	flag.Parse()
+	officeDomain = env("FORWARD_AUTH_OFFICE_DOMAIN", "") // Azaria's address (mail.go, enter.go)
 	if *tgLink || *tgList {
 		l := &tgLinks{path: linksPath(env("FORWARD_AUTH_CODE_FILE", defaultCodeFile))}
 		if *tgList {
@@ -129,6 +130,15 @@ func main() {
 		// signs every session with an empty key, and then anybody on the office network can mint a
 		// cookie naming the owner. There is no safe default for a secret.
 		log.Fatalf("forward-auth: %v", err)
+	}
+	// The agent's line is Azaria's (enter.go, DGO-3813): an office whose line still says «agent agent@office.local
+	// סוכן-הלשכה» has it rewritten here, before the file is read; a file with no such line is left as it is.
+	if _, err := os.Stat(cfg.usersFile); err == nil {
+		if name, wrote, err := ensureAgent(cfg.usersFile, env("FORWARD_AUTH_INVITES_FILE", defaultInvitesFile), false); err != nil {
+			log.Printf("forward-auth: the agent's line was not brought up to date: %v", err)
+		} else if wrote {
+			log.Printf("forward-auth: the agent's line is Azaria's now: %s %s %s", name, agentEmail(), agentShown())
+		}
 	}
 	// A fresh office has no users file yet, only a first-run code (setup.go); every other office has
 	// its file, and a missing one is still fatal — the message says which of the two is absent.

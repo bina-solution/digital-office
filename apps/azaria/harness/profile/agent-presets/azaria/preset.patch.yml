@@ -1,0 +1,193 @@
+# עזריה — the office agent's preset, as a row of the harness's preset registry (DeepSeek Harness
+# 0.2.x: a preset is an `@deepseek-ai/dsh-agent-preset` row, composed in by entrypoint.sh with
+# `--patch`; it used to be a directory the harness discovered). Derived from the harness's shipped
+# `standard` preset of the same version (MIT): same tools, same plan/compaction/delegation groups, a
+# different identity — the persona (Hebrew, the office brief), the office's context and command, and
+# the office skills shipped beside this file. Everything a preset must not own (sandbox, approval,
+# persistence, the model route) stays in the host composition (../../cordis.patch.yml).
+#
+# What the agent reads at the start of a session is ONE file, apps/azaria/context/azaria.<lang>.md (the main-context
+# row below, DGO-3962); this file holds no prompt text. Its {{model}} resolves per agent; 0.2.x knows only
+# {{provider}} and {{model}} — a {{cwd}} fails the turn.
+- insert:
+    - id: preset-azaria
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: azaria
+        name: עזריה
+        description: הסוכן הראשי של הלשכה הדיגיטלית — מפעיל את הלשכה, מפתח ומתקן יישומים ואת מערכת ההפעלה, ופועל בכל המחשבים המחוברים.
+        order: 0
+        plugins:
+          # ── the context: ONE main file per language (DGO-3962) ──────────────────────────────────────────────
+          # apps/azaria/context/azaria.<lang>.md, the office's language read from .generated/registry/locale.json.
+          # The row owns the system message: the harness's own sections (its identity line, its tool notes) and
+          # its context turns (session info, the time) are dropped at assembly, and nothing else here injects
+          # text: no persona, no AGENTS.md, no apps index, no memory, no skills catalog. All of those are read
+          # on demand from the main file's index. Gate G144 holds it: one main row, one file per language, each
+          # in its language.
+          - id: main-context
+            name: '@bina/dsh-office-context'
+            config:
+              section: bina:main-context
+              order: 0
+              mode: main
+              path: apps/azaria/context/azaria.{lang}.md
+
+          # ── shell ─────────────────────────────────────────────────────────────
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+
+          # ── filesystem ────────────────────────────────────────────────────────
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+
+          # ── background jobs ──────────────────────────────────────────────────
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+
+          # ── skills: no catalog row (its turn is the harness's own English, DGO-3962). His own ship beside this file
+          # (skills/<name>/SKILL.md), the office's in context/dgo/skills, and the main file's index names both
+          # folders: a skill is read as a file when the task needs it ──
+
+          # ── goals ─────────────────────────────────────────────────────────────
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+
+          # ── the office's own commands: `/next` (the next-work skill beside this file) ──
+          - id: command-next
+            name: '@bina/dsh-command-next'
+
+          # ── plan mode ─────────────────────────────────────────────────────────
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    אתה במצב תכנון. הישאר בו עד ש-exit_plan_mode מצליח או שהמשתמש מחליף את מצב השיחה. ניסוח ציווי ("תממש", "תשנה") פירושו לתכנן את המימוש, לא לבצע אותו. הסכמה בשיחה — כולל תשובה לשאלה ששאלת — אינה מאשרת דבר ואינה מסיימת את מצב התכנון; שלב את ההחלטה בתוכנית והגש אותה דרך exit_plan_mode.
+
+                    חקור קודם: קריאות, חיפושים ובדיקות שאינן משנות דבר, כדי לעגן את התוכנית במאגר האמיתי. אל תערוך קבצים, אל תשנה תצורה, אל תריץ כלים שמשכתבים קבצים, אל תבצע commit. העדף פונקציות ודפוסים קיימים על פני מנגנונים חדשים.
+
+                    קטלוג הכלים נשאר זהה בין המצבים; כללי התכנון האלה גוברים על כל הנחיה מאוחרת יותר שמציעה כלי שינוי. אל תשתמש ב-todo_write לשלב התכנון — הוא מיועד למימוש לאחר אישור.
+
+                    ברר עובדות שניתן לגלות בעצמך; עמימות שבדיקה לא פותרת — הכרע בעצמך ורשום למה.
+
+                    התוכנית חייבת להיות שלמה להחלטה: מטרה וקריטריוני הצלחה; שינויים לפי תת-מערכת; שינויי API, סכימה וזרימת נתונים; מקרי קצה, כשלים, בדיקות, קריטריוני קבלה והנחות מפורשות. תמציתית לסקירה, מפורטת דיה למימוש בלי החלטות עיצוב נוספות.
+
+                    כשמוכן, קרא ל-exit_plan_mode עם ה-markdown המלא של התוכנית, שמתחיל בכותרת #. זו הקריאה היחידה והאחרונה באותה תשובה. אל תדביק את התוכנית כתשובה רגילה ואל תשאל "להמשיך?". אם התוכנית נדחתה — שלב את המשוב והגש שוב.
+
+          # ── compaction ────────────────────────────────────────────────────────
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              # this group condenses the preset's sessions, not cordis.patch.yml's row: the same
+              # block as that row (its comment says why), held equal by test_compaction_windows.mjs
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+                config:
+                  headroomTokens: 1024
+                  auto: true
+                  modelPolicies:
+                    - {provider: deepseek-official, model: deepseek-flash, thresholdRatio: 0.2384185791015625, retainTokens: 120000, headroomTokens: 65536, maxTokens: 65536}
+                    - {provider: deepseek-official, model: deepseek-v4-pro, thresholdRatio: 0.2384185791015625, retainTokens: 120000, headroomTokens: 65536, maxTokens: 65536}
+                    - {provider: glm, model: glm-5.4, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm, model: glm-5v-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm, model: glm-5.3, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm, model: glm-5.3-flash, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm, model: glm-5-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm, model: glm-4.7, thresholdRatio: 0.439453125, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm-coding, model: glm-5.4, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm-coding, model: glm-5.3, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm-coding, model: glm-5.3-flash, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm-coding, model: glm-5-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+                    - {provider: glm-coding, model: glm-4.7, thresholdRatio: 0.439453125, retainTokens: 20000, maxTokens: 32768}
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+
+          # ── delegation and workflows (0.2.x: named subagents) ─────────────────
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelection: true
+                  modelDiscovery: true
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
+
+          # ── remaining model-facing rows ───────────────────────────────────────
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-office
+            name: '@deepseek-ai/dsh-tool-office'
+
+# The office's agent is the default for every new conversation, and the harness's shipped presets
+# (standard/ptc/minimal/cordis) are not offered: their display text is not localizable and none of
+# them knows the office.
+- id: agent-preset-registry
+  config:
+    default: azaria
+- id: preset-standard
+  disabled: true
+- id: preset-ptc
+  disabled: true
+- id: preset-minimal
+  disabled: true
+- id: preset-cordis
+  disabled: true

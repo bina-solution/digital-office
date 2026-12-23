@@ -89,7 +89,7 @@ The owner, 2026-10-21: «every time something it saved, so it would create a pla
 3. **The workflow** (`blueprint/n8n/meetRecordings01.workflow.ts`, declared in `app.json` like
    INDOX's), run by meet-start the moment a recording ends and every five minutes besides (see
    «Where it runs»):
-   - sends each new recording's audio to the office's `speech` capability (`apitools-asr`) TWICE
+   - sends each new recording's audio to the office's `speech` capability (`hear`, «שמע») TWICE
      (DGO-955, the owner: «פשוט צריך לתמלל בשתי השפות … בשפה שהדברים נאמרו»; nothing is
      translated): ivrit.ai's Hebrew Whisper (`model=ivrit`, `language=he`, compared on the office's
      recordings in DGO-833), and OpenAI's own Whisper (`model=whisper`, `language=auto`: each stretch
@@ -147,7 +147,7 @@ The owner asked (2026-10-21) where the automations run, believing it was on the 
 | What | Where | Why there |
 |---|---|---|
 | Jitsi, the recorder, the recordings | vps1 (`meet`, `meet-jibri`, the folder `data/meet/recordings`) | a public office: phones and guests reach it |
-| The transcriber (`apitools-asr`, ivrit.ai + Whisper) | vps1 | beside the audio; nothing leaves the office |
+| The transcriber (`hear`, ivrit.ai + Whisper) | vps1 | beside the audio; nothing leaves the office |
 | The workflow `meetRecordings01` | **vps1's own n8n** (`n8n-staging`), imported by `dgo n8n push meet` | an app's blueprints go into the n8n of the office that runs the app (app-management `_blueprint_apply`); one n8n per office, never federated |
 | Plane, project MEET | the HP (`project-pln`), reached from vps1 through the link | the office's one Plane |
 
@@ -193,7 +193,7 @@ portable machine … meet stays on the VPS, plane … and n8n … on the HP». S
 | What | Where |
 |---|---|
 | Jitsi, the recorder, the recordings, meet-start | vps1 |
-| The transcriber (`apitools-asr`) and the local LLMs (Ollama) | the Dell |
+| The transcriber (`hear`) and the local LLMs (Ollama) | the Dell |
 | n8n, with this workflow, and Plane | the HP |
 
 Nothing in the workflow names an office. Each office declares its own half, and the platform
@@ -221,11 +221,12 @@ does the rest:
 - **Push points the workflow at the doors.** On an office that does not run an app, `dgo n8n push`
   rewrites that app's addresses in the compiled workflow to the linked office's door. On the HP,
   `http://meet-start:8001` becomes `http://recordings.vps1:<door>`, and
-  `http://apitools-asr:8987` becomes `http://speech.dell:<door>`. Every rewrite is printed
+  `http://hear:8987` becomes `http://speech.dell:<door>`. Every rewrite is printed
   (`scripts/link-endpoints-apply`, map: `reconcile.py link-endpoints`), and `dgo n8n pull` turns
-  them back, so the shared blueprint never carries an office's door. An HP that runs apitools itself
-  (INDOX's OCR) would keep its own transcriber; `apitools: { state: enabled, by: user, linked: dell }`
-  sends its transcription to the Dell and leaves the OCR home (`reconcile.py` `linked_from`).
+  them back, so the shared blueprint never carries an office's door. The transcriber is its own app,
+  hear «שמע» (DGO-3808), so an office runs INDOX's OCR at home and transcribes elsewhere without a
+  trick: `hear: { state: disabled, by: cli, linked: dell }` sends its transcription to the Dell
+  (`reconcile.py` `linked_from`).
 - **Plane through meet-start.** The workflow's Plane calls go to meet-start's `/api/plane/…`.
   meet-start relays them to `MEET_PLANE_API_URL`, the link door that signs the call in. So the
   workflow holds no key, in whichever office's n8n it runs. Only what the workflow writes is relayed:
@@ -598,8 +599,16 @@ captions, measured»). Their place is the herd's transcriber over the link (DGO-
 ## «קדימה» after a meeting — its full processing, one path (MEET-48, DGO-1134, 2026-11-02)
 
 The owner: process it so the meeting page is complete and tasks live only in Plane. The page
-(`/a/meet/flow/<room>/`) stays «עיבוד ראשון» until the meeting has a flow folder; nothing else
-fills it. So, every time:
+(`/a/meet/flow/<address>/`) stays «עיבוד ראשון» until the meeting has a flow folder; nothing else
+fills it.
+
+**A meeting's address (DGO-3853).** A meeting is its room on one day: the day «קבצים» keeps a folder
+for, so two recordings of one day stay one meeting. The room's FIRST day keeps the room as its address
+(`dgo101`); each later day of a room used again is `<room>~<YYYY-MM-DD>` (`dgo101~2026-12-20`). The
+address is the page, the store (its day's Drive folder) and the Plane key (`meet-flow`, `<address>:<id>`),
+and it never moves to another meeting. `./dgo meet meetings` prints each page's address; steps 5–6 and
+`meet approve` take the address, never the bare room of a later day (its first day's page would answer).
+So, every time:
 
 1. The recording and its two transcripts (the MEET item's, or `speech` on the `.ogg`). A recording
    with no index is rebuilt first (`tools/restore/rebuild_moov.py`; finalize.sh does it by itself).
@@ -611,10 +620,10 @@ fills it. So, every time:
    key and console URL put on the task as `plane`. Never a second list anywhere else.
 4. `build_flow.py REC.mp4 analysis.json --he he.json --whisper en.json` in meet-jibri (the volume is
    writable there only; pipe the inputs onto the volume — its rootfs is read-only) → `<session>/flow`.
-5. `link_tasks.py ROOM '<json>'` in meet-start (`python - … < link_tasks.py`): the tasks stored
+5. `link_tasks.py ADDRESS '<json>'` in meet-start (`python - … < link_tasks.py`): the tasks stored
    approved with their Plane link; the page shows «ב-Plane · KEY» and approving files nothing twice.
    Its own process, not the server's lock: run it right after step 4, while nobody edits the meeting.
-6. Proof: `server.flow_meeting(room, "")` in meet-start says `ready`, best/speakers/summary done, and the
+6. Proof: `server.flow_meeting(address, "")` in meet-start says `ready`, best/speakers/summary done, and the
    counts; a comment on the MEET item links the page. The review step stays the owner's.
 
 Closing a meeting's decisions/questions in bulk: `tools/flow/close_items.py` (meet-start's own
@@ -628,7 +637,7 @@ and only a click per item stored one — the steps above carried the tasks, neve
 decision «אושרה», a task ONE item in that office's own Plane MEET through the button's own `approve_task` (never
 twice; Plane failing → asked again next minute; an office with no Plane leaves its tasks). The 10 minutes let step 5's
 own links land first. A person's reject, edit or reopen stands; a question stays an open question (it is not counted
-as waiting). At once, for one meeting: `./dgo meet approve <room>` (`dgo via <office> meet approve <room>` on
+as waiting). At once, for one meeting: `./dgo meet approve <address>` (`dgo via <office> meet approve <address>` on
 another), which approves a reopened or edited item too. Tests: `start/test_flow_approve.py`.
 
 **The word, and what comes after step 6 (DGO-1847).** «קדימה <word>» names a meeting: `./dgo meet kadima <word>`

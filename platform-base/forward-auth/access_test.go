@@ -155,7 +155,7 @@ func TestTheAgentsOwnLineKeepsTheFallback(t *testing.T) {
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := ensureAgent(path, dir+"/invites"); err != nil {
+	if _, _, err := ensureAgent(path, dir+"/invites", true); err != nil {
 		t.Fatal(err)
 	}
 	st, err := loadUsers(path)

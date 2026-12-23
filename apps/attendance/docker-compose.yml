@@ -29,6 +29,11 @@ services:
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: 5s
       retries: 3
+    # what app.json's resources.memory declares, enforced here (G30: an uncapped service is an undeclared decision)
+    deploy:
+      resources:
+        limits:
+          memory: 128M
 networks:
   traefik-network:
     external: true

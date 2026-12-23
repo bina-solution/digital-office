@@ -1267,7 +1267,7 @@ function spGoogleCard() {
       ${step(1, 'person', L('כניסה לחשבון הגוגל שלך בדפדפן הלשכה', 'Sign in to your Google account in the office browser'),
         L('הצעד היחיד שלך — סיסמה ואימות דו־שלבי. הדף נפתח ישר על Search Console.', 'Your one step — password and two-step check. It opens right on Search Console.'),
         g.handoff ? `<a class="btn primary sm" href="${esc(g.handoff)}" target="_blank" rel="noopener" title="${esc(L('פותח את דפדפן הלשכה על הכניסה לגוגל', 'Opens the office browser on the Google sign-in'))}">${L('פתח את הכניסה', 'Open the sign-in')}</a>`
-          : `<span class="chip muted" title="${esc(L('ללשכה הזו אין דפדפן משרד, ולא אחד מקושר', 'This office has no office browser, nor a linked one'))}">${L('אין דפדפן לשכה', 'No office browser')}</span>`)}
+          : `<span class="chip muted" title="${esc(L('ללשכה הזו אין דפדפן לשכה, ולא אחד מקושר', 'This office has no office browser, nor a linked one'))}">${L('אין דפדפן לשכה', 'No office browser')}</span>`)}
       ${step(2, '', L('אימות הבעלות על האתר', 'Proving the site is yours'), L('תג אימות בדף הבית, ואישור ב־Search Console.', 'A verification tag on the home page, confirmed in Search Console.'), after)}
       ${step(3, '', L(`הגשת מפת האתר — ${one(g.sitemap || 0, 'עמוד אחד', 'עמודים')}`, `Submitting the sitemap — ${one(g.sitemap || 0, 'one page', 'pages')}`), L('אותה מפה שהאתר מגיש היום.', 'The same map the site serves today.'), after)}
       ${step(4, '', L('בקשת סריקה לדף הבית ולכל עמוד שהשתנה', 'Asking for a crawl of the home page and every changed page'), L('ב־Search Console, עמוד אחר עמוד.', 'In Search Console, page by page.'), after)}

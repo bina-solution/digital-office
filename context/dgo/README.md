@@ -140,6 +140,7 @@ still-live n8n sync content moved into [n8n-cli.md](../private/docs/n8n-cli.md).
 | `NETWORK-APP-AND-NATIVE-SCALING-PLAN.md` | 2026-08-11, **partially superseded** (see its own header): §1/§2/§5 — the seven measured incidents and the WireGuard-over-`ssh -R` decision — remain authoritative; its catch-all-router and node-issued-enrollment parts are replaced. |
 | `platform-os-release-plan.md` | The platform-OS target architecture and the plan to release, with its measured-state block (gates, layer-0 references, hooks). |
 | `launch-risks.md` | **Launch risks (bs107-t7)** — chapter 1, licensing (2026-11-28): every upstream program an office runs, its licence as read from its own LICENSE or label, whether it may be run for a paying customer, and the lawyer's questions (n8n's Sustainable Use License; Redis 7.4's RSALv2/SSPLv1 in the core's cache, with the measured Valkey switch trap). | |
+| `a-company-plan.md` | A plan of the company's; in Hebrew. |
 | `platform-architecture-review.md` | The 2026-07-29 platform architecture review (understand, clear, minimise, scale), every figure tagged; cited by the root README. |
 | `review-claims-verdicts.md` | Verdicts on the architecture and leak claims the capped multi-agent reviews never reached (G5.1). |
 | `central-business-system-master-map.md` | July's map of folding the estate into one business system, with the text/QR/OAuth key problem; a plan item still cites it. |
@@ -154,7 +155,7 @@ still-live n8n sync content moved into [n8n-cli.md](../private/docs/n8n-cli.md).
 ## The herd: links, remote apps and security
 | File | What |
 |---|---|
-| `offices-on-one-server.md` | **Two offices — or N — on one server** (DGO-3588, msg 5520): Kol Barama's office beside Examplen's; an edge scoped to its own office, a front that passes a neighbour's names. |
+| `offices-on-one-server.md` | **Two offices — or N — on one server** (DGO-3588, msg 5520): Exampler's office beside Examplen's; an edge scoped to its own office, a front that passes a neighbour's names. |
 | `kadima.md` | **«קדימה» — the procedure** (DGO-1820): when the owner says it, six stages with an owner and a clock each (gather, sweep, cut, prove, distribute, show), four lanes at full pace, «waiting for X» is not an end state, the idle sweep, the board with six office rows. «קדימה <word>» is a meeting first (DGO-1847). |
 | `kadima-meeting-to-product.md` | **«קדימה» from a meeting to a live product** (DGO-1847): the word resolved to a meeting; a product the meeting decided gets its own Plane project, `product.json` and `requirements.json`; sources, research, a reference app mapped live, reuse, own accounts and the way in, domain and mail through the registrar app, the site in the sites app, the beauty gate. `./dgo meet kadima <word> --live` lists what is missing. Born from the eleven directions «קדימה exx» needed. |
 | `dgo-herd.md` | The herd as one business (DGO-911): the MacBook the interface, the HP the centre, the Dell heavy work, vps1 the public door; where each app runs. |

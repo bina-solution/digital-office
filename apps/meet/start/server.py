@@ -211,11 +211,11 @@ _providers_said: set = set()
 def meeting_link(file: str) -> tuple:
     """(room, the meeting's page for a person) of a recording the import tool placed — its file is named
     «<room>_<YYYY-MM-DD-HH-MM-SS>.mp4» (tools/import) — or ("", "") when it is not such a name or no console is known."""
-    m = re.fullmatch(r"(?P<room>.+)_\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}\.mp4", file or "")
+    m = re.fullmatch(r"(?P<room>.+)_(?P<day>\d{4}-\d{2}-\d{2})-\d{2}-\d{2}-\d{2}\.mp4", file or "")
     room = unquote(m.group("room")).strip().lower() if m else ""
     if not room or not FLOW_ROOM_RE.fullmatch(room) or not CONSOLE_URL:
         return "", ""
-    return room, f"{CONSOLE_URL}/a/meet/flow/{quote(room)}/"
+    return room, f"{CONSOLE_URL}/a/meet/flow/{quote(meeting_key(room, m.group('day'), room_days(room)))}/"
 
 
 # An office whose Plane is its OWN, with no key in .env (DGO-1649): the key is the office's own, kept in the vault by
@@ -277,6 +277,14 @@ try:
 except ValueError:
     MEDIA_CHUNK = 4 << 20
 FLOW_ROOM_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,62}$")
+# A meeting's address (DGO-3853). A room is a name, and people use a name again: dgo101 met on 2026-12-03 and again on
+# 2026-12-20, and «פגישות» kept one row and one page per ROOM, so the second meeting had neither. A meeting is its room
+# on one day — the unit «קבצים» keeps a folder for («/פגישות/<date> · <room>», to_drive), so two recordings of one day (a
+# host who left and came back) stay one meeting. Its address — its page /flow/<address>/, its store, the key of its
+# Plane items — is the room for the room's FIRST day, as it always was, and «<room>~<date>» for each later day: an
+# address never moves to another meeting (a link in a Plane item, in the room's chat or in a share keeps its meeting).
+MEETING_KEY_RE = re.compile(r"^([a-z0-9][a-z0-9._-]{0,62})(?:~(\d{4}-\d\d-\d\d))?$")
+DAY_RE = re.compile(r"^\d{4}-\d\d-\d\d$")
 FLOW_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json",
               ".html": "text/html; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8",
               ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
@@ -398,16 +406,142 @@ def flows():
     return found
 
 
+def room_of(key: str) -> str:
+    """The room of a meeting's address: «dgo101~2026-12-20» → «dgo101» (MEETING_KEY_RE)."""
+    return str(key or "").split("~", 1)[0]
+
+
+def flow_day(f: dict, recs=None):
+    """The day a flow folder's meeting met: its flow.json's start, else its recording's (recs); None when neither says."""
+    day = str(f.get("started") or "")[:10]
+    if DAY_RE.fullmatch(day):
+        return day
+    rec = (recs or {}).get(f.get("session"))
+    return rec["started"][:10] if rec else None
+
+
+_days = {"at": 0.0, "stamp": None, "map": {}}
+_days_lock = threading.Lock()
+
+
+def room_days(room: str) -> list:
+    """The days a room met, oldest first: its flow folders' and its recordings' (QA's left out), over the whole volume —
+    never a window of the newest, or a room's first day (its bare address) would fall out of it. Every room's at once,
+    read again when the volume's folder list changes and at least every 15 s: an address is resolved on every page
+    request, and meet-start has 0.1 CPU."""
+    return room_day_map().get(room, [])
+
+
+def room_day_map() -> dict:
+    """{room: the days it met, oldest first} for every room on the volume (room_days)."""
+    try:
+        stamp = tuple(os.stat(p).st_mtime_ns for p in (RECORDINGS, os.path.join(RECORDINGS, "flows")) if os.path.isdir(p))
+    except OSError:
+        stamp = None
+    stamp = (stamp, id(recordings), id(flows))         # a test's stand-in is another volume
+    with _days_lock:
+        if _days["stamp"] == stamp and time.time() - _days["at"] < 15:
+            return _days["map"]
+    rows = recordings(limit=10 ** 6)
+    by_session = {r.get("session"): r for r in rows}
+    found = {}
+    for f in flows():
+        found.setdefault(f["room"], set()).add(flow_day(f, by_session))
+    for r in rows:
+        if r.get("initiator") not in QUIET:
+            found.setdefault(str(r.get("room") or "").strip().lower(), set()).add(str(r.get("started") or "")[:10])
+    got = {k: sorted(d for d in v if d and DAY_RE.fullmatch(d)) for k, v in found.items()}
+    with _days_lock:
+        _days.update(at=time.time(), stamp=stamp, map=got)
+    return got
+
+
+# A numbered room goes on from its series' highest number (DGO-3951). dgo101 met on 3.12 and was typed again on 20.12
+# (the owner, msg 6987: «היה בטעות dgo101 פעמיים … שמעכשיו ימשיך מהמספר הגבוה ביותר»). A host coming in by a series name
+# (letters, then a number) whose series already met on an earlier day is sent to the number after the highest; a room
+# that met today, or is live now, stays itself — the same day's meeting, a host who left and came back.
+def series_room(room: str, today: str, live=()) -> str:
+    """The room a host asking for `room` on `today` opens: `room` itself, or its series' next number."""
+    m = re.fullmatch(r"([a-z][a-z._-]*?)(\d+)", room or "")
+    if not m or room in live:
+        return room
+    series, n, width = m.group(1), int(m.group(2)), len(m.group(2))
+    days = room_day_map()
+    if today in days.get(room, ()):
+        return room
+    numbers = {}
+    for name, met in days.items():
+        k = re.fullmatch(re.escape(series) + r"(\d+)", name)
+        if k and met:
+            numbers[int(k.group(1))] = (name, met)
+    if not numbers or n > max(numbers):
+        return room
+    top = max(numbers)
+    name, met = numbers[top]
+    if today in met or name in live:
+        return name
+    return f"{series}{top + 1:0{width}d}"
+
+
+def live_rooms() -> set:
+    """The rooms live now (prosody's captions door), lower-cased; empty when the door does not answer."""
+    try:
+        return {str(r.get("room") or "").strip().lower() for r in (captions_door("/rooms") or [])}
+    except Exception:
+        return set()
+
+
+def meeting_key(room: str, day, days) -> str:
+    """The address of a room's meeting on `day`, among the days the room met (room_days): the room for its first day
+    (and for a meeting with no day yet), «<room>~<day>» for a later one."""
+    return room if not day or not days or day <= days[0] else f"{room}~{day}"
+
+
+def flow_key(f: dict, recs=None) -> str:
+    """The address of a flow folder's meeting (recs: {session: recording}, for a flow.json that names no start)."""
+    return meeting_key(f["room"], flow_day(f, recs), room_days(f["room"]))
+
+
+def canonical(key: str) -> str:
+    """The one address of the meeting an address names: «<room>~<day>» of the room's first day (or before it) is the
+    room itself — two addresses of one meeting would be two stores, and two Plane keys for each of its tasks."""
+    m = MEETING_KEY_RE.fullmatch(key or "")
+    return meeting_key(m.group(1), m.group(2), room_days(m.group(1))) if m and m.group(2) else key
+
+
+def meeting_of(key: str):
+    """(room, day) of a meeting's address: «<room>~<day>» is that day; the room alone is its first day (None while it
+    has not met: a meeting still ahead). ("", None) for what is not an address."""
+    m = MEETING_KEY_RE.fullmatch(key or "")
+    if not m:
+        return "", None
+    if m.group(2):
+        return m.group(1), m.group(2)
+    return m.group(1), next(iter(room_days(m.group(1))), None)
+
+
 def live_meeting(room: str):
-    """The newest captions record of this room (one that is live first) and the room as it is now — or None."""
-    rows = [m for m in (captions_door("/meetings") or []) if str(m.get("room") or "").strip().lower() == room]
-    now = next((r for r in (captions_door("/rooms") or []) if str(r.get("room") or "").strip().lower() == room), None)
+    """The newest captions record of this meeting (one that is live first) and the room as it is now — or None. `room`
+    is the meeting's address: a record of another day of its room, and the room live on another day, are another
+    meeting's (DGO-3853)."""
+    name, days = room_of(room), room_days(room_of(room))
+    recs = {r["session"]: r for r in recordings(limit=300)} if days else {}
+
+    def ours(t, sessions=()):                          # the address this record's day has — the list's own rule
+        rec = next((recs[x] for x in sessions or () if x in recs), None)
+        day = rec["started"][:10] if rec else time.strftime("%Y-%m-%d", time.localtime(num(t) or time.time()))
+        return meeting_key(name, day, days) == room
+    rows = [m for m in (captions_door("/meetings") or []) if str(m.get("room") or "").strip().lower() == name
+            and ours(m.get("started"), m.get("sessions"))]
+    now = next((r for r in (captions_door("/rooms") or []) if str(r.get("room") or "").strip().lower() == name), None)
+    if now and not ours(now.get("since")):
+        now = None
     doc = {}
     if rows:
         rows.sort(key=lambda m: (bool(m.get("live")), float(m.get("started") or 0)), reverse=True)
         doc = captions_door("/meetings/" + quote(str(rows[0]["id"]), safe="")) or {}
     if not doc.get("segments"):
-        doc = with_server_captions(room, doc, now)         # no browser captions: the recorder's, and the recording
+        doc = with_server_captions(name, doc, now, room)   # no browser captions: the recorder's, and the recording
     if not doc and not now:
         return None
     keep = ("id", "started", "ended", "people", "attendees", "uncaptioned", "sessions", "segments", "words")
@@ -434,7 +568,7 @@ def recording_start(name: str):
 # A setting, not code: MEET_VOCAB_FILE (default start/vocab.json), {"terms": [{"say": "Office fee", "heard": [...]}]};
 # a Hebrew prefix stays and takes a hyphen (\u00ab\u05d1-Office fee\u00bb), as the reviewed transcripts write it. Re-read when it changes.
 # …and BEFORE the recogniser too (EXF-471, 2026-10-29): the same file's "prompt" — the office's English terms, as a
-# list — goes with every live caption to the speech service as Whisper's initial prompt (apitools-asr `prompt`), so
+# list — goes with every live caption to the speech service as Whisper's initial prompt (hear's `prompt`), so
 # the model can spell them the office's way in the first place (measured: an English speaker's «Zelle», «examplech cap»);
 # the rules above still put right what it misses (the owners' Hebrew «די ג'י אופי» is not changed by any prompt).
 # A list, not a Hebrew sentence: that once made the model drop the first 8 s of a piece of call 5. Empty = none.
@@ -572,15 +706,19 @@ def recorded_meeting(rec: dict, live: bool) -> dict:
             "users": [], "server_captions": True}
 
 
-def with_server_captions(room: str, doc: dict, now) -> dict:
+def with_server_captions(room: str, doc: dict, now, key=None) -> dict:
     """The captions-door meeting `doc` of a room (or {} when the door has none), given the recorder's captions when the
     door has no words: the .live.txt of the recording it names; with no record at all, the room's recording itself \u2014
-    the one being made while the room is live (written in the last ten minutes), else its newest finished one."""
+    the one being made while the room is live (written in the last ten minutes), else its newest finished one (of the
+    meeting whose address is `key`, when the room met on several days: DGO-3853)."""
     recs = {r["session"]: r for r in recordings(limit=300)}
     rec = next((recs[s] for s in (doc.get("sessions") or []) if s in recs), None)
     if rec is None and not doc:
+        days = room_days(room) if key else []
         mine = sorted((r for r in recs.values() if str(r.get("room") or "").strip().lower() == room
-                       and r.get("initiator") not in QUIET), key=lambda r: r["mtime"], reverse=True)
+                       and r.get("initiator") not in QUIET
+                       and (not key or meeting_key(room, r["started"][:10], days) == key)),
+                      key=lambda r: r["mtime"], reverse=True)
         if now:
             rec = next((r for r in mine if not r.get("done") and time.time() - float(r.get("mtime") or 0) < 600), None)
         else:
@@ -869,7 +1007,7 @@ def machine_flow(room: str):
         captions = []
     people = [a.get("name") for a in (doc.get("attendees") or []) if isinstance(a, dict) and a.get("name")] or list(doc.get("people") or [])
     quiet = [n for n in (doc.get("uncaptioned") or []) if n]
-    return {"meeting": {"id": room, "title": meeting_title(room), "duration": round(dur, 1),
+    return {"meeting": {"id": room, "title": meeting_title(room_of(room)), "duration": round(dur, 1),
                         "subtitle": f"{rec['started']} · {', '.join(people[:8])}",
                         "transcript_label": f"תמלול מכונה ({transcription_models()[0]}, לא נבדק)" if heard else "כתוביות חיות (מכונה)",
                         "facts": [["מה יש כאן", "ההקלטה והכתוביות החיות של הפגישה, מיד כשהסתיימה. העיבוד המלא (מזהה הדיבור הטוב ביותר, "
@@ -888,8 +1026,14 @@ def machine_flow(room: str):
 
 
 def flow_file(room: str, rest: str):
-    """(the meeting's flow, one of its files) - the file only when it stays inside that flow's folder."""
-    flow = next((f for f in flows() if f["room"] == room), None)
+    """(the meeting's flow, one of its files) - the file only when it stays inside that flow's folder. `room` is the
+    meeting's address: the flow folder of its room on its day, never another day's (DGO-3853)."""
+    name, day = meeting_of(room)
+    mine = [f for f in flows() if f["room"] == name]
+    if day and mine:
+        recs = {r["session"]: r for r in recordings(limit=300)} if any(flow_day(f) is None for f in mine) else None
+        mine = [f for f in mine if flow_day(f, recs) == day]
+    flow = mine[0] if mine else None
     if not flow:
         return None, None
     path = os.path.realpath(os.path.join(flow["folder"], rest))
@@ -1308,6 +1452,10 @@ class Door(BaseHTTPRequestHandler):
             room = unicodedata.normalize("NFKC", m.group(1)).strip().lower()
             if not room or len(room) > 200 or ROOM_REFUSED.search(room):
                 return self.redirect(base + "/")       # a name Jitsi itself would refuse: its welcome page
+            if ROOM_PLAIN.fullmatch(room):
+                go = series_room(room, time.strftime("%Y-%m-%d"), live_rooms())
+                if go != room:                         # an old number of a series: its next one (DGO-3951)
+                    return self.redirect(f"{base}/r/{quote(go, safe='')}")
         if room:
             if not SECRET:
                 return self.send(503, b"MEET_JWT_SECRET is empty\n", "text/plain; charset=utf-8")
@@ -1324,10 +1472,11 @@ class Door(BaseHTTPRequestHandler):
             return self.redirect(f"{base}/{quote(room, safe='')}?jwt={mint(who, claim)}")
         if path == "/recordings":
             rows, items, now = recordings(), _items["map"], time.time()
-            has_flow = {f.get("session"): f["room"] for f in flows() if f.get("session")}
+            fl, recs = flows(), {r["session"]: r for r in recordings(limit=300)}
+            has_flow = {f.get("session"): flow_key(f, recs) for f in fl if f.get("session")}
             for r in rows:
                 if r["session"] in has_flow:
-                    r["flow"] = has_flow[r["session"]]      # its meet-flow: /flow/<room>/
+                    r["flow"] = has_flow[r["session"]]      # its meet-flow: /flow/<address>/
                 # the recording's Plane item (the watcher keeps the map a minute fresh), opened in the
                 # console the page is framed in; or «בתמלול…» while a recent one has none yet
                 item = items.get(r["session"] + "/" + r["file"])
@@ -1361,10 +1510,14 @@ class Door(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/flow/([^/]+)(/.*)?", path)
         if m:
             room, rest = m.group(1).strip().lower(), (m.group(2) or "").lstrip("/")
-            if not FLOW_ROOM_RE.fullmatch(room):
+            if not MEETING_KEY_RE.fullmatch(room):                             # a room, or «<room>~<day>» (DGO-3853)
                 return self.send(404, b"not found\n", "text/plain; charset=utf-8")
             if m.group(2) is None:                  # its links are relative to the folder: /flow/<room>/
                 return self.redirect(quote(room) + "/")
+            if canonical(room) != room:              # the room's first day under a dated address: the room's own
+                q = self.path.partition("?")[2]          # relative: up out of `rest`'s folders and the address
+                return self.redirect("../" * (rest.count("/") + 1) + quote(canonical(room)) + "/" + quote(rest)
+                                     + ("?" + q if q else ""))
             if rest in ("transcript.txt", "transcript.vtt", "transcript.srt"):
                 return self.flow_export(room, rest.rsplit(".", 1)[1])          # CHAT-63: the transcript as a file
             if rest in ("meeting.json", "edits", "items", "uploads") or rest.startswith("uploads/"):
@@ -1426,7 +1579,7 @@ class Door(BaseHTTPRequestHandler):
             q, room = arg("q"), arg("room").lower()
             if len(q) < 2 or not query_words(q):
                 return self.flow_json(400, {"error": "q", "detail": "q: at least 2 characters, and a word in them"})
-            if room and not FLOW_ROOM_RE.fullmatch(room):
+            if room and not MEETING_KEY_RE.fullmatch(room):
                 return self.flow_json(404, {"error": "no such room"})
             return self.flow_json(200, flow_search(q, room or None), since)
         except (OSError, ValueError, TypeError, KeyError) as e:
@@ -1538,7 +1691,7 @@ class Door(BaseHTTPRequestHandler):
     def flow_write(self):
         """POST /flow/<room>/edits | items | uploads/<name>/meta, PUT /flow/<room>/uploads/<name>: a signed-in person
         (else 401), the header X-Meet-Flow: 1 (else 403 — the CSRF guard: a browser sends a header of its own
-        cross-site only after a CORS preflight, and this door answers none), a room FLOW_ROOM_RE takes (else 404) and
+        cross-site only after a CORS preflight, and this door answers none), an address MEETING_KEY_RE takes (else 404) and
         a store this door may write (else 503 {"error": "no store"}). Every other POST and PUT is answered as it was
         before this door had any: 501."""
         segs = [unquote(x) for x in self.path.split("?", 1)[0].split("/")]
@@ -1560,8 +1713,9 @@ class Door(BaseHTTPRequestHandler):
             return self.flow_json(401, {"error": "sign in"})
         if (self.headers.get("X-Meet-Flow") or "").strip() != "1":
             return self.flow_json(403, {"error": "X-Meet-Flow: 1"})
-        if not FLOW_ROOM_RE.fullmatch(room):
+        if not MEETING_KEY_RE.fullmatch(room):
             return self.flow_json(404, {"error": "no such room"})
+        room = canonical(room)                      # one meeting, one store (DGO-3853)
         if not store_ok():
             return self.flow_json(503, {"error": "no store"})
         try:
@@ -2678,12 +2832,12 @@ def _flow_folder_trashed(room: str) -> bool:
         return False
     _trash_read()
     top = _folder_id("/" + DRIVE_FOLDER)
-    day = meeting_date(room)
-    at = _trash_seen["folders"].get((top, f"{day} · {room}")) if top is not None else None
+    day, name = meeting_date(room), room_of(room)
+    at = _trash_seen["folders"].get((top, f"{day} · {name}")) if top is not None else None
     if at is None:
         return False
     ended = max((float(r.get("mtime") or 0) for r in recordings(limit=300)     # finished ones: one being recorded
-                 if r.get("done") and r.get("room") == room and str(r.get("started") or "")[:10] == day), default=0.0)
+                 if r.get("done") and r.get("room") == name and str(r.get("started") or "")[:10] == day), default=0.0)
     return at + 60 > ended
 
 
@@ -2824,8 +2978,10 @@ def tell_flow_links() -> None:
                     if users & QUIET:
                         _told.add(key)
                         continue
+                    day = time.strftime("%Y-%m-%d", time.localtime(num(r.get("since")) or time.time()))
+                    page = quote(meeting_key(room, day, room_days(room)))     # a room used again: this day's page
                     captions_door("/tell", {"node": node, "text": f"📺 meet-flow של הפגישה הזו — הכתוביות מתעדכנות בזמן אמת, "
-                                                                  f"וכל העיבוד מופיע שם אחריה: {CONSOLE_URL}/a/meet/flow/{quote(room)}/"})
+                                                                  f"וכל העיבוד מופיע שם אחריה: {CONSOLE_URL}/a/meet/flow/{page}/"})
                     _told.add(key)
         except Exception as e:                                       # noqa: BLE001 — the thread never dies
             print(f"meet-start: telling meet-flow links: {e}", flush=True)
@@ -2976,9 +3132,9 @@ def _drive_guard() -> None:
 
 
 def store_file(room: str, *parts: str, create: bool = False):
-    """(local) A path under <MEET_FLOW_DATA>/<room>/: only for a room FLOW_ROOM_RE takes, and only while it stays
-    inside that room's folder (realpath, as flow_file); with create its folder is made (never the store itself)."""
-    if not FLOW_DATA or not FLOW_ROOM_RE.fullmatch(room or ""):
+    """(local) A path under <MEET_FLOW_DATA>/<room>/: only for a meeting's address MEETING_KEY_RE takes, and only while
+    it stays inside that meeting's folder (realpath, as flow_file); with create its folder is made (never the store)."""
+    if not FLOW_DATA or not MEETING_KEY_RE.fullmatch(room or ""):
         return None
     folder = os.path.realpath(os.path.join(FLOW_DATA, room))
     if not folder.startswith(FLOW_DATA + os.sep):
@@ -3054,22 +3210,17 @@ def drive_folders() -> list:
 
 def meeting_date(room: str) -> str:
     """The date in a meeting's Drive folder, by to_drive()'s rule: its recording's start (the office's time); for a
-    meeting with no recording, its flow's start, else its captions' start, else today."""
-    recs = {r["session"]: r for r in recordings(limit=300)}
-    flow = next((f for f in flows() if f["room"] == room), None)
-    rec = recs.get(flow["session"]) if flow and flow.get("session") else None
+    meeting with no recording, its flow's start — the day of its address (meeting_of) — else its captions' start, else
+    today."""
+    day = meeting_of(room)[1]
+    if day:
+        return day
     doc = None
     if RECORDER_SECRET:
         try:
             doc = live_meeting(room)
         except (OSError, ValueError):
             doc = None
-    if not rec and doc:
-        rec = next((recs[x] for x in (doc.get("sessions") or []) if x in recs), None)
-    if rec:
-        return rec["started"][:10]
-    if flow and local_ts(flow.get("started")):
-        return str(flow["started"])[:10]
     if doc and num(doc.get("started")):
         return time.strftime("%Y-%m-%d", time.localtime(num(doc["started"])))
     return time.strftime("%Y-%m-%d")
@@ -3077,16 +3228,19 @@ def meeting_date(room: str) -> str:
 
 def drive_folder(room: str, create: bool = False):
     """A meeting's folder in Drive, «/פגישות/<date> · <room>» — the folder to_drive() copies its recordings into: the
-    one there is (the newest, when the room met on several days), or with create one made by meeting_date()'s rule.
-    None when there is none and create is not asked."""
+    one of its address's day (meeting_of: a room that met on several days has a folder, and a meeting, for each —
+    DGO-3853), or with create one made by meeting_date()'s rule. A meeting with no day yet (still ahead) takes the
+    room's newest folder. None when there is none and create is not asked."""
     hit = _room_folders.get(room)
     if hit and time.time() - hit[0] < 60:
         return hit[1]
-    names = sorted(n for n in drive_folders() if (_DATED.fullmatch(n) or [None, None])[1] == room)
+    name, day = meeting_of(room)
+    names = sorted(n for n in drive_folders() if (_DATED.fullmatch(n) or [None, None])[1] == name
+                   and (not day or n[:10] == day))
     if names:
         path = f"/{DRIVE_FOLDER}/{names[-1]}"
     elif create:
-        path = f"/{DRIVE_FOLDER}/{meeting_date(room)} · {room}"
+        path = f"/{DRIVE_FOLDER}/{meeting_date(room)} · {name}"
         _drive_json("POST", "/api/fs/mkdir", {"path": path}, timeout=20)
         _folders.update(at=0.0, rev=None)      # asked again at once: the change number may not have moved yet
     else:
@@ -3301,7 +3455,7 @@ def store_rooms() -> list:
     """The rooms the store has a folder for (a meeting that has not happened yet may have items)."""
     try:
         if store_kind() == "local":
-            return sorted(n for n in os.listdir(FLOW_DATA) if FLOW_ROOM_RE.fullmatch(n)
+            return sorted(n for n in os.listdir(FLOW_DATA) if MEETING_KEY_RE.fullmatch(n)
                           and os.path.isfile(os.path.join(FLOW_DATA, n, "items.json")))
         if store_kind() == "drive":
             return sorted({m.group(1) for m in map(_DATED.fullmatch, drive_folders()) if m and FLOW_ROOM_RE.fullmatch(m.group(1))})
@@ -3589,9 +3743,11 @@ def transcript_key(room: str) -> tuple:
     open page would reload into less than it shows (the second reader of DGO-1325)."""
     jobs = speech_jobs()
     seen = set(_transcripts.get(room, ()))
+    m = MEETING_KEY_RE.fullmatch(room or "")
+    name = f"{m.group(1)}_{m.group(2)}" if m and m.group(2) else room_of(room) + "_"    # <room>_<day>-…: that day's audio
     if jobs is not None:
         seen |= {str(j.get("id")) for j in jobs if j.get("status") == "completed"
-                 and str((j.get("source") or {}).get("name") or "").startswith(room + "_")}
+                 and str((j.get("source") or {}).get("name") or "").startswith(name)}
     _transcripts[room] = key = tuple(sorted(seen))
     return key
 
@@ -3647,7 +3803,7 @@ def counts_of(meta, items: dict) -> dict:
 
 
 def meeting_row(room, title, started, start, ended, length, people, state, meta, recording, docs, tags) -> dict:
-    series, n = series_of(room)
+    series, n = series_of(room_of(room))
     return {"room": room, "title": title, "series": series, "n": n, "started": started, "start_ts": start,
             "ended_ts": ended, "length_min": round(length / 60) if length else None, "people": people, "state": state,
             "counts": counts_of(meta, items_of(room)), "recording": bool(recording), "docs": docs, "tags": tags}
@@ -3658,9 +3814,10 @@ _meetings_lock = threading.Lock()
 
 
 def _list_meetings(now: float):
-    """The meetings list and, for each room, where its data is: its flow folder (ready, or reviewed), its first
-    processing (the v1 list's rule: ended, recorded and finished, no flow folder, not QA's, 14 days), or none (a
-    room live now with neither). A room in captions_door("/rooms") is live, whatever else it has."""
+    """The meetings list and, for each meeting (its address: a room, or «<room>~<day>» for a later day of a room used
+    again — meeting_of, DGO-3853), where its data is: its flow folder (ready, or reviewed), its first processing (the
+    v1 list's rule: ended, recorded and finished, no flow folder, not QA's, 14 days), or none (a room live now with
+    neither). A room in captions_door("/rooms") is live today, whatever else that day has."""
     since = time.time()
     recs = {r["session"]: r for r in recordings(limit=300)}
     rooms, caps = [], []
@@ -3673,78 +3830,91 @@ def _list_meetings(now: float):
             caps = [m for m in (captions_door("/meetings") or []) if isinstance(m, dict)]
         except (OSError, ValueError):
             caps = []
+    fl, days = flows(), {}
+
+    def key_of(room, day):                                      # the meeting's address: its room's day (DGO-3853)
+        if room not in days:
+            days[room] = room_days(room)
+        return meeting_key(room, day, days[room])
     live = {}
     for r in rooms:
         room = str(r.get("room") or "").strip().lower()
         if FLOW_ROOM_RE.fullmatch(room):
-            live.setdefault(room, r)
+            live.setdefault(key_of(room, time.strftime("%Y-%m-%d", time.localtime(num(r.get("since")) or now))), (room, r))
     rows, src = [], {}
-    for f in flows():
+    for f in fl:
         room = f["room"]
-        if room in src:
-            continue                                            # flow_file's choice: the newest folder of a room
+        key = key_of(room, flow_day(f, recs))
+        if key in src:
+            continue                                            # flow_file's choice: the newest folder of a meeting
         meta = folder_index(f["folder"]) or {}
         start = meta.get("start_ts") or local_ts(f.get("started"))
         dur = meta.get("duration")
-        src[room] = ("flow", f["folder"])
-        rows.append(meeting_row(room, str(f.get("title") or meta.get("title") or room), f.get("started"), start,
+        src[key] = ("flow", f["folder"])
+        rows.append(meeting_row(key, str(f.get("title") or meta.get("title") or room), f.get("started"), start,
                                 start + dur if start and dur else None, dur, meta.get("people") or [],
-                                "live" if room in live else "reviewed" if f.get("reviewed") is True else "ready", meta,
+                                "live" if key in live else "reviewed" if f.get("reviewed") is True else "ready", meta,
                                 f.get("session") in recs if f.get("session") else False, docs_of(f.get("docs")),
                                 _list(f.get("tags"))))
     for m in caps:
         try:
             room = str(m.get("room") or "").strip().lower()
-            if m.get("live") or room in src or not FLOW_ROOM_RE.fullmatch(room):
+            if m.get("live") or not FLOW_ROOM_RE.fullmatch(room):
                 continue
             rec = next((recs[x] for x in (m.get("sessions") or []) if x in recs), None)
             if not rec or not rec.get("done") or rec.get("initiator") in QUIET or now - float(m.get("ended") or 0) > 14 * 86400:
+                continue
+            key = key_of(room, rec["started"][:10])
+            if key in src:
                 continue
             started, ended = float(m.get("started") or 0), float(m.get("ended") or 0)
         except (ValueError, TypeError):
             continue
         try:
-            meta = first_index(room, m.get("id"), m.get("ended")) or {}
+            meta = first_index(key, m.get("id"), m.get("ended")) or {}
         except (OSError, ValueError):
             meta = {}
-        src[room] = ("first", room, m.get("id"), m.get("ended"))
-        rows.append(meeting_row(room, meeting_title(room), rec["started"], recording_start(rec["file"]) or started or None,
+        src[key] = ("first", key, m.get("id"), m.get("ended"))
+        rows.append(meeting_row(key, meeting_title(room), rec["started"], recording_start(rec["file"]) or started or None,
                                 ended or None, ended - started if ended and started else None,
                                 list(rec.get("people") or []) or meta.get("people") or [], "first", meta, True, [],
                                 [[FIRST_TAG, "text"]]))
     # a recorded meeting the captions door has no record of (no browser captions anyone): its recording is the meeting,
-    # its newest finished one per room (with_server_captions' rule), 14 days back, not QA's
+    # its newest finished one per meeting — a room's day — (with_server_captions' rule), 14 days back, not QA's
     newest = {}
     for r in sorted(recs.values(), key=lambda r: r["mtime"], reverse=True):
         room = str(r.get("room") or "").strip().lower()
-        if room in newest or room in src or room in live or not FLOW_ROOM_RE.fullmatch(room):
+        if not FLOW_ROOM_RE.fullmatch(room):
+            continue
+        key = key_of(room, r["started"][:10])
+        if key in newest or key in src or key in live:
             continue
         if r.get("done") and r.get("initiator") not in QUIET and now - float(r.get("mtime") or 0) <= 14 * 86400:
-            newest[room] = r
-    for room, r in newest.items():
+            newest[key] = (room, r)
+    for key, (room, r) in newest.items():
         start = recording_start(r["file"])
         secs = recorded_seconds(r)
         ended = (start + secs) if start and secs else (float(r.get("mtime") or 0) or None)
         try:
-            meta = first_index(room, "rec:" + r["session"], ended) or {}
+            meta = first_index(key, "rec:" + r["session"], ended) or {}
         except (OSError, ValueError):
             meta = {}
-        src[room] = ("first", room, "rec:" + r["session"], ended)
-        rows.append(meeting_row(room, meeting_title(room), r["started"], start, ended,
+        src[key] = ("first", key, "rec:" + r["session"], ended)
+        rows.append(meeting_row(key, meeting_title(room), r["started"], start, ended,
                                 (ended - start) if start and ended else None,
                                 list(r.get("people") or []) or meta.get("people") or [], "first", meta, True, [],
                                 [[FIRST_TAG, "text"]]))
-    for room, r in live.items():
-        if room in src:
+    for key, (room, r) in live.items():
+        if key in src:
             continue
         since = num(r.get("since"))
-        src[room] = None
-        rows.append(meeting_row(room, room, time.strftime("%Y-%m-%d %H:%M", time.localtime(since)) if since else None,
+        src[key] = None
+        rows.append(meeting_row(key, room, time.strftime("%Y-%m-%d %H:%M", time.localtime(since)) if since else None,
                                 since, None, now - since if since else None, [str(x) for x in (r.get("names") or [])],
                                 "live", None, r.get("recording") == "on", [], []))
     rows.sort(key=lambda r: r["start_ts"] or 0, reverse=True)
-    now_live = [{"room": room, "people": r.get("people"), "names": r.get("names") or [], "recording": r.get("recording"),
-                 "since": r.get("since")} for room, r in live.items()]
+    now_live = [{"room": room, "key": key, "people": r.get("people"), "names": r.get("names") or [],
+                 "recording": r.get("recording"), "since": r.get("since")} for key, (room, r) in live.items()]
     doc = {"now": now, "meetings": rows, "live": now_live}
     if _store_state["told_at"] >= since:
         doc["store"] = "unavailable"                            # the counts are the data's alone
@@ -3988,9 +4158,11 @@ def flow_stages(state: str, flow, doc, rec, first: bool, jobs=None, now=None) ->
 
 
 def flow_meeting(room: str, base: str) -> dict:
-    """GET /flow/<room>/meeting.json: one meeting as it is now — before, live, first, ready or reviewed."""
+    """GET /flow/<room>/meeting.json: one meeting as it is now — before, live, first, ready or reviewed. `room` is its
+    address (meeting_of): its page, data and store are the address's; its Jitsi room is the room (DGO-3853)."""
     listed, _ = flow_meetings()
-    flow = next((f for f in flows() if f["room"] == room), None)
+    flow, _ = flow_file(room, "flow.json")
+    name = room_of(room)
     doc = None
     if RECORDER_SECRET:
         try:
@@ -4005,10 +4177,10 @@ def flow_meeting(room: str, base: str) -> dict:
     first = bool(not flow and RECORDER_SECRET and doc and not doc.get("live") and rec and rec.get("done"))
     # ended, and its recording still being closed: already after the meeting (no data yet), never «before» it
     closing = bool(not flow and doc and not doc.get("live") and not doc.get("now") and rec and not rec.get("done"))
-    meta, title, start, ended, people = {}, room, None, None, []
+    meta, title, start, ended, people = {}, name, None, None, []
     if flow:
         meta = folder_index(flow["folder"]) or {}
-        title = meeting_title(room, flow, meta)
+        title = meeting_title(name, flow, meta)
         start = meta.get("start_ts") or local_ts(flow.get("started"))
         ended = start + meta["duration"] if start and meta.get("duration") else None
         people = list(meta.get("people") or [])
@@ -4025,7 +4197,7 @@ def flow_meeting(room: str, base: str) -> dict:
                   or [str(x) for x in ((doc.get("now") or {}).get("names") or []) if x])
     state = ("live" if (doc or {}).get("now") else "reviewed" if flow and flow.get("reviewed") is True
              else "ready" if flow else "first" if first or closing else "before")
-    series, n = series_of(room)
+    series, n = series_of(name)
     prev = None
     if n is not None:
         older = [r for r in listed["meetings"] if r["room"] != room and r["series"] == series
@@ -4043,7 +4215,7 @@ def flow_meeting(room: str, base: str) -> dict:
             "started_ts": start, "ended_ts": ended, "people": people,
             "uncaptioned": [str(x) for x in ((doc or {}).get("uncaptioned") or []) if x],
             "recording": {"session": rec["session"], "file": rec["file"], "done": bool(rec.get("done"))} if rec else None,
-            "meet_url": f"{base}/{quote(room, safe='')}",
+            "meet_url": f"{base}/{quote(name, safe='')}",
             "data": f"flow/{room}/data.js" if has_data else None,
             "live": f"flow/{room}/live.json" if doc is not None else None,
             "stages": flow_stages(state, flow, doc, rec, first, jobs),
@@ -4164,7 +4336,7 @@ def data_item(room: str, kind: str, iid: str):
     """The decision, task or question of the meeting's data (its flow folder's data.js) under this id, or None."""
     if kind == "mark":
         return None
-    flow = next((f for f in flows() if f["room"] == room), None)
+    flow, _ = flow_file(room, "data.js")
     txt = folder_index(flow["folder"], text=True) if flow else None
     return next((i for i in (txt or {}).get("items", []) if i["kind"] == kind and i["id"] == iid), None)
 
@@ -4283,7 +4455,7 @@ def approve_meeting(room: str, who: dict = MEETING, touched: bool = False) -> di
     `cli.py approve` are two processes: both lock this very file (read-only — meet-start's whole disk is), so they
     never file one task at the same moment."""
     import fcntl
-    flow = next((f for f in flows() if f["room"] == room), None)
+    flow, _ = flow_file(room, "data.js")
     data = [i for i in ((folder_index(flow["folder"], text=True) or {}).get("items", []) if flow else [])
             if i["kind"] in ("decision", "task")]
 
@@ -4327,8 +4499,9 @@ def approve_flows() -> None:
     """Every minute, each meeting page whose data has stood APPROVE_SETTLE seconds is approved by the meeting itself
     (approve_meeting). The wait lets a «קדימה» session store its own Plane links first (link_tasks.py, right after
     build_flow.py), so nothing is filed twice. A meeting with nothing left to approve is not read again until its data
-    changes; one whose Plane failed is asked again next minute, and said once per reason. A room is its newest flow (the
-    one approve_meeting reads); one meeting failing never holds up the others."""
+    changes; one whose Plane failed is asked again next minute, and said once per reason. A meeting is its address's
+    newest flow (the one approve_meeting reads: a room used again has one per day, DGO-3853); one meeting failing never
+    holds up the others."""
     said = {}
 
     def say(room, why):
@@ -4337,9 +4510,10 @@ def approve_flows() -> None:
             print(f"meet-start: {room}: not approved — {why[:400]}", flush=True)
     while True:
         try:
-            seen = set()
-            for f in flows():
-                room = f["room"]
+            seen, fl = set(), flows()
+            recs = {r["session"]: r for r in recordings(limit=300)}
+            for f in fl:
+                room = flow_key(f, recs)
                 if room in seen:
                     continue
                 seen.add(room)
@@ -4619,7 +4793,7 @@ def search_targets(room=None) -> list:
         mine = [r for r in rows if r[0] == room]
         if mine:
             return mine
-        flow = next((f for f in flows() if f["room"] == room), None)
+        flow, _ = flow_file(room, "flow.json")
         return [(room, str(flow.get("title") or room) if flow else room, ("flow", flow["folder"]) if flow else None)]
     known, ahead = {r[0] for r in rows}, []
     for name in store_rooms():

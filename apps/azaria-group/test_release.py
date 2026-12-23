@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 import urllib.error
 
@@ -65,7 +66,8 @@ class Release(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.reg = os.path.join(self.tmp.name, "registry")
         os.makedirs(self.reg)
-        self.saved = (release.REGISTRY, release.CHOICE, release._get, release._where)
+        self.saved = (release.REGISTRY, release.CHOICE, release._get, release._where, release._door)
+        release._door = lambda *a, **k: None                  # no Updates door: an office before DGO-3844 step 3
         release.REGISTRY, release.CHOICE = self.reg, os.path.join(self.tmp.name, "data", "release-choice.json")
         # no test here reads the real GitHub — its API, or its pages behind a faked 403: a state() or a choose() whose
         # last read went stale would, and would then pass or fail by whichever release is public that day (DGO-3520).
@@ -80,7 +82,7 @@ class Release(unittest.TestCase):
         self.put("locale.json", {"active": "he"})
 
     def tearDown(self):
-        release.REGISTRY, release.CHOICE, release._get, release._where = self.saved
+        release.REGISTRY, release.CHOICE, release._get, release._where, release._door = self.saved
         self.tmp.cleanup()
 
     def the_real_github(self, url, *a, **k):
@@ -93,6 +95,129 @@ class Release(unittest.TestCase):
     def on(self, version, ahead=0, origin="bina-solution/digital-office"):
         self.put("version.json", {"schema": "dgo.version.v1", "version": version, "tag": "v" + version,
                                   "ahead": ahead, "commit": "a" * 40, "branch": "main", "origin": origin})
+
+    def door(self, release_tag="v0.4.0", ok_at="2026-12-20T18:00:00Z", error=None, man="same", choice=None, answer=None,
+             checked=None):
+        """The Updates app's door (DGO-3844 step 3) as the card reads it: GET its facts and its choice; a POST answers
+        `answer` (a record, a Refused or an OSError to raise). `self.posts` keeps what was sent. Checked NOW unless
+        `checked` (epoch) says when: the card reads the real clock, and facts nobody refreshes are no answer."""
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() if checked is None else checked))
+        facts = {"schema": "dgo.updates.v1", "follow": "main", "checked_at": stamp, "ok_at": ok_at,
+                 "error": error, "release": release_tag, "published_at": "2026-12-19T10:00:00Z", "running": "v0.3.12",
+                 "manifest": manifest((release_tag or "v0").lstrip("v")) if man == "same" else man,
+                 "manifest_error": None}
+        self.posts = []
+
+        def fake(path="/api/updates", body=None, timeout=4):
+            if body is None:
+                return {"facts": facts, "choice": choice or {}}
+            self.posts.append((path, body))
+            if isinstance(answer, Exception):
+                raise answer
+            return {"choice": answer if answer is not None else dict(body, at=5.0)}
+        release._door = fake
+
+    def test_the_updates_apps_facts_are_the_answer_and_github_is_never_asked(self):
+        self.door()
+        st = release.state()                                  # _get is the_real_github: any read of it fails the test
+        self.assertEqual((st["state"], st["via"], st["latest"]["version"], st["latest"]["at"], st["manifest_state"]),
+                         ("waiting", "updates", "0.4.0", "2026-12-19T10:00:00Z", "ok"))
+        self.assertEqual([a["id"] for a in st["manifest"]["apps"]], ["drive", "mail", "old"])
+        self.assertTrue(st["latest"]["url"].endswith("/bina-solution/digital-office/releases/tag/v0.4.0"))
+
+    def test_the_updates_apps_failed_check_is_an_outage_with_its_last_answer(self):
+        self.door(error="the public repository did not answer git ls-remote")
+        st = release.state()
+        self.assertEqual((st["state"], st["latest"]["version"], st["error"]), ("waiting", "0.4.0", "unreachable"))
+        self.assertIn("did not answer", st["detail"])
+        self.door(release_tag=None, ok_at=None, error="the public repository did not answer", man=None)
+        self.assertEqual(release.state()["state"], "unreadable")
+        self.door(release_tag=None, man=None)
+        self.assertEqual(release.state()["state"], "none")
+        self.door(man=manifest("0.3.9"))
+        self.assertEqual(release.state()["manifest_state"], "none")
+
+    def test_a_door_that_never_checked_leaves_the_card_on_github(self):
+        self.door()
+        fake = release._door
+        release._door = lambda path="/api/updates", body=None, timeout=4: {"facts": {}, "choice": {}}
+        st = release.state(now=1000, get=GitHub())
+        self.assertEqual((st["via"], st["state"], st["latest"]["version"]), ("github", "waiting", "0.4.0"))
+        release._door = fake
+
+    def test_facts_nobody_refreshes_are_no_answer_and_github_is_read(self):
+        self.door(checked=time.time() - 2 * 3600)
+        self.assertEqual(release.state()["via"], "updates")
+        self.door(checked=time.time() - release.UPDATES_STALE - 60)
+        release._seen.update(at=0.0)
+        release._get = GitHub()                               # the card reads GitHub again, as before step 3
+        st = release.state()
+        self.assertEqual((st["via"], st["state"], st["latest"]["version"]), ("github", "waiting", "0.4.0"))
+        rec = release.choose({"version": "0.4.0", "choice": "later"})
+        self.assertEqual((self.posts, rec["choice"]), ([], "later"), "never sent to a door nobody refreshes")
+        self.assertTrue(os.path.exists(release.CHOICE), "the card keeps its own record there, as before")
+
+    def test_the_choice_goes_to_updates_and_its_refusal_is_said(self):
+        self.door()
+        rec = release.choose({"version": "0.4.0", "choice": "chosen", "apps": ["mail", "drive"]}, by="owner")
+        self.assertEqual(self.posts, [("/api/updates/choice", {"version": "0.4.0", "choice": "chosen",
+                                                                "apps": ["drive", "mail"], "by": "owner"})])
+        self.assertEqual(rec["apps"], ["drive", "mail"])
+        self.assertFalse(os.path.exists(release.CHOICE), "nothing written beside the one record")
+        self.door(answer=release.Refused("v0.4.0 is a patch of v0.3.12: follow takes it by itself"))
+        with self.assertRaisesRegex(ValueError, "«עדכונים» לא רשם את הבחירה: v0.4.0 is a patch"):
+            release.choose({"version": "0.4.0", "choice": "later"})
+        self.door(answer=OSError("Updates did not answer"))
+        with self.assertRaisesRegex(ValueError, "לא ענה, וייתכן שהבחירה לא נרשמה"):
+            release.choose({"version": "0.4.0", "choice": "all"})
+        self.assertFalse(os.path.exists(release.CHOICE), "a door that fails is said, never written around")
+
+    def test_the_choice_shown_is_the_later_one_as_follow_reads_it(self):
+        os.makedirs(os.path.dirname(release.CHOICE), exist_ok=True)
+        with open(release.CHOICE, "w", encoding="utf-8") as f:
+            json.dump({"version": "0.4.0", "choice": "all", "apps": [], "at": 100.0, "by": ""}, f)
+        theirs = {"version": "0.4.0", "choice": "later", "apps": [], "at": 200.0, "by": ""}
+        self.door(choice=theirs)
+        self.assertEqual(release.state()["choice"]["choice"], "later")
+        self.door(choice=dict(theirs, at=50.0))
+        self.assertEqual(release.state()["choice"]["choice"], "all")
+        self.door(choice=dict(theirs, at=100.0))
+        self.assertEqual(release.state()["choice"]["choice"], "later", "a tie: Updates', as follow")
+        # whole seconds, as follow's choice_lines reads them: 100.9 and 100.1 are the same second — Updates' stands
+        self.door(choice=dict(theirs, at=100.1))
+        with open(release.CHOICE, "w", encoding="utf-8") as f:
+            json.dump({"version": "0.4.0", "choice": "all", "apps": [], "at": 100.9, "by": ""}, f)
+        self.assertEqual(release.state()["choice"]["choice"], "later", "the same second as follow reads it")
+        # a stamp that is no positive number is no choice there either
+        for at in (True, 0, -5.0):
+            self.door(choice=dict(theirs, at=at))
+            self.assertEqual(release.state()["choice"]["choice"], "all", repr(at))
+        self.door(choice=dict(theirs, version="0.3.9", at=900.0))
+        self.assertEqual(release.state()["choice"]["choice"], "all", "another version's choice is none")
+
+    def test_facts_dated_ahead_of_the_clock_are_no_answer(self):
+        self.door(checked=time.time() + release.UPDATES_AHEAD + 600)
+        release._get = GitHub()
+        self.assertEqual(release.state()["via"], "github")
+        self.door(checked=time.time() + 60)                   # a minute of skew between two clocks is no wrong one
+        self.assertEqual(release.state()["via"], "updates")
+
+    def test_a_post_that_timed_out_is_read_back_from_the_door(self):
+        self.door(answer=OSError("Updates did not answer"))
+        fake = release._door
+        held = {}
+
+        def door(path="/api/updates", body=None, timeout=4):
+            doc = fake(path, body, timeout)
+            if body is None and held:
+                doc = dict(doc, choice=held)
+            return doc
+        release._door = door
+        held.update({"version": "0.4.0", "choice": "later", "apps": [], "at": 7.0, "by": ""})
+        self.assertEqual(release.choose({"version": "0.4.0", "choice": "later"})["at"], 7.0, "written all the same")
+        with self.assertRaisesRegex(ValueError, "וייתכן שהבחירה לא נרשמה"):
+            release.choose({"version": "0.4.0", "choice": "all"})        # the door holds another one: said
+        self.assertFalse(os.path.exists(release.CHOICE))
 
     def test_versions_in_order_a_pre_release_before_its_release(self):
         k = release.vkey
@@ -278,6 +403,64 @@ class Release(unittest.TestCase):
         gh = GitHub(fail=urllib.error.HTTPError(URL, 429, "slow down", {}, None))       # 429: the same way
         st = release.state(now=2000, get=gh, where=lambda url: TAG_PAGE + "v0.4.1")
         self.assertEqual((st["state"], st["latest"]["version"]), ("waiting", "0.4.1"))
+
+    def test_the_door_over_http_answers_refuses_fails_or_is_not_there(self):
+        import http.server
+        import threading
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def reply(self, code, doc):
+                body = json.dumps(doc).encode()
+                self.send_response(code)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                self.reply(200, {"facts": {"schema": "dgo.updates.v1"}, "choice": {}})
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                self.reply(*{"later": (409, {"error": "a patch is taken by itself"}),
+                             "all": (500, {"error": "disk full"})}.get(body["choice"], (200, {"choice": body})))
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        door, saved_url = self.saved[4], release.UPDATES          # the real one (setUp stubbed it)
+        try:
+            release.UPDATES = "http://127.0.0.1:%d" % srv.server_address[1]
+            self.assertEqual(door()["facts"], {"schema": "dgo.updates.v1"})
+            self.assertEqual(door("/api/updates/choice", {"choice": "chosen"})["choice"], {"choice": "chosen"})
+            with self.assertRaisesRegex(release.Refused, "a patch is taken by itself"):
+                door("/api/updates/choice", {"choice": "later"})
+            with self.assertRaisesRegex(OSError, "Updates answered 500: disk full"):
+                door("/api/updates/choice", {"choice": "all"})
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertIsNone(door(), "no door: the card reads GitHub, as before step 3")
+        with self.assertRaisesRegex(OSError, "Updates did not answer"):
+            door("/api/updates/choice", {"choice": "all"})
+        # a reply that is no HTTP at all (a half-started door, another service on its port): none, never a 500 here
+        import socketserver
+
+        class Garbage(socketserver.BaseRequestHandler):
+            def handle(self):
+                self.request.recv(4096)
+                self.request.sendall(b"NOT HTTP AT ALL\r\n\r\n")
+        bad = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Garbage)
+        threading.Thread(target=bad.serve_forever, daemon=True).start()
+        try:
+            release.UPDATES = "http://127.0.0.1:%d" % bad.server_address[1]
+            self.assertIsNone(door())
+            with self.assertRaisesRegex(OSError, "Updates did not answer"):
+                door("/api/updates/choice", {"choice": "all"})
+        finally:
+            bad.shutdown()
+            bad.server_close()
+        release.UPDATES = saved_url
 
     def test_where_reads_a_redirect_and_never_follows_it(self):
         import http.server

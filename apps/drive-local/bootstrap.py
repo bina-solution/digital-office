@@ -42,6 +42,20 @@ _DONE = False                    # reconciled successfully at least once in this
 
 
 # ── the declaration ──────────────────────────────────────────────────────────────
+def office_lang():
+    """«he» or «en» — the office's language from the compiled registry's locale.json (the file the console and
+    every app read); «he» when it is absent or half-written. The profiles' names follow it (DGO-3868)."""
+    path = os.environ.get("OFFICE_LOCALE_FILE") or os.path.join(
+        os.environ.get("DGO_REGISTRY_DIR") or "/registry", "locale.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return "he"
+    code = str(doc.get("active") or "") if isinstance(doc, dict) else ""
+    return code if code in ("he", "en") else "he"
+
+
 def declared_profiles():
     """`engine.profiles[]` from app.json — the ONLY place profiles are declared.
 
@@ -71,8 +85,10 @@ def declared_profiles():
         if not profiles.valid_id(pid):
             print(f"[drive] skipping declared profile with invalid id {pid!r}", flush=True)
             continue
+        name = str(p.get("display_name") or pid)
+        name_en = str(p.get("display_name_en") or "").strip()
         out.append({"id": pid,
-                    "display_name": str(p.get("display_name") or pid),
+                    "display_name": (name_en if office_lang() == "en" and name_en else name),
                     "is_admin": bool(p.get("admin") or p.get("is_admin"))})
     return out
 
@@ -274,6 +290,9 @@ def _pass(declared, rep):
             # minted. Only the declarative, non-credential fields are kept in step.
             if row["display_name"] != name or row["is_admin"] != is_admin:
                 profiles.update(pid, display_name=name, is_admin=is_admin)
+            # the vault row shows the profile's name too — kept in step as the office's language changes (DGO-3868)
+            if inst.get("label") != name:
+                cx.rename_instance(inst.get("id"), name)
             continue
 
         if row and vault_err:

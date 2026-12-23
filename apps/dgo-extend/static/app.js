@@ -403,7 +403,10 @@ const giveText = (g) => {
     : doors ? L("לא נותנת יישומים", "Gives no apps") : (g.chosen ? L("לא נותנת דבר", "Gives nothing") : L("עוד לא נבחר", "Not chosen yet"));
   return doors ? `${apps} · ${doorsText(doors)}` : apps;
 };
-const giveTitle = (g) => [...g.apps.filter((a) => a.given).map((a) => a.name), ...(g.doors || [])].join(" · ");
+// an app of this office by its name in the office's language: the registry's `name_en` beside its Hebrew `name` — EXW's
+// English office read «עזריה · קלוד דסקטופ · קבצים…» over «All apps (19)» (lang crawl 2026-12-21, DGO-3868)
+const appName = (a) => L(a.name, a.name_en || a.name);
+const giveTitle = (g) => [...g.apps.filter((a) => a.given).map(appName), ...(g.doors || [])].join(" · ");
 // An office's name as a person reads it (DGO-3679): `label` stays the data a dialog and a record carry, `label_en` is the
 // English name the server gives beside it when it knows one (pair_api, `_peer_names`, /api/map) — EXW's English office
 // showed «המחשב הלבן» and its own «… — שרת Example Corp» — and a name with no English half is shown as it is.
@@ -507,7 +510,7 @@ const STATE_HE = { up: ["ok", L("מחוברת", "Linked")], down: ["warn", L("ל
 function givenTo(office, giving) {
   const list = giving && giving.only && giving.only[office];
   if (!list) return "";
-  const names = list.map((a) => ((giving.apps || []).find((x) => x.alias === a || x.app === a) || {}).name || a);
+  const names = list.map((a) => { const row = (giving.apps || []).find((x) => x.alias === a || x.app === a); return row ? appName(row) : a; });
   const text = !names.length ? L("לא מקבלת דבר", "Gets nothing") : names.length <= 2 ? L(`רק ${names.join(" · ")}`, `Only ${names.join(" · ")}`) : L(`רק ${names.length} יישומים`, `Only ${names.length} apps`);
   return `<div><div class="k">${L("מקבלת מהלשכה הזאת", "Gets from this office")}</div><div class="v" title="${esc(names.join(" · "))}">${esc(text)}</div></div>`;
 }
@@ -1012,7 +1015,7 @@ function renderGive() {
     : mode === "some" ? L("יישום שיותקן בעתיד לא יינתן עד שיסומן כאן.", "An app installed later is not given until it is ticked here.") : "";
   $("giveApps").innerHTML = (GIVING?.apps || []).map((a) =>
     `<label><input type="checkbox" data-give="${esc(a.alias)}" ${mode === "all" || a.given ? "checked" : ""} ${mode === "all" ? "disabled" : ""}>
-      ${esc(a.name)} <span class="muted tok">${esc(a.alias)}</span></label>`).join("")
+      ${esc(appName(a))} <span class="muted tok">${esc(a.alias)}</span></label>`).join("")
     || `<span class="muted small">${L("ללשכה הזאת אין יישומים לתת", "This office has no apps to give")}</span>`;
 }
 $("btnGive").onclick = () => {

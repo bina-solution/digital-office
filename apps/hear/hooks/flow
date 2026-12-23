@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#: flow — what «שמע» heard, the last 10 transcriptions and then live:  ./dgo hear flow [-n N] [--once] [--json]  (== dgo hear flow)
+# The app's stream on the office's event stream (flow.v1): the platform's reader, for `dgo:flow:hear`. Each
+# transcription is one bar (transcription.started → .ended / .failed / .cancelled); no words and no file names go out.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec bash "${SCRIPT_DIR}/../../../platform-base/redis/hooks/flow" hear "$@"

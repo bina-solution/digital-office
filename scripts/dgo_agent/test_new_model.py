@@ -100,6 +100,18 @@ class NewModel(unittest.TestCase):
             new(Door(CLAUDE_MODELS), "claude-opus-5-5")
         self.assertIn("--model takes provider/model[@effort]", str(e.exception))
 
+    def test_lane_owner_rides_on_the_first_message_and_none_sends_no_lane(self):
+        # DGO-3703: the run's manager opens in the Claude door's owner lane, never behind workers' turns for the cap
+        door = Door(CLAUDE_MODELS)
+        self.assertEqual(run(cli.cmd_new, door, text=["hello"], cwd=None, title=None, preset=None, file=[], model=None,
+                             lane="owner", json=False, follow=False, thinking=False, verbose=False), 0)
+        self.assertEqual(self.posts(door)[-1], ("/v1/sessions/pending-1/messages",
+                                                {"text": "hello", "files": [], "lane": "owner"}))
+        door = Door(CLAUDE_MODELS)
+        self.assertEqual(new(door, None), 0)
+        self.assertNotIn("lane", self.posts(door)[-1][1])
+        self.assertEqual(cli.build_parser().parse_args(["new", "--lane", "owner", "hi"]).lane, "owner")
+
     def test_do_opens_its_item_on_the_model_named(self):
         door = Door(CLAUDE_MODELS)
         rc = run(cli.cmd_do, door, ref="DGO-12", text=[], session=None, preset=None, model="claude/claude-opus-5-5",

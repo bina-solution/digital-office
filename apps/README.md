@@ -23,6 +23,7 @@ Every app of this release, from its own manifest (`app.json` — its title, in E
 | [`redis`](../platform-base/redis/) | Redis · מטמון ותורים | Cache, queues and locks |
 | [`security`](../platform-base/security/) | Security · אבטחה | Who reaches the office and what it calls — address maps, inbound and outbound, a built-in fail2ban, the router, the machine and the herd |
 | [`traefik`](../platform-base/traefik/) | Traefik · נתב הקצה | The edge router — routing, TLS and forward-auth |
+| [`updates`](../platform-base/updates/) | Updates · עדכונים | The one app of every update: which version runs here, what the public repository offers, and what each version changes, app by app |
 
 ## The apps — each office chooses (`apps/`)
 
@@ -33,16 +34,18 @@ Every app of this release, from its own manifest (`app.json` — its title, in E
 | [`ai-openwebui`](ai-openwebui/) | Open WebUI · צ׳אט עם מודלים | Open WebUI — a full chat screen over the office's own models (Ollama): conversations, history and a model picker, on your machine and with no subscription. Every office account opens it with no password |
 | [`android-emulator`](android-emulator/) | Android emulator · אמולטור אנדרואיד | An Android phone emulated in the office: seen and used from its screen, APKs installed on it, kept cool by the machine's heat |
 | [`any-concurrency`](any-concurrency/) | Any Concurrency · כל מקביל | Deployment-wide concurrency observability |
-| [`apitools`](apitools/) | API Tools · כלי מסמכים | OCR, value extraction, Hebrew speech-to-text and the document ledger |
+| [`apitools`](apitools/) | API Tools · כלי מסמכים | OCR, value extraction and the document ledger |
 | [`archify`](archify/) | Archify · ארכיטקטורה | The office's diagrams — architecture, sequences and lifecycles rendered from sources kept in the repository |
 | [`attendance`](attendance/) | Attendance · נוכחות | The office's time clock — work hours per person, by project: start/stop timer, day journal, month calendar, reports, and a paid/unpaid mark on every entry |
+| [`azaria`](azaria/) | Azaria · עזריה | The office agent — a Hebrew-native DeepSeek Harness that follows and acts across every app |
 | [`azaria-group`](azaria-group/) | Azaria chat · עזריה בקבוצה | The office's group on Telegram (WhatsApp next): see it, keep Azaria in it answering, manage who may speak and the door's requests, and scheduled reports — the same app in every office |
 | [`bina-claude`](bina-claude/) | Claude Desktop · קלוד דסקטופ | The official Claude Desktop app inside the office, with ONE sign-in per instance — its screen in the console, and the CLI, the API and the flow on that same sign-in. Another instance is another Claude account |
-| [`bina-ds`](bina-ds/) | Azaria · עזריה | The office agent — a Hebrew-native DeepSeek Harness that follows and acts across every app |
+| [`bina-ds`](bina-ds/) | Azaria (old) · עזריה (ישן) | The office agent — a Hebrew-native DeepSeek Harness that follows and acts across every app |
 | [`browser42`](browser42/) | Browser42 · דפדפן | Shared stealth browser for automation and QA, with a shared clipboard and a live view |
 | [`calculator`](calculator/) | Calculator · מחשבון | The office's small calculator — born from a request, not from an installation |
 | [`cameras`](cameras/) | Cameras · מצלמות | The office's camera — a Canon EOS 77D over CCAPI: live view, shutter, exposure, every picture filed in «קבצים» |
 | [`chat`](chat/) | Chat · צ׳אט | The chat service — local chat plus WhatsApp and Telegram via connections, with bots attachable per connection |
+| [`ci`](ci/) | CI/CD · CI/CD | Everything that checks and ships the DGO's code, in one place: every gate, lint, test and workflow — where it runs, when it ran, how long it took, and how much time was spent on nothing |
 | [`ci-runner`](ci-runner/) | CI runner · מריץ CI | The office's GitHub Actions runner: what runs now and who asked, what waits at the door and why, the last jobs, pause and resume |
 | [`community`](community/) | Community · קהילה | The digital office's community: a public Discord-like chat in Hebrew — anyone signs up with a name and a password and talks with us in rooms (Matrix: Tuwunel and Element) |
 | [`computers`](computers/) | Computers · מחשבים | Every office's computer — live resources and network for this machine and every linked office's, plus servers attached over SSH |
@@ -64,6 +67,7 @@ Every app of this release, from its own manifest (`app.json` — its title, in E
 | [`git`](git/) | Version control · ניהול גרסאות | An abstraction over the VCS APIs — GitHub/GitLab accounts, a local forge (Forgejo) that hosts and DISPLAYS every repository, mirrors of external repos, and code pushes acting as the owner |
 | [`github-hooks`](github-hooks/) | GitHub webhook intake · קליטת אירועי GitHub | The public door GitHub posts events to: keeps each delivery as it came and answers at once, knowing no secret and no account; the git app verifies and records |
 | [`google-workspace-agent`](google-workspace-agent/) | Google Workspace Agent · סוכן Google Workspace | MCP servers exposing Google Drive, Sheets and Gmail to n8n AI agents, plus an integration health probe. Automation only — this app owns no container. |
+| [`hear`](hear/) | Hear · שמע | The office's ears: Hebrew and English transcription on the best local models, live dictation and who spoke — every other app of the office hears through it |
 | [`hello-bina`](hello-bina/) | Hello Bina · שלום לשכה | A third-party sample app — one tiny static page |
 | [`image-store`](image-store/) | Image registry · מאגר התמונות | The images the line's proof built, by digest, so that every office pulls them instead of building: the origin on the machine that builds, and on every other office a mirror that pulls from it over the link |
 | [`indox`](indox/) | INDOX · מסמכים נכנסים | End-to-end incoming-document processing — sync, extract, file and browse |

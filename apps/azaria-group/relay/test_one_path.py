@@ -77,6 +77,9 @@ class AzariaApp(http.server.ThreadingHTTPServer):
         self.calls, self.sessions, self.ids = [], {}, itertools.count(1)
         self.cv = threading.Condition()
         self.refuse = []                              # (status, answer): a Claude message's next refusals, in order
+        # a Claude start's next promises, in order: each is `pending-N`, takes its message, and reads as this row (its
+        # line gave the start up: bina-claude's GET /v1/sessions/pending-…) — DGO-3711
+        self.promises = []
 
     @property
     def url(self):
@@ -136,15 +139,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.stream([("delta", {"text": OPENING[:6]}), ("delta", {"text": OPENING[6:]}), ("end", {})])
         if path == "/v1/sessions" and method == "POST":
             claude = b.get("engine") == "claude"
-            sid = ("local_%d" if claude else "session-%d") % next(app.ids)
+            row = app.promises.pop(0) if claude and app.promises else None
+            sid = ("pending-%d" if row is not None else "local_%d" if claude else "session-%d") % next(app.ids)
             with app.cv:
-                app.sessions[sid] = {"claude": claude, "events": [], "model": b.get("model")}
-            return self.send(201, {"id": sid})
+                app.sessions[sid] = {"claude": claude, "events": [], "model": b.get("model"), "row": row}
+            return self.send(202 if row is not None else 201, {"id": sid})
         parts = path.split("?")[0].split("/")           # /v1/sessions/<id>[/<sub>]
         sid, sub = parts[3] if len(parts) > 3 else "", parts[4] if len(parts) > 4 else ""
         s = app.sessions.get(sid)
         if s is None:
             return self.send(404, {"error": "no session %s" % sid})
+        if sub == "messages" and method == "POST" and s.get("row") is not None:
+            return self.send(202, {"accepted": True, "queued": True, "queue": 1, "id": sid})   # the line takes it
         if sub == "messages" and method == "POST":
             if s["claude"] and app.refuse:
                 return self.send(*app.refuse.pop(0))
@@ -159,6 +165,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(200, {"id": sid})
         if sub == "events":
             return self.stream([("snapshot", {"events": list(s["events"])})])
+        if not sub and s.get("row") is not None:
+            return self.send(200, dict({"id": sid, "running": False, "blank": True, "starting": False}, **s["row"]))
         if not sub:
             return self.send(200, {"id": sid, "running": False})
         return self.send(404, {"error": "no route %s" % path})
@@ -267,6 +275,76 @@ class OnePath(unittest.TestCase):
         self.assertEqual(self.ask(4006, "@sonnet ומה עם הגיבוי של שלשום?"), [OPENING, ANSWER])
         starts = [b.get("engine") for m, p, b in self.app.calls if (m, p) == ("POST", "/v1/sessions")]
         self.assertEqual(starts, ["claude", "claude"], "left on the New page: a new session for the second try")
+
+
+    def test_a_promise_left_in_the_new_page_s_composer_is_opened_once_more(self):
+        """DGO-3711: a start the door took as a promise (pending-…) whose line gave it up a minute later,
+        «left-in-composer», ended his message (27 in 7 h on the HP, 2026-12-21; msg 6014). Its text rests in the New
+        page's box, which the next start fills with the same words: opened once more, and answered. One the warm
+        pool's session took (its box, the app's sidebar: msg 4613), one whose read says no words, and one whose second
+        start fails too are never opened again."""
+        was = route.AGAIN_S
+        route.AGAIN_S = 0.0
+        self.addCleanup(setattr, route, "AGAIN_S", was)
+        new_page = {"failed": "left-in-composer", "maybe": True, "failed_at": "2026-12-18T14:17:46Z",
+                    "error": "left-in-composer: the text may wait in the app's composer, unsent: look at the app "
+                             "before sending it again"}
+
+        def starts():
+            return [p for m, p, b in self.app.calls if (m, p) == ("POST", "/v1/sessions") and b.get("engine") == "claude"]
+
+        kept = []
+        keep = route.flight_keep
+        route.flight_keep = lambda ctx, data, name, pick, sid, *a, **k: kept.append(sid) or keep(ctx, data, name, pick,
+                                                                                                 sid, *a, **k)
+        self.addCleanup(setattr, route, "flight_keep", keep)
+        self.app.promises = [dict(new_page)]
+        self.assertEqual(self.ask(4011, "@sonnet מה עם הגיבוי של הלילה?"), [OPENING, ANSWER])
+        self.assertEqual(len(starts()), 2, "a new session for the second try")
+        second = "local_%d" % (next(self.app.ids) - 1)
+        self.assertEqual(route.session_of(self.ctx, GROUP, 4011)[0], second,
+                         "a reply to his message continues the session that answered it")
+        self.assertEqual(kept[-1], second, "a relay that stops now takes up the second session, not the dead promise")
+        self.assertTrue(kept[0].startswith("pending-"))
+
+        for n, (row, why) in enumerate(((dict(new_page, error=new_page["error"] + " (the warm pool's local_9 took it; retired from "
+                                                                     "the pool)"), "a warm-pool session's box"),
+                         (dict(new_page, error=""), "a read with no words"),
+                         (dict(new_page, touched="local_9"), "the door names what it touched"))):
+            del self.app.calls[:]
+            self.app.promises = [row]
+            said = self.ask(4021 + n, "@sonnet ומה עם הגיבוי של אתמול?")
+            self.assertEqual(len(starts()), 1, why)
+            self.assertNotIn(ANSWER, said, why)
+
+        del self.app.calls[:]
+        self.app.promises = [dict(new_page), dict(new_page)]
+        said = self.ask(4031, "@sonnet ומה עם הגיבוי של שלשום?")
+        self.assertEqual(len(starts()), 2, "once more, and once only")
+        self.assertNotIn(ANSWER, said)
+
+        # the second start itself refused at once («nothing was sent»): no third start (once_more is off for it), and
+        # he is told the message never reached the provider — no session has it (the second reader)
+        del self.app.calls[:]
+        self.app.promises = [dict(new_page)]
+        self.app.refuse = [(502, {"error": "«Send» could not be pressed by name (busy); nothing was sent — try again; "
+                                           "the text was taken back out of the New page's composer", "code": "not-sent"})]
+        said = self.ask(4051, "@sonnet ומה עם הגיבוי של לפני שבוע?")
+        self.assertEqual(len(starts()), 2, "never a third start")
+        w = route.dgo_words()
+        self.assertTrue(said and w["broke_unreached"] in said[-1] and w["broke_taken"] not in said[-1], said)
+        self.assertIsNone(route.session_of(self.ctx, GROUP, 4051), "his message is no dead promise's")
+
+    def test_composer_again_reads_only_a_new_page_leftover(self):
+        e = route.Unstarted("the Claude app did not start pending-x (left-in-composer, it may have been typed)")
+        self.assertFalse(route.composer_again(e), "no read: not known")
+        e.row = {"failed": "left-in-composer", "maybe": True, "error": "left-in-composer: the text may wait"}
+        self.assertTrue(route.composer_again(e))
+        for k, v in (("failed", "not-confirmed"), ("failed", "unknown"), ("touched", "local_1"),
+                     ("error", "x (the warm pool's local_1 took it; a turn began in it, so it is listed)")):
+            e.row = dict(e.row, **{k: v}) if k != "failed" else dict(e.row, failed=v)
+            self.assertFalse(route.composer_again(e), (k, v))
+            e.row = {"failed": "left-in-composer", "maybe": True, "error": "left-in-composer: the text may wait"}
 
 
 if __name__ == "__main__":

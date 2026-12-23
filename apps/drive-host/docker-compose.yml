@@ -24,6 +24,8 @@ services:
     volumes:
       # the DGO folder itself — the checkout, never a store of this engine's (it keeps no state)
       - ../..:/roots/dgo
+      # the office's compiled registry — its locale.json names the drives in the office's language (DGO-3868)
+      - ../../.generated/registry:/registry:ro
       # the host's main directory: the host user's home that holds the DGO folder (the HP sets
       # DRIVE_HOST_ROOT=/mnt/c/Users/<user> in its .env); unset, the home of whoever runs compose
       - ${DRIVE_HOST_ROOT:-${HOME}}:/roots/host

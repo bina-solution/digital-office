@@ -279,7 +279,7 @@ function renderReports() {
 
 /* ── אנשים: the office's people and accounts ──────────────────────────────────────────────────────────── */
 function renderPeople() {
-  const role = r => r === "admin" ? "הרשאות מלאות" : r === "agent" ? "סוכן הלשכה" : "חבר";
+  const role = r => r === "admin" ? "הרשאות מלאות" : r === "agent" ? "עזריה" : "חבר";  // the office's agent is Azaria by name (msg 6296, DGO-3834)
   const state = s => ({ active: "פעיל", invited: "הוזמן", planned: "עוד לא בלשכה" }[s] || s || "");
   const html = `<section class="card"><h2>אנשי הלשכה</h2>` + table((S.people || []).map(p => ({ p })), [
     { h: "שם", f: r => esc(r.p.display || r.p.account) }, { h: "חשבון", f: r => `<span dir="ltr">${esc(r.p.account)}</span>` },

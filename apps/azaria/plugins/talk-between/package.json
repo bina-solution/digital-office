@@ -1,0 +1,16 @@
+{
+  "name": "@bina/dsh-talk-between",
+  "description": "A turn never runs more than a few commands with no word to the person reading it: after `after` commands in a row without a word, the next step is reminded to say what was found and what comes next (DGO-2758, the owner's msgs 2696/2697). Loaded by its path in the image (cordis.patch.yml), not installed.",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "AGPL-3.0-or-later"
+}

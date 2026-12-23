@@ -1288,7 +1288,9 @@
       // in, «הגדרות החשבון», «חברי הלשכה» for the office's admins, and «התנתקות» (app.js meMenu). Until now the
       // desk's bar carried no account at all, so on a computer the way out lived only inside the office's mark
       // menu — one press further, and a disabled row when /api/signout answers nothing.
-      '<button class="dk-me" data-act="account" type="button" aria-label="החשבון שלך" aria-haspopup="menu" aria-expanded="false"></button>';
+      '<button class="dk-me" data-act="account" type="button" aria-label="' +
+      (window.t ? window.t("החשבון שלך", "Your account") : "החשבון שלך") +       // DGO-3868: EXW's desk read it in Hebrew
+      '" aria-haspopup="menu" aria-expanded="false"></button>';
     bar.addEventListener("click", ev => {
       const b = ev.target.closest("button");
       if (!b) return;

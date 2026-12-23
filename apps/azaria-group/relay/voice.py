@@ -2,7 +2,7 @@
 """voice — a recording sent to the office's group is transcribed by itself, and the transcript comes back as a reply
 to it (DGO-2118, the owner's msg 825 of 2026-11-10: «כשאני שולח הקלטות כאלה תמיד להתמלל אותן עם הכלים שיש לנו»).
 
-WHY. The office has its own transcriber (apitools-asr, the ivrit model) and its own bot in the group, but a recording
+WHY. The office has its own transcriber (hear «שמע», the ivrit model) and its own bot in the group, but a recording
 in the group reached Azaria as «[הודעה קולית]» and nothing more: the one recording that was transcribed (825, 97 MB)
 was carried by hand — saved through the account, cut to audio, copied to the Dell, a job submitted, the text attached
 to an item nine days later (data/dgo1785-notes.md). Nobody should carry it: the bot hears the recording, so the bot
@@ -36,7 +36,7 @@ import language
 
 API = "https://api.telegram.org"
 #: the office's transcriber, on the relay's own network (traefik-network); another office's through its link door
-ASR = (os.environ.get("AZG_ASR_URL") or "http://apitools-asr:8987").rstrip("/")
+ASR = (os.environ.get("AZG_ASR_URL") or "http://hear:8987").rstrip("/")
 #: the Bot API hands a bot a file of at most 20 MB (getFile); a bigger one is the account's to fetch (DGO-1805)
 BOT_MAX = 20 * 1024 * 1024
 #: the Bot API's fields that carry a recording, in the order botsource.MEDIA_FIELD reads them

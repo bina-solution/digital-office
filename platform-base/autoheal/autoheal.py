@@ -174,13 +174,33 @@ class _UnixHTTPConnection(http.client.HTTPConnection):
         self.sock = s
 
 
-def _docker(method, path, timeout=15.0):
+#: Docker's own words when it no longer speaks a client's version (HTTP 400): «client version 1.41 is too old. Minimum
+#: supported API version is 1.44, …» — Docker 29 (DGO-3948: every call failed, so nothing was ever healed)
+_TOO_OLD = re.compile(rb"Minimum supported API version is (\d+\.\d+)")
+
+
+def _raise_version(status, body, sent):
+    """Take the lowest version this daemon still speaks when it refused `sent` for its age. True: ask again. Against
+    `sent`, not the module's: another thread may have raised that one already."""
+    global API_VERSION
+    m = _TOO_OLD.search(body or b"") if status == 400 else None
+    least = "v" + m.group(1).decode() if m else ""
+    if not least or least == sent:
+        return False
+    API_VERSION = least
+    return True
+
+
+def _docker(method, path, timeout=15.0, again=True):
     """One Docker API call. Returns (status, parsed-json-or-None); (None, None) if unreachable."""
     conn = _UnixHTTPConnection(DOCKER_SOCK, timeout=timeout)
     try:
-        conn.request(method, f"/{API_VERSION}{path}")
+        sent = API_VERSION
+        conn.request(method, f"/{sent}{path}")
         r = conn.getresponse()
         body = r.read()
+        if again and _raise_version(r.status, body, sent):
+            return _docker(method, path, timeout, again=False)
         if not body:
             return r.status, None
         try:

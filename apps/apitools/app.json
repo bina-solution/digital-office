@@ -7,10 +7,10 @@
   "layer": 3,
   "kind": "service",
   "page": "documents",
-  "version": "0.5.4",
+  "version": "0.6.0",
   "summary": {
-    "he": "OCR, חילוץ ערכים, תמלול עברית ומאגר המסמכים העסקיים",
-    "en": "OCR, value extraction, Hebrew speech-to-text and the document ledger"
+    "he": "OCR, חילוץ ערכים ומאגר המסמכים העסקיים",
+    "en": "OCR, value extraction and the document ledger"
   },
   "capabilities": [
     {
@@ -35,28 +35,6 @@
         "documents",
         "issue",
         "download"
-      ]
-    },
-    {
-      "name": "speech",
-      "type": "protocol",
-      "endpoint": "http://apitools-asr:8987",
-      "link": true,
-      "required_ops": [
-        "transcribe",
-        "transcriptionStatus",
-        "transcriptionResult",
-        "transcriptionCancel",
-        "speechHealth",
-        "speechModels"
-      ],
-      "optional_ops": [
-        "voiceExport",
-        "voiceStart",
-        "voiceSegment",
-        "voiceStatus",
-        "voiceFinish",
-        "voiceCancel"
       ]
     }
   ],
@@ -124,18 +102,6 @@
     }
   ],
   "compose": "docker-compose.yml",
-  "parts": [
-    {
-      "id": "apitools-asr",
-      "services": ["apitools-asr"],
-      "title": {"he": "תמלול דיבור", "en": "Speech to text"},
-      "summary": {
-        "he": "מנוע התמלול (Whisper ו-ivrit.ai על torch, יותר מג'יגה). משרד חדש בלעדיו; הוא עולה עם פגישות (meet), שמשתמשות ביכולת speech.",
-        "en": "The transcription engine (Whisper and ivrit.ai on torch, over a gigabyte). A new office runs without it; it comes on with Meet, which uses the speech capability."
-      },
-      "serves": ["speech"]
-    }
-  ],
   "agent": {
     "context": "AGENT.md",
     "order": 36
@@ -163,12 +129,6 @@
     }
   },
   "data": {
-    "volumes": [
-      "apitools_asr_data"
-    ],
-    "cache": [
-      "apitools_asr_data"
-    ],
     "on_uninstall": "prompt",
     "paths": [
       "data/apitools/storage",

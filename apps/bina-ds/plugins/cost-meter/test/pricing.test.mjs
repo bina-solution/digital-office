@@ -184,6 +184,71 @@ test('a GLM the book does not list is priced as GLM and still named as unpriced'
   assert.equal(Number(shown.usd.toFixed(6)), 1.4, 'not DeepSeek Flash at the off-peak half (0.15)')
 })
 
+// DGO-3871: an OpenRouter model is priced from the routes' price book (llm-routes' cloud-prices.json), read when the
+// value is published — Glimmer 1.5 at OpenRouter's own $0.30 / $1.20 / $0.04 per 1M (its live catalog, 2026-12-20)
+const routed = (turn, step, u, provider, model, time = OFF_PEAK) => ({
+  type: 'assistant/message', time, data: { turn, step, usage: u, message: { source: { provider, model } } },
+})
+const GLIMMER = 'meta/muse-glimmer-1.5'
+const BOOK = { openrouter: { [GLIMMER]: { input: 0.3, output: 1.2, cacheRead: 0.04 },
+                             'anthropic/claude-opus-5.5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } } }
+
+test('an OpenRouter model is priced from the routes’ book, at every hour, and is not called unpriced (DGO-3871)', () => {
+  const state = foldAll([attempt(1, 1, usage(1e6, 1e6, 1e6)), routed(1, 1, usage(1e6, 1e6, 1e6), 'openrouter', GLIMMER)])
+  // the session's very first attempt names no route and was filed at the default row; its settlement emptied it
+  const live = Object.keys(state.windows).filter((k) => Object.values(state.windows[k]).some((n) => n > 0))
+  assert.deepEqual(live, [`openrouter:${GLIMMER}|off`], 'filed under its route and model; the attempt replaced')
+  const shown = view(state, settings, BOOK)
+  assert.equal(Number(shown.usd.toFixed(6)), 1.54, '0.30 in + 1.20 out + 0.04 cache read')
+  assert.deepEqual(shown.unpriced, [])
+  assert.equal(Number(shown.flat.usd.toFixed(6)), 1.54, 'one rate at every hour: on neither side of the peak split')
+  assert.equal(shown.offPeak.tokens + shown.peak.tokens, 0)
+  for (const timeMs of [PEAK, OFF_PEAK]) {
+    const at = view(foldAll([routed(1, 1, usage(1e6, 0), 'openrouter', GLIMMER, timeMs)]), settings, BOOK)
+    assert.equal(Number(at.usd.toFixed(6)), 0.3, 'never halved off-peak')
+  }
+})
+
+test('with no book, an OpenRouter model is priced exactly as before — the fallback row — and named as unpriced', () => {
+  const u = usage(1e6, 1e6, 1e6)
+  const shown = view(foldAll([routed(1, 1, u, 'openrouter', GLIMMER)]), settings)
+  const before = view(foldAll([message(1, 1, u, 'some-new-model')]), settings)
+  assert.equal(shown.usd, before.usd)
+  assert.deepEqual(shown.unpriced, [GLIMMER])
+  assert.deepEqual(view(foldAll([routed(1, 1, u, 'openrouter', GLIMMER)]), settings, { openrouter: 'not a book' }).unpriced, [GLIMMER])
+  assert.deepEqual(view(foldAll([routed(1, 1, u, 'openrouter', GLIMMER)]), settings, { openrouter: { [GLIMMER]: { input: -1, output: 1 } } }).unpriced, [GLIMMER])
+})
+
+test('an attempt takes the row its route was filed under; a cache write is billed at the book’s own price', () => {
+  const state = foldAll([routed(1, 1, usage(1e6, 0), 'openrouter', GLIMMER), attempt(2, 1, usage(1000, 0))])
+  assert.deepEqual(Object.keys(state.windows), [`openrouter:${GLIMMER}|off`])
+  assert.equal(state.windows[`openrouter:${GLIMMER}|off`].cacheMiss, 1e6 + 1000)
+  const opus = view(foldAll([routed(1, 1, usage(0, 0, 0, 1e6), 'openrouter', 'anthropic/claude-opus-5.5')]), settings, BOOK)
+  assert.equal(Number(opus.usd.toFixed(6)), 5, 'Anthropic’s cache write through OpenRouter: 1.25 times input')
+  assert.equal(Number(opus.rows.find((r) => r.bucket === 'cacheWrite').usd.toFixed(6)), 5)
+  const flash = view(foldAll([message(1, 1, usage(0, 0, 0, 1e6), FLASH)]), settings, BOOK)
+  assert.equal(Number(flash.usd.toFixed(6)), 0.15, 'a row with no write price bills a write as input, as before')
+})
+
+test('a GLM or DeepSeek model through OpenRouter is OpenRouter’s, at its price — never the direct row its name ends like', () => {
+  const book = { openrouter: { 'z-ai/glm-5.3': { input: 0.07, output: 1.4 }, 'deepseek/deepseek-v4-pro': { input: 0.88, output: 1.51 } } }
+  const state = foldAll([routed(1, 1, usage(1e6, 1e6), 'openrouter', 'z-ai/glm-5.3'),
+                         routed(2, 1, usage(1e6, 1e6), 'openrouter', 'deepseek/deepseek-v4-pro')])
+  assert.deepEqual(Object.keys(state.windows).sort(), ['openrouter:deepseek/deepseek-v4-pro|off', 'openrouter:z-ai/glm-5.3|off'])
+  const shown = view(state, settings, book)
+  assert.equal(Number(shown.usd.toFixed(6)), Number((0.07 + 1.4 + 0.88 + 1.51).toFixed(6)), 'OpenRouter’s prices, never halved')
+  assert.deepEqual(shown.unpriced, [])
+  assert.deepEqual(view(state, settings).unpriced, ['z-ai/glm-5.3', 'deepseek/deepseek-v4-pro'], 'no book: named, not hidden under a neighbour’s row')
+  const own = foldAll([routed(1, 1, usage(1e6, 0), 'glm', 'glm/glm-5.3')])
+  assert.deepEqual(Object.keys(own.windows), ['glm|flat'], 'a route naming its model with its own id keeps its row')
+})
+
+test('a GLM and a DeepSeek model on their routes keep their own rows; the book prices only what it lists', () => {
+  const state = foldAll([routed(1, 1, usage(1e6, 0), 'glm', 'glm-9'), routed(2, 1, usage(1e6, 0), 'deepseek-official', PRO)])
+  assert.deepEqual(Object.keys(state.windows).sort(), ['glm|flat', 'pro|off'])
+  assert.equal(Number(view(state, settings, BOOK).usd.toFixed(6)), Number((1.4 + 1.32 * 0.5).toFixed(6)))
+})
+
 test('a state folded before the GLM rows still reads: its DeepSeek window halved as before', () => {
   // stateVersion 1 filed every sample as `<row>|<peak|off>`; such a key must keep its meaning under the new view
   const old = { windows: { 'flash|off': { cacheHit: 0, cacheMiss: 1e6, cacheWrite: 0, output: 0 } }, models: ['deepseek-flash'], unpriced: [], last: null }

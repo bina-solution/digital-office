@@ -44,6 +44,7 @@ description: כל היישומים של הלשכה, לפי שכבה, עם המז
 | מייל | `mail` | כן | |
 | מסמכים (INDOX) | `indox` | כן | |
 | כלי מסמכים | `apitools` | כן | |
+| שמע | `hear` | לא | |
 | אוטומציות | `n8n` | לא | כן |
 | אחסון הלשכה | `drive-local` | לא | |
 | Google Drive | `drive-google` | לא | |

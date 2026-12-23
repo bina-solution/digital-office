@@ -214,7 +214,9 @@
         after: 3
         hardAfter: 6
         quietSeconds: 40
-        providers: [deepseek-official]
+        # Anthropic too (DGO-3927, 2026-12-21): Opus wrote the owner's sentence inside its thinking in 3 of 5 steps;
+        # it has no `off`, so its reminded step runs at `low`.
+        providers: { deepseek-official: 'off', anthropic: 'low' }
 # ── a picture on a model without eyes is read by the same provider's model that has them (DGO-3644) ──
 # The owner, msgs 5740/5748: on glm-5.3 (text only) his screenshot was refused and the session moved to Gemini;
 # «לא ביקשתי שתשתמש בספק אחר». `image-reader` is asked by the three places the harness refuses a picture on such a
@@ -243,18 +245,18 @@
 # is blocked (`no-progress`) instead of earning the next one, and every goal is clamped to the
 # office's round ceiling (12) — the harness's own default is 256, and the runaway created goals with
 # 400. Its tests replay each case.
-- id: goal-round-driver
-  disabled: true
+# 2026-12-21 (the owner, msg 6798, DGO-3927): «תדאג שאתה לא מפסיק יותר» — the driver is ON again,
+# the ceiling is 60; `noProgress` stays the fence that stopped the 2026-11-01 runaway (841 empty rounds).
 - id: command-goal
   disabled: true
 - id: goal
   config:
-    defaultMaxGoalRounds: 12
+    defaultMaxGoalRounds: 60
 - insert:
     - id: goal-guard
       name: '@bina/dsh-goal-guard'
       config:
-        maxGoalRounds: 12
+        maxGoalRounds: 60
         noProgress: true
 # ── one way in for a plugin, one clock ────────────────────────────────────────────────────────
 # 0.2.x mounts two things the office has already ruled on. The plugin manager installs plugins from the

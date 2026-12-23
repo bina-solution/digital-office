@@ -1651,8 +1651,9 @@ const latinHeavy = (s) => (s.match(/[A-Za-z]/g) || []).length > (s.match(/[\u059
 // body of neither (digits, a time) stays in both (DGO-3311)
 const hebrewHeavy = (s) => (s.match(/[֐-׿]/g) || []).length > (s.match(/[A-Za-z]/g) || []).length;
 const otherScript = (s) => (SHELL_LANG.en() ? hebrewHeavy(s) : latinHeavy(s));
-// a source that is a service's name and not its app's kind: Azaria's agent writes as `bina-ds`
-const NOTE_KIND = { "bina-ds": "bina" };
+// a source that is a service's name and not its app's kind: Azaria's agent writes as `bina-ds`, and as `azaria` since
+// azaria is the agent's app (DGO-3933) — the same tile. One line, ending in its `;`: test_shade_notes reads it so.
+const NOTE_KIND = { "bina-ds": "bina", "azaria": "bina" };
 function noteWhen(iso) {
   const at = new Date(iso || ""); if (isNaN(at)) return "";
   const day = (d) => d.toDateString(), now = new Date(), y = new Date(now - 864e5);
@@ -1871,16 +1872,20 @@ function forgetRail() {
 const FOCUS_KEY = "do-focus";
 const focusSaved = () => { try { return localStorage.getItem(FOCUS_KEY) === "1"; } catch (e) { return false; } };
 const focusOn = () => document.documentElement.classList.contains("focus");
+// #focusBtn's name follows its state, so it is named here and not by shell-lang's data-title-en (DGO-3868: an English
+// office read «מסך מלא» on every screen) — again when the office's language arrives, which may be after boot named it.
+function focusLabel(on) {
+  const b = $("#focusBtn"); if (!b) return;
+  const label = on ? t("יציאה ממסך מלא", "Exit full screen") : t("מסך מלא", "Full screen");
+  b.setAttribute("aria-pressed", String(on));
+  b.title = label; b.setAttribute("aria-label", label);
+}
+document.addEventListener("bina-lang", () => focusLabel(focusOn()));
 function applyFocus(on, opts) {
   const save = !opts || opts.save !== false;
   document.documentElement.classList.toggle("focus", on);
   document.documentElement.classList.toggle("bare", on);
-  const b = $("#focusBtn");
-  if (b) {
-    const label = on ? "יציאה ממסך מלא" : "מסך מלא";
-    b.setAttribute("aria-pressed", String(on));
-    b.title = label; b.setAttribute("aria-label", label);
-  }
+  focusLabel(on);
   if (save) { try { localStorage.setItem(FOCUS_KEY, on ? "1" : "0"); } catch (e) { /* private mode */ } }
   focusToFrame(on);
   searchToFrame();                          // the bar's search goes with the bar, and comes back with it (DGO-1507)
@@ -1928,6 +1933,7 @@ function focusInit() {
   // A remembered choice is re-applied, and WITHOUT asking for the browser's fullscreen: browsers
   // grant that to a gesture only, and a page that asks on load is refused — silently, every time.
   if (focusSaved()) applyFocus(true, { save: false });
+  else focusLabel(false);        // named after boot awaited the language: `bina-lang` may have fired before app.js ran
 }
 
 // ── B6 · theming: applied, not switched ────────────────────────────────────────

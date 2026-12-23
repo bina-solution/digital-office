@@ -357,6 +357,9 @@ def main() -> int:
     # [2026-12-14] accounts' one account is its own address (`/u/<name>`, inventory x_accounts): the first account of
     # its roster (`/api/accounts` → {"accounts": [{"name": …}]}, read live) fills it
     simple(subs, "accounts", "accounts", 8974, "/api/accounts", "accounts", "{name}", ("name",))
+    # [2026-12-22] «שיח»'s one conversation is its own address (`/?s=<file>`, inventory x_siach_demo): the first
+    # conversation of its own list (`/sessions/index.json` → [{"file": …}], read live) fills it (DGO-3520)
+    simple(subs, "siach-demo", "siach-demo", 8993, "/sessions/index.json", "sessions", "{file}", ("file",))
     # [2026-10-13] notifications grew an address per alert (`#/m/alerts/<id>` — the row expands), so
     # its alert view is declared with `{id}` in the map and this row is what fills it. Without it the
     # capture falls back to the view's own step (the app's row click) — a real alert on any office,

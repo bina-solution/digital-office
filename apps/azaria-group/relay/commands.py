@@ -21,7 +21,9 @@
 # WHO, AND WHEN. The owner's own account: the telegram app IS his account, so his messages carry `out: true`; the
 # bot's answers and anyone else's do not. And the people the office named (azaria-group → access → people, by their
 # Telegram id, read from the app's settings when a message comes, azg-401) — in an office whose group is heard through its bot no
-# message is `out`, so without the list nobody could command there. «מצב» and «קדימה» are commands only when they stand
+# message is `out`, so without the list nobody could command there. And the herd's owner, written by the office that set
+# this one up (herd_owners, DGO-3869): a client office names no one, yet he commands its group. A command's words from anyone else
+# get one line (refused): who gives commands here, and where a person is added. «מצב» and «קדימה» are commands only when they stand
 # alone: as a REPLY to a message («מה המצב?» about that subject, «קדימה» to a proposal) they are the answerer's.
 #
 # ONCE, AND NEVER LOST (the second reader). The relay delivers at least once, so a command meets its message again
@@ -39,6 +41,7 @@
 # Environment: PLANE_URL (http://project-pln:80) PLANE_WORKSPACE (bina) GROUP_PLANE_PROJECT (DGO)
 #              CONSOLE_PUBLIC_URL (herd.yaml's hub_console, over https) CONSOLE_PLANE_MODULE (plane.hp-laptop)
 #              DASHBOARD_URL (http://dashboard:80) CONNECTIONS_URL (http://connections:8990) GROUP_TZ (Asia/Jerusalem)
+import datetime
 import ipaddress
 import json
 import os
@@ -69,6 +72,9 @@ except ImportError:
 PLANE = os.environ.get("PLANE_URL", "http://project-pln:80").rstrip("/")
 PLANE_WS = os.environ.get("PLANE_WORKSPACE", "bina")
 PROJECT = os.environ.get("GROUP_PLANE_PROJECT", "DGO")
+#: an office that names its project files there or nowhere; one that names none files in DGO where it has one, else in
+#: its own first project (Plane.project, DGO-3822)
+PROJECT_DECLARED = bool((os.environ.get("GROUP_PLANE_PROJECT") or "").strip())
 #: The console a person reaches from anywhere: apps/computers/herd.yaml's `hub_console` (DGO-1433). Read from the herd
 #: file where it is there; written here too because the group's relay runs as a container with this folder alone
 #: (DGO-1904), where it is not. test_commands holds the two equal, so this copy cannot stay on a name the office
@@ -90,6 +96,17 @@ def _hub_console():
 
 
 CONSOLE = (os.environ.get("CONSOLE_PUBLIC_URL") or _hub_console()).rstrip("/")
+
+
+def herd_owners() -> set:
+    """The herd owner's Telegram ids (GROUP_HERD_OWNER_IDS, comma separated): he commands this office's group like a
+    person its «ניהול גישה» named (DGO-3869: on Examplex, a client office we set up, nobody could — GROUP_OWNER_IDS empty,
+    access.people [] and a group heard through the bot, so no message of his is `out`). Never typed here: the office
+    that set this one up writes it into its .env at every converge, from its own GROUP_OWNER_IDS (dgo-extend
+    converge.ENV_MERGE) — a fact of the herd, as the office's id is. An office nobody set up has none: nobody."""
+    return {x.strip() for x in (os.environ.get("GROUP_HERD_OWNER_IDS") or "").split(",") if x.strip()}
+
+
 PLANE_MODULE = os.environ.get("CONSOLE_PLANE_MODULE", "plane.hp-laptop")
 DASHBOARD = os.environ.get("DASHBOARD_URL", "http://dashboard:80").rstrip("/")
 #: An address the office NAMED for its control centre; unnamed, the card reads the dashboard app on this office's own
@@ -115,13 +132,25 @@ BAN = re.compile(r"^\s*חסום(?![\w])\s*[:\-–]?\s*(?P<ip>\S+)?\s*$")  # @i18
 #: Alone, it lists the models. «תגדיר מודל X», «הגדר את מודל X», «הגדר מודל לX», «set model to X», «set the model X»
 #: too (the second reader): a miss would go on as a plain message and he would believe the model was set.
 SET_MODEL = re.compile(r"^\s*(?:הגדר|תגדיר|קבע|תקבע|set)\s+(?:את\s+ה?|the\s+)?(?:מודל|model)(?![\w])\s*[:\-–]?\s*"  # @i18n-ok
-                       r"(?:to\s+|ל(?=\S))?(?P<name>דיפ סיק|[^\s.!?]*)\s*[.!?]*\s*$", re.I)  # @i18n-ok
+                       r"(?:to\s+|ל(?=\S))?(?P<name>דיפ סיק|[^\s.!?]*(?:\s+(?:קלוד\s+)?[^\s.!?]+)?)"  # @i18n-ok
+                       r"\s*[.!?]*\s*$", re.I)  # DGO-3908: «הגדר מודל אופוס claude-platform» — a model and its provider
 #: «הגדר ספק אופוס» / «set provider opus» (msg 5961, DGO-3681): the group's own lines call who answers «הספק», so he
 #: says it too — and it went on as a plain message, the miss above. But «ספק» is a supplier as well («הגדר ספק פז», in
 #: an office of invoices), so with this word only his fixed words for a model (model_word) are the command; anything
 #: else — «הגדר ספק גוגל», «הגדר ספק» alone — stays his plain message, never a names line in its place.
 SET_PROVIDER = re.compile(r"^\s*(?:הגדר|תגדיר|קבע|תקבע|set)\s+(?:את\s+ה?|the\s+)?(?:ספק|provider)(?![\w])\s*[:\-–]?\s*"  # @i18n-ok
                           r"(?:to\s+|ל(?=\S))?(?P<name>דיפ סיק|[^\s.!?]*)\s*[.!?]*\s*$", re.I)  # @i18n-ok
+#: «הגדר ספק אופוס claude-platform» (DGO-3908): the provider a model's name goes to when none is said — kept in
+#: `azaria.providers`, the same setting the app's screen shows. «ללא»/«none»/«default» takes it away.
+SET_MODEL_PROVIDER = re.compile(r"^\s*(?:הגדר|תגדיר|קבע|תקבע|set)\s+(?:את\s+ה?|the\s+)?(?:ספק|provider)(?![\w])\s*"  # @i18n-ok
+                                r"[:\-–]?\s*(?:ל(?=\S))?(?P<model>דיפ סיק|[^\s.!?]+)\s+(?:ל(?!לא\b)|to\s+)?"  # @i18n-ok
+                                r"(?P<prov>(?:קלוד\s+)?[^\s.!?]+)\s*[.!?]*\s*$", re.I)  # @i18n-ok
+#: «מודלים» / «models» alone — the list «/model» gives (DGO-3908)
+MODELS = re.compile(r"^\s*(?:מודלים|models)\s*[.!?]*\s*$", re.I)  # @i18n-ok
+#: «עזרה» / «help» / «/help» alone (the owner, 2026-12-21, DGO-3908: «תמיד כשאני כותב עזרה זה צריך לשלוח לי הסבר
+#: מלא על השימוש בקבוצה»): the whole guide, WORDS' «help» in the DGO's language (DGO-3520: G136), plus the group's
+#: model now
+HELP = re.compile(r"^\s*/?(?:עזרה|help)\s*[.!?]*\s*$", re.I)  # @i18n-ok
 #: What the commands say, in the DGO's language (DGO-3486, msg 4834) — never the language of the command word, which
 #: is Hebrew whatever the DGO's language (TASK…SET_MODEL), so a line about one quotes it as he typed it. `mark` opens a
 #: reply's line; `open` opens a line that had no mark (none in Hebrew; in English an LRM, so a line that holds a Hebrew
@@ -152,8 +181,13 @@ WORDS = {
            "ban_unread": "🛡 %s: לא הצלחתי לקרוא את מצב האבטחה של %s עכשיו — הבקשה נרשמה (DGO-1329).",
            "cli_down": "לא הגעתי לשורת הפקודה של הלשכה: %s",
            "model_off": "המודל של הקבוצה: עזריה", "model": "המודל של הקבוצה: ",
+           "provider_set": "✅ מעכשיו «היי %s» הולך לספק %s", "provider_none": "✅ %s חזר לספק ברירת המחדל שלו",
+           "provider_unknown": "⚠️ לא מצאתי ספק שיש בו את %s.",
            "not_saved": "⚠️ %s לא נשמר — %s",
-           "not_done": "⚠️ %s לא בוצע — הקטלוג או ההגדרות של הקבוצה לא ענו. המודל של הקבוצה לא השתנה."},
+           "not_done": "⚠️ %s לא בוצע — הקטלוג או ההגדרות של הקבוצה לא ענו. המודל של הקבוצה לא השתנה.",
+           "refused": "זו פקודה, ובקבוצה הזאת נותנים פקודות רק: %s. להוסיף אדם: «ניהול גישה» — %s",
+           "refused_none": "זו פקודה, ובקבוצה הזאת עוד אין מי שנותן פקודות. להוסיף אדם: «ניהול גישה» — %s",
+           "who_owner": "בעל הלשכה", "who_herd": "מנהל העדר", "who_more": ("אדם נוסף אחד", "%d אנשים נוספים")},
     "en": {"mark": LRM, "open": LRM,
            "door_moves": "Azaria in the group moves to %s — it starts again between messages, within a minute.",
            "door": {"claude": "Claude Desktop", "ds": "the Azaria app"},
@@ -184,10 +218,72 @@ WORDS = {
                          "(DGO-1329).",
            "cli_down": "I could not reach the DGO's command line: %s",
            "model_off": "The group's model: Azaria", "model": "The group's model: ",
+           "provider_set": "✅ From now on «hi %s» goes to %s", "provider_none": "✅ %s is back on its default provider",
+           "provider_unknown": "⚠️ I found no provider that has %s.",
            "not_saved": "⚠️ %s was not saved — %s",
            "not_done": "⚠️ %s was not done — the group's catalog or settings did not answer. The group's model did "
-                       "not change."},
+                       "not change.",
+           "refused": "This is a command, and in this group only %s give commands. To add a person: the group app's "
+                      "access screen — %s",
+           "refused_none": "This is a command, and no one gives commands in this group yet. To add a person: the group "
+                           "app's access screen — %s",
+           "who_owner": "the DGO's owner", "who_herd": "the herd's owner",
+           "who_more": ("one more person", "%d more people")},
 }
+#: «עזרה»'s guide (HELP): the command words are quoted as he types them, whatever the DGO's language (WORDS' note)
+HELP_WORDS = {"he": """📘 עזריה בקבוצה — איך משתמשים
+
+💬 לדבר
+• הודעה רגילה — הולכת למודל של הקבוצה.
+• תגובה (reply) להודעה של מודל — ממשיכה את אותה שיחה.
+• היי <מודל> … — ההודעה הזאת למודל, בספק ברירת המחדל שלו: «היי אופוס תבדוק את השרת».
+• היי <מודל> <ספק> … — למודל בספק שנאמר: «היי אופוס קלוד-פלטפורם …», «היי אופוס קלוד-דסקטופ …».
+• אפשר גם ‎@opus או ‎/opus בתחילת ההודעה.
+
+🧠 מודלים וספקים
+• מודלים — כל המודלים, מקובצים לפי ספק, ומה ברירת המחדל של כל אחד.
+• הגדר מודל <מודל> — מודל הקבוצה, בספק ברירת המחדל שלו: «הגדר מודל אופוס».
+• הגדר מודל <מודל> <ספק> — מודל הקבוצה בספק הזה: «הגדר מודל אופוס קלוד-פלטפורם».
+• הגדר ספק <מודל> <ספק> — לאן «היי <מודל>» הולך כשלא נאמר ספק: «הגדר ספק אופוס קלוד-פלטפורם».
+• הגדר ספק <מודל> ללא — חזרה לספק ברירת המחדל של המודל.
+• ‎/model off — הקבוצה חוזרת לעזריה עצמה.
+הכל נשמר במקום אחד — גם במסך «עזריה בקבוצה» ← הגדרות.
+
+🗂 עבודה
+• משימה: <מה לעשות> — פותח פריט בניהול פרויקטים ומחזיר קישור.
+• מצב — מצב הלשכה: בקשות פתוחות, סוכנים, מרכז הבקרה.
+• קדימה — ממשיכים את העבודה הפתוחה.
+• חסום <כתובת> — בקשת חסימה לאבטחה.
+• dgo <פקודה> — פקודה ללשכה (לבעלים בלבד).
+
+❓ עזרה — ההודעה הזאת.""", "en": """📘 Azaria in the group — how to use it
+
+💬 Talking
+• A plain message — goes to the group's model.
+• A reply to a model's message — carries on that conversation.
+• «היי <model> …» — this one message goes to that model, at its default provider: «היי אופוס check the server».
+• «היי <model> <provider> …» — to the model at the provider named: «היי אופוס claude-platform …».
+• @opus or /opus at the start of a message works too.
+
+🧠 Models and providers
+• «מודלים» or «models» — every model, grouped by provider, and each one's default.
+• «set model <model>» — the group's model, at its default provider: «set model opus».
+• «set model <model> <provider>» — the group's model at that provider: «set model opus claude-platform».
+• «set provider <model> <provider>» — where «היי <model>» goes when no provider is said.
+• «set provider <model> none» — back to the model's default provider.
+• /model off — the group goes back to Azaria herself.
+All of it is kept in one place — the «Azaria in the group» screen's settings show it too.
+
+🗂 Work
+• «משימה: <what to do>» — opens an item in project management and answers with its link.
+• «מצב» — the DGO's state: open requests, agents, the control centre.
+• «קדימה» — carries on with the open work.
+• «חסום <address>» — a block request for security.
+• dgo <command> — a command to the DGO (its owner only).
+
+❓ «עזרה» or «help» — this message."""}
+WORDS["he"]["help"], WORDS["en"]["help"] = HELP_WORDS["he"], HELP_WORDS["en"]
+HELP_TEXT = HELP_WORDS["he"]                                                # the Hebrew one, by its old name
 DOOR_MOVES, DOOR_SAID = WORDS["he"]["door_moves"], WORDS["he"]["door"]     # the Hebrew ones, by their old names
 # «dgo <words>» — the office's command line, its output as the reply (DGO-2858): one line, the word as typed (a sentence
 # that starts «DGO …» is prose, the answerer's)
@@ -251,6 +347,7 @@ def access() -> tuple:
             raise ValueError("settings.json is there but is not settings (unreadable, or not JSON)")
         acc = server.load_settings()["access"]
         _ACCESS["last"] = (set(server.people_ids(acc)), bool(acc.get("only_approved")))
+        _ACCESS["people"] = [str(p) for p in acc.get("people") or []]     # «<id> <name>»: who, for the refusal line
         _ACCESS["said"] = False
     except Exception as e:  # noqa: BLE001 — see above: the last good reading, said once
         if not _ACCESS["said"]:
@@ -259,7 +356,7 @@ def access() -> tuple:
     return _ACCESS["last"]
 
 
-_ACCESS = {"last": (set(), False), "said": False}
+_ACCESS = {"last": (set(), False), "said": False, "people": []}
 
 
 def commanders() -> set:
@@ -269,11 +366,14 @@ def commanders() -> set:
 def may_command(data: dict, ids=None) -> bool:
     """His own account's message (`out`) or his declared id (owns), or one of a person the office named — by id, never by
     a name anyone can take. In a group heard through the bot nothing is `out`: with no one named, his «מצב» and «משימה»
-    went to the answerer as plain words (the HP's group, 2026-12-05: msg 3130 out=false, access.people empty)."""
+    went to the answerer as plain words (the HP's group, 2026-12-05: msg 3130 out=false, access.people empty). And the
+    herd's owner (herd_owners), in every office of the herd: a client office names no one (DGO-3869)."""
     if owns(data):
         return True
     sid = data.get("sender_id")
-    return sid is not None and str(sid) in (commanders() if ids is None else ids)
+    if sid is None:
+        return False
+    return str(sid) in herd_owners() or str(sid) in (commanders() if ids is None else ids)
 
 
 def owns(data: dict) -> bool:
@@ -332,11 +432,21 @@ def parse(data: dict):
     if s and s[0] == route.MODEL:                # «/model [name]» (DGO-2861, msg 3242): the group's own model
         return "model", s[1]
     m = SET_MODEL.match(text)
-    if m and route is not None:                  # «הגדר מודל <שם>» / «set model <name>» (msg 4613): the same
+    if m and route is not None and (len(m.group("name").split()) < 2 or m.group("name") == "דיפ סיק"  # @i18n-ok
+                                    or route.split_pick(m.group("name"), route._CACHE["doc"])[1]):
+        # «הגדר מודל <שם>» / «set model <name>» (msg 4613): the same; two words only when one is a provider
+        # (DGO-3908) — «הגדר מודל חדש לשרת» stays his plain message, as before
         return "model", m.group("name")
     m = SET_PROVIDER.match(text)
     if m and model_word(m.group("name")):        # «הגדר ספק אופוס» (msg 5961): the same, for a model's name only
         return "model", m.group("name")
+    m = SET_MODEL_PROVIDER.match(text)
+    if m and route is not None and model_word(m.group("model")):   # «הגדר ספק אופוס claude-platform» (DGO-3908)
+        return "provider", "%s %s" % (m.group("model"), m.group("prov"))
+    if MODELS.match(text) and route is not None:  # «מודלים» alone: every model by its provider (DGO-3908)
+        return "model", ""
+    if (HELP.match(text) or (s and s[0] == "help" and not s[1])) and route is not None:   # «עזרה» (DGO-3908)
+        return "model", "\x00help"
     m = TASK.match(text)
     if m:
         return "task", m.group("words").strip()
@@ -354,6 +464,58 @@ def parse(data: dict):
         if ip or reply:
             return "ban", ip
     return None
+
+
+#: The commands whose words, from someone who may not command, are answered in ONE line (DGO-3869): who gives commands
+#: in this group, and where a person is added — never plain words to a model, which can only pretend it set the model or
+#: opened the item (Examplex, 2026-12-20: «הגדר מודל גמיני» went to a Claude door that refused it for ten minutes, and
+#: nothing told him the command was not heard). «מצב» only alone: «מה המצב?» from a member is a greeting, the
+#: answerer's as before; «קדימה» is «go ahead» in any talk and «חסום» a word of one; the `dgo …` line is the owner's.
+REFUSED = ("model", "task", "status")
+BARE_STATUS = re.compile(r"^\s*מצב\s*[?!.]*\s*$")  # @i18n-ok — the command word alone (STATUS)
+PERSON_ID = re.compile(r"[0-9]{3,20}")            # a person's Telegram id (server.PERSON): a group or channel is nobody
+
+
+def refused(data: dict):
+    """The verb («model», «task», «status») of a message shaped like one of REFUSED's commands from a person who may not
+    command, or None — for a command, a message of anyone who may (parse), one with no person's id, and words."""
+    if not data or data.get("out") or not PERSON_ID.fullmatch(str(data.get("sender_id") or "")):
+        return None
+    cmd = parse(dict(data, out=True))            # what it would be from someone who may: the same words, one parser
+    if not cmd or cmd[0] not in REFUSED:
+        return None
+    if cmd[0] == "status" and not BARE_STATUS.match(data.get("text") or ""):
+        return None
+    return None if may_command(data) else cmd[0]
+
+
+def refusal_line() -> str:
+    """refused's one line, in the DGO's language: who gives commands in this group — the office's owner (his account,
+    where the group is heard through it, or GROUP_OWNER_IDS), the herd's owner, the people «ניהול גישה» named, by their
+    names — and the screen's address, where a person is added."""
+    w = language.words(WORDS)
+    access()                                     # read now: a person added a moment ago is named
+    owners = {x.strip() for x in os.environ.get("GROUP_OWNER_IDS", "").split(",") if x.strip()}
+    who, names, unnamed, named = [], [], 0, set()
+    if owners or os.environ.get("RELAY_SOURCE") != "bot":
+        who.append(w["who_owner"])
+    for p in _ACCESS["people"]:
+        parts = p.split(None, 1)
+        if not parts:
+            continue
+        named.add(parts[0])
+        if len(parts) > 1 and parts[1].strip():
+            names.append(parts[1].strip())
+        else:
+            unnamed += 1
+    if set(herd_owners()) - owners - named:      # the herd's owner, unless he is named already
+        who.append(w["who_herd"])
+    who += names
+    if unnamed:
+        who.append(language.counted(unnamed, w["who_more"]))
+    office = (os.environ.get("DGO_OFFICE_ID") or "").strip().lower()
+    link = "%s/go/azaria-group%s/access" % (CONSOLE, "." + office if office else "")
+    return w["refused"] % (", ".join(who), link) if who else w["refused_none"] % link
 
 
 def routed(data: dict, ctx=None, door=None):
@@ -394,7 +556,8 @@ def replied(data: dict, ctx):
 
 def replied_name(data: dict, ctx) -> str:
     """replied's model name by all its rules but whether its provider is on the route; "" for anything else."""
-    if route is None or not data or ctx is None or not data.get("reply_to") or parse(data) is not None:
+    if route is None or not data or ctx is None or not data.get("reply_to") or parse(data) is not None \
+            or refused(data) is not None:        # a command's words, refused: the line, never a session (DGO-3869)
         return ""
     if route.parse(data.get("text") or "", os.environ.get("RELAY_BOT_USERNAME") or "") is not None:
         return ""
@@ -431,7 +594,7 @@ def chosen_name(data: dict, ctx) -> str:
             return ""
     elif not media or media.get("kind") in route.HEARD:
         return ""
-    if parse(data) is not None:
+    if parse(data) is not None or refused(data) is not None:     # …or a command's words, refused (DGO-3869)
         return ""
     kept = route.kept_model()
     if kept is None or kept == route.OFF_KEPT:          # not read, or «/model off»: the answerer, as before
@@ -676,11 +839,19 @@ class LookupUnanswered(RuntimeError):
     """Plane did not answer whether the message already has its item — nobody may say «there is none»."""
 
 
+def _when(stamp) -> float:
+    """A Plane time (`2026-12-02T19:15:17.05+02:00`) as seconds; one that cannot be read sorts last."""
+    try:
+        return datetime.datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return float("inf")
+
+
 class Plane:
     """Plane's API on the office that runs it, with the office's own key — the one `dgo project-pln` uses."""
 
     def __init__(self):
-        self.key, self.pid = "", ""
+        self.key, self.pid, self.ident = "", "", ""
         self.base = "%s/api/v1/workspaces/%s" % (PLANE, PLANE_WS)
         self.pause = time.sleep
 
@@ -708,12 +879,24 @@ class Plane:
         raise RuntimeError("Plane did not answer")
 
     def project(self) -> str:
+        """The project the group files in, where the office files its work (DGO-3822): GROUP_PLANE_PROJECT when the
+        office names one; else DGO, where the workspace has it (the company's own offices); else the workspace's first
+        project, the one the office opened first (project-pln's bootstrap gives every office its own). Examplen's office has
+        no DGO: its door fault was «not filed in full (no Plane project DGO)» (2026-12-19 23:30:56Z), and its work is
+        in GEN. Its identifier is `ident`, the prefix of every ref said (ref)."""
         if not self.pid:
             got = self.call("/projects/")
-            rows = got.get("results", got) if isinstance(got, dict) else got
-            self.pid = next((p["id"] for p in rows or [] if p.get("identifier") == PROJECT), "")
-            if not self.pid:
+            rows = [p for p in (got.get("results", got) if isinstance(got, dict) else got) or []
+                    if isinstance(p, dict) and p.get("id")]
+            hit = next((p for p in rows if p.get("identifier") == PROJECT), None)
+            # the oldest only out of the whole list: a page of it may lack DGO and its true oldest (Plane pages its
+            # answer; the HP's 20 projects are one page, `next_page_results` false), and never a guess from a part
+            whole = not (isinstance(got, dict) and got.get("next_page_results"))
+            if hit is None and not PROJECT_DECLARED and rows and whole:
+                hit = min(rows, key=lambda p: _when(p.get("created_at")))
+            if hit is None:
                 raise RuntimeError("no Plane project %s" % PROJECT)
+            self.pid, self.ident = hit["id"], str(hit.get("identifier") or PROJECT)
         return self.pid
 
     def find(self, ext: str, source: str = "telegram"):
@@ -859,7 +1042,7 @@ def do_task(r, ev, words: str, ctx) -> dict:
                                         "Plane did not answer whether this message already has one: look first — the "
                                         "relay writes «%s» in the item's description." % (w["task_ref"] % msg),
                                         msg, told)}
-    ref = "%s-%s" % (PROJECT, item.get("sequence_id"))
+    ref = "%s-%s" % (getattr(ctx.plane, "ident", "") or PROJECT, item.get("sequence_id"))   # where it was filed (DGO-3822)
     sent = None
     if not answered(r, data):                    # a replay of a message already answered says nothing again
         sent = ctx.bot.reply(chat, msg, w["mark"] + "📌 %s · %s\n%s" % (ref, title, ctx.plane.link(item)))
@@ -1135,7 +1318,7 @@ def answered_here(ctx, data, sent, what: str, line_for_agent: str) -> None:
         ctx.hand_over(line_for_agent + "\ncommands: «%s» ran, but its reply did NOT go out; tell him." % what, msg)
 
 
-def run_model(ev, arg: str, line_for_agent: str, ctx) -> None:
+def run_model(ev, arg: str, line_for_agent: str, ctx, provider: bool = False) -> None:
     """«/model» and «הגדר מודל» (DGO-2861, msg 3242; DGO-3338, msg 4718), in its own thread. Alone: the names that
     route now, each with what it runs on, and the group's model. With a name: that name — in Hebrew too («אופוס») —
     resolved exactly like «/name» (route.resolve), kept as `azaria.model`, THE ONE SETTING for who answers: his plain
@@ -1158,8 +1341,29 @@ def run_model(ev, arg: str, line_for_agent: str, ctx) -> None:
             name, text = route.OFF_KEPT, w["model_off"]
         else:
             doc = route.catalog(ctx.door)
+            helping = arg == "\x00help"                     # «עזרה» (DGO-3908): the guide, then the models now
+            if helping:
+                words, arg, asked = [], "", "עזרה"  # @i18n-ok
+                text = w["help"] + "\n\n" + route.models_list(before, doc)
             name = route.word(arg) if words else ""          # again, with the catalog read: «גלם» is heard from it
-            if not words:
+            model, pid = route.split_pick(arg, doc) if len(words) >= 2 else (name, "")
+            if pid:                                          # «אופוס claude-platform» (DGO-3908)
+                name = "%s/%s" % (pid, model)
+            if helping:
+                name = ""
+            elif provider:                                   # «הגדר ספק אופוס claude-platform»: the model's default
+                model, pid = route.split_pick(arg, doc)
+                none = words[-1].lower() in ("ללא", "none", "default", "רגיל")  # @i18n-ok
+                if none:
+                    route.set_model_provider(" ".join(words[:-1]), "")
+                    text = w["provider_none"] % ltr(route.word(" ".join(words[:-1])))
+                elif pid:
+                    route.set_model_provider(model, pid)
+                    text = w["provider_set"] % (ltr(model), ltr(pid)) + "\n" + route.model_line(model, doc)
+                else:
+                    text = w["provider_unknown"] % ltr(arg) + "\n" + route.providers_line(doc)
+                name = ""
+            elif not words:
                 text = route.models_list(before, doc)
             elif route.resolve(name, doc):
                 route.set_group_model(name)
@@ -1178,6 +1382,26 @@ def run_model(ev, arg: str, line_for_agent: str, ctx) -> None:
     sent = ctx.bot.reply(chat, msg, "\n".join(w["open"] + line for line in text.split("\n")))
     log("msg %s: «%s» — %s" % (msg, asked[:60], "answered msg %s" % sent if sent else "NOT answered"))
     answered_here(ctx, data, sent, asked, line_for_agent)
+
+
+def run_refused(ev, verb: str, line_for_agent: str, ctx) -> None:
+    """refused's one line, in its own thread: the message is answered by it and no model reads it (DGO-3869); a line
+    that did not go out hands the message to the answerer, who tells him (answered_here)."""
+    data = ev.get("data") or {}
+    chat, msg = data.get("chat_id"), data.get("message_id")
+    try:
+        line = refusal_line()
+    except Exception as e:                       # noqa: BLE001 — never lost: the answerer gets the message (the reader)
+        log("msg %s: the refusal line broke (%s) — handed to the answerer" % (msg, str(e)[:160]))
+        ctx.hand_over(line_for_agent + "\ncommands: «%s» came from someone who may not give commands here, and the "
+                                       "relay's line saying so broke (%s); tell them who may." % (verb, str(e)[:120]),
+                      msg)
+        return
+    sent = ctx.bot.reply(chat, msg, language.words(WORDS)["open"] + line)
+    log("msg %s: «%s» from %s, who may not command — %s" % (msg, verb, data.get("sender_id"),
+                                                           "answered msg %s" % sent if sent else "NOT answered"))
+    answered_here(ctx, data, sent, "%s, from someone who may not command here (the line: who may, and where a person "
+                                   "is added)" % verb, line_for_agent)
 
 
 # ── the one entry the relay calls ─────────────────────────────────────────────────────────────────────────────
@@ -1211,7 +1435,10 @@ def take(r, ev: dict, line_for_agent: str, ctx):
         return {"mark": "", "note": "", "deliver": False}
     cmd = parse(data)
     if cmd is None:
-        return None
+        verb = refused(data)                     # a command's words from someone who may not command: one line (DGO-3869)
+        if verb is None:
+            return None
+        cmd = ("refused", verb)
     verb, arg = cmd
     # one run per message at a time (the lease), and none for a message already answered: a replay of the stream
     # meets a command that ran, or is running — never a second item or a second table
@@ -1227,6 +1454,10 @@ def take(r, ev: dict, line_for_agent: str, ctx):
         target, args = run_dgo, (ev, arg, line_for_agent, ctx)
     elif verb == "model":
         target, args = run_model, (ev, arg, line_for_agent, ctx)
+    elif verb == "provider":                     # «הגדר ספק אופוס claude-platform» (DGO-3908)
+        target, args = run_model, (ev, arg, line_for_agent, ctx, True)
+    elif verb == "refused":
+        target, args = run_refused, (ev, arg, line_for_agent, ctx)
     else:
         target, args = run_table, (ev, verb, arg, line_for_agent, ctx)
     # each command reads Plane or the snapshot (seconds to minutes when they are slow): in its own thread, so the next

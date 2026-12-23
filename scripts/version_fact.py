@@ -44,12 +44,16 @@ def fact(repo):
     described = git(repo, "describe", "--tags", "--long", "--match", "v[0-9]*", commit) or ""
     m = DESCRIBED.match(described)
     tag, ahead = (m.group("tag"), int(m.group("ahead"))) if m else ("", int(git(repo, "rev-list", "--count", commit) or 0))
+    copy = copied(repo, commit, tag)
+    if copy:
+        tag, ahead = copy[0], copy[1]
     return {
         "schema": SCHEMA,
         "version": tag[1:] if tag.startswith("v") else tag,
         "tag": tag,
         "ahead": ahead,
         "describe": described,
+        "source": copy[2] if copy else "",
         "commit": commit,
         "branch": git(repo, "symbolic-ref", "-q", "--short", "HEAD") or "",
         "at": git(repo, "log", "-1", "--format=%cI", commit) or "",
@@ -61,6 +65,34 @@ def fact(repo):
 def vkey(v):
     m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)$", v or "")
     return tuple(int(x) for x in m.groups()) if m else None
+
+
+def order(v):
+    """A version's place: 0.3.12 < 0.4.0-rc.1 < 0.4.0 (a pre-release before its release); None for no version."""
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)(?:-(.+))?$", v or "")
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), 0 if m.group(4) else 1, m.group(4) or "") if m else None
+
+
+def copied(repo, commit, tag):
+    """The newest release whose SOURCE is in HEAD, when it is newer than the tag `git describe` found: (tag, ahead,
+    source), or None. Since v0.4.1 a v* tag sits on the public copy, which is never in the line, and the copy names its
+    source in its message, «Public-copy-of: <line commit>» (push-public.sh). `git describe` passed over those tags, and
+    every office on the line said «0.4.0-rc.1 + 1,329» while it held 0.4.2's source (DGO-3791). Newest first, so the
+    first source in HEAD ends the search: a few git calls for each move of HEAD."""
+    here = order(tag)
+    tags = sorted((t for t in (git(repo, "tag", "-l", "v[0-9]*") or "").split() if vkey(t)), key=order, reverse=True)
+    for t in tags:
+        if here is not None and order(t) <= here:
+            break
+        body = git(repo, "log", "-1", "--format=%B", t) or ""
+        named = [x.split(":", 1)[1].strip() for x in body.splitlines() if x.startswith("Public-copy-of:")]
+        src = named[-1] if named else ""              # the last one, as push-public.sh reads it (`tail -1`)
+        if not re.fullmatch(r"[0-9a-f]{40}", src):
+            continue
+        r = subprocess.run([*GIT, "-C", repo, "merge-base", "--is-ancestor", src, commit], capture_output=True, timeout=30)
+        if r.returncode == 0:
+            return t, int(git(repo, "rev-list", "--count", "%s..%s" % (src, commit)) or 0), src
+    return None
 
 
 def part_of(repo, commit, tag):

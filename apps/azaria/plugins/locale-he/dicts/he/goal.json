@@ -1,0 +1,14 @@
+{
+ "action.cancel": "ביטול העריכה",
+ "action.clear": "ניקוי היעד",
+ "action.edit": "עריכת היעד",
+ "action.pause": "השהיית היעד",
+ "action.resume": "המשך היעד",
+ "action.save": "שמירת היעד",
+ "commandInput.aria": "שדה פקודה",
+ "objective.aria": "מטרת היעד",
+ "phase.active": "יעד פעיל",
+ "phase.active.disarmed": "יעד לא פעיל",
+ "phase.blocked": "יעד חסום",
+ "phase.paused": "יעד מושהה"
+}

@@ -153,6 +153,8 @@ services:
       # the active-connection pointer (active.json) and the extension registry (extensions.json): in the DGO folder's
       # data/mail/imap (DGO-2019; it was the volume gmail_imap_data, moved once by `dgo run`)
       - ../../data/mail/imap:/data
+      # the office's compiled registry — its locale.json names the profiles in the office's language (DGO-3868)
+      - ../../.generated/registry:/registry:ro
       # the office's ONE flow.v1 publisher, read-only (service.py `_tell`, DGO-1885)
       - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
       # READ-ONLY view of the mail server's config, for the setup checker only. It reads exactly one
@@ -283,7 +285,7 @@ services:
   #
   # This replaced GreenMail, and the reason is not features — it is honesty. GreenMail is a TEST
   # double: it accepts every recipient, and for an address it has never seen it CREATES a local
-  # mailbox and files the message there. So `POST /send {"to":"person20@example.com"}` answered
+  # mailbox and files the message there. So `POST /send {"to":"person21@example.com"}` answered
   # {"ok":true,"via":"smtp"} while the mail sat in a fake inbox inside the container. Every layer
   # above it — the app, n8n, the operator — was told mail had been sent that had not been sent.
   #
@@ -623,8 +625,8 @@ services:
         # config store (data/mail/config) outlives .env. Re-point a machine at another company (new COMPANY_SLUG,
         # so new MAIL_DOMAIN) without wiping volumes and postfix-accounts.cf still lists the old
         # company's addresses. Measured on staging 2026-07-29: five accounts, ONE of them belonged
-        # to this deployment — person43@example.com, person44@example.com
-        # and person45.x-x@example.com were the previous tenant's, and they were on the
+        # to this deployment — person44@example.com, person45@example.com
+        # and person46.x-x@example.com were the previous tenant's, and they were on the
         # new company's mailbox screen. No MX points here for those domains, so they could not
         # receive a single message; they were pure leakage of one customer's names to the next.
         #

@@ -474,7 +474,8 @@ class Pairing:
             if not alias:
                 continue
             out.append({"alias": alias, "app": str(r.get("app") or alias).strip().lower(),
-                        "name": str(r.get("name") or alias), "port": r.get("port"),
+                        "name": str(r.get("name") or alias), "name_en": str(r.get("name_en") or ""),
+                        "port": r.get("port"),
                         "agent_api_port": r.get("agent_api_port")})
         return out
 
@@ -493,7 +494,8 @@ class Pairing:
         for r in self._publishable():
             names = {r["alias"], r["app"]}
             given = (every and not (skip & names)) or bool(named & names)
-            apps.append({"alias": r["alias"], "app": r["app"], "name": r["name"], "given": given})
+            apps.append({"alias": r["alias"], "app": r["app"], "name": r["name"], "name_en": r.get("name_en") or "",
+                         "given": given})
         count = sum(1 for a in apps if a["given"])
         mode = "all" if every and not skip else ("none" if not count else "some")
         # `chosen`: false while an empty declaration is only "nobody was asked yet" — the next pairing

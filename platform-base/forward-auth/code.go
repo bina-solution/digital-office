@@ -36,13 +36,11 @@ package main
 import (
 	"crypto/hmac"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"math/big"
-	"mime"
 	"net"
 	"net/http"
 	"net/smtp"
@@ -87,7 +85,7 @@ type mailCodes struct {
 	relay string // host:port of the office's mail server, inside the office's network
 	from  string
 	// send is smtpSend; a test hands its own. It runs after the answer (sending), waited for by wg in a test.
-	send func(relay, from, to, subject, body string) error
+	send func(relay, from, to string, m mailMsg) error
 	wg   sync.WaitGroup
 	// asks counts the requests for a code per address — every one is counted, as the password form counts a
 	// failure: five, then a minute, growing to an hour. Its own limiter: asking never touches the password's.
@@ -283,8 +281,9 @@ func (m *mailCodes) spend(user, code string, now time.Time) bool {
 }
 
 // smtpSend is one message through the office's own relay: plain SMTP inside the office's network (the mail server
-// offers no STARTTLS to its compose network, apps/mail/docker-compose.yml), no login (it relays for its network).
-func smtpSend(relay, from, to, subject, body string) error {
+// offers no STARTTLS to its compose network, apps/mail/docker-compose.yml), no login (it relays for its network). The
+// message is the card and its text (mail.go).
+func smtpSend(relay, from, to string, m mailMsg) error {
 	conn, err := net.DialTimeout("tcp", relay, mailCodeSendTimeout)
 	if err != nil {
 		return err
@@ -310,30 +309,14 @@ func smtpSend(relay, from, to, subject, body string) error {
 	if err != nil {
 		return err
 	}
-	dom := from[strings.LastIndex(from, "@")+1:]
-	id := make([]byte, 12)
-	_, _ = rand.Read(id)
-	enc := base64.StdEncoding.EncodeToString([]byte(body))
-	var b strings.Builder
-	b.WriteString("From: " + mime.BEncoding.Encode("utf-8", say("הלשכה הדיגיטלית")) + " <" + from + ">\r\n")
-	b.WriteString("To: <" + to + ">\r\n")
-	b.WriteString("Subject: " + mime.BEncoding.Encode("utf-8", subject) + "\r\n")
-	b.WriteString("Date: " + time.Now().UTC().Format(time.RFC1123Z) + "\r\n")
-	b.WriteString("Message-ID: <" + base64.RawURLEncoding.EncodeToString(id) + "@" + dom + ">\r\n")
-	b.WriteString("Auto-Submitted: auto-generated\r\nMIME-Version: 1.0\r\n")
-	b.WriteString("Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
-	for len(enc) > 76 {
-		b.WriteString(enc[:76] + "\r\n")
-		enc = enc[76:]
-	}
-	b.WriteString(enc + "\r\n")
-	if _, err := w.Write([]byte(b.String())); err != nil {
+	if _, err := w.Write(m.bytes(from, to, time.Now())); err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {
 		return err
 	}
-	return c.Quit()
+	_ = c.Quit() // the relay took the message at the end of DATA: a QUIT that fails after it does not unsend it
+	return nil
 }
 
 // account is the user a typed name or address stands for: the name as it is, the name in any case, or the ONE
@@ -505,9 +488,16 @@ func (s *server) doCode(w http.ResponseWriter, r *http.Request) {
 					log.Printf("forward-auth: sign-in code sent by Telegram: user=%q ip=%q", name, ip)
 					return
 				}
-				err = s.codes.send(s.codes.relay, s.codes.from, to, say("קוד כניסה ללשכה: ")+code,
-					say("קוד הכניסה שלך ללשכה: ")+code+say("\n\nהוא תקף 10 דקות, לכניסה אחת.\n"+
-						"אם לא ביקשת קוד, אפשר להתעלם מההודעה — בלי הקוד אי אפשר להיכנס.\n"))
+				err = s.codes.send(s.codes.relay, s.codes.from, to, mailMsg{
+					Subject: say("קוד כניסה ללשכה: ") + code,
+					Text: say("קוד הכניסה שלך ללשכה: ") + code + say("\n\nהוא תקף 10 דקות, לכניסה אחת.\n"+
+						"אם לא ביקשת קוד, אפשר להתעלם מההודעה — בלי הקוד אי אפשר להיכנס.\n"),
+					Card: mailCard{
+						Preheader: say("קוד הכניסה שלך ללשכה: ") + code,
+						Title:     say("קוד הכניסה שלך"),
+						Lead:      say("מקלידים אותו בדף הכניסה של הלשכה. הוא תקף 10 דקות, לכניסה אחת."),
+						Code:      code,
+					}})
 				if err != nil {
 					log.Printf("forward-auth: sign-in code not mailed: user=%q: %v", name, err)
 					return

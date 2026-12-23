@@ -72,9 +72,12 @@ func (u *user) in(group string) bool {
 	return false
 }
 
-// agent reports whether this is the office's own agent's line as ensureAgent (enter.go) writes it: the name
-// `agent` and a hash nothing can match. A person the owner named `agent`, with a password, is a person.
-func (u *user) agent() bool { return u.Name == agentName && u.unusable }
+// agent reports whether this is the office's own agent's line as ensureAgent (enter.go) writes it: Azaria's name
+// (or, on a line start has not rewritten yet, the old `agent`) and a hash nothing can match. A person the owner named
+// `azaria` or `agent`, with a password, is a person.
+func (u *user) agent() bool {
+	return u.unusable && (u.Name == agentName || u.Name == agentLegacyName)
+}
 
 // namesAdmin reports whether any line of the file names the admin group, the agent's own line excepted. The
 // machine writes that line by itself the first time an agent asks for a sign-in link (DGO-2623), so it is no admin

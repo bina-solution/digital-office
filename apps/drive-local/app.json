@@ -48,11 +48,13 @@
       {
         "id": "admin",
         "display_name": "מנהל",
+        "display_name_en": "Admin",
         "admin": true
       },
       {
         "id": "user2",
-        "display_name": "משתמש 2"
+        "display_name": "משתמש 2",
+        "display_name_en": "User 2"
       }
     ]
   },

@@ -133,15 +133,31 @@ def labels_of(raw) -> dict:
     return dict(kv.split("=", 1) for kv in str(raw or "").split(",") if "=" in kv)
 
 
+#: the label autoheal sleeps an on-demand service by (autoheal IDLE_LABEL, reconcile ON_DEMAND_LABEL), and the exit codes
+#: of a stop: 0 or 143 (it took the SIGTERM), 137 at the end of the grace — not the OOM killer's 137 (app-management
+#: _STOPPED_CODES). DGO-3792: archify, attendance, cameras, calculator and kadima were «STOPPED HERE … does not run» on
+#: the HP while autoheal had put them to sleep, and opening one starts it.
+IDLE_LABEL = "binaos.on-demand.idle"
+STOPPED_CODES = (0, 137, 143)
+
+
+def asleep_of(state: dict, labels: dict) -> bool:
+    """An exited on-demand container that ended as a stop ends it. Only a docker inspect can say (machine's overview
+    carries no exit code and no OOM flag), so a linked office's row is never called asleep: no guess."""
+    return (state.get("Status") == "exited" and IDLE_LABEL in (labels or {})
+            and state.get("ExitCode") in STOPPED_CODES and state.get("OOMKilled") is False)
+
+
 def containers_of(o: dict) -> list:
-    """[{name, status, service, project, image}] from docker inspect (this office) or machine's overview."""
+    """[{name, status, service, project, image, asleep}] from docker inspect (this office) or machine's overview."""
     rows = []
     for c in o.get("inspect") or []:
         cfg = c.get("Config") or {}
         lab = cfg.get("Labels") or {}
         rows.append({"name": (c.get("Name") or "").lstrip("/"), "status": (c.get("State") or {}).get("Status") or "",
                      "service": lab.get("com.docker.compose.service") or "",
-                     "project": lab.get("com.docker.compose.project") or "", "image": cfg.get("Image") or ""})
+                     "project": lab.get("com.docker.compose.project") or "", "image": cfg.get("Image") or "",
+                     "asleep": asleep_of(c.get("State") or {}, lab)})
     for c in (o.get("overview") or {}).get("containers") or []:
         lab = c.get("labels") or {}
         # machine's rows carry the labels; security's carry the compose service as `name` and the
@@ -149,7 +165,7 @@ def containers_of(o: dict) -> list:
         service = lab.get("com.docker.compose.service") or ("" if lab else (c.get("name") or ""))
         rows.append({"name": c.get("raw_name") or c.get("name") or "", "status": c.get("status") or "",
                      "service": service, "project": lab.get("com.docker.compose.project") or "",
-                     "image": c.get("image") or ""})
+                     "image": c.get("image") or "", "asleep": False})
     return rows
 
 
@@ -198,6 +214,17 @@ class Target:
         # clients.py matches them; a key that is also an office of ours (or its alias) stays ours
         self.clients = {str(k).casefold(): v or {} for k, v in (doc.get("clients") or {}).items()
                         if str(k) not in self.alias}
+        # a client's box may call itself by another id than its key here: EXW's server is `exw-vps` (its
+        # DGO_OFFICE_ID, dgo-extend's herd marks), the client is `exw` — read as «not in the target», its own apps
+        # were ten «runs on more than one office» of ours (DGO-3792's cell, 2026-12-19). Its `aliases` say so.
+        self.client_alias = {str(a).casefold(): k for k, v in self.clients.items()
+                             for a in ((v or {}).get("aliases") or []) if a}
+
+    def client(self, key: str) -> str:
+        """The client key an office's id names ("" when it is none): its own key, or one of its `aliases`."""
+        k = str(key).casefold()
+        k = self.client_alias.get(k, k)
+        return k if k in self.clients else ""
 
     def office(self, oid: str) -> str:
         return self.alias.get(oid, oid)
@@ -225,7 +252,7 @@ def own_project(ctrs: list) -> str:
 def read_office(oid: str, o: dict, namer: Namer) -> dict:
     ctrs, vols = containers_of(o), volumes_of(o)
     own = own_project(ctrs)
-    apps: dict = defaultdict(lambda: {"running": 0, "total": 0, "data": 0, "vols": 0})
+    apps: dict = defaultdict(lambda: {"running": 0, "total": 0, "data": 0, "vols": 0, "asleep": 0})
     foreign: dict = defaultdict(lambda: {"running": 0, "total": 0, "data": 0, "vols": 0, "unmounted": 0, "unmounted_data": 0})
     unknown_ctrs, unknown_vols, anon = [], [], [0, 0]
     for r in ctrs:
@@ -240,6 +267,7 @@ def read_office(oid: str, o: dict, namer: Namer) -> dict:
             continue
         apps[app]["total"] += 1
         apps[app]["running"] += r["status"] == "running"
+        apps[app]["asleep"] += bool(r.get("asleep"))
     for v in vols:
         if v["project"] and own and v["project"] != own:
             f = foreign[v["project"]]
@@ -375,8 +403,8 @@ def compare(bundle: dict, target: Target, namer: Namer) -> dict:
         offices[key] = read_office(oid, o, namer)
         offices[key]["follow"] = follow_of(o, now, str((target.offices.get(key) or {}).get("follow") or ""))
         offices[key]["group"] = group_of(o)
-        if key.casefold() in target.clients and key not in target.offices:
-            offices[key]["client"] = str(target.clients[key.casefold()].get("herd") or key)
+        if target.client(key) and key not in target.offices:
+            offices[key]["client"] = str(target.clients[target.client(key)].get("herd") or key)
     runs_on: dict = defaultdict(list)                  # app → offices where it runs
     present_on: dict = defaultdict(list)               # app → offices where anything of it is
     for key, r in offices.items():
@@ -391,7 +419,8 @@ def compare(bundle: dict, target: Target, namer: Namer) -> dict:
     for key, r in offices.items():
         if r.get("error"):
             continue
-        rep = {"in_place": [], "move": [], "left_over": [], "stopped_here": [], "missing": [], "base_stopped": [], "unplaced": []}
+        rep = {"in_place": [], "move": [], "left_over": [], "stopped_here": [], "missing": [], "base_stopped": [], "unplaced": [],
+               "asleep": []}
         if r.get("client"):                            # compared with nothing here, and no difference of ours
             r["report"] = rep
             continue
@@ -402,6 +431,8 @@ def compare(bundle: dict, target: Target, namer: Namer) -> dict:
             elif where in ("here", "base"):
                 if a["running"]:
                     rep["in_place"].append(app)
+                elif a.get("total") and a.get("asleep") == a["total"]:
+                    rep["asleep"].append(app)          # in its place, asleep on demand: no difference (DGO-3792)
                 elif where == "base":
                     rep["base_stopped"].append(app)
                 else:
@@ -473,6 +504,9 @@ def render(res: dict, target: Target, bundle: dict) -> str:
             continue
         if rep["in_place"]:
             lines.append("   in place       " + ", ".join(rep["in_place"]))
+        if rep.get("asleep"):
+            lines.append("   asleep         " + ", ".join(rep["asleep"])
+                         + "  (on demand: stopped, not crashed; opening one starts it)")
         if rep["base_stopped"]:
             lines.append("   base, stopped  " + ", ".join(rep["base_stopped"]))
         for app, where, a in rep["move"]:

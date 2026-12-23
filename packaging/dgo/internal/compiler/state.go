@@ -24,6 +24,11 @@ const (
 // list and not a map: Go ranges over a map in a random order, and the notes and the app order must be Python's.
 var legacyAppIDs = []struct{ old, now string }{{"offices", "dgo-extend"}, {"openmontage", "kolnoa"}}
 
+// partsBecameApps mirrors PARTS_BECAME_APPS, in its order: a part that became an app of its own (`apitools-asr` →
+// `hear`, DGO-3808). A state that named the part keeps its word under the new id; one whose parent app is enabled
+// and that names neither ran the part, and reads as running the app (`by: migration`, the parent's `linked:` kept).
+var partsBecameApps = []struct{ part, parent, now string }{{"apitools-asr", "apitools", "hear"}}
+
 // retiredAppIDs mirrors RETIRED_APP_IDS: apps that left the product with no app taking their id (DGO-3309). A
 // state that still enables one, or binds a capability to it, is refused: the office still runs it, and the
 // capability's one remaining provider would take it over silently.
@@ -101,6 +106,42 @@ func LoadState(repo string, stdout, stderr io.Writer) (*State, error) {
 				fmt.Fprintf(stderr, "  info  platform.state.yaml: legacy app id '%s' is '%s' now — run apps/%s/hooks/migrate to rewrite the file\n", old, now, now)
 			}
 		}
+	}
+	for _, pb := range partsBecameApps {
+		if _, has := apps.Get(pb.now); has {
+			continue
+		}
+		if e, has := apps.Get(pb.part); has {
+			// the part's calls went where its app's did: the parent's `linked:` is the new app's, unless its own says
+			pe, _ := apps.Get(pb.parent)
+			if m, isMap := e.(*yamlish.Map); isMap && linkedFrom(pe) != "" && linkedFrom(m) == "" {
+				c := yamlish.NewMap()
+				for _, k := range m.Keys() {
+					v, _ := m.Get(k)
+					c.Set(k, v)
+				}
+				c.Set("linked", linkedFrom(pe))
+				e = c
+			}
+			apps.Set(pb.now, e)
+			apps.Delete(pb.part)
+			fmt.Fprintf(stderr, "  info  platform.state.yaml: '%s' was a part of %s and is the app '%s' now — run apps/%s/hooks/migrate to rewrite the file\n", pb.part, pb.parent, pb.now, pb.now)
+			continue
+		}
+		pe, _ := apps.Get(pb.parent)
+		// a `state:` that is not text is where Python's disposition() raises: load_state() lets it pass, and
+		// enabled_ids() names it as it always did
+		if d, err := Disposition(pe); err != nil || d != "enabled" {
+			continue
+		}
+		entry := yamlish.NewMap()
+		entry.Set("state", "enabled")
+		entry.Set("by", "migration")
+		if office := linkedFrom(pe); office != "" {
+			entry.Set("linked", office)
+		}
+		apps.Set(pb.now, entry)
+		fmt.Fprintf(stderr, "  info  platform.state.yaml: %s ran its part '%s', which is the app '%s' now — read as enabled; run apps/%s/hooks/migrate to write it\n", pb.parent, pb.part, pb.now, pb.now)
 	}
 	return &State{Doc: doc, Apps: apps}, nil
 }
@@ -297,6 +338,6 @@ func EnabledIDs(st *State, cat *Catalog) (map[string]bool, error) {
 }
 
 // OnUnlessSaid mirrors ON_UNLESS_SAID: apps an office runs unless its state says otherwise — «מכולות»
-// (DGO-1723), the engine every office's own containers run on already. An office that names it is read as
-// written.
-var OnUnlessSaid = []string{"containers"}
+// (DGO-1723), the engine every office's own containers run on already, and «עדכונים» (DGO-3844), how every
+// office updates. An office that names one is read as written.
+var OnUnlessSaid = []string{"containers", "updates"}

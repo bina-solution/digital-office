@@ -1,0 +1,16 @@
+{
+  "name": "@bina/dsh-image-reader",
+  "description": "A picture in a conversation whose model takes no images is read by the same provider's model that does, and the conversation's model answers from that reading (DGO-3644). Loaded by its path in the image (cordis.patch.yml), not installed.",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "AGPL-3.0-or-later"
+}

@@ -18,6 +18,7 @@ const cc = require('./connections_client');
 const bots = require('../bots/chat_bot');
 const { ProfileStore } = require('./engine/profiles');
 const { makeAuth, makeKeyGuard, keyFrom } = require('./engine/auth');
+const officeIdentity = require('./engine/office_identity');
 const engineRoutes = require('./engine/routes');
 // Memory storage: an attachment's bytes go straight to the engine's object store, so a temp
 // file on this container's disk would only be something to clean up. 50MB matches the relay's
@@ -97,9 +98,30 @@ function register(app, isAuthenticated, opts = {}) {
    * They used `guard`, so any `Authorization: Bearer x` opened them
    * (issues/chat-opens-fifteen-routes-to-any-key-shaped-header-and-never-checks-the-key.yaml).
    */
-  const adminKeyGuard = makeKeyGuard({ profiles, sessionGuard });
-  const auth = makeAuth({ profiles, cc });
+  /**
+   * THE OFFICE'S ACCOUNTS (engine/office_identity.js, DGO-3484): a person the edge vouches for, whom the office did not
+   * declare as the main account, is their OWN profile — made on first arrival, acted as with no key, refused the
+   * admin-only routes. Injectable (`opts.office`, null = off) for the route tests.
+   */
+  const office = opts.office !== undefined ? opts.office : officeIdentity.build({ profiles, cc });
+  const adminKeyGuard = makeKeyGuard({ profiles, sessionGuard, office });
+  const auth = makeAuth({ profiles, cc, office });
   const { withActor } = auth;
+
+  /** A person on their own profile sees the connection bar of ONE: themselves, active. Selecting is selecting that —
+   *  the deployment's binding is the main account's switcher, and they never move it. Anyone else: `next()`, to the
+   *  route as it was. */
+  const ownBar = (answerFor) => async (req, res, next) => {
+    if (!office || keyFrom(req)) return next();
+    let person = null;
+    try {
+      person = await office.answer(req);
+    } catch (e) {
+      return res.status(e.status || 503).json({ error: String(e.message || e) });
+    }
+    if (!person || !person.own) return next();
+    return answerFor(req, res, person.own);
+  };
 
   async function localProfiles() {
     try { return await profiles.list(); } catch { return []; }
@@ -165,6 +187,20 @@ function register(app, isAuthenticated, opts = {}) {
   });
 
   // ── accounts (connections) ─────────────────────────────────────────────────
+  // A person on their own profile (engine/office_identity.js) is answered by these two first, with themselves
+  // alone; anyone else falls through (`next()`) to the same paths below, which are exactly as they were.
+  app.get('/api/accounts', ownBar((req, res, own) => res.json({
+    accounts: [officeIdentity.ownAccountRow(own, bots.attachedTo(own.instance_id))],
+    active: own.instance_id, reachable: true,
+  })));
+  app.post('/api/account/select', ownBar((req, res, own) => {
+    const id = (req.body && req.body.id) || null;
+    if (id && id !== own.instance_id) {
+      return res.status(403).json({ error: `«${own.display_name}» פועל בצ׳אט רק בתור הפרופיל שלו`, profile_id: own.id });
+    }
+    return res.json({ ok: true, active: own.instance_id });
+  }));
+
   app.get('/api/accounts', adminKeyGuard, async (req, res) => {
     try {
       const { instances, reachable, error } = await allInstances();

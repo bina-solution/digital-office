@@ -76,6 +76,13 @@ class FakeServer:
     def list_instances(self, from_vault_only=True):
         return list(self.vault.values())
 
+    def rename_instance(self, iid, label):
+        if not self.vault_up or iid not in self.vault:
+            return False
+        self.vault[iid]["label"] = label
+        self.calls.append(("rename", iid, label))
+        return True
+
     def put_secret(self, iid, secret):
         self.vault[iid]["secret"] = secret
         return True
@@ -94,7 +101,7 @@ sys.modules["mailboxes"] = types.SimpleNamespace(create=SRV.create, set_password
 sys.modules["connections_client"] = types.SimpleNamespace(
     ConnectionsError=ConnectionsError, create_instance=SRV.create_instance, list_instances=SRV.list_instances,
     put_secret=SRV.put_secret, delete_instance=SRV.delete_instance, active=lambda: None, select=lambda iid: None,
-    default_id=lambda: None)
+    default_id=lambda: None, rename_instance=SRV.rename_instance)
 sys.modules["local_app"] = types.SimpleNamespace(USER="indox@office.test", PW="indox", IMAP_HOST="mailserver",
                                                  IMAP_PORT=143, IMAP_SSL=False)
 sys.modules["adapters"] = types.SimpleNamespace(forget=lambda iid: None)
@@ -203,6 +210,18 @@ rec = profiles.ledger()["profiles"].get("noa") or {}
 check(rec.get("office_account") == OTHER and "noa@office.test" in SRV.boxes and rec.get("instance_id") in SRV.vault,
       "a reconcile pass keeps the own mailbox, its connection and its account")
 check(not [a for a in acts if "noa" in a], "…and says nothing about it")
+
+# ── a profile name that changes (the office's language, DGO-3868) renames its vault row too ───────
+_real_declared = profiles.declared
+profiles.declared = lambda: [
+    dict(p, display_name="Admin English") if p.get("id") == "admin" else p for p in _real_declared()]
+profiles.reconcile()
+_adm = profiles.ledger()["profiles"].get("admin") or {}
+_adm_iid = _adm.get("instance_id")
+check(_adm_iid and (SRV.vault.get(_adm_iid) or {}).get("label") == "Admin English"
+      and ("rename", _adm_iid, "Admin English") in SRV.calls,
+      "a renamed declared profile renames its vault row's label (credential and id untouched)")
+profiles.declared = _real_declared
 
 # ── a removed address is never made again for another account: its mail is still on disk ────────
 profiles.delete_profile("noa@office.test")

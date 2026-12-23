@@ -353,6 +353,15 @@ def test_an_office_runs_the_runtime_unless_its_state_says_otherwise():
     assert rc.enabled_ids(state("lib"), catalog(app("lib"))) == {"lib"}
 
 
+def test_every_office_runs_its_updates_unless_its_state_says_otherwise():
+    """DGO-3844: «עדכונים» is how every office updates — the door to its facts and its one choice — so a state
+    that never learnt its name runs it, and one that names it off is read as written."""
+    cat = catalog(app("updates", layer=1), app("lib"))
+    assert rc.enabled_ids(state("lib"), cat) == {"lib", "updates"}
+    assert rc.enabled_ids({"apps": {"lib": {"state": "enabled"}, "updates": {"state": "disabled"}}}, cat) == {"lib"}
+    assert rc.enabled_ids({"apps": {"lib": {"state": "enabled"}, "updates": {"state": "archived"}}}, cat) == {"lib"}
+
+
 def test_a_container_app_with_no_runtime_in_the_catalog_is_an_error():
     cat = catalog({**app("web"), "compose": "docker-compose.yml"})
     _, diags = rc.resolve(cat, state("web"))
@@ -1579,3 +1588,82 @@ def test_the_go_twin_renames_the_same_app_ids():
     src = (HERE.parents[1] / "packaging/dgo/internal/compiler/state.go").read_text(encoding="utf-8")
     table = re.search(r"var legacyAppIDs = \[\]struct\{ old, now string \}\{(.*)\}\n", src)
     assert table and re.findall(r'\{"([^"]+)", "([^"]+)"\}', table.group(1)) == list(rc.LEGACY_APP_IDS.items())
+    parts = re.search(r"var partsBecameApps = \[\]struct\{ part, parent, now string \}\{(.*)\}\n", src)
+    assert parts and [(a, (b, c)) for a, b, c in re.findall(r'\{"([^"]+)", "([^"]+)", "([^"]+)"\}', parts.group(1))] \
+        == list(rc.PARTS_BECAME_APPS.items())
+
+
+def test_a_part_that_became_an_app_runs_where_the_part_ran(tmp_path, monkeypatch, capsys):
+    """DGO-3808: apitools' part `apitools-asr` is the app hear. An office whose apitools is on and whose state names
+    neither ran the transcriber (an unnamed part runs), so it reads as running hear — with apitools' `linked:`, which
+    pointed the transcriber's calls at the office that hears. A state that named the part keeps its word; one that
+    names hear is read as written; an apitools that is off, or a line nobody can read, brings nothing."""
+    path = tmp_path / "platform.state.yaml"
+    monkeypatch.setattr(rc, "STATE", path)
+
+    def read(body):
+        path.write_text("schema_version: 1\napps:\n" + body, encoding="utf-8")
+        return rc.load_state()["apps"]
+
+    apps = read("  apitools: { state: enabled, linked: dell }\n")
+    assert apps["hear"] == {"state": "enabled", "by": "migration", "linked": "dell"}
+    assert "apitools ran its part 'apitools-asr', which is the app 'hear' now" in capsys.readouterr().err
+    apps = read("  apitools: { state: enabled }\n  apitools-asr: { state: disabled, by: cli }\n")
+    assert "apitools-asr" not in apps and apps["hear"] == {"state": "disabled", "by": "cli"}
+    assert "'apitools-asr' was a part of apitools and is the app 'hear' now" in capsys.readouterr().err
+    apps = read("  apitools: { state: enabled }\n  hear: { state: disabled, linked: dell }\n")
+    assert apps["hear"] == {"state": "disabled", "linked": "dell"} and not capsys.readouterr().err
+    assert "hear" not in read("  apitools: { state: disabled }\n")
+    assert "hear" not in read("  apitools: { state: 5 }\n")
+
+
+def test_resolve_pulls_in_a_part_that_became_an_app_where_the_part_ran():
+    """DGO-3808, resolve()'s half (load_state's is above): a part ran wherever its app ran unless the office named it,
+    and a part the office named off still ran while an app of the plan used what it serves. So apitools pulled in by
+    INDOX brings hear on an office whose state names no hear, and a hear line that is off stays on while Meet uses
+    `speech`. Archived stays out, an off line with no user of `speech` stays off, and an office with no apitools never
+    ran the part. The Go twin is TestResolvePullsInAPartThatBecameAnApp, with the same cases and sentences."""
+    cat = catalog(app("apitools", caps=[cap("ocr")]), app("hear", caps=[cap("speech")]),
+                  app("indox", use=[use("ocr")]), app("meet", use=[use("speech", strength="wants")]))
+    assert rc.PARTS_BECAME_APPS == {"apitools-asr": ("apitools", "hear")}
+
+    order, diags = rc.resolve(cat, state("indox"))
+    assert {"apitools", "hear"} <= set(order)
+    assert ("info", "hear: pulled in — its part 'apitools-asr' ran wherever apitools runs, and this office names no "
+                    "'hear'") in diags
+
+    order, diags = rc.resolve(cat, {"apps": {"apitools": {"state": "enabled"}, "meet": {"state": "enabled"},
+                                             "hear": {"state": "disabled", "by": "cli"}}})
+    assert "hear" in order
+    assert ("info", "hear: pulled in — meet uses what it serves, as it did as apitools's part 'apitools-asr'") in diags
+
+    order, _ = rc.resolve(cat, {"apps": {"apitools": {"state": "enabled"}, "hear": {"state": "disabled"}}})
+    assert "hear" not in order                      # off, and nothing of the plan uses speech
+    order, _ = rc.resolve(cat, {"apps": {"apitools": {"state": "enabled"}, "meet": {"state": "enabled"},
+                                         "hear": {"state": "archived"}}})
+    assert "hear" not in order                      # archived is the office's last word
+    order, _ = rc.resolve(cat, state("meet"))
+    assert "apitools" not in order and "hear" not in order   # no apitools here: its part never ran
+
+
+def test_a_capability_door_is_found_by_its_name_while_two_offices_disagree_on_its_app():
+    """DGO-3808: `speech` moved from apitools to hear. The HP on the new line calls http://hear:8987; the Dell, still on
+    the old one, offers `speech` as apitools'. The call still reaches the Dell's door — by the capability's name, and
+    only for a capability: a tile is matched by its app, and a named office is never swapped for another."""
+    cat = {"hear": app("hear", caps=[{"name": "speech", "endpoint": "http://hear:8987", "link": True}]),
+           "wiki": {**app("wiki"), "routing": [{"host": "wiki", "port": 80,
+                    "module": {"alias": "speech", "url": "http://wiki:80"}}]}}
+    old_dell = [{"office": "dell", "link_port": 9005, "apps": [],
+                 "services": [{"app": "apitools", "alias": "speech", "port": 8987}]}]
+    assert rc.link_endpoints(cat, set(), old_dell)["http://hear:8987"] == "http://speech.dell:9005"
+    assert rc.link_endpoints(cat, {"hear"}, old_dell, {"hear": {"state": "enabled", "linked": "dell"}}) == {
+        "http://hear:8987": "http://speech.dell:9005"}
+    assert rc.link_endpoints(cat, set(), old_dell, {"hear": {"state": "disabled", "linked": "dell"}})[
+        "http://hear:8987"] == "http://speech.dell:9005"
+    # a tile whose alias is a capability's name is not that capability's door
+    assert "http://wiki:80" not in rc.link_endpoints(cat, set(), old_dell)
+    # the office the line names, and no other
+    notes = []
+    other = [{**old_dell[0], "office": "macbook"}]
+    got = rc.link_endpoints(cat, set(), other, {"hear": {"state": "disabled", "linked": "dell"}}, notes)
+    assert "http://hear:8987" not in got and any("dell gives no `speech`" in n for n in notes), notes

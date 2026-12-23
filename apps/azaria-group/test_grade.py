@@ -116,7 +116,11 @@ class GradeTests(unittest.TestCase):
         self.assertEqual(code, 0)
 
     def test_a_relay_silent_three_minutes_is_down(self):
-        self.assertEqual(channel.grade(relay(at=iso(NOW - 170)), ACCOUNT, NOW)[0], 0)
+        self.assertEqual(channel.grade(relay(at=iso(NOW - 80)), ACCOUNT, NOW)[0], 0, "inside its minute and the grace")
+        # DGO-3822: a status that missed its minute is no ✅ — Examplen's read «works» at 2 minutes, its relay stopped
+        code, _, _, facts = channel.grade(relay(at=iso(NOW - 170)), ACCOUNT, NOW)
+        self.assertEqual(code, 1)
+        self.assertIn("missed its minute", facts["problems"][0]["text"])
         self.assertEqual(channel.grade(relay(at=iso(NOW - 190)), ACCOUNT, NOW)[0], 2, "v040-218: red within 3 min")
 
     def test_a_relay_that_said_it_waits_is_not_down(self):

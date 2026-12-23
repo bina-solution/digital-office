@@ -72,6 +72,10 @@ REGISTRY = {"apps": [
     {"app": "dashboard", "alias": "dashboard", "name": "מרכז הבקרה", "port": 80},
     {"app": "drive", "alias": "drive", "name": "קבצים", "port": 8975},
     {"app": "calculator", "alias": "calculator", "name": "מחשבון", "port": 8997}]}
+#: The HP's registry for THE REAL FILE: since 2026-12-21 the agent's tile «bina» is azaria's, bina-ds's clone that
+#: replaces it, and bina-ds's tile is «bina-ds-old» (apps/*/app.json, 611b4e50b; herd.yaml bc48cd6e8, DGO-3933)
+REAL_REGISTRY = {"apps": [dict(r, alias="bina-ds-old") if r["app"] == "bina-ds" else r for r in REGISTRY["apps"]] + [
+    {"app": "azaria", "alias": "bina", "name": "עזריה", "port": 3081}]}
 #: The HP's `serve:` after 12:56 — the seven apps the answerer declared — and vps1's narrowing as it was
 INCIDENT = {"newsflow": {"port": 8991}, "drive": {"port": 8975}, "computers": {"port": 8977},
             "telegram": {"port": 8984}, "calculator": {"port": 8997}, "project-pln": {"port": 80},
@@ -85,7 +89,8 @@ def check(cond, what):
         FAIL.append(what)
 
 
-def setup(me: str, serve: dict, herd: str | None = HERD, my_key: str | None = None, records: dict = RECORDS):
+def setup(me: str, serve: dict, herd: str | None = HERD, my_key: str | None = None, records: dict = RECORDS,
+          registry: dict | None = None):
     """A scratch office called `me`: home.json with `serve`, the herd file, its registry and its peers' records."""
     state = Path(os.environ["DGO_STATE_DIR"])
     key = my_key if my_key is not None else KEY.get(me, OTHER)
@@ -96,7 +101,7 @@ def setup(me: str, serve: dict, herd: str | None = HERD, my_key: str | None = No
     give.HERD_FILE = d / "herd.yaml"
     app.HERD_FILE = d / "herd.yaml"
     reg = Path(tempfile.mkdtemp(prefix="dgo-give-reg-"))
-    (reg / "office.apps.json").write_text(json.dumps(REGISTRY), encoding="utf-8")
+    (reg / "office.apps.json").write_text(json.dumps(registry or REGISTRY), encoding="utf-8")
     os.environ["DGO_REGISTRY_DIR"] = str(reg)
     app.REGISTRY_DIR = str(reg)
     idmod.public = lambda: {"office": me, "wg": key}
@@ -354,7 +359,7 @@ def main() -> int:
 
     # ── THE REAL FILE ──────────────────────────────────────────────────────────────────────────────────────────
     real = (REPO / "apps" / "computers" / "herd.yaml").read_text(encoding="utf-8")
-    setup("hp-laptop", INCIDENT, herd=real)
+    setup("hp-laptop", INCIDENT, herd=real, registry=REAL_REGISTRY)
     for peer, apps in (("vps1", ("bina", "bina-claude", "browser42", "plane")), ("macbook", ("bina", "computers"))):
         for a in apps:
             check(a in given(peer), f"apps/computers/herd.yaml gives {peer} the HP's {a}: {given(peer)}")

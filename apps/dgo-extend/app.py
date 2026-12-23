@@ -4795,7 +4795,7 @@ class _PairPorts:
     def publishable(self) -> list[dict]:
         """This office's own apps — the compiled registry, the one list of "our apps"."""
         return [{"alias": r.get("alias"), "app": r.get("app") or r.get("alias"),
-                 "name": r.get("name") or r.get("alias"), "port": r.get("port"),
+                 "name": r.get("name") or r.get("alias"), "name_en": r.get("name_en") or "", "port": r.get("port"),
                  "agent_api_port": r.get("agent_api_port")}
                 for r in (catalog.load_registry(REGISTRY_DIR).get("apps") or [])
                 if isinstance(r, dict) and r.get("alias")

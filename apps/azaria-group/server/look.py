@@ -47,6 +47,7 @@ import struct
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import zlib
@@ -157,6 +158,30 @@ def get(url, timeout=30, top=MAX_LOGO) -> bytes:
     return data
 
 
+def phone_link(row) -> str:
+    """Where a field of «זהות» is filled, as a link a phone opens (DGO-3822). «זהות»'s own link (/api/where) is kept
+    when it names a host a phone reaches. Its default DIGITAL_ASSETS_PUBLIC_URL is http://digital-assets.localhost,
+    which no phone resolves (RFC 6761): Examplen's `channel status` linked it. So that link, or one with no host, becomes
+    the console's `/go/digital-assets.<office>/s/<section>?slot=<key>` (links.py: a path the console resolves, which
+    «זהות» turns into its own screen, adoptPathRoute), on the console every link the group is given opens on."""
+    link = str(row.get("link") or "")
+    host = (urllib.parse.urlsplit(link).hostname or "").lower()
+    if host and host != "localhost" and not host.endswith(".localhost"):
+        return link
+    try:
+        import commands  # noqa: PLC0415 — the relay's: CONSOLE, the hub's console (DGO-1433), never written twice
+        console = commands.CONSOLE
+    except Exception:  # noqa: BLE001 — no console known here: «זהות»'s own link, as before
+        console = ""
+    slot = str(row.get("slot") or "")
+    if not console or not slot:
+        return link
+    office = (os.getenv("DGO_OFFICE_ID") or "").strip().lower()
+    return "%s/go/digital-assets%s/s/%s?slot=%s" % (console, "." + office if office else "",
+                                                     urllib.parse.quote(str(row.get("section") or "identity"), safe=""),
+                                                     urllib.parse.quote(slot, safe=""))
+
+
 def office_logo(base=None, fetch=None) -> dict:
     """The office's logo as «זהות» gives its products (GET /api/brand) → {png, sha, name}; or {why, he, link} — the link
     is «זהות»'s own place to fill it (GET /api/where), so the status hands it over rather than describe the way — with
@@ -181,7 +206,7 @@ def office_logo(base=None, fetch=None) -> dict:
         link = ""
         try:
             rows = _json(fetch(base + "/api/where", 10, 1 << 20)).get("fields") or []
-            link = next((str(f.get("link") or "") for f in rows if isinstance(f, dict) and f.get("field") == "logo_square"), "")
+            link = next((phone_link(f) for f in rows if isinstance(f, dict) and f.get("field") == "logo_square"), "")
         except (OSError, ValueError, http.client.HTTPException):
             pass
         return {"why": "no logo in «זהות» yet" + (" — " + link if link else ""),

@@ -55,6 +55,10 @@ services:
     # from loopback (src/api/middleware/edge_caller.js). warn names every other caller in the log and lets it
     # through; enforce refuses it — after the offices' logs are read.
     - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+    # Which identity service the edge asks, with the edge's default: on forward-auth a GROUP is an identity too, so
+    # the office's `admins` keep chat's main account and everyone else is their own profile
+    # (chatapi/engine/office_identity.js, DGO-3484).
+    - DGO_IDENTITY=${DGO_IDENTITY:-authentik}
     - CHAT_CALLER_MODE=${CHAT_CALLER_MODE:-warn}
     - CHAT_API_TOKEN=${CHAT_API_TOKEN:-}
     - CHAT_READ_TOKEN=${CHAT_READ_TOKEN:-}
@@ -108,6 +112,8 @@ services:
     volumes:
     - ${WHATSAPP_DATA_DIR:-./data}:/app/data
     - wa_media:/wa_media
+    # the office's compiled registry — its locale.json names the profiles in the office's language (DGO-3868)
+    - ../../.generated/registry:/registry:ro
     networks:
     - traefik-network
     healthcheck:

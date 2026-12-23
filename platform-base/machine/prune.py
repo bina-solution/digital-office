@@ -1,7 +1,7 @@
 """prune — the declared disk cleanup: what nothing uses goes, each app's newest rollback tag stays (DGO-2874).
 
     ./dgo machine prune            what it would remove and what it keeps, and why — nothing is removed
-    ./dgo machine prune --apply    remove it: stopped containers left behind (never a compose service's), then every
+    ./dgo machine prune --apply    remove it: stopped containers left behind (never a declared service's), then every
                                    image no container uses except each app's newest rollback tag, then the build cache;
                                    the disk's free space before and after
     … --json                       the report as the API answers it
@@ -52,12 +52,114 @@ KEEP = "binaos.keep"
 FRESH_S = 3600
 
 
-def leftover(c: dict) -> bool:
-    """A stopped container nobody starts again (COMPOSE_PROJECT above)."""
+def leftover(c: dict, orphaned: frozenset | set = frozenset()) -> bool:
+    """A stopped container nobody starts again (COMPOSE_PROJECT above), or one `orphans` found."""
     labels = c.get("Labels") or {}
     if c.get("State") not in STOPPED or IDLE in labels or str(labels.get(KEEP, "")).lower() == "true":
         return False
-    return COMPOSE_PROJECT not in labels or labels.get(COMPOSE_ONEOFF) == "True"
+    return COMPOSE_PROJECT not in labels or labels.get(COMPOSE_ONEOFF) == "True" or c.get("Id") in orphaned
+
+
+#: …and a compose service its own project no longer declares (DGO-3883). The compiler drops a disabled app's services,
+#: so nothing starts its container again: compose calls it an orphan (`up --remove-orphans`). vps1's examplex-staging sat
+#: exited four weeks and the HP's community stack two, each holding its image, kept by the rule above. Which services a
+#: project declares is read from the files its RUNNING containers name (their config_files label) and what they
+#: include, in the working_dir it was last compiled in (orphans), through the host's root: on the HP that read gave 85
+#: services, and `dc config --services` 85 (2026-12-21). A file named there that is gone is skipped, since the next
+#: `dc up` cannot use it either. A file that cannot be read or parsed, or a read that misses a service that RUNS, is not
+#: trusted: nothing of that project goes on this ground. A project with nothing running is never judged here.
+SERVICE, CONFIG_FILES, WORKING_DIR = ("com.docker.compose.service", "com.docker.compose.project.config_files",
+                                      "com.docker.compose.project.working_dir")
+
+
+#: A compose file written in the last FRESH_FILE_S may be half written: the compiler truncates, then writes.
+FRESH_FILE_S = 120
+
+
+def declared(files: set[str], workdir: str, host_root: Path) -> set[str] | None:
+    """The services these compose files declare, with their includes; None when the read is not to be trusted. An
+    include resolves against the project directory of the file that names it, as compose does: the working_dir for the
+    files the containers name; for an included file its entry's `project_directory`, else its own folder."""
+    try:
+        import yaml
+    except ImportError:
+        return None
+    on_host = lambda p: host_root / p.lstrip("/")  # noqa: E731
+    join = lambda base, p: os.path.normpath(p if p.startswith("/") else f"{base}/{p}")  # noqa: E731
+    seen: set[str] = set()
+
+    def read(path: str, base: str, depth: int) -> set[str] | None:
+        if depth > 4:
+            return None
+        if path in seen:
+            return set()
+        seen.add(path)
+        try:
+            f = on_host(path)
+            if time.time() - f.stat().st_mtime < FRESH_FILE_S:
+                return None
+            doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+        except (OSError, ValueError, yaml.YAMLError):
+            return None
+        if not isinstance(doc, dict):
+            return None
+        services, includes = doc.get("services") or {}, doc.get("include") or []
+        if not isinstance(services, dict) or not isinstance(includes, list):
+            return None
+        out = set(services)
+        if any(not isinstance(k, str) for k in out):    # YAML 1.1: a service named `on` or `no` reads as a bool
+            return None
+        for inc in includes:
+            spec = {"path": inc} if isinstance(inc, str) else inc if isinstance(inc, dict) else {}
+            ps, pd = spec.get("path"), spec.get("project_directory")
+            for p in [ps] if isinstance(ps, str) else ps if isinstance(ps, list) else [None]:
+                if not isinstance(p, str) or (pd is not None and not isinstance(pd, str)):
+                    return None
+                target = join(base, p)
+                got = read(target, join(base, pd) if pd else os.path.dirname(target), depth + 1)
+                if got is None:
+                    return None
+                out |= got
+        return out
+
+    names: set[str] = set()
+    for f in sorted(files):
+        try:
+            if not on_host(f).exists():
+                continue
+        except OSError:
+            return None
+        got = read(f, workdir, 0)
+        if got is None:
+            return None
+        names |= got
+    return names
+
+
+def orphans(containers: list[dict], host_root: Path) -> set[str]:
+    """Ids of the stopped containers whose compose service their own project no longer declares (SERVICE above)."""
+    projects: dict[str, list[dict]] = {}
+    for c in containers:
+        labels = c.get("Labels") or {}
+        if labels.get(COMPOSE_PROJECT) and labels.get(SERVICE):
+            projects.setdefault(labels[COMPOSE_PROJECT], []).append(c)
+    out: set[str] = set()
+    for cs in projects.values():
+        running = [c for c in cs if c.get("State") not in STOPPED]
+        if not running or not any(c.get("State") in STOPPED for c in cs):
+            continue
+        # the project as it was last compiled: the files of its newest running container's working_dir. The HP's
+        # office runs from two (2026-12-21), 65 containers made from its checkout and 14 still from the one it moved
+        # from on C:, whose read through drvfs ran past two minutes; every running service of the project, wherever
+        # it was made from, must still be in this read
+        workdir = str(max(running, key=lambda c: c.get("Created") or 0)["Labels"].get(WORKING_DIR) or "")
+        files = {f for c in running if c["Labels"].get(WORKING_DIR) == workdir
+                 for f in str(c["Labels"].get(CONFIG_FILES) or "").split(",") if f}
+        names = declared(files, workdir, host_root) if workdir and files else None
+        if not names or any(c["Labels"][SERVICE] not in names for c in running):
+            continue
+        out |= {c["Id"] for c in cs if c.get("State") in STOPPED and c["Labels"][SERVICE] not in names}
+    return out
 
 
 class Busy(Exception):
@@ -186,9 +288,11 @@ def _free(path) -> int | None:
         return None
 
 
-def run(api, dry_run: bool = True, heavy: dict | None = None, path=None, caller: str | None = None) -> dict:
+def run(api, dry_run: bool = True, heavy: dict | None = None, path=None, caller: str | None = None,
+        host_root: Path | None = None) -> dict:
     """The cleanup on the low-level docker API, and its report: what was (or would be) removed, what is kept and why.
-    `caller` is `<pid>@<host>` of a job that holds the slot itself (own_hold); its own hold does not stop it."""
+    `caller` is `<pid>@<host>` of a job that holds the slot itself (own_hold); its own hold does not stop it.
+    `host_root` is where this container sees the host's / (the compose files `orphans` reads)."""
     own = own_hold(heavy or {}, caller)
     heavy = {k: v for k, v in (heavy or {}).items() if k != "holder_line"}
     if own:
@@ -203,10 +307,15 @@ def run(api, dry_run: bool = True, heavy: dict | None = None, path=None, caller:
                    "cannot be ruled out")
     before = _free(path)
     every = api.containers(all=True) or []
-    gone = [c for c in every if leftover(c)]
-    said_c = [{"name": _name(c), "image": c.get("Image"), "status": c.get("Status")} for c in gone]
+    try:   # the cleanup never depends on this step: anything it did not foresee judges nothing
+        orphaned = orphans(every, Path(os.getenv("HOST_ROOT", "/host/root")) if host_root is None else host_root)
+    except Exception:
+        orphaned = set()
+    gone = [c for c in every if leftover(c, orphaned)]
+    said_c = [{"name": _name(c), "image": c.get("Image"), "status": c.get("Status"),
+               **({"why": "its service is no longer declared"} if c.get("Id") in orphaned else {})} for c in gone]
     containers: dict = {"remove": said_c, "refused": [],
-                        "keep_stopped": sum(1 for c in every if c.get("State") in STOPPED and not leftover(c))}
+                        "keep_stopped": sum(1 for c in every if c.get("State") in STOPPED and not leftover(c, orphaned))}
     gone_ids = {c["Id"] for c in gone}
     if not dry_run:
         for s, c in zip(said_c, gone):
@@ -273,7 +382,8 @@ def text(rep: dict) -> str:
     ct = rep["containers"]
     out.append(f"stopped containers: {verb} {len(ct['remove'])} left behind; kept {ct['keep_stopped']} that are started "
                "again or declared kept (a compose service asleep on demand, held, or a finished one-shot; binaos.keep)")
-    out += [f"  {x['name']}  {x['image']}  {x['status']}" for x in ct["remove"]]
+    out += [f"  {x['name']}  {x['image']}  {x['status']}" + (f"  ({x['why']})" if x.get("why") else "")
+            for x in ct["remove"]]
     out += [f"  refused: {x['name']}  {x['why']}" for x in ct["refused"]]
     name = lambda r: ", ".join(r["tags"]) or ", ".join(r["digests"]) or r["id"][7:19]  # noqa: E731
     out.append(f"images: {verb} {len(im['remove'])}, about {_gb(im['unique_bytes_estimate'])} of their own layers by "
@@ -323,7 +433,8 @@ def main(argv: list[str]) -> None:
             pass
     client = docker.from_env(timeout=540)
     try:
-        rep = run(client.api, dry_run=not apply, heavy=heavy, path=free_path(client.api, host), caller=caller)
+        rep = run(client.api, dry_run=not apply, heavy=heavy, path=free_path(client.api, host), caller=caller,
+                  host_root=host)
     except Busy as e:
         sys.exit(f"machine prune: {e} — nothing was removed")
     finally:

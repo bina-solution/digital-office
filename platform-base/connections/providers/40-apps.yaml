@@ -189,6 +189,16 @@
   probe: {type: present}
   wizard: "guided capture"
 
+- id: openrouter-key
+  title: OpenRouter API key
+  kind: text-secret
+  env: OPENROUTER_API_KEY
+  # consumers: DERIVED from each app\'s connections[] (see catalog()) — do not author
+  optional: true
+  now: "vault -> bina-ds (its openrouter pi-ai route reads OPENROUTER_API_KEY per request, every model OpenRouter serves; pasted on Azaria's providers sheet — msg 6480, DGO-3871). Made at https://openrouter.ai/settings/keys"
+  probe: {type: present}
+  wizard: "guided capture"
+
 - id: mcp-token-portable-ubuntu
   title: The office's MCP door (azaria-tools), the Dell's token (portable-ubuntu)
   kind: text-secret

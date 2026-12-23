@@ -810,9 +810,9 @@ ${c1}Lifecycle${c0}
   dgo verify [dependencies]  readiness gate: host + stack + n8n creds/keys (exits non-zero if broken)
   dgo update <app…>      deploy a rebuilt app and PROVE it landed: build, replace only when the
                           built image differs from the one the container runs, wait for its
-                          healthcheck, roll back if it never gets healthy. An app that updates
-                          ITSELF declares a \`hooks/update\` and is handed to that door instead
-                          (which continues the conversation that asked).
+                          healthcheck, roll back if it never gets healthy. An app that brings
+                          ITSELF up to date declares a \`hooks/update\` and is handed to that door
+                          instead (which continues the conversation that asked).
   dgo follow [--dry-run|heal|status|install]  this office takes DGO_FOLLOW (.env, e.g. dgo-stable) BY ITSELF:
                           a host timer merges its newest commit with green gates into DGO_BRANCH, runs
                           \`dgo run\`, keeps it only if every service stays healthy (else rolls back), and
@@ -1402,15 +1402,19 @@ for s in (d.get("services") or {}).values():
     #                                                                  reading /api/reconcile makes)
     # An app HELD UP because an enabled app requires it is inside the closure and stays a real one.
     off="$(off_services || true)"
+    # …and an on-demand app autoheal put to sleep is asleep, not DOWN: opening it starts it (lib.sh: asleep_containers,
+    # the apps screen's own rule — DGO-3792). One it cannot read counts every container, as before.
+    asleep="$(asleep_containers || true)"
     # the engine's list first: a `docker ps` that failed must not reach the count as «0 up / 0 declared on»
     _ps_ok=1
     _ps_out="$(docker ps -a --format '{{.Names}}\t{{.Status}}\t{{.Label "com.docker.compose.service"}}')" \
       || { not_checked "the running list (docker ps)" $?; _ps_ok=; }
     [ -z "${_ps_ok}" ] || printf '%s\n' "${_ps_out}" \
-      | awk -F'\t' -v dn="-${DN}" -v off="${off}" -v cg="${cg}" -v cy="${cy}" -v cr="${cr}" -v c0="${c0}" -v cli="${CLI}" '
+      | awk -F'\t' -v dn="-${DN}" -v off="${off}" -v asleep="${asleep}" -v cg="${cg}" -v cy="${cy}" -v cr="${cr}" -v c0="${c0}" -v cli="${CLI}" '
         BEGIN { n = split(off, r, "\n")
                 for (i = 1; i <= n; i++) { split(r[i], c, "\t")
-                  if (c[1] != "") { app[c[1]] = c[2]; dispo[c[1]] = c[3] } } }
+                  if (c[1] != "") { app[c[1]] = c[2]; dispo[c[1]] = c[3] } }
+                n = split(asleep, z, "\n"); for (i = 1; i <= n; i++) if (z[i] != "") zz[z[i]] = 1 }
         {
           if (index($1, dn) == 0) next                      # another stack'"'"'s container, or not ours
           if ($3 in app) {                                  # its app is declared off
@@ -1423,6 +1427,9 @@ for s in (d.get("services") or {}).values():
             }
             next
           }
+          if (($1 in zz) && $2 !~ /^Up /) {                 # asleep on demand: opening it starts it — never DOWN
+            slept = slept sprintf("%s%s", (slept == "" ? "" : ", "), ($3 != "" ? $3 : $1)) ; next
+          }
           total++
           if ($2 ~ /^Up /) { up++ ; if ($2 ~ /healthy/) healthy++ }
           else if ($2 !~ /^Exited \(0\)/) down = down sprintf("%s  %sDOWN:%s %s (%s)", (down == "" ? "" : "\n"), cr, c0, $1, $2)
@@ -1430,6 +1437,7 @@ for s in (d.get("services") or {}).values():
         END {
           printf "  containers: %s%d up%s / %d declared on (%d healthy; one-shot init containers exit 0)\n", cg, up, c0, total, healthy
           if (down != "") printf "%s\n", down
+          if (slept != "") printf "  asleep on demand: %s — stopped, not crashed; opening one starts it, unless the apps screen holds it\n", slept
           if (offc > 0) {
             m = split(ord, a, "\n") ; named = ""
             for (i = 1; i <= m; i++) if (a[i] != "") named = named (named == "" ? "" : ", ") a[i] " (" per[a[i]] ")"

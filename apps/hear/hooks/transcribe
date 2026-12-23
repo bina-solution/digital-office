@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+#: transcribe <file> [--model ivrit|whisper] [--language he|en|auto] [--format txt|json|verbose_json|vtt|srt|docx] [--speakers N] [--prompt "words"] [--async|--wait] [--json] — the transcript of an audio or video file:  ./dgo hear transcribe note.ogg
+# The file goes to hear's own /transcribe on stdin (cli.sh): short audio is answered now, long audio (over 120 s) is a
+# job — its id is printed, or with --wait its progress on stderr and then the transcript.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../cli.sh"
+f="${1:-}"
+if [ -z "${f}" ] || [ "${f#--}" != "${f}" ]; then
+  echo "usage: ./dgo hear transcribe <file> [--model ivrit|whisper] [--language he|en|auto] [--format …] [--wait] [--json]" >&2
+  exit 2
+fi
+[ -f "${f}" ] || { echo "hear: no such file: ${f}" >&2; exit 1; }
+shift
+hear_cli transcribe --name "$(basename -- "${f}")" "$@" < "${f}"

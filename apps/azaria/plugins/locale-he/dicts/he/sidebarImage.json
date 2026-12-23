@@ -1,0 +1,13 @@
+{
+ "failed": "לא ניתן להציג את התמונה הזו.",
+ "loading": "מעבד את המסמך...",
+ "preview": "תצוגה מקדימה של תמונה: {name}",
+ "title": "תמונה",
+ "unsupported": "תצוגה מקדימה של תמונה דורשת את תוכן הקובץ המלא.",
+ "zoomControls": "פקדי זום",
+ "zoomFitWidth": "התאמה לרוחב",
+ "zoomIn": "הגדלה",
+ "zoomMenu": "בחירת זום",
+ "zoomOut": "הקטנה",
+ "zoomValue": "{percent}%"
+}

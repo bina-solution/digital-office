@@ -27,7 +27,7 @@ import owner_link  # noqa: E402
 CODE = "c0de" * 12
 LINK = "https://signin.examplen.example.co.il/setup?code=%s&rd=https://console.examplen.example.co.il/" % CODE
 TOKEN = "123456789:" + "A" * 35
-EXAMPLEN, OWNER, FROM = "examplen.client@example.com", "pm@example.com", "person77@example.com"
+EXAMPLEN, OWNER, FROM = "examplen.client@example.com", "pm@example.com", "person82@example.com"
 TIMED_OUT = "connect to gmail-smtp-in.l.google.com[93.184.216.4]:25: Connection timed out"
 
 
@@ -72,8 +72,30 @@ def send(argv, dc=None, urlopen=None):
 
 
 def body(raw) -> str:
+    """The message's text: its plain part (since DGO-3813 the card sits beside it, multipart/alternative)."""
     return email.message_from_bytes(raw if isinstance(raw, bytes) else raw.encode(), policy=email.policy.default) \
-        .get_content()
+        .get_body(preferencelist=("plain",)).get_content()
+
+
+def test_the_invitation_is_the_card_with_azaria():
+    raw = owner_link.compose(EXAMPLEN, "person83@example.com", "לקוח לדוגמה", "הזמנה ללשכה לקוח לדוגמה",
+                             "text " + LINK, "<id@x>", owner_link.card_fields("invite", LINK, "לקוח לדוגמה", "דוגמה"))
+    m = email.message_from_bytes(raw, policy=email.policy.default)
+    assert m.get_content_type() == "multipart/alternative"
+    assert LINK in m.get_body(preferencelist=("plain",)).get_content()
+    card = m.get_body(preferencelist=("html",)).get_content()
+    images = {p["Content-ID"]: p for p in m.walk() if p.get_content_maintype() == "image"}
+    assert sorted(images) == ["<azaria-hello>", "<dgo-mark>"], sorted(images)
+    gif, png = images["<azaria-hello>"], images["<dgo-mark>"]
+    assert gif.get_content_type() == "image/gif" and gif.get_content()[:6] == b"GIF89a"
+    assert int.from_bytes(gif.get_content()[6:8], "little") == 320   # the light wave, drawn for a 160 px square
+    assert png.get_content_type() == "image/png" and png.get_content()[:4] == b"\x89PNG"
+    assert '<table lang="he" dir="rtl"' in card   # the direction Gmail keeps (it drops the html element's)
+    pal = owner_link.palette()
+    for want in ('src="cid:azaria-hello"', 'src="cid:dgo-mark"', "שלום דוגמה", "הוזמנת ללשכה הדיגיטלית לקוח לדוגמה",
+                 LINK.replace("&", "&amp;"), pal["mark-tile"], pal["ink"]):
+        assert want in card, want
+    assert "{{" not in card and "<!--" not in card and "font-size:36px" not in card   # no code block in an invitation
 
 
 def no_code_in(dc):
@@ -90,8 +112,8 @@ def test_mask_and_env_value():
     with tempfile.TemporaryDirectory() as d:
         env = os.path.join(d, ".env")
         with open(env, "w") as f:
-            f.write("A=person78@example.com  # the owner\nB='person79@example.com'\n")
-        assert owner_link.env_value(env, "A") == "person78@example.com" and owner_link.env_value(env, "B") == "person79@example.com"
+            f.write("A=person84@example.com  # the owner\nB='person85@example.com'\n")
+        assert owner_link.env_value(env, "A") == "person84@example.com" and owner_link.env_value(env, "B") == "person85@example.com"
 
 
 def test_mail_sent_says_where_and_never_the_code():
@@ -146,7 +168,7 @@ def test_mail_through_a_content_filter_is_followed_to_its_real_delivery():
 def test_mail_to_an_alias_is_read_by_orig_to():
     def aliased(qid, msgid, to, verdict):
         return ["x postfix/cleanup[7]: %s: message-id=%s" % (qid, msgid),
-                "x postfix/lmtp[9]: %s: to=<person80@example.com>, orig_to=<%s>, relay=dovecot, status=sent "
+                "x postfix/lmtp[9]: %s: to=<person86@example.com>, orig_to=<%s>, relay=dovecot, status=sent "
                 "(250 2.0.0 Saved)" % (qid, to)]
     rc, out = send(["--email=" + EXAMPLEN, "--from=" + FROM], FakeDC(lines=aliased))
     assert rc == 0 and out.strip() == "sent to n...@example.com", out
@@ -245,6 +267,9 @@ def run_hook(verdict, *hook_args, runs=1, then_env=""):
         os.makedirs(os.path.join(d, "bin"))
         shutil.copy(os.path.join(HERE, "hooks", "owner-link"), os.path.join(fa, "hooks", "owner-link"))
         shutil.copy(os.path.join(HERE, "owner_link.py"), os.path.join(fa, "owner_link.py"))
+        os.makedirs(os.path.join(fa, "ui"))   # the card owner_link.py fills (DGO-3813), beside it as in the repo
+        for f in ("mail.html", "page.css", "azaria-hello.gif", "dgo-mark.png"):
+            shutil.copy(os.path.join(HERE, "ui", f), os.path.join(fa, "ui", f))
         shutil.copy(os.path.join(REPO, "scripts", "lib.sh"), os.path.join(d, "scripts", "lib.sh"))
         with open(os.path.join(d, "scripts", "dc"), "w") as f:
             f.write(STUB_DC)
@@ -286,7 +311,7 @@ def test_hook_sends_to_client_and_manager_and_no_line_or_argument_holds_the_code
     assert CODE not in printed and CODE not in argv, (printed, argv)
     assert [email.message_from_string(m)["To"] for m in messages] == [EXAMPLEN, OWNER]
     assert all("/setup?code=%s&rd=https://console.examplen.example.co.il/" % CODE in body(m) for m in messages)
-    assert all("From: examplen <person77@example.com>" in m for m in messages)
+    assert all("From: examplen <person82@example.com>" in m for m in messages)
     assert marked and not postsuper
     # sent once: the next bring-up says so and sends nothing (the marker is per code and people)
     p, argv, messages, postsuper, code, marked = run_hook("sent", "--once", runs=2)

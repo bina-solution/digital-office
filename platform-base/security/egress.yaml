@@ -148,7 +148,7 @@ apps:
     - "*.notify.windows.com"
   console:
     - "*.digital-office.co.il"                # the linked offices' doors (DGO link), for their tiles and status
-  apitools-asr:
+  hear:                                       # «שמע», apitools' transcriber part until DGO-3808
     - huggingface.co                          # the transcriber fetches its pinned model once, then never again
     - "*.hf.co"                               # Hugging Face's file CDN behind that download
   drive-google:

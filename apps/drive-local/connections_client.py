@@ -105,6 +105,22 @@ def update_secret(cid, secret):
         forget()
 
 
+def rename_instance(cid, label):
+    """Ask the vault to show an instance under a new label (PATCH /api/instances/<iid>) — best-effort, like
+    update_secret: a failed rename never breaks a reconcile (DGO-3868). Returns True when the row took it."""
+    if not cid or not label:
+        return False
+    try:
+        r = requests.patch(f"{CONNECTIONS_URL}/api/instances/{cid}", json={"label": label}, timeout=_TIMEOUT)
+        if not r.ok:
+            log.warning("connections: rename of %s refused: %s", cid, r.status_code)
+        forget()
+        return r.ok
+    except requests.RequestException as e:
+        log.warning("connections: rename of %s failed: %s", cid, type(e).__name__)
+        return False
+
+
 def add_instance(protocol, label, secret, account_hint=None):
     """(payload, status) — the credential plane's own verdict, passed through."""
     if protocol not in PROTOCOLS:

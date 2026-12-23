@@ -12,7 +12,7 @@ LIB = Path(__file__).resolve().parent / "lib.sh"
 # `ps --format`: the project's column only when the format asks for the label
 STUB = '#!/bin/sh\n[ "$1" = ps ] || exit 0\ncase "$*" in *Label*) cat "${ROWS}" ;; *) cut -d" " -f1 "${ROWS}" ;; esac\n'
 BOTH = ["console-examplen digital-office", "app-management-examplen digital-office", "apitools digital-office",
-        "console-kol-barama kol-barama", "ui-capture "]
+        "console-exampler exampler", "ui-capture "]
 
 
 class Cn(unittest.TestCase):
@@ -31,21 +31,21 @@ class Cn(unittest.TestCase):
         return out.stdout.strip()
 
     def test_its_own_container_by_its_deployment_name(self):
-        self.assertEqual(self.cn("console", "kol-barama", "kol-barama", BOTH), "console-kol-barama")
+        self.assertEqual(self.cn("console", "exampler", "exampler", BOTH), "console-exampler")
 
     def test_a_fixed_name_of_the_other_office_is_not_this_offices(self):
-        self.assertEqual(self.cn("apitools", "kol-barama", "kol-barama", BOTH), "")
+        self.assertEqual(self.cn("apitools", "exampler", "exampler", BOTH), "")
 
     def test_the_other_offices_container_is_never_the_fallback(self):
         # ensure_converged would have posted this office's reconcile into the other's app-management
-        self.assertEqual(self.cn("app-management", "kol-barama", "kol-barama", BOTH), "")
+        self.assertEqual(self.cn("app-management", "exampler", "exampler", BOTH), "")
 
     def test_a_container_of_no_compose_project_is_found_as_before(self):
-        self.assertEqual(self.cn("ui-capture", "kol-barama", "kol-barama", BOTH), "ui-capture")
+        self.assertEqual(self.cn("ui-capture", "exampler", "exampler", BOTH), "ui-capture")
 
     def test_its_own_container_under_another_suffix_is_still_found(self):
-        rows = ["console-examplen digital-office", "console-kol-barama-1 kol-barama"]
-        self.assertEqual(self.cn("console", "kol-barama", "kol-barama", rows), "console-kol-barama-1")
+        rows = ["console-examplen digital-office", "console-exampler-1 exampler"]
+        self.assertEqual(self.cn("console", "exampler", "exampler", rows), "console-exampler-1")
 
     def test_the_front_office_is_untouched(self):
         self.assertEqual(self.cn("console", "digital-office", "examplen", BOTH), "console-examplen")

@@ -1,0 +1,45 @@
+{
+  "name": "dsh-profile-bina",
+  "private": true,
+  "description": "The `bina` harness profile of עזריה: stock dsh-base + dsh-web-app, plus the office's own plugins (Hebrew language pack, brand, office context, timeline, cost meter …). עזריה's own screen — one list of Azaria's and Claude's conversations — is not a harness plugin: it is apps/bina-ds/web/, served by the adapter. Installed at image build; $DSH_HOME/profiles/bina points here at runtime. The harness is pinned EXACTLY (@deepseek-ai/dsh 0.2.2-rc.3, the newest release, 2026-11-13 — there is no non-prerelease), and `pnpm.overrides` pins the eight packages its tree still asks for by a `~` range (measured on rc.3: every dsh-* package names its siblings exactly; only cordis, its four plugins, cosmokit, node-addon-system and schemastery are ranged). A mixed set fails at import time (2026-09-17: dsh-app-boot 0.1.6-alpha.2 dropped an export the CLI imports), so nothing in this tree may drift. EXU-64.",
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.2.2-rc.3",
+    "@bina/dsh-vault-key": "file:../../plugins/vault-key",
+    "@bina/dsh-client-locale-he": "file:../../plugins/locale-he",
+    "@bina/dsh-client-ui-brand-bina": "file:../../plugins/brand-bina",
+    "@bina/dsh-client-ui-nav-collapse": "file:../../plugins/nav-collapse",
+    "@bina/dsh-client-session-link": "file:../../plugins/session-link",
+    "@bina/dsh-office-workspace": "file:../../plugins/office-workspace",
+    "@bina/dsh-office-context": "file:../../plugins/office-context",
+    "@bina/dsh-office-shell-env": "file:../../plugins/office-shell-env",
+    "@bina/dsh-timeline-lanes": "file:../../plugins/timeline-lanes",
+    "@bina/dsh-command-next": "file:../../plugins/command-next",
+    "@bina/dsh-cost-meter": "file:../../plugins/cost-meter",
+    "@bina/dsh-goal-guard": "file:../../plugins/goal-guard",
+    "@bina/dsh-client-office-links": "file:../../plugins/office-links",
+    "@bina/dsh-web-search-office": "file:../../plugins/web-search-office",
+    "@deepseek-ai/schemastery": "3.19.0",
+    "zod": "^4"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-web-app"
+      ],
+      "patchReload": "live"
+    }
+  },
+  "pnpm": {
+    "overrides": {
+      "@deepseek-ai/cordis": "4.1.0",
+      "@deepseek-ai/cordis-plugin-group": "1.1.0",
+      "@deepseek-ai/cordis-plugin-include": "1.1.0",
+      "@deepseek-ai/cordis-plugin-loader": "1.1.0",
+      "@deepseek-ai/cordis-plugin-timer": "1.2.0",
+      "@deepseek-ai/cosmokit": "1.9.0",
+      "@deepseek-ai/node-addon-system": "0.1.2",
+      "@deepseek-ai/schemastery": "3.19.0"
+    }
+  }
+}

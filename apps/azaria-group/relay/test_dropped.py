@@ -614,6 +614,43 @@ class Door_(Fresh):
             store.save_settings({"azaria": {"door": "claude"}})
         self.assertEqual(store.load_settings()["azaria"]["model"], "ds")
 
+    def test_a_choice_whose_door_cannot_open_goes_back_to_the_model_that_worked(self):
+        # DGO-3822: Examplen's group moved to Opus at 23:32:52Z, its Claude app two weeks old, and for 22 minutes every
+        # pass was refused «HTTP 502 … the app's tree is not here» — no session, and nobody heard why
+        store, data, said = own_settings(self, "opus"), tempfile.mkdtemp(), []
+        self.service._REFUSED.clear()
+        self.addCleanup(self.service._REFUSED.clear)
+        self.service.worked({"azaria": {"model": "ds"}}, "ds", data)        # the group answered on «ds» before
+        c, refused = {"azaria": {"model": "opus"}}, "HTTP 502 the model Opus 5.5 could not be set: the app's tree is not here"
+        with mock.patch.object(self.service, "say_group", lambda text: said.append(text) or True):
+            self.assertEqual(self.service.keep_last_worked(c, "claude", refused, data, now=1000.0), "")
+            self.assertEqual(self.service.keep_last_worked(c, "claude", "", data, now=1120.0), "", "a pass that waited")
+            self.assertEqual((store.load_settings()["azaria"]["model"], said), ("opus", []), "not before its bound")
+            back = self.service.keep_last_worked(c, "claude", refused, data, now=1000.0 + self.service.CHOICE_TRY_S)
+        self.assertIn("went back to «ds»", back)
+        self.assertIn("the app's tree is not here", back, "the log keeps the door's words")
+        self.assertEqual(store.load_settings()["azaria"]["model"], "ds", "the choice is the model that worked")
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("«opus»", said[0])
+        self.assertIn("bina-claude", said[0])
+        self.assertNotIn("502", said[0], "no door's or provider's words in the group (msg 4714)")
+        self.assertFalse(kept_language.foreign(said[0], "he"), said[0])
+
+    def test_a_door_that_worked_and_refuses_now_is_an_outage_never_a_move(self):
+        # msg 4613: nothing moves when a provider falls — the bound is for a NEW choice only
+        store, data, said = own_settings(self, "opus"), tempfile.mkdtemp(), []
+        self.service._REFUSED.clear()
+        self.addCleanup(self.service._REFUSED.clear)
+        c = {"azaria": {"model": "opus"}}
+        with mock.patch.object(self.service, "say_group", lambda text: said.append(text) or True):
+            self.assertEqual(self.service.keep_last_worked(c, "claude", "HTTP 502", data, now=0.0), "")
+            self.assertEqual(self.service.keep_last_worked(c, "claude", "HTTP 502", data, now=10.0 ** 4), "",
+                             "no session ever opened here: nothing to go back to")
+            self.service.worked(c, "claude", data)
+            self.assertEqual(self.service.keep_last_worked(c, "claude", "HTTP 502", data, now=10.0 ** 5), "")
+            self.assertEqual(self.service.keep_last_worked(c, "claude", "HTTP 502", data, now=10.0 ** 6), "")
+        self.assertEqual((store.load_settings()["azaria"]["model"], said), ("opus", []))
+
     def test_the_group_never_hears_a_providers_refusal(self):
         # the owner, msg 4714: the group never hears a provider's balance or refusal — it is noted on DGO-2750 only
         said, noted = [], []

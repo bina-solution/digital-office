@@ -100,10 +100,10 @@ class OnTheImage(unittest.TestCase):
         self.assertIn("keep-me@file", d["routers"])
 
     def test_two_neighbours_pass_tls_through_and_http_on(self):
-        d = self.render("kol-barama.digital-office.co.il=172.17.0.1:18443:18080 other.example.com=10.0.0.5:9443:9080")
+        d = self.render("exampler.digital-office.co.il=172.17.0.1:18443:18080 other.example.com=10.0.0.5:9443:9080")
         tcp = d["tcpRouters"]["neighbour-0@file"]
-        self.assertEqual(tcp["rule"], r"HostSNI(`kol-barama.digital-office.co.il`) || "
-                                      r"HostSNIRegexp(`^.+\.kol-barama\.digital-office\.co\.il$`)")
+        self.assertEqual(tcp["rule"], r"HostSNI(`exampler.digital-office.co.il`) || "
+                                      r"HostSNIRegexp(`^.+\.exampler\.digital-office\.co\.il$`)")
         self.assertTrue(tcp["tls"]["passthrough"])
         self.assertEqual(d["tcpServices"]["neighbour-1@file"]["loadBalancer"]["servers"], [{"address": "10.0.0.5:9443"}])
         self.assertEqual(d["services"]["neighbour-0@file"]["loadBalancer"]["servers"],
@@ -115,12 +115,12 @@ class OnTheImage(unittest.TestCase):
         """An entry without its ports failed the template at `index`, and traefik then dropped EVERY file of the
         directory: forward-auth and the redirect with it (measured 2026-12-17). Skipped now; the good ones stay, and a
         domain written in capitals is matched in lowercase (SNI and Host rules are case-sensitive regexps)."""
-        d = self.render("broken.example.com=10.0.0.1  d = h:1:2 Upper.Example=93.184.216.4:1:2 kol-barama.digital-office.co.il="
+        d = self.render("broken.example.com=10.0.0.1  d = h:1:2 Upper.Example=93.184.216.4:1:2 exampler.digital-office.co.il="
                         "172.17.0.1:18443:18080 ")
         self.assertIn("keep-me@file", d["routers"])
         rules = sorted(r["rule"] for r in d["tcpRouters"].values())
         self.assertEqual(len(rules), 2)
-        self.assertTrue(rules[0].startswith("HostSNI(`kol-barama.digital-office.co.il`)"), rules)
+        self.assertTrue(rules[0].startswith("HostSNI(`exampler.digital-office.co.il`)"), rules)
         self.assertTrue(rules[1].startswith("HostSNI(`upper.example`)"), rules)
 
 

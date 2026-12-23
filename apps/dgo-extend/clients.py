@@ -27,6 +27,22 @@ catalog listener are the direction's (`use` renders no serving half), not this m
 
 HAND-OVER. The link is cut by unpairing it — from either office's screen, one action (DGO-964) — and only then is the
 client's line removed from the herd file. Removing the line stops asking and lifts the narrowing; it does not unpair.
+
+THE ONE EXCEPTION, BY NAME (EXR-5; the owner, msg 6169, 2026-12-19, verbatim: «ולתת את זה ללשכה של לקוח לדוגמה באמצעו
+הרחבת לשכה חד כיוונית בין הדל הישן ללשכה של לקוח לדוגמה ליישום הזה בלבד»). A client line may say what an office of ours
+GIVES it:
+
+        give:
+          dell: [radar-monitor]                        # the office of ours that gives, and exactly these apps
+
+The office named there joins the client asking `serve` (`by` and `give` both: `both`), its joiner takes only the
+mirror of what it asked, and `narrow` keeps exactly those names for that client, of what this office's `serve:` serves
+already (a give names nothing into the map: that would hand it to every peer `only` does not narrow) — never a door,
+never an app of the
+herd file's `admin_apps` (and nothing at all when that list cannot be read). It is given only by key and by pin: this
+office must hold the key the herd file gives the giving name, and the record must hold the client's pinned identity —
+a record that merely bears the client's name gets nothing. Every other client, and every other office of ours toward
+this one, is still narrowed to nothing; the client gives the giving office nothing unless `by` names it too.
 """
 from __future__ import annotations
 
@@ -57,6 +73,20 @@ def _by(spec: dict) -> list[str]:
     return [str(b).strip().lower() for b in by] if isinstance(by, list) else []
 
 
+def _give(spec) -> dict:
+    """{giving office's name, lower-cased: {app names}} of a client line's `give:` (EXR-5) — names only (give._names:
+    anything that is not one is dropped, never guessed); a line with none gives nothing."""
+    table = spec.get("give") if isinstance(spec, dict) else None
+    if not isinstance(table, dict):
+        return {}
+    out = {}
+    for office, names in table.items():
+        got = give._names(names)
+        if got:
+            out[str(office).strip().lower()] = got
+    return out
+
+
 def _valid(doc: dict, cid: str, spec) -> dict | None:
     """{door, pin, herd} of one client entry, or None (said once) when it cannot be joined safely."""
     if not CLIENT_RE.match(str(cid)) or not isinstance(spec, dict):
@@ -81,8 +111,9 @@ def _valid(doc: dict, cid: str, spec) -> dict | None:
 
 
 def mine(doc: dict, home: dict) -> dict:
-    """{client id: {door, pin, herd}} — the clients THIS office joins: named in their `by`, and this office holding
-    the key the herd file gives that name. {} for anything else."""
+    """{client id: {door, pin, herd, direction}} — the clients THIS office joins: named in their `by` (it asks `use`)
+    or as the giver of their `give:` (it asks `serve`; both: `both`), and this office holding the key the herd file
+    gives that name. {} for anything else."""
     table = (doc or {}).get(KEY)
     if not isinstance(table, dict) or not table:
         return {}
@@ -94,18 +125,25 @@ def mine(doc: dict, home: dict) -> dict:
         give._once("this office is called %s, but its key is not the one the herd file gives %s — it joins no "
                    "client", (home or {}).get("id"), me)
         return {}
-    out = {}
+    out, admin = {}, _admin(doc)
     for cid, spec in table.items():
-        if isinstance(spec, dict) and any(give.entry_of(doc, b) == me for b in _by(spec)):
+        if not isinstance(spec, dict):
+            continue
+        uses = any(give.entry_of(doc, b) == me for b in _by(spec))
+        # a give that can give nothing (no admin_apps to read, or admin apps alone, as written) asks no `serve`
+        gives = admin is not None and any(give.entry_of(doc, g) == me and (names - admin)
+                                          for g, names in _give(spec).items())
+        if uses or gives:
             ok = _valid(doc, str(cid), spec)
             if ok:
-                out[str(cid)] = ok
+                out[str(cid)] = {**ok, "direction": "both" if uses and gives else ("use" if uses else "serve")}
     return out
 
 
 def declaration(spec: dict) -> dict:
-    """The join declaration a client joiner reads — DGO_JOIN's own words, asking `use`."""
-    return {"DGO_JOIN": spec["door"], "DGO_JOIN_PIN": spec["pin"], "DGO_JOIN_DIRECTION": "use"}
+    """The join declaration a client joiner reads — DGO_JOIN's own words, asking what `mine` says (`use` by default)."""
+    return {"DGO_JOIN": spec["door"], "DGO_JOIN_PIN": spec["pin"],
+            "DGO_JOIN_DIRECTION": spec.get("direction") or "use"}
 
 
 def _pinned(identity, pin: str) -> bool:
@@ -145,15 +183,93 @@ def withheld(doc: dict, home: dict, records: list) -> set:
     return out
 
 
-def narrow(serve_map, cut: set) -> dict:
-    """A COPY of `serve_map` that gives each office in `cut` nothing: `only.<office>: []`, and no door with no tile
-    (`services.<alias>.to`) names it. The map given is never changed; nothing to cut returns it as it is."""
+def _admin(doc: dict) -> set | None:
+    """The herd file's `admin_apps`, lower-cased — None when it is not a list with something in it."""
+    admin = (doc or {}).get("admin_apps")
+    if not isinstance(admin, list) or not admin:
+        return None
+    return {str(a).strip().lower() for a in admin}
+
+
+def given(doc: dict, home: dict, records: list, registry) -> dict:
+    """{record id: {names}} — what the herd file says THIS office gives a client (the `give:` of its line, EXR-5), in
+    the words of this office's `serve:` map (give.names_of: the one tile each name designates, by `registry`).
+
+    Only when this office is the herd's by KEY (the key the herd file gives the name it gives under), only to a record
+    that holds the client's PINNED identity (a record that bears the client's name alone gets nothing), never one of
+    our own offices; and of each name only the ONE tile of an app with one tile — `only` passes an app's every tile by
+    its id, so a tile of an app with several is never given (drive's `recorder` rides on `drive`) — whose app id and
+    alias are both outside the herd file's `admin_apps` (`bina` is bina-ds's tile: never given). When `admin_apps`
+    cannot be read, nothing at all (fails closed); a name that is no tile here is given nothing. {} for anything
+    else."""
+    table = (doc or {}).get(KEY)
+    me = give.entry_of(doc, str((home or {}).get("id") or "")) if isinstance(table, dict) and table else ""
+    if not me:
+        return {}
+    lines = {}
+    for cid, spec in table.items():
+        if not isinstance(spec, dict) or give.entry_of(doc, str(cid)):
+            continue
+        names = set()
+        for office, apps in _give(spec).items():
+            if give.entry_of(doc, office) == me:
+                names |= apps
+        if names:
+            lines[str(cid)] = (str(spec.get("pin") or "").strip(), names)
+    if not lines:
+        return {}
+    want, have = give._herd_key(doc, me), give._key((home or {}).get("identity"))
+    if not want or have != want:
+        give._once("this office is called %s, but its key is not the one the herd file gives %s — it gives no client "
+                   "anything", (home or {}).get("id"), me)
+        return {}
+    admin = _admin(doc)
+    if admin is None:
+        give._once("the herd file names no admin_apps — no client is given anything")
+        return {}
+    out: dict = {}
+    for cid, (pin, asked) in lines.items():
+        names = set()
+        for name in sorted(asked):
+            t = give.tile(name, registry)
+            if t is None:
+                give._once("the herd file gives client %s %s, which is no tile of this office — nothing given", cid, name)
+                continue
+            app_id, alias, single, _port = t
+            if not single:
+                give._once("the herd file gives client %s %s, a tile of %s, an app with several tiles — `only` cannot "
+                           "give one of them alone: never given", cid, name, app_id)
+                continue
+            if {app_id, alias} & admin:
+                give._once("the herd file gives client %s %s, an admin app (%s) — never given", cid, name, app_id)
+                continue
+            names |= give.names_of(t)
+        if not names:
+            continue
+        for rec in records or []:
+            if not isinstance(rec, dict) or not rec.get("id"):
+                continue
+            rid = str(rec["id"]).strip().lower()
+            if give.entry_of(doc, rid) or not _pinned(rec.get("identity"), pin):
+                continue
+            out.setdefault(rid, set()).update(names)
+    return out
+
+
+def narrow(serve_map, cut: set, keep: dict | None = None) -> dict:
+    """A COPY of `serve_map` that gives each office in `cut` nothing — `only.<office>: []`, and no door with no tile
+    (`services.<alias>.to`) names it — but the names `keep` holds for it (`given`, in the map's words): `only.<office>`
+    is exactly those, less any name of a door with no tile (a door with no `to` is published by `only` alone,
+    catalog.py: a kept name that is a door's would hand the client that door). The map given is never changed;
+    nothing to cut returns it as it is."""
     if not cut:
         return serve_map
+    keep = keep or {}
     out = dict(serve_map or {})
     only = dict(out.get("only") or {}) if isinstance(out.get("only"), dict) else {}
+    doors = {str(a).strip().lower() for a in out["services"]} if isinstance(out.get("services"), dict) else set()
     for office in sorted(cut):
-        only[office] = []
+        only[office] = sorted(n for n in (keep.get(office) or ()) if str(n).strip().lower() not in doors)
     out["only"] = only
     if isinstance(out.get("services"), dict):
         services = {}

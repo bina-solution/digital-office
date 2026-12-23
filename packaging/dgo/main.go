@@ -196,7 +196,9 @@ func plan(root string, args []string, goos string) (invocation, error) {
 		return invocation{native: func(out, errw io.Writer) int { return versions.Main(root, args[1:], out, errw) },
 			why: "versions verb, native"}, nil
 	}
-	if verb == "ci" { // the office's CI decided natively (internal/ci, DGO-2582): reads git on every OS, before the hand-off
+	// the office's CI decided natively (internal/ci, DGO-2582): reads git on every OS, before the hand-off. Its other
+	// verbs are the CI app's hooks (apps/ci, DGO-3855), routed below as any app's.
+	if verb == "ci" && (len(args) < 2 || ci.Owns(args[1])) {
 		return invocation{native: func(out, errw io.Writer) int { return ci.Main(root, args[1:], out, errw) },
 			why: "ci verb, native"}, nil
 	}

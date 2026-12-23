@@ -353,7 +353,7 @@ def main():
     args = ap.parse_args()
 
     name = read_env("DEPLOYMENT_NAME", "bina-deployment") or "bina-deployment"
-    c = {k: f"{k}-{name}" for k in ("meet", "meet-prosody", "meet-jicofo", "meet-jvb", "meet-jibri", "meet-start", "apitools-asr", "drive")}
+    c = {k: f"{k}-{name}" for k in ("meet", "meet-prosody", "meet-jicofo", "meet-jvb", "meet-jibri", "meet-start", "hear", "drive")}
     if args.silent:
         args.speak = 0
     room = (args.room or time.strftime("verify-%y%m%d-%H%M" + ("-silent" if args.silent else ""), time.gmtime())).strip().lower()
@@ -371,7 +371,7 @@ def main():
     if missing:
         print(f"  not run: {', '.join(missing)} not running")
         return 3
-    start_env, jibri_env, asr_env = env_of(infos["meet-start"]), env_of(infos["meet-jibri"]), env_of(infos["apitools-asr"])
+    start_env, jibri_env, asr_env = env_of(infos["meet-start"]), env_of(infos["meet-jibri"]), env_of(infos["hear"])
     meet_host = (start_env.get("MEET_HOST") or "").split("://")[-1].strip("/")
     domain = meet_host.split(".", 1)[1] if "." in meet_host else meet_host
     console = (start_env.get("MEET_CONSOLE_URL") or "").rstrip("/")
@@ -435,7 +435,7 @@ def main():
 
     # ── 2. the meeting ──────────────────────────────────────────────────────────────────────────────────────────
     own = own_addresses([meet_host, urllib.parse.urlsplit(console).hostname or ""])
-    pids = {k: (infos[k].get("State") or {}).get("Pid") for k in ("meet-start", "meet-jibri", "apitools-asr")}
+    pids = {k: (infos[k].get("State") or {}).get("Pid") for k in ("meet-start", "meet-jibri", "hear")}
     seen_peers = {k: set() for k in pids}
     who_out = {k: {} for k in pids}                              # an outside peer -> the process that held it
     busy_seen = {}
@@ -701,7 +701,7 @@ def main():
     print(f"  … waiting (at most {args.wait / 60:.0f} min) for the transcripts, the MEET item, «פגישות» and Drive", flush=True)
     while time.time() < deadline:
         if ogg and len([j for j in jobs.values() if j.get("status") == "completed"]) < 2:
-            _, js, _ = dx(c["apitools-asr"], "python3", "-c", (
+            _, js, _ = dx(c["hear"], "python3", "-c", (
                 "import json,sys,urllib.request\n"
                 "u='http://localhost:8987'\n"
                 "d=json.load(urllib.request.urlopen(u+'/speechJobs?limit=100',timeout=15))\n"

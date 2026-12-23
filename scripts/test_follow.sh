@@ -56,6 +56,7 @@ echo "$1:${DGO_DISK_ADMITTED:-unset}" >> "${STUB}/admitted"
 echo "$1:${DGO_ALLOW_ROLLBACK:-unset}" >> "${STUB}/allow"
 echo "$1:${BBOX_ALLOW_ROLLBACK:-unset}:${BBOX_DISK_ADMITTED:-unset}" >> "${STUB}/former"   # what an older tree reads: until cli-108
 echo "$1:${DGO_RECREATE_WHEN_IDLE:-unset}" >> "${STUB}/whenidle-env"
+echo "$1:${DGO_RECREATE_BUSY:-unset}" >> "${STUB}/busy-env"
 [ "$1" = rebuild ] && echo "$*" >> "${STUB}/rebuilt"
 [ "$1" = recreate ] && echo "$*" >> "${STUB}/recreated"
 [ "$1" = held ] && echo "$*" >> "${STUB}/held"
@@ -402,6 +403,37 @@ ok "…and told once: the next cycle says nothing more" '[ "$(grep -c "שירו�
 rm -f "${O}/data/.held/web" "${O}/data/.held/db"; follow
 ok "…and the hold that ended closes its own row" \
   'grep -q "^info | שירות חזר לפעול .* | held:test:web$" "${STUB}/notices" && [ -z "$(st HELD_TOLD)" ]'
+# 3h''. a hold has an end (DGO-3822: Examplen's bina-claude was held from 21:23Z at four cycles in a row, and its group's
+#       door ran a two-week-old app): an app held longer than DGO_FOLLOW_HELD_GO_S goes with DGO_RECREATE_BUSY=1, all its
+#       held services together (the desktop held later than its adapter goes with it), and each one brought up is said
+#       in its own row; another app's fresh hold is asked again as before, without the go — and so is an app over the
+#       bound that ships no backup and resume of its own (hear: `busy` alone), which the go would simply cut
+fresh; mkdir -p "${O}/data/.held"; printf 'web\ndb\ninit\nbina-claude\nbina-claude-desktop\nhear\n' > "${STUB}/model"
+printf 'bina-claude\tbina-claude bina-claude-desktop\t-\tapps/bina-claude/hooks\t-\t-\tbusy,before-recreate,after-recreate\nhear\thear\t-\tapps/hear/hooks\t-\t-\tbusy\n' > "${STUB}/whenidle"
+was="$(date -u -d '-3 hours' '+%F %T UTC')"
+printf '%s\tbina-claude\t3 Claude session(s) at work\tbuild\t-\n' "${was}" > "${O}/data/.held/bina-claude"
+printf '%s\tbina-claude\t1 Claude session(s) at work\t-\t-\n' "$(date -u '+%F %T UTC')" > "${O}/data/.held/bina-claude-desktop"
+printf '%s\tx\ta job at work\t-\t-\n' "$(date -u '+%F %T UTC')" > "${O}/data/.held/web"
+printf '%s\thear\t1 job in its queue\t-\t-\n' "${was}" > "${O}/data/.held/hear"
+printf '[ "${DGO_RECREATE_BUSY:-}" = 1 ] && for s in "$@"; do rm -f "%s/data/.held/$s"; done\n' "${O}" > "${STUB}/do.held"
+follow; rm -f "${STUB}/do.held"
+ok "held over 2 h: its app goes with the go, both its services; a fresh hold, and an app with no backup of its own, are asked as before" \
+  'grep -qx "held hear web" "${STUB}/held" && grep -qx "held bina-claude bina-claude-desktop" "${STUB}/held" && [ "$(grep -c "^held:1$" "${STUB}/busy-env")" = 1 ] && grep -qx "held:unset" "${STUB}/busy-env" && [ -e "${O}/data/.held/web" ] && [ -e "${O}/data/.held/hear" ] && [ ! -e "${O}/data/.held/bina-claude" ] && [ ! -e "${O}/data/.held/bina-claude-desktop" ]'
+ok "…each one it brought up said in its own row, with since when and what its app said; the others not told" \
+  '[ "$(grep -c "^info | שירות עודכן אחרי המתנה ארוכה" "${STUB}/notices")" = 2 ] && grep -q "^info | .* | bina-claude was held from ${was} for a quiet moment that never came (3 Claude session(s) at work)\. After 2 h it .* | held:test:bina-claude$" "${STUB}/notices" && ! grep -q "held:test:web$" "${STUB}/notices" && ! grep -q "held:test:hear$" "${STUB}/notices"'
+printf '%s\tbina-claude\t3 Claude session(s) at work\t-\t-\n' "${was}" > "${O}/data/.held/bina-claude"; : > "${STUB}/held"
+DGO_FOLLOW_HELD_GO_S=36000 follow
+ok "…a bound the office sets is kept: under it, the same hold is asked again without the go" \
+  'grep -qx "held bina-claude hear web" "${STUB}/held" && [ "$(grep -c "^held:1$" "${STUB}/busy-env")" = 1 ]'
+# a hold told at 6 h (its go did not bring it up then) whose go brings it up later: its row is closed by the go's own
+# words, never overwritten by the generic «back to normal» on the same row
+rm -f "${O}/data/.held/"*; : > "${STUB}/notices"
+printf '%s\tbina-claude\t2 Claude session(s) at work\t-\t-\n' "$(date -u -d '-7 hours' '+%F %T UTC')" > "${O}/data/.held/bina-claude"
+follow
+printf '[ "${DGO_RECREATE_BUSY:-}" = 1 ] && for s in "$@"; do rm -f "%s/data/.held/$s"; done\n' "${O}" > "${STUB}/do.held"
+follow; rm -f "${STUB}/do.held"
+ok "…a told hold that its go brings up later: that row ends on the go's words, and nothing is told after them" \
+  '[ "$(grep -c "| held:test:bina-claude$" "${STUB}/notices")" = 2 ] && grep "| held:test:bina-claude$" "${STUB}/notices" | head -1 | grep -q "^warning | שירות ממתין שעות" && grep "| held:test:bina-claude$" "${STUB}/notices" | tail -1 | grep -q "^info | שירות עודכן אחרי המתנה ארוכה" && [ -z "$(st HELD_TOLD)" ]'
 
 # 3c. what was merged is what runs (DGO-1356): a service whose image is older than its own build files after the take is
 # built again — exactly that one; a build that fails is said, and the take stands (merged, healthy, pushed)
@@ -679,8 +711,20 @@ cat > "${T}/bin/said" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$1" >> "${STUB}/said"
 EOF
-chmod +x "${T}/bin/group" "${T}/bin/said"
-export DGO_FOLLOW_GROUP_CMD="${T}/bin/group" DGO_FOLLOW_SAY_CMD="${T}/bin/said"
+cat > "${T}/bin/updates" <<'EOF'
+#!/bin/sh
+# the Updates app's `choice --json` (updates_choice, DGO-3844): STUB/updates, or none recorded
+cat "${STUB}/updates" 2>/dev/null || echo '{"choice": {}}'
+EOF
+cat > "${T}/bin/updates-check" <<'EOF'
+#!/bin/sh
+# the Updates app's `check` (updates_check, DGO-3844 step 3): the source it was handed, one line a call; STUB/check.rc
+printf '%s %s\n' "${DGO_UPDATES_FOLLOW_SOURCE:-}" "$(git -C "${REPO_ROOT:-.}" rev-parse HEAD 2>/dev/null)" >> "${STUB}/checked"
+exit "$(cat "${STUB}/check.rc" 2>/dev/null || echo 0)"
+EOF
+chmod +x "${T}/bin/group" "${T}/bin/said" "${T}/bin/updates" "${T}/bin/updates-check"
+export DGO_FOLLOW_GROUP_CMD="${T}/bin/group" DGO_FOLLOW_SAY_CMD="${T}/bin/said" DGO_FOLLOW_UPDATES_CMD="${T}/bin/updates" \
+       DGO_FOLLOW_UPDATES_CHECK_CMD="${T}/bin/updates-check"
 # rel_office [main] — a client office at v0.4.0 of the public release: azaria-group and mail declared on, apps/mail and
 # apps/drive in the tree; its own office/c following main (or, with «main», main following itself). Origin's push is
 # refused, as the public repository refuses a client's: a push attempted would leave PUSH_PENDING.
@@ -712,6 +756,7 @@ rel() {
   git -C "${T}/side" rev-parse HEAD
 }
 choice() { printf '{"auto": %s, "choice": %s}\n' "${2:-false}" "$1" > "${STUB}/group"; }
+upd() { printf '{"choice": %s}\n' "$1" > "${STUB}/updates"; }
 said() { if [ -f "${STUB}/said" ]; then grep -c . "${STUB}/said"; else echo 0; fi; }
 msg() { git -C "${O}" log -1 --format=%B; }
 
@@ -719,6 +764,14 @@ rel_office; touch "${STUB}/group.down"; p="$(rel v0.4.1 code.txt=patch)"
 DGO_FOLLOW_GREEN_CMD= follow
 ok "release, a patch of the office's version: taken by itself, one run — even with azaria-group down" \
    'has "${p}" && [ "$(runs)" = "take " ] && [ "$(st LAST_RESULT)" = took ] && [ "$(said)" = 0 ] && [ -z "$(st PUSH_PENDING)" ]'
+ok "…and Updates read the public repository once in that cycle, through the cycle's own source, AFTER the take (facts of what runs now)" \
+   '[ "$(cat "${STUB}/checked" 2>/dev/null)" = "origin $(head_of)" ]'
+rel_office; printf '2\n' > "${STUB}/check.rc"; p="$(rel v0.4.1 code.txt=patch)"
+DGO_FOLLOW_GREEN_CMD= follow
+ok "…an Updates check that fails is its own: the cycle still takes the patch" \
+   '[ "$(grep -c . "${STUB}/checked")" = 1 ] && has "${p}" && [ "$(st LAST_RESULT)" = took ]'
+fresh; DGO_FOLLOW_GREEN_CMD= follow
+ok "…and the line (dgo-stable) never runs it: nothing of the public repository is read there" '[ ! -e "${STUB}/checked" ]'
 
 rel_office; h="$(head_of)"; n="$(rel v0.5.0 code.txt=five apps/mail/m.txt=m5 apps/drive/d.txt=d5)"
 mkdir -p "${O}/data/follow"; printf 'CURRENT_EPOCH=%s\n' "$(( $(date +%s) - 3 * 86400 ))" > "${O}/data/follow/state"
@@ -793,6 +846,8 @@ choice '{"version": "0.5.0", "choice": "chosen", "apps": ["mail"], "at": 1797500
 printf 'git -C "%s" commit -q --allow-empty -m "a session at work"\n' "${O}" > "${STUB}/do.rebuild"; DGO_FOLLOW_GREEN_CMD= follow; rm -f "${STUB}/do.rebuild"
 ok "release, «chosen», a session commits during the app's stage: its commit stays on top, the take stops and says why" \
    '[ "$(git -C "${O}" log -1 --format=%s)" = "a session at work" ] && [ "$(st LAST_RESULT)" = blocked ] && grep -q "הענף זז" "${STUB}/notices"'
+ok "…and Updates reads nothing while that take is open: its version is not yet what runs here (DGO-3844)" \
+   '[ -n "$(st TAKING)" ] && [ ! -e "${STUB}/checked" ]'
 
 # …a file a chosen app's folder stops tracking, which .gitignore names: this office's own copy stays on disk, out of
 # the index — as a whole take keeps one (KEPT); the app's own stage used to delete it, or refuse over its changes
@@ -866,7 +921,50 @@ ok "…a patch after that: taken over follow's own merge and part, never «diver
 git -C "${O}" commit -q --allow-empty -m "a session's own commit"; p="$(rel v0.6.2 code.txt=six-two)"; DGO_FOLLOW_GREEN_CMD= follow
 ok "…but a session's own commit there is a real divergence: nothing merged, and said" \
    '! has "${p}" && [ "$(st LAST_RESULT)" = blocked ] && grep -q "התפצל" "${STUB}/notices"'
-unset DGO_FOLLOW_GROUP_CMD DGO_FOLLOW_SAY_CMD
+
+# …the Updates app's choice (DGO-3844, `dgo updates choose`): the same record, in the one app of every update. For this
+# very release the later of the two choices stands; with no azaria-group, or none answering, Updates' is the choice —
+# never «taken as before» or «waits» once Updates holds one for this version, and one for another version is none.
+rel_office; h="$(head_of)"; n="$(rel v0.5.0 code.txt=five apps/mail/m.txt=m5 apps/drive/d.txt=d5)"
+choice '{"version": "0.5.0", "choice": "all", "apps": [], "at": 1797500000}'
+upd '{"version": "0.5.0", "choice": "later", "apps": [], "at": 1797500100}'; DGO_FOLLOW_GREEN_CMD= follow
+ok "release, Updates' «later» recorded after the card's «all»: the later stands — it waits, and says where it was recorded" \
+   '[ "$(head_of)" = "${h}" ] && [ -z "$(runs)" ] && grep -q "the owner chose «later» (recorded in Updates)" <<<"$(st LAST_DETAIL)"'
+upd '{"version": "0.5.0", "choice": "later", "apps": [], "at": 1797500000}'; DGO_FOLLOW_GREEN_CMD= follow
+ok "…recorded at the same second as the card's: Updates' stands («later or equal»)" \
+   '[ "$(head_of)" = "${h}" ] && grep -q "(recorded in Updates)" <<<"$(st LAST_DETAIL)"'
+upd '{"version": "0.5.0", "choice": "later", "apps": [], "at": 1797400000}'; DGO_FOLLOW_GREEN_CMD= follow
+ok "…the card's «all» recorded after Updates' «later»: the card's stands — the tag taken whole" \
+   'has "${n}" && [ "$(runs)" = "take " ] && [ "$(st LAST_RESULT)" = took ]'
+
+rel_office; n="$(rel v0.5.0 code.txt=five)"; choice '{"version": "0.5.0", "choice": "all", "apps": [], "at": 1797500000}'
+upd '{"version": "0.5.0", "choice": "soon", "apps": [], "at": 1797600000}'; DGO_FOLLOW_GREEN_CMD= follow
+ok "…a record in Updates that is no choice, recorded later, is never taken over the card's good one: «all», taken" \
+   'has "${n}" && [ "$(runs)" = "take " ] && [ "$(st LAST_RESULT)" = took ]'
+
+rel_office; h="$(head_of)"; n="$(rel v0.5.0 code.txt=five)"
+choice '{"version": "0.5.0", "choice": "chosen", "apps": ["../etc"], "at": 1797600000}'
+upd '{"version": "0.5.0", "choice": "later", "apps": [], "at": 1797500000}'; DGO_FOLLOW_GREEN_CMD= follow
+ok "…the card's record no choice (an app that is no id), recorded later: Updates' good «later» stands" \
+   '[ "$(head_of)" = "${h}" ] && grep -q "the owner chose «later» (recorded in Updates)" <<<"$(st LAST_DETAIL)"'
+choice '{}' true; DGO_FOLLOW_GREEN_CMD= follow
+ok "…release.auto on, and Updates' «later» for this version: the named choice stands — it waits" \
+   '[ "$(head_of)" = "${h}" ] && [ -z "$(runs)" ] && [ "$(st LAST_RESULT)" = waiting ]'
+rm -f "${STUB}/updates"; DGO_FOLLOW_GREEN_CMD= follow
+ok "…and with no choice in Updates, release.auto takes it by itself, as before" 'has "${n}" && [ "$(runs)" = "take " ]'
+
+rel_office; h="$(head_of)"; n="$(rel v0.5.0 code.txt=five apps/mail/m.txt=m5 apps/drive/d.txt=d5)"; touch "${STUB}/group.down"
+upd '{"version": "0.5.0", "choice": "chosen", "apps": ["mail"], "at": 1797500000}'; DGO_FOLLOW_GREEN_CMD= follow
+ok "…azaria-group not answering and Updates' «chosen»: the core and that app taken — not «waits»" \
+   '[ "$(cat "${O}/apps/mail/m.txt")" = m5 ] && [ "$(cat "${O}/apps/drive/d.txt")" = d0 ] && [ "$(st LAST_RESULT)" = took ] && msg | grep -qx "Release-Apps: mail"'
+
+rel_office; sed -i '/azaria-group/d' "${O}/platform.state.yaml"; h="$(head_of)"; n="$(rel v0.5.0 code.txt=five)"
+upd '{"version": "0.5.0", "choice": "later", "apps": [], "at": 1797500000}'; DGO_FOLLOW_GREEN_CMD= follow
+ok "…no azaria-group declared and Updates' «later»: it waits — not «taken as before», nothing asked of the group" \
+   '[ "$(head_of)" = "${h}" ] && [ "$(st LAST_RESULT)" = waiting ] && [ ! -e "${STUB}/asked" ]'
+upd '{"version": "0.4.9", "choice": "later", "apps": [], "at": 1797500000}'; DGO_FOLLOW_GREEN_CMD= follow
+ok "…a choice in Updates for another version is none: taken as before" 'has "${n}" && [ "$(runs)" = "take " ]'
+unset DGO_FOLLOW_GROUP_CMD DGO_FOLLOW_SAY_CMD DGO_FOLLOW_UPDATES_CMD DGO_FOLLOW_UPDATES_CHECK_CMD
 
 # 5b'. the REAL green_shas on GitHub's replies (DGO-2123): a proof run still IN PROGRESS — its re-ask job queued behind
 #      the one runner — whose `green` job succeeded is green, as refs/green already says; one whose green has not run

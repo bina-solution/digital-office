@@ -89,7 +89,7 @@
       "port": 8019,
       "auth": "sso",
       "module": {
-        "group": "עסק",
+        "group": "ניהול העסק",
         "icon": "message",
         "embed": true,
         "alias": "sms-019",

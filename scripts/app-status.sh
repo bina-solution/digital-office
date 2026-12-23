@@ -52,6 +52,18 @@ while read -r svc prof once; do
   while IFS=$'\t' read -r name st; do
     echo "  ${svc}: ${name} — ${st}"
     [ "${state}" = "enabled" ] || continue               # a disabled app's leftovers are said, never a failure
+    # asleep on demand, not down (DGO-3792): autoheal's label (binaos.on-demand.idle) and a stop's exit — 0, 143, or
+    # 137 at the end of the grace — never the OOM killer's (lib.sh asleep_containers, app-management _asleep). `dgo
+    # archify status` failed on «Exited (137) 11 hours ago» while autoheal's log said «ASLEEP archify-hp: on demand».
+    case "${st}" in Exited*)
+      z="$(docker inspect -f '{{index .Config.Labels "binaos.on-demand.idle"}}|{{.State.ExitCode}}|{{.State.OOMKilled}}' \
+             "${name}" 2>/dev/null)" || z=""
+      case "${z}" in
+        ?*'|0|false'|?*'|137|false'|?*'|143|false')
+          echo "    asleep on demand: stopped, not crashed — opening it starts it, unless the apps screen holds it"
+          continue ;;
+      esac ;;
+    esac
     case "${st}" in
       "Exited (0)"*) [ "${once}" = once ] || bad=1 ;;    # a one-shot that finished is done, not down
       Up*unhealthy*|Exited*|Restarting*|Dead*|Created*) bad=1 ;;

@@ -120,6 +120,32 @@ class SetFolder(unittest.TestCase):
         self.assertEqual([a["ok"], a.get("pressed"), a.get("folder")], [True, self.office, "Folder: digital-office"])
         self.assertEqual(self.world.pressed, ["Folder: Start from scratch", "digital-office"], "nothing else pressed")
 
+    def _in_the_submenu(self):
+        """The app's screen of 2026-12-22 (Examplef, DGO-3971): the office's folder only inside «Folders ›»."""
+        w = World(self.office, role="check")
+        office = w.items.pop(0)
+        folders = next(n for n in w.items if n.name == "Folders")
+        folders.on_press = lambda: w.items.append(office)
+        self.world, self.t = w, tree_on(w)
+
+    def test_a_folder_inside_the_folders_submenu_is_found_and_chosen_by_its_path(self):
+        self._in_the_submenu()
+        a = self.t.set_folder(self.office, page="new")
+        self.assertEqual([a["ok"], a.get("pressed"), a.get("folder")], [True, self.office, "Folder: digital-office"])
+        self.assertEqual(self.world.pressed, ["Folder: Start from scratch", "Folders", "digital-office"])
+
+    def test_the_submenu_is_not_opened_on_a_page_that_changed(self):
+        self._in_the_submenu()
+        open_menu = self.world.toggle
+
+        def toggle():
+            open_menu()
+            self.t.uri = lambda: "https://claude.ai/another"
+        self.world.chip.on_press = toggle
+        a = self.t.set_folder(self.office, page="new")
+        self.assertFalse(a["ok"], a)
+        self.assertNotIn("Folders", self.world.pressed)
+
     def test_by_its_path_never_by_the_name_alone(self):
         other = os.path.join(tempfile.mkdtemp(), "digital-office")   # another checkout, the same last part
         os.mkdir(other)

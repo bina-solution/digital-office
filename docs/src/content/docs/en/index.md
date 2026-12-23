@@ -4,10 +4,11 @@ title: DGO — the digital office
 head:
   - tag: title
     content: DGO, the digital office — documentation
-description: DGO is an open-source operating system for a business's office. It runs the office's apps on your own computers, from declarations.
+description: DGO, the digital office — one operating system for people and agents, built so an agent can do a business's work alone and securely, on the computers you own or rent. Open source and self-hosted.
 ---
 
-DGO, «the digital office», is an operating system for a business's office.
+DGO, «the digital office», is one operating system for people and agents, built so an agent can do a business's work
+alone and securely, on the computers you own or rent.
 It runs the office's apps as containers, on a computer of yours.
 Every app is declared in one file, and the system builds what runs from it.
 

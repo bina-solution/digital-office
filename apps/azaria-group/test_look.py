@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -463,6 +464,23 @@ class Zehut(unittest.TestCase):
         self.assertNotIn("png", got)
         self.assertIn(link, got["he"])
         self.assertFalse(got.get("down"))                     # no logo: the empty group gets the office's mark
+
+    def test_a_link_no_phone_opens_becomes_the_consoles_route_to_the_same_field(self):
+        # DGO-3822: «זהות»'s default public address is http://digital-assets.localhost — Examplen's `channel status` linked it
+        where = {"fields": [{"field": "logo_square", "slot": "identity.logo.square", "section": "identity",
+                             "link": "http://digital-assets.localhost/#/s/identity?slot=identity.logo.square"}]}
+        with unittest.mock.patch.dict(os.environ, {"DGO_OFFICE_ID": "Examplen"}):
+            got = look.office_logo(self.BASE, self.reader({"/api/brand": {"brand": {}, "missing": ["logo"]},
+                                                           "/api/where": where}))
+        import commands
+        want = commands.CONSOLE + "/go/digital-assets.examplen/s/identity?slot=identity.logo.square"
+        self.assertEqual(got["link"], want)
+        self.assertIn(want, got["he"])
+        self.assertNotIn("localhost", got["why"] + got["he"])
+        where["fields"][0]["link"] = "/#/s/identity?slot=identity.logo.square"      # no public address at all
+        with unittest.mock.patch.dict(os.environ, {"DGO_OFFICE_ID": ""}):
+            got = look.office_logo(self.BASE, self.reader({"/api/brand": {"brand": {}}, "/api/where": where}))
+        self.assertEqual(got["link"], commands.CONSOLE + "/go/digital-assets/s/identity?slot=identity.logo.square")
 
     def test_zehut_that_does_not_answer(self):
         got = look.office_logo(self.BASE, self.reader({}))

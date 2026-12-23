@@ -69,7 +69,7 @@
         "/.well-known/"
       ],
       "module": {
-        "group": "תשתית",
+        "group": "ניהול הלשכה",
         "icon": "server",
         "embed": true,
         "alias": "mcp",

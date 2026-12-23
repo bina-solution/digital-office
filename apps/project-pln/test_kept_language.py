@@ -191,5 +191,85 @@ class Refusal(unittest.TestCase):
         self.assertEqual(k.REFUSED, 6)        # hooks/tasks, outbox.py and the desk read this number
 
 
+def utc(s: str) -> float:
+    import datetime
+    return datetime.datetime.strptime(s, "%Y-%m-%dT%H:%MZ").replace(tzinfo=datetime.timezone.utc).timestamp()
+
+
+class StampAhead(unittest.TestCase):
+    """A head that says it was written later than the clock (DGO-3829, the owner's msg 6227). Every head here is one
+    the HP's Plane or desk kept in the 7 days to 2026-12-20, at the minute it was written."""
+    ORPHANS = ("שולחן הקבוצה, 20.12 01:0xZ: עבודה שלא נעשה לה commit, והסשן שכתב אותה כבר לא מחזיק אף דלת "
+               "(./dgo agent orphans, DGO-3671).")
+
+    def test_israel_time_marked_z_is_ahead(self):
+        got = k.stamp_ahead(self.ORPHANS, utc("2026-12-19T22:58Z"))           # msg 6226's ten lines
+        self.assertEqual((got[0], round(got[1] / 60)), ("20.12 01:0xZ", 122))
+        self.assertIsNone(k.stamp_ahead(self.ORPHANS, utc("2026-12-20T01:05Z")), "the same head, written in time")
+        self.assertEqual(k.stamp_ahead("05:0xZ IL", utc("2026-12-14T02:59Z"))[0], "05:0xZ")
+        self.assertEqual(k.stamp_ahead("2026-12-20T14:30Z: done", utc("2026-12-20T12:00Z"))[0], "2026-12-20T14:30Z")
+
+    def test_the_clock_has_its_quarter_hour(self):
+        self.assertIsNone(k.stamp_ahead("lane-1, ‏05:3xZ", utc("2026-12-18T05:24Z")), "a blurred minute 6 min on")
+        self.assertIsNotNone(k.stamp_ahead("lane-1, ‏05:4xZ", utc("2026-12-18T05:24Z")), "16 min on")
+
+    def test_only_the_heads_first_stamp_is_when_it_was_written(self):
+        due = "נמדד 20.12 02:06Z (סבב השולחן), על ההבטחה מ-6123 (עד 20.12 18:26Z), שאף אחד לא נושא: …"
+        self.assertIsNone(k.stamp_ahead(due, utc("2026-12-20T02:06Z")), "a promise's time to come stays")
+        self.assertIsNone(k.stamp_ahead("גוף בלי חותמת.\nעד 20.12 18:26Z נגמר", utc("2026-12-20T02:06Z")))
+
+    def test_a_sentence_is_no_head(self):
+        prose = ("העצירה של המנצח בדל מ-~11:0xZ (וגם ב-02:27Z) לא הייתה של הבעלים. זו הייתה דחייה של כלי שאפשר "
+                 "היה לעבור אותו בלי לשאול אף אחד")
+        self.assertIsNone(k.stamp_ahead(prose, utc("2026-12-19T23:16Z")))
+
+    def test_a_time_alone_is_the_last_one_beyond_four_hours_and_never_beside_a_date(self):
+        self.assertIsNone(k.stamp_ahead("PROGRESS 23:5xZ", utc("2026-12-20T00:05Z")), "yesterday's, ten minutes ago")
+        self.assertIsNone(k.stamp_ahead("PROGRESS 11:0xZ", utc("2026-12-19T23:16Z")), "this morning's")
+        imported = "— bina-solution, 2026-11-10 13:25מה שנשאר (13:25Z)"
+        self.assertIsNone(k.stamp_ahead(imported, utc("2026-12-18T10:08Z")), "a time beside its own date")
+        for past in ("נמדד 19.12.2026 13:30Z: …", "נמדד 19/12 13:30Z: …", "נמדד אתמול 13:30Z: …",
+                     "Measured Dec 19 13:30Z: …"):        # dates of other shapes (the second reader)
+            self.assertIsNone(k.stamp_ahead(past, utc("2026-12-20T12:00Z")), past)
+        self.assertIsNone(k.stamp_ahead("הריצה של אמש 23:10Z: …", utc("2026-12-20T21:00Z")))
+        self.assertIsNotNone(k.stamp_ahead("lane-1 0.4.3 13:30Z: …", utc("2026-12-20T12:00Z")), "a version is no date")
+
+    def test_a_door_a_replay_reaches_judges_a_dated_stamp_only(self):
+        # the hub asks the comment's door again of a replay it cannot tell from a write: a time alone said at 14:05Z
+        # and replayed the next noon would read as two hours ahead, and the comment would never land
+        said = "lane-1, 14:05Z: הבנייה עברה"
+        self.assertIsNone(k.stamp_ahead(said, utc("2026-12-20T14:06Z")))
+        self.assertIsNotNone(k.stamp_ahead(said, utc("2026-12-21T12:00Z")), "where the words are said now, judged")
+        self.assertIsNone(k.stamp_ahead(said, utc("2026-12-21T12:00Z"), bare=False))
+        self.assertIsNotNone(k.stamp_ahead(self.ORPHANS, utc("2026-12-19T22:58Z"), bare=False), "a date is judged")
+
+    def test_the_refusal_says_the_stamp_the_clock_and_what_to_do(self):
+        got = k.stamp_ahead(self.ORPHANS, utc("2026-12-19T22:58Z"))
+        m = k.stamp_refusal("he", "tasks comment DGO-3360 — the comment", got, utc("2026-12-19T22:58Z"))
+        self.assertIn("«20.12 01:0xZ», 122 דקות אחרי השעון עכשיו (19.12 22:58Z", m)
+        self.assertIn("its head says «20.12 01:0xZ», 122 minutes after the clock now (19.12 22:58Z by `date -u`)", m)
+        self.assertIn("DGO-3829", m)
+        self.assertNotIn("השעון", k.stamp_refusal("en", "", got))
+
+    def test_the_comments_door_refuses_it_before_anything_is_sent(self):
+        # the hook's own question, on this machine (`PLN_CHECK_ONLY=1 python3 tasks.py <the same words>`): nothing is sent
+        import subprocess
+        import time
+        ahead = time.strftime("%d.%m %H:%MZ", time.gmtime(time.time() + 2 * 3600))
+        now = time.strftime("%d.%m %H:%MZ", time.gmtime())
+        env = dict(os.environ, PLN_CHECK_ONLY="1", DGO_LANGUAGE="he")
+        env.pop("PLN_OUTBOX_REPLAY", None)
+
+        def door(head):
+            return subprocess.run([sys.executable, os.path.join(HERE, "tasks.py"), "comment", "DGO-1", "--comment",
+                                   head + ": עבודה שלא נעשה לה commit, והסשן שכתב אותה כבר לא מחזיק אף דלת"],
+                                  env=env, capture_output=True, text=True, timeout=60)
+        late = door("שולחן הקבוצה, " + ahead)
+        self.assertEqual(late.returncode, 6, late.stdout + late.stderr)
+        self.assertIn("«%s»" % ahead, late.stdout)
+        self.assertEqual(door("שולחן הקבוצה, " + now).returncode, 0)
+        self.assertEqual(door("שולחן הקבוצה, " + ahead.split(" ")[1]).returncode, 0, "a time alone: a replay's door")
+
+
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False, verbosity=1).result.wasSuccessful() else 1)

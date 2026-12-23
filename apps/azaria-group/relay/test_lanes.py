@@ -757,6 +757,35 @@ class LanesTest(unittest.TestCase):
         self.assertIn("machine did not answer", why)
         self.assertEqual(lanes.host_free_mb(urlopen=machine({"engine_vm": "", "host_os": "", "host": None})), (-1, ""),
                          "bare Linux: nothing under it")
+        # DGO-3882: an office whose compiled app list has no machine (Examplex) — nobody to ask, its lanes start; a machine
+        # that is declared and down stays unknown (the MacBook's Lima kernel is plain Linux too: the second reader)
+        import socket
+        import tempfile
+        import urllib.error
+        gone = urllib.error.URLError(socket.gaierror(-3, "Try again"))
+        with tempfile.TemporaryDirectory() as d:
+            def put(name, text):
+                with open(os.path.join(d, name), "w") as f:
+                    f.write(text)
+                return os.path.join(d, name)
+            plain = put("plain", "Linux version 6.12.121+deb13-amd64 (person15-x@example.com)\n")
+            wsl = put("wsl", "Linux version 5.15.146.1-microsoft-standard-WSL2 (root@65c757a075e2)\n")
+            without = put("without.json", json.dumps({"apps": [{"app": "azaria-group"}, {"app": "bina-ds"}]}))
+            with_m = put("with.json", json.dumps({"apps": [{"app": "azaria-group"}, {"app": "machine"}]}))
+            self.assertEqual(lanes.host_free_mb(urlopen=machine(gone), apps_file=without, proc_version=plain), (-1, ""),
+                             "a server with no machine app (Examplex): the machine itself, its lanes start")
+            hmb, why = lanes.host_free_mb(urlopen=machine(gone), apps_file=with_m, proc_version=plain)
+            self.assertEqual((hmb, why[:22]), (None, "machine did not answer"),
+                             "a declared machine stopped or restarting (no DNS name either): unknown, as before")
+            hmb, _ = lanes.host_free_mb(urlopen=machine(gone), apps_file=without, proc_version=wsl)
+            self.assertIsNone(hmb, "WSL with no machine app: the host under it stays unknown (the C: drive)")
+            hmb, _ = lanes.host_free_mb(urlopen=machine(gone), apps_file=without, proc_version=os.path.join(d, "x"))
+            self.assertIsNone(hmb, "a kernel that cannot be read: unknown")
+            hmb, _ = lanes.host_free_mb(urlopen=machine(gone), apps_file=os.path.join(d, "none.json"),
+                                        proc_version=plain)
+            self.assertIsNone(hmb, "an app list that cannot be read is not «no machine»")
+            self.assertIsNone(lanes.machine_declared(put("empty.json", json.dumps({"apps": []}))),
+                              "an empty list names nothing: unknown")
         src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "relay_group.py"), encoding="utf-8").read()
         self.assertIn("host=lambda: lanes.host_free_mb(", src, "the relay's lanes ask the host")
 

@@ -26,8 +26,8 @@ sys.path.insert(0, HERE)
 TMP = tempfile.mkdtemp(prefix="drive-host-test-")
 ROOTS = os.path.join(TMP, "roots")
 os.environ["DRIVE_HOST_ROOTS"] = ROOTS
-os.environ["DRIVE_HOST_ENGINE_PROFILES"] = json.dumps([{"id": "dgo", "display_name": "תיקיית DGO", "admin": True},
-                                                       {"id": "host", "display_name": "התיקייה הראשית", "admin": True}])
+os.environ["DRIVE_HOST_ENGINE_PROFILES"] = json.dumps([{"id": "dgo", "display_name": "תיקיית DGO", "display_name_en": "DGO folder", "admin": True},
+                                                       {"id": "host", "display_name": "התיקייה הראשית", "display_name_en": "Home folder", "admin": True}])
 
 FAILS = []
 
@@ -299,13 +299,22 @@ def fake_post(url, json=None, timeout=None):
     return Resp(200, {"id": iid})
 
 
+def fake_patch(url, json=None, timeout=None):
+    CALLS.append(("PATCH", url, json))
+    iid = url.rsplit("/", 1)[-1]
+    if iid not in VAULT:
+        return Resp(404, {"error": "unknown instance"})
+    VAULT[iid]["label"] = (json or {}).get("label")
+    return Resp(200, {"ok": True, "label": VAULT[iid]["label"], "changed": True})
+
+
 def fake_delete(url, timeout=None):
     CALLS.append(("DELETE", url, None))
     VAULT.pop(url.rsplit("/", 1)[-1], None)
     return Resp(200, {"ok": True})
 
 
-stub = types.SimpleNamespace(get=fake_get, post=fake_post, delete=fake_delete,
+stub = types.SimpleNamespace(get=fake_get, post=fake_post, delete=fake_delete, patch=fake_patch,
                              RequestException=engine.requests.RequestException,
                              ConnectionError=engine.requests.ConnectionError, Timeout=engine.requests.Timeout,
                              HTTPError=engine.requests.HTTPError)
@@ -332,6 +341,18 @@ RACE["on"] = False
 check("host" in rep4["created"] and not rep4["errors"] and "drive_host-host" in VAULT,
       "two workers making one drive: the taken id (409) is a made drive, not an error")
 cx.forget()
+# a row whose label predates a language switch follows the declared name (DGO-3868)
+loc = os.path.join(TMP, "locale-rename.json")
+with open(loc, "w", encoding="utf-8") as _f:
+    json.dump({"active": "en"}, _f)
+os.environ["OFFICE_LOCALE_FILE"] = loc
+VAULT["drive_host-dgo"]["label"] = "תיקיית DGO"
+rep5 = engine.reconcile()
+check(VAULT["drive_host-dgo"]["label"] == "DGO folder" and VAULT["drive_host-host"]["label"] == "Home folder"
+      and not rep5["created"] and sorted(rep5["kept"]) == ["dgo", "host"],
+      "an English office renames its vault rows to the declared English names — no row made, none removed")
+os.environ.pop("OFFICE_LOCALE_FILE", None)
+VAULT["drive_host-dgo"]["label"] = "DGO folder"
 
 c = engine.app.test_client()
 ops = c.get("/ops").get_json()
@@ -340,6 +361,17 @@ check(ops["interface"] == "drive-engine.v1" and ops["protocols"] == {"drive_host
 acc = c.post("/v1/accounts", json={"instances": [VAULT["drive_host-dgo"], VAULT["drive_host-host"]]}).get_json()["accounts"]
 check(all(a["first"] and a["is_admin"] and a["admin_only"] and not a["default"] for a in acc)
       and [a["label"] for a in acc] == ["תיקיית DGO", "התיקייה הראשית"], "accounts: first, admin-only, never default, by their declared names")
+# an English office names the drives in English (DGO-3868): the locale.json the console and every app read
+_loc = os.path.join(TMP, "locale.json")
+with open(_loc, "w", encoding="utf-8") as _f:
+    json.dump({"active": "en"}, _f)
+os.environ["OFFICE_LOCALE_FILE"] = _loc
+check([d["display_name"] for d in engine.declared()] == ["DGO folder", "Home folder"],
+      "an English office names the drives in English, from display_name_en")
+os.environ["OFFICE_LOCALE_FILE"] = os.path.join(TMP, "no-such-locale.json")
+check([d["display_name"] for d in engine.declared()] == ["תיקיית DGO", "התיקייה הראשית"],
+      "no locale file: the Hebrew names, as before")
+os.environ.pop("OFFICE_LOCALE_FILE", None)
 
 WHO.update(status=200, doc={"ok": True, "is_admin": True})
 engine._admin_seen.clear()

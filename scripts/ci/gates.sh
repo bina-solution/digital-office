@@ -278,17 +278,20 @@ GATES=(
   # ── The Android app's colours are theme-tokens.css's values (DGO-3609): its colors.xml kept the olive accent and the
   # old dark ground for a month after the palette moved (DGO-1593). Static, office-free.
   android-palette-lint     # G141 a colour of the Android app that is not its token's value, light or dark
+  # ── A service that moved to another app is called by its new name (DGO-3808): the transcriber was apitools' part and
+  # is the app hear; 47 files named it the old way. Static, office-free; --strict: the list was empty when it landed.
+  moved-service-lint       # G142 a caller that names a service by the name it had before it moved
 )
 
 #: Gates that also ship a --self-test. Proving a gate CAN fail is part of running it: a gate only
 #: ever observed passing has not been tested (GATES.md, "Adding a gate", step 3).
-SELF_TESTED=(dgo-caller-lint tracked-ignored-lint shared-network-name-lint image-pin-lint capability-use-lint stalled-pagination-lint unread-error-lint undefined-name-lint desktop-windows-lint palette-lint embed-coverage-lint embed-route-lint route-claim-lint screen-words-lint registry-drift-lint raw-exception-lint issue-file-lint manifest-lint layer0-lint engine-bypass-lint state-writer-lint legacy-ref-lint browser42-site-neutrality-lint paginated-list-lint source-id-lint dangling-workflow-ref-lint trigger-schema-drift-lint fixture-live-key-lint switch-fallback-lint dead-activation-lint n8n-loop-order-lint drive-connection-lint app-tag-lint noop-success-lint dropped-signal-lint node-credential-lint swallowed-subcall-lint fixture-delete-scope-lint credential-blank-lint plane-tests-lint compose-pin-lint endpoint-credential-lint open-destructive-webhook-lint identity-header-lint exposure-lint link-write-guard-lint counted-plural-lint pinned-credential-lint heredoc-substitution-lint cpu-budget-lint tracked-secret-lint env-template-secret-lint checkout-owner-lint office-link-lint human-ui-auth-lint no-phone-home-lint reporter-target-lint webhook-auth-lint one-claude-lint tile-screen-lint menu-host-lint wrapped-app-lint schema-migration-drift-lint lifted-copy-lint app-standard-lint empty-env-lint log-rotation-lint public-route-lint ops-faces-lint single-file-bind-lint data-home-lint actions-pin-lint ownership-lint coarse-target-lint agent-door-routes-lint desktop-doors-lint health-path-lint accounts-contract-lint relay-language-lint provider-spoken-lint stopped-app-lint private-link-lint android-palette-lint)
+SELF_TESTED=(dgo-caller-lint tracked-ignored-lint shared-network-name-lint image-pin-lint capability-use-lint stalled-pagination-lint unread-error-lint undefined-name-lint desktop-windows-lint palette-lint embed-coverage-lint embed-route-lint route-claim-lint screen-words-lint registry-drift-lint raw-exception-lint issue-file-lint manifest-lint layer0-lint engine-bypass-lint state-writer-lint legacy-ref-lint browser42-site-neutrality-lint paginated-list-lint source-id-lint dangling-workflow-ref-lint trigger-schema-drift-lint fixture-live-key-lint switch-fallback-lint dead-activation-lint n8n-loop-order-lint drive-connection-lint app-tag-lint noop-success-lint dropped-signal-lint node-credential-lint swallowed-subcall-lint fixture-delete-scope-lint credential-blank-lint plane-tests-lint compose-pin-lint endpoint-credential-lint open-destructive-webhook-lint identity-header-lint exposure-lint link-write-guard-lint counted-plural-lint pinned-credential-lint heredoc-substitution-lint cpu-budget-lint tracked-secret-lint env-template-secret-lint checkout-owner-lint office-link-lint human-ui-auth-lint no-phone-home-lint reporter-target-lint webhook-auth-lint one-claude-lint tile-screen-lint menu-host-lint wrapped-app-lint schema-migration-drift-lint lifted-copy-lint app-standard-lint empty-env-lint log-rotation-lint public-route-lint ops-faces-lint single-file-bind-lint data-home-lint actions-pin-lint ownership-lint coarse-target-lint agent-door-routes-lint desktop-doors-lint health-path-lint accounts-contract-lint relay-language-lint provider-spoken-lint stopped-app-lint private-link-lint android-palette-lint moved-service-lint)
 
 #: Gates CI runs with --strict: the end state, not the scoreboard a migration reads. This runner
 #: called every gate bare, so for as long as they had findings G9 (layering) and G25 (capability
 #: use) FAILED in ci-verify.yml while `scripts/ci/gates.sh` and `dgo baseline` showed them green —
 #: the two lists this file exists to end, one level down. --verify-ci now compares the flags too.
-STRICT=(ownership-lint layering-lint blueprint-dep-lint capability-use-lint desktop-doors-lint)
+STRICT=(ownership-lint layering-lint blueprint-dep-lint capability-use-lint desktop-doors-lint moved-service-lint)
 
 #: The gates over ~10 s each on the Dell (2026-11-19, context/private/research/CICD 2026-11/tables.md §8; every gates log says
 #: each gate's seconds since DGO-2123). FAIL FAST: a version's proof runs `--fast` first — every self-test and every
@@ -433,6 +436,40 @@ fi
 . "${SCRIPT_DIR}/gates-lock.sh"
 gates_lock
 
+# ── A UNIT THAT PASSED IS NOT RUN AGAIN WHERE ITS VERDICT CANNOT HAVE CHANGED (DGO-3654) ─────────────────────────────
+# v0.4.3's seventh candidate ran this whole job three times on ONE commit (2026-12-20, about two hours each on the
+# loaded Dell) to learn again the verdict of the one suite its clock had cut. With a store named (DGO_HELD_STORE: the
+# proof's jobs name one on the runner), a gate or a self-test that passed on this very tree with the same tools is
+# HELD: its line says PASS in 0 s and, under it, where it passed. scripts/ci/held.py decides, before anything here
+# writes in the checkout, and refuses every doubt (a checkout with changes, a tree of a test's own: DGO_HELD_ROOT is
+# the checkout the top-level run names). G72 holds its own tests the same way. A hand-run names no store: all run.
+export DGO_HELD_ROOT="${DGO_HELD_ROOT:-${REPO_ROOT}}"
+held_key=""; held_dir=""; nheld=0; ignored=" "
+if [ -n "${DGO_HELD_STORE:-}" ]; then held_key="$(python3 scripts/ci/held.py key)"; fi
+# a run cancelled before its end (a step-aside) leaves its list behind: the next run sweeps those 12 hours old, as
+# n8n_blueprint.prune_stale does its caches — no EXIT trap here, it would replace the blueprint cache's own
+[ -z "${held_key}" ] || find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'gates-held.*' -mmin +720 -exec rm -rf {} + \
+  2>/dev/null || true
+if [ -n "${held_key}" ] && held_dir="$(mktemp -d "${TMPDIR:-/tmp}/gates-held.XXXXXX")"; then
+  if [ "${lane}" != slow ]; then
+    printf '%s\n' "${SELF_TESTED[@]}" | python3 scripts/ci/held.py held --kind self-test --key "${held_key}" \
+      | sed 's/^/self-test	/' >> "${held_dir}/held"
+  fi
+  for g in "${GATES[@]}"; do in_lane "${g}" && printf '%s\n' "${g}"; done \
+    | python3 scripts/ci/held.py held --kind gate --key "${held_key}" | sed 's/^/gate	/' >> "${held_dir}/held"
+  n="$(grep -c . "${held_dir}/held" 2>/dev/null)"
+  [ "${n:-0}" -eq 0 ] || echo "gates: ${n} unit(s) passed on this tree (${held_key%%.*}) with these tools before, and are held"
+else
+  held_key=""
+fi
+is_held() {   # $1 self-test|gate, $2 the gate: prints why it is held, and 0 when it is
+  [ -n "${held_dir}" ] && [ -s "${held_dir}/held" ] || return 1
+  awk -F '\t' -v k="$1" -v n="$2" '$1 == k && $2 == n { print $3; f = 1; exit } END { exit !f }' "${held_dir}/held"
+}
+passed() {    # $1 self-test|gate, $2 the gate: a pass this run had, kept at the end for the runs after it
+  [ -z "${held_dir}" ] || printf '%s\t%s\n' "$1" "$2" >> "${held_dir}/passed"
+}
+
 # ── G65's plan is DERIVED, and this lane renders it before asking about it (DGO-3095) ────────────────
 # `.generated/cpu-budget.yml` is the CPU plan G65 judges (scripts/refactor/cpu-budget-lint.py): it is written by
 # `scripts/perf-profile-apply`, which `dgo run` calls — so it is as old as the last bring-up. On 2026-12-09 a lane on
@@ -456,6 +493,9 @@ st_names=(); st_outs=()
 if [ "${lane}" != slow ]; then
   for g in "${SELF_TESTED[@]}"; do
     t=${SECONDS}; tested=$((tested+1))
+    if why="$(is_held self-test "${g}")"; then
+      printf '  self-test  %s  (0 s)  held: %s\n' "${g}" "${why}"; nheld=$((nheld+1)); continue
+    fi
     if ! out=$(python3 "scripts/refactor/${g}.py" --self-test 2>&1); then
       echo "  SELF-TEST FAIL  ${g}  ($((SECONDS - t)) s)"; printf '%s\n' "${out}" | tail -6 | sed 's/^/      /'
       fail=$((fail+1)); failed+=("${g}:self-test")
@@ -463,7 +503,7 @@ if [ "${lane}" != slow ]; then
       # the gate's name first, as a PASS line says it: a self-test's last line often does not name its gate, and the
       # release page reads the run's own log to list every one (DGO-3579)
       printf '  self-test  %s  (%s s)  %s\n' "${g}" "$((SECONDS - t))" "$(printf '%s' "${out}" | tail -1)"
-      st_names+=("${g}"); st_outs+=("${out}")
+      st_names+=("${g}"); st_outs+=("${out}"); passed self-test "${g}"
     fi
   done
 fi
@@ -486,8 +526,11 @@ for g in "${GATES[@]}"; do
   in_lane "${g}" || continue
   strict=""; case " ${STRICT[*]} " in *" ${g} "*) strict=--strict ;; esac
   t=${SECONDS}; ran=$((ran+1))
+  if why="$(is_held gate "${g}")"; then
+    printf '  PASS  %s  (0 s)\n      held: %s\n' "${g}" "${why}"; nheld=$((nheld+1)); continue
+  fi
   if out=$(python3 "scripts/refactor/${g}.py" ${strict} 2>&1); then
-    printf '  PASS  %s  (%s s)\n' "${g}" "$((SECONDS - t))"
+    printf '  PASS  %s  (%s s)\n' "${g}" "$((SECONDS - t))"; passed gate "${g}"
     # a pass that names a test which passed only ALONE (G72 several at a time) says so here, where the log is read
     # — a passing gate's own output is not shown, and the name would be lost (the second reader of 33fb4e34f)
     while IFS= read -r line; do
@@ -503,11 +546,31 @@ for g in "${GATES[@]}"; do
   fi
   if [ -z "${strict}" ] && selftest_was_plain_run "${g}" "${out}"; then
     echo "  SELF-TEST IS THE PLAIN RUN  ${g} — its --self-test printed exactly what the gate prints: the flag is ignored"
-    fail=$((fail+1)); failed+=("${g}:self-test-ignored")
+    fail=$((fail+1)); failed+=("${g}:self-test-ignored"); ignored="${ignored}${g} "
   fi
 done
 
+# the passes this run had, kept for the runs after it — never a gate or self-test whose self-test is the plain run, and
+# a self-test only beside its gate's pass (or held) in this run, where its gate is in this lane: a self-test kept
+# beside a red gate would be held on the rerun, and the plain-run comparison above would have nothing to compare
+if [ -n "${held_dir}" ]; then
+  free=" "; for g in "${SELF_TESTED[@]}"; do in_lane "${g}" || free="${free}${g} "; done
+  for kind in self-test gate; do
+    if [ -s "${held_dir}/passed" ]; then
+      cat "${held_dir}/held" "${held_dir}/passed" 2>/dev/null \
+        | awk -F '\t' -v k="${kind}" -v bad="${ignored}" -v free="${free}" '
+            $1 == "gate" { ok[$2] = 1 }
+            NF == 2 && $1 == k { u[++n] = $2 }
+            END { for (i = 1; i <= n; i++) if (index(bad, " " u[i] " ") == 0 &&
+                    (k == "gate" || (u[i] in ok) || index(free, " " u[i] " ") > 0)) print u[i] "\tPASS" }' \
+        | python3 scripts/ci/held.py keep --kind "${kind}" --key "${held_key}"
+    fi
+  done
+  rm -rf "${held_dir}"
+fi
+
 echo
+[ "${nheld}" -eq 0 ] || echo "gates: ${nheld} held — each passed on this tree with these tools before (scripts/ci/held.py)"
 of=""; [ "${lane}" = all ] || of=" — the ${lane} lane (${ran} of ${#GATES[@]} gates)"
 echo "gates: $((SECONDS - began)) s in all${of}"
 if [ "${fail}" -eq 0 ]; then

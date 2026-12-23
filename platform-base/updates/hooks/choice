@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: choice — the choice recorded about the newest public release, or none:  ./dgo updates choice [--json]
+# The engine is platform-base/updates/updates.py (DGO-3844 step 2). follow reads `choice --json` (release_gate):
+# {"choice": {version, choice, apps, at, by}}, {} inside when none is recorded. Reads one file; never the network.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+# npath: this path is handed to a NATIVE python3, so a Windows host needs its own form of it (G10)
+exec python3 "$(npath "${SCRIPT_DIR}/../updates.py")" choice "$@"

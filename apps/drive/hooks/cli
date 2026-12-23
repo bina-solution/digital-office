@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #: «קבצים» from the shell — every drive of the office (a profile of its storage, a Google account), by path:
 #:   ./dgo drive profile list                      every drive, and the default (*)
-#:   ./dgo drive -p person34@example.com files list /עבודה
+#:   ./dgo drive -p person35@example.com files list /עבודה
 #:   ./dgo drive -p admin folders list · tree · file <path> · find <text> · link <path> · storage
 #:   ./dgo drive -p admin get "/הקלטות/x.m4a" [dest]   ·   put ./doc.pdf /מסמכים/ [--replace] [--empty]
 #:   ./dgo drive -p admin mkdir · mv <path> <folder> · rename <path> <name> · rm <path> · restore <name>
@@ -62,6 +62,10 @@ case "${VERB}" in
       case "${a}" in -p|--profile|--drive) P+=("${a}"); skip=1 ;; put|upload) ;; --*) FLAGS+=("${a}") ;; *) REST+=("${a}") ;; esac
     done
     src="${REST[0]:-}"; dest="${REST[1]:-/}"
+    # `put <remote path> < file` — the form `drive help` documents (DGO-3926): one path, no such local file → stdin
+    if [ -n "${src}" ] && [ -z "${REST[1]:-}" ] && [ ! -e "${src}" ] && [ ! -t 0 ]; then
+      run ${P[@]+"${P[@]}"} put "${src}" ${FLAGS[@]+"${FLAGS[@]}"}; exit $?
+    fi
     [ -f "${src}" ] || die "[drive] no such file here: ${src:-<none>}"
     case "${dest}" in */) dest="${dest}$(basename "${src}")" ;; esac
     run ${P[@]+"${P[@]}"} put "${dest}" ${FLAGS[@]+"${FLAGS[@]}"} < "${src}"; exit $? ;;

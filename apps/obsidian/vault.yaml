@@ -167,7 +167,7 @@ herd_docs:
   - to: "Herd/הלשכה במחשב המארח.md"
     from: context/dgo/dgo-on-the-host.md
     title: "הלשכה במחשב המארח — מה מותקן, במה היא תלויה, והתוכנית להתקנה אחת ולהגדרות אחת"
-  # both name the business's clients (Kol Barama and Examplen; the client offices) — the herd's, never a client's (DGO-3520)
+  # both name the business's clients (Exampler and Examplen; the client offices) — the herd's, never a client's (DGO-3520)
   - to: "Herd/שתי לשכות על שרת אחד.md"
     from: context/dgo/offices-on-one-server.md
     title: "שתי לשכות — או N — על שרת אחד"

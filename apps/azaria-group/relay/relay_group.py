@@ -701,6 +701,27 @@ def agent_busy(session: str, token_path: str) -> bool:
     return busy_of(s)
 
 
+def agent_stopped(session: str, token_path: str) -> str:
+    """When a PERSON stopped the session's last turn and nothing came after it: the turn.end's time, else "". The
+    harness writes every stop — the screen's button, `dgo agent stop`, the door's cancel — as turn.end {kind: aborted,
+    reason: {kind: user}} (session-f1f2547d's turns 201 and 202, 21.12); a message or a turn after it is a new start.
+    A door that cannot say is "": the sweep goes on as before (DGO-3936)."""
+    try:
+        d = door_json("GET", "/v1/sessions/%s/messages?limit=60" % urllib.parse.quote(session), None, token_path,
+                      timeout=30) or {}
+    except (ConnectionError, OSError, ValueError):
+        return ""
+    for e in reversed((d.get("events") if isinstance(d, dict) else None) or []):
+        kind = e.get("type") if isinstance(e, dict) else None
+        if kind in ("user", "turn.start"):
+            return ""
+        if kind == "turn.end":
+            r = e.get("reason") if isinstance(e.get("reason"), dict) else {}
+            who = r.get("reason") if isinstance(r.get("reason"), dict) else {}
+            return str(e.get("at") or "?") if r.get("kind") == "aborted" and who.get("kind") == "user" else ""
+    return ""
+
+
 def agent_cost(session: str, token_path: str):
     """USD the session's costMeter has folded so far; None when the door does not say (DGO-3507, msg 5002). A Claude
     session's door (bina-claude, DGO-3630) says what its tokens are worth at the API's list prices and its share of
@@ -1024,6 +1045,12 @@ def start_session(text: str, token_path: str, settings: dict = None, marker: str
             code = str((json.loads(answer) or {}).get("code") or "")
         except ValueError:
             code = ""
+        route = getattr(commands, "route", None) if commands is not None else None
+        if route is not None and settings.get("model"):
+            # a model the app's picker does not offer (DGO-3967): counted, and at its second refusal kept aside, so the
+            # next start — the lane's next window, the group's next minute — resolves the family to one it sets, never
+            # the same refusal every 80 s
+            route.not_offered(settings["model"], answer)
         raise ConnectionError("the agent door did not start a session: HTTP %s %s%s"
                               % (e.code, answer[:200], ' "code":"%s"' % code if code else ""))
     if not sid:
@@ -1115,14 +1142,26 @@ def session_started_since(t0: float, token_path: str, tries: int = 6, every: flo
     return ""
 
 
+#: The brief when its file cannot be read, in the DGO's language (DGO-3962: what enters Azaria's context is in it).
+BRIEF_FALLBACK = {
+    "he": ("אתה עונה בקבוצת הטלגרם של הבעלים «{chat}». קרא עכשיו את apps/azaria-group/relay/DESK.md ואת "
+           "apps/azaria-group/AGENT.md, אחר כך `./dgo telegram desk list`, ועבוד קודם על הבקשה הפתוחה הישנה ביותר."),
+    "en": ("You answer the owner's Telegram group «{chat}». Read apps/azaria-group/relay/DESK.md and "
+           "apps/azaria-group/AGENT.md now, then `./dgo telegram desk list`, and work the oldest open request first."),
+}
+
+
 def brief_text(path: str, old: str, why: str, chat: str = "") -> str:
-    """The new session's first message: BRIEF.md, with the group, the session it replaces and why."""
+    """The new session's first message: BRIEF.<lang>.md, with the group, the session it replaces and why. A `{lang}`
+    in `path` is the DGO's language (kept_language.declared(): one brief per language, DGO-3962)."""
+    import kept_language   # beside this file; imported here so a caller that never renews pays nothing
+    lang = kept_language.declared()
+    lang = lang if lang in BRIEF_FALLBACK else "en"
     try:
-        with open(path, "r", encoding="utf-8") as fh:
+        with open(path.replace("{lang}", lang), "r", encoding="utf-8") as fh:
             text = fh.read()
     except OSError:
-        text = ("You answer the owner's Telegram group «{chat}». Read apps/azaria-group/relay/DESK.md and "
-                "apps/telegram/AGENT.md now, then `./dgo telegram desk list`, and work the oldest open request first.")
+        text = BRIEF_FALLBACK[lang]
     # str(): a group known only by its id hands a NUMBER here (the stream's chat_id) — a renewal then died on replace()
     # (measured when the code stopped defaulting to one office's group title, azg-203)
     return (text.replace("{chat}", str(chat or "?")).replace("{old}", str(old or "?"))
@@ -1717,7 +1756,7 @@ def desk_lanes(token_path: str, clock=time.time):
     if lanes is None or desk is None or not spec:
         return None
     ln = lanes.Lanes(spec,
-                     start=lambda text, settings, marker: start_session(text, token_path, settings, marker),
+                     start=lambda text, settings, marker: start_session(text, token_path, settings, marker, group=True),  # a lane runs on the group's model (msg 6729)
                      send=lambda sid, text: tell_agent(sid, text, token_path),   # a lane's next request, same session
                      busy=lambda sid: agent_busy(sid, token_path),
                      cost=lambda sid: agent_cost(sid, token_path),
@@ -1744,6 +1783,9 @@ def desk_lanes(token_path: str, clock=time.time):
                      down=dropped.is_down if dropped is not None else None,
                      # a lane that names no model opens on his (`azaria.model`, DGO-3338): the one setting for who answers
                      group=lambda: group_pick(token_path),
+                     # …on a model the app's picker sets: one it refused is never a lane's family again (DGO-3967)
+                     unset=lambda: (getattr(commands, "route", None).unset_models()
+                                    if getattr(commands, "route", None) is not None else {}),
                      log=log)
     return ln if ln.plan else None
 
@@ -2284,11 +2326,12 @@ _WEDGED = {}
 WEDGED_S = 900
 
 
-def door_sessions(token_path: str):
+def door_sessions(token_path: str, stopped: dict = None):
     """Every session this office's doors hold, archived ones too (`all=1`), as lowercase ids: the answerer's door (its
     engine's) and the CLI's (the Claude app's own) — None when one could not say: it failed, it holds none (a door that
     came up cold knows nothing yet, and that is no death), or its list is `partial` (bina-ds when the Claude app's list
-    did not come in time: its own sessions only)."""
+    did not come in time: its own sessions only). `stopped`, when given, takes each listed session a door says stopped
+    mid-work (the Claude door's `stopped`: cut by the account's limit, or killed mid-turn — DGO-3646) → what it says."""
     ids, seen = set(), set()
     for door in (None, cli_door()):
         base = door[0] if door else os.environ.get("AGENT_URL", "http://bina-ds:3081").rstrip("/")
@@ -2306,6 +2349,9 @@ def door_sessions(token_path: str):
         if not rows or got.get("partial"):
             return None
         ids |= rows
+        if stopped is not None:
+            stopped.update({str(s["id"]).lower(): s["stopped"] for s in got.get("sessions") or []
+                            if isinstance(s, dict) and s.get("id") and isinstance(s.get("stopped"), dict)})
     return ids
 
 
@@ -2359,7 +2405,8 @@ def end_gone_promises(r, records: list, token_path: str, t: float) -> int:
     # a session is looked for in the doors' lists; a promise of the Claude door's line (`pending-…`) is in none, and is
     # asked of that door by its id (promise_dropped, DGO-3670)
     local = any(not m.startswith("pending-") for x in owing for m in makers(x))
-    ids = door_sessions(token_path) if local else None
+    stopped = {}
+    ids = door_sessions(token_path, stopped) if local else None
     stamp = iso(t)
     asked, mute = {}, []                     # each promise asked once a sweep; a door that does not answer, no more
 
@@ -2376,7 +2423,16 @@ def end_gone_promises(r, records: list, token_path: str, t: float) -> int:
             return asked[sid]
         if ids is None:
             return None                      # a door that cannot say: nothing is ended, nothing marked
-        if any(i == sid or i.startswith(sid) for i in ids):
+        held = [i for i in ids if i == sid or i.startswith(sid)]
+        # listed, but stopped mid-work (the account's limit, or killed mid-turn): it carries nothing either (DGO-3646) —
+        # marked as a missing one is, and ended an hour later; a session woken meanwhile says no `stopped` and clears
+        # the mark (a cut the waker wakes by itself is never said stopped: stops.py leaves it out)
+        dead = next((stopped[i] for i in held if i in stopped), None)
+        if dead:
+            return ("its maker, session %s, stopped at %s (`./dgo bina-claude resume %s` continues it): %s — nobody "
+                    "carries it" % (sid, dead.get("at") or stamp, str(dead.get("cli") or sid)[:8],
+                                    str(dead.get("why") or "stopped")[:120]))
+        if held:
             return ""
         return ("its maker, session %s, is on none of this DGO's doors at %s (%d sessions listed there, archived "
                 "ones too) — nobody carries it" % (sid, stamp, len(ids)))
@@ -2447,10 +2503,44 @@ def sweep(r, session: str, token_path: str, stale_s: float, held=frozenset()) ->
         _WEDGED.pop(session, None)
         return "%d open, the session is busy" % len(recs), False
     _WEDGED.pop(session, None)
+    stopped = agent_stopped(session, token_path)
+    if stopped:
+        # a person stopped it: the sweep never wakes it again — msg 6845, «זה עדיין רץ!!!!!», the sweep handed the desk
+        # to the home session minutes after the owner stopped it (DGO-3936). It waits for a person's next message.
+        return "%d open, a person stopped %s at %s — not woken by the sweep" % (len(recs), session, stopped), False
     left = getattr(desk, "orphans_line", None)   # uncommitted work nobody carries, one line more (DGO-3671)
     left = left(door_orphans(token_path)) if left else ""
+    on_group_model(session, token_path)
     tell_agent(session, desk.sweep_text(recs, t) + ("\n" + left if left else ""), token_path, group=True)
     return "%d open, handed to %s" % (len(recs), session), True
+
+
+def on_group_model(session: str, token_path: str) -> None:
+    """The answerer the sweep hands the desk to runs on the GROUP'S model (DGO-3925, msg 6729: «נפתחים על GLM/DeepSeek
+    ולא על המודל שנקבע»). An owner's message opens a session of its own on that model, but the long answerer keeps
+    whatever it was put on once — measured 21.12 19:3xZ: session-f1f2547d took 96–99 open requests every sweep on
+    deepseek-flash while the group's model was anthropic/opus. It is put on the group's model before the hand-off,
+    the office's default kept (select_model); nothing is selected when it is there already, and a select that fails
+    is said and the requests go on as before — the sweep is never held by it."""
+    try:
+        name, pick, why = group_pick(token_path)
+        if not pick:
+            return
+        row = door_json("GET", "/v1/sessions/%s" % urllib.parse.quote(session), None, token_path, timeout=30) or {}
+        cur = row.get("model") if isinstance(row.get("model"), dict) else {}
+        if (cur.get("provider"), cur.get("model")) == (pick.get("provider"), pick.get("model")):
+            return
+        kept = select_model(session, pick, token_path)
+        if kept.startswith("the default's own model"):
+            # select_model leaves a session on the default's own model alone — right for one that follows the default,
+            # wrong for this one: it was put on another model by name (the 19:29Z proof: flash stayed). The default is
+            # this very model, so the select leaves it where it is.
+            door_json("POST", "/v1/sessions/%s/model" % urllib.parse.quote(session), pick, token_path, timeout=60)
+            kept = "the same model: unchanged"
+        log("sweep: %s put on the group's model %s (%s/%s; it was on %s/%s) — the office's default: %s"
+            % (session, name, pick.get("provider"), pick.get("model"), cur.get("provider"), cur.get("model"), kept))
+    except Exception as e:                   # noqa: BLE001 — never holds the sweep
+        log("sweep: %s not put on the group's model (%s) — handed as it is" % (session, str(e)[:160]))
 
 
 def line_for(ev: dict, quote: dict = None, ledger: bool = False, before: list = None) -> str:
@@ -2588,7 +2678,7 @@ def main(argv) -> int:
     if not ans.session:
         log("no session: give --session, or keep one in SESSION_FILE")
         return 2
-    brief_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "BRIEF.md")
+    brief_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "BRIEF.{lang}.md")
     log("watching «%s» on %s from %s -> session %s%s"
         % (args.chat or args.chat_id, stream, cursor or "the stream's start", ans.session,
            " (kept from a renewal; --session %s is not used)" % args.session if ans.kept and args.session

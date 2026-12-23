@@ -873,9 +873,30 @@ def run_all(tests: list[pathlib.Path], repo: pathlib.Path, jobs: int, runner=Non
     return out, alone
 
 
+def held_rule():
+    """scripts/ci/held.py (DGO-3654), loaded by its path: None where it cannot be (a tree without it runs everything)."""
+    try:
+        spec = importlib.util.spec_from_file_location("held", REPO / "scripts" / "ci" / "held.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:
+        return None
+
+
 def check(repo: pathlib.Path, strict: bool, in_images: bool = False, jobs: int | None = None) -> int:
     tests = discover(repo)
-    counts = {"PASS": 0, "FAIL": 0, "NOT RUN": 0}
+    # A TEST THAT PASSED IS NOT RUN AGAIN WHERE ITS VERDICT CANNOT HAVE CHANGED (DGO-3654): on this very tree with the
+    # same tools, or — given a built dgo (DGO_BIN) — when nothing it read changed since it passed (G72's records). Only
+    # with a store the run names (DGO_HELD_STORE); scripts/ci/held.py says when, and refuses every doubt.
+    hold = held_rule() if not in_images else None
+    try:
+        hkey = hold.key(repo) if hold else ""
+        kept_by = hold.held(repo, "g72", [t.relative_to(repo).as_posix() for t in tests], hkey) if hkey else {}
+    except Exception as e:                      # a store that fails runs everything: never a red of its own
+        print(f"plane-tests-lint: nothing is held — scripts/ci/held.py failed ({e!r})", file=sys.stderr)
+        hkey, kept_by = "", {}
+    counts = {"PASS": 0, "FAIL": 0, "NOT RUN": 0, "HELD": 0}
     failed: list[str] = []
     print("plane-tests-lint — G72: the tests beside the planes and the apps")
     built = built_images(repo) if in_images else None
@@ -895,9 +916,13 @@ def check(repo: pathlib.Path, strict: bool, in_images: bool = False, jobs: int |
     results: dict[pathlib.Path, tuple[str, str, float]] = {}
     alone: list[pathlib.Path] = []
     try:
-        results, alone = run_all(tests, repo, jobs)
+        results, alone = run_all([t for t in tests if t.relative_to(repo).as_posix() not in kept_by], repo, jobs)
         for t in tests:
             rel = t.relative_to(repo).as_posix()
+            if rel in kept_by:
+                counts["HELD"] += 1
+                print(f"  {'HELD':8}  {rel}  — {kept_by[rel]}")
+                continue
             verdict, said, took = results[t]
             if verdict == "NOT RUN" and built is not None and t.suffix == ".py":
                 verdict, said = run_in_image(t, repo, built, kit, tars)
@@ -935,12 +960,24 @@ def check(repo: pathlib.Path, strict: bool, in_images: bool = False, jobs: int |
     if os.environ.get("G72_TRACE_DIR") and not in_images:
         record_verdicts(results, repo, os.environ["G72_TRACE_DIR"])
         rec = record_reads(results, repo, os.environ["G72_TRACE_DIR"])
+        if rec is not None and kept_by:          # a held test keeps its entry: this record replaces the one under HEAD
+            try:
+                hold.carry(rec, sorted(kept_by))
+            except Exception as e:               # the held tests' entries are missing: next time they run
+                print(f"plane-tests-lint: the held tests' entries were not carried ({e!r})", file=sys.stderr)
         if rec is not None:
             doc = json.loads(rec.read_text(encoding="utf-8"))
             print(f"\n  what {len(doc['packages'])} passing test(s) read is recorded in {rec} (wci-204); "
                   f"{len(doc['unheld'])} not held (a program the tracer cannot follow, a trace not whole)")
+    if hkey:
+        try:
+            hold.keep(repo, "g72", {t.relative_to(repo).as_posix(): v[0] for t, v in results.items()}, hkey)
+        except Exception as e:                   # nothing kept: the next run runs them
+            print(f"plane-tests-lint: this run's passes were not kept ({e!r})", file=sys.stderr)
     print(f"\nG72 {'FAIL' if bad else 'PASS'} — {counts['PASS']} ran and passed"
-          + (f" ({len(alone)} only alone)" if alone else "") + f", {counts['FAIL']} failed, "
+          + (f" ({len(alone)} only alone)" if alone else "")
+          + (f", {counts['HELD']} held (passed before where nothing they read changed)" if counts["HELD"] else "")
+          + f", {counts['FAIL']} failed, "
           f"{counts['NOT RUN']} could NOT be run on this machine"
           + (" or in an image of this office" if built is not None else "")
           + (" (--strict: a test that was not run is a failure)" if strict and counts["NOT RUN"] else "")
@@ -1219,7 +1256,7 @@ def self_test() -> int:
         mask("Authorization: ApiKey abc123") == "Authorization: «…»",
         mask("POSTGRES_PASSWORD=Xy7&kLm9;Qw") == "POSTGRES_PASSWORD=«…»",
         mask("expected 94ffa5224e1c0d3b5a6f7e8d9c0b1a2f3e4d5c6b here") == "expected 94ffa5224… here",
-        mask("mail to person27@example.com, call 054-1234567") == "mail to «…», call «…»",
+        mask("mail to person28@example.com, call 054-1234567") == "mail to «…», call «…»",
         all(mask(s) == s for s in (name, "/home/runner/work/digital-office/digital-office/.env", "KeyError: 'x'",
                                    "FAILED apps/x/test_token.py::test_token_is_read - assert 1 == 2", "no such key: office_name",
                                    "keys=3", "basic authentication failed", rule, "apps/project-pln/plans/v040b.yaml",

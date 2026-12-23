@@ -191,7 +191,8 @@ class Client(unittest.TestCase):
             self.assertEqual([len(asked), starts], [1, []], "one ask, no second server")
             asked.clear()
             tree_mod.ask("wait", text="x", page=SID, timeout=2.5)
-            self.assertEqual(asked[0], 6.5, "the socket waits the wait's own timeout and 4 s more")
+            # TEST CHANGED (DGO-3960, 2026-12-22): a read waits READ_GRACE past its own timeout, not 4 s
+            self.assertEqual(asked[0], 2.5 + tree_mod.READ_GRACE, "the socket waits the wait's own timeout and READ_GRACE more")
         finally:
             tree_mod._once, tree_mod.start = keep
 

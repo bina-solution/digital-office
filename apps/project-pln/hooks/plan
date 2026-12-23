@@ -199,7 +199,7 @@ with open(p + ".lock", "a") as lock:             # two applies at once: one read
   esac
 fi
 # A project this plan created has the owner as its one member. The office's agents write as their own accounts
-# (DGO-3629), and Plane answers a non-member 403: KBR, made by `plan kbr` on 2026-12-18, refused Azaria's first comment.
+# (DGO-3629), and Plane answers a non-member 403: EXR, made by `plan exr` on 2026-12-18, refused Azaria's first comment.
 # Seat them now the way every bring-up does — onboard is idempotent — and only where this office runs Plane itself:
 # behind a link the project lives on the other office, and onboard here would start a Plane this office moved away
 # from. «Members» is said only once a read of the project AS the agent answers (onboard can exit 0 seating nobody).

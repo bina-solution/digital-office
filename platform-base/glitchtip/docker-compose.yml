@@ -40,7 +40,7 @@ services:
     # office's GlitchTip host only. This service only: the worker and the migration keep GlitchTip's own settings.
     - DGO_IDENTITY=${DGO_IDENTITY:-authentik}
     - OFFICE_IDENTITY_HOSTS=${GLITCHTIP_BASE_URL:-glitchtip.${DEPLOYMENT_DOMAIN:-localhost}},glitchtip.localhost
-    - OFFICE_IDENTITY_MAIN=${GLITCHTIP_ADMIN_EMAIL:-person82@example.com}
+    - OFFICE_IDENTITY_MAIN=${GLITCHTIP_ADMIN_EMAIL:-person88@example.com}
     volumes:
     # uploaded files, in the DGO folder's data/glitchtip/uploads (DGO-2019; it was the volume glitchtip_uploads)
     - ../../data/glitchtip/uploads:/code/uploads

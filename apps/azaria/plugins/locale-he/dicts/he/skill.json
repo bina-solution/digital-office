@@ -1,0 +1,10 @@
+{
+ "menu.userOnly": "למשתמש בלבד",
+ "row.failed": "טעינת המיומנות נכשלה",
+ "row.inspect": "בדיקה",
+ "row.instructions": "הוראות",
+ "row.preparing": "מתכונן לטעון מיומנות",
+ "row.running": "טוען מיומנות",
+ "row.stopped": "טעינת המיומנות הופסקה",
+ "row.title": "מיומנות"
+}

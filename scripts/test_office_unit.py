@@ -35,7 +35,7 @@ class OfficeUnit(unittest.TestCase):
         self.units.mkdir()
         self.env = os.environ.pop("COMPOSE_PROJECT_NAME", None)
         self.front = checkout(self.t, "digital-office")
-        self.neighbour = checkout(self.t, "kol-barama", "kol-barama")
+        self.neighbour = checkout(self.t, "exampler", "exampler")
 
     def tearDown(self):
         shutil.rmtree(self.t, ignore_errors=True)
@@ -54,7 +54,7 @@ class OfficeUnit(unittest.TestCase):
 
     def test_beside_another_office_takes_its_project(self):
         unit(self.units, "dgo-follow", self.front)
-        self.assertEqual(self.name("dgo-follow", self.neighbour), "dgo-follow-kol-barama")
+        self.assertEqual(self.name("dgo-follow", self.neighbour), "dgo-follow-exampler")
         self.assertEqual(self.name("dgo-follow", self.front), "dgo-follow")     # the front is untouched
 
     def test_project_from_the_folder_when_env_names_none(self):
@@ -71,8 +71,8 @@ class OfficeUnit(unittest.TestCase):
 
     def test_its_own_suffixed_unit_sticks(self):
         # the front's unit is gone (or moved): the neighbour keeps the name it got, never a second timer
-        unit(self.units, "dgo-follow-kol-barama", self.neighbour)
-        self.assertEqual(self.name("dgo-follow", self.neighbour), "dgo-follow-kol-barama")
+        unit(self.units, "dgo-follow-exampler", self.neighbour)
+        self.assertEqual(self.name("dgo-follow", self.neighbour), "dgo-follow-exampler")
 
     def test_a_moved_home_is_still_this_office(self):
         gone = self.t / "old-home"                                  # holds no checkout any more
@@ -91,9 +91,9 @@ class OfficeUnit(unittest.TestCase):
 
     def test_the_other_offices_folder_gone_keeps_its_own_name(self):
         # the front's checkout removed and its unit left: the neighbour keeps the timer it has, never a second one
-        unit(self.units, "dgo-follow-kol-barama", self.neighbour)
+        unit(self.units, "dgo-follow-exampler", self.neighbour)
         unit(self.units, "dgo-follow", self.t / "removed")
-        self.assertEqual(self.name("dgo-follow", self.neighbour), "dgo-follow-kol-barama")
+        self.assertEqual(self.name("dgo-follow", self.neighbour), "dgo-follow-exampler")
 
     def test_env_is_read_as_lib_sh_reads_it(self):
         # the FIRST `KEY=` line, as written (scripts/lib.sh _env_raw); an indented or exported line is not it
@@ -108,7 +108,7 @@ class OfficeUnit(unittest.TestCase):
         odd = checkout(self.t, "a%b")
         unit(self.units, "dgo-shabbat", odd, pct=True)
         self.assertEqual(self.name("dgo-shabbat", odd), "dgo-shabbat")
-        self.assertEqual(self.name("dgo-shabbat", self.neighbour), "dgo-shabbat-kol-barama")
+        self.assertEqual(self.name("dgo-shabbat", self.neighbour), "dgo-shabbat-exampler")
 
     def test_cli_prints_the_name(self):
         import subprocess, sys
@@ -119,7 +119,7 @@ class OfficeUnit(unittest.TestCase):
         env = {"PATH": "/usr/bin:/bin", **{k: os.environ[k] for k in ("LD_LIBRARY_PATH",) if k in os.environ}}
         out = subprocess.run([sys.executable, str(HERE / "office_unit.py"), "dgo-follow", "--root", str(self.neighbour),
                               "--unit-dir", str(self.units)], capture_output=True, text=True, env=env)
-        self.assertEqual((out.returncode, out.stdout.strip()), (0, "dgo-follow-kol-barama"))
+        self.assertEqual((out.returncode, out.stdout.strip()), (0, "dgo-follow-exampler"))
 
 
 if __name__ == "__main__":

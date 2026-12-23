@@ -269,6 +269,10 @@ JUSTIFIED: dict[str, str] = {
         "the agent's shell runs `./dgo run` — compose, i.e. the engine — from inside the container. "
         "It is the deliberate door described in the office's own operating model: `exec` on a "
         "machine is `POST /api/computers/<id>/exec`, and this container is that door's own tool.",
+    "apps/azaria/docker-compose.yml|azaria|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
+        "azaria is bina-ds's clone that replaces it as the office's agent (DGO-3933): the same shell running "
+        "`./dgo run` — compose, i.e. the engine — from inside the container, the same deliberate door as bina-ds's "
+        "line above. `:ro` breaks the reason it exists.",
     "platform-base/follow-runner/docker-compose.yml|follow-runner|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
         "the follow cycle's schedule on an office whose dgo runs only in containers (r030-205): its one "
         "job is `docker run` of the cycle container (`POST /containers/create`, a write), which then runs "

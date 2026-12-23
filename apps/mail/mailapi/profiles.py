@@ -117,6 +117,20 @@ def _fallback_declared():
     return [{"id": local, "display_name": local, "admin": True}]
 
 
+def office_lang():
+    """«he» or «en» — the office's language from the compiled registry's locale.json (the file the console and
+    every app read); «he» when it is absent or half-written. The profiles' names follow it (DGO-3868)."""
+    path = os.environ.get("OFFICE_LOCALE_FILE") or os.path.join(
+        os.environ.get("DGO_REGISTRY_DIR") or "/registry", "locale.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return "he"
+    code = str(doc.get("active") or "") if isinstance(doc, dict) else ""
+    return code if code in ("he", "en") else "he"
+
+
 def declared():
     """[{id, display_name, admin, domain?}] — the profiles app.json declares, normalised.
 
@@ -155,8 +169,10 @@ def declared():
                      "(MAIL_DOMAINS=%s) — skipped", pid, dom, ",".join(served))
             continue
         seen.add(pid)
+        name = str(it.get("display_name") or pid)
+        name_en = str(it.get("display_name_en") or "").strip()
         rec = {"id": pid,
-               "display_name": str(it.get("display_name") or pid),
+               "display_name": (name_en if office_lang() == "en" and name_en else name),
                "admin": bool(it.get("admin"))}
         if dom:
             rec["domain"] = dom
@@ -406,6 +422,9 @@ def _reconcile():
             if rec.get("display_name") != p["display_name"]:
                 rec["display_name"] = p["display_name"]
                 changed.append("display_name")
+                # the vault row's label follows the profile's name (the office's language, DGO-3868)
+                if vault is not None and rec.get("instance_id") and (vault.get(rec["instance_id"]) or {}).get("label") != p["display_name"]:
+                    cc.rename_instance(rec["instance_id"], p["display_name"])
             if bool(rec.get("admin")) != p["admin"]:
                 rec["admin"] = p["admin"]
                 changed.append("admin")

@@ -1,0 +1,16 @@
+{
+  "name": "@bina/dsh-office-context",
+  "description": "Registers an index of the installed apps (from the compiler's .generated/registry/agent-context.json; their briefs are read on demand) as one system-prompt section, re-read on every prompt assembly",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "scripts": {
+    "test": "node --test"
+  },
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "license": "AGPL-3.0-or-later"
+}

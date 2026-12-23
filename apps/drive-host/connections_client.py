@@ -38,6 +38,23 @@ def vault_instances():
     return out, None
 
 
+def rename_instance(cid, label):
+    """Ask the vault to show an instance under a new label (PATCH /api/instances/<iid>) — best-effort: a
+    failed rename never breaks a drive op, and the next reconcile tries again. Returns True when the row
+    now carries the label."""
+    if not cid or not label:
+        return False
+    try:
+        r = requests.patch(f"{CONNECTIONS_URL}/api/instances/{cid}", json={"label": label}, timeout=_TIMEOUT)
+        if not r.ok:
+            print(f"[drive-host] rename of {cid} refused: {r.status_code} {r.text[:200]}", flush=True)
+        _inst_cache.update(at=0.0, rows=None)
+        return r.ok
+    except requests.RequestException as e:
+        print(f"[drive-host] rename of {cid} failed: {e}", flush=True)
+        return False
+
+
 def get_instance(cid):
     """One of this engine's instances by id (a 30-second view of the vault). None: the vault has no such
     drive; a vault that cannot answer is a 503 that says so."""

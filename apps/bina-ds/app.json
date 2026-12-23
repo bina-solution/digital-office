@@ -1,8 +1,8 @@
 {
   "id": "bina-ds",
   "title": {
-    "he": "עזריה",
-    "en": "Azaria"
+    "he": "עזריה (ישן)",
+    "en": "Azaria (old)"
   },
   "layer": 3,
   "people": "admins",
@@ -15,7 +15,7 @@
   },
   "capabilities": [
     {
-      "name": "office-agent",
+      "name": "office-agent-old",
       "type": "protocol",
       "interface": "agent.v1",
       "endpoint": "http://bina-ds:3081",
@@ -91,6 +91,11 @@
       "note": "Google Gemini: the key of its route, set on Azaria's providers sheet (msg 4166/4177)"
     },
     {
+      "id": "openrouter-key",
+      "required": false,
+      "note": "OpenRouter: the key of its route — every model OpenRouter serves, Meta's Muse Glimmer 1.5 among them — set on Azaria's providers sheet (msg 6480, DGO-3871)"
+    },
+    {
       "id": "computers-exec-token",
       "required": false,
       "note": "the office agent runs commands on machines through computers (DGO-1304)"
@@ -105,28 +110,30 @@
     }
   },
   "compose": "docker-compose.yml",
-  "cli": { "alias": "bina" },
+  "cli": {
+    "alias": "bina-ds-old"
+  },
   "agent": {
     "context": "AGENT.md",
     "order": 3
   },
   "routing": [
     {
-      "host": "azaria",
+      "host": "bina-ds-old",
       "port": 3081,
       "auth": "sso",
       "emit_labels": true,
-      "name": "azaria",
-      "url_env": "AZARIA_BASE_URL",
+      "name": "bina-ds-old",
+      "url_env": "BINA_DS_OLD_BASE_URL",
       "module": {
         "group": "בינה מלאכותית",
         "icon": "bot",
         "embed": true,
-        "alias": "bina",
-        "id": "bina",
-        "name": "עזריה",
+        "alias": "bina-ds-old",
+        "id": "bina-ds-old",
+        "name": "עזריה (ישן)",
         "desc": "הסוכן של הלשכה — כל השיחות, של עזריה ושל Claude, במקום אחד",
-        "order": 1,
+        "order": 9,
         "tab": true,
         "url": "http://bina-ds:3081",
         "url_env": "BINA_DS_URL",
@@ -140,23 +147,10 @@
         ]
       },
       "sso": {
-        "slug": "azaria",
-        "display_name": "Azaria",
-        "default_host": "azaria.localhost",
-        "base_url_env": "AZARIA_BASE_URL",
-        "local_twin": true
-      }
-    },
-    {
-      "host": "bina",
-      "port": 3080,
-      "auth": "sso",
-      "emit_labels": true,
-      "sso": {
-        "slug": "bina",
-        "display_name": "Azaria · full harness",
-        "default_host": "bina.localhost",
-        "base_url_env": "BINA_DS_BASE_URL",
+        "slug": "bina-ds-old",
+        "display_name": "Azaria (old)",
+        "default_host": "bina-ds-old.localhost",
+        "base_url_env": "BINA_DS_OLD_BASE_URL",
         "local_twin": true
       }
     }

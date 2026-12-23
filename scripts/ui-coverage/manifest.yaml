@@ -51,6 +51,8 @@ hosts:
   # [2026-11-14] EXU-64: the tile frames עזריה's own screen on azaria.<domain> (bina-ds :3081); the
   # harness's full UI stays on bina.<domain> and is linked from it, not framed.
   bina:               {env: AZARIA_BASE_URL,           local: azaria.localhost,            auth: authentik, tier: first_party}
+  # [2026-12-21] DGO-3933: the old bina-ds app, kept in the tree and switched off, under -old names
+  bina-ds-old:        {env: BINA_DS_OLD_BASE_URL,      local: bina-ds-old.localhost,       auth: authentik, tier: first_party}
   telegram-tv:        {env: TELEGRAM_TV_BASE_URL,      local: telegram-tv.localhost,       auth: authentik, tier: first_party}
   # [2026-11-03] the office's Telegram (DGO-1300): one page, three places (account, chats, flow)
   telegram:           {env: TELEGRAM_BASE_URL,         local: telegram.localhost,          auth: authentik, tier: first_party}
@@ -146,6 +148,11 @@ hosts:
   bs-group:           {env: BS_GROUP_BASE_URL,         local: bs-group.localhost,          auth: authentik, tier: first_party}
   # [2026-12-05] «קולנוע», the film studio (DGO-2629): the video studio `openmontage` folded into it
   kolnoa:             {env: KOLNOA_BASE_URL,           local: kolnoa.localhost,            auth: authentik, tier: first_party}
+  # [2026-12-20] «שמע», the office's ears (DGO-3808): a framed tile in «בינה מלאכותית», behind the sign-in; as
+  # apitools' transcriber part it had no screen
+  hear:               {env: HEAR_BASE_URL,             local: hear.localhost,              auth: authentik, tier: first_party}
+  # [2026-12-21] «שיח» (DGO-3939): conversations in Siach's language, a framed tile in «עבודה וקבצים», behind the sign-in
+  siach-demo:         {env: SIACH_DEMO_BASE_URL,       local: siach-demo.localhost,        auth: authentik, tier: first_party}
   # [2026-11-25] «עזריה בקבוצה», the office's group and Azaria in it (DGO-2504): a framed tile in «תקשורת», behind the sign-in
   azaria-group:       {env: AZARIA_GROUP_BASE_URL,     local: azaria-group.localhost,      auth: authentik, tier: first_party}
   # [2026-12-09] «קדימה» (DGO-3024): a framed tile in «ניהול הלשכה», behind the office's sign-in — the tile was in

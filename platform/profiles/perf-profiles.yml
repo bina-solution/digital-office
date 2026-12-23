@@ -173,7 +173,7 @@ vps-2core:       # 2-vCPU / 8 GiB VPS (examplef, Hostinger KVM 2) — added 2026
   host_cpus: 2
   # cpu_overcommit — READ THIS BEFORE "FIXING" IT DOWN TO 3.0. The ratio is LARGER than on the big
   # machines, on purpose, and on numbers:
-  #   * seven services declare a floor (reservations.cpus) — apitools 1, apitools-asr 1, jibri 2,
+  #   * seven services declare a floor (reservations.cpus) — apitools 1, hear 1, jibri 2,
   #     jvb 1, console 0.5, traefik 0.5, authentik-postgres 0.25 = 6.25 vCPU. The plan holds a floor
   #     AT its value and scales the rest, so any budget under ~7 scales EVERY other service to the
   #     0.1 floor: that is 0.1 of a core for the sign-in, the databases, n8n and Plane;

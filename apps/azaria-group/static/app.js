@@ -74,6 +74,16 @@
     sel.value = cur === "off" ? "off" : (cur || "");
     const where = cur === "off" ? "עזריה עצמה, על מודל ברירת המחדל שלה" : "המודל: /" + (cur || "opus") + " (ברירת המחדל)";
     $("#model-note").textContent = where + " · כמו «הגדר מודל <שם>» בקבוצה — הדלת נגזרת ממנו";
+    drawProviders(az);
+  }
+  // «ספק לכל מודל» (DGO-3908): azaria.providers — the provider «היי <מודל>» goes to when none is said; the same
+  // setting «הגדר ספק <מודל> <ספק>» writes in the group. "" deletes one row; the server merges the rest.
+  function drawProviders(az) {
+    const rows = Object.entries(az.providers || {});
+    $("#prov-rows").innerHTML = rows.length ? rows.map(([m, p]) =>
+      `<div class="row"><div class="grow" dir="ltr">${esc(m)} → ${esc(p)}</div>` +
+      `<button class="btn" type="button" data-prov-del="${esc(m)}">מחק</button></div>`).join("")
+      : `<div class="row"><div class="grow muted">אין — כל מודל הולך לספק ברירת המחדל שלו</div></div>`;
   }
 
   function drawSettings() {
@@ -93,7 +103,7 @@
     $("#src-note").textContent = byBot ? "הבוט של הלשכה שומע את הקבוצה בעצמו — בלי החשבון של הבעלים"
       : "החשבון של הבעלים בטלגרם שומע את הקבוצה (יישום טלגרם)";
     $("#bot-row").hidden = $("#priv-row").hidden = !byBot;
-    if (document.activeElement && document.activeElement.matches("#reports input, #g-form input, #upd-window, #model-form select")) return;  // never over an edit in progress
+    if (document.activeElement && document.activeElement.matches("#reports input, #g-form input, #upd-window, #model-form select, #prov-form input")) return;  // never over an edit in progress
     drawUpdates();
     $("#g-title-in").value = settings.group.title || "";
     $("#g-id-in").value = settings.group.chat_id || "";
@@ -494,6 +504,18 @@
     const m = $("#model-in").value.trim();
     save({ azaria: { model: m } }, "המודל נשמר: " + (m === "off" ? "עזריה עצמה" : m ? "/" + m : "ברירת המחדל (opus)"));
     document.activeElement && document.activeElement.blur();
+  });
+  $("#prov-form").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const m = $("#prov-model").value.trim().toLowerCase(), p = $("#prov-name").value.trim().toLowerCase();
+    if (!m || !p) return toast("מודל וספק, למשל opus ו-claude-platform");
+    save({ azaria: { providers: { [m]: p } } }, "נשמר: " + m + " → " + p);
+    $("#prov-model").value = $("#prov-name").value = "";
+    document.activeElement && document.activeElement.blur();
+  });
+  $("#prov-rows").addEventListener("click", (ev) => {
+    const del = ev.target.closest("[data-prov-del]");
+    if (del) save({ azaria: { providers: { [del.dataset.provDel]: "" } } }, "נמחק: " + del.dataset.provDel);
   });
   $("#g-form").addEventListener("submit", (ev) => {
     ev.preventDefault();

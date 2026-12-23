@@ -317,6 +317,31 @@ def test_second_apply_writes_nothing():
     assert {k.split(":")[1] for k in cache if k != "bina:projects"} == {"states", "labels", "modules"}
 
 
+def test_a_module_closed_in_plane_stays_closed():
+    """2026-12-21, the daily run's cell 6.6: 30 of DGO's 229 modules held only finished items and still said planned
+    or in-progress, and a module closed by hand in Plane was put back by the next apply (the plan's status, PATCHed)."""
+    s = world()
+    plan = a_plan()
+    run(plan)
+    m1 = next(x for x in s.modules["proj-tst"].values() if x["name"] == "שלב 1 · first")
+    m2 = next(x for x in s.modules["proj-tst"].values() if x["name"] == "שלב 2 · second")
+    m1["status"], m2["status"] = "completed", "paused"                     # a person in Plane: m1 closed, m2 paused
+    with open(os.environ["TASKS_CACHE"]) as f:
+        data = json.load(f)
+    for x in data["proj-tst:modules"]["v"]:                                 # as a fresh read of Plane would see them
+        x["status"] = {m1["id"]: "completed", m2["id"]: "paused"}.get(x["id"], x["status"])
+    with open(os.environ["TASKS_CACHE"], "w") as f:
+        json.dump(data, f)
+    mark = len(s.calls)
+    r, _ = run(plan)
+    assert m1["status"] == "completed" and "module:m1" in r["kept"]          # closed stays closed
+    assert m2["status"] == "backlog" and "module:m2" in r["updated"]         # any other status follows the plan, as before
+    assert s.writes(s.since(mark)) == [("PATCH", f"{WS}/projects/proj-tst/modules/{m2['id']}/")]
+    plan["modules"][0]["status"] = "cancelled"                              # the plan itself closing it otherwise: applied
+    r, _ = run(plan)
+    assert m1["status"] == "cancelled" and "module:m1" in r["updated"]
+
+
 def test_progress_counts_each_module_and_writes_nothing():
     """`--progress` (v04c-101, DGO-2484): per module — done, closed, moving, open, and a key the plan has that Plane
     does not — from ONE read of each module's members (never the project's whole page, which timed out on the HP), and
@@ -458,6 +483,17 @@ def test_dry_run_changes_nothing_and_says_what_it_would():
     line = next(ln for ln in text.splitlines() if "would update TST-2 [a-002]" in ln)
     assert line.rstrip().endswith("→ high") and "description" not in line and "name" not in line, line   # the field it differs in, and only it
     assert "item:a-002" in r["kept"] and r["updated"] == []
+    # …and the project and a module the same (DGO-3892): both dry runs of 2026-12-21 said updated=0, then the
+    # apply wrote the project's description and a module's status without a word before.
+    plan["project"]["description"] = "a new text"
+    plan["modules"][1]["status"] = "in-progress"
+    mark = len(s.calls)
+    r, text = run(plan, PLANE_PLAN_DRY_RUN="1")
+    assert s.writes(s.since(mark)) == []
+    said = [ln.strip().removeprefix("[project-pln] ") for ln in text.splitlines()
+            if "would update project" in ln or "would update module" in ln]
+    assert said == ["would update project TST: description", "would update module שלב 2 · second: status"], said
+    assert {"project:TST", "module:m2"} <= set(r["kept"]) and r["updated"] == []
 
 
 def test_a_miss_rereads_and_a_write_refreshes_the_cache():

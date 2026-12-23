@@ -1,0 +1,10 @@
+{
+  "about": "Who the office's sign-in opens Portainer as (portainer_door.py beside this file, DGO-3484, msg 4823). Each entry maps office users (`office`: a sign-in name or uid the provider answers, never an e-mail, which a person can change at forward-auth with no proof) and, on a forward-auth office only, groups (`groups`) to ONE Portainer username (`portainer`). The provider asked is the office's admins gate, so only the office's admins can be mapped, and the door can open only the account whose password file it holds (`admin`, Portainer's main account). Names are asked before groups. The group `people` never maps. Anyone not named here gets Portainer's own sign-in page.",
+  "users": [
+    {
+      "office": ["akadmin"],
+      "groups": ["admins"],
+      "portainer": "admin"
+    }
+  ]
+}

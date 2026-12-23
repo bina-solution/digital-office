@@ -251,6 +251,15 @@ jobs:
           python3 -m pip install --quiet pyyaml flask cryptography imapclient pytest
           npm ci --prefix apps/n8n/tooling --no-audit --no-fund
           python3 --version; node --version
+          # WHAT ALREADY PASSED IS NOT RUN AGAIN WHERE ITS VERDICT CANNOT HAVE CHANGED (DGO-3654, the owner's msg 5814):
+          # the store scripts/ci/held.py keeps the passes in, on the runner's state volume beside G72's records. A rerun
+          # of this job on the same tree runs what failed and nothing else (v0.4.3's seventh candidate: three runs of
+          # about two hours on one commit, 2026-12-20, to learn again the verdict of one suite its clock had cut).
+          echo "DGO_HELD_STORE=${G72_RECORDS:-${HOME}/.cache/dgo-g72-records}/held" >> "${GITHUB_ENV}"
+          # G72's records of reads are made and asked with the Python AND the hash of these tools, after the installs
+          # above: the tracer sees the checkout alone, so a package another job left in this shared Python would
+          # change a verdict with nothing a test read changed (the second reader of DGO-3654)
+          echo "G72_TRACE_ENV=$(python3 scripts/ci/held.py trace-env)" >> "${GITHUB_ENV}"
 
       # FAIL FAST (DGO-2123): every self-test and every gate under ~10 s first — about two minutes — and the slow ones
       # (gates.sh's SLOW) only once those passed: a red a seconds-long gate finds ends the job in minutes, not after
@@ -275,6 +284,27 @@ jobs:
           trap 'kill "${watcher}" 2>/dev/null || true' EXIT
           NODE_BIN="$(command -v node)" bash scripts/ci/gates.sh --fast
 
+      # WHAT EACH OF G72'S TESTS READ DECIDES WHICH IT RUNS (DGO-3654; wci-203 measured it beside every proof since
+      # 12-05): a test whose record proves nothing it read changed since it passed is held (scripts/ci/held.py through
+      # `dgo ci py-affected`, over the records g72-shadow.sh keeps). The runner's own Go 1.27.5 builds dgo once, for this
+      # and for the shadow after the lane; with no such Go, or a build that fails, nothing is held by reads and the step
+      # says so — it never fails the job (a verdict's job has no soft step).
+      - name: dgo, built once — what each G72 test read decides which it runs (DGO-3654)
+        if: github.ref == 'refs/heads/dgo-stable' || github.event_name == 'workflow_dispatch'
+        timeout-minutes: 10
+        run: |
+          go="$(ls -d "${RUNNER_TOOL_CACHE:-/nonexistent}"/go/1.27.5*/x64/bin/go 2>/dev/null | head -1 || true)"
+          out="${RUNNER_TEMP}/dgo-bin/dgo"
+          if [ -n "${go}" ] && mkdir -p "${out%/*}" \
+             && (cd packaging/dgo && CGO_ENABLED=0 GOTOOLCHAIN=local timeout 420 "${go}" build -o "${out}" .) \
+                > "${RUNNER_TEMP}/dgo-build.log" 2>&1; then
+            echo "DGO_BIN=${out}" >> "${GITHUB_ENV}"
+            echo "dgo built with $("${go}" version): G72 holds a test whose record proves nothing it read changed"
+          else
+            echo "::warning::dgo could not be built (${go:-no Go 1.27.5 in the tool cache of the runner}): G72 holds by the tree alone"
+            tail -5 "${RUNNER_TEMP}/dgo-build.log" 2>/dev/null || true
+          fi
+
       # On an office branch's push the slow lane is the `slow` job's (below); here it runs for the line and a hand-run
       - name: Every gate — the slow lane
         if: github.ref == 'refs/heads/dgo-stable' || github.event_name == 'workflow_dispatch'
@@ -291,7 +321,7 @@ jobs:
           set -euo pipefail
           echo "gates at $(git rev-parse --short HEAD)"
           rm -rf "${G72_TRACE_DIR}" && mkdir -p "${G72_TRACE_DIR}"
-          export G72_TRACE_ENV="$(python3 -V 2>&1)"
+          export G72_TRACE_ENV="${G72_TRACE_ENV:-$(python3 -V 2>&1)}"   # held.py trace-env, above (DGO-3654)
           GH_TOKEN="${STEP_ASIDE_TOKEN}" bash scripts/ci/step-aside --watch & watcher=$!
           unset STEP_ASIDE_TOKEN
           trap 'kill "${watcher}" 2>/dev/null || true' EXIT
@@ -340,6 +370,9 @@ jobs:
       # green with no Go test run. Still open, and go-test on every dgo-stable push stays its backstop: the store oracle
       # builds its index from every app's files (ci-wheel.yaml wci-101 records the inputs from the tests' own runs and
       # holds them by a gate). A batch that changes none of them pays nothing; one that does waits for the oracles.
+      # apps/dgo-extend/carrier is one of them since cd8d8205b (DGO-3686): packaging/dgo's go.mod replaces the carrier's
+      # module with that folder, and internal/tunnel and internal/link compile its wire package — a batch changing the
+      # carrier alone ran the carrier's own tests (the carrier job) and none of dgo's (DGO-3385, found before v0.4.3).
       - id: native
         name: Does the native core or what its twins copy change since the last green? (the go job's question)
         if: github.event_name == 'push' && github.ref == 'refs/heads/dgo-stable'
@@ -353,6 +386,7 @@ jobs:
                packaging/dgo platform platform-base/console platform-base/app-management/app.py \
                platform-base/bina-ui bbox bbox.cmd dgo dgo.cmd debian-install.sh .env.ex scripts/lib.sh scripts/ci-env.sh \
                packaging/macos compose.yml 'platform.state*.yaml' instances apps/dgo-extend/identity.py \
+               apps/dgo-extend/carrier \
                apps/obsidian/vault.yaml apps/computers/herd.yaml apps/archify/diagrams \
                context/dgo/healthy-baseline.md context/dgo/running-on-wsl.md ${vault_docs} \
                ':(glob)apps/*/app.json' ':(glob)apps/*/docker-compose.yml' ':(glob)apps/*/AGENT.md' \
@@ -474,6 +508,9 @@ jobs:
           python3 -m pip install --quiet pyyaml flask cryptography imapclient pytest
           npm ci --prefix apps/n8n/tooling --no-audit --no-fund
           python3 --version; node --version
+          # what already passed on this tree is held (scripts/ci/held.py, DGO-3654): the gates job's reason, above
+          echo "DGO_HELD_STORE=${G72_RECORDS:-${HOME}/.cache/dgo-g72-records}/held" >> "${GITHUB_ENV}"
+          echo "G72_TRACE_ENV=$(python3 scripts/ci/held.py trace-env)" >> "${GITHUB_ENV}"
 
       - name: Every gate — the slow lane
         env:

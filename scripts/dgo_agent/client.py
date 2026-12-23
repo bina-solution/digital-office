@@ -1356,6 +1356,21 @@ class Client:
             # Never connected — nothing reached the agent. urllib also wraps an error raised while SENDING in URLError,
             # so a write goes the other way only on a connection that never opened (refused, or a name that did not resolve).
             never = isinstance(e.reason, (ConnectionRefusedError, socket.gaierror))
+            # THE CACHED DOOR MOVED (DGO-3933): the cache keeps the URL the office's agent had at the last login, and only
+            # a 401 refreshed it — so when `office-agent` passed from bina-ds to azaria, a shell whose cache said
+            # http://bina-ds:3081 kept asking a name that no longer resolves (the cut-over's own check read «0 sessions»
+            # and rolled it back, 2026-12-21 18:11Z). A connection that never opened, for THIS office's agent with no URL
+            # given, is asked of the office again once: where its declared provider answers now, with its token.
+            if never and _retry and not (self.explicit_url or self.office or self.app):
+                was = self.url
+                try:
+                    self.url = (provider().get("url") or DEFAULT_URL).rstrip("/")
+                except AgentError:
+                    self.url = was
+                if self.url != was:
+                    sys.stderr.write(f"agent: {was} does not answer — this office's agent is at {self.url} now\n")
+                    self.login(force=True)
+                    return self.call(method, path, body, raw, content_type, timeout, _retry=False)
             if path.split("?")[0] != "/v1/health" and (method == "GET" or never) and self._fall_back(f"{self.url} unreachable ({e.reason})"):
                 return self._via_fallback(method, path, body, raw)
             raise AgentError(f"provider unreachable at {self.url} ({e.reason}) — is the office up? try: dgo agent doctor", 3)

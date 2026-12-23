@@ -1,0 +1,344 @@
+# The Bina profile layer — applied over dsh-base and dsh-web-app (packages/bundle/*/cordis.patch.yml
+# in the harness repo). A patch replaces the targeted row's whole `config`, so each row below
+# restates every key it owns.
+
+# The browser HTTP carrier. Stock `dsh web` binds loopback and derives host/port from its own flags;
+# as a platform service the process must answer on the container's network interface, where only
+# Traefik (behind the office's sign-in) can reach it. Port 3080 is the harness default. Since 0.2.x the
+# host must be ONE concrete address (a wildcard is refused), so it is the container's own office-network
+# address, which entrypoint.sh resolves at boot into DSH_BIND_HOST.
+- id: webserver
+  config:
+    host: !!js process.env.DSH_BIND_HOST || '127.0.0.1'
+    port: 3080
+    compression: gzip
+    compressionLevel: 1
+    compressionThresholdBytes: 1024
+
+# No browser to open inside a container. The URL line dsh prints carries its launch token (`/?token=…`,
+# a browser session for whoever reads `docker logs` while that process runs; DGO-3095, the analysis of
+# Azaria in the group §5), so the office's own harness no longer prints it: its browsers are signed in
+# by the edge's header and its adapter by its own token (customize.sh). A throwaway harness that reads
+# the token from its own log asks for the line with DSH_PRINT_URL=1 (plugins/voice/tools/accept.sh).
+- id: web-runtime
+  config:
+    openBrowser: false
+    printUrl: !!js process.env.DSH_PRINT_URL === '1'
+    surfaceContext: true
+    trustedHosts: !!js (process.env.DSH_TRUSTED_HOSTS ?? '').split(/\s+/).filter(Boolean)
+
+# The /api trust fence: every authority a browser reaches this app by (port-less = any port).
+- id: connection
+  config:
+    trustedHosts: !!js (process.env.DSH_TRUSTED_HOSTS ?? '').split(/\s+/).filter(Boolean)
+
+# The interface opens in the office's language, whatever the browser asks for (DGO-550: a phone whose
+# own language is not Hebrew got the stock English screen inside the owner's office). Since 0.2.x the
+# active language is the `locale` row's own config — this is the composition's value, and a choice in
+# Settings → שפה still wins over it. (Under 0.1.6 this was a patch in customize.sh.)
+- id: locale
+  config:
+    preference: he
+
+# The Bina additions to the browser roster.
+- insert:
+    # Hebrew UI: adds the `he` language, one dictionary per harness namespace, and RTL direction.
+    - id: locale-he
+      name: '@bina/dsh-client-locale-he'
+
+# The sidebar brand: the office agent's own name and mark instead of the vendor's. Same two slots,
+# same registration shape as the row it replaces (ui-brand-official is disabled just below).
+- insert:
+    - id: ui-brand-bina
+      name: '@bina/dsh-client-ui-brand-bina'
+- id: ui-brand-official
+  disabled: true
+
+# The agent's own navigation, folded away COMPLETELY (owner, 2026-10-12: «כרגע זה משתמש במסך יקר
+# בלי אפשרות לקפל»). On a narrow frame the harness collapses its sidebar to a 56px rail and has no
+# state below that, because the rail IS the way back — so on a 390px phone 15% of the width is spent
+# on a menu nobody is using, on every screen. This plugin owns one state of its own
+# (`html[data-bina-compact]`: the two side columns are not drawn, with a 44px handle as the way back)
+# and folds with the console's own full screen, which declares itself on this document as
+# `data-shell-focus` — the same writer-of-one-fact shape as the theme.
+- insert:
+    - id: nav-collapse
+      name: '@bina/dsh-client-ui-nav-collapse'
+
+# ── the conversation in the address bar ───────────────────────────────────────────────────────
+# The one office app that could not be linked to a screen: the console URL was `#/m/bina` whatever
+# conversation was open, because the harness's browser half has no URL routing and keeps its
+# selection in the browser's own storage. This plugin is the app's half of the console's existing
+# contract — it opens `?s=<sessionId>` off its own URL when the shell hands one over, and reports
+# the open conversation back so the shell writes it into the address bar. The id is the session's
+# durable identity (the same one `dgo agent list` prints). Owner request 2026-10-12.
+- insert:
+    - id: session-link
+      name: '@bina/dsh-client-session-link'
+
+# A link to the office itself opens in the tab the person is already in. The harness's renderer sends
+# every http(s) link to a new tab — right for a source on the web, wrong for a console deep link to a
+# screen of this office (the owner, 2026-10-08: «it opens a new window although I asked that by
+# default it opens in the same browser window I am already in»).
+- insert:
+    - id: office-links
+      name: '@bina/dsh-client-office-links'
+
+# ── the office agent ───────────────────────────────────────────────────────────────────────────
+# "תצורות סוכן": since 0.2.x a preset is a row of the preset registry, not a directory. The office's
+# three — עזריה (the default for every new conversation), רפאל and עזריה · מקומי — are one patch file
+# each, agent-presets/<id>/preset.patch.yml beside this file (with their skills/), composed in by
+# entrypoint.sh with `--patch`; the azaria file also makes it the registry's default and turns the
+# harness's shipped presets off (their display text is not localizable and none knows the office).
+
+# The office checkout as a workspace, registered at boot (plugins/office-workspace); the path comes
+# from DSH_OFFICE_ROOT (entrypoint.sh), the title is what the hero's workspace chip shows.
+- insert:
+    - id: office-workspace
+      name: '@bina/dsh-office-workspace'
+      config:
+        title: הלשכה הדיגיטלית
+
+# ── the office timeline ───────────────────────────────────────────────────────────────────────
+# Every session event of this harness, projected into spans and kept in $DSH_HOME/timeline, which
+# the adapter serves as the lane apps/bina-ds/app.json declares (SPAN_SOURCE_BINA -> any-concurrency,
+# "כל מקביל"). The plugin needs nothing but the sessions store the harness already runs; it writes
+# asynchronously and never blocks a turn (plugins/timeline-lanes/lib/index.js).
+- insert:
+    - id: timeline-lanes
+      name: '@bina/dsh-timeline-lanes'
+      config:
+        keepDays: 14
+
+# ── the price of a conversation ───────────────────────────────────────────────────────────────
+# The harness's footer counts tokens ("1.9 מיליון"); the owner asked for the money instead, in the
+# currency set in Settings. One projection unit prices every billed sample by the model that served
+# it and by DeepSeek's peak/off-peak rate, and the plugin's browser half shows it in the composer
+# pill the token figure used to occupy. The three values below are the COMPOSITION layer of the
+# `cost-meter` settings section: the owner's own values are stored on the volume and override them,
+# live, from Settings → תוספים. See plugins/cost-meter/README.md.
+- insert:
+    - id: cost-meter
+      name: '@bina/dsh-cost-meter'
+      config:
+        currency: ₪
+        usdRate: 3.7
+        peakPricing: true
+
+# ── the office's scoped service tokens in the agent's shell (DGO-1812) ─────────────
+# The harness drops every *KEY*/*PASSWORD*/*SECRET*/*TOKEN* name from a model shell call's environment, so a
+# token the container holds never reaches a brief's curl. This contributor hands on, as declared DSH_* facts,
+# exactly the two the office gives the agent on purpose: DSH_COMPUTERS_EXEC_TOKEN and DSH_CHAT_READ_TOKEN
+# (plugins/office-shell-env). Nothing else crosses.
+- insert:
+    - id: office-shell-env
+      name: '@bina/dsh-office-shell-env'
+
+# ── the office vault as a live credential source ────────────────────────────────────────────────
+# The shipped credential service is replaced by this office's own (`plugins/vault-key`), which keeps
+# the file-backed layer exactly and adds ONE value shape: a reference whose stored value is
+# `vault:<connection-id>` is a POINTER at a connection in the credential plane (`connections`), and
+# the value behind it is fetched in this container's own name through the broker (`POST
+# /api/broker/lease`), kept 300 s and renewed in the background every 150 s, so no turn waits on the
+# broker (DGO-2758: one lease took 1.8–3.2 s on the HP, and with 30 s of life every message after a
+# quiet half-minute paid it before the model was asked). So a key picked in the vault never lands in
+# $DSH_HOME/.credentials.yaml; one rotated in the vault reaches the agent within 150 s, and one saved on
+# the key sheet reaches the next request (the sheet's re-binding forgets the kept lease). The
+# browser half puts «בחר מהסודות» on the Models page's provider card, through the page's own
+# extension seat `settings.models.provider-card`. Owner, 2026-11-03: «שאפלקציית בינה יכולה לבחור מתוך
+# אפלקציית סודות … ולהזרים את המפתח מהסודות». See plugins/vault-key/README.md.
+- id: credentials
+  disabled: true
+- insert:
+    - id: vault-key
+      name: '@bina/dsh-vault-key'
+      config:
+        vaultUrl: http://connections:8990
+        service: azaria
+        cacheSeconds: 300
+        # 15 s, not the 4 s default: on the loaded HP the broker answered after 4 s for minutes (19:44Z), and a lease
+        # that times out fails the model call it was asked for (DGO-2758)
+        timeoutMs: 15000
+# ── no paid external web search (DGO-3640, the owner, msg 5757) ──────────────────────────────
+# dsh-base mounts web-search-deepseek + web-deepseek-api by default, so the agent's web_search
+# calls DeepSeek's billed tools endpoint — and falls with 402 "Insufficient Balance" the moment the
+# provider's prepay runs out (2026-12-18, msg 5750). The owner: search belongs to the office's own
+# means (the office browser b42), never to a model provider's balance. Both rows are off here; the
+# agent searches through the office browser until a local search provider takes the seat.
+- id: web-search-deepseek
+  disabled: true
+- id: web-deepseek-api
+  disabled: true
+# …and the seat is the harness's own (msg 5755: «זה צריך לקרות מקומית בהרנס כמו קלוד קוד»): with only those rows off,
+# web_search answered «configured web provider "deepseek-search-api" is not registered» (04:11Z) and the agent guessed
+# a page to fetch. `office-search` (plugins/web-search-office) reads a search engine's public results page itself —
+# no key, no provider's balance — and the seam is pointed at it.
+- id: web
+  config:
+    searchProvider: office-search
+    fetchProvider: http           # restated: a patch replaces the row's whole config (the stock value)
+- insert:
+    - id: web-search-office
+      name: '@bina/dsh-web-search-office'
+
+# ── no git snapshots around a turn (DGO-2758) ─────────────────────────────────────────────────
+# dsh-web-app mounts `workspace-changes`, which runs git over the whole session folder at every turn's
+# start and AWAITS another snapshot before the turn may end (`agent/turn-stopping`), each command allowed
+# 30 s. Here that folder is the office checkout on the HP's C: mount, where one `git status` takes minutes
+# and fails with I/O errors under memory pressure. Measured on the owner's conversation: the answer was
+# written and the turn stayed open 7.9 s, then 24.1 s; a door test at 16:17Z, 25 s. What it feeds — the
+# changed-files card of the harness's own screen — is not on the office's screen (web/app.js).
+- id: workspace-changes
+  disabled: true
+# ── the model's first words before any thinking (DGO-2758) ────────────────────────────────────
+# The owner, msg 2670: the first letter must be the MODEL's. With thinking on, DeepSeek thinks before it writes
+# (0.3–1.2 s measured); `first-words` runs a DeepSeek turn's first step without reasoning and every later step on
+# the session's own effort (plugins/first-words). Loaded by its path in the image (`COPY plugins` → /opt/bina/plugins),
+# so the frozen pnpm install and its lockfile stay as they are. Its companion is customize.sh's empty thinking block
+# for a step that called tools without thinking (DeepSeek refuses that history in thinking mode).
+- insert:
+    - id: first-words
+      name: '/opt/bina/plugins/first-words/lib/index.js'
+      config:
+        providers: [deepseek-official]
+# ── a word to the owner between commands (DGO-2758) ─────────────────────────────────────────────
+# The owner, msg 2696: in Examplen's office Azaria on DeepSeek Flash ran 78 commands over 4 min 43 s before its first word,
+# while the app said «חושב…». The persona says to talk between commands (agent-presets/azaria, «מדבר בין הפקודות»);
+# `talk-between` is the floor under it: past 3 commands or 40 s with no word, the next step gets one reminder, which
+# the app never shows, and on DeepSeek that step runs without thinking (plugins/talk-between: the measured best of four
+# settings on Examplen's ask, 2026-12-02). Loaded by its path in the image, like first-words.
+- insert:
+    - id: talk-between
+      name: '/opt/bina/plugins/talk-between/lib/index.js'
+      config:
+        after: 3
+        hardAfter: 6
+        quietSeconds: 40
+        # Anthropic too (DGO-3927, 2026-12-21): Opus wrote the owner's sentence inside its thinking in 3 of 5 steps;
+        # it has no `off`, so its reminded step runs at `low`.
+        providers: { deepseek-official: 'off', anthropic: 'low' }
+# ── a picture on a model without eyes is read by the same provider's model that has them (DGO-3644) ──
+# The owner, msgs 5740/5748: on glm-5.3 (text only) his screenshot was refused and the session moved to Gemini;
+# «לא ביקשתי שתשתמש בספק אחר». `image-reader` is asked by the three places the harness refuses a picture on such a
+# route (customize.sh, § "the same provider's eyes"): the same provider's first model in the catalog that declares
+# `image` reads it, the next one if that fails, and the conversation's model gets the reading in the image's place —
+# never another provider, and the session's model (and the office's default) stays as it is. Loaded by its path in
+# the image, like first-words.
+- insert:
+    - id: image-reader
+      name: '/opt/bina/plugins/image-reader/lib/index.js'
+# ── the automatic goal round loop: OFF (owner, 2026-11-03) ────────────────────────────────────
+# A goal used to keep itself going: the harness's round driver gave an active goal one more round
+# every time its agent went idle, and nothing in that loop asked whether the round it just paid for
+# did anything. Measured on 2026-11-01 (session-f7a05d7b): 786 rounds in one hour, 783 of them one
+# step, ZERO tool calls, ~2.2 s each — text in, text out, next round — and the session closed at 961
+# rounds / 1.245 billion input tokens / ₪19.10, four fifths of the office's whole LLM spend for the
+# week. Every time the run was stopped its own closing line was "everything that is mine is done; the
+# rest is your decision" — an honest "I have finished" answered with another round.
+#
+# The owner's ruling, 2026-11-03 («תעיף את כל מה שקשור להמשך אין סופי של סשנים»): no session may
+# continue itself. So the DRIVER is off — not tuned — and the /goal command that opens the loop is
+# off with it. For now the office is driven from the command forward, one step at a time, and what
+# runs is what someone can see. The goal *records* stay (get/create/update write down an objective
+# and its cap; with no driver they continue nothing), and `goal-guard` stays mounted as the second
+# fence for the day somebody turns the driver back on: a round that ends without a single tool/call
+# is blocked (`no-progress`) instead of earning the next one, and every goal is clamped to the
+# office's round ceiling (12) — the harness's own default is 256, and the runaway created goals with
+# 400. Its tests replay each case.
+# 2026-12-21 (the owner, msg 6798, DGO-3927): «תדאג שאתה לא מפסיק יותר» — the driver is ON again,
+# the ceiling is 60; `noProgress` stays the fence that stopped the 2026-11-01 runaway (841 empty rounds).
+- id: command-goal
+  disabled: true
+- id: goal
+  config:
+    defaultMaxGoalRounds: 60
+- insert:
+    - id: goal-guard
+      name: '@bina/dsh-goal-guard'
+      config:
+        maxGoalRounds: 60
+        noProgress: true
+# ── one way in for a plugin, one clock ────────────────────────────────────────────────────────
+# 0.2.x mounts two things the office has already ruled on. The plugin manager installs plugins from the
+# screen into the data volume — and the office's plugins are DECLARED in this profile and nowhere else
+# (entrypoint.sh moves a stray patch file aside for the same reason). The scheduler is a timer inside
+# this container, and the office's n8n clock (the סדרים) was removed on 2026-11-26 (the owner, msgs 1954–1955).
+# Both are off, the agent's tools for them too. EXU-64.
+- id: ui-plugin-manager
+  disabled: true
+- id: ui-schedule
+  disabled: true
+- id: schedule
+  disabled: true
+- id: tool-schedule
+  disabled: true
+
+# ── where a conversation is condensed (the owner, msg 3698) ──────────────────────────────────
+# dsh-base mounts compaction-basic with NO config, so the trigger is its default 0.8 of the window:
+# floor(min(1048576×0.8, 1048576 − 256000 − 65536)) = 727,040 tokens on deepseek-flash. Measured on
+# 2026-12-07 in the four long sessions: they climbed to 720k–727k and then parked at ~550k, i.e. the
+# first condensation landed exactly there — while the owner asked for 250k.
+# The owner's threshold is now 250,000 tokens: thresholdRatio = 250000 / 1048576. Retention is stated
+# in tokens (120k verbatim) rather than as a ratio of the window, because with the trigger at 250k the
+# default 0.16 ratio would keep half of the conversation and leave almost nothing to summarise.
+# 500k/800k are unreachable by construction once the first condensation lands at 250k; a graduated
+# ladder (light squeeze → hard squeeze) is a different plugin, not a row.
+# Two things this row did not know (DGO-3125, measured 2026-12-10):
+# - Every agent preset the harness composes (agent-presets/*/preset.patch.yml: azaria, azaria-local,
+#   raphael) mounts its OWN compaction-basic in an isolated `compaction` group, and a session on a preset
+#   is condensed by that one, not by this row. So the 250k never reached Azaria's sessions. The same
+#   block is written in each preset, and tools/test_compaction_windows.mjs holds the four equal.
+#   (agent-presets/azaria-king is the 0.1.x directory form, which 0.2.x's entrypoint does not compose.)
+# - The owner's numbers as the global leave a local route no budget. A route tools/llm-routes.mjs
+#   declares has a window of 2,048–32,768 tokens and reserves min(8192, window/4) for the answer;
+#   65,536 headroom tokens on top of that is below zero, and every step threw
+#   MODEL_SWITCH_COMPACTION_FAILED (16,384 − 4,096 − 65,536 on the Dell's routes).
+# So the owner's numbers are the policy of the exact DeepSeek targets (250,000 of 1,048,576; 120k
+# kept), and the global is the plugin's own trigger (0.8) and retention (0.16) with a headroom — and
+# summary cap — of 1,024 tokens. That leaves a budget down to a 2,048-token window: the trigger is
+# 512 tokens there, 11,264 on 16k and 23,552 on 32k. A target not named below gets the global; a big
+# window an office adds deserves a row of its own.
+# GLM (Z.ai) is that big window (DGO-3663, measured 2026-12-18). Its models declare no maxTokens, so the
+# answer reserves nothing and the global put the trigger at 0.8 of the window: 160,000 on glm-5.4 (200k)
+# and 800,000 on glm-5.3 (1M, both routes) — never reached. The three long conversations of 12-17/18 grew
+# to 122k–137k without one condensation and read 3.2M–5.2M cached tokens: 76–82% of their cost. And the
+# global's summary cap of 1,024 tokens cannot hold a reasoning model's summary (a capped one fails closed).
+# Replayed on those three traces at Z.ai's prices (the replay reproduces the meter's $1.64/$1.64/$1.09):
+# condensed at 90,000 with 20,000 kept, they cost 11–13% less, and a 160-step conversation 52–55% less;
+# 40,000 kept saves 0–3% on them, because the 28k–31k a session starts with plus the summary plus 40k sits
+# at the trigger, and the summary and the kept tail are sent again uncached after every condensation.
+# So: 90,000 on every GLM model the providers sheet declares, on both routes (rows match the exact
+# provider/model; the desk ran on glm-coding, the image reader on glm-5.3-flash): 0.45 of 200k, 0.09 of
+# 1M, 225/512 of glm-4.7's 204,800 — 20,000 kept, a summary of up to 32,768 tokens. A switch INTO one of
+# them from a conversation already past 90k is condensed first, by the model it leaves (the plugin's rule).
+# The windows are the sheet's (/data/dsh/profiles/bina); a window changed there needs its ratio here.
+# DGO-3644 added glm/glm-5v-turbo (Z.ai's vision model, 200K on its model card) and glm-coding/glm-5.4 (the
+# coding endpoint's own /models lists it) to the sheet: 0.45 of 200k, like glm-5.4.
+- id: compaction-basic
+  config:
+    headroomTokens: 1024
+    auto: true
+    modelPolicies:
+      - {provider: deepseek-official, model: deepseek-flash, thresholdRatio: 0.2384185791015625, retainTokens: 120000, headroomTokens: 65536, maxTokens: 65536}
+      - {provider: deepseek-official, model: deepseek-v4-pro, thresholdRatio: 0.2384185791015625, retainTokens: 120000, headroomTokens: 65536, maxTokens: 65536}
+      - {provider: glm, model: glm-5.4, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm, model: glm-5v-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm, model: glm-5.3, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm, model: glm-5.3-flash, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm, model: glm-5-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm, model: glm-4.7, thresholdRatio: 0.439453125, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm-coding, model: glm-5.4, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm-coding, model: glm-5.3, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm-coding, model: glm-5.3-flash, thresholdRatio: 0.09, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm-coding, model: glm-5-turbo, thresholdRatio: 0.45, retainTokens: 20000, maxTokens: 32768}
+      - {provider: glm-coding, model: glm-4.7, thresholdRatio: 0.439453125, retainTokens: 20000, maxTokens: 32768}
+
+# ── production quiet ──────────────────────────────────────────────────────────────────────────
+# dsh-client-hmr is the harness's dev hot-reload driver ("Dev-only", its own header). dsh-web-app
+# mounts it unconditionally, and its node half polls (statSync) every client bundle on an interval —
+# 500 ms by default, forever, NODE_ENV=production notwithstanding. Measured 2026-09-30 on an idle
+# harness: the only work the main thread did. A minute keeps the row — its browser half expects the
+# SSE endpoint — and removes the cost. `pollIntervalMs` is the row's whole config.
+- id: client-hmr
+  config:
+    pollIntervalMs: 60000

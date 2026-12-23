@@ -278,7 +278,9 @@ FRESH_MIN = 30                         # a request first seen older than this is
 HOOK_S = int(os.environ.get("DGO_SHABBAT_HOOK_S") or 120)
 SILENT_MIN = 60                        # a started run whose manager wrote nothing this long is revived (DGO-3244)
 OFFICE_WRITES = ("log.md", "queue.md")  # what the office's hourly progress writes into a run (scripts/progress.py)
-VIA = ("bina-claude", "bina-ds")       # who the revives open the manager in, in turn
+VIA = ("bina-claude", "office")        # who the revives open the manager in, in turn: the Claude app, then the office's
+                                       # own agent — whichever app declares office-agent (azaria on the HP since DGO-3933;
+                                       # a name here broke the revive the day bina-ds was switched off)
 UNIT_DIR = Path(os.environ.get("DGO_SHABBAT_UNIT_DIR") or "/etc/systemd/system")
 _held = 0                              # the declared windows' lock, held by this process (requests → start_run)
 
@@ -544,7 +546,9 @@ def _kick(now: dt.datetime) -> dict:
             _log(d, f"- {now:%H:%M} the office could NOT start this run: {hook_said} ({TRIES} tries; "
                     f"scripts/shabbat.py kick, DGO-3118)")
         return {**said, "kicked": False, "duty": job, "failed": hook_said}
-    _log(d, f"- {now:%H:%M} the office started this run by itself: {s:%Y-%m-%d %H:%M} → {e:%m-%d %H:%M}, ten phases "
+    # a start the door only queued is said as queued from the line's first words, never «started» (DGO-3703)
+    began = "QUEUED this run's manager (not started yet)" if "QUEUED" in hook_said else "started this run by itself"
+    _log(d, f"- {now:%H:%M} the office {began}: {s:%Y-%m-%d %H:%M} → {e:%m-%d %H:%M}, ten phases "
             f"(scripts/shabbat.py kick, DGO-3118) — {hook_said}")
     return {**said, "kicked": True, "notes": d.relative_to(ROOT).as_posix(), "hook": hook_said}
 

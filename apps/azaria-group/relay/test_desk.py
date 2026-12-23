@@ -158,10 +158,11 @@ class Notes(unittest.TestCase):
         mod.queue.return_value = 5
         with mock.patch.object(desk, "_outbox", return_value=(mod, "/tmp/outbox")):
             said = desk.to_items(rec, row)
-        # the verb first, as hooks/tasks keeps a write: a replay runs `tasks <args>` (DGO-3094)
-        self.assertEqual([m.args[2][:2] for m in mod.queue.call_args_list],
-                         [["comment", "DGO-3086"], ["comment", "DGO-3581"]])
+        # the verb first, as hooks/tasks keeps a write: a replay runs `tasks <args>` (DGO-3094) — and on the item that
+        # holds the request alone: DGO-3581, only touched and not named in the note, gets nothing (DGO-3835)
+        self.assertEqual([m.args[2][:2] for m in mod.queue.call_args_list], [["comment", "DGO-3086"]])
         self.assertTrue(all("queued for Plane (5 waiting)" in line for line in said))
+        self.assertEqual(row["on"], ["DGO-3086"], "where it went, kept on the note")
 
     def test_items_kept_as_one_string_are_queued_one_by_one(self):
         # msg 825's record held «DGO-1805,DGO-2118,DGO-1972,DGO-1797» as ONE item: its note was queued on that string,
@@ -191,6 +192,164 @@ class Notes(unittest.TestCase):
             said = desk.to_items(rec, row)
         self.assertTrue(said[0].startswith("DGO-3086: NOT queued"))
         self.assertEqual(len(rec["notes"]), 1)                 # the record keeps it either way
+        self.assertEqual(row["on"], [], "a comment not queued is on no item: the next note is not held by it")
+
+
+class OnceWhereItBelongs(unittest.TestCase):
+    """DGO-3835 (the owner's msg 6298: «נראה שאתה רק מגיב במלא מקומות אותו דבר ולא באמת מתקדם»). On 2026-12-20 09:47Z
+    one session noted the same words on three requests that wait on v0.4.3 — 4658 (held by DGO-3313, touching 3535 and
+    3557), 4989 (DGO-3540, touching 3510) and 5069 (DGO-3540, touching 3520) — and to_items posted each on every item:
+    seven comments, two of them on DGO-3540 in one minute. Measured from plane-db-hp, the item's first comment."""
+    WAIT = ("נמדד 20.12 09:4xZ: השערים של המועמד השביעי ל-v0.4.3 (9925aaaa1) נגמרו באדום ב-09:37Z, אבל לא על קוד. "
+            "ב-G72, הבדיקה scripts/test_follow_suite.py עברה 341 מתוך 342 ונחתכה בתקרת הזמן.")
+
+    def requests(self, r):
+        for mid, items in ((4658, ["DGO-3313", "DGO-3535", "DGO-3557"]), (4989, ["DGO-3540", "DGO-3510"]),
+                           (5069, ["DGO-3540", "DGO-3520"])):
+            desk.create(r, desk.take(desk.new_record(owner_msg(mid, "…"), T0), items, at=T0))
+
+    #: the round's own afternoon: its notes' «20.12 09:4xZ» heads are judged against it, never against the day a test
+    #: runs (DGO-3829: a head ahead of the desk's clock is refused — on a 19.12 they would be)
+    CLOCK = "2026-12-20T12:00:00Z"
+
+    def cli(self, r, *argv, at=None, fail=False, rc=0):
+        out, err, mod = io.StringIO(), io.StringIO(), mock.Mock()
+        mod.queue.return_value = 1
+        if fail:
+            mod.queue.side_effect = OSError("No space left on device")
+        with mock.patch.dict(os.environ, {"DGO_LANGUAGE": "he"}), mock.patch.object(desk, "_redis", return_value=r), \
+                mock.patch.object(desk, "_outbox", return_value=(mod, "/tmp/outbox")), \
+                mock.patch.object(desk, "_mark", return_value="marked"), \
+                mock.patch.object(desk, "now", return_value=at or self.CLOCK), \
+                mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err):
+            got = desk.main(["desk"] + list(argv) + ["--chat", str(GROUP)])
+        self.assertEqual(got, rc, err.getvalue())
+        if rc:
+            return err.getvalue(), [m.args[2][1] for m in mod.queue.call_args_list]
+        return out.getvalue(), [m.args[2][1] for m in mod.queue.call_args_list if not fail]
+
+    def test_the_measured_round_is_one_comment_per_item_that_holds_a_request(self):
+        r = FakeRedis()
+        self.requests(r)
+        posted = []
+        said = {}
+        for mid in ("4658", "4989", "5069"):
+            said[mid], on = self.cli(r, "note", mid, self.WAIT, "--kind", "research")
+            posted += on
+        self.assertEqual(posted, ["DGO-3313", "DGO-3540"], "seven comments on 12-20: one per item that holds one now")
+        self.assertIn("DGO-3540: not posted — the same words are on it since", said["5069"])
+        self.assertIn("(the note of msg 4989); once in 24h", said["5069"])
+        # …and the session is told the way to write it once: on the blocker's item
+        self.assertIn("the same words are on DGO-3313 too (the note of msg 4658)", said["4989"])
+        self.assertIn("--on DGO-n", said["4989"])
+        for mid in (4658, 4989, 5069):           # every request keeps the note: `desk show` reads it on each
+            self.assertEqual(desk.load(r, GROUP, mid)["notes"][-1]["text"], self.WAIT)
+        self.assertEqual(desk.load(r, GROUP, 4658)["notes"][-1]["on"], ["DGO-3313"])
+        last = desk.load(r, GROUP, 5069)["notes"][-1]
+        self.assertEqual((last["on"], last["already"]), ([], ["DGO-3540"]))
+        # the session follows the hint: the same words, on the blocker's item — never refused as «nothing new» (the
+        # second reader), and the next request that does the same finds them there
+        _, on = self.cli(r, "note", "4989", self.WAIT, "--kind", "research", "--on", "DGO-3520")
+        self.assertEqual(on, ["DGO-3520"])
+        out, on = self.cli(r, "note", "5069", self.WAIT, "--kind", "research", "--on", "DGO-3520")
+        self.assertEqual(on, [], out)
+        self.assertIn("DGO-3520: not posted", out)
+
+    def test_a_wait_several_requests_share_is_written_once_on_the_blockers_item(self):
+        r = FakeRedis()
+        self.requests(r)
+        posted = []
+        for mid in ("4658", "4989", "5069"):
+            posted += self.cli(r, "note", mid, self.WAIT, "--kind", "research", "--on", "DGO-3520")[1]
+        self.assertEqual(posted, ["DGO-3520"], "v0.4.3's wait, on v0.4.3's item, once")
+
+    def test_a_touched_item_gets_the_note_only_when_the_note_names_it(self):
+        r = FakeRedis()
+        self.requests(r)
+        _, on = self.cli(r, "note", "4658", "נמדד: DGO-3557 עדיין פתוח, והקו של vps1 מאחורי dgo-stable", "--kind",
+                         "research")
+        self.assertEqual(on, ["DGO-3313", "DGO-3557"], "the holder, and the touched item the note is about")
+
+    def test_a_note_that_only_restamps_the_last_one_is_neither_kept_nor_posted(self):
+        r = FakeRedis()
+        self.requests(r)
+        _, first = self.cli(r, "note", "4658", "נמדד 20.12 09:4xZ: v0.4.3 עדיין לא תויגה", "--kind", "research")
+        out, again = self.cli(r, "note", "4658", "נמדד 20.12 10:5xZ: v0.4.3 עדיין לא תויגה", "--kind", "research")
+        self.assertEqual((first, again), (["DGO-3313"], []))
+        self.assertIn("nothing new", out)
+        self.assertEqual(len(desk.load(r, GROUP, 4658)["notes"]), 1, "a «still waiting» that moved nothing is not kept")
+        _, moved = self.cli(r, "note", "4658", "נמדד 20.12 11:0xZ: v0.4.3 תויגה", "--kind", "research")
+        self.assertEqual(moved, ["DGO-3313"], "a note that says something new is posted")
+
+    def test_a_note_whose_comment_failed_is_kept_and_posted_when_said_again(self):
+        # the second reader: «nothing new» was asked of the words alone, so a note whose queueing failed could never
+        # reach its item again
+        r = FakeRedis()
+        self.requests(r)
+        out, _ = self.cli(r, "note", "4658", self.WAIT, "--kind", "research", fail=True)
+        self.assertIn("DGO-3313: NOT queued (No space left on device)", out)
+        self.assertEqual(desk.load(r, GROUP, 4658)["notes"][-1]["on"], [])
+        _, again = self.cli(r, "note", "4658", self.WAIT, "--kind", "research")
+        self.assertEqual(again, ["DGO-3313"])
+        self.assertEqual(len(desk.load(r, GROUP, 4658)["notes"]), 2)
+
+    def test_a_note_the_relay_kept_without_a_comment_holds_no_item(self):
+        rec = desk.take(desk.new_record(owner_msg(4658, "…"), T0), ["DGO-3313"], at=T0)
+        desk.note(rec, self.WAIT, "incident", by="relay", at="2026-12-20T09:47:00Z")     # route.py: never to_items
+        self.assertEqual(desk.said_on([rec], {"text": self.WAIT, "at": "2026-12-20T09:48:00Z"}), {})
+        self.assertIsNone(desk.repeats(rec, self.WAIT), "on no item: said again, it is kept and posted")
+
+    def test_only_stamps_are_set_aside_never_a_version_a_duration_or_a_measure(self):
+        self.assertEqual(desk.gist("נמדד 20.12 09:4xZ: נפל ב-09:37Z"), desk.gist("נמדד 20.12 10:1xZ: נפל ב-10:02Z"))
+        self.assertEqual(desk.gist("ב-2026-12-20T09:47:38Z, 21:1x–21:3xZ"),
+                         desk.gist("ב-2026-12-21T01:00:00Z, 01:0x–01:1xZ"))
+        self.assertEqual(desk.gist("ב-2026-12-20 09:47Z"), desk.gist("ב-2026-12-21 10:00Z"))
+        for one, other in (("מחכה ל-v0.4.3", "מחכה ל-v0.4.2"), ("נשארו 1.5 GB פנויים", "נשארו 2.5 GB פנויים"),
+                           ("341 מתוך 342", "342 מתוך 342"), ("G72 רץ 28:41 מתוך 30:00", "G72 רץ 12:05 מתוך 30:00"),
+                           ("נמשך 1:52:03", "נמשך 0:04:10"), ("Python 3.14 10:02Z", "Python 3.12 10:02Z"),
+                           ("Python 3.12 10:02Z", "Python 3.11 10:02Z"),
+                           # a date is kept: «3.12» may be a version, and the same words on another day are news
+                           ("נמדד 20.12 09:4xZ: עדיין", "נמדד 21.12 09:4xZ: עדיין")):
+            self.assertNotEqual(desk.gist(one), desk.gist(other), (one, other))
+        self.assertIn("16:10", desk.gist("יחס 16:10"))
+
+    def test_no_item_gets_the_same_words_twice_in_a_day_and_a_note_kept_before_counts_on_every_item(self):
+        r = FakeRedis()
+        old = desk.take(desk.new_record(owner_msg(4989, "…"), T0), ["DGO-3540", "DGO-3510"], at=T0)
+        desk.note(old, self.WAIT, "research", at="2026-12-20T09:47:38Z")
+        old["notes"][-1].pop("on")                                  # kept before DGO-3835: it went to every item
+        desk.create(r, old)
+        for mid in (5069, 5070):
+            desk.create(r, desk.take(desk.new_record(owner_msg(mid, "…"), T0), ["DGO-3540", "DGO-3520"], at=T0))
+        out, on = self.cli(r, "note", "5069", self.WAIT, "--kind", "research", at="2026-12-20T20:00:00Z")
+        self.assertEqual(on, [], out)
+        self.assertIn("DGO-3540: not posted — the same words are on it since 2026-12-20 09:47 UTC (the note of msg "
+                      "4989)", out)
+        # a day after the one comment, 14 h after the note that posted nothing: that one never moves the day on
+        _, on = self.cli(r, "note", "5070", self.WAIT, "--kind", "research", at="2026-12-21T09:48:00Z")
+        self.assertEqual(on, ["DGO-3540"], "a day later the same words are news on it again")
+        out, on = self.cli(r, "note", "5069", self.WAIT, "--kind", "research", at="2026-12-21T09:49:00Z")
+        self.assertEqual(on, [], "…but not from a request whose own last note already says them")
+        self.assertIn("nothing new", out)
+
+    # ── DGO-3829 (the owner's msg 6227): «20.12 01:0xZ» written at 19.12 22:5xZ, Israel time marked Z ──────────────────
+    ORPHANS = ("שולחן הקבוצה, 20.12 01:0xZ: עבודה שלא נעשה לה commit, והסשן שכתב אותה כבר לא מחזיק אף דלת "
+               "(./dgo agent orphans, DGO-3671).")
+
+    def test_a_note_whose_head_is_ahead_of_the_clock_is_refused_and_kept_nowhere(self):
+        r = FakeRedis()
+        self.requests(r)
+        err, on = self.cli(r, "note", "4658", self.ORPHANS, "--kind", "progress", at="2026-12-19T22:58:00Z", rc=6)
+        self.assertEqual(on, [], "nothing queued")
+        self.assertIn("«20.12 01:0xZ», 122 minutes after the clock now (19.12 22:58Z by `date -u`)", err)
+        self.assertNotIn("notes", desk.load(r, GROUP, 4658), "nothing kept")
+
+    def test_a_note_stamped_from_the_clock_is_kept_and_a_due_time_after_it_too(self):
+        r = FakeRedis()
+        self.requests(r)
+        _, on = self.cli(r, "note", "4658", "נמדד 19.12 22:5xZ (סבב השולחן), על ההבטחה (עד 20.12 18:26Z): הבדיקה "
+                         "עברה על כל הפריטים שהשולחן מחזיק", "--kind", "progress", at="2026-12-19T22:58:00Z")
+        self.assertEqual(on, ["DGO-3313"])
 
 
 class KeptLanguage(unittest.TestCase):
@@ -612,7 +771,7 @@ class DoneIsClosed(unittest.TestCase):
 
 
 class AnAnsweredQuestionUnderABigItem(unittest.TestCase):
-    """DGO-3357, msg 4572 («היי דיפסיק מה עם הלשכה של ווילי ?», 2026-12-12): a question taken under DGO-2366 (all of
+    """DGO-3357, msg 4572 («היי דיפסיק מה עם הלשכה של דנה ?», 2026-12-12): a question taken under DGO-2366 (all of
     EXW's move) and answered, measured, in msg 4727 still led every sweep 32 hours later. drop refused any request with
     an item, done refused while DGO-2366 is open (DGO-3116), and the refusal's advice — an item of its own — could not
     work: take only adds items. It ends now on its answer, the item left as it is; done is as strong as it was."""
@@ -621,7 +780,7 @@ class AnAnsweredQuestionUnderABigItem(unittest.TestCase):
     WHY = "שאלה, נענתה ונמדדה בהודעה 4727"      # in the DGO's language: the desk refuses an English reason (DGO-3486)
 
     def record(self):
-        rec = desk.take(desk.new_record(owner_msg(4572, "היי דיפסיק מה עם הלשכה של ווילי ?"), T0), ["DGO-2366"], at=T0)
+        rec = desk.take(desk.new_record(owner_msg(4572, "היי דיפסיק מה עם הלשכה של דנה ?"), T0), ["DGO-2366"], at=T0)
         for a in (4573, 4574, 4727):
             desk.answered(rec, a)
         return rec
@@ -676,7 +835,7 @@ class AnAnsweredQuestionUnderABigItem(unittest.TestCase):
         # the flag after the words (as DESK.md writes it) and before them (main's comment): one call either way
         for order in ((self.WHY, "--answer", "4727"), ("--answer", "4727", *self.WHY.split())):
             r = FakeRedis()
-            desk.create(r, desk.take(desk.new_record(owner_msg(4572, "היי דיפסיק מה עם הלשכה של ווילי ?"), T0),
+            desk.create(r, desk.take(desk.new_record(owner_msg(4572, "היי דיפסיק מה עם הלשכה של דנה ?"), T0),
                                      ["DGO-2366"], at=T0))
             for a in (4573, 4574, 4727):
                 desk.add_answer(r, GROUP, 4572, a)                      # as the relay records a reply
@@ -837,12 +996,14 @@ class GoneOrCarriedByALane(unittest.TestCase):
         self.assertNotIn("ended", p, "a partial list (bina-ds without the Claude app's) ends nothing")
         calls.clear()
         p, told, _ = run(listed)
-        listings = [c for c in calls if c[0].startswith("/v1/sessions")]
+        listings = [c for c in calls if c[0].startswith("/v1/sessions?")]
         self.assertEqual(len(listings), 2, "both doors asked, once each: %s" % calls)
         self.assertTrue(all(c[0].endswith("all=1") for c in listings), "archived sessions are sessions too")
         self.assertEqual([c for c in calls if c not in listings],
-                         [("/v1/orphans", ("http://bina-claude:3091", "bc"))],
-                         "and the Claude door once for the work nobody carries (DGO-3671)")
+                         [("/v1/sessions/local_s/messages?limit=60", None),
+                          ("/v1/orphans", ("http://bina-claude:3091", "bc"))],
+                         "the swept session's last events once — did a person stop it (DGO-3936) — and the Claude "
+                         "door once for the work nobody carries (DGO-3671)")
         self.assertEqual((p.get("missing_since"), "ended" in p), (relay_group.iso(T), False),
                          "one sweep missed it: marked on the record, not ended")
         self.assertIn("promise overdue", told[0])
@@ -855,8 +1016,8 @@ class GoneOrCarriedByALane(unittest.TestCase):
         self.assertEqual(("ended" in p, "missing_since" in p), (False, False), "a door that holds it: alive, kept")
         calls.clear()
         run(listed, by="")
-        self.assertEqual([c for c in calls if c[0] != "/v1/orphans"], [],
-                         "no promise names its maker: no door is asked for its sessions")
+        self.assertEqual([c for c in calls if c[0] not in ("/v1/orphans", "/v1/sessions/local_s/messages?limit=60")],
+                         [], "no promise names its maker: no door is asked for its sessions")
         _, told, said = run(listed, held=frozenset({"%s:4658" % GROUP}))
         self.assertEqual((told, said.split(" (")[0]), ([], "nothing open"),
                          "lane-2's request and its sibling: the lane's")

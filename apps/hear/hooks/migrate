@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+#: migrate — an office that ran apitools' transcriber (the part apitools-asr) runs hear (DGO-3808); idempotent
+# DGO-3808 · migrate the part `apitools-asr` → the app `hear` — idempotent, safe on every bring-up (hooks/prepare runs it).
+#
+# The transcriber ran as apitools' part until «שמע» became an app of its own. An office that ran it has three things
+# that carry the old name, and moving the code in git leaves each of them behind:
+#   1. its desired state. reconcile already READS it as hear (PARTS_BECAME_APPS): a line `apitools-asr:` under the new
+#      id, or — where the state never named the part, which then ran with apitools — hear enabled. This writes it so:
+#      hear's line, the old one archived. Where apitools' line says `linked:` (its transcriber's calls went to that
+#      office), the line is left to the read, which carries it: set-state writes no `linked:`, and a hear line
+#      without it would send this office's transcriptions here (the HP's state names hear itself).
+#   2. its models and its jobs: in the volume `apitools_asr_data`, which hear mounts as its cache under the same name —
+#      nothing to move; hear copies the old job records in on its first start (asr/jobs.py `_adopt_old_records`).
+#   3. its container, apitools-asr-<deployment>, which no compose file names any more and which answers the old
+#      address `apitools-asr` that hear answers now: removed. It holds nothing; its volume stays.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+cd "${REPO_ROOT}"
+note() { printf '[hear migrate] %s\n' "$*"; }
+rc=0
+
+# ── 1. the desired state, read RAW (load_state would already answer with the new id) ───────────────────
+# Every line's word is read by reconcile's own disposition() — `{ enabled: false }`, the form the product default
+# wrote for the part on every new office, is `disabled`, never a reason to switch hear on.
+read -r verdict dispo <<<"$(python3 - <<'PY' 2>/dev/null
+import sys
+import yaml
+sys.path.insert(0, "platform/manager")
+from reconcile import disposition, linked_from
+doc = yaml.safe_load(open("platform.state.yaml", encoding="utf-8")) or {}   # read only: set-state writes
+apps = doc.get("apps") or {}
+part, parent = apps.get("apitools-asr"), apps.get("apitools")
+if "hear" in apps:
+    print("part-left" if part is not None and disposition(part) != "archived" else "done")
+elif part is not None:
+    d = disposition(part)
+    if d not in ("enabled", "disabled"):
+        print("done")
+    elif linked_from(parent) and not linked_from(part):
+        print("linked")          # the read carries apitools' `linked:` onto hear; set-state would drop it
+    else:
+        print(f"part {d}")
+elif disposition(parent) == "enabled":
+    print("linked" if linked_from(parent) else "ran")
+else:
+    print("done")
+PY
+)"
+case "${verdict:-}" in
+  part)
+    # the part's own word, under the new id — as reconcile reads it. hear first, then the old line: the other way
+    # round, a reader between the two writes would see neither
+    python3 platform/manager/reconcile.py set-state --app hear --state "${dispo}" --by migration --create >/dev/null || rc=1
+    python3 platform/manager/reconcile.py set-state --app apitools-asr --state archived --by migration >/dev/null || rc=1
+    note "platform.state.yaml: apitools-asr → hear (${dispo})" ;;
+  part-left)
+    python3 platform/manager/reconcile.py set-state --app apitools-asr --state archived --by migration >/dev/null || rc=1
+    note "platform.state.yaml: the old line apitools-asr archived (hear has its own)" ;;
+  ran)
+    python3 platform/manager/reconcile.py set-state --app hear --state enabled --by migration --create >/dev/null || rc=1
+    note "platform.state.yaml: hear enabled (apitools ran its transcriber)" ;;
+  linked)
+    note "platform.state.yaml: hear is read from apitools' line, with its linked: — left to the read" ;;
+  done) ;;
+  *) note "platform.state.yaml could not be read; nothing written"; rc=1 ;;
+esac
+
+# ── 3. the old container ─────────────────────────────────────────────────────────────────────────
+old="apitools-asr-${DN}"
+if docker inspect "${old}" >/dev/null 2>&1; then
+  if docker rm -f "${old}" >/dev/null; then note "container ${old} removed (its volume, the models and the old records, is kept)"; else rc=1; fi
+fi
+exit "${rc}"

@@ -2,21 +2,22 @@
   "counts": {
     "cli": 27,
     "cmd": 19,
-    "socket": 108,
+    "socket": 109,
     "home": 26,
     "func": 3,
     "path": 11,
-    "env": 573
+    "env": 604
   },
-  "shims": 101,
-  "files_read": 7137,
-  "files_with_callers": 141,
+  "shims": 106,
+  "files_read": 7818,
+  "files_with_callers": 145,
   "folders": {
     ".": 57,
     ".claude": 3,
     ".github/workflows": 3,
     "apps/any-concurrency": 1,
     "apps/apitools": 3,
+    "apps/azaria": 30,
     "apps/bina-claude": 28,
     "apps/bina-ds": 30,
     "apps/browser42": 2,
@@ -40,7 +41,7 @@
     "packaging/desktop": 15,
     "packaging/dgo": 202,
     "packaging/macos": 61,
-    "platform": 3,
+    "platform": 4,
     "platform-base/app-management": 11,
     "platform-base/autoheal": 3,
     "platform-base/connections": 1,
@@ -56,7 +57,7 @@
     "scripts/client-move": 2,
     "scripts/dgo_agent": 8,
     "scripts/ops": 7,
-    "scripts/refactor": 80,
+    "scripts/refactor": 81,
     "scripts/windows": 8
   }
 }

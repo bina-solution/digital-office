@@ -611,7 +611,7 @@ def self_test():
         eq("odd shapes are findings, not crashes", any("view_as" in x for x in check_static(odd, {})), True)
 
     good = {"domains": {"office_ip": "93.184.216.4", "app": "app.x.co", "site": "www.x.co", "apex": "x.co"},
-            "mail": {"mailbox": "person60@example.com", "dkim_selector": "mail"},
+            "mail": {"mailbox": "person61@example.com", "dkim_selector": "mail"},
             "site": {"house_line": "מבית הלשכה הדיגיטלית", "backlinks": ["https://bina.example", "digital-office.co.il"],
                      "logo": "office-mark"}}
     page = ('<a href="https://app.x.co/">app</a> מבית הלשכה הדיגיטלית <img src="office-mark.svg" alt="">'

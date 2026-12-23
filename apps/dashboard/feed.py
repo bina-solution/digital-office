@@ -845,12 +845,17 @@ def collect(far=True, fleet=True):
                                 "צריך לחבר מחדש את הזוג הזה, לא יד ליד המחשב."})
             row["facts"].append(["נשמע דרך", by])
 
-    for oid, h in herd.items():                     # declared, and missing from the map: not linked
+    # declared, and missing from the map: not linked — unless the map itself was not read this pass: then whether it
+    # is linked is not known (DGO-3775: a timed-out read drew every computer of the herd «לא מקושר», vps1 and the Dell up)
+    unread = "_error" in m
+    for oid, h in herd.items():
         if oid in seen:
             continue
         rows.append({"id": oid, "office": oid, "group": "העדר שלנו", "name": h["label"], "role": h["role"],
-                     "state": "none", "when": "", "facts": [["קישור", "לא מקושר למחשב הזה"]],
-                     "note": "מוצהר בעדר, אבל לא מקושר למחשב הזה.", "link": "—"})
+                     "state": "unknown" if unread else "none", "when": "",
+                     "facts": [["קישור", "לא ידוע — המפה לא נקראה בסבב הזה" if unread else "לא מקושר למחשב הזה"]],
+                     "note": ("המפה של הקישורים לא נקראה בסבב הזה, ולכן לא ידוע אם הוא מקושר." if unread
+                              else "מוצהר בעדר, אבל לא מקושר למחשב הזה."), "link": "—"})
 
     feed = []
     names = {r["office"]: r["name"] for r in rows}

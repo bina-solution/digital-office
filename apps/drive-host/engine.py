@@ -54,6 +54,20 @@ _ID = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 app = Flask(__name__)
 
 
+def office_lang():
+    """«he» or «en» — the office's language from the compiled registry's locale.json (the file the console and
+    every app read); «he» when it is absent or half-written. The drives' names follow it (DGO-3868)."""
+    path = os.environ.get("OFFICE_LOCALE_FILE") or os.path.join(
+        os.environ.get("DGO_REGISTRY_DIR") or "/registry", "locale.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return "he"
+    code = str(doc.get("active") or "") if isinstance(doc, dict) else ""
+    return code if code in ("he", "en") else "he"
+
+
 # ── the declaration: app.json `engine.profiles`, one drive each ─────────────────────
 def declared():
     """[{id, display_name, admin}] — DRIVE_HOST_ENGINE_PROFILES (the compiler's render of the same block, or a
@@ -68,11 +82,15 @@ def declared():
     except (OSError, ValueError) as e:
         print("[drive-host] the declaration could not be read:", e, flush=True)
         return []
+    lang = office_lang()
     out = []
     for p in decl if isinstance(decl, list) else []:
         pid = str((p or {}).get("id") or "").strip()
         if _ID.match(pid):
-            out.append({"id": pid, "display_name": str(p.get("display_name") or pid), "admin": bool(p.get("admin"))})
+            name = str(p.get("display_name") or pid)
+            name_en = str(p.get("display_name_en") or "").strip()
+            out.append({"id": pid, "display_name": (name_en if lang == "en" and name_en else name),
+                        "admin": bool(p.get("admin"))})
     return out
 
 
@@ -100,6 +118,10 @@ def reconcile():
     for d in decl:
         if d["id"] in have:
             rep["kept"].append(d["id"])
+            row = next(r for r in rows if r.get("account_hint") == d["id"])
+            if row.get("label") != d["display_name"]:
+                # the declared name follows the office's language (DGO-3868): keep the vault row's label in step
+                cx.rename_instance(row.get("id"), d["display_name"])
             continue
         body, status = cx.add_instance(PROTOCOL, d["display_name"], {"drive": d["id"]}, account_hint=d["id"],
                                        iid=f"{PROTOCOL}-{d['id']}")

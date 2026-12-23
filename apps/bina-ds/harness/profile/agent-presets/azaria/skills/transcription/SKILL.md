@@ -6,9 +6,13 @@ whenToUse: כשמגיע קובץ אודיו או וידאו (הודעה קולי
 
 # תמלול בלשכה
 
-המתמלל הוא **ivrit.ai** (המודל שמאחורי הבוט "אליעזר" / ‎@BenYehudaBot) שרץ מקומית בלשכה, בתוך
-היישום `apitools` — קונטיינר `apitools-asr` על הפורט 8987. אין ענן, אין מפתח, ואודיו לא יוצא
-מהלשכה.
+המתמלל הוא **ivrit.ai** (המודל שמאחורי הבוט "אליעזר" / ‎@BenYehudaBot) שרץ מקומית בלשכה, ביישום
+**«שמע»** (`hear`, על הפורט 8987). אין ענן, אין מפתח, ואודיו לא יוצא מהעסק. לשכה שמתמללת במחשב אחר
+של העסק (ה-HP מתמלל על ה-Dell) קובעת את הכתובת ב-`SPEECH_URL`, ולכן כל פקודה כאן מתחילה ממנה:
+
+```bash
+S="${SPEECH_URL:-http://hear:8987}"
+```
 
 ## הזרימה של הודעה קולית שנשלחת אליך
 
@@ -16,7 +20,7 @@ whenToUse: כשמגיע קובץ אודיו או וידאו (הודעה קולי
 בהודעה. תמלל אותו ישירות:
 
 ```bash
-curl -s -X POST http://apitools-asr:8987/transcribe \
+curl -s -X POST "$S/transcribe" \
      -F file=@"<הנתיב של הקובץ>" -F language=he -F response_format=json
 # → {"text": "…"}
 ```
@@ -24,7 +28,7 @@ curl -s -X POST http://apitools-asr:8987/transcribe \
 לטקסט עם זמנים ולכל מילה בנפרד (מה שצריך לעריכה, לכתוביות או לציטוט מדויק):
 
 ```bash
-curl -s -X POST http://apitools-asr:8987/transcribe \
+curl -s -X POST "$S/transcribe" \
      -F file=@"<הנתיב>" -F language=he -F response_format=verbose_json
 ```
 
@@ -33,10 +37,10 @@ curl -s -X POST http://apitools-asr:8987/transcribe \
 מעל ~2 דקות זה **עבודה בתור**, לא בקשה חיה. בקש מזהה עבודה ושאל אותו:
 
 ```bash
-curl -s -X POST 'http://apitools-asr:8987/transcribe?async=1' \
+curl -s -X POST "$S/transcribe?async=1" \
      -F file=@"<הנתיב>" -F language=he            # → 202 {id, status, …}
-curl -s "http://apitools-asr:8987/transcriptionStatus?id=<id>"    # progress באחוזים ובשניות אודיו
-curl -s "http://apitools-asr:8987/v1/audio/transcriptions/<id>/vtt"   # vtt | srt | txt | docx | json | verbose_json
+curl -s "$S/transcriptionStatus?id=<id>"    # progress באחוזים ובשניות אודיו
+curl -s "$S/v1/audio/transcriptions/<id>/vtt"   # vtt | srt | txt | docx | json | verbose_json
 ```
 
 - **קצב אמיתי בלשכה:** פי ~3 איטי מזמן אמת בדיבור צפוף (דקת אודיו ≈ 3 דקות עיבוד), קרוב לזמן אמת
@@ -44,7 +48,10 @@ curl -s "http://apitools-asr:8987/v1/audio/transcriptions/<id>/vtt"   # vtt | sr
   הבאה משלמת 10–16 שניות טעינה. **אל תבטיח תמלול מיידי**: אמור שהעבודה נכנסה לתור, וחזור עם התוצאה.
 - **תקרות:** עד 4 שעות / 3GB לקובץ (השירות מסרב עם המספר, לא חותך בשקט), תור של 8 — תור מלא מחזיר
   `429` עם `Retry-After`, וזה לא באג. קבצים נשמרים לפי TTL ומוחזרים מחדש מאותה עבודה בלי לרוץ שוב.
-- **מה אין:** דיאריזציה (מי דיבר) — אין חומרה לכך בלשכה; תמלול חי בזמן אמת — טרם נבנה. אל תציע אותם.
+- **מי דיבר:** בהקלטה של שתי דקות ומעלה כל קטע מקבל תווית דובר לפי הקול (`?num_speakers=N` בכתובת
+  כשידוע כמה דוברים); הקלטה קצרה יותר — בלי תוויות. **הכתבה חיה** יש רק בכפתור המיקרופון של «בינה» (קטעים של 30
+  שניות), לא דרך הפקודות כאן.
+- **המסך:** האריח «שמע» בלשכה מראה כל תמלול, את התור והמודל שבזיכרון — אפשר לשלוח את בעל הלשכה לשם.
 
 ## איך מחזירים תמלול
 

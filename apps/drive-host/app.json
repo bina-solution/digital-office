@@ -40,11 +40,13 @@
       {
         "id": "dgo",
         "display_name": "תיקיית DGO",
+        "display_name_en": "DGO folder",
         "admin": true
       },
       {
         "id": "host",
         "display_name": "התיקייה הראשית",
+        "display_name_en": "Home folder",
         "admin": true
       }
     ]

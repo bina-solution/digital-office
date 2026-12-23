@@ -84,5 +84,28 @@ r = subprocess.run(["bash", "-c", script], env=dict(os.environ, DRY=" DRY-RUN MO
 check("…and with no error line in it, the last thing compose said", "partial: compose stopped here" in r.stderr,
       r.stderr[-200:])
 
+# The question is asked with the Claude app's user a bring-up would hand compose (EXF-46, DGO-3520): a 0 is 1000, or
+# `dgo status` on an office with a 0 in .env lists its Claude containers as stale for good.
+KEY = "BINA_CLAUDE_DESKTOP_PUID"
+
+
+def asked_with(env_line: str, shell=None) -> str:
+    script = (f'. "{ROOT}/scripts/lib.sh" >/dev/null 2>&1\n'
+              'export_host_tz() { :; }; export_cert_resolver() { :; }; ccr_clamp_nofile() { :; }\n'
+              f'read_env() {{ [ "$1" = {KEY} ] && printf "%s" "$LINE"; return 0; }}\n'
+              f'_dcx_run_for() {{ echo "Container uid-${{{KEY}:-unset}}  Recreate"; }}\n'
+              'stale_containers')
+    env = {k: v for k, v in os.environ.items() if not k.startswith("BINA_CLAUDE_DESKTOP_")}
+    env.update({"LINE": env_line}, **({KEY: shell} if shell is not None else {}))
+    r = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, timeout=60)
+    return r.stdout.strip()
+
+
+for line, shell, want in (("0", None, "uid-1000"), ("0  # root", None, "uid-1000"), ("0 ", None, "uid-1000"),
+                          ("1000", "0", "uid-1000"), ("0", "1001", "uid-1001"), ("1001", None, "uid-unset"),
+                          ("", None, "uid-unset")):
+    got = asked_with(line, shell)
+    check(f"the Claude app's user, .env «{line}» shell {shell!r}: compose is asked with {want}", got == want, got)
+
 print("stale containers: " + ("PASS" if not fails else f"{fails} FAILED"))
 sys.exit(1 if fails else 0)
